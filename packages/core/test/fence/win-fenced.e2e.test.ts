@@ -8,6 +8,7 @@
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -939,8 +940,22 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const launcherExe = join(process.env.ProgramFiles ?? "C:\\Program Files", "MOSS Sandbox", currentUserSid()!, "srt-win.exe");
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
     const procs = (): string => ps(`Get-CimInstance Win32_Process | ForEach-Object { $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue; $u = if ($o) { "$($o.User)" } else { '' }; if ($u -like 'moss-sb-*' -or $_.Name -eq 'srt-win.exe') { "$($_.ProcessId)<-$($_.ParentProcessId) $($_.Name) $u" } }`).replace(/\r?\n/g, " | ");
+    // srt-win's own records (its state db, read-only): the ACEs it holds and who holds them, for the MOSS home.
+    const rows = (): string => {
+      try {
+        const db = new Database(join(process.env.LOCALAPPDATA ?? "", "sandbox-runtime", "state.db"), { readonly: true });
+        try {
+          const aces = db.query("SELECT canonical_path, kind, mask FROM working_aces WHERE lower(canonical_path) LIKE '%moss-e2e%' ORDER BY canonical_path").all() as { canonical_path: string; kind: string; mask: string }[];
+          const holders = db.query("SELECT canonical_path, kind, pid FROM ace_holders WHERE lower(canonical_path) LIKE '%moss-e2e%' ORDER BY canonical_path").all() as { canonical_path: string; kind: string; pid: number }[];
+          const brokers = db.query("SELECT pid FROM brokers").all() as { pid: number }[];
+          const short = (x: string) => x.replace(/^.*moss-e2e/i, "~");
+          return `working_aces ${aces.length}: ${aces.map((r) => `${short(r.canonical_path)}/${r.kind}/${r.mask}`).join(", ").slice(0, 500)} || holders ${holders.length}: ${holders.map((r) => `${short(r.canonical_path)}/${r.kind}/pid${r.pid}`).join(", ").slice(0, 500)} || brokers ${brokers.map((r) => r.pid).join(",")}`;
+        } finally { db.close(); }
+      } catch (err) { return `(state db unreadable: ${err instanceof Error ? err.message : String(err)})`; }
+    };
     const poolSids = ps("(Get-LocalUser | Where-Object Name -like 'moss-sb-*' | ForEach-Object { $_.SID.Value }) -join '|'");
     const denies = (): string => [moss, scratch].map((d) => `${d.slice(-14)}: ${ps(`$sids='${poolSids}'; (Get-Acl -LiteralPath '${d}').Access | Where-Object { $_.IdentityReference.Value -like '*moss-sb*' -or ($sids -ne '' -and $_.IdentityReference.Value -match $sids) } | ForEach-Object { "$($_.IdentityReference.Value.Split('\\')[-1]) $($_.AccessControlType) $($_.FileSystemRights) infl=$($_.IsInherited) $($_.InheritanceFlags)" }`).replace(/\r?\n/g, " ; ") || "no sandbox entries"}`).join(" || ");
+    const started = Date.now();
     const long = await call(denying.Bash!, { command: "echo above-began; sleep 600; echo never", run_in_background: true });
     const id = /win_bg_[0-9a-f]{8}/.exec(long.text)![0];
     await Bun.sleep(4_000); // it is running (its launcher holds its denies)
@@ -953,6 +968,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const after = procs();
     console.log(`[probe] after the stop: ${after}`);
     console.log(`[probe] after the stop: denies ${denies()}`);
+    console.log(`[probe] after the stop: srt-win records ${rows()}`);
+    console.log(`[probe] the stop was sent ${Date.now() - started} ms after the command began`);
     const launcherPids = [...before.matchAll(/(\d+)<-\d+ srt-win\.exe/g)].map((m) => m[1]!);
     console.log(`[probe] launcher pids before the stop ${launcherPids.join(",")}; alive after: ${launcherPids.filter((p) => new RegExp(`\\b${p}<-`).test(after)).join(",") || "none"}`);
     const here: string[] = [];
@@ -965,6 +982,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
         console.log(`[probe] refused at command ${i + 1}: ${r.text.replace(/\s+/g, " ").slice(0, 400)}`);
         console.log(`[probe] refused: processes ${procs()}`);
         console.log(`[probe] refused: denies ${denies()}`);
+        console.log(`[probe] refused: srt-win records ${rows()}`);
         // Nothing released yet: five more plain commands (the pool has four accounts, so the refused account comes round again).
         const again5: string[] = [];
         for (let k = 0; k < 5; k++) again5.push((await call(tools.Bash!, { command: "echo plain-ok" }, { refusal: true })).text.replace(/\s+/g, " ").slice(0, 70));
@@ -976,6 +994,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
         for (let k = 0; k < 5; k++) after5.push((await call(tools.Bash!, { command: "echo plain-ok" }, { refusal: true })).text.replace(/\s+/g, " ").slice(0, 70));
         console.log(`[probe] five after releasing the stopped launcher's holds: ${JSON.stringify(after5)}`);
         console.log(`[probe] after the releases: denies ${denies()}`);
+        console.log(`[probe] after the releases: srt-win records ${rows()}`);
       }
     }
     console.log(`[e2e] after a stop with a deny above scratch: ${JSON.stringify(here)}`);
