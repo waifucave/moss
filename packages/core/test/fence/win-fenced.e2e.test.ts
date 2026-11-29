@@ -954,7 +954,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const launcherExe = join(process.env.ProgramFiles ?? "C:\\Program Files", "MOSS Sandbox", currentUserSid()!, "srt-win.exe");
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
     const procs = (): string => ps(`Get-CimInstance Win32_Process | ForEach-Object { $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue; $u = if ($o) { "$($o.User)" } else { '' }; if ($u -like 'moss-sb-*' -or $_.Name -eq 'srt-win.exe') { "$($_.ProcessId)<-$($_.ParentProcessId) $($_.Name) $u" } }`).replace(/\r?\n/g, " | ");
-    const denies = (): string => [moss, scratch, outside].map((d) => `${d.slice(-14)}: ${Bun.spawnSync(["icacls", d], { stdout: "pipe" }).stdout.toString().split(/\r?\n/).filter((l) => /\(DENY|\(N\)|:\(.*\bN\b/i.test(l) || l.includes("moss-sb")).map((l) => l.trim().replace(d, "").slice(0, 90)).join(" ; ") || "no sandbox entries"}`).join(" || ");
+    const poolSids = ps("(Get-LocalUser | Where-Object Name -like 'moss-sb-*' | ForEach-Object { $_.SID.Value }) -join '|'");
+    const denies = (): string => [moss, scratch].map((d) => `${d.slice(-14)}: ${ps(`$sids='${poolSids}'; (Get-Acl -LiteralPath '${d}').Access | Where-Object { $_.IdentityReference.Value -like '*moss-sb*' -or ($sids -ne '' -and $_.IdentityReference.Value -match $sids) } | ForEach-Object { "$($_.IdentityReference.Value.Split('\\')[-1]) $($_.AccessControlType) $($_.FileSystemRights) infl=$($_.IsInherited) $($_.InheritanceFlags)" }`).replace(/\r?\n/g, " ; ") || "no sandbox entries"}`).join(" || ");
     const long = await call(denying.Bash!, { command: "echo above-began; sleep 600; echo never", run_in_background: true });
     const id = /win_bg_[0-9a-f]{8}/.exec(long.text)![0];
     await Bun.sleep(4_000); // it is running (its launcher holds its denies)
@@ -979,11 +980,17 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
         console.log(`[probe] refused at command ${i + 1}: ${r.text.replace(/\s+/g, " ").slice(0, 400)}`);
         console.log(`[probe] refused: processes ${procs()}`);
         console.log(`[probe] refused: denies ${denies()}`);
+        // Nothing released yet: five more plain commands (the pool has four accounts, so the refused account comes round again).
+        const again5: string[] = [];
+        for (let k = 0; k < 5; k++) again5.push((await call(tools.Bash!, { command: "echo plain-ok" }, { refusal: true })).text.replace(/\s+/g, " ").slice(0, 70));
+        console.log(`[probe] five more with nothing released: ${JSON.stringify(again5)}`);
         const sids = ps("(Get-LocalUser | Where-Object Name -like 'moss-sb-*' | ForEach-Object { $_.Name + '=' + $_.SID.Value }) -join ','").split(",").filter((x) => x !== "");
         const rel = (pid: string, sid: string) => { const o = Bun.spawnSync([launcherExe, "acl", "restore", "--holder-pid", pid, "--sandbox-user-sid", sid], { stdout: "pipe", stderr: "pipe" }); return `${o.exitCode} ${(o.stderr.toString() + o.stdout.toString()).replace(/\s+/g, " ").slice(0, 200)}`; };
         for (const pid of launcherPids) for (const x of sids) console.log(`[probe] acl restore --holder-pid ${pid} for ${x.split("=")[0]}: ${rel(pid, x.split("=")[1]!)}`);
-        const again = await call(tools.Bash!, { command: "echo plain-ok" });
-        console.log(`[probe] after releasing the stopped launcher's holds: ${again.text.replace(/\s+/g, " ").slice(0, 300)}`);
+        const after5: string[] = [];
+        for (let k = 0; k < 5; k++) after5.push((await call(tools.Bash!, { command: "echo plain-ok" }, { refusal: true })).text.replace(/\s+/g, " ").slice(0, 70));
+        console.log(`[probe] five after releasing the stopped launcher's holds: ${JSON.stringify(after5)}`);
+        console.log(`[probe] after the releases: denies ${denies()}`);
       }
     }
     console.log(`[e2e] after a stop with a deny above scratch: ${JSON.stringify(here)}`);
