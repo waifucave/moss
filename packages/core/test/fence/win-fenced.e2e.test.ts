@@ -58,6 +58,30 @@ const sandboxFor = () => {
   });
   return botSandbox(withBotKeyReads(withSecretReads(settings, { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
 };
+/** PROBE: what is on the disk and in srt-win's records for the MOSS home when a command was refused for its working folder
+ *  (`cwd_unusable`): every ACE on the folders that names a pool account or is a deny, with its type and rights, srt-win's own
+ *  records for the home, and the processes of the pool accounts. Printed for the first refusals only. */
+let refusalDumps = 0;
+const dumpRefusal = (why: string): void => {
+  if (refusalDumps++ >= 2) return;
+  const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim().replace(/\r?\n/g, " ; ");
+  const aces = (d: string): string => ps(`try { (Get-Acl -LiteralPath '${d}').Access | ForEach-Object { "$($_.IdentityReference.Value.Split('\\')[-1]) $($_.AccessControlType) $($_.FileSystemRights) i=$($_.IsInherited) f=$($_.InheritanceFlags)" } } catch { 'unreadable ' + $_.Exception.Message }`).slice(0, 1800);
+  console.log(`[probe] refusal ${refusalDumps} (${why.slice(0, 90)})`);
+  for (const d of [moss, scratch, join(scratch, "alpha")]) console.log(`[probe]   ACEs on ${d.slice(-24)}: ${aces(d)}`);
+  try {
+    const db = new Database(join(process.env.LOCALAPPDATA ?? "", "sandbox-runtime", "state.db"), { readonly: true });
+    try {
+      const w = db.query("SELECT canonical_path, kind, mask FROM working_aces").all() as { canonical_path: string; kind: string; mask: string }[];
+      const h = db.query("SELECT canonical_path, kind, pid FROM ace_holders").all() as { canonical_path: string; kind: string; pid: number }[];
+      const b = db.query("SELECT pid FROM brokers").all() as { pid: number }[];
+      const short = (x: string) => x.replace(/^.*moss-e2e/i, "~");
+      console.log(`[probe]   srt-win working_aces ${w.length}: ${w.map((r) => `${short(r.canonical_path)}/${r.kind}/${r.mask}`).join(", ").slice(0, 900)}`);
+      console.log(`[probe]   srt-win ace_holders ${h.length}: ${h.map((r) => `${short(r.canonical_path)}/${r.kind}/pid${r.pid}`).join(", ").slice(0, 900)}`);
+      console.log(`[probe]   srt-win brokers: ${b.map((r) => r.pid).join(",")}`);
+    } finally { db.close(); }
+  } catch (err) { console.log(`[probe]   srt-win records unreadable: ${err instanceof Error ? err.message : String(err)}`); }
+  console.log(`[probe]   processes: ${ps(`Get-CimInstance Win32_Process | ForEach-Object { $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue; $u = if ($o) { "$($o.User)" } else { '' }; if ($u -like 'moss-sb-*' -or $_.Name -eq 'srt-win.exe') { "$($_.ProcessId)<-$($_.ParentProcessId) $($_.Name) $u" } }`)}`);
+};
 /** One call; a launch refusal (`was refused:`) fails the test there, so no refusal of the fence's own launch can pass
  *  as the fence refusing what the command did. `refusal: true` for the one call that must be refused by the tool. */
 const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal?: boolean; signal?: AbortSignal } = {}) => {
@@ -67,6 +91,7 @@ const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal
   // fail-closed check counts every "-> ok" as a command that ran).
   const how = r.isError ? "error" : input.run_in_background === true ? "started" : "ok";
   console.log(`[e2e] ${t.name} ${JSON.stringify(input.command).slice(0, 120)} -> ${how} in ${Date.now() - started} ms: ${r.text.slice(0, 300).replace(/\s+/g, " ")}`);
+  if (r.text.includes("can't enter")) dumpRefusal(r.text);
   if (o.refusal !== true) expect(r.text).not.toContain("was refused:");
   return r;
 };
