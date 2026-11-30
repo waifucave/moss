@@ -785,6 +785,9 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
   // Folders where ANY file runs (the security review on lane XC's C): IPython's profiles (each `profile_*/startup/*.py`
   // runs at every start, and its config is Python) and oh-my-zsh's `custom/*.zsh`, sourced by every shell.
   d(".ipython"); d(".oh-my-zsh", "custom");
+  // Folders a shell's start file sources whole (Fedora's default `.bashrc` sources every file in `.bashrc.d`; the
+  // same pattern for zsh and the login profile), on every OS a home has them (the coordinator's ruling).
+  d(".bashrc.d"); d(".zshrc.d"); d(".profile.d");
   for (const parts of CONFIG_RUN_LATER) d(".config", ...parts);
   // SSH's files that run or admit something: `rc` runs at each login, `config` holds `ProxyCommand`/`LocalCommand`,
   // `environment` is read by sshd, the keys admit whoever holds them. `known_hosts` stays writable (ssh writes it).
@@ -805,6 +808,9 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
     d("Library", "Application Support", "iTerm2", "Scripts", "AutoLaunch");
     d("Library", "Workflows", "Applications", "Folder Actions");
     d("Library", "Python");
+    // Scripts and services macOS runs from the user's menus and apps (the Script menu, the Services menu, sandboxed
+    // apps' script folders): whole folders (the coordinator's ruling).
+    d("Library", "Scripts"); d("Library", "Services"); d("Library", "Application Scripts");
   } else if (os === "linux") {
     d(".config", "autostart"); d(".config", "systemd", "user"); d(".local", "share", "systemd", "user");
     d(".config", "environment.d"); f(".pam_environment"); f(".xprofile"); f(".xinitrc"); f(".xsession"); f(".xsessionrc");

@@ -44,6 +44,9 @@ const SAMPLES = {
       ".gitconfig", ".config/git/config", ".git-templates/hooks/post-checkout", ".local/bin/ls", "bin/git", ".cargo/bin/x",
       "Library/Python/3.12/lib/python/site-packages/x.pth", ".npmrc", ".yarnrc.yml", ".bunfig.toml", ".cargo/config.toml", ".gradle/init.d/x.gradle",
       ".config/pip/pip.conf", ".pip/pip.conf", ".vimrc", ".config/nvim/init.lua", ".emacs.d/init.el", ".tmux.conf", ".inputrc", ".config/zsh/.zshrc",
+      // Lane XC's C: folders where any file runs or is sourced.
+      ".ipython/profile_default/startup/00.py", ".oh-my-zsh/custom/x.zsh", ".bashrc.d/x.sh", ".zshrc.d/x.zsh", ".profile.d/x.sh",
+      "Library/Scripts/x.scpt", "Library/Services/x.workflow", "Library/Application Scripts/com.example.app/x.scpt",
     ],
     agent: [".codex/config.toml", ".claude/settings.json", ".claude/agents/x.md", ".claude.json", ".gemini/settings.json", ".gemini/extensions/x/gemini-extension.json", ".cursor/mcp.json", ".config/opencode/opencode.json"],
   },
@@ -54,6 +57,7 @@ const SAMPLES = {
       ".pam_environment", ".xprofile", ".xinitrc", ".xsession", ".xsessionrc", ".config/plasma-workspace/env/x.sh", ".config/i3/config",
       ".config/sway/config", ".config/hypr/hyprland.conf", ".config/openbox/autostart", ".bashrc", ".profile", ".cshrc", ".kshrc",
       ".config/nushell/config.nu", ".local/lib/python3.12/site-packages/x.pth", ".gitconfig", ".local/bin/x", ".npmrc", ".vimrc",
+      ".ipython/profile_default/startup/00.py", ".oh-my-zsh/custom/x.zsh", ".bashrc.d/x.sh", ".zshrc.d/x.zsh", ".profile.d/x.sh",
     ],
     agent: [".codex/config.toml", ".claude/settings.local.json", ".claude.json", ".gemini/settings.json"],
   },
