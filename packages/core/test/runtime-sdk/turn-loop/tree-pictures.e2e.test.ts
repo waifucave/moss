@@ -69,7 +69,11 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     mkdirSync(ctx.paths.scratch, { recursive: true });
     const allow: BotDriverDeps["canUseTool"] = () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> });
     const n = c.node;
-    const fence = new MossFence({ home: c.home, mossHome: c.mossHome, temp: tmpdir() });
+    // A temp folder of the test's own: the system's whole temp folder as a write root would have Linux's runtime hold a
+    // folder for every protected name missing under everything there (CI's /tmp: past bubblewrap's 9000 arguments).
+    const temp = join(c.home, "tmp-moss");
+    mkdirSync(temp, { recursive: true });
+    const fence = new MossFence({ home: c.home, mossHome: c.mossHome, temp });
     const level = o.sandboxed;
     const drawn = level === undefined ? {} : {
       sandbox: (x: BotSessionContext) => {
@@ -414,9 +418,7 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
   (process.platform === "darwin" || process.platform === "linux" ? test : test.skip)("a command started before a late run/ entry never reads it (plugin-secrets, any name)", async () => {
     const { alpha, beta } = await twoComputers();
     writeFileSync(join(beta.home, "a.png"), png());
-    // At the default level (run/'s deny is the same at every level; at fully automatic this test cluster's whole home
-    // as a write root gives Linux's bubblewrap more than its 9000 arguments, which refuses the command before it runs).
-    const luna = driverOn(alpha, { sandboxed: () => "ask-risky" });
+    const luna = driverOn(alpha, { sandboxed: () => "automatic" });
     const run = join(alpha.mossHome, "run");
     mkdirSync(run, { recursive: true });
     const secretDir = join(run, "plugin-secrets", "p", "s");
