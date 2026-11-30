@@ -3,7 +3,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { FakeClock, advanceAndSettle } from "../../contracts/fakes/clock";
 import { makeLinkCluster } from "../testing";
-import { LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "../timings";
+import { isContractError } from "../../contracts/common";
+import { LEGACY_IDLE_TIMEOUT_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "../timings";
+import { recordFor } from "../testing";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -69,5 +71,91 @@ describe("a silent link", () => {
     }
     expect(got).toBe(14 * 1024);
     s.end();
+  });
+
+  test("a link carried by a relay keeps the legacy pair: silent for 15 s it is still up, and it reads offline only past 20 s", async () => {
+    const { clock, c, a, b, link } = await pair();
+    c.net.setPath(a.key.publicKey, b.key.publicKey, { kind: "relay", rttMs: 80, relay: "https://relay.test/" });
+    c.net.mute(a.key.publicKey, b.key.publicKey);
+    await advanceAndSettle(clock, 15_000, 250);
+    expect(link.view().up).toBe(true);
+    await advanceAndSettle(clock, LEGACY_IDLE_TIMEOUT_MS - 15_000 + 3_000, 250);
+    expect(link.view().up).toBe(false);
+  });
+
+  test("a phone's link keeps the legacy pair too", async () => {
+    const clock = new FakeClock();
+    // The phone is the test's stand-in: its own side (an app, not this transport) keeps the legacy pair too.
+    const c = await makeLinkCluster(["a", "p"], { clock, pairAll: false, perDevice: { p: { directKeepaliveMs: 5_000, directIdleTimeoutMs: 20_000 } } });
+    closers.push(() => c.close());
+    const a = c.devices.get("a")!;
+    const p = c.devices.get("p")!;
+    await a.registry.add({ ...recordFor(p.key, "p"), kind: "phone", runsCore: false, app: "moss" } as never, { via: "terminal" });
+    await p.registry.add(recordFor(a.key, "a"), { via: "terminal" });
+    a.transport.handle("who", () => "a");
+    p.transport.handle("who", () => "p");
+    const link = await a.transport.connect(p.id);
+    await advanceAndSettle(clock, 500, 250);
+    c.net.mute(a.key.publicKey, p.key.publicKey);
+    await advanceAndSettle(clock, 15_000, 250);
+    expect(link.view().up).toBe(true);
+    await advanceAndSettle(clock, 8_000, 250);
+    expect(link.view().up).toBe(false);
+  });
+});
+
+// What a person's call meets when the peer's machine is busy (the owner's has sat at a load of 300): the call in flight on
+// a link that stalls, and the call that is only slow.
+describe("a call in flight on a busy peer", () => {
+  async function slowPair(ms: number) {
+    const w = await pair();
+    // The handler answers after `ms` of the fake clock, the way a slow tool does.
+    w.b.transport.handle("slow", () => new Promise<string>((resolve) => w.clock.setTimeout(() => resolve("done"), ms)));
+    return w;
+  }
+
+  test("a call that is merely slow (8 s, the link alive) is neither failed nor retried", async () => {
+    const { clock, c, link } = await slowPair(8_000);
+    const dialsBefore = c.net.dials.length;
+    const call = link.request<string>("slow", null);
+    let result: string | undefined;
+    void call.then((r) => (result = r));
+    await advanceAndSettle(clock, 9_000, 250);
+    expect(result).toBe("done");
+    expect(link.view().up).toBe(true);
+    expect(c.net.dials.length).toBe(dialsBefore);
+  });
+
+  test("a peer stalled for 5 s (under the 6 s bound) answers the call afterwards: nothing was lost", async () => {
+    const { clock, c, a, b, link } = await slowPair(1_000);
+    const call = link.request<string>("slow", null);
+    c.net.mute(a.key.publicKey, b.key.publicKey);
+    await advanceAndSettle(clock, 5_000, 250);
+    expect(link.view().up).toBe(true);
+    c.net.unmute(a.key.publicKey, b.key.publicKey);
+    let result: string | undefined;
+    void call.then((r) => (result = r));
+    await advanceAndSettle(clock, 2_000, 250);
+    expect(result).toBe("done");
+  });
+
+  test("a peer stalled for 7 s (over the bound): the call fails offline at about 6 s, is NOT retried, and a new call works once the link is back", async () => {
+    const { clock, c, a, b, link } = await slowPair(1_000);
+    const call = link.request<string>("slow", null);
+    const failure = call.then(() => undefined, (e: unknown) => e);
+    c.net.mute(a.key.publicKey, b.key.publicKey);
+    let failedAt: number | undefined;
+    const t0 = clock.monotonic();
+    void failure.then(() => { failedAt = clock.monotonic() - t0; });
+    await advanceAndSettle(clock, 7_000, 250);
+    const e = await failure;
+    expect(isContractError(e) && e.code === "offline").toBe(true);
+    expect(failedAt).toBeGreaterThanOrEqual(LINK_IDLE_TIMEOUT_MS - 1);
+    expect(failedAt).toBeLessThanOrEqual(LINK_IDLE_TIMEOUT_MS + LINK_KEEPALIVE_MS);
+    // A 7 s wait would have answered it: the stall ends at 7 s, but the call was already failed at about 6 s. The caller's
+    // next call goes through once the link has dialled again.
+    c.net.unmute(a.key.publicKey, b.key.publicKey);
+    await advanceAndSettle(clock, 3_000, 250);
+    await expect(link.request<string>("who", null)).resolves.toBe("b");
   });
 });

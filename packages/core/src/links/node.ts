@@ -242,6 +242,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     epoch: () => main?.lease.highestEpoch() ?? 0,
     epochScope: () => (main?.lease.hasScope() ? main.lease.scopeId() : undefined),
     onPeerEpoch: (peer, epoch, scope) => main?.coordinator.peerEpoch(epoch, scope, peer),
+    log: (line) => console.error(line),
     ...o.transport,
   });
 
