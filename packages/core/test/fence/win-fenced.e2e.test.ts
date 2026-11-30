@@ -26,7 +26,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { BotSessionContext } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
-import { planFromSettings, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsShells } from "../../src/fence/win-fenced";
+import { healRemoveArgs, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsShells } from "../../src/fence/win-fenced";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { resolveEndpoint } from "../../src/platform/transport";
 import { currentUserSid, lockPipeDacl } from "../../src/platform/win-pipe";
@@ -996,6 +996,61 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(readFileSync(join(scratch, "exit27.log"), "utf8").trim().split(/\r?\n/)).toEqual(["ran-once"]);
     rmSync(join(scratch, "exit27.log"), { force: true });
   }, 900_000);
+
+  test("what the heal rests on, asserted where it runs: a pool account's command can't create anything in the user's Temp or the journal's folder; a junction is a link to lstat; icacls /L on a junction leaves the target's deny", async () => {
+    const fwd = (x: string) => x.replace(/\\/g, "/");
+    const run = (cmd: string) => Bun.spawnSync(["cmd", "/d", "/c", cmd], { stdout: "pipe", stderr: "pipe" });
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    // (a) The journal's folder is made by a command's first launch; then a pool account's own commands try to write in it and in Temp itself.
+    expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok");
+    const journal = poolJournalDir(home);
+    expect(existsSync(journal), `the journal's folder ${journal} is made by a command`).toBe(true);
+    for (const dir of [fence.temp, journal]) {
+      const file = join(dir, "moss-probe-a.txt");
+      const sub = join(dir, "moss-probe-a-dir");
+      const said = (await call(tools.Bash!, { command: `echo x > '${fwd(file)}'; echo file-rc=$?; mkdir '${fwd(sub)}'; echo dir-rc=$?`, }, { refusal: true })).text;
+      expect(existsSync(file), `a pool account created ${file}: ${said}`).toBe(false);
+      expect(existsSync(sub), `a pool account created ${sub}: ${said}`).toBe(false);
+      expect(said).not.toContain("file-rc=0");
+      expect(said).not.toContain("dir-rc=0");
+    }
+    // ...and the lists themselves name no pool account and nobody but the owner, SYSTEM and administrators with a write right.
+    for (const dir of [fence.temp, journal]) {
+      const listing = Bun.spawnSync(["icacls", dir], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
+      expect(listing, `ACL of ${dir}`).not.toMatch(/moss-sb-/i);
+      for (const l of listing.split(/\r?\n/)) if (/(Everyone|BUILTIN\\Users|Authenticated Users):/i.test(l)) expect(l, `ACL of ${dir}`).not.toMatch(/\((F|M|W|WD|AD|DC)[,)]|\(I\)\(OI\)\(CI\)\((F|M|W)\)/);
+    }
+    // (b) a junction is a link to lstat, so the heal's walk refuses it and what is under it.
+    const world = join(fence.temp, `moss-e2e-junction-${process.pid}`);
+    rmSync(world, { recursive: true, force: true });
+    mkdirSync(join(world, "target", "inner"), { recursive: true });
+    mkdirSync(join(world, "plain", "inner"), { recursive: true });
+    const junction = join(world, "swapped");
+    expect(run(`mklink /J "${junction}" "${join(world, "target")}"`).exitCode).toBe(0);
+    try {
+      expect(lstatSync(junction).isSymbolicLink()).toBe(true);
+      expect(linkFreeUnder(junction, [world])).toBe(false);
+      expect(linkFreeUnder(join(junction, "inner"), [world])).toBe(false);
+      expect(linkFreeUnder(join(world, "plain", "inner"), [world])).toBe(true);
+      // (c) the heal's own icacls argv on the junction leaves the TARGET's deny entry where it was.
+      const named = ps("$u = Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' } | Select-Object -First 1; \"$($u.Name)|$($u.SID.Value)\"").split("|");
+      const [account, sid] = [named[0]!, named[1]!];
+      expect(sid).toMatch(/^S-1-5-21-/);
+      const target = join(world, "target");
+      const denyOn = (d: string): boolean => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().split(/\r?\n/)
+        .some((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && l.includes("(DENY)") && !l.includes("(I)"));
+      expect(Bun.spawnSync(["icacls", target, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+      expect(denyOn(target)).toBe(true);
+      const [exe, ...args] = healRemoveArgs(process.env.SystemRoot ?? "C:\\Windows", junction, sid);
+      const done = Bun.spawnSync([exe!, ...args], { stdout: "pipe", stderr: "pipe" });
+      console.log(`[e2e] icacls /L on a junction: exit ${done.exitCode}; target's deny still there: ${denyOn(target)}`);
+      expect(denyOn(target), "icacls /remove:d /L on the junction took the target's deny off").toBe(true);
+      Bun.spawnSync(["icacls", target, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
+    } finally {
+      run(`rmdir "${junction}"`);
+      rmSync(world, { recursive: true, force: true });
+    }
+  }, 300_000);
 
   test("evidence for the heal's process look: what `tasklist /v` shows for a running pool command in this job", async () => {
     const r = await call(bgTools.Bash!, { command: "sleep 40; echo done", run_in_background: true });

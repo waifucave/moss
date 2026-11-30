@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, win32 } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
@@ -12,6 +12,8 @@ import {
   type WinFencedDeps,
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
+import { linkFreeUnder, poolJournalDir } from "../../src/fence/win-fenced";
+import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
 const BOT: Extract<Caller, { kind: "session" }> = { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } as Extract<Caller, { kind: "session" }>;
@@ -927,24 +929,26 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     return launcher;
   };
   const launchesOf = (dir: string): string[] => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n"); } catch { return []; } };
-  const healing = (o: { tasklist?: string } = {}) => {
+  const healing = (o: { tasklist?: string; tasklistFor?: number } = {}) => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws-heal-"));
     const removes: string[][] = [];
+    const acls: string[][] = [];
+    let listings = 0;
     let remades = 0;
     const remake = () => { remades++; for (const n of ["1", "2"]) m.files[`moss-sb-aaaaaa-${n}.gen`] = `${remades}${n}`.padEnd(32, "a"); };
     const spawnerFor = (launcher: string) => {
       const exec = m.deps.exec;
       const deps: WinFencedDeps = { ...m.deps, launcher, exec: async (argv, x) => {
         // Both by full path in System32 (never a bare name a planted file could answer to).
-        if (argv[0] === "C:\\Windows\\System32\\icacls.exe") { removes.push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
-        if (argv[0] === "C:\\Windows\\System32\\tasklist.exe") return { code: 0, stdout: o.tasklist ?? "", stderr: "" };
+        if (argv[0] === "C:\\Windows\\System32\\icacls.exe") { (argv.includes("/remove:d") ? removes : acls).push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
+        if (argv[0] === "C:\\Windows\\System32\\tasklist.exe") { listings++; return { code: 0, stdout: o.tasklist !== undefined && (o.tasklistFor === undefined || listings <= o.tasklistFor) ? o.tasklist : "", stderr: "" }; }
         return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, x);
       } };
       return winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
     };
-    const journal = (n: string) => join(m.fence.temp, "moss-pool-denies", `moss-sb-aaaaaa-${n}.json`);
-    return { m, dir, removes, remake, spawnerFor, journal };
+    const journal = (n: string) => join(poolJournalDir(m.fence.home), `moss-sb-aaaaaa-${n}.json`);
+    return { m, dir, removes, acls, listings: () => listings, remake, spawnerFor, journal };
   };
   test.skipIf(process.platform === "win32")("a command stopped under a whole-home deny leaves its account unable to enter its folder: the next lease finds it can't be healed, so the command runs on another account and that account stays out of the pool", async () => {
     const h = healing();
@@ -1012,7 +1016,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     mkdirSync(join(real, "inner"), { recursive: true });
     const linked = join(h.m.home, "swapped");
     symlinkSync(real, linked);
-    mkdirSync(join(h.m.fence.temp, "moss-pool-denies"), { recursive: true });
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
     writeFileSync(h.journal("1"), JSON.stringify({ paths: [join(startup, "sub"), startup, join(linked, "inner"), linked] }));
     const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok", "ok"]));
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
@@ -1022,9 +1026,63 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(touched).toContain(h.m.fence.home); // an ordinary parent is still done
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
+  test.skipIf(process.platform === "win32")("the journal's folder is MOSS's own: made user-only, outside Temp, the MOSS home, every root a command can be handed and the fenced set", async () => {
+    const h = healing();
+    const f = h.m.fence;
+    const dir = poolJournalDir(f.home);
+    const under = (x: string, root: string) => x.toLowerCase() === root.toLowerCase() || x.toLowerCase().startsWith(root.toLowerCase().replace(/[\\/]+$/, "") + "\\");
+    const sessionTemp = join(f.temp, "moss-any-session");
+    // The roots a command can ever be handed from the home itself, and from its temp: none holds the journal (nor is it held by one).
+    const handed = windowsRoots([f.home, f.temp], { home: f.home, temp: f.temp, sessionTemp, homeFolders: () => ordinaryTopFolders(f.home, { os: "windows", mossHome: f.mossHome, pathFolders: [] }) });
+    for (const root of handed) { expect(under(dir, root)).toBe(false); expect(under(root, dir)).toBe(false); }
+    expect(under(dir, f.temp)).toBe(false);
+    expect(under(dir, f.mossHome)).toBe(false);
+    for (const p of profileExcludeCandidates(f)) { expect(under(dir, p)).toBe(false); expect(under(p, dir)).toBe(false); }
+    // Made on a command's first launch, with a user-only list.
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(h.acls.some((a) => a[1] === dir && a.includes("/inheritance:r") && a.includes("*S-1-5-21-1:(OI)(CI)F") && a.includes("*S-1-5-18:(OI)(CI)F"))).toBe(true);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a link at the journal's folder or the parent MOSS made is never used: nothing is written through it", async () => {
+    const h = healing();
+    const dir = poolJournalDir(h.m.fence.home);
+    const elsewhere = join(h.dir, "elsewhere");
+    mkdirSync(join(elsewhere, "pool-denies"), { recursive: true });
+    mkdirSync(dirname(dirname(dir)), { recursive: true });
+    symlinkSync(elsewhere, dirname(dir)); // the parent MOSS makes is a link
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(readdirSync(join(elsewhere, "pool-denies"))).toEqual([]);
+    expect(h.acls).toHaveLength(0);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("linkFreeUnder: a link at the path, or in a folder above it, is refused; an ordinary path is not", () => {
+    const h = healing();
+    const home = h.m.fence.home;
+    mkdirSync(join(h.dir, "target", "inner"), { recursive: true });
+    mkdirSync(join(home, "plain", "inner"), { recursive: true });
+    symlinkSync(join(h.dir, "target"), join(home, "swapped"));
+    expect(linkFreeUnder(join(home, "plain", "inner"), [home])).toBe(true);
+    expect(linkFreeUnder(join(home, "swapped"), [home])).toBe(false);
+    expect(linkFreeUnder(join(home, "swapped", "inner"), [home])).toBe(false);
+    expect(linkFreeUnder(join(h.dir, "target"), [home])).toBe(false); // outside every root
+    rmSync(h.dir, { recursive: true, force: true });
+  });
+  test.skipIf(process.platform === "win32")("a process still listed as the account is looked for once more after a second: gone by then, the heal goes ahead", async () => {
+    const row = '"srt-runner.exe","812","Services","0","9,000 K","Running","HOST\\moss-sb-aaaaaa-1","0:00:01","N/A"\r\n';
+    const h = healing({ tasklist: row, tasklistFor: 1 });
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok", "ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(h.listings()).toBe(2);
+    expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1"]); // the proof, then the command: not left out
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
   test.skipIf(process.platform === "win32")("a heal is refused while the account is leased: the command runs on the other account and nothing is removed", async () => {
     const h = healing();
-    mkdirSync(join(h.m.fence.temp, "moss-pool-denies"), { recursive: true });
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
     writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
     const held = h.m.deps.leases().tryLock(poolStateFiles(h.m.deps.leasesDir, "moss-sb-aaaaaa-1").lock); // another command of that account runs
     expect(held).not.toBeNull();
@@ -1038,7 +1096,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   }, 30_000);
   test.skipIf(process.platform === "win32")("a heal is refused while a process runs as the account: nothing is removed, the account is left out and the command runs on the other", async () => {
     const h = healing({ tasklist: '"srt-runner.exe","812","Services","0","9,000 K","Running","HOST\\moss-sb-aaaaaa-1","0:00:01","N/A"\r\n' });
-    mkdirSync(join(h.m.fence.temp, "moss-pool-denies"), { recursive: true });
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
     writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
     const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });

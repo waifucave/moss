@@ -52,7 +52,7 @@ import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE } from "./spelling";
 import { randomBytes } from "node:crypto";
 import { closeSync, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
-import { join, win32 } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -164,6 +164,31 @@ export function windowsRoots(roots: readonly string[], o: { home: string; temp: 
     out.push(r);
   }
   return uniq(out);
+}
+
+/** Where the heal's journal lives: MOSS's own folder under the user's AppData\Local (the daemon has no other per-user machine state on
+ *  Windows; the app installs under AppData\Local\Programs, the pool's records are ProgramData's, srt-win's are its own). */
+export function poolJournalDir(home: string): string { return join(home, "AppData", "Local", "MOSS", "pool-denies"); }
+
+/** The heal's one command per path: take the explicit DENY entries of `sid` off `path` (the object itself, never a link's target: `/L`). */
+export function healRemoveArgs(systemRoot: string, path: string, sid: string): string[] {
+  return [win32.join(systemRoot, "System32", "icacls.exe"), path, "/remove:d", `*${sid}`, "/L"];
+}
+
+/** Whether `x` and every folder from its allowed root (the longest of `roots` that holds it) down to it is a plain folder or file, not a
+ *  link or junction (lstat reports a junction as a link): `icacls` would follow one. A path outside every root, or that can't be read, is not. */
+export function linkFreeUnder(x: string, roots: readonly string[]): boolean {
+  const root = roots.filter((rt) => insideFolded(x, rt)).sort((a, b) => b.length - a.length)[0];
+  if (root === undefined) return false;
+  let p = x;
+  for (let i = 0; i < 64; i++) {
+    try { if (lstatSync(p).isSymbolicLink()) return false; } catch { return false; }
+    if (foldedSpelling(p) === foldedSpelling(root)) return true;
+    const up = win32.dirname(p);
+    if (up === p) return false;
+    p = up;
+  }
+  return false;
 }
 
 const GLOB = /[*?[\]{}]/;
@@ -787,16 +812,41 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
   const leftOut = new Set<string>();
   /** The paths a command stamped per-exec denies on, kept from just before its launch until its launcher ended on its own (the
    *  holds it took are its own, released by its own exit): a command ended from outside (a stop, a time limit) leaves the file, and
-   *  the next lease of that account finds it. One file per account, in a folder of the user's temp (the owner's: no pool account has
-   *  a right there; and not in the MOSS home, where a new file changes the fenced set the profile grant follows and would make a new
-   *  grant). A journal lost to a temp cleanup only costs the hint: a refusal on the folder heals the account all the same. */
-  const journalDir = join(fence.temp, "moss-pool-denies");
+   *  the next lease of that account finds it. One file per account, in `poolJournalDir`: MOSS's own folder under the user's
+   *  AppData\Local (a user-only ACL set when it is made), outside the MOSS home (a new file there changes the fenced set the
+   *  profile grant follows), outside the user's Temp (a command's own temp folders live there) and outside every root a command is
+   *  granted. A folder or a parent that is not a plain folder (a link) is not used: no journal, and the refusal on the folder heals
+   *  the account all the same. */
+  const journalDir = poolJournalDir(fence.home);
+  const journalParent = dirname(journalDir);
   const journalFile = (principal: string): string => join(journalDir, `${principal.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
-  const writeJournal = (principal: string, paths: readonly string[]): void => {
-    try { mkdirSync(journalDir, { recursive: true }); writeFileSync(journalFile(principal), JSON.stringify({ paths })); } catch { /* the retry on exit 27 is the net */ }
+  const plainFolder = (d: string): boolean => { try { const st = lstatSync(d); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; } };
+  const journalOk = (): boolean => plainFolder(journalParent) && plainFolder(journalDir);
+  /** The journal's folder, made if it isn't there (user and SYSTEM only), or false when it can't be used. */
+  const ensureJournal = async (): Promise<boolean> => {
+    if (journalOk()) return true;
+    try { lstatSync(journalDir); return false; } catch { /* not there: made below */ }
+    const parentThere = plainFolder(journalParent);
+    try { if (!parentThere) { try { lstatSync(journalParent); return false; } catch { mkdirSync(journalParent, { recursive: true }); } } mkdirSync(journalDir); } catch { return false; }
+    if (!journalOk()) return false;
+    if (deps.ownerSid !== null) {
+      for (const d of parentThere ? [journalDir] : [journalParent, journalDir]) {
+        const done = await deps.exec([win32.join(deps.systemRoot, "System32", "icacls.exe"), d, "/inheritance:r", "/grant:r", `*${deps.ownerSid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"], { timeoutMs: 30_000 });
+        if (done.code !== 0) return false;
+      }
+    }
+    return journalOk();
   };
-  const clearJournal = (principal: string): void => { try { rmSync(journalFile(principal), { force: true }); } catch { /* a stale one only costs a heal */ } };
+  const writeJournal = async (principal: string, paths: readonly string[]): Promise<void> => {
+    try {
+      if (!(await ensureJournal())) return;
+      try { if (!lstatSync(journalFile(principal)).isFile()) rmSync(journalFile(principal), { recursive: true, force: true }); } catch { /* not there */ }
+      writeFileSync(journalFile(principal), JSON.stringify({ paths }));
+    } catch { /* the refusal on the folder is the net */ }
+  };
+  const clearJournal = (principal: string): void => { if (!journalOk()) return; try { rmSync(journalFile(principal), { force: true }); } catch { /* a stale one only costs a heal */ } };
   const readJournal = (principal: string): string[] | null => {
+    if (!journalOk()) return null;
     let text: string;
     try {
       // A regular file of a sane size only: a link or a huge file at its path is not a journal of ours (the heal then covers the
@@ -1023,7 +1073,7 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
           const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead, denyWrite, env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid });
           if ("refused" in built) return refuse(built.refused);
           // The paths about to carry this account's per-exec denies, kept until its launcher ends on its own.
-          writeJournal(lease.principal, [...denyRead, ...denyWrite]);
+          await writeJournal(lease.principal, [...denyRead, ...denyWrite]);
           // Rule 7's snapshot: the git places under the roots as they are now.
           const places = gitPlaces(roots);
           const configBefore = snapshotFiles(places.configs);
@@ -1160,28 +1210,21 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
   async function healAccount(principal: string, sid: string, journaled: readonly string[], verify: () => Promise<string | null>): Promise<string | null> {
     if (!/^S-1-5-21-[0-9-]+$/.test(sid)) return "its SID isn't one of a local account";
     const system32 = win32.join(deps.systemRoot, "System32");
-    const listed = await deps.exec([win32.join(system32, "tasklist.exe"), "/v", "/fo", "csv", "/nh"], { timeoutMs: 60_000 });
-    if (listed.code !== 0) return "the running processes couldn't be listed";
-    const who = principal.toLowerCase();
-    if (listed.stdout.split(/\r?\n/).some((line) => { const cols = line.split('","'); const user = (cols[6] ?? "").replace(/"/g, "").toLowerCase(); return user === who || user.endsWith(`\\${who}`); })) {
-      return "a process still runs as it";
-    }
-    const roots = [fence.mossHome, fence.home, fence.temp];
-    const linkFree = (x: string): boolean => {
-      const root = roots.filter((rt) => insideFolded(x, rt)).sort((a, b) => b.length - a.length)[0];
-      if (root === undefined) return false;
-      let p = x;
-      for (let i = 0; i < 64; i++) {
-        try { if (lstatSync(p).isSymbolicLink()) return false; } catch { return false; }
-        if (foldedSpelling(p) === foldedSpelling(root)) return true;
-        const up = win32.dirname(p);
-        if (up === p) return false;
-        p = up;
-      }
-      return false;
+    // A row for the account: it is looked at again after a second (a process of the command that just ended can still be going down)
+    // before the account is refused and left out of the pool.
+    const runningAsIt = async (): Promise<string | null> => {
+      const listed = await deps.exec([win32.join(system32, "tasklist.exe"), "/v", "/fo", "csv", "/nh"], { timeoutMs: 60_000 });
+      if (listed.code !== 0) return "the running processes couldn't be listed";
+      const who = principal.toLowerCase();
+      return listed.stdout.split(/\r?\n/).some((line) => { const cols = line.split('","'); const user = (cols[6] ?? "").replace(/"/g, "").toLowerCase(); return user === who || user.endsWith(`\\${who}`); })
+        ? "a process still runs as it" : null;
     };
+    let busy = await runningAsIt();
+    if (busy === "a process still runs as it") { await Bun.sleep(1_000); busy = await runningAsIt(); }
+    if (busy !== null) return busy;
+    const roots = [fence.mossHome, fence.home, fence.temp];
     const allowed = (x: string): boolean => (win32.isAbsolute(x) || x.startsWith("/"))
-      && foldedSpelling(x) !== UNJUDGEABLE && !/[*?<>|"]/.test(x) && !isStartupPath(x) && roots.some((root) => insideFolded(x, root)) && linkFree(x);
+      && foldedSpelling(x) !== UNJUDGEABLE && !/[*?<>|"]/.test(x) && !isStartupPath(x) && roots.some((root) => insideFolded(x, root)) && linkFreeUnder(x, roots);
     const targets: string[] = [];
     for (const raw of [fence.mossHome, ...journaled]) {
       if (typeof raw !== "string" || raw === "") continue;
@@ -1189,7 +1232,7 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
       if (targets.length >= 2_000) break;
     }
     for (const x of targets) {
-      const done = await deps.exec([win32.join(system32, "icacls.exe"), x, "/remove:d", `*${sid}`, "/L"], { timeoutMs: 60_000 });
+      const done = await deps.exec(healRemoveArgs(deps.systemRoot, x, sid), { timeoutMs: 60_000 });
       if (done.code !== 0) return `removing its denies from ${x} failed (icacls exit ${done.code})`;
     }
     return verify();
