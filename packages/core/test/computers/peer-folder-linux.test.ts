@@ -155,7 +155,7 @@ describe("the Linux folder spawner: the peer fence's policy, nothing widened", (
     const r = await exec.run("Bash", { command: "true" }, ctx(w.project, { folder: w.project }));
     // What the engine's notice keys on: the computer, the folder and which kind of problem.
     expect(abouts).toEqual([{ computer: "Laptop", folder: w.project, what: "unchecked" }]);
-    expect(notices).toEqual([`A command from Laptop made more in ${w.project} than MOSS could check. Look there before you run git or open it in an editor.`]);
+    expect(notices).toEqual(["A command from another computer left files MOSS couldn't check. Look there before you run git or open it in an editor."]);
     // The exit code kept, the plain line first, an error to the asking bot.
     expect(r.isError).toBe(true);
     expect(r.output).toMatchObject({ code: 0, notClean: true, stdout: "o" });
@@ -168,21 +168,20 @@ describe("the Linux folder spawner: the peer fence's policy, nothing widened", (
     expect(notices.length).toBe(2);
   });
 
-  test("a path that couldn't be moved aside: named, clamped and escaped; one only in the call's temp root says nothing", async () => {
+  test("a path that couldn't be moved aside: the sentence is MOSS's fixed words with no name in it (the file goes in `about`); one only in the call's temp root says nothing", async () => {
     const w = world();
     const odd = join(w.project, `a\n${"x".repeat(300)}`, ".git");
     const run = (problems: { unswept: { root: string; why: string }[]; notMoved: { path: string; why: string }[] }) => {
       const spawner: FencedSpawner = { available: true, run: async (): Promise<FencedRunResult> => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh", endProblems: problems }) };
       const notices: string[] = [];
-      const exec = fencedExecutor({ spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "linux", peerSpawner: () => spawner, peerFloor: { userHome: w.home, mossHome: w.moss, os: "linux", pathFolders: () => [] }, holderNotice: (x) => notices.push(x) });
-      return exec.run("Bash", { command: "true" }, ctx(w.project, { folder: w.project })).then((r) => ({ r, notices }));
+      const abouts: { file?: string; computer: string }[] = [];
+      const exec = fencedExecutor({ spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "linux", peerSpawner: () => spawner, peerFloor: { userHome: w.home, mossHome: w.moss, os: "linux", pathFolders: () => [] }, holderNotice: (x, about) => { notices.push(x); abouts.push(about); } });
+      return exec.run("Bash", { command: "true" }, ctx(w.project, { folder: w.project })).then((r) => ({ r, notices, abouts }));
     };
     const a = await run({ unswept: [], notMoved: [{ path: odd, why: "EACCES" }] });
     expect(a.notices.length).toBe(1);
-    expect(a.notices[0]).toStartWith(`A command from Laptop left ${join(w.project, "a?")}`);
-    expect(a.notices[0]!.split("\n").length).toBe(1);
-    expect(a.notices[0]).toContain("…");
-    expect(a.notices[0]).toContain("that MOSS couldn't move aside. Look there before you run git or open it in an editor.");
+    expect(a.notices[0]).toBe("A command from another computer left a file MOSS couldn't move aside. Look there before you run git or open it in an editor.");
+    expect(a.abouts[0]).toMatchObject({ computer: "Laptop", file: odd });
     const b = await run({ unswept: [], notMoved: [{ path: join(w.tmp, "peer-x", ".git"), why: "EACCES" }] });
     expect(b.notices).toEqual([]);
     expect(b.r.isError).toBe(false);

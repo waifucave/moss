@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allowedEvents, allowedMethods, MOSS_ROLES, peerCallVerdict, type Caller } from "@waifucave/moss-protocol";
 import { OWNER_SCOPED_EVENTS, sendCoreEvent } from "../../ipc/core-events";
-import type { MossConn } from "../../ipc/moss";
+import { isWindowConn, type MossConn } from "../../ipc/moss";
 import { noticeMethods } from "../rpc";
 import { EngineNoticeStore } from "../store";
 
@@ -58,20 +58,21 @@ describe("who may call the notices", () => {
 
   test("the event reaches an app that subscribed and no layer, plugin host, remote, web, peer, cli or bridge, whatever they subscribed to", () => {
     const got = new Map<string, number>();
-    const mk = (role: string, caller: Caller): MossConn => ({
-      connId: got.size + 1, role, caller, features: [], clientName: role, areas: new Set(["app", "plugins", "approvals", "devices", "sessions", "computers"]), follows: new Map(), send: () => "x",
+    const mk = (role: string, caller: Caller, program?: string): MossConn => ({
+      connId: got.size + 1, role, caller, ...(program === undefined ? {} : { program }), features: [], clientName: role, areas: new Set(["app", "plugins", "approvals", "devices", "sessions", "computers"]), follows: new Map(), send: () => "x",
       notify: () => { got.set(role, (got.get(role) ?? 0) + 1); },
     }) as unknown as MossConn;
     const conns = [
-      mk("app", { kind: "user", client: "app" }), mk("layer", { kind: "plugin", pluginId: "luna" }), mk("plugin-host", { kind: "plugin", pluginId: "luna" }),
+      mk("app", { kind: "user", client: "app" }, "moss"), mk("app", { kind: "user", client: "app" }, "host"), mk("app", { kind: "user", client: "app" }), mk("layer", { kind: "plugin", pluginId: "luna" }), mk("plugin-host", { kind: "plugin", pluginId: "luna" }),
       mk("cli", { kind: "user", client: "cli" }), mk("bridge", { kind: "core" }), mk("remote", { kind: "user", client: "ios" }),
       mk("web", { kind: "user", client: "web" }), mk("peer", { kind: "peer", device: "dev_abcdef12" }),
     ];
     const n = sendCoreEvent({ connections: () => conns, pluginCapabilities: () => ["approvals", "plugins.read", "devices.manage"] }, {
       type: "notice_changed", ts: 5, gone: false, notices: [{ id: "n-1", kind: "two-relays", text: "x", first: 1, at: 1, count: 1, seen: false }],
-    });
+    }, { to: isWindowConn });
     expect(n).toBe(1);
     expect([...got.keys()]).toEqual(["app"]);
+    expect(got.get("app")).toBe(1); // the window alone: not the host, not an app that says no program
     expect(OWNER_SCOPED_EVENTS.has("notice_changed")).toBe(false);
   });
 });

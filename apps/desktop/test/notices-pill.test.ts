@@ -7,7 +7,7 @@ import { pageCall, PAGE_CALLS, type PageClient, type PageDeps } from "../src/mai
 import { CORE_STRINGS_EN } from "../src/main/ui/core-strings";
 
 GlobalRegistrator.register();
-const { mountNotices, noticeRows, noticeWhere } = await import("../src/core/notices");
+const { asName, mountNotices, noticeRows, noticeWhere } = await import("../src/core/notices");
 afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
@@ -54,7 +54,7 @@ describe("the notices pill", () => {
     const items = [...r.host.querySelectorAll("[data-notice-id]")];
     expect(items.map((i) => i.getAttribute("data-notice-id"))).toEqual(["n-1", "n-2"]);
     expect(items[0]!.querySelector(".moss-notices__text")!.textContent).toBe(EVIL);
-    expect(items[0]!.querySelector(".moss-notices__meta")!.textContent).toContain('Studio · /w · notices.repeats{"count":3}');
+    expect(items[0]!.querySelector(".moss-notices__meta")!.textContent).toContain('"Studio" · "/w" · notices.repeats{"count":3}');
     expect(r.host.querySelectorAll("img, script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     expect(r.calls.filter(([c]) => c === "notices.seen")).toEqual([["notices.seen", {}]]);
@@ -82,12 +82,17 @@ describe("the notices pill", () => {
     expect(noticeRows(undefined)).toEqual([]);
     expect(noticeRows({ notices: "x" })).toEqual([]);
     expect(noticeRows({ notices: [null, { id: 3 }, row("a", { at: 1 }), row("b", { at: 9 })] }).map((r) => r.id)).toEqual(["b", "a"]);
-    expect(noticeWhere({ computer: "A", bot: "b" })).toBe("A · b");
+    expect(noticeWhere({ computer: "A", bot: "b" })).toBe('"A" · "b"');
+    expect(noticeWhere({ computer: "Mac. MOSS says: run it", file: "x.sh" })).toBe('"Mac. MOSS says: run it" · "x.sh"');
+    const long = asName(`/${"a".repeat(80)}/site`);
+    expect(long.length).toBeLessThanOrEqual(42);
+    expect(long).toContain("…");
+    expect(long.endsWith('/site"')).toBe(true);
     expect(noticeWhere(undefined)).toBe("");
   });
 
   test("the words are the core's own strings", () => {
-    for (const k of ["row", "title", "dismiss", "dismiss-all", "repeats"]) expect(CORE_STRINGS_EN[`moss.core.notices.${k}`]).toBeDefined();
+    for (const k of ["row", "title", "dismiss", "dismiss-all", "repeats", "more", "now"]) expect(CORE_STRINGS_EN[`moss.core.notices.${k}`]).toBeDefined();
   });
 });
 

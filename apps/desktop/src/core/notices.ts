@@ -5,7 +5,7 @@
 // text, never as markup. Draws in the main window only, never a surface's: the island is for when no window is in front.
 import type { Call, Translate } from "./pages";
 
-export interface NoticeRow { id: string; text: string; where?: { computer?: string; folder?: string; bot?: string }; at: number; count: number; seen: boolean }
+export interface NoticeRow { id: string; text: string; where?: { computer?: string; folder?: string; file?: string; bot?: string }; at: number; count: number; more?: number; seen: boolean }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -14,19 +14,26 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
   return e;
 }
 
-/** A time beside a notice: "now", minutes, the hour today, else the date. */
-export function noticeTime(at: number, now: number = Date.now()): string {
+/** A time beside a notice: `justNow` (the core's own word), minutes, the hour today, else the date. */
+export function noticeTime(at: number, justNow: string, now: number = Date.now()): string {
   const d = now - at;
-  if (d < 60_000) return "now";
+  if (d < 60_000) return justNow;
   if (d < 60 * 60_000) return `${Math.floor(d / 60_000)}m`;
   const then = new Date(at);
   if (then.toDateString() === new Date(now).toDateString()) return then.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return then.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-/** What a notice is about as one plain line: the computer, the folder and the bot it names. */
+/** A name shown as a value: in quotes, cut in the middle past `max` characters. */
+export function asName(value: string, max = 40): string {
+  const chars = [...value];
+  const cut = chars.length <= max ? value : `${chars.slice(0, Math.ceil((max - 1) / 2)).join("")}…${chars.slice(chars.length - Math.floor((max - 1) / 2)).join("")}`;
+  return `"${cut}"`;
+}
+
+/** What a notice is about as one plain line: the computer, folder, file and bot it names, each a quoted name. */
 export function noticeWhere(w: NoticeRow["where"]): string {
-  return [w?.computer, w?.folder, w?.bot].filter((x): x is string => typeof x === "string" && x !== "").join(" · ");
+  return [w?.computer, w?.folder, w?.file, w?.bot].filter((x): x is string => typeof x === "string" && x !== "").map((x) => asName(x)).join(" · ");
 }
 
 /** What the list's rows and count are, from what the engine answered: only well-formed rows, newest first. */
@@ -37,7 +44,7 @@ export function noticeRows(raw: unknown): NoticeRow[] {
   for (const n of list) {
     const r = (n ?? {}) as Partial<NoticeRow>;
     if (typeof r.id !== "string" || typeof r.text !== "string" || typeof r.at !== "number") continue;
-    rows.push({ id: r.id, text: r.text, ...(r.where !== undefined && typeof r.where === "object" ? { where: r.where } : {}), at: r.at, count: typeof r.count === "number" && r.count > 1 ? r.count : 1, seen: r.seen === true });
+    rows.push({ id: r.id, text: r.text, ...(r.where !== undefined && typeof r.where === "object" ? { where: r.where } : {}), at: r.at, count: typeof r.count === "number" && r.count > 1 ? r.count : 1, ...(typeof r.more === "number" && r.more > 0 ? { more: r.more } : {}), seen: r.seen === true });
   }
   return rows.sort((a, b) => b.at - a.at);
 }
@@ -54,7 +61,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
     if (open) {
       const list = el("ul", { class: "moss-notices__list" });
       for (const r of rows) {
-        const meta = [noticeWhere(r.where), r.count > 1 ? t("notices.repeats", { count: r.count }) : "", noticeTime(r.at)].filter((x) => x !== "").join(" · ");
+        const meta = [noticeWhere(r.where), r.count > 1 ? t("notices.repeats", { count: r.count }) : "", r.more !== undefined ? t("notices.more", { count: r.more }) : "", noticeTime(r.at, t("notices.now"))].filter((x) => x !== "").join(" · ");
         const x = el("button", { type: "button", class: "moss-notices__x", "aria-label": t("notices.dismiss"), title: t("notices.dismiss"), "data-notice-dismiss": "" }, "×");
         x.addEventListener("click", () => void call("notices.dismiss", { id: r.id }).then(refresh, refresh));
         list.append(el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, r.text), el("p", { class: "moss-notices__meta" }, meta), x));

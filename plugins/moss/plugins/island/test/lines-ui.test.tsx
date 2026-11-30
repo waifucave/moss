@@ -184,3 +184,34 @@ describe("the first line on the closed strip (the owner's ruling: only when MOSS
     expect(work.size).toBe(0);
   });
 });
+
+describe("the engine's notice line and the window in front", () => {
+  // The engine answers `moss/engine-notices` for the island (packages/core engine-notices/island.ts). It is asked and drawn only
+  // while no window of the product is in front: the island's own rule (`mainFront` turns every mode off), pinned with it here.
+  const answer = { "moss/engine-notices": { text: "Two relays are on. Turn one off.", icon: "info" } } as Record<string, unknown>;
+  const draw = async (mainFront: boolean) => {
+    const s = source({ entries: [{ pluginId: "moss", entryId: "engine-notices" }], answers: answer });
+    const view = render(
+      <SealedKitContext.Provider value={kit}>
+        <Island shape={NOTCH} cards={[]} alwaysOpen lines={s.src} mainFront={mainFront} timers={timers} />
+      </SealedKitContext.Provider>,
+    );
+    await settle();
+    return { s, view };
+  };
+
+  test("no window in front: the line is asked for and drawn", async () => {
+    const { s, view } = await draw(false);
+    expect(s.calls).toContain("moss/engine-notices");
+    expect(view.container.querySelector(".clv-line-text")?.textContent).toBe("Two relays are on. Turn one off.");
+    view.unmount();
+  });
+
+  test("a window in front: nothing is asked for and nothing is drawn", async () => {
+    const { s, view } = await draw(true);
+    expect(s.calls).toEqual([]);
+    expect(view.container.querySelector(".clv-line")).toBeNull();
+    expect(view.container.textContent).not.toContain("Two relays");
+    view.unmount();
+  });
+});

@@ -17,11 +17,11 @@ function make(h: string, extra: { max?: number } = {}) {
   let t = 1_000;
   const changes: { notices: EngineNotice[]; gone: boolean }[] = [];
   const logs: string[] = [];
-  const store = new EngineNoticeStore({ home: h, now: () => (t += 10), emit: (c) => changes.push(c), log: (l) => logs.push(l), ...extra });
+  const store = new EngineNoticeStore({ home: h, now: () => (t += 10), minIntervalMs: 0, emit: (c) => changes.push(c), log: (l) => logs.push(l), ...extra });
   return { store, changes, logs };
 }
 
-const unchecked = (computer = "Studio", folder = "/work/app") => ({ kind: "peer-folder-unchecked", text: `A command from ${computer} made more in ${folder} than MOSS could check.`, where: { computer, folder } });
+const unchecked = (computer = "Studio", folder = "/work/app") => ({ kind: "peer-folder-unchecked", text: "A command from another computer left files MOSS couldn't check.", where: { computer, folder } });
 
 describe("the engine's notices", () => {
   test("add keeps a plain notice, unseen, and tells the apps", () => {
@@ -122,5 +122,38 @@ describe("the engine's notices", () => {
     const { store, logs } = make(join(h, "afile")); // the home is a file: nothing can be made under it
     expect(store.add(unchecked())).toBeDefined();
     expect(logs.some((l) => l.includes("couldn't be saved"))).toBe(true);
+  });
+
+  test("one computer's notices of one kind keep the newest few apart and fold older ones into a count; other kinds and computers are untouched", () => {
+    const { store, changes } = make(home());
+    store.add({ kind: "two-relays", text: "Two relays are on." });
+    store.add(unchecked("Other", "/o"));
+    for (let i = 0; i < 25; i++) store.add(unchecked("Flood", `/f${i}`));
+    const { notices } = store.list();
+    const flood = notices.filter((n) => n.where?.computer === "Flood");
+    expect(flood).toHaveLength(10);
+    expect(flood.map((n) => n.where!.folder)).toEqual(Array.from({ length: 10 }, (_, i) => `/f${24 - i}`));
+    // The 15 older ones are counted on the oldest kept.
+    expect(flood.at(-1)!.more).toBe(15);
+    expect(flood.slice(0, -1).every((n) => n.more === undefined)).toBe(true);
+    expect(notices.some((n) => n.kind === "two-relays")).toBe(true);
+    expect(notices.some((n) => n.where?.computer === "Other")).toBe(true);
+    expect(changes.some((c) => c.gone)).toBe(true);
+  });
+
+  test("a burst writes the file and tells the apps once per interval, then once more at the end", async () => {
+    const h = home();
+    const changes: { notices: EngineNotice[]; gone: boolean }[] = [];
+    const store = new EngineNoticeStore({ home: h, minIntervalMs: 50, emit: (c) => changes.push(c) });
+    for (let i = 0; i < 30; i++) store.add({ kind: "k", text: `n${i}`, where: { computer: `c${i}` } });
+    expect(changes.length).toBeLessThanOrEqual(1);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(changes.filter((c) => !c.gone).flatMap((c) => c.notices).length).toBe(30);
+    expect(changes.length).toBeLessThanOrEqual(2);
+    expect(JSON.parse(readFileSync(noticesPath(h), "utf8")).notices).toHaveLength(30);
+    // flush() writes a waiting change at once.
+    store.add({ kind: "k", text: "late", where: { computer: "late" } });
+    store.flush();
+    expect(JSON.parse(readFileSync(noticesPath(h), "utf8")).notices).toHaveLength(31);
   });
 });

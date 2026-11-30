@@ -27,6 +27,8 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.notices.dismiss": "Dismiss",
   "moss.core.notices.dismiss-all": "Dismiss all",
   "moss.core.notices.repeats": "said {count} times",
+  "moss.core.notices.more": "and {count} more",
+  "moss.core.notices.now": "now",
   "moss.core.root.empty-safe": "Nothing fills this window, even in safe mode.",
   "moss.core.root.failed": "The window could not be drawn: {error}",
   "moss.core.root.stopped": "MOSS's window stopped drawing. Its layer will start again when you reload.",

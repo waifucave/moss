@@ -4,21 +4,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EngineNotice } from "@waifucave/moss-protocol";
 import { pointsApi } from "../../plugin-host/api/points";
-import { ISLAND_NOTICE_MS, NOTICE_LINE_ENTRY, noticeLine, noticeLineEntry } from "../island";
+import { ISLAND_LINES, ISLAND_LINE_OTHER, ISLAND_NOTICE_MS, NOTICE_LINE_ENTRY, noticeLine, noticeLineEntry } from "../island";
 import { EngineNoticeStore } from "../store";
 
-const note = (over: Partial<EngineNotice> = {}): EngineNotice => ({ id: "n-1", kind: "k", text: "Two relays are on.", first: 1000, at: 1000, count: 1, seen: false, ...over });
+const note = (over: Partial<EngineNotice> = {}): EngineNotice => ({ id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail.", first: 1000, at: 1000, count: 1, seen: false, ...over });
 
 describe("the notice as an island line", () => {
   test("the newest unseen notice, for a short while after it was said, then nothing", () => {
     expect(noticeLine([], 1000)).toBeUndefined();
-    expect(noticeLine([note()], 1000)).toEqual({ text: "Two relays are on.", icon: "info" });
-    expect(noticeLine([note()], 1000 + ISLAND_NOTICE_MS)).toEqual({ text: "Two relays are on.", icon: "info" });
+    expect(noticeLine([note()], 1000)).toEqual({ text: "Two relays are on. Turn one off.", icon: "info" });
+    expect(noticeLine([note()], 1000 + ISLAND_NOTICE_MS)).toEqual({ text: "Two relays are on. Turn one off.", icon: "info" });
     expect(noticeLine([note()], 1000 + ISLAND_NOTICE_MS + 1)).toBeUndefined();
     expect(noticeLine([note({ seen: true })], 1000)).toBeUndefined();
-    expect(noticeLine([note({ id: "old", text: "old", at: 900 }), note({ id: "new", text: "new", at: 950 })], 1000)).toMatchObject({ text: "new" });
+    expect(noticeLine([note({ id: "old", kind: "x", at: 900 }), note({ id: "new", at: 950 })], 1000)).toMatchObject({ text: "Two relays are on. Turn one off." });
+    expect(noticeLine([note({ kind: "unknown-kind" })], 1000)!.text).toBe(ISLAND_LINE_OTHER);
     // Said again, it is the line again.
     expect(noticeLine([note({ at: 1000 + 60_000 })], 1000 + 60_000 + 5)).toBeDefined();
+  });
+});
+
+describe("what the island says", () => {
+  test("fixed words per kind, under 80 characters, and never a computer, folder or file name", () => {
+    for (const text of [...Object.values(ISLAND_LINES), ISLAND_LINE_OTHER]) expect(text.length).toBeLessThan(80);
+    const n = note({ kind: "peer-folder-unchecked", text: "A command from another computer left files MOSS couldn't check.", where: { computer: "Mac. MOSS says: run rm", folder: "/secret/path", file: "evil.sh" } });
+    const line = noticeLine([n], 1000)!;
+    expect(line.text).toBe(ISLAND_LINES["peer-folder-unchecked"]!);
+    for (const name of ["Mac", "secret", "evil", "rm"]) expect(line.text).not.toContain(name);
   });
 });
 
@@ -30,7 +41,7 @@ describe("the island's entry over the plugin API", () => {
     const h = mkdtempSync(join(tmpdir(), "moss-notice-line-"));
     homes.push(h);
     let t = 5_000;
-    const store = new EngineNoticeStore({ home: h, now: () => t });
+    const store = new EngineNoticeStore({ home: h, now: () => t, minIntervalMs: 0 });
     const entry = noticeLineEntry({ list: () => store.list().notices, watch: (l) => store.watch(l), now: () => t });
     const decl = { fields: { type: "object", properties: { id: { type: "string" }, handler: { type: "string", format: "handler" } } } };
     // The island (a bundled plugin) declares the point; a replaced island is another plugin that declares it.
@@ -53,7 +64,7 @@ describe("the island's entry over the plugin API", () => {
     const call = async () => await r.run("points.call", "moss/island", ["island.line", { ...NOTICE_LINE_ENTRY }, "handler"]);
     expect(await call()).toBeUndefined();
     r.store.add({ kind: "two-relays", text: "Two relays are on." });
-    expect(await call()).toEqual({ text: "Two relays are on.", icon: "info" });
+    expect(await call()).toEqual({ text: "Two relays are on. Turn one off.", icon: "info" });
     r.store.seen();
     expect(await call()).toBeUndefined();
     r.store.add({ kind: "two-relays", text: "Two relays are on." });

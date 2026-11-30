@@ -422,7 +422,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(input.canSign ? { canSign: input.canSign } : {}),
         log: (line) => log(`[computers] ${line}`),
         ...(input.notices === undefined ? {} : { holderNotice: (text: string, about: HolderNoticeAbout) => {
-          input.notices?.add({ kind: about.what === "unchecked" ? "peer-folder-unchecked" : "peer-folder-not-moved", text, where: { computer: about.computer, folder: about.folder } });
+          input.notices?.add({ kind: about.what === "unchecked" ? "peer-folder-unchecked" : "peer-folder-not-moved", text, where: { computer: about.computer, folder: about.folder, ...(about.file === undefined ? {} : { file: about.file }) } });
         } }),
       });
       const n = startComputerNode({

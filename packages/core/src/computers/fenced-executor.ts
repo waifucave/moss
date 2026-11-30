@@ -63,23 +63,19 @@ export interface FencedExecutorOptions {
 
 /** What a holder's notice is about, beside its sentence: the calling computer's name and the folder, which the engine's notice
  *  (engine-notices/) keys on; `unchecked` when the end left more than MOSS could check, else a path it couldn't move aside. */
-export interface HolderNoticeAbout { computer: string; folder: string; what: "unchecked" | "not-moved" }
+export interface HolderNoticeAbout { computer: string; folder: string; what: "unchecked" | "not-moved"; /** The path it couldn't move aside (`not-moved`). */ file?: string }
 
 /** How often one folder may raise the holder's notice. */
 export const HOLDER_NOTICE_WINDOW_MS = 60 * 60_000;
 
-/** A name or path as the notice shows it: control and bidirectional characters escaped as `?`, at most 200 characters. */
-function clamp(s: string): string {
-  const t = s.replace(/[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g, "?");
-  return t.length > 200 ? `${t.slice(0, 199)}…` : t;
-}
-
-/** The holder's notice: what a command from `computer` left in `folder` that MOSS couldn't check or move aside. */
-export function holderNoticeText(computer: string, folder: string, p: EndProblems): string {
+/** The holder's notice: MOSS's own fixed words for what a command from another computer left that MOSS couldn't check or move
+ *  aside. No name of a computer, folder or file is inside the sentence (another computer or the command chose them): they go in
+ *  the notice's `where` (`HolderNoticeAbout`), shown apart as names. */
+export function holderNoticeText(p: EndProblems): string {
   const what = p.unswept.length > 0
-    ? `made more in ${clamp(folder)} than MOSS could check`
-    : `left ${clamp(p.notMoved[0]!.path)} that MOSS couldn't move aside`;
-  return `A command from ${clamp(computer)} ${what}. Look there before you run git or open it in an editor.`;
+    ? "left files MOSS couldn't check"
+    : "left a file MOSS couldn't move aside";
+  return `A command from another computer ${what}. Look there before you run git or open it in an editor.`;
 }
 
 /** The plain line the asking bot reads first when its call's folder wasn't left clean (the exit code stays). */
@@ -167,7 +163,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
     if (last !== undefined && at - last < HOLDER_NOTICE_WINDOW_MS) return;
     noticed.set(folder, at);
     const computer = as.kind === "peer" ? (as as { computer?: string; device?: string }).computer ?? (as as { device?: string }).device ?? "another computer" : "another computer";
-    try { o.holderNotice(holderNoticeText(computer, folder, p), { computer, folder, what: p.unswept.length > 0 ? "unchecked" : "not-moved" }); } catch { /* a notice never fails the call */ }
+    try { o.holderNotice(holderNoticeText(p), { computer, folder, what: p.unswept.length > 0 ? "unchecked" : "not-moved", ...(p.unswept.length > 0 ? {} : { file: p.notMoved[0]!.path }) }); } catch { /* a notice never fails the call */ }
   };
   const floor = o.peerFloor === undefined ? undefined : { ...o.peerFloor, userHome: realOr(o.peerFloor.userHome), mossHome: realOr(o.peerFloor.mossHome) };
   /** The folder a peer's run may write, with its denies; or why not now. macOS (Seatbelt holds the denies by pattern

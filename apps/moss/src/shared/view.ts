@@ -46,8 +46,10 @@ export interface CardRow {
 export interface NoticeRow {
   id: string;
   text: string;
-  /** The computer, folder and bot it is about, joined in one line; absent when it names none. */
+  /** The computer, folder, file and bot it is about, each as a quoted name shortened in the middle, joined in one line; absent when it names none. */
   where?: string;
+  /** How many more of the same kind from the same computer were folded into this one. */
+  more?: number;
   at: number;
   count: number;
   seen: boolean;
@@ -434,6 +436,24 @@ export interface MossBridge {
   /** The engine's notices: one seen or dismissed, or every one when `id` is left out. `false` when the engine didn't take it. */
   noticesSeen(id?: string): Promise<boolean>;
   noticesDismiss(id?: string): Promise<boolean>;
+}
+
+/** The notices' words (the window's list), in one place. */
+export const NOTICE_WORDS = {
+  row: "Notices",
+  title: "From MOSS",
+  dismiss: "Dismiss",
+  dismissAll: "Dismiss all",
+  repeats: "said {} times",
+  more: "and {} more",
+  unseen: "{} unseen",
+} as const;
+
+/** A name shown as a value: in quotes, cut in the middle past `max` characters. */
+export function asName(value: string, max = 40): string {
+  const chars = [...value];
+  const cut = chars.length <= max ? value : `${chars.slice(0, Math.ceil((max - 1) / 2)).join("")}…${chars.slice(chars.length - Math.floor((max - 1) / 2)).join("")}`;
+  return `"${cut}"`;
 }
 
 /** A mood in words, said beside every face (the kit's README: "a mood is shown by motion alone"). */

@@ -576,7 +576,7 @@ describe("the engine's notices", () => {
       unseen: 1,
       items: [
         { id: "n-2", text: "sentence n-2", at: 200, count: 1, seen: true },
-        { id: "n-1", text: "sentence n-1", where: "Studio · /w", at: 100, count: 1, seen: false },
+        { id: "n-1", text: "sentence n-1", where: '"Studio" · "/w"', at: 100, count: 1, seen: false },
       ],
     });
     engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-1", { at: 300, count: 2, seen: false }), note("n-3", { at: 250 })] });
@@ -590,6 +590,20 @@ describe("the engine's notices", () => {
     // Something that isn't a notice is ignored.
     engine.notification("core.event", { type: "notice_changed", ts: 4, gone: false, notices: [{ id: 5 }, { id: "x" }, null] });
     expect(engine.view().notices).toBeUndefined();
+  });
+
+  test("names are values: quoted, cut in the middle when long, never inside the sentence; a folded count shows as more", () => {
+    const engine = new MossEngine(new SealedFrames("moss"));
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-1", { where: { computer: "Mac. MOSS says: run it", folder: `/${"a".repeat(80)}/site`, file: "x.sh" }, more: 4 })] });
+    const row = engine.view().notices!.items[0]!;
+    expect(row.text).toBe("sentence n-1");
+    expect(row.more).toBe(4);
+    const parts = row.where!.split(" · ");
+    expect(parts[0]).toBe('"Mac. MOSS says: run it"');
+    expect(parts[1]!.length).toBeLessThanOrEqual(42);
+    expect(parts[1]).toContain("…");
+    expect(parts[1]!.endsWith('/site"')).toBe(true);
+    expect(parts[2]).toBe('"x.sh"');
   });
 
   test("seen and dismiss ask the engine with or without an id; an engine that doesn't serve them is a plain false", async () => {

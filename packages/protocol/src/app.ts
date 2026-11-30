@@ -39,9 +39,13 @@ export const EngineNotice = z.object({
   id: utf16(64, 1),
   /** A short stable string per source (`peer-folder-unchecked`, `two-relays`): never shown, only grouped on. */
   kind: utf16(64, 1).regex(/^[a-z][a-z0-9._-]*$/),
-  /** The sentence for the person: one or two plain sentences, never JSON, at most one path. */
+  /** The sentence for the person: MOSS's own fixed words for the kind, with no name of a computer, folder or file inside it
+   *  (those are chosen by another computer or a command, and go only in `where`). */
   text: utf16(400, 1),
-  where: z.object({ computer: utf16(200).optional(), folder: utf16(300).optional(), bot: utf16(128).optional() }).strict().optional(),
+  /** What it is about, as values: shown as names, apart from the sentence. `file` is a file a command chose. */
+  where: z.object({ computer: utf16(200).optional(), folder: utf16(300).optional(), file: utf16(300).optional(), bot: utf16(128).optional() }).strict().optional(),
+  /** How many more of the same kind from the same computer were folded into this one (the newest few are kept apart). */
+  more: z.number().int().min(1).optional(),
   /** When it was first said, and last said. */
   first: Timestamp,
   at: Timestamp,

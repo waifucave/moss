@@ -27,7 +27,7 @@ export interface NoticeInput {
   kind: string;
   /** A plain sentence for the person (never JSON, never more than one path). */
   text: string;
-  where?: { computer?: string; folder?: string; bot?: string };
+  where?: { computer?: string; folder?: string; file?: string; bot?: string };
 }
 
 export interface EngineNoticeStoreOptions {
@@ -38,6 +38,10 @@ export interface EngineNoticeStoreOptions {
   log?: (line: string) => void;
   /** Kept at most (the newest); default `NOTICES_MAX`. */
   max?: number;
+  /** Of one kind from one computer, the newest this many are kept apart; older ones fold into a count on the oldest kept. */
+  perComputer?: number;
+  /** A burst writes the file and tells the apps at most this often (a trailing write follows); 0 for every change at once. */
+  minIntervalMs?: number;
 }
 
 const KIND = /^[a-z][a-z0-9._-]*$/;
@@ -57,15 +61,17 @@ function whereOf(w: NoticeInput["where"]): EngineNotice["where"] {
   const computer = clean(w.computer, 200);
   const folder = clean(w.folder, 300);
   const bot = clean(w.bot, 128);
+  const file = clean(w.file, 300);
   if (computer !== "") out.computer = computer;
   if (folder !== "") out.folder = folder;
+  if (file !== "") out.file = file;
   if (bot !== "") out.bot = bot;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
 /** What makes two notices the same one. */
 function keyOf(kind: string, where: EngineNotice["where"]): string {
-  return JSON.stringify([kind, where?.computer ?? "", where?.folder ?? "", where?.bot ?? ""]);
+  return JSON.stringify([kind, where?.computer ?? "", where?.folder ?? "", where?.file ?? "", where?.bot ?? ""]);
 }
 
 export class EngineNoticeStore {
@@ -74,6 +80,8 @@ export class EngineNoticeStore {
   readonly #emit: ((change: { notices: EngineNotice[]; gone: boolean }) => void) | undefined;
   readonly #log: (line: string) => void;
   readonly #max: number;
+  readonly #perComputer: number;
+  readonly #minMs: number;
   /** Newest first. */
   #list: EngineNotice[] = [];
 
@@ -83,6 +91,8 @@ export class EngineNoticeStore {
     this.#emit = o.emit;
     this.#log = o.log ?? (() => {});
     this.#max = Math.max(1, Math.min(o.max ?? NOTICES_MAX, NOTICES_MAX));
+    this.#perComputer = Math.max(1, o.perComputer ?? 10);
+    this.#minMs = o.minIntervalMs ?? 500;
     this.#load();
   }
 
@@ -113,7 +123,7 @@ export class EngineNoticeStore {
     }
   }
 
-  #save(): void {
+  #write(): void {
     try {
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
       const tmp = `${this.#path}.${process.pid}.tmp`;
@@ -132,11 +142,42 @@ export class EngineNoticeStore {
     return () => { this.#watchers.delete(listener); };
   }
 
-  #tell(notices: EngineNotice[], gone: boolean): void {
-    if (notices.length === 0) return;
+  /** What changed since the last flush: notices now as they are, and ones removed as they were. */
+  #pendingChanged = new Map<string, EngineNotice>();
+  #pendingGone = new Map<string, EngineNotice>();
+  #dirty = false;
+  #lastFlush = Number.NEGATIVE_INFINITY;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Queues a change: the file and the apps hear it now, or, under a burst, once a short interval has passed. */
+  #changed(changed: readonly EngineNotice[], gone: readonly EngineNotice[]): void {
+    if (changed.length === 0 && gone.length === 0) return;
     for (const w of this.#watchers) { try { w(); } catch { /* a listener never fails a source */ } }
+    for (const n of changed) { this.#pendingChanged.set(n.id, n); this.#pendingGone.delete(n.id); }
+    for (const n of gone) { this.#pendingChanged.delete(n.id); this.#pendingGone.set(n.id, this.#pendingGone.get(n.id) ?? n); }
+    this.#dirty = true;
+    const wait = this.#minMs - (performance.now() - this.#lastFlush);
+    if (wait <= 0) return this.flush();
+    if (this.#timer === undefined) {
+      this.#timer = setTimeout(() => this.flush(), wait);
+      (this.#timer as { unref?: () => void }).unref?.();
+    }
+  }
+
+  /** Writes the file and tells the apps what changed, now (the daemon calls it at its end). */
+  flush(): void {
+    if (this.#timer !== undefined) { clearTimeout(this.#timer); this.#timer = undefined; }
+    if (!this.#dirty) return;
+    this.#dirty = false;
+    this.#lastFlush = performance.now();
+    const changed = [...this.#pendingChanged.values()].map((n) => this.#list.find((x) => x.id === n.id) ?? n);
+    const gone = [...this.#pendingGone.values()];
+    this.#pendingChanged.clear();
+    this.#pendingGone.clear();
+    this.#write();
     if (this.#emit === undefined) return;
-    try { this.#emit({ notices, gone }); } catch { /* a listener never fails a source */ }
+    if (changed.length > 0) try { this.#emit({ notices: changed, gone: false }); } catch { /* a listener never fails a source */ }
+    if (gone.length > 0) try { this.#emit({ notices: gone, gone: true }); } catch { /* a listener never fails a source */ }
   }
 
   /** Adds a notice, or says an existing one again. Returns it, or undefined when its kind or sentence is unusable. */
@@ -157,11 +198,24 @@ export class EngineNoticeStore {
       notice = { id: `n-${randomUUID().slice(0, 12)}`, kind, text, ...(where === undefined ? {} : { where }), first: now, at: now, count: 1, seen: false };
     }
     this.#list.unshift(notice);
-    const dropped = this.#list.splice(this.#max);
-    this.#save();
-    this.#tell([notice], false);
-    this.#tell(dropped, true);
+    const dropped = [...this.#foldComputer(notice), ...this.#list.splice(this.#max)];
+    this.#changed([notice], dropped);
     return notice;
+  }
+
+  /** One computer's notices of one kind: the newest `perComputer` stay apart, the older ones are removed and counted on the oldest
+   *  kept (`more`), so one computer can never fill the list. Returns the removed ones as they were. */
+  #foldComputer(added: EngineNotice): EngineNotice[] {
+    const same = (n: EngineNotice) => n.kind === added.kind && (n.where?.computer ?? "") === (added.where?.computer ?? "");
+    const group = this.#list.filter(same);
+    if (group.length <= this.#perComputer) return [];
+    const kept = group.slice(0, this.#perComputer);
+    const removed = group.slice(this.#perComputer);
+    const oldest = kept[kept.length - 1]!;
+    const folded = { ...oldest, more: (oldest.more ?? 0) + removed.reduce((n, r) => n + 1 + (r.more ?? 0), 0), seen: oldest.seen && removed.every((r) => r.seen) };
+    this.#list = this.#list.filter((n) => !removed.includes(n)).map((n) => (n === oldest ? folded : n));
+    this.#pendingChanged.set(folded.id, folded);
+    return removed;
   }
 
   list(): { notices: EngineNotice[]; unseen: number } {
@@ -173,8 +227,7 @@ export class EngineNoticeStore {
     const changed = this.#list.filter((n) => !n.seen && (id === undefined || n.id === id));
     if (changed.length === 0) return 0;
     this.#list = this.#list.map((n) => (changed.includes(n) ? { ...n, seen: true } : n));
-    this.#save();
-    this.#tell(this.#list.filter((n) => changed.some((c) => c.id === n.id)), false);
+    this.#changed(this.#list.filter((n) => changed.some((c) => c.id === n.id)), []);
     return changed.length;
   }
 
@@ -183,8 +236,7 @@ export class EngineNoticeStore {
     const gone = this.#list.filter((n) => id === undefined || n.id === id);
     if (gone.length === 0) return 0;
     this.#list = this.#list.filter((n) => !gone.includes(n));
-    this.#save();
-    this.#tell(gone, true);
+    this.#changed([], gone);
     return gone.length;
   }
 }
