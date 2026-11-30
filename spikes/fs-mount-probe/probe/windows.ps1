@@ -241,6 +241,35 @@ Section 'win.winfsp.hang' {
   Fact 'win.winfsp.hang.afterKill' @{ readerExited = $reader.WaitForExit(20000); reader = (Brief (Get-Content "$shared\wf-reader.txt" -Raw -ErrorAction SilentlyContinue)); volume = (Run "Test-Path 'X:\'" 10) }
 }
 
+Section 'win.winfsp.poolSessionFreeze' {
+  if (-not $script:memfs) { return }
+  # A drive letter mounted in the standard user's own logon session (a pool account's), frozen: what the runner's
+  # session (the person's) sees while it is frozen.
+  $j = StartAsUser @"
+`$a = Start-Process '$($script:memfs)' -ArgumentList @('-i','-F','NTFS','-m','Q:') -PassThru -WindowStyle Hidden
+Start-Sleep 3
+'z' | Set-Content 'Q:\f.txt'
+Set-Content '$shared\qpid' `$a.Id
+New-Item -ItemType File -Path '$shared\qready' -Force | Out-Null
+Start-Sleep 70
+try { `$a.Kill() } catch {}
+"@
+  for ($i = 0; $i -lt 60 -and -not (Test-Path "$shared\qready"); $i++) { Start-Sleep 1 }
+  $qpid = [int](Get-Content "$shared\qpid" -ErrorAction SilentlyContinue)
+  $qp = Get-Process -Id $qpid -ErrorAction SilentlyContinue
+  if (-not $qp) { Fact 'win.winfsp.poolSessionFreeze' 'memfs not found'; return }
+  [void][P.N]::NtSuspendProcess($qp.Handle)
+  $timeline = @()
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  foreach ($t in 2, 10, 25) {
+    $left = $t * 1000 - $clock.ElapsedMilliseconds; if ($left -gt 0) { Start-Sleep -Milliseconds $left }
+    $timeline += @{ t = $t; psNewProcess = (Run "(Get-ChildItem C:\).Count" 5); psDriveInfo = (Run '[IO.DriveInfo]::GetDrives() | ForEach-Object { "$($_.Name):$($_.AvailableFreeSpace)" }' 5); cmdDirC = (RunCmd 'dir C:\ /b' 5); qVisibleHere = (RunCmd 'if exist Q:\ (echo yes) else (echo no)' 5) }
+  }
+  Fact 'win.winfsp.poolSessionFreeze.timeline' $timeline
+  [void][P.N]::NtResumeProcess($qp.Handle)
+  Fact 'win.winfsp.poolSessionFreeze.user' (Brief (WaitUser $j 120) 300)
+}
+
 # ---- the built-in redirectors: WebDAV (WebClient) and NFS -------------------------------------------------
 Section 'win.redirectors' {
   $w = Install-WindowsFeature WebDAV-Redirector -ErrorAction Continue

@@ -30,6 +30,7 @@ async function fixture(): Promise<void> {
   const r = await sh([
     `set -e; cd ${q(FAR)}; mkdir -p dir1000 small repo fresh/d`,
     `head -c 209715200 /dev/urandom > big200; head -c 1048576 /dev/urandom > one1m; head -c 4194304 /dev/urandom > SLOW.bin`,
+    `mkdir -p locked && echo x > locked/x.txt && chmod 555 locked`,
     `echo hi > stat.txt; for f in fresh fresh2 fresh3 fresh4 fresh5; do mkdir -p $f/d; echo fresh > $f/s.txt; head -c 1048576 /dev/urandom > $f/r.bin; touch $f/d/x; done`,
     `for i in $(seq 1 1000); do : > dir1000/f$i; done`,
     `for d in $(seq 1 20); do mkdir -p small/d$d; for i in $(seq 1 100); do printf 'line %s\\nneedle %s\\n' $i $d > small/d$d/f$i.txt; done; done`,
@@ -259,6 +260,16 @@ async function macos(): Promise<void> {
     const n = await nfsUp(NFS_SAFE.replace("actimeo=1", "noac"));
     fact("mac.nfs.coherence.noac", await coherence(MNT));
     await nfsDown(n);
+  });
+
+  await step("mac.nfs.refusals", async () => {
+    // What a command is told when the far side refuses a write, and when the mount is read-only.
+    const s = await nfsUp(NFS_SAFE);
+    fact("mac.nfs.refusal.farSideRefuses", brief(await sh(`echo y > ${q(MNT)}/locked/new.txt`, { as: "actor", timeoutMs: 20_000 })));
+    await nfsDown(s);
+    const r = await nfsUp(`${NFS_SAFE},ro`);
+    fact("mac.nfs.refusal.readOnlyMount", brief(await sh(`echo y > ${q(MNT)}/new.txt; cat ${q(MNT)}/stat.txt`, { as: "actor", timeoutMs: 20_000 })));
+    await nfsDown(r);
   });
 
   await step("mac.nfs.tcc", async () => {
@@ -552,6 +563,28 @@ async function linux(): Promise<void> {
     await sleep(3000);
     await sh(`kill -9 ${s3.a.pid}`, { as: "root" });
     const d = await rd.wait(10_000);
+    const rf = await up();
+    fact("linux.host.refusal.farSideRefuses", brief(await sh(`echo y > ${q(MNT2)}/locked/new.txt`, { as: "actor", timeoutMs: 20_000 })));
+    await down(rf);
+    const ro = await up(0, "ro,noexec,nosuid,nodev");
+    fact("linux.host.refusal.readOnlyMount", brief(await sh(`echo y > ${q(MNT2)}/new.txt; cat ${q(MNT2)}/stat.txt`, { as: "actor", timeoutMs: 20_000 })));
+    await down(ro);
+    // LABELLED: the kernel's FUSE request timeout (off by default, root's sysctl) under a frozen server.
+    const had = (await sh("sysctl -n fs.fuse.default_request_timeout 2>&1")).out.trim();
+    const set = await sh("sysctl -w fs.fuse.max_request_timeout=10 fs.fuse.default_request_timeout=10", { as: "root" });
+    fact("linux.host.requestTimeout.LABEL", { before: had, set: brief(set) });
+    if (set.code === 0) {
+      const t = await up();
+      await sh(`kill -STOP ${t.a.pid}`, { as: "root" });
+      const rd5 = bg(`cat ${q(MNT2)}/fresh5/r.bin | wc -c`, "actor");
+      const d5 = await rd5.wait(45_000);
+      fact("linux.host.requestTimeout.blockedReader", d5 ?? "still blocked after 45 s");
+      fact("linux.host.requestTimeout.newOp", brief(await sh(`stat ${q(MNT2)}/stat.txt`, { as: "actor", timeoutMs: 20_000 })));
+      fact("linux.host.requestTimeout.mountState", brief(await sh(`grep -c fuse.fsprobe /proc/self/mountinfo`, { as: "actor" })));
+      await sh(`kill -CONT ${t.a.pid}; kill -9 ${t.a.pid}`, { as: "root" });
+      await sh(`fusermount3 -u -z ${q(MNT2)}`, { as: "actor", timeoutMs: 10_000 });
+      await sh("sysctl -w fs.fuse.default_request_timeout=0 fs.fuse.max_request_timeout=0", { as: "root" });
+    }
     fact("linux.host.killServer", { reader: d ?? "still blocked after 10 s", newOp: brief(await sh(`stat ${q(MNT2)}/stat.txt`, { as: "actor", timeoutMs: 5000 })), left: brief(await sh(`grep fuse.fsprobe /proc/self/mountinfo`, { as: "actor" })), cleanup: brief(await sh(`fusermount3 -u ${q(MNT2)} && echo unmounted`, { as: "actor", timeoutMs: 10_000 })) });
   });
 }

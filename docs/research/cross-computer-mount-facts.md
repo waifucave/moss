@@ -17,9 +17,17 @@ a separate volume: a RAM disk on macOS, a tmpfs on Linux, `D:` on Windows. So th
 shows only what the mechanism itself keeps. The server answers every request after an artificial delay
 (0 / 20 / 150 ms), which stands for the link's round trip.
 
-A **frozen server** is `SIGSTOP` on the server process, or `NtSuspendProcess` on Windows: the process stays alive,
-its socket or device stays open, and it never answers. That is a silent link before our link notices it (about
-16 s), or a hung engine. Runs: 46417599511 (first), 46419735117 (second); the jobs' `[probe]` lines are quoted below.
+A **frozen server** is `SIGSTOP` on the process the kernel talks to, or `NtSuspendProcess` on Windows: the process
+stays alive, its socket or device stays open, and it never answers. **That is a stalled or hung helper, not a silent
+link.** A helper that keeps its own deadline answers the kernel with an error before the client gives up (S6's
+helper failed calls 1.5 s after a silent link), so a real build bounds a silent link by its helper's deadline. That
+deadline must stay under the client's own timeout (`timeo` on macOS). The figures below are what the OS does when the
+helper itself stops answering: the engine or helper hangs, or a helper waits out a 16 s link silence without
+answering.
+
+Runs: 46417599511 (first), 46419735117 (second, the full set), 46422715458 (third, quick), 46425… (fourth, quick:
+refusals, the FUSE request timeout, a WinFsp freeze in another session). The jobs' `[probe]` lines are quoted
+below. The macOS runner was macOS 26.7.2 (25G332), arm64.
 Earlier facts from spike S6 (runs of 2026-11-05, [report](2026-11-05-s6-mounts.md)) are cited as "S6", not re-run.
 
 ## macOS (macos-26 runner)
@@ -38,9 +46,10 @@ noresvport,noexec,nosuid,nodev,rdirplus,actimeo=1` ("SAFE"), and the macOS defau
   logged nothing. Whether MOSS.app (or a command it starts) meets the "access files on a network volume" prompt on a
   real Mac is a **live-gate item**. That the prompt exists for apps since macOS 15 is from memory, not run.
 - **Rule 2: who sees it.**
-  - **Another user read the files by path** (the runner: `ls <mount>` listed them), and so did root. NFS here has
-    no per-user check (AUTH_SYS, and the server takes any uid). The only gate is the folders above the mount
-    point: they must be 0700, the user's alone (S6's appendix A rule). The probe's actor home let others traverse.
+  - **Another user read the files by path** (the runner: `ls <mount>` listed them), and so did root. The probe's
+    stand-in server takes any caller's uid (AUTH_SYS), and the actor's home let others traverse. A server that
+    checks the caller's uid was not tried. Without one, the only gate is the folders above the mount point, which
+    must be 0700 and the user's alone (S6's appendix A rule).
   - **Finder lists it as a disk:** AppleScript's `name of every disk` included `Studio`, even with `nobrowse`. Per
     `mount(8)`, `nobrowse` keeps it off the Desktop and the sidebar; that part was not seen, since the runner has no
     screen capture.
@@ -131,7 +140,9 @@ noresvport,noexec,nosuid,nodev,rdirplus,actimeo=1` ("SAFE"), and the macOS defau
     GET** (10 MB sent before the reader closed).
   - **Reading the 200 MB file end to end put 200 MB on the local disk.** No file over 1 MiB was visible, so it is an
     unlinked cache file of `webdavfs_agent`.
-  - **A 200 MB write was spooled locally and sent as one PUT at close.** Local disk +205 MB after the write.
+  - **A 200 MB write was sent as one PUT at close** (the server got 209,715,966 bytes in one request). The write
+    step added only +3 MB on top of the 200 MB read cache still held, so where the client staged the write was not
+    shown.
   - After unmount, +35 MB was still accounted. Most of the cache goes at unmount. Its exact lifetime and bound were not
     measured, and no option to turn it off is known.
 - **Semantics:**
@@ -170,13 +181,17 @@ Two ways to mount were probed, both with go-fuse's loopback over the far folder:
     AppArmor, not run: the probe did not install a profile.
   - With the restriction lifted by sudo (a LABELLED run, `linux.userns.LABEL`), A mounts as the standard user with no
     fusermount3 and no fuse3 package (`rule1WithoutRestriction=mounted`).
+  - **MOSS already installs an AppArmor profile** with its deb and rpm (`packaging/linux/apparmor-profile`: `userns,`
+    with `flags=(unconfined)`, for the app's executable and the host's). One more entry for the mount helper's
+    executable would ride the same root step the package install already takes, so no new kind of elevated step is
+    added. That the entry allows a FUSE mount inside the namespace is my reading of AppArmor, not run.
 - **C works as the standard user with no admin**, through fusermount3 (`linux.host.rule1`). fuse3 was already on
   both images (`/usr/bin/fusermount3`). Elsewhere the package is a dependency (S6). `/dev/fuse` is `crw-rw-rw-`.
 
 ### Rule 2: who can see it
-- **A: no other process sees the mount in the normal namespace.** For the same user, the mount point is an empty
-  folder, and `df` and `/proc/mounts` don't list it. (Run 2's counts there matched the far tmpfs's own name. Run 3
-  greps `fuse.fsprobe`.)
+- **A: no other process sees the mount in the normal namespace.** For the same user the mount point is an empty
+  folder, and `/proc/self/mountinfo`, `/proc/mounts` and `df` count 0 FUSE mounts (run 3, grepped by type
+  `fuse.fsprobe`).
   - **But a process of the same user reaches it through `/proc/<server pid>/root/<mount>`**
     (`outsideSameUserViaProcRoot` listed the files). The owner of a user namespace holds every capability in it,
     so this can't be closed against the person's own processes.
@@ -187,8 +202,10 @@ Two ways to mount were probed, both with go-fuse's loopback over the far folder:
 - **Inside the runtime's bwrap** (its exact flags: `--unshare-user --disable-userns --unshare-net --cap-drop ALL
   --ro-bind / / --bind <scratch>`):
   - C's mount is carried: read and write passed (`bwrapSeesIt`).
-  - From A's namespace, the read passed and the write got `Permission denied` (`bwrapCarriesMount`). The cause is
-    not isolated; run 3's `bwrapWriteDiag` separates the nested user namespace from the rest.
+  - From A's namespace, the read passed and every write got `Permission denied`. Run 3's `bwrapWriteDiag` shows
+    this is not bwrap: a plain `touch` in the namespace, as its root (uid 0, the files shown as owned by 0), was
+    refused the same way. The cause, in the probe's server or in the kernel's checks for a mount owned by a user
+    namespace, is not isolated. **Writes through A are unproven.**
 
 ### Rule 3: failure (the server frozen 30 s under blocked readers, then resumed or killed)
 - **C, observed every 1–6 s for 30 s:**
@@ -202,8 +219,10 @@ Two ways to mount were probed, both with go-fuse's loopback over the far folder:
   - Not hung, all outside the namespace: `df`, `ls -l` of the parent, `stat` of the mount point (15–19 ms each).
   - This is the property that makes A safe for the person's own programs: they can't trip over it unless they go
     through /proc.
-- **Linux FUSE has no request timeout on these kernels.** `/proc/sys/fs/fuse/` showed none (the `linux.fuse` fact),
-  so a frozen server holds its callers for as long as it is frozen.
+- **Linux FUSE's request timeout exists on this kernel but is off.** The runner showed
+  `/proc/sys/fs/fuse/default_request_timeout=0` and `max_request_timeout=0`. Only root can set them, and the setting
+  covers the whole system. With them at 0, a frozen server holds its callers for as long as it is frozen. Run 4 sets
+  them to 10 s (labelled) and records what a blocked reader then gets.
 - **The way out, by the unprivileged user:** `fusermount3 -u -z` (lazy) while frozen took 19–20 ms, and after it `df`
   answered at once. The `/sys/fs/fuse/connections/<n>/abort` file is owned by the mounting user (`--w------- fsprobe`).
   For A, the namespace and its mount go away with its last process.
