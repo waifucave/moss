@@ -468,7 +468,8 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
           seen.push(`${l} ${name}: ${(r[0]?.content ?? "").slice(0, 160).replace(/\n/g, " | ")}`);
         }
       }
-      for (const line of seen) expect(line).toContain("ran-ok");
+      // Every row that didn't run, each with what it got (the control's rows tell whether the exception is the cause).
+      expect(seen.filter((line) => !line.includes("ran-ok"))).toEqual([]);
     } finally {
       await withIt.driver.stop();
       await plain.driver.stop();
