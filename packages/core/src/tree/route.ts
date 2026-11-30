@@ -347,10 +347,27 @@ export function elsewhereHint(command: string, here: string, names: readonly str
   return undefined;
 }
 
-/** Whether a Bash result says the command ended non-zero: the runtime's own (`[exit N]`, `[timed out …`) or the
- *  holder's (`Exit code N`, `(timed out)`). */
+/** Whether a Bash result of the runtime's (this computer's shell) says the command ended non-zero or timed out, from
+ *  the runtime's own status trailer. Another computer's result: `treeBashFailed`. */
 export function bashFailed(text: string): boolean {
-  return /\[exit [1-9]\d*\]|\[timed out after|(^|\n)Exit code [1-9]\d*|(^|\n)\(timed out\)/.test(text);
+  // The runtime's own trailer only: its status lines after the output (`[exit N]`, `[timed out after …]`, then
+  // `[sandbox…]`), never a line the command printed itself.
+  const lines = text.split("\n");
+  for (let k = lines.length - 1; k >= 0; k--) {
+    const l = lines[k]!.trim();
+    if (l === "" || l.startsWith("[sandbox")) continue;
+    return /^\[exit [1-9]\d*\]$/.test(l) || /^\[timed out after/.test(l);
+  }
+  return false;
+}
+
+/** Whether a command another computer ran failed, from its result's own status (`code`, `timedOut`, `aborted`), never
+ *  from its output's text (the review's nit); a result without a status (an error) failed. */
+export function treeBashFailed(output: unknown): boolean {
+  if (output === null || typeof output !== "object") return true;
+  const o = output as { code?: unknown; timedOut?: unknown; aborted?: unknown };
+  if (typeof o.code !== "number") return true;
+  return o.code !== 0 || o.timedOut === true || o.aborted === true;
 }
 
 /** A cp or mv whose every end is here, on their real paths (`reals`: each source's place, a pattern's its folder's, then

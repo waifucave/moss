@@ -22,7 +22,7 @@ import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { splitTreePath, type TreeData } from "../contracts/tree";
-import { strictText, type LocalHolder } from "./holder";
+import { notText, strictText, type LocalHolder } from "./holder";
 import { offlineAs } from "./remote";
 import { runKey, type ToolExecutor } from "./service";
 import { withAnswer, type AnswerAsker } from "./judge";
@@ -93,7 +93,21 @@ const READ_CHARS_MAX = 99_000;
  *  the call around the text (its path, session, level and a signed answer are well under 64 KiB). */
 export const REMOTE_WRITE_MAX = 16 * 1024 * 1024 - 64 * 1024;
 /** One part of a picture's or a PDF's bytes fetched for Read: its base64 (a third larger) well inside one link message. */
-const FETCH_PART = 8 * 1024 * 1024;
+export const FETCH_PART = 8 * 1024 * 1024;
+/** The largest file a Read decodes here from its bytes (their base64, a third larger, inside one link message). */
+export const READ_BYTES_DECODED_HERE = 12 * 1024 * 1024;
+
+/** Bytes as the runtime's Read decodes them (UTF-8, a byte that isn't shown as U+FFFD, a BOM kept), and in the same
+ *  pass how many U+FFFD stand for bytes that weren't UTF-8 (the file's own U+FFFD, EF BF BD, not counted). */
+export function decodeCounting(raw: Uint8Array): { text: string; replaced: number } {
+  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(raw);
+  let shown = 0;
+  for (let k = 0; k < text.length; k++) if (text.charCodeAt(k) === 0xfffd) shown++;
+  if (shown === 0) return { text, replaced: 0 };
+  let own = 0;
+  for (let k = 0; k + 2 < raw.length; k++) if (raw[k] === 0xef && raw[k + 1] === 0xbf && raw[k + 2] === 0xbd) own++;
+  return { text, replaced: Math.max(0, shown - own) };
+}
 
 /** Whether a tool call's path is a tree path, which this layer runs. */
 export function isTreePath(path: unknown): path is string {
@@ -157,6 +171,9 @@ export function simpleWords(command: string): { text: string; quoted: boolean }[
   const re = /\s*(?:"([^"$`\\]*)"|'([^']*)'|([^\s"';&|<>()`\\]+))(?=\s|$)/y;
   let at = 0;
   const rest = command.trimEnd();
+  // A newline (or any control character but a tab) ends a shell command: never one simple command, even inside quotes
+  // (the review's should-fix 5: `cp a b⏎rm -rf c` is two commands, not one cp with three sources).
+  if (/[\u0000-\u0008\u000a-\u001f\u007f\u2028\u2029]/.test(rest)) return undefined;
   while (at < rest.length) {
     re.lastIndex = at;
     const m = re.exec(rest);
@@ -287,18 +304,29 @@ export class TreeTools {
             const self = this.#o.directory.self();
             throw new ContractError("invalid", `${path} is ${kind} (${st.size} bytes) on ${where(path)}; Read shows ${kind === "a PDF" ? "a PDF" : "a picture"} only from this computer's own disk for now. Copy it here with Bash: cp ${path} home/${self}/… and Read the copy.`, { reason: "shown_locally", bytes: st.size });
           }
-          const data = await tree.readPart(path, { ...opts, encoding: "utf8" }).catch((e: unknown) => {
-            // Not text (the holder checks the bytes before decoding): said with the way that does copy it.
+          // Not text (a NUL byte): said with the way that does copy it.
+          const notTextHere = (e: unknown): never => {
             if (isContractError(e) && /is not a text file \(\d+ bytes\)$/.test(e.message)) {
               throw new ContractError("invalid", `${e.message}. To copy it to another computer use Bash: cp ${path} home/<Computer>/…`, e.detail);
             }
             throw e;
-          });
-          const body = text(data);
+          };
+          // One read of the file. Up to `READ_BYTES_DECODED_HERE` its bytes come and are decoded here, as the holder and
+          // the runtime's own Read decode (Node's utf8, a BOM kept), counting in that one decode the bytes shown as U+FFFD
+          // (the review's nit: no second read). A bigger file comes as the holder's text, and the count is the text's own
+          // (an upper bound: the file's own U+FFFD counted too).
+          const st = await tree.stat(path, opts);
+          let body: string, replaced: number;
+          if (st && st.type === "file" && st.size <= READ_BYTES_DECODED_HERE) {
+            const raw = Buffer.from(base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })), "base64");
+            if (raw.includes(0)) notTextHere(notText(path, raw.length));
+            ({ text: body, replaced } = decodeCounting(raw));
+          } else {
+            body = text(await tree.readPart(path, { ...opts, encoding: "utf8" }).catch(notTextHere));
+            replaced = body.split("\uFFFD").length - 1;
+          }
           const shown = numbered(body, path, num(i.offset), num(i.limit));
-          // Decoded as the runtime's own Read decodes (a byte that isn't UTF-8 shown as U+FFFD); when any was, the result
-          // says so on its last line. A U+FFFD in the text may also be the file's own: the bytes tell them apart.
-          const replaced = shown.isError || !body.includes("\uFFFD") ? 0 : await this.#replacedCount(path, body, opts);
+          if (shown.isError) replaced = 0;
           const note = replaced > 0 ? `\n[not valid UTF-8: ${replaced} byte${replaced === 1 ? "" : "s"} shown as U+FFFD; an Edit of this file is refused]` : "";
           return { output: shown.text + note, isError: shown.isError, computer: where(path) };
         }
@@ -399,19 +427,6 @@ export class TreeTools {
     return { path, ext, kind, bytes: got };
   }
 
-  /** How many characters of a Read's text are U+FFFD standing for bytes that aren't UTF-8 (not the file's own U+FFFD):
-   *  the bytes read again and counted. Past one link message's worth, the count is the text's own (an upper bound). */
-  async #replacedCount(path: string, body: string, opts: Parameters<CoreTree["readPart"]>[1]): Promise<number> {
-    const shown = body.split("\uFFFD").length - 1;
-    try {
-      const raw = Buffer.from(base64Of(await this.#o.tree.readPart(path, { ...opts, encoding: "base64" })), "base64");
-      let own = 0;
-      for (let k = 0; k + 2 < raw.length; k++) if (raw[k] === 0xef && raw[k + 1] === 0xbf && raw[k + 2] === 0xbd) own++;
-      return Math.max(0, shown - own);
-    } catch {
-      return shown;
-    }
-  }
 
   /** A write to another computer goes in one link message: past what one carries it is refused here, before anything
    *  is sent, in the holder's own words for its limit and with the way that carries big files (cp). */
@@ -505,8 +520,13 @@ export class TreeTools {
       from.push(...[...found.paths].sort());
     }
     // Both ends on this computer: the session's own shell runs it (tree/route.ts), under its sandbox and level; never here.
-    if (as.kind === "session" && hereTo && from.some(onSelf)) {
+    if (as.kind === "session" && hereTo && from.length > 0 && from.every(onSelf)) {
       return fail(`${verb}: both ends are on this computer; it runs in the session's own shell, not through the folder tree. Run it again`);
+    }
+    // Some sources here and some away, into this computer: the ones here go in the session's own shell, so in a command
+    // of their own (the route sends this whole command back here otherwise).
+    if (as.kind === "session" && hereTo && from.some(onSelf)) {
+      return fail(`${verb}: some sources are on this computer and the destination is too: copy this computer's sources in a separate command (nothing was copied)`);
     }
     // A session's sources here (the security review's ruling): every path that leaves is judged as the bot's own Read of
     // it, and for a move its removal as the bot's Write of it (the command's one judgement, with its card). The peer

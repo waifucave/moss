@@ -254,11 +254,11 @@ describe("the terminal panel (R4)", () => {
     const out = new Map<string, string>();
     studio.node.terminals.onOutput((o: TerminalOutput) => out.set(o.terminalId, (out.get(o.terminalId) ?? "") + o.data));
     const here = await studio.node.terminals.open({ computer: "Studio", cols: 80, rows: 24 });
-    await studio.node.terminals.write(here.terminalId, "echo here-$((40+2))\r");
+    await studio.node.terminals.write(here.terminalId, "echo here-$((40+2))\r", { as: { kind: "user", client: "app" } as const });
     await until(() => (out.get(here.terminalId) ?? "").includes("here-42"), 5000, "the local shell's output");
     mkdirSync(join(laptop.home, "proj"));
     const there = await studio.node.terminals.open({ computer: "Laptop1", cwd: "home/Laptop1/proj", cols: 80, rows: 24, session: "s_alpha" });
-    await studio.node.terminals.write(there.terminalId, "pwd\r");
+    await studio.node.terminals.write(there.terminalId, "pwd\r", { as: { kind: "user", client: "app" } as const });
     await until(() => (out.get(there.terminalId) ?? "").includes(join(laptop.home, "proj")), 5000, "Laptop1's shell's output");
     expect(phone.shown).toEqual([]);
     // Another session on Studio can't write to it: the holder keys it to the device and the session.
@@ -359,13 +359,13 @@ describe("the terminal panel (R4)", () => {
     const t = await studio.node.terminals.open({ computer: "Studio", cols: 80, rows: 24 });
     await until(() => seen.includes("\u001b[?2004h"), 3000, "the program to ask for bracketed paste");
     // A no is never silent: the write is refused with the reason.
-    const refused = await studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true }).catch((e: Error) => e);
+    const refused = await studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: { kind: "user", client: "app" } as const }).catch((e: Error) => e);
     expect((refused as Error).message).toBe(PASTE_NOT_CONFIRMED);
     expect(asked).toEqual(["one\ntwo\n"]);
     await Bun.sleep(100);
     expect(seen.includes("one")).toBe(false);
     ok = true;
-    await studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true });
+    await studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: { kind: "user", client: "app" } as const });
     await until(() => seen.includes("200~"), 3000, "the bracketed paste to echo");
     await studio.node.terminals.close(t.terminalId);
   });
