@@ -1,0 +1,162 @@
+name: fs-mount-probe
+
+# Lane FS: a facts-first probe of a real, live folder for another computer's files in a bot's shell
+# (spikes/fs-mount-probe/README.md, docs/research/cross-computer-mount-facts.md). Runs only on a push
+# to the lane's own branch; it is in no gate and no other workflow calls it. Every mount, server and
+# install happens on GitHub's disposable runners, as a standard account the job creates.
+on:
+  push:
+    branches: ["lane/fs-mount-probe"]
+    paths: ["spikes/fs-mount-probe/**", ".github/workflows/fs-mount-probe.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fs-mount-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MOSS_FS_MOUNT_PROBE: "1"
+  FSP_ONLY: ${{ contains(github.event.head_commit.message, '[fsp-quick]') && 'none' || '' }}
+
+jobs:
+  macos:
+    name: macos · ${{ matrix.runner }} · NFS loopback, WebDAV
+    if: ${{ !contains(github.event.head_commit.message, '[fsp-skip-macos]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: spikes/fs-mount-probe/go/go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Build the stand-in servers
+        run: |
+          set -e
+          BIN=/Users/Shared/fsprobe/bin
+          sudo mkdir -p "$BIN" && sudo chown "$USER" "$BIN"
+          cd spikes/fs-mount-probe/go && go mod tidy
+          for c in nfsd davd fsread; do CGO_ENABLED=0 go build -o "$BIN/$c" ./cmd/$c; done
+          cp ../probe/semantics.sh ../probe/bench.py "$BIN/" && chmod 755 "$BIN"/* "$BIN" /Users/Shared/fsprobe
+          echo "FSP_BIN=$BIN" >> "$GITHUB_ENV"
+      - name: A standard account (no admin, no sudo) and the far disk (a RAM disk)
+        run: |
+          set -e
+          PW=$(openssl rand -hex 16)
+          sudo sysadminctl -addUser fsprobe -fullName fsprobe -password "$PW" -home /Users/fsprobe >/dev/null 2>&1
+          sudo createhomedir -c -u fsprobe >/dev/null
+          unset PW
+          id fsprobe; dseditgroup -o checkmember -m fsprobe admin || true
+          DEV=$(hdiutil attach -nomount ram://2457600 | tr -d ' \t')
+          diskutil erasevolume HFS+ fsprobefar "$DEV" >/dev/null
+          sudo diskutil enableOwnership /Volumes/fsprobefar >/dev/null
+          sudo mkdir -p /Volumes/fsprobefar/far && sudo chown fsprobe /Volumes/fsprobefar/far
+          echo "FSP_FAR=/Volumes/fsprobefar/far" >> "$GITHUB_ENV"
+      - name: The probe
+        run: bun spikes/fs-mount-probe/probe/posix.ts
+        env:
+          FSP_ACTOR: fsprobe
+          FSP_ACTOR_HOME: /Users/fsprobe
+          FSP_OUT: ${{ runner.temp }}/fsprobe-out
+          FSP_LABEL: ${{ matrix.runner }}
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fsprobe-${{ matrix.runner }}
+          path: ${{ runner.temp }}/fsprobe-out
+          if-no-files-found: warn
+
+  linux:
+    name: linux · ${{ matrix.runner }} · FUSE in a namespace and through fusermount3
+    if: ${{ !contains(github.event.head_commit.message, '[fsp-skip-linux]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: spikes/fs-mount-probe/go/go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: What the image has before anything is installed
+        run: |
+          echo "FSP_FUSE3_BEFORE=$(command -v fusermount3 || echo absent) bwrap=$(command -v bwrap || echo absent)" >> "$GITHUB_ENV"
+          sudo apt-get update -qq && sudo apt-get install -y -qq fuse3 bubblewrap >/dev/null
+      - name: Build the stand-in server
+        run: |
+          set -e
+          BIN=/opt/fsprobe/bin
+          sudo mkdir -p "$BIN" && sudo chown "$USER" "$BIN"
+          cd spikes/fs-mount-probe/go && go mod tidy
+          CGO_ENABLED=0 go build -o "$BIN/fused" ./cmd/fused
+          cp ../probe/semantics.sh ../probe/bench.py "$BIN/" && chmod 755 "$BIN"/* "$BIN"
+          echo "FSP_BIN=$BIN" >> "$GITHUB_ENV"
+      - name: A standard account (no sudo) and the far disk (a tmpfs)
+        run: |
+          set -e
+          sudo useradd -m -s /bin/bash fsprobe
+          id fsprobe
+          sudo mkdir -p /mnt/fsprobe-far && sudo mount -t tmpfs -o size=1200m tmpfs /mnt/fsprobe-far && sudo chown fsprobe /mnt/fsprobe-far
+          echo "FSP_FAR=/mnt/fsprobe-far" >> "$GITHUB_ENV"
+      - name: The probe
+        run: bun spikes/fs-mount-probe/probe/posix.ts
+        env:
+          FSP_ACTOR: fsprobe
+          FSP_ACTOR_HOME: /home/fsprobe
+          FSP_OUT: ${{ runner.temp }}/fsprobe-out
+          FSP_LABEL: ${{ matrix.runner }}
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fsprobe-${{ matrix.runner }}
+          path: ${{ runner.temp }}/fsprobe-out
+          if-no-files-found: warn
+
+  windows:
+    name: windows · windows-2025 · ProjFS, WinFsp, redirectors
+    if: ${{ !contains(github.event.head_commit.message, '[fsp-skip-windows]') }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: spikes/fs-mount-probe/go/go.mod
+          cache: false
+      - name: Build the ProjFS provider and the WebDAV stand-in
+        shell: bash
+        run: |
+          set -e
+          mkdir -p /c/fsprobe-bin
+          (cd spikes/fs-mount-probe/projfs && cargo build --release && cp target/release/projfs-probe.exe /c/fsprobe-bin/)
+          (cd spikes/fs-mount-probe/go && go mod tidy && CGO_ENABLED=0 go build -o /c/fsprobe-bin/davd.exe ./cmd/davd)
+      - name: The probe
+        shell: pwsh
+        run: spikes/fs-mount-probe/probe/windows.ps1 -Bin C:\fsprobe-bin -Out "$env:RUNNER_TEMP\fsprobe-out"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fsprobe-windows-2025
+          path: ${{ runner.temp }}/fsprobe-out
+          if-no-files-found: warn
