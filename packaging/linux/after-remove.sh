@@ -42,3 +42,20 @@ if [ -f "$APPARMOR_PROFILE_DEST" ]; then
   fi
   rm -f "$APPARMOR_PROFILE_DEST"
 fi
+
+# The shared profile for /usr/bin/bwrap (after-install.sh): with the last MOSS package only.
+BWRAP_PROFILE_DEST='/etc/apparmor.d/moss-bwrap'
+if [ -f "$BWRAP_PROFILE_DEST" ]; then
+  OTHER_INSTALLED=
+  for OTHER in /opt/moss-code/resources/daemon/moss-core /opt/moss/resources/daemon/moss-core; do
+    if [ "$OTHER" != "$CLI" ] && [ -x "$OTHER" ]; then OTHER_INSTALLED=1; fi
+  done
+  if [ -z "$OTHER_INSTALLED" ]; then
+    if apparmor_status --enabled > /dev/null 2>&1; then
+      if ! { [ -x '/usr/bin/ischroot' ] && /usr/bin/ischroot; } && hash apparmor_parser 2>/dev/null; then
+        apparmor_parser --remove "$BWRAP_PROFILE_DEST" || true
+      fi
+    fi
+    rm -f "$BWRAP_PROFILE_DEST"
+  fi
+fi
