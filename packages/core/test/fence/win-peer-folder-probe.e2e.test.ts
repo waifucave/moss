@@ -20,7 +20,7 @@
 // `C:\.moss-quarantine\<SID>`, and removes them after.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, parse } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
@@ -173,4 +173,103 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
     expect(table.get(id(join(d, "src2", "a")))).toBe(join(d, "src", "a"));
     rmSync(d, { recursive: true, force: true });
   });
+
+  // 6 (lane PW, the facts the first run left unproven): an ino at or above 2^53 (an MFT record reused 32 times or more) read
+  // whole by bigint lstat and equal to the low 64 bits of `fsutil file queryfileid`; what one bigint lstat costs; the
+  // quarantine's owner (the runner's user is an administrator, whose new objects may be owned by Administrators) and what
+  // `icacls /setowner` and `/save` say; a junction and a hard link's name renamed into the quarantine as the link itself; and
+  // the same quarantine on the runner's D: drive.
+  test("6. a high-sequence ino against fsutil, lstat's cost, the quarantine's owner, links moved as links, a D: quarantine", () => {
+    const sys32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    const fileId = (p: string): bigint | null => {
+      const r = spawnSync(join(sys32, "fsutil.exe"), ["file", "queryfileid", p], { encoding: "utf8" });
+      const m = /0x([0-9a-fA-F]+)/.exec(r.stdout ?? "");
+      return m ? BigInt(`0x${m[1]}`) & ((1n << 64n) - 1n) : null;
+    };
+    const d = join(home, "ws-probe-seq");
+    rmSync(d, { recursive: true, force: true });
+    mkdirSync(d, { recursive: true });
+    // An MFT record reused until its sequence number reaches 32 (ino >= 2^53), bounded.
+    let high: { path: string; ino: bigint } | null = null;
+    let tries = 0;
+    for (; tries < 20_000 && high === null; tries++) {
+      const p = join(d, "f.txt");
+      writeFileSync(p, "x");
+      const ino = lstatSync(p, { bigint: true }).ino;
+      if (ino >= 2n ** 53n) { high = { path: p, ino }; break; }
+      rmSync(p);
+    }
+    say("an entry with ino >= 2^53 was made by reusing an MFT record", high !== null, high === null ? `none in ${tries} tries` : `ino ${high.ino} (sequence ${high.ino >> 48n}) after ${tries} tries`);
+    if (high !== null) {
+      const fid = fileId(high.path);
+      say("that ino equals the low 64 bits of fsutil's file id", fid === high.ino, `fsutil ${fid}, lstat ${high.ino}, as a Number ${BigInt(Number(high.ino))}`);
+      expect(fid).toBe(high.ino);
+    }
+    writeFileSync(join(d, "plain.txt"), "p");
+    const plainIno = lstatSync(join(d, "plain.txt"), { bigint: true }).ino;
+    const plainFid = fileId(join(d, "plain.txt"));
+    say("an ordinary file's ino equals the low 64 bits of fsutil's file id", plainFid === plainIno, `fsutil ${plainFid}, lstat ${plainIno}`);
+    expect(plainFid).toBe(plainIno);
+
+    // The cost of one bigint lstat, over 5,000 folders.
+    for (let i = 0; i < 5_000; i++) mkdirSync(join(d, "t", String(i % 50), String(i)), { recursive: true });
+    const names: string[] = [];
+    for (const a of readdirSync(join(d, "t"))) for (const b of readdirSync(join(d, "t", a))) names.push(join(d, "t", a, b));
+    const t0 = process.hrtime.bigint();
+    for (const n of names) lstatSync(n, { bigint: true });
+    const us = Number(process.hrtime.bigint() - t0) / 1000 / names.length;
+    say("one bigint lstat of a folder costs (microseconds, mean over 5,000)", us.toFixed(1));
+    const t1 = process.hrtime.bigint();
+    for (const a of readdirSync(join(d, "t"))) readdirSync(join(d, "t", a), { withFileTypes: true });
+    say("listing those 5,000 folders' 50 parents costs (ms)", (Number(process.hrtime.bigint() - t1) / 1e6).toFixed(1));
+
+    // The quarantine's owner, before and after `icacls /setowner` to the user; `/save`'s SDDL.
+    const sid = currentUserSid()!;
+    const ps = join(sys32, "WindowsPowerShell", "v1.0", "powershell.exe");
+    const owner = (p: string) => (spawnSync(ps, ["-NoProfile", "-NonInteractive", "-Command", `(Get-Acl -LiteralPath '${p}').Owner`], { encoding: "utf8" }).stdout ?? "").trim();
+    const q = join(parse(d).root, ".moss-quarantine", sid);
+    rmSync(q, { recursive: true, force: true });
+    mkdirSync(q, { recursive: true });
+    const icacls = join(sys32, "icacls.exe");
+    const made = spawnSync(icacls, [q, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"], { encoding: "utf8" });
+    say("the quarantine's owner as made by the user (an administrator here)", owner(q), `icacls exit ${made.status}`);
+    const set = spawnSync(icacls, [q, "/setowner", `*${sid}`], { encoding: "utf8" });
+    say("icacls /setowner to the user's SID", set.status === 0, `exit ${set.status}; owner now ${owner(q)}`);
+    const saved = join(d, "acl.txt");
+    const sv = spawnSync(icacls, [q, "/save", saved], { encoding: "utf8" });
+    const sddl = existsSync(saved) ? readFileSync(saved).toString("utf16le").replace(/\s+/g, " ").trim() : "";
+    say("icacls /save's line for the quarantine (SDDL, with SIDs)", sv.status === 0, sddl.slice(0, 400));
+
+    // A junction and a hard link's name, renamed into the quarantine: the link itself moves, its target stays.
+    mkdirSync(join(d, "target"), { recursive: true });
+    writeFileSync(join(d, "target", "keep.txt"), "kept");
+    symlinkSync(join(d, "target"), join(d, "junc"), "junction");
+    const juncId = id(join(d, "junc"));
+    linkSync(join(d, "plain.txt"), join(d, "alias.txt"));
+    let movedLinks = true;
+    try { renameSync(join(d, "junc"), join(q, "junc")); renameSync(join(d, "alias.txt"), join(q, "alias.txt")); } catch (e) { movedLinks = false; say("moving the links failed", (e as Error).message.slice(0, 200)); }
+    say("a junction renamed into the quarantine is the link itself (its id kept, its target untouched)", movedLinks && kind(join(q, "junc")) === "link" && id(join(q, "junc")) === juncId && existsSync(join(d, "target", "keep.txt")));
+    say("a hard link's name renamed into the quarantine leaves the other name (nlink after)", movedLinks && existsSync(join(d, "plain.txt")), `nlink ${lstatSync(join(d, "plain.txt")).nlink}`);
+    expect(movedLinks).toBe(true);
+
+    // The same on D: (the runner's work drive), when there is one.
+    if (existsSync("D:\\")) {
+      const dd = "D:\\moss-probe-d";
+      const dq = join("D:\\", ".moss-quarantine", sid);
+      rmSync(dd, { recursive: true, force: true });
+      rmSync(dq, { recursive: true, force: true });
+      mkdirSync(dd, { recursive: true });
+      writeFileSync(join(dd, "x.txt"), "x");
+      mkdirSync(dq, { recursive: true });
+      const dm = spawnSync(icacls, [dq, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"], { encoding: "utf8" });
+      const before = id(join(dd, "x.txt"));
+      let ok = true;
+      try { renameSync(join(dd, "x.txt"), join(dq, "x.txt")); } catch { ok = false; }
+      say("D: a file renamed into D:\\.moss-quarantine\\<SID> (one rename, its id kept)", ok && id(join(dq, "x.txt")) === before, `icacls exit ${dm.status}; dev C ${lstatSync(d, { bigint: true }).dev}, D ${lstatSync(dd, { bigint: true }).dev}`);
+      rmSync(dd, { recursive: true, force: true });
+      rmSync(join("D:\\", ".moss-quarantine"), { recursive: true, force: true });
+    } else say("D: drive", "absent");
+    rmSync(join(parse(d).root, ".moss-quarantine"), { recursive: true, force: true });
+    rmSync(d, { recursive: true, force: true });
+  }, 600_000);
 });
