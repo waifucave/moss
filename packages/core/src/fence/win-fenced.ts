@@ -60,6 +60,7 @@ import { BOT_READ_DENIED, fenceContextFor, secretReadPlaces } from "../contracts
 import type { MossFence } from "./fence";
 import { gitTemplateDir } from "./layout";
 import { ordinaryTopFolders } from "./sandbox-settings";
+import { sddlOf } from "../platform/win-acl";
 import { reposUnder, revertPlantedGitKeys, snapshotFiles } from "./fenced-process";
 import { runCommand, type FencedRun, type FencedRunResult, type FencedSpawner, type RunShell } from "./spawn";
 import {
@@ -395,6 +396,8 @@ export interface WinFencedDeps {
   /** A short helper process (srt-win's acl and status, reg): exit code and output. */
   exec(argv: readonly string[], o?: { stdin?: string; timeoutMs?: number }): Promise<{ code: number; stdout: string; stderr: string }>;
   readFile(path: string): string | null;
+  /** A path's owner and access list as SDDL, from the OS (locale-proof: `platform/win-acl.ts` `sddlOf`); null when it can't be read. */
+  sddlOf?(path: string): string | null;
   /** Writes an existing file whole (the pool's `.used` record); false when it can't. */
   writeFile(path: string, text: string): boolean;
   /** How long a command waits for a free, reset principal before it is refused, and how often it looks. */
@@ -434,6 +437,7 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     shells: windowsShells(),
     leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null })),
     leasesDir,
+    sddlOf,
     async exec(argv, x = {}) {
       try {
         const p = Bun.spawn([...argv], { stdin: x.stdin === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true, env });
@@ -1124,7 +1128,7 @@ export function winFencedSpawner(o: {
           // still there) is READ, and healed only if an explicit deny for it is found (`healPoolAccount`), while this command holds its
           // lease and before anything is stamped for this one; not healed, the account is out of the pool for this engine run.
           const healSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
-          const healHere = (paths: readonly string[], cause: "refusal" | "journal"): Promise<string | null> => healSid === null ? Promise.resolve("its SID isn't recorded") : healAccount(lease.principal, healSid, paths, async () => {
+          const healHere = (paths: readonly string[], cause: "refusal" | "journal"): Promise<string | null> => healSid === null ? Promise.resolve("its SID isn't recorded") : healAccount(lease.proof, healSid, paths, async () => {
             const noop = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: { ...grantPlan, denyRead: [], denyWrite: [] }, denyRead: [], denyWrite: [], env,
               shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid });
             if ("refused" in noop) return noop.refused;
@@ -1239,7 +1243,7 @@ export function winFencedSpawner(o: {
           // Refused BY THE LAUNCHER on entering its folder (proven: exit 27, empty stdout, its `cwd_unusable` line last; a command's own
           // exit 27 is its own result and never run again): the account is read first (the clear above removed its journal, so it was
           // read just before), one diagnostic is logged, and only a deny found for it is taken off, now, while its lease is held and its
-          // launcher is gone; the run loop goes again. Healed and still refused further on, the folder is the cause and the refusal stands.
+          // launcher is gone; the run loop goes again. Healed and still refused further on, the refusal stands.
           if (ran.kind === "exited" && launcherNeverStarted(ran.code, ran.stdout, ran.stderr)) {
             const why = await healHere(journaledBefore, "refusal");
             if (why !== null) return leaveOut(why);
@@ -1285,45 +1289,28 @@ export function winFencedSpawner(o: {
     }
   }
 
-  function healAccount(principal: string, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
-    o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string }): Promise<string | null> { return healPoolAccount({ deps, fence }, principal, sid, journaled, verify, o); }
-
-  /** Rules 2 and 9: lease a pool member no command holds (its `.lock`, an OS lock the reset takes too) whose profile
-   *  the reset remade since its last command (`isFreshGeneration`: its `.gen` isn't its `.used`). The generation is
-   *  marked used BEFORE the command runs, so a command that dies half way still leaves its principal for the reset. A
-   *  member not remade yet is let go and the reset task asked for; past the wait, the command is refused, never run on
-   *  a profile another command wrote. The reset's own work (delete and `CreateProfile`, ~10 s a member) is off every
-   *  command's path: the task is started when a command ends. */
-  async function leaseFresh(leases: LeaseStore, marker: InstallMarker, ownerSid: string): Promise<{ ok: true; principal: string; release: () => void } | { ok: false; reason: string }> {
-    // Up to two minutes: when more commands come at once than the pool has principals, the later ones wait for the
-    // reset to remake one (~10–30 s each on the runner, one at a time) rather than being refused.
-    const deadline = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
-    let asked = 0;
-    let stale = 0;
-    for (;;) {
-      stale = 0;
-      for (const m of marker.members) {
-        const files = poolStateFiles(deps.leasesDir, m.principal);
-        const guard = leases.tryLock(files.lock);
-        if (guard === null) continue;
-        const gen = deps.readFile(files.gen);
-        if (isFreshGeneration(gen, deps.readFile(files.used)) && deps.writeFile(files.used, gen!.trim())) {
-          let released = false;
-          return { ok: true, principal: m.principal, release: () => { if (!released) { released = true; guard.release(); } } };
-        }
-        stale++;
-        guard.release();
-      }
-      if (stale > 0 && Date.now() - asked >= 3_000) { asked = Date.now(); await deps.exec(runResetTaskArgs(ownerSid), { timeoutMs: 30_000 }); }
-      if (Date.now() >= deadline) {
-        return { ok: false, reason: stale > 0
-          ? "no sandbox account was reset since its last command (the reset task didn't run, or couldn't remake its profile); run `moss-core sandbox setup` again"
-          : `the sandbox pool is busy; all ${marker.members.length} accounts run a command` };
-      }
-      await Bun.sleep(deps.leasePollMs ?? 500);
-    }
-  }
+  function healAccount(lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
+    o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string }): Promise<string | null> { return healPoolAccount({ deps, fence }, lease, sid, journaled, verify, o); }
+  function leaseFresh(leases: LeaseStore, marker: InstallMarker, ownerSid: string) { return leasePoolAccount(deps, leases, marker, ownerSid); }
 }
+
+/** The ACEs of an SDDL string whose trustee is exactly `sid` (never a longer SID with the same prefix), each with whether it is an explicit
+ *  (flags without `ID`) DENY (`D` or `OD`; never an allow `A` that happens to carry the DELETE right). Reads the DACL part only. */
+export function aceNaming(sddl: string, sid: string): { text: string; explicitDeny: boolean }[] {
+  const dacl = /D:[A-Z]*((?:\([^)]*\))*)/.exec(sddl)?.[1] ?? "";
+  const out: { text: string; explicitDeny: boolean }[] = [];
+  for (const m of dacl.matchAll(/\(([^)]*)\)/g)) {
+    const f = m[1]!.split(";");
+    if ((f[5] ?? "").toUpperCase() !== sid.toUpperCase()) continue;
+    const flags: string[] = (f[1] ?? "").toUpperCase().match(/../g) ?? [];
+    out.push({ text: `(${m[1]})`.slice(0, 80), explicitDeny: (f[0] === "D" || f[0] === "OD") && !flags.includes("ID") });
+  }
+  return out;
+}
+
+declare const leaseBrand: unique symbol;
+/** Proof that a command holds an account's lease: only `leasePoolAccount` makes one. */
+export interface LeaseProof { readonly [leaseBrand]: true; readonly principal: string; heldNow(): boolean }
 
 /** The heal of an account that was refused (or whose last command was cut off), ONLY called by a command that holds the account's
  *  lease. EVIDENCE-GATED: it takes an access list's entry off only when it is looking at it.
@@ -1349,8 +1336,10 @@ export function winFencedSpawner(o: {
  *  prints N/A for another account's processes, so a listing that shows none proves nothing; one that shows a row for the account
  *  refuses. Each path is judged by `spelling.ts` and re-judged right before its own icacls call; a folder swapped for a junction in
  *  that gap is the residual window (icacls `/L` acts on the link itself, not the target: e2e "what the heal rests on"). */
-export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fence: Pick<MossFence, "mossHome" | "home" | "temp"> }, principal: string, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
+export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fence: Pick<MossFence, "mossHome" | "home" | "temp"> }, lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
   o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string }): Promise<string | null> {
+  const principal = lease.principal;
+  if (!lease.heldNow()) return "its lease isn't held";
   if (!/^S-1-5-21-[0-9-]+$/.test(sid)) return "its SID isn't one of a local account";
   const system32 = win32.join(deps.systemRoot, "System32");
   // A row for the account: it is looked at again after a second (a process of the command that just ended can still be going down)
@@ -1374,18 +1363,18 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
     for (const x of [raw, win32.dirname(raw)]) if (allowed(x) && !targets.includes(x)) targets.push(x);
     if (targets.length >= 200) break;
   }
-  // 1. Read: the account's explicit entries on each target, by name or SID (`icacls` prints the name of a local account; a SID that
-  // does not resolve is printed as the SID). A deny is `(N)` (FILE_ALL) or `(DENY)` or `(D,...)`; an inherited entry carries `(I)`.
-  const who = principal.toLowerCase();
+  // 1. Read, as SDDL from the OS (locale-proof; icacls prints words a non-English Windows may translate): the account's entries on each
+  // target, and among them the explicit (not inherited) DENY ones whose trustee is exactly this SID.
   const found: { path: string; entries: string[]; denies: string[] }[] = [];
+  let unread = 0;
   for (const x of targets) {
-    const listed = await deps.exec([win32.join(system32, "icacls.exe"), x], { timeoutMs: 60_000 });
-    if (listed.code !== 0) { found.push({ path: x, entries: [`(icacls exit ${listed.code})`], denies: [] }); continue; }
-    const mine = listed.stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => { const lo = l.toLowerCase(); return lo.includes(`\\${who}:`) || lo.includes(sid.toLowerCase()); }).map((l) => l.replace(/^.*?(?=[^\\\s]*:\()/, "").slice(0, 120));
-    if (mine.length > 0) found.push({ path: x, entries: mine.slice(0, 6), denies: mine.filter((e) => !e.includes("(I)") && (/\((N|DENY|D)[,)]/.test(e) || /\(DENY\)/.test(e))) });
+    const sddl = deps.sddlOf?.(x) ?? null;
+    if (sddl === null) { unread++; continue; }
+    const mine = aceNaming(sddl, sid);
+    if (mine.length > 0) found.push({ path: x, entries: mine.map((a) => a.text).slice(0, 6), denies: mine.filter((a) => a.explicitDeny).map((a) => a.text) });
   }
   const reset = await deps.exec([win32.join(system32, "schtasks.exe"), "/query", "/tn", resetTaskName(deps.ownerSid!), "/fo", "csv", "/v", "/nh"], { timeoutMs: 30_000 });
-  const rc = reset.code === 0 ? reset.stdout.trim().split('","').map((c) => c.replace(/"/g, "")) : [];
+  const rc = reset.code === 0 ? reset.stdout.trim().split('","').map((c) => c.replace(/"/g, "").slice(0, 40)) : [];
   const files = poolStateFiles(deps.leasesDir, principal);
   const gens = { gen: (deps.readFile(files.gen) ?? "").trim().slice(0, 12), used: (deps.readFile(files.used) ?? "").trim().slice(0, 12) };
   const since = Date.now() - o.leasedAt;
@@ -1402,8 +1391,54 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
   // 3. Verify, and say which case it was.
   const why = failed ?? await verify();
   const leftover = found.some((f) => f.denies.length > 0);
-  const verdict = !leftover ? `refused with NO leftover deny: cause unknown${why === null ? "; a launch as it starts" : `; ${why}`}`
-    : why === null ? "refused with a leftover deny, removed, healed" : `refused with a leftover deny, removed, not healed (${why})`;
-  console.error(`[win-fence] refusal diagnostic: ${principal} (${o.cause}): ${verdict}; ${since} ms after its lease; reset task ${reset.code === 0 ? `status ${rc[3] ?? "?"}, last run ${rc[5] ?? "?"}` : `not read (exit ${reset.code})`}; generation ${gens.gen} used ${gens.used}; ${targets.length} paths read; entries ${JSON.stringify(found.map((f) => ({ path: f.path.slice(-80), e: f.entries })).slice(0, 8)).slice(0, 1500)}; removed ${JSON.stringify(removed.map((x) => x.slice(-80)))}`);
+  const lead = o.cause === "journal" ? "found with" : "refused with";
+  const verdict = !leftover ? `${lead} NO leftover deny: cause unknown${unread > 0 ? ` (${unread} paths could not be read)` : ""}${why === null ? "; a launch as it starts" : `; ${why}`}`
+    : why === null ? `${lead} a leftover deny, removed, healed` : `${lead} a leftover deny, removed, not healed (${why})`;
+  console.error(`[win-fence] refusal diagnostic: ${principal} (${o.cause}): ${verdict}; ${since} ms after its lease; reset task ${reset.code === 0 ? `status ${rc[3] ?? "?"}, last run ${rc[5] ?? "?"}` : `not read (exit ${reset.code})`}; generation ${gens.gen} used ${gens.used}; ${targets.length} paths read; entries ${JSON.stringify(found.map((f) => ({ path: f.path.slice(-80), e: f.entries })).slice(0, 8)).slice(0, 1500)}; removed ${JSON.stringify(removed.slice(0, 8).map((x) => x.slice(-80)))}${removed.length > 8 ? ` +${removed.length - 8}` : ""}`);
   return why;
+}
+
+/** Rules 2 and 9: lease a pool member no command holds (its `.lock`, an OS lock the reset takes too) whose profile
+ *  the reset remade since its last command (`isFreshGeneration`: its `.gen` isn't its `.used`). The generation is
+ *  marked used BEFORE the command runs, so a command that dies half way still leaves its principal for the reset. A
+ *  member not remade yet is let go and the reset task asked for; past the wait, the command is refused, never run on
+ *  a profile another command wrote. The reset's own work (delete and `CreateProfile`, ~10 s a member) is off every
+ *  command's path: the task is started when a command ends. */
+export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, marker: InstallMarker, ownerSid: string): Promise<{ ok: true; principal: string; release: () => void; proof: LeaseProof } | { ok: false; reason: string }> {
+  // Up to two minutes: when more commands come at once than the pool has principals, the later ones wait for the
+  // reset to remake one (~10–30 s each on the runner, one at a time) rather than being refused.
+  const deadline = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
+  let asked = 0;
+  let stale = 0;
+  for (;;) {
+    stale = 0;
+    for (const m of marker.members) {
+      const files = poolStateFiles(deps.leasesDir, m.principal);
+      const guard = leases.tryLock(files.lock);
+      if (guard === null) continue;
+      const gen = deps.readFile(files.gen);
+      if (isFreshGeneration(gen, deps.readFile(files.used)) && deps.writeFile(files.used, gen!.trim())) {
+        let released = false;
+        const proof = { principal: m.principal, heldNow: () => {
+          // The lease is an OS lock: a second attempt on the same file fails while this handle holds it (a standard user's `tasklist`
+          // can't stand in for it).
+          if (released) return false;
+          const other = leases.tryLock(files.lock);
+          if (other === null) return true;
+          other.release();
+          return false;
+        } } as unknown as LeaseProof;
+        return { ok: true, principal: m.principal, release: () => { if (!released) { released = true; guard.release(); } }, proof };
+      }
+      stale++;
+      guard.release();
+    }
+    if (stale > 0 && Date.now() - asked >= 3_000) { asked = Date.now(); await deps.exec(runResetTaskArgs(ownerSid), { timeoutMs: 30_000 }); }
+    if (Date.now() >= deadline) {
+      return { ok: false, reason: stale > 0
+        ? "no sandbox account was reset since its last command (the reset task didn't run, or couldn't remake its profile); run `moss-core sandbox setup` again"
+        : `the sandbox pool is busy; all ${marker.members.length} accounts run a command` };
+    }
+    await Bun.sleep(deps.leasePollMs ?? 500);
+  }
 }

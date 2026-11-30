@@ -26,7 +26,8 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { BotSessionContext } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
-import { healPoolAccount, healRemoveArgs, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
+import { healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
+import { installMarkerPath, parseInstallMarker, runResetTaskArgs } from "../../src/fence/win-sandbox";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { resolveEndpoint } from "../../src/platform/transport";
@@ -981,9 +982,15 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // What is known, and not: a leftover per-account deny was seen together with the launcher's `cwd_unusable` in probes 1 and 4, but
     // planting the same deny does NOT make the launcher refuse on a runner (run 46458889010: 14 commands, none refused), so this test
     // proves the heal's mechanics directly, through the function the refusal path calls (`healPoolAccount`), not through a refusal.
-    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
-    const named = ps("$u = Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' } | Select-Object -First 1; \"$($u.Name)|$($u.SID.Value)\"").split("|");
-    const [account, sid] = [named[0]!, named[1]!];
+    // A real lease on a real account (the heal asks for the proof): the engine's own lease path, so the account is idle and held.
+    const deps = windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const marker = parseInstallMarker(deps.readFile(installMarkerPath(deps.programData!, deps.ownerSid!)));
+    expect(marker, "the install marker").not.toBeNull();
+    const got = await leasePoolAccount(deps, deps.leases(), marker!, deps.ownerSid!);
+    expect(got.ok, JSON.stringify(got)).toBe(true);
+    if (!got.ok) return;
+    const account = got.principal;
+    const sid = marker!.members.find((m) => m.principal === account)?.principalSid ?? "";
     expect(sid).toMatch(/^S-1-5-21-/);
     const entriesOn = (d: string): string[] => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().split(/\r?\n/)
       .filter((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && !l.includes("(I)")).map((l) => l.replace(/^.*?(?=[^\\\s]*:\()/, "").trim());
@@ -995,7 +1002,6 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const startup = join(home, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
     const standingBefore = existsSync(startup) ? entriesOn(startup) : [];
     console.log(`[e2e] heal mechanics: ${account}; standing entries on its Startup folder before: ${JSON.stringify(standingBefore)}`);
-    const deps = windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
     const lines: string[] = [];
     const was = console.error;
     try {
@@ -1003,7 +1009,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       expect(denyOn(moss).length, `icacls: ${Bun.spawnSync(["icacls", moss], { stdout: "pipe" }).stdout.toString().slice(0, 500)}`).toBeGreaterThan(0);
       expect(denyOn(child).length).toBeGreaterThan(0);
       console.error = (...a: unknown[]) => { lines.push(a.join(" ")); };
-      const why = await healPoolAccount({ deps, fence }, account, sid, [], async () => null, { cause: "refusal", leasedAt: Date.now() - 1_000, cwd: child });
+      const why = await healPoolAccount({ deps, fence }, got.proof, sid, [], async () => null, { cause: "refusal", leasedAt: Date.now() - 1_000, cwd: child });
       console.error = was;
       console.log(`[e2e] heal mechanics: result ${JSON.stringify(why)}; the diagnostic: ${lines.join(" | ").slice(0, 1800)}`);
       expect(why).toBeNull();
@@ -1018,6 +1024,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     } finally {
       console.error = was;
       for (const d of [moss, child]) Bun.spawnSync(["icacls", d, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
+      got.release(); // its profile is used now (the lease marks it): the reset task remakes it before another command takes it
+      void deps.exec(runResetTaskArgs(deps.ownerSid!), { timeoutMs: 30_000 });
     }
     // The pool goes on: every account (this one too) launches.
     const bash = freshBash();
