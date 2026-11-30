@@ -13,6 +13,7 @@ import type { Caller, ComputerView, HoldTarget, HoldView } from "@waifucave/moss
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { ComputerRegistry } from "../contracts/computer-registry";
 import { mayRelease, type HoldRouter } from "./holds";
+import { strictText } from "../tree/holder";
 import type { CoreTree } from "../tree/tree";
 import type { TreeWatchEvent } from "../tree/watch";
 import type { grantFiles } from "../fence/plugin-grants";
@@ -112,10 +113,19 @@ export function filesApiRoutes(tree: CoreTree, picked?: () => ReturnType<typeof 
       if (isGrantRef(p)) return grant().stat(ctx.pluginId, p);
       return tree.stat(p, { ...as(ctx), ...noFollow(opt(o)) });
     },
+    // Text or a clear `not_text` (a NUL byte, or bytes that aren't UTF-8), one rule for a tree path and a picked file
+    // alike; `files.readBytes` is the way for the rest. A part (`offset`, `length`) may start or end inside a character.
     "files.readText": async ([path, o], ctx) => {
-      if (isGrantRef(s(path, "path"))) return grant().read(ctx.pluginId, s(path, "path"), range(opt(o))).toString("utf8");
-      const d = await tree.readPart(s(path, "path"), { ...as(ctx), ...range(opt(o)), ...noFollow(opt(o)), encoding: "utf8" });
-      return d.encoding === "utf8" ? d.text : Buffer.from(d.data, "base64").toString("utf8");
+      const p = s(path, "path");
+      const r = range(opt(o));
+      const cut = { cutStart: (r.offset ?? 0) > 0, cutEnd: r.length !== undefined };
+      if (isGrantRef(p)) {
+        const bytes = grant().read(ctx.pluginId, p, r);
+        return strictText(bytes, p, bytes.length, cut);
+      }
+      const d = await tree.readPart(p, { ...as(ctx), ...r, ...noFollow(opt(o)), encoding: "base64" });
+      const bytes = Buffer.from(d.encoding === "base64" ? d.data : d.text, d.encoding === "base64" ? "base64" : "utf8");
+      return strictText(bytes, p, bytes.length, cut);
     },
     "files.readBytes": async ([path, o], ctx) => {
       if (isGrantRef(s(path, "path"))) return new Uint8Array(grant().read(ctx.pluginId, s(path, "path"), range(opt(o))));
