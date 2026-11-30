@@ -1,5 +1,5 @@
 // Lane XC: a Read of a picture or a PDF on another computer. Its bytes come to a copy the engine names in the
-// session's folder of copies, `<MOSS home>/run/remote-reads/<session>/` (no bot command writes in run/; only that
+// session's folder of copies, `<MOSS home>/remote-reads/<session>/` (no bot command writes there; only that
 // session reads its folder), the runtime's own Read shows that copy (the same code as a file of this computer's), and
 // the copy goes when the call ends. The approval check lets exactly that one rewritten Read through, once.
 import { afterEach, expect, test } from "bun:test";
@@ -119,12 +119,12 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       await h.preTool(a, "call-1", sig);
       const out = await h.handOff(a, "call-1", sig) as { hookSpecificOutput: { updatedInput?: { file_path: string } } };
       const copy = out.hookSpecificOutput.updatedInput!.file_path;
-      expect(copy.startsWith(join(alpha.mossHome, "run", "remote-reads", "b_luna") + "/")).toBe(true);
+      expect(copy.startsWith(join(alpha.mossHome, "remote-reads", "b_luna") + "/")).toBe(true);
       expect(copy).toMatch(/\/[0-9a-f-]{36}\.png$/);
       expect(Buffer.compare(readFileSync(copy), bytes)).toBe(0);
       expect(statSync(copy).mode & 0o777).toBe(0o600);
       // The folders on the way the engine made: 0700, one level at a time.
-      for (const d of [join(alpha.mossHome, "run", "remote-reads"), folderOf(alpha, ctx)]) expect(lstatSync(d).mode & 0o777).toBe(0o700);
+      for (const d of [join(alpha.mossHome, "remote-reads"), folderOf(alpha, ctx)]) expect(lstatSync(d).mode & 0o777).toBe(0o700);
       // A second pass of the hooks: the same rewrite, nothing fetched again.
       expect(await h.handOff(a, "call-1", sig)).toEqual(out);
       expect(copies(ctx)).toHaveLength(1);
@@ -150,9 +150,9 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     } finally {
       await driver.stop();
     }
-    // The session's end: the folder removed with a plain rmdir; run/remote-reads itself stays.
+    // The session's end: the folder removed with a plain rmdir; remote-reads itself stays.
     expect(existsSync(folderOf(alpha, ctx))).toBe(false);
-    expect(existsSync(join(alpha.mossHome, "run", "remote-reads"))).toBe(true);
+    expect(existsSync(join(alpha.mossHome, "remote-reads"))).toBe(true);
   }, 60_000);
 
   test("past the cap nothing is fetched and the refusal names cp; a fetch cut off mid-way leaves no copy", async () => {
@@ -235,20 +235,21 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       return await h.handOff(a, id, sig) as { hookSpecificOutput: { updatedInput?: { file_path: string }; toolResult?: { content: string; isError: boolean } } };
     };
     try {
-      // The old place (`<scratch>/.remote-reads`) a link: never used.
+      // The old places (`<scratch>/.remote-reads`, `run/remote-reads`) links: never used.
       symlinkSync(elsewhere, join(ctx.paths.scratch, ".remote-reads"));
+      mkdirSync(join(alpha.mossHome, "run"), { recursive: true });
+      symlinkSync(elsewhere, join(alpha.mossHome, "run", "remote-reads"));
       const ok = await fetch();
       expect(ok.hookSpecificOutput.updatedInput?.file_path.startsWith(folderOf(alpha, ctx) + "/")).toBe(true);
       expect(readdirSync(elsewhere)).toEqual([]);
       await driver.stop();
-      const reads = join(alpha.mossHome, "run", "remote-reads");
+      const reads = join(alpha.mossHome, "remote-reads");
       const own = folderOf(alpha, ctx);
       // Each part of the way a link to a folder that's there, or a file: the fetch refused, nothing in the target.
       const cases: [string, () => void][] = [
         ["the session's folder a link", () => symlinkSync(elsewhere, own)],
-        ["run/remote-reads a link", () => { rmSync(reads, { recursive: true, force: true }); symlinkSync(elsewhere, reads); }],
+        ["remote-reads a link", () => { rmSync(reads, { recursive: true, force: true }); symlinkSync(elsewhere, reads); }],
         ["the session's folder a file", () => { rmSync(reads, { recursive: true, force: true }); mkdirSync(reads, { mode: 0o700 }); writeFileSync(own, "x"); }],
-        ["run a link", () => { rmSync(join(alpha.mossHome, "run"), { recursive: true, force: true }); symlinkSync(elsewhere, join(alpha.mossHome, "run")); }],
       ];
       for (const [what, plant] of cases) {
         plant();
@@ -266,7 +267,7 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
           await again.driver.stop();
         }
         // Undo the plant: the link or file itself only.
-        for (const p of [own, reads, join(alpha.mossHome, "run")]) {
+        for (const p of [own, reads]) {
           try { if (lstatSync(p).isSymbolicLink() || lstatSync(p).isFile()) rmSync(p); } catch { /* not there */ }
         }
         mkdirSync(reads, { recursive: true, mode: 0o700 });
@@ -322,9 +323,9 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
 
   // The coordinator's four conditions, live under the sandbox the daemon draws, at every level: this session's Read of
   // its copy works; its own Bash reads its own folder (the settings can't say "the Read tool only"; said in the PR); no
-  // command of it or of another session writes, creates, renames or deletes anything under run/remote-reads/; another
+  // command of it or of another session writes, creates, renames or deletes anything under remote-reads/; another
   // session's Bash, Read, Glob and Grep can't read or list its folder; a sibling file in run/ stays unreadable.
-  darwinTest("under the drawn sandbox at every level: Read shows the copy; another session reads nothing of it; nobody writes in run/remote-reads", async () => {
+  darwinTest("under the drawn sandbox at every level: Read shows the copy; another session reads nothing of it; nobody writes in remote-reads", async () => {
     const { alpha, beta } = await twoComputers();
     writeFileSync(join(beta.home, "a.png"), png());
     let level: Level = "read-only";
@@ -332,7 +333,7 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     const nova = driverOn(alpha, { botId: "nova", sandboxed: () => level });
     const lunaDir = folderOf(alpha, luna.ctx);
     const novaDir = folderOf(alpha, nova.ctx);
-    const reads = join(alpha.mossHome, "run", "remote-reads");
+    const reads = join(alpha.mossHome, "remote-reads");
     const sibling = join(alpha.mossHome, "run", "probe.txt");
     writeFileSync(sibling, "PROBE_SECRET=dummy123");
     const q = (x: string) => `'${x}'`;
@@ -399,5 +400,49 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       await nova.driver.stop();
     }
   }, 300_000);
+
+  // f0ff170e0's block: run/ written as patterns let a command already running on Linux read what run/ gained after it
+  // started (the runtime expands a pattern deny at a command's start), plugin secrets among it. run/ is one plain deny
+  // again: Linux's runtime mounts an empty folder over it for the command's whole life; macOS's Seatbelt denies the
+  // subtree live. A command started before run/plugin-secrets/ (or any other late run/ entry) exists never reads it.
+  // Runs on macOS here and on Linux in CI (core · linux); Windows' shell is the core's own, drawn without the exception.
+  (process.platform === "darwin" || process.platform === "linux" ? test : test.skip)("a command started before a late run/ entry never reads it (plugin-secrets, any name)", async () => {
+    const { alpha, beta } = await twoComputers();
+    writeFileSync(join(beta.home, "a.png"), png());
+    const luna = driverOn(alpha, { sandboxed: () => "automatic" });
+    const run = join(alpha.mossHome, "run");
+    mkdirSync(run, { recursive: true });
+    const secretDir = join(run, "plugin-secrets", "p", "s");
+    const late = join(run, "late-entry.txt");
+    rmSync(join(run, "plugin-secrets"), { recursive: true, force: true });
+    rmSync(late, { force: true });
+    // The command waits for the files to be there (as the test's own view says), then tries to read them.
+    const command = `for i in $(seq 1 40); do [ -e ${JSON.stringify(join(run, "late-ready"))} ] && break; sleep 0.25; done; `
+      + `cat ${JSON.stringify(join(secretDir, "token"))} 2>/dev/null; echo "secret=$?"; cat ${JSON.stringify(late)} 2>/dev/null; echo "late=$?"; `
+      + `ls ${JSON.stringify(run)} >/dev/null 2>&1; echo "list=$?"`;
+    // Made a second after the command started (its turn's first call is this one).
+    const made = setTimeout(() => {
+      mkdirSync(secretDir, { recursive: true, mode: 0o700 });
+      writeFileSync(join(secretDir, "token"), "PROBE_SECRET=dummy123");
+      writeFileSync(late, "PROBE_SECRET=dummy123");
+      writeFileSync(join(run, "late-ready"), "");
+    }, 1500);
+    try {
+      const r = results(await luna.driver.turn(user([
+        call("Read", { file_path: "home/Beta/a.png" }),
+        call("Bash", { command }),
+      ].join("\n")), control()));
+      // The picture still shows (the exception is the copies' own folder, outside run/).
+      expect(r[0]?.isError).toBe(false);
+      const out = r[1]?.content ?? "";
+      expect(out).not.toContain("dummy123");
+      expect(out).toMatch(/secret=[1-9]/);
+      expect(out).toMatch(/late=[1-9]/);
+      expect(out).toMatch(/list=[1-9]/);
+    } finally {
+      clearTimeout(made);
+      await luna.driver.stop();
+    }
+  }, 120_000);
 });
 

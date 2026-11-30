@@ -20,7 +20,7 @@
 //   transcripts            sessions/ (sessions' records) and transcripts/ (every session's event log)
 //   usage                  usage/ (the usage ledger)
 //   sessions-runtime       sessions-runtime/ (the bot driver's state per session)
-//   run-folder             run/ (read-denied)
+//   run-folder             run/ and remote-reads/ (read-denied)
 //   secrets-file, key-file secrets.enc, secrets.key and (headless Linux's systemd-creds-sealed key)
 //                          secrets.key.cred, on Windows and Linux only (read-denied); macOS's Keychain holds them
 //   dev-folders            wherever the user keeps them
@@ -71,7 +71,9 @@ export function fenceLayout(mossHome: string, os: Os): Record<LaidOutKind, strin
     transcripts: [h("sessions"), h("transcripts")],
     usage: [h("usage")],
     "sessions-runtime": [h("sessions-runtime")],
-    "run-folder": [h("run")],
+    // The engine's copies of other computers' pictures and PDFs (lane XC): engine state like run/, never a bot's to read
+    // or write through the fence; a session's runtime reads its own copies by its sandbox settings alone.
+    "run-folder": [h("run"), h("remote-reads")],
     "secrets-file": offMac(h(SECRETS_FILE_NAME)),
     "key-file": offMac(h(SECRETS_KEY_FILE_NAME), h(SECRETS_SEALED_KEY_FILE_NAME)),
   };
