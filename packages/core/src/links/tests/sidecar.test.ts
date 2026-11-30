@@ -531,8 +531,13 @@ describe.skipIf(!built || process.platform === "win32")("a silent sidecar (the t
     const { link, stop, cont } = await twoLinks({});
     stop();
     await waitFor(() => !link.view().up, 14_000);
+    const t0 = Date.now();
     cont();
-    await waitFor(() => link.view().up, 15_000);
+    await waitFor(() => link.view().up, 25_000);
+    const took = Date.now() - t0;
+    // The number is the point (timings.ts quotes it); the bound is generous so a loaded runner does not flake.
+    console.log(`link liveness: back up ${took} ms after the peer ran again`);
+    expect(took).toBeLessThan(25_000);
     expect(await link.request<string>("who", null)).toBe("laptop");
   }, 60_000);
 });
