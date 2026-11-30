@@ -330,12 +330,12 @@ export class LocalHolder implements Holder {
       }
       const bytes = buf.subarray(0, got);
       if (call.encoding === "base64") return { encoding: "base64", data: Buffer.from(bytes).toString("base64") };
-      // Text only, checked here before decoding (lane XC's work rows): a decode of bytes that aren't text would hand the
-      // caller replacement characters, and an Edit would write them back over the file.
-      if (!isText(bytes, offset > 0, offset + got < st.size)) {
-        throw new ContractError("invalid", `${path} is not a text file (${st.size} bytes)`, { reason: "not_text", bytes: st.size });
-      }
-      return { encoding: "utf8", text: new TextDecoder().decode(bytes) };
+      // Text, checked here before decoding (lane XC's work rows): a NUL byte means it isn't text. Otherwise it is decoded
+      // as the runtime's own Read decodes a file (Node's utf8: a byte that isn't UTF-8 becomes U+FFFD, a BOM is kept), and
+      // a caller that writes the text back (Edit) or promises text (a plugin's readText) reads bytes and checks them
+      // strictly itself (`strictText`).
+      if (bytes.includes(0)) throw notText(path, st.size);
+      return { encoding: "utf8", text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) };
     } finally {
       await fh.close();
     }
@@ -1097,6 +1097,20 @@ export class LocalHolder implements Holder {
     if (type === "file") executable = this.os === "windows" ? await windowsExecutable(real, st.nlink > 1) : (st.mode & 0o111) !== 0;
     return { path: treePath, type, size: type === "file" ? st.size : 0, modifiedAt: Math.max(0, Math.floor(st.mtimeMs)), executable };
   }
+}
+
+/** The refusal for a file that isn't text, said the same way wherever it is met. */
+export function notText(path: string, size: number): ContractError {
+  return new ContractError("invalid", `${path} is not a text file (${size} bytes)`, { reason: "not_text", bytes: size });
+}
+
+/** Bytes as text for a caller that writes the text back or promises text: no NUL byte and valid UTF-8, or `notText`.
+ *  `keepBom` keeps a leading BOM as U+FEFF, so a write of the text puts it back. */
+export function strictText(bytes: Uint8Array, path: string, size: number, o: { cutStart?: boolean; cutEnd?: boolean; keepBom?: boolean } = {}): string {
+  if (!isText(bytes, o.cutStart, o.cutEnd)) throw notText(path, size);
+  let from = 0;
+  if (o.cutStart) while (from < 3 && from < bytes.length && (bytes[from]! & 0xc0) === 0x80) from++;
+  return new TextDecoder("utf-8", { ignoreBOM: o.keepBom === true }).decode(bytes.subarray(from), { stream: o.cutEnd === true });
 }
 
 /** Whether bytes read as text are text: no NUL byte, and valid UTF-8. A part of a file may start inside a character

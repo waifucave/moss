@@ -17,7 +17,7 @@ import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { splitTreePath, type TreeData } from "../contracts/tree";
-import type { LocalHolder } from "./holder";
+import { strictText, type LocalHolder } from "./holder";
 import { offlineAs } from "./remote";
 import { runKey, type ToolExecutor } from "./service";
 import { withAnswer, type AnswerAsker } from "./judge";
@@ -202,8 +202,13 @@ export class TreeTools {
             }
             throw e;
           });
-          const shown = numbered(text(data), path, num(i.offset), num(i.limit));
-          return { output: shown.text, isError: shown.isError, computer: where(path) };
+          const body = text(data);
+          const shown = numbered(body, path, num(i.offset), num(i.limit));
+          // Decoded as the runtime's own Read decodes (a byte that isn't UTF-8 shown as U+FFFD); when any was, the result
+          // says so on its last line. A U+FFFD in the text may also be the file's own: the bytes tell them apart.
+          const replaced = shown.isError || !body.includes("\uFFFD") ? 0 : await this.#replacedCount(path, body, opts);
+          const note = replaced > 0 ? `\n[not valid UTF-8: ${replaced} byte${replaced === 1 ? "" : "s"} shown as U+FFFD; an Edit of this file is refused]` : "";
+          return { output: shown.text + note, isError: shown.isError, computer: where(path) };
         }
         case "Write": {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
@@ -217,7 +222,10 @@ export class TreeTools {
           const oldS = str(i.old_string, "old_string", true);
           const newS = str(i.new_string, "new_string", true);
           if (oldS === newS) throw new ContractError("invalid", "old_string and new_string are the same");
-          const before = text(await tree.readPart(path, { ...opts, encoding: "utf8" }));
+          // The bytes, checked strictly here: an Edit never rewrites bytes it couldn't decode (a NUL, or not UTF-8), and a
+          // leading BOM is kept as U+FEFF, so the write puts it back.
+          const raw = await tree.readPart(path, { ...opts, encoding: "base64" });
+          const before = editableText(raw, path);
           const count = oldS === "" ? 0 : before.split(oldS).length - 1;
           if (count === 0) throw new ContractError("invalid", `old_string isn't in ${path}`);
           if (count > 1 && i.replace_all !== true) throw new ContractError("invalid", `old_string is in ${path} ${count} times; give more of it, or replace_all`);
@@ -225,7 +233,7 @@ export class TreeTools {
           // A read, then a separate write (lane XC's review): the file is read once more right before the write, and a
           // change made meanwhile refuses the edit rather than being lost. A change in the instant between that read
           // and the write is still possible (the holder has no conditional write yet): said here, not hidden.
-          if (text(await tree.readPart(path, { ...opts, encoding: "utf8" })) !== before) {
+          if (base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })) !== base64Of(raw)) {
             throw new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
           }
           this.#fitsOneMessage(path, after);
@@ -255,6 +263,20 @@ export class TreeTools {
     } catch (e) {
       if (isContractError(e)) return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer: safeWhere(where, i, ctx) };
       throw e;
+    }
+  }
+
+  /** How many characters of a Read's text are U+FFFD standing for bytes that aren't UTF-8 (not the file's own U+FFFD):
+   *  the bytes read again and counted. Past one link message's worth, the count is the text's own (an upper bound). */
+  async #replacedCount(path: string, body: string, opts: Parameters<CoreTree["readPart"]>[1]): Promise<number> {
+    const shown = body.split("\uFFFD").length - 1;
+    try {
+      const raw = Buffer.from(base64Of(await this.#o.tree.readPart(path, { ...opts, encoding: "base64" })), "base64");
+      let own = 0;
+      for (let k = 0; k + 2 < raw.length; k++) if (raw[k] === 0xef && raw[k + 1] === 0xbf && raw[k + 2] === 0xbd) own++;
+      return Math.max(0, shown - own);
+    } catch {
+      return shown;
     }
   }
 
@@ -361,6 +383,20 @@ function num(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined;
 }
 
+function base64Of(d: TreeData): string {
+  return d.encoding === "base64" ? d.data : Buffer.from(d.text, "utf8").toString("base64");
+}
+
+/** A file's bytes as text an Edit may write back, or the refusal that says why not. */
+function editableText(d: TreeData, path: string): string {
+  const bytes = Buffer.from(base64Of(d), "base64");
+  try {
+    return strictText(bytes, path, bytes.length, { keepBom: true });
+  } catch {
+    throw new ContractError("invalid", `${path} isn't valid UTF-8 text (${bytes.includes(0) ? "it has a NUL byte" : "some of its bytes aren't UTF-8"}); an Edit would rewrite bytes it couldn't decode, so it is refused`, { reason: "not_text" });
+  }
+}
+
 function text(d: TreeData): string {
   return d.encoding === "utf8" ? d.text : Buffer.from(d.data, "base64").toString("utf8");
 }
@@ -375,7 +411,9 @@ function numbered(body: string, path: string, offset?: number, limit?: number): 
   const total = lines.length;
   const name = path.slice(path.lastIndexOf("/") + 1);
   const start = Math.max(1, offset ?? 1);
-  if (start > total && !(start === 1 && total === 0)) {
+  // Just past the last line is an empty read, as the runtime's own Read gives it; further is an error in its words.
+  if (start === total + 1) return { text: "", isError: false };
+  if (start > total + 1) {
     return { text: `Error: offset ${start} is beyond ${name}'s ${total} line${total === 1 ? "" : "s"}`, isError: true };
   }
   const end = Math.min(total, start - 1 + (limit ?? READ_LIMIT));

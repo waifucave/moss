@@ -48,9 +48,35 @@ describe("Read on another computer", () => {
     const e = await studio.node.tools.run("Edit", { file_path: "home/Laptop1/w/bin.dat", old_string: "a", new_string: "b" }, { ...ctx, callId: "c2" });
     expect(e.isError).toBe(true);
     expect(new Uint8Array(readFileSync(join(laptop.home, "w", "bin.dat")))).toEqual(bytes);
-    // Latin-1 text (invalid UTF-8) is not text either: never handed over with replacement characters.
-    writeFileSync(join(laptop.home, "w", "latin.txt"), Buffer.from("caf\xe9\n", "latin1"));
-    expect((await studio.node.tools.run("Read", { file_path: "home/Laptop1/w/latin.txt" }, { ...ctx, callId: "c3" })).isError).toBe(true);
+    // A file with a NUL byte and nothing else odd: refused for Read and Edit alike.
+    writeFileSync(join(laptop.home, "w", "nul.txt"), "a\u0000b\n");
+    expect((await studio.node.tools.run("Read", { file_path: "home/Laptop1/w/nul.txt" }, { ...ctx, callId: "c4" })).isError).toBe(true);
+    const nulEdit = await studio.node.tools.run("Edit", { file_path: "home/Laptop1/w/nul.txt", old_string: "a", new_string: "c" }, { ...ctx, callId: "c5" });
+    expect((nulEdit.output as { message: string }).message).toBe("home/Laptop1/w/nul.txt isn't valid UTF-8 text (it has a NUL byte); an Edit would rewrite bytes it couldn't decode, so it is refused");
+    expect(readFileSync(join(laptop.home, "w", "nul.txt"), "utf8")).toBe("a\u0000b\n");
+  });
+
+  test("Latin-1 text: read as the runtime's Read reads it, U+FFFD and a line saying so; its Edit refused, its bytes unchanged", async () => {
+    const { studio, laptop } = await two();
+    const latin = Buffer.from("caf\xe9 \xfcber\nline two\n", "latin1");
+    writeFileSync(join(laptop.home, "latin.txt"), latin);
+    const r = await studio.node.tools.run("Read", { file_path: "home/Laptop1/latin.txt" }, ctx);
+    expect(r.isError).toBe(false);
+    expect(r.output).toBe("     1\tcaf\uFFFD \uFFFDber\n     2\tline two\n[not valid UTF-8: 2 bytes shown as U+FFFD; an Edit of this file is refused]");
+    const e = await studio.node.tools.run("Edit", { file_path: "home/Laptop1/latin.txt", old_string: "line two", new_string: "x" }, { ...ctx, callId: "c2" });
+    expect((e.output as { message: string }).message).toBe("home/Laptop1/latin.txt isn't valid UTF-8 text (some of its bytes aren't UTF-8); an Edit would rewrite bytes it couldn't decode, so it is refused");
+    expect(Buffer.compare(readFileSync(join(laptop.home, "latin.txt")), latin)).toBe(0);
+    // The file's own U+FFFD (valid UTF-8) is no note.
+    writeFileSync(join(laptop.home, "own.txt"), "a \uFFFD b\n");
+    expect(String((await studio.node.tools.run("Read", { file_path: "home/Laptop1/own.txt" }, { ...ctx, callId: "c3" })).output)).toBe("     1\ta \uFFFD b");
+  });
+
+  test("an Edit of a file with a BOM keeps the BOM", async () => {
+    const { studio, laptop } = await two();
+    writeFileSync(join(laptop.home, "bom.txt"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("hello\n")]));
+    const e = await studio.node.tools.run("Edit", { file_path: "home/Laptop1/bom.txt", old_string: "hello", new_string: "hi" }, ctx);
+    expect(e.isError).toBe(false);
+    expect([...readFileSync(join(laptop.home, "bom.txt"))]).toEqual([0xef, 0xbb, 0xbf, ...Buffer.from("hi\n")]);
   });
 
   test("a picture or a PDF on another computer: told to copy it here, where Read shows it; the copy is byte for byte", async () => {
@@ -80,6 +106,9 @@ describe("Read on another computer", () => {
     const rest = String((await studio.node.tools.run("Read", { file_path: "home/Laptop1/long.txt", offset: 2001 }, { ...ctx, callId: "c2" })).output);
     expect(rest.split("\n")[0]).toBe("  2001\tline 2001");
     expect(rest).not.toContain("PARTIAL");
+    // Just past the last line: an empty read, as the runtime's Read; further: an error in its words.
+    expect(await studio.node.tools.run("Read", { file_path: "home/Laptop1/long.txt", offset: 2501 }, { ...ctx, callId: "c5" })).toMatchObject({ output: "", isError: false });
+    expect(await studio.node.tools.run("Read", { file_path: "home/Laptop1/long.txt", offset: 2502 }, { ...ctx, callId: "c6" })).toMatchObject({ output: "Error: offset 2502 is beyond long.txt's 2500 lines", isError: true });
     const full = String((await studio.node.tools.run("Read", { file_path: "home/Laptop1/full.txt" }, { ...ctx, callId: "c3" })).output);
     expect(full).not.toContain("PARTIAL");
     expect(full.split("\n").length).toBe(2000);
