@@ -56,7 +56,8 @@ async function twoComputers(): Promise<{ alpha: TestComputer; beta: TestComputer
 
 describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read (lane XC)", (spawn) => {
   /** `sandboxed`: the settings the daemon draws (`botSandboxSettings` at that level, the file fence), not none. */
-  function driverOn(c: TestComputer, o: { failAfter?: number; onPart?: () => void; botId?: string; sandboxed?: () => Level } = {}) {
+  /** `withoutCopiesDeny`: the drawn settings without the copies' folder deny (so no pattern form): a control row. */
+  function driverOn(c: TestComputer, o: { failAfter?: number; onPart?: () => void; botId?: string; sandboxed?: () => Level; withoutCopiesDeny?: true } = {}) {
     const id = o.botId ?? "luna";
     const bot: EffectiveBot = { id, name: id, instructions: `You are ${id}.`, model: "winter-test/calls", modelFrom: "user", userLayer: [] };
     const ctx: BotSessionContext & { bot: EffectiveBot } = {
@@ -71,9 +72,13 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     const fence = new MossFence({ home: c.home, mossHome: c.mossHome, temp: tmpdir() });
     const level = o.sandboxed;
     const drawn = level === undefined ? {} : {
-      sandbox: (x: BotSessionContext) => botSandboxSettings(fence.forCaller(x.caller).policy(), {
-        mossHome: c.mossHome, userHome: c.home, level: level(), ownFolders: [x.paths.scratch, x.paths.root], pathFolders: [],
-      }),
+      sandbox: (x: BotSessionContext) => {
+        const st = botSandboxSettings(fence.forCaller(x.caller).policy(), {
+          mossHome: c.mossHome, userHome: c.home, level: level(), ownFolders: [x.paths.scratch, x.paths.root], pathFolders: [],
+        });
+        if (o.withoutCopiesDeny !== true) return st;
+        return { ...st, filesystem: { ...st.filesystem, denyRead: (st.filesystem?.denyRead ?? []).filter((d) => d !== join(c.mossHome, "remote-reads")) } };
+      },
       fileFence: botFileFence(fence, c.mossHome, hostOs(), c.home),
     };
     return {
@@ -409,7 +414,9 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
   (process.platform === "darwin" || process.platform === "linux" ? test : test.skip)("a command started before a late run/ entry never reads it (plugin-secrets, any name)", async () => {
     const { alpha, beta } = await twoComputers();
     writeFileSync(join(beta.home, "a.png"), png());
-    const luna = driverOn(alpha, { sandboxed: () => "automatic" });
+    // At the default level (run/'s deny is the same at every level; at fully automatic this test cluster's whole home
+    // as a write root gives Linux's bubblewrap more than its 9000 arguments, which refuses the command before it runs).
+    const luna = driverOn(alpha, { sandboxed: () => "ask-risky" });
     const run = join(alpha.mossHome, "run");
     mkdirSync(run, { recursive: true });
     const secretDir = join(run, "plugin-secrets", "p", "s");
@@ -444,5 +451,28 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       await luna.driver.stop();
     }
   }, 120_000);
+
+  // The pattern form costs a command next to nothing: at every level a plain command runs under the drawn sandbox, with
+  // the copies' exception and (the control) without it; on Linux, bubblewrap's arguments stay under its 9000.
+  (process.platform === "darwin" || process.platform === "linux" ? test : test.skip)("a plain command runs at every level, with the copies' exception and without it", async () => {
+    const { alpha } = await twoComputers();
+    let level: Level = "read-only";
+    const withIt = driverOn(alpha, { sandboxed: () => level });
+    const plain = driverOn(alpha, { botId: "nova", sandboxed: () => level, withoutCopiesDeny: true });
+    const seen: string[] = [];
+    try {
+      for (const l of LEVELS) {
+        level = l;
+        for (const [name, d] of [["with", withIt], ["control", plain]] as const) {
+          const r = results(await d.driver.turn(user(call("Bash", { command: "echo ran-ok" })), control()));
+          seen.push(`${l} ${name}: ${(r[0]?.content ?? "").slice(0, 160).replace(/\n/g, " | ")}`);
+        }
+      }
+      for (const line of seen) expect(line).toContain("ran-ok");
+    } finally {
+      await withIt.driver.stop();
+      await plain.driver.stop();
+    }
+  }, 180_000);
 });
 
