@@ -616,13 +616,15 @@ async function main(): Promise<number> {
     const no = async (card: Card) => { try { await pressAsMoss(card, "deny"); } catch { /* a card with no deny: left to expire */ } };
     type Out = { tool: string; input: Record<string, unknown>; text: string; isError: boolean; length: number; tail: string; callTs: number; resTs: number; images: { mediaType: string; bytes: number; sha256: string }[] };
     /** One model round of these calls (`ACCEPTANCE-CALLS`), each result on its own call, with its times from the session. */
-    const roundOn = async (calls: { tool: string; input: Record<string, unknown> }[], bound = 240_000, answer = yes, session = bot) => {
+    const roundOn = async (calls: { tool: string; input: Record<string, unknown> }[], bound = 240_000, answer = yes, session = bot, showing = "alpha") => {
       // MOSS's window in front, said again before each round: a card goes to the island when MOSS's presence is stale,
-      // and only a card in MOSS's window takes MOSS's signed press.
-      await mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
+      // and only a card in MOSS's window takes MOSS's signed press. The window shows the bot whose turn this is.
+      await mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: showing } }] });
       const asked = fake!.requests.length;
       const t0 = Date.now();
-      const events = await turn(`ACCEPTANCE-CALLS ${JSON.stringify(calls)}`, bound, answer, session);
+      // Kept fresh while the turn runs: a long turn (a 15 MiB call) outlives one report.
+      const fresh = setInterval(() => { void mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: showing } }] }).catch(() => {}); }, 2_000);
+      const events = await turn(`ACCEPTANCE-CALLS ${JSON.stringify(calls)}`, bound, answer, session).finally(() => clearInterval(fresh));
       const wall = Date.now() - t0;
       const results = fake!.requests.slice(asked).flatMap((r) => r.toolResults ?? []);
       const callEvs = events.filter((e) => e.type === "tool_call"), resEvs = events.filter((e) => e.type === "tool_result");
@@ -790,7 +792,7 @@ async function main(): Promise<number> {
         const big = (await c.request<{ bot: { id: string; mainSession?: string } }>("bot.create", { name: `Big ${n}`, model: "anthropic/claude-sonnet-5-5" }, 60_000)).bot;
         const bigSession = big.mainSession ?? await until("the big bot's conversation", 60_000, async () =>
           (await c.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {}).catch(() => undefined))?.bots.find((x) => x.id === big.id)?.mainSession);
-        const w = (await roundOn([{ tool: "Write", input: { file_path: `home/Beta/work/max-${n}.txt`, content: `ACCEPTANCE-REPEAT:${n}:a` } }], 300_000, yes, bigSession)).out[0]!;
+        const w = (await roundOn([{ tool: "Write", input: { file_path: `home/Beta/work/max-${n}.txt`, content: `ACCEPTANCE-REPEAT:${n}:a` } }], 300_000, yes, bigSession, big.id)).out[0]!;
         const landed = (await helper!.request("fs.exists", { rel: `work/max-${n}.txt` })).exists === true;
         sizes.push(`${n} bytes: ${w.isError ? "refused" : "written"} "${short(w.text, 160)}", on Beta's disk ${landed}`);
         if (n > 16 * 1024 * 1024) over = w;
