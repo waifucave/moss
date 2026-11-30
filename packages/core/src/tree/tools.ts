@@ -92,6 +92,8 @@ const READ_CHARS_MAX = 99_000;
 /** The most one write to another computer carries: one link message (`links/frames.ts` MAX_FRAME, 16 MiB) less room for
  *  the call around the text (its path, session, level and a signed answer are well under 64 KiB). */
 export const REMOTE_WRITE_MAX = 16 * 1024 * 1024 - 64 * 1024;
+/** One part of a picture's or a PDF's bytes fetched for Read: its base64 (a third larger) well inside one link message. */
+const FETCH_PART = 8 * 1024 * 1024;
 
 /** Whether a tool call's path is a tree path, which this layer runs. */
 export function isTreePath(path: unknown): path is string {
@@ -274,6 +276,47 @@ export class TreeTools {
       if (isContractError(e)) return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer: safeWhere(where, i, ctx) };
       throw e;
     }
+  }
+
+  /** A Read of a picture or a PDF on another computer (the extensions the runtime's own Read shows as something other
+   *  than text, `shownLocallyAs`): its bytes, fetched from the holder in parts and handed to `sink` part by part, for
+   *  the runtime's own Read to show from a copy here (runtime-sdk/turn-loop/driver.ts `#treeHandOff`). Undefined for
+   *  any other Read. `begin` gets the file's extension once its size is known, before any byte. The holder says the size first: past `max` nothing is fetched and the refusal names cp. The holder
+   *  is trusted for nothing but bytes of the file asked for: never more than it said, never past `max`, never more
+   *  than a part asked for. The call is the same tree read a Read makes (fenced and judged there as a Read). */
+  async fetchShownLocally(input: unknown, ctx: TreeToolContext, max: number, sink: { begin(ext: string): Promise<void>; part(bytes: Uint8Array): Promise<void> }): Promise<{ path: string; ext: string; kind: "an image" | "a PDF"; bytes: number } | undefined> {
+    const i = (input ?? {}) as Record<string, unknown>;
+    const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
+    const kind = shownLocallyAs(path);
+    if (kind === undefined) return undefined;
+    const as: Caller = { kind: "session", sessionId: ctx.session, sessionKind: ctx.sessionKind, ...(ctx.bot === undefined ? {} : { bot: ctx.bot }) };
+    const opts = {
+      as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
+      ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+    };
+    const tree = this.#o.tree;
+    const computer = tree.computersFor([path])[0]!;
+    const st = await tree.stat(path, opts);
+    if (!st) throw new ContractError("not_found", `${path} doesn't exist`);
+    if (st.type !== "file") throw new ContractError("invalid", `${path} isn't a file`);
+    if (st.size > max) {
+      throw new ContractError("invalid", `${path} is ${kind} (${st.size} bytes) on ${computer}, past the ${max} bytes Read brings from another computer. Copy it here with Bash: cp ${path} home/${this.#o.directory.self()}/… and Read the copy.`, { reason: "too_large", bytes: st.size, max });
+    }
+    const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
+    await sink.begin(ext);
+    let got = 0;
+    while (got < st.size) {
+      if (ctx.signal?.aborted) throw new ContractError("cancelled", "the read was cancelled");
+      const want = Math.min(FETCH_PART, st.size - got);
+      const d = await tree.readPart(path, { ...opts, encoding: "base64", offset: got, length: want });
+      const part = Buffer.from(base64Of(d), "base64");
+      if (part.length > want) throw new ContractError("invalid", `${computer} sent more of ${path} than was asked for`);
+      if (part.length === 0) break; // the file got shorter since its size was said: what came is what there is
+      await sink.part(part);
+      got += part.length;
+    }
+    return { path, ext, kind, bytes: got };
   }
 
   /** How many characters of a Read's text are U+FFFD standing for bytes that aren't UTF-8 (not the file's own U+FFFD):

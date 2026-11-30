@@ -34,8 +34,9 @@
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
 import { runtimeStderrSink } from "./runtime-stderr";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { mkdir, open, rm, type FileHandle } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -290,7 +291,7 @@ export interface BotDriverDeps {
   tree?: TreeRouteDeps & {
     /** The node's tree tools (`ComputerNode.tools`): a call on another computer's path runs there, fenced and judged
      *  by that computer. Without them such a call is refused with the reason. */
-    tools?: Pick<TreeTools, "run">;
+    tools?: TreeHandOffTools;
     /** This computer's own floor for a call on another computer, before it goes there: why it is refused (a file tool's
      *  write to a place that runs later, by name: `runLaterByName`), or undefined. */
     remoteFloor?: (tool: string, input: unknown, cwd?: string) => string | undefined;
@@ -417,6 +418,31 @@ declare const __MOSS_TEST_BUILD__: string | false | undefined;
 const TREE_ANSWER_MAX = 100_000;
 /** The most calls marked for the hand-off at once (lane XC): far above a turn's concurrent calls. */
 const REMOTE_MARKS_MAX = 256;
+/** The folder in a session's scratch folder that holds its copies of other computers' pictures and PDFs for Read. */
+export const REMOTE_READS_DIR = ".remote-reads";
+/** The largest picture or PDF a Read brings from another computer: the largest source the runtime's own Read still
+ *  shrinks to what a model takes (agent runtime tools/read.ts and image-prep, `IMAGE_MAX_INPUT_BYTES`, 64 MiB; past it the
+ *  runtime refuses the picture anyway). */
+export const REMOTE_READ_MAX = 64 * 1024 * 1024;
+
+/** A Read's copy of another computer's file, on the call's mark: the rewritten input it was made for, once. */
+interface RemoteCopy { path: string; original: string; input: string; used?: true }
+
+/** The tree tools the hand-off uses. */
+type TreeHandOffTools = Pick<TreeTools, "run"> & Partial<Pick<TreeTools, "fetchShownLocally">>;
+
+/** A value as JSON with its object keys sorted: the same input however its keys are ordered. */
+function canonicalJson(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) => (x !== null && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+}
+
+/** A Read result's text with the copy's path (and its real path) said as the file the model asked for. */
+function withOriginalPath(response: unknown, copy: { path: string; original: string }): unknown {
+  if (typeof response !== "string") return response;
+  let real = copy.path;
+  try { real = realpathSync(dirname(copy.path)) + copy.path.slice(dirname(copy.path).length); } catch { /* removed already */ }
+  return [copy.path, real].reduce((t, p) => t.split(p).join(copy.original), response);
+}
 /** How long a tool call waits for the pause to lift before it's refused, saying why (a minute inside the hook's hour). */
 const TOOL_HOLD_MS = (TOOL_HOOK_TIMEOUT_S - 60) * 1000;
 
@@ -518,7 +544,53 @@ export class BotSessionDriver implements SessionDriver {
   readonly #router: TreeRouter | undefined;
   /** Calls `#preTool` found on another computer's path, by call id: `#treeHandOff` answers them; their results are the
    *  holder's, fenced there, so `#postTool` leaves them unfiltered. */
-  readonly #remoteCalls = new Map<string, { ask?: string; askBy?: string; answered?: true; result?: Record<string, unknown> }>();
+  readonly #remoteCalls = new Map<string, { ask?: string; askBy?: string; answered?: true; result?: Record<string, unknown>; copy?: RemoteCopy }>();
+  /** The copies `#copyForRead` made, by call id, until the call ends (its PostToolUse or PostToolUseFailure), the
+   *  turn ends, or the session does: never left behind, whatever ends first. */
+  readonly #copies = new Map<string, { path: string; original: string }>();
+
+  /** A picture or a PDF on another computer, fetched into a fresh copy here: in the session's scratch folder, under
+   *  `REMOTE_READS_DIR`, named by the engine alone (a random name and the file's extension), mode 0600. Undefined when
+   *  the Read isn't of such a file. A fetch that fails or is cancelled removes what it had written. */
+  async #copyForRead(fetch: NonNullable<TreeHandOffTools["fetchShownLocally"]>, input: unknown, ctx: Parameters<TreeTools["run"]>[2], callId: string): Promise<{ path: string; original: string } | undefined> {
+    const dir = join(this.#ctx.paths.scratch, REMOTE_READS_DIR);
+    let file: { path: string; fh: FileHandle } | undefined;
+    try {
+      const got = await fetch(input, ctx, REMOTE_READ_MAX, {
+        begin: async (ext) => {
+          await mkdir(dir, { recursive: true, mode: 0o700 });
+          const path = join(dir, `${crypto.randomUUID()}${ext}`);
+          file = { path, fh: await open(path, "wx", 0o600) };
+          this.#copies.set(callId, { path, original: "" });
+        },
+        part: async (bytes) => { await file!.fh.write(bytes); },
+      });
+      if (got === undefined) return undefined;
+      await file!.fh.close();
+      this.#copies.set(callId, { path: file!.path, original: got.path });
+      return { path: file!.path, original: got.path };
+    } catch (e) {
+      if (file !== undefined) {
+        await file.fh.close().catch(() => {});
+        await this.#dropCopy(callId);
+      }
+      throw e;
+    }
+  }
+
+  /** Removes a call's copy, if it made one. */
+  async #dropCopy(callId: string): Promise<void> {
+    const c = this.#copies.get(callId);
+    if (c === undefined) return;
+    this.#copies.delete(callId);
+    await rm(c.path, { force: true }).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: a Read's copy couldn't be removed: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
+  /** Every copy still here (a turn's end), and at the session's end the folder itself (anything a crash left). */
+  async #sweepCopies(folderToo: boolean): Promise<void> {
+    for (const id of [...this.#copies.keys()]) await this.#dropCopy(id);
+    if (folderToo) await rm(join(this.#ctx.paths.scratch, REMOTE_READS_DIR), { recursive: true, force: true }).catch(() => {});
+  }
 
   /** Marks a call for the hand-off, with a plugin's ask. Bounded: the oldest mark goes past `REMOTE_MARKS_MAX` (a call
    *  whose turn ended with no PostToolUse of any kind, the review's should-fix 5). */
@@ -698,6 +770,17 @@ export class BotSessionDriver implements SessionDriver {
       // answer, which none of this driver's does for such a call (#preTool sends a plugin's ask to the holder, and the
       // session loads no settings' hooks); denying now would only misreport a call already run.
       const mark = opts.toolUseID === undefined ? undefined : this.#remoteCalls.get(opts.toolUseID);
+      // A Read the hand-off rewrote onto its own copy of another computer's picture or PDF: exactly that one Read of that
+      // one file, once. Anything else under the mark (another input, a second check) is refused, and the copy goes.
+      if (mark?.copy !== undefined) {
+        if (name === "Read" && mark.copy.used !== true && canonicalJson(input) === mark.copy.input) {
+          mark.copy.used = true;
+          return { behavior: "allow", updatedInput: input };
+        }
+        this.#remoteCalls.delete(opts.toolUseID!);
+        await this.#dropCopy(opts.toolUseID!);
+        return { behavior: "deny", message: `This Read of ${mark.copy.original} can't run again as it was set up; Read it again.` };
+      }
       if (mark?.answered === true) return { behavior: "allow", updatedInput: input };
       // Marked for another computer but not answered there (a path the hand-off didn't reach): never judged here as a
       // local path, never run on this disk.
@@ -889,25 +972,43 @@ export class BotSessionDriver implements SessionDriver {
         const levels = [ctx.level, dir.get(ctx.computer)?.level, dir.get(route.computer)?.level].filter((l): l is Level => l !== undefined);
         const level = strictestLevel(levels) ?? "read-only";
         const before = this.#router?.treeCwd;
+        const treeCtx = {
+          session: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }),
+          callId, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), signal, level,
+          // This computer's judgement for what the call does on this disk (lane XC's C), made here, never sent.
+          ...((here) => (here === undefined ? {} : { here }))(this.#hereFor(
+            ctx, () => this.#origin,
+            typeof (input.tool_input as { command?: unknown } | null)?.command === "string" ? (input.tool_input as { command: string }).command : JSON.stringify(input.tool_input ?? null),
+            signal,
+          )),
+          ...(this.#origin === undefined ? {} : { origin: this.#origin }),
+          ...(this.#d.epoch === undefined ? {} : { epoch: this.#d.epoch() }),
+          // After the user's answer on the holder's card, before the call goes with it: the pause and the lease again.
+          afterAnswer: async () => {
+            const stop = await this.#gate(signal);
+            if (stop !== undefined) throw new Error(stop);
+          },
+        };
+        // A picture or a PDF on another computer: its bytes come here into a copy the engine names, and the runtime's own
+        // Read shows that copy (the same code, limits, shrinking and PDF note as a file of this computer's).
+        if (name === "Read" && tools.fetchShownLocally !== undefined) {
+          let copied: { path: string; original: string } | undefined;
+          try {
+            copied = await this.#copyForRead(tools.fetchShownLocally.bind(tools), input.tool_input, treeCtx, callId);
+          } catch (e) {
+            return answer(`Error: ${route.computer}: ${e instanceof Error ? e.message : String(e)}`, true);
+          }
+          if (copied !== undefined) {
+            const updatedInput = { ...(input.tool_input as Record<string, unknown>), file_path: copied.path };
+            mark.copy = { path: copied.path, original: copied.original, input: canonicalJson(updatedInput) };
+            const out = { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput } };
+            mark.result = out;
+            return out;
+          }
+        }
         let r: TreeToolResult;
         try {
-          r = await tools.run(name, input.tool_input, {
-            session: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }),
-            callId, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), signal, level,
-            // This computer's judgement for what the call does on this disk (lane XC's C), made here, never sent.
-            ...((here) => (here === undefined ? {} : { here }))(this.#hereFor(
-              ctx, () => this.#origin,
-              typeof (input.tool_input as { command?: unknown } | null)?.command === "string" ? (input.tool_input as { command: string }).command : JSON.stringify(input.tool_input ?? null),
-              signal,
-            )),
-            ...(this.#origin === undefined ? {} : { origin: this.#origin }),
-            ...(this.#d.epoch === undefined ? {} : { epoch: this.#d.epoch() }),
-            // After the user's answer on the holder's card, before the call goes with it: the pause and the lease again.
-            afterAnswer: async () => {
-              const stop = await this.#gate(signal);
-              if (stop !== undefined) throw new Error(stop);
-            },
-          });
+          r = await tools.run(name, input.tool_input, treeCtx);
         } catch (e) {
           return answer(`Error: ${route.computer}: ${e instanceof Error ? e.message : String(e)}`, true);
         }
@@ -1048,6 +1149,11 @@ export class BotSessionDriver implements SessionDriver {
     const name = input.tool_name ?? "";
     this.#dropCallId(name, input.tool_use_id ?? toolUseId);
     this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
+    // A Read of another computer's picture or PDF, run on this computer's copy: the copy goes now, and the result names
+    // the file the model asked for, never the copy (a picture's result is its image alone; the text is the PDF note).
+    const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
+    if (copy !== undefined) await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
+    const response = copy === undefined ? input.tool_response : withOriginalPath(input.tool_response, copy);
     // A call another computer answered was fenced there (its holder's fence, on its own disk): this computer's search
     // fence has no say over its paths.
     const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
@@ -1055,12 +1161,15 @@ export class BotSessionDriver implements SessionDriver {
     const fenced = this.#fileFence === undefined || remote ? undefined : fenceSearchOutput(name, input.tool_response, this.#fileFence, this.#ctx.paths.scratch, input.tool_input);
     // Linux (0.0.90): the roots the runtime's own walk dropped this command, said in plain words too.
     const noted = remote || name !== "Bash" ? undefined : droppedRootsNote(fenced ?? input.tool_response);
-    const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, input.tool_input, noted ?? fenced ?? input.tool_response, signal);
-    try { this.#d.observe?.toolResult?.(this.#ctx, name, input.tool_response, input.tool_input); } catch { /* an observer never fails the call */ }
+    const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }, noted ?? fenced ?? response, signal);
+    try { this.#d.observe?.toolResult?.(this.#ctx, name, response, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
     // goes on in a new runtime turn.
     const stop = this.#continueWith !== undefined ? { continue: false, stopReason: "MOSS continues this turn under a changed sandbox." } : {};
     if (result === input.tool_response) return stop;
+    // A picture's result is its image block alone (the runtime's Read hands the model no text with it): replacing the
+    // text would drop the picture, so only a plugin's own change replaces it.
+    if (copy !== undefined && result === response && typeof response === "string" && response.startsWith("[image: ")) return stop;
     return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: result } : { updatedToolOutput: result }) } };
   }
 
@@ -1082,7 +1191,12 @@ export class BotSessionDriver implements SessionDriver {
         this.#dropCallId(input.tool_name ?? "", input.tool_use_id ?? toolUseId);
         this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
         this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
-        return {};
+        // A failed Read of a copy: the runtime keeps its own error text (a failure's output can't be replaced), so the
+        // model is told which file the copy stood for.
+        const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
+        if (copy === undefined) return {};
+        await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
+        return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: `${copy.path} was this computer's copy of ${copy.original}, made for this Read and removed now.` } };
       }],
     };
     // After a call (done or failed), the next request waits while the pause holds: the call itself is never cut off,
@@ -1761,6 +1875,7 @@ export class BotSessionDriver implements SessionDriver {
 
   async #settleTurn(end: TurnEnd): Promise<void> {
     const session = this.#ctx.sessionId;
+    await this.#sweepCopies(false);
     try {
       await this.#d.holds?.releaseSession(session);
     } catch (err) {
@@ -1833,6 +1948,7 @@ export class BotSessionDriver implements SessionDriver {
     await this.interrupt();
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc);
+    await this.#sweepCopies(true);
     const session = this.#ctx.sessionId;
     for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session)]) {
       try {
@@ -1847,6 +1963,7 @@ export class BotSessionDriver implements SessionDriver {
   async release(): Promise<void> {
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc);
+    await this.#sweepCopies(true);
   }
 }
 
