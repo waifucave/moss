@@ -80,10 +80,16 @@ info("what the sandbox's own program sees of its capabilities (the mask is full 
 // (CAP_NET_ADMIN can't be shown the same way: the namespace is refused before anything in it could ask for it. `bwrap --cap-add` is accepted
 // without privilege, but a mount and a link setting fail with EPERM under the old unconfined shape too, so that form proves nothing.)
 sh("sudo dmesg -C");
-const nest = spawnSync("/usr/bin/bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "sh", "-c",
-  'bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-net sh -c "echo nested-net-ok"; echo "nested-exit=$?"'], { encoding: "utf8", timeout: 20_000 });
-const nestOut = `${nest.stdout ?? ""}${nest.stderr ?? ""}`;
-const denied = sh("sudo dmesg | grep 'apparmor=\"DENIED\"' | grep 'operation=\"capable\"' | grep -E 'profile=\"(moss-unpriv-bwrap|unpriv_bwrap)\"'");
+let nestOut = "";
+let denied = "";
+// The kernel rate-limits these audit lines, so a first refusal right after others may not be logged: try again after a pause, up to four times.
+for (let attempt = 0; attempt < 4 && !/capname="sys_admin"/.test(denied); attempt++) {
+  if (attempt > 0) sh("sleep 6");
+  const nest = spawnSync("/usr/bin/bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "sh", "-c",
+    'bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-net sh -c "echo nested-net-ok"; echo "nested-exit=$?"'], { encoding: "utf8", timeout: 20_000 });
+  nestOut = `${nest.stdout ?? ""}${nest.stderr ?? ""}`;
+  denied = sh("sudo dmesg | grep 'apparmor=\"DENIED\"' | grep 'operation=\"capable\"' | grep -E 'profile=\"(moss-unpriv-bwrap|unpriv_bwrap)\"'");
+}
 row("(negative) a bubblewrap of its own inside, with its own user and network namespace, is refused", !nestOut.includes("nested-net-ok") && !nestOut.includes("nested-exit=0"), nestOut.replace(/\s+/g, " ").trim().slice(0, 300));
 row("(negative) the kernel log shows that capability use denied by the child profile (capname sys_admin)", /capname="sys_admin"/.test(denied), `log: ${denied.replace(/\s+/g, " ").slice(0, 300) || "nothing"}`);
 

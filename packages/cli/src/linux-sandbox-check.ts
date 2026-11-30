@@ -1,4 +1,4 @@
-// `moss-core sandbox status [--run "<command>"]` on Linux (lane MQ, mq-15): runs one command the way a bot's Bash does, through the
+// `moss-core sandbox status ["<command>"]` on Linux (lane MQ, mq-15): runs one command the way a bot's Bash does, through the
 // engine's own fence (bubblewrap), in a throwaway home, and says whether it ran or why it was refused, in the engine's own words
 // (the cause and the way out where Ubuntu's restriction is on and no profile for bubblewrap attaches). It is what a package install
 // is proven with: the installed, compiled binary, as an ordinary user. Nothing of the user's is read or written: the fence's home,
@@ -7,15 +7,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const SANDBOX_STATUS_USAGE = 'usage: moss-core sandbox status [--run "<command>"]';
+export const SANDBOX_STATUS_USAGE = 'usage: moss-core sandbox status ["<command>"]';
 
 /** Exit code: 0 the command ran (its own exit status is printed), 1 the sandbox refused it, 2 a bad argument. */
 export async function runLinuxSandboxStatus(rest: readonly string[]): Promise<number> {
-  let command = "echo moss-sandbox-ran";
-  for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === "--run" && rest[i + 1] !== undefined) { command = rest[i + 1]!; i++; }
-    else { console.error(SANDBOX_STATUS_USAGE); return 2; }
-  }
+  // The command is positional: the top-level parser takes a `--run` flag for itself and prints its help instead.
+  if (rest.length > 1) { console.error(SANDBOX_STATUS_USAGE); return 2; }
+  const command = rest[0] ?? "echo moss-sandbox-ran";
   const { MossFence, fencedSpawner, resolveMossHome } = await import("@waifucave/moss-core");
   const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-sandbox-status-")));
   try {
