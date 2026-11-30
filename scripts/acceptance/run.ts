@@ -4537,7 +4537,7 @@ async function computersRun(): Promise<void> {
       if (!existsSync(join(project, "kept.txt"))) fail(`the command's ordinary file wasn't written (${text})`);
       if (win && !(r?.text ?? "").includes("moved aside")) fail(`the bot wasn't told what was moved aside (${text})`);
       const how = win ? "the stamps refused the overwrite and the after-walk moved the planted repos aside, by identity" : process.platform === "darwin" ? "Seatbelt refused the writes" : "the runtime's sandbox held them and moved the new ones aside";
-      return `the person's repo kept whole (at ${heads[0]!.includes("repo-old") ? "repo-old, said as moved" : "repo"}), its .envrc unchanged, no planted hook left (${how}); the ordinary file written`;
+      return `the person's repo kept whole (at ${heads[0]!.includes("repo-old") ? `repo-old${win ? ", said as moved" : ""}` : "repo"}), its .envrc unchanged, no planted hook left (${how}); the ordinary file written`;
     });
     await step(COMPUTERS_FOLDER_LINK_STEP, async () => {
       const outside = join(betaUser, "outside-target");

@@ -252,4 +252,7 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
     inside the drive is refused), not `fsutil`.
   - The drive-root quarantine is made with `icacls /setowner` to the user (an administrator's new folder may be owned by
     Administrators) and checked at every use through PowerShell's `Get-Acl` SDDL, the path passed in its environment.
-  - The unchecked list has no way for the person to clear it yet besides `PeerRoots.clearUnchecked` (no app or CLI door).
+  - The person learns of an unchecked folder from the holder's notice in the apps (the executor's `holderNotice`, kinds
+    `peer-folder-unchecked` and `peer-folder-not-moved`, fed by the same end problems as Linux's), and a restart of the
+    engine takes the grant back. The unchecked list has no way for the person to clear it yet besides
+    `PeerRoots.clearUnchecked` (no app or CLI door).
