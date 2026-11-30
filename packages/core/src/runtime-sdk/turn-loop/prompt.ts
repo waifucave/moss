@@ -155,7 +155,7 @@ export function devicesBlock(computer: string, computers: readonly PromptCompute
     "<devices>",
     `You run on ${defuseTags(computer)}. The user's computers:`,
     ...lines,
-    "A tool that works on files or runs commands works on the computer that holds them; a computer that is off answers \"computer offline\". Where a tool takes a `computer` field, it says which computer runs it.",
+    "A tool that works on files or runs commands works on the computer that holds them; a computer that is off answers \"computer offline\". Where a tool takes a `computer` field, it says which computer runs it. A shell command runs on one computer; only `cp` and `mv` move files between computers.",
     "</devices>",
   ].join("\n");
 }
