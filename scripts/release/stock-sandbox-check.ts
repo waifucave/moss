@@ -59,7 +59,8 @@ row("a bare bwrap makes its namespaces", bare.status === 0, `exit ${bare.status}
 
 // The restricted shape: Ubuntu's own (bwrap + unpriv_bwrap) or MOSS's copy of it (moss-bwrap + moss-unpriv-bwrap), never anything looser.
 const loadedProfiles = sh("sudo aa-status 2>&1 | grep -E '^   (moss-)?(unpriv[-_])?bwrap$' | tr -d ' ' | tr '\\n' ' '");
-const restrictedPair = (/(^| )moss-bwrap /.test(loadedProfiles) && /(^| )moss-unpriv-bwrap /.test(loadedProfiles)) || (/(^| )bwrap /.test(loadedProfiles) && /(^| )unpriv_bwrap /.test(loadedProfiles));
+const padded = ` ${loadedProfiles} `;
+const restrictedPair = (padded.includes(" moss-bwrap ") && padded.includes(" moss-unpriv-bwrap ")) || (padded.includes(" bwrap ") && padded.includes(" unpriv_bwrap "));
 row("the profile for bwrap is the restricted pair (the namespace's setup, then a child without capabilities)", restrictedPair, `loaded: ${loadedProfiles || "none"}`);
 
 // What we no longer give away. Inside the sandbox, a program may make a user namespace of its own, but can't map a user into it or use a
