@@ -41,7 +41,7 @@ function ctx(cwd: string, write: ToolRunContext["write"]): ToolRunContext {
 }
 
 describe("a Linux holder hands a peer's call its folder (the executor)", () => {
-  test("given its folder, the call's spawner gets it with the local bot's denies; Windows still none", async () => {
+  test("given its folder, the call's spawner gets it with the local bot's denies; on Windows too (lane PW)", async () => {
     const w = world();
     const seen: (PeerWriteFolder | undefined)[] = [];
     const spawner: FencedSpawner = { available: true, run: async (): Promise<FencedRunResult> => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }) };
@@ -54,13 +54,9 @@ describe("a Linux holder hands a peer's call its folder (the executor)", () => {
       });
       const r = await exec.run("Bash", { command: "true" }, ctx(w.project, { folder: w.project }));
       expect(r.isError).toBe(false);
-      if (os === "linux") {
-        expect(seen[0]?.path).toBe(w.project);
-        expect(seen[0]?.denyWrite).toEqual(peerFolderDenies(w.project, { userHome: w.home, mossHome: w.moss, os: "linux", pathFolders: [] }));
-        expect(seen[0]?.denyWrite).toContain("/**/*.git");
-      } else {
-        expect(seen).toEqual([undefined]);
-      }
+      expect(seen[0]?.path).toBe(w.project);
+      expect(seen[0]?.denyWrite).toEqual(peerFolderDenies(w.project, { userHome: w.home, mossHome: w.moss, os, pathFolders: [] }));
+      if (os === "linux") expect(seen[0]?.denyWrite).toContain("/**/*.git");
     }
   });
 });
