@@ -679,6 +679,9 @@ export interface ApprovalsApi {
  *  honour it, so the call is refused (`unsupported`) rather than sent. */
 export interface FilesApi {
   stat(path: string, opts?: { noFollow?: boolean }): Promise<FileStat | null>;
+  /** The file as text: UTF-8 with no NUL byte, or the call fails `invalid` with reason `not_text` (never a string with
+   *  bytes it couldn't decode turned into U+FFFD). The same rule for a tree path and a picked file (`grant:`). A part
+   *  (`offset`, `length`) may start or end inside a character. Use `readBytes` for anything else. */
   readText(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<string>;
   readBytes(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<Uint8Array>;
   write(path: string, data: string | Uint8Array, opts?: { createDirs?: boolean }): Promise<void>;

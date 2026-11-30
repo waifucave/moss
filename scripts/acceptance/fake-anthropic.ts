@@ -749,8 +749,6 @@ function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolea
 /** What the fake's plugin Review report starts with (the acceptance run's Review clause looks for it). */
 export const REVIEW_MARK = "ACCEPTANCE-REVIEW";
 
-/** Whether the offered `name` is the tool `tool`: by name, by the end of its name (`mcp__<server>__<tool>`), or as a code
- *  session's bridge shortens a long one (`<server cut>__<tool>_<hex>`, agents/plugin-reach.ts `bridgeShortName`). */
 /** A round's input with each `ACCEPTANCE-REPEAT:<n>:<c>` string (top level) made <c> repeated <n> times, n at most 32 MiB. */
 export function repeatsExpanded(input: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -761,6 +759,8 @@ export function repeatsExpanded(input: Record<string, unknown>): Record<string, 
   return out;
 }
 
+/** Whether the offered `name` is the tool `tool`: by name, by the end of its name (`mcp__<server>__<tool>`), or as a code
+ *  session's bridge shortens a long one (`<server cut>__<tool>_<hex>`, agents/plugin-reach.ts `bridgeShortName`). */
 export function toolNamed(name: string, tool: string): boolean {
   if (name === tool || name.endsWith(`__${tool}`)) return true;
   const i = name.lastIndexOf(`__${tool}_`);
