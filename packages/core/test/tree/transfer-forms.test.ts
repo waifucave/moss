@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { bashFailed, elsewhereHint } from "../../src/tree/route";
 import { simpleWords, transferParse, TRANSFER_GLOB_MAX } from "../../src/tree/tools";
 import { Cluster } from "./cluster-support";
+import { JUDGED } from "./here-support";
 
 let cluster: Cluster;
 afterEach(() => cluster?.close());
@@ -45,7 +46,8 @@ describe("cp and mv between computers", () => {
     await cluster.join();
     return { studio, laptop };
   }
-  const ctx = (n: number) => ({ session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: `c${n}`, cwd: "home/Studio" });
+  // This computer's judgement of the bot's call (lane XC's C): one that passes, so the transfer's own rules are tested.
+  const ctx = (n: number) => ({ session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: `c${n}`, cwd: "home/Studio", here: JUDGED });
 
   test("several sources, a pattern, -v, -n, -f; an existing file kept with how to replace it; a folder without -r", async () => {
     if (process.platform === "win32") return;
@@ -62,11 +64,12 @@ describe("cp and mv between computers", () => {
     expect(readFileSync(join(studio.home, "in", "b.txt"), "utf8")).toBe("from b.txt");
     expect(existsSync(join(studio.home, "in", "c.md"))).toBe(false);
     expect(await run(3, "cp home/Laptop1/w/*.png home/Studio/in/")).toMatchObject({ isError: true, output: "cp: home/Laptop1/w/*.png: No such file or directory (the pattern matched nothing)" });
-    // An existing file: kept, with how to replace it; -f replaces it.
+    // An existing file: kept, with how to replace it. -f never replaces a file between computers (the review's
+    // should-fix 3: no remove-then-copy, which a failure between the two would leave with neither file there).
     writeFileSync(join(laptop.home, "w", "a.txt"), "newer");
-    expect(await run(4, "cp home/Laptop1/w/a.txt home/Studio/in/a.txt")).toMatchObject({ isError: true, output: "cp: home/Studio/in/a.txt already exists; add -f to replace it, or remove it there first" });
-    expect((await run(5, "cp -f home/Laptop1/w/a.txt home/Studio/in/a.txt")).isError).toBe(false);
-    expect(readFileSync(join(studio.home, "in", "a.txt"), "utf8")).toBe("newer");
+    expect(await run(4, "cp home/Laptop1/w/a.txt home/Studio/in/a.txt")).toMatchObject({ isError: true, output: "cp: home/Studio/in/a.txt already exists; remove it there first" });
+    expect(await run(5, "cp -f home/Laptop1/w/a.txt home/Studio/in/a.txt")).toMatchObject({ isError: true, output: "cp: home/Studio/in/a.txt already exists; -f doesn't replace a file between computers: remove it there first" });
+    expect(readFileSync(join(studio.home, "in", "a.txt"), "utf8")).toBe("from a.txt");
     // Several sources into a file: refused as the shell would.
     expect(await run(6, "cp home/Laptop1/w/a.txt home/Laptop1/w/b.txt home/Studio/in/a.txt")).toMatchObject({ isError: true, output: "cp: target home/Studio/in/a.txt is not a directory (several sources go into a folder that's there)" });
     expect(await run(7, "cp home/Laptop1/w/sub home/Studio/in/")).toMatchObject({ isError: true, output: "cp: home/Laptop1/w/sub is a directory (not copied; add -r)" });

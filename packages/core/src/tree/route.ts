@@ -28,7 +28,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import { splitTreePath } from "../contracts/tree";
 import { MEMORY_FOLDER } from "./holder";
-import { transferParse } from "./tools";
+import { transferParse, type Transfer } from "./tools";
 import type { TreeDirectory } from "./tree";
 
 /** The file tools whose path the router reads, and the field each names it in. */
@@ -230,15 +230,15 @@ export class TreeRouter {
     if (this.#treeCwd !== undefined) {
       // The command this router itself rewrote to real paths a moment ago, routed again by a later hook: still here.
       if (command === this.#keptHere) return LOCAL;
-      const both = transferCommand(command, "\0");
-      if (both) {
-        const ends = [this.#place(both.from), this.#place(both.to)];
+      const both = transferParse(command, "\0");
+      if (both !== null && !("refused" in both)) {
+        const where = (x: { path: string; glob: boolean }) => this.#place(x.glob ? x.path.slice(0, x.path.lastIndexOf("/")) : x.path);
+        const ends = [...both.sources.map(where), this.#place(both.to)];
         if (ends.every((e) => e !== null && "here" in e)) {
-          const [from, to] = ends as { here: string }[];
-          const head = /^\s*(mv|cp)((?:\s+-[rRaf]+)*)/.exec(command)!;
-          const rewritten = `${head[1]}${head[2]} ${shellQuote(from!.here)} ${shellQuote(to!.here)}`;
-          this.#keptHere = rewritten;
-          return { kind: "here", input: { ...i, command: rewritten }, keepsFolder: true };
+          const rewritten = hereCommand(both, ends as { here: string }[]);
+          if ("refused" in rewritten) return { kind: "refused", reason: rewritten.refused };
+          this.#keptHere = rewritten.command;
+          return { kind: "here", input: { ...i, command: rewritten.command }, keepsFolder: true };
         }
       }
       return this.#elsewhere(this.#treeCwd);
@@ -257,15 +257,9 @@ export class TreeRouter {
       // Every end here: the same command on their real paths (a pattern's folder quoted, the pattern itself left to the
       // shell when it is plain: letters, digits, `.`, `_`, `-` and the pattern's own characters).
       if (ends.every((e) => e !== null && "here" in e)) {
-        const reals = ends as { here: string }[];
-        const words: string[] = [];
-        for (const [k, x] of t.sources.entries()) {
-          if (!x.glob) { words.push(shellQuote(reals[k]!.here)); continue; }
-          const pattern = x.path.slice(x.path.lastIndexOf("/") + 1);
-          if (!/^[A-Za-z0-9._*?[\]-]+$/.test(pattern)) return { kind: "refused", reason: `${x.path}: a pattern here takes letters, digits, ".", "_", "-", "*", "?" and [...] only` };
-          words.push(`${shellQuote(reals[k]!.here)}/${pattern}`);
-        }
-        return { kind: "here", input: { ...i, command: `${t.move ? "mv" : "cp"}${t.flags === "" ? "" : ` -${t.flags}`} ${words.join(" ")} ${shellQuote(reals.at(-1)!.here)}` } };
+        const rewritten = hereCommand(t, ends as { here: string }[]);
+        if ("refused" in rewritten) return { kind: "refused", reason: rewritten.refused };
+        return { kind: "here", input: { ...i, command: rewritten.command } };
       }
     }
     return LOCAL;
@@ -344,4 +338,18 @@ export function elsewhereHint(command: string, here: string, names: readonly str
  *  holder's (`Exit code N`, `(timed out)`). */
 export function bashFailed(text: string): boolean {
   return /\[exit [1-9]\d*\]|\[timed out after|(^|\n)Exit code [1-9]\d*|(^|\n)\(timed out\)/.test(text);
+}
+
+/** A cp or mv whose every end is here, on their real paths (`reals`: each source's place, a pattern's its folder's, then
+ *  the destination's): a pattern's folder quoted, the pattern itself left to the shell when it is plain (letters,
+ *  digits, `.`, `_`, `-` and the pattern's own characters). */
+function hereCommand(t: Transfer, reals: readonly { here: string }[]): { command: string } | { refused: string } {
+  const words: string[] = [];
+  for (const [k, x] of t.sources.entries()) {
+    if (!x.glob) { words.push(shellQuote(reals[k]!.here)); continue; }
+    const pattern = x.path.slice(x.path.lastIndexOf("/") + 1);
+    if (!/^[A-Za-z0-9._*?[\]-]+$/.test(pattern)) return { refused: `${x.path}: a pattern here takes letters, digits, ".", "_", "-", "*", "?" and [...] only` };
+    words.push(`${shellQuote(reals[k]!.here)}/${pattern}`);
+  }
+  return { command: `${t.move ? "mv" : "cp"}${t.flags === "" ? "" : ` -${t.flags}`} ${words.join(" ")} ${shellQuote(reals.at(-1)!.here)}` };
 }
