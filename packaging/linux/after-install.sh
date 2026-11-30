@@ -10,28 +10,39 @@
 
 # ---- The bot sandbox's bubblewrap ------------------------------------------------------------------------------------------------
 # MOSS's sandbox for bots runs /usr/bin/bwrap (the `bubblewrap` package this one depends on) as the user. Ubuntu 24.04 and later
-# restrict unprivileged user namespaces: one is made, but with no capabilities, so bwrap fails at its loopback ("RTM_NEWADDR:
-# Operation not permitted") and every bot command is refused. The profile below is Ubuntu's own `bwrap-userns-restrict` (shipped from
-# 25.04), under our names: bwrap may make the namespace and set it up, and everything bwrap STARTS is stacked into a child profile that
-# allows file, network and userns but DENIES capabilities. It is not the profile that leaves bwrap unconfined.
+# restrict unprivileged user namespaces: one is made, but with no capabilities, so bwrap fails at its loopback ("RTNETLINK /
+# RTM_NEWADDR: Operation not permitted") and every bot command is refused. The profile below is Ubuntu's own `bwrap-userns-restrict`
+# (shipped from 25.04), under our names: bwrap may make the namespace and set it up, and everything bwrap STARTS is stacked into a
+# child profile that allows file, network and userns but DENIES capabilities. It is not a profile that leaves bwrap unconfined.
+#   - Only where the restriction is on: /proc/sys/kernel/apparmor_restrict_unprivileged_userns exists and reads 1. Where it is 0 or
+#     missing (Debian, openSUSE, a kernel without it) nothing is installed and ours is removed: the profile would only take
+#     capabilities away from every program bubblewrap starts, for no reason.
 #   - One file, /etc/apparmor.d/moss-bwrap, shared by MOSS and MOSS Code: written by whichever installs first, removed with the last.
 #   - Never where another profile already attaches to bwrap (Ubuntu's own, an administrator's): two profiles for one path leave NO
-#     profile applying, and bwrap fails for the whole machine. A dpkg trigger on /etc/apparmor.d runs this script again as
-#     `triggered` whenever a file lands there, and it takes ours away when another appears (a release upgrade brings Ubuntu's).
+#     profile applying, and bwrap fails for the whole machine (measured). "Attaches" is read BY EFFECT, as root: with ours unloaded,
+#     /usr/bin/bwrap runs `cat /proc/self/attr/apparmor/current` inside itself, and anything but `unconfined` is a profile already
+#     there (it sees one attached through a variable or in a file that can't be read, which no reading of files does). A probe that
+#     can't run, or reads nothing, says nothing about a profile and does NOT count as attached: then the files are read for a header
+#     that names bwrap (bwrap_other_profile), as before.
+#   - A dpkg trigger on /etc/apparmor.d runs this script again as `triggered` whenever a file lands there, and it takes ours away when
+#     another appears (a release upgrade brings Ubuntu's), or when the restriction reads 0.
 #   - Built and parse-checked in a private folder, then installed with `install`: a half-written or unparsable file in
 #     /etc/apparmor.d would be read at boot, and would make the whole AppArmor service fail.
 #   - A downgrade to a package without this part leaves the file loaded: that package's scripts don't know it. It stays until both
 #     MOSS packages are removed with this version's scripts, or `sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm
 #     /etc/apparmor.d/moss-bwrap`. The shape it keeps is the restricted one.
-BWRAP_PROFILE_TARGET='/etc/apparmor.d/moss-bwrap'
+APPARMOR_DIR='/etc/apparmor.d'
+BWRAP_BIN='/usr/bin/bwrap'
+USERNS_SYSCTL_FILE='/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
+BWRAP_PROFILE_TARGET="$APPARMOR_DIR/moss-bwrap"
 # A line that opens a profile attached to a path ending in bwrap: named or not, indented or not, quoted, a glob, a variable. The same
 # pattern as packages/core/src/fence/linux-userns-hint.ts's BWRAP_ATTACH (a test holds them together).
 BWRAP_ATTACH_RE='^[[:space:]]*(profile[[:space:]]+("[^"]*"|[^[:space:]]+)[[:space:]]+)?"?[^[:space:]#"]*bwrap"?[[:space:]]*(flags=\([^)]*\))?[[:space:]]*\{?[[:space:]]*$'
 
-# --- bwrap_other_profile begin
+# --- bwrap_profile begin
 bwrap_other_profile() {
   local f
-  for f in /etc/apparmor.d/*; do
+  for f in "$APPARMOR_DIR"/*; do
     [ -f "$f" ] || continue
     [ "$f" = "$BWRAP_PROFILE_TARGET" ] && continue
     case "$f" in *.dpkg-*|*.new|*~|*.save|*.rpmnew|*.rpmsave|*.orig|*.bak) continue ;; esac
@@ -39,8 +50,6 @@ bwrap_other_profile() {
   done
   return 1
 }
-# --- bwrap_other_profile end
-
 bwrap_profile_unload_ours() {
   [ -f "$BWRAP_PROFILE_TARGET" ] || return 0
   if ! { [ -x '/usr/bin/ischroot' ] && /usr/bin/ischroot; } && hash apparmor_parser 2>/dev/null; then
@@ -56,8 +65,8 @@ bwrap_profile_install() {
 # MOSS: lets the bubblewrap (/usr/bin/bwrap) MOSS's sandbox for bots runs make its user namespace where Ubuntu restricts them, in
 # the restricted form Ubuntu ships itself from 25.04 (its bwrap-userns-restrict, apparmor 5.0.2, rewritten for abi 4.0 and under our
 # names): bwrap may set the namespace up; what it starts is stacked into moss-unpriv-bwrap, which has no capabilities.
-# Written by the moss and moss-code packages (after-install.sh), removed with the last; removed by the packages too when another
-# profile for bwrap appears. To remove it by hand: sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap
+# Written by the moss and moss-code packages (after-install.sh) only where the restriction is on and no other profile for bwrap
+# exists, removed with the last package; the packages remove it too when another profile for bwrap appears or the restriction is off. To remove it by hand: sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap
 abi <abi/4.0>,
 
 include <tunables/global>
@@ -121,16 +130,36 @@ BWRAP_PROFILE
   rm -rf "$work"
 }
 
-# Ours where bwrap has no profile of its own, nothing of ours where it has one.
+# What attaches to /usr/bin/bwrap, by effect, as root: `none` (the label inside is `unconfined`), `other` (any other label), `unknown` (the probe
+# didn't run or read nothing: not an answer). Ours must be unloaded first (bwrap_profile_unload_ours): with ours and another both loaded the
+# label reads `unconfined` too (measured), so a probe taken with ours loaded can't see the other.
+bwrap_attach_state() {
+  local label
+  label="$("$BWRAP_BIN" --ro-bind / / --dev /dev --proc /proc sh -c 'cat /proc/self/attr/apparmor/current 2>/dev/null || cat /proc/self/attr/current' 2>/dev/null)" || label=""
+  label="$(printf '%s\n' "$label" | head -n 1 | tr -d '\000')"
+  case "$label" in
+    "") echo unknown ;;
+    unconfined|"unconfined "*) echo none ;;
+    *) echo other ;;
+  esac
+}
+
+# Ours where the restriction is on and bwrap has no profile of its own; nothing of ours anywhere else.
 bwrap_profile_reconcile() {
   apparmor_status --enabled > /dev/null 2>&1 || return 0
   hash apparmor_parser 2>/dev/null || return 0
-  if bwrap_other_profile; then
-    bwrap_profile_unload_ours
-  elif [ -x /usr/bin/bwrap ]; then
-    bwrap_profile_install
+  bwrap_profile_unload_ours
+  [ "$(cat "$USERNS_SYSCTL_FILE" 2>/dev/null)" = 1 ] || return 0
+  [ -x "$BWRAP_BIN" ] || return 0
+  local state
+  state="$(bwrap_attach_state)"
+  if [ "$state" = unknown ]; then
+    if bwrap_other_profile; then state=other; else state=none; fi
   fi
+  [ "$state" = none ] || return 0
+  bwrap_profile_install
 }
+# --- bwrap_profile end
 
 # dpkg's trigger on /etc/apparmor.d (the deb's `interest-noawait`): only the profile for bwrap, nothing else of this script.
 if [ "${1:-}" = triggered ]; then

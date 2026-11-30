@@ -10,7 +10,8 @@ import { readInstallMarker } from "../update/install-marker";
 
 export const USERNS_SYSCTL = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 export const APPARMOR_DIR = "/etc/apparmor.d";
-export const USERNS_DOCS = "https://moss.waifucave.com/docs/security";
+// The site serves /docs/<slug>/ (services/site/src/docs.ts, wrangler.jsonc: custom domain moss.waifucave.com); the page is content/docs/security.md.
+export const USERNS_DOCS = "https://moss.waifucave.com/docs/security/";
 
 /** A line that opens a profile attached to a path ending in `bwrap`: named or not, indented or not, a quoted path, a glob
  *  (`/{,usr/}bin/bwrap`), a variable (`@{bin}/bwrap`). The same text as `BWRAP_ATTACH_RE` in packaging/linux/after-install.sh;

@@ -74,6 +74,19 @@ const negOut = `${neg.stdout ?? ""}${neg.stderr ?? ""}`;
 row("(negative) inside, no mount or network setting in a namespace of its own, no capability used", !negOut.includes("allowed") && negOut.includes("Operation not permitted"), `exit ${neg.status}: ${negOut.replace(/\s+/g, " ").trim().slice(0, 400)}`);
 info("what the sandbox's own program sees of its capabilities (the mask is full where the use is denied)", negOut);
 
+// The stronger negative, with the kernel's own word: from inside the sandbox, a bubblewrap of its own with its own user and network namespace
+// needs CAP_SYS_ADMIN in it. Allowed under the old unconfined shape (measured: "nested-net-ok", exit 0); refused here, and the kernel log
+// says why: `apparmor="DENIED" operation="capable" profile="moss-unpriv-bwrap"` (Ubuntu's own: `unpriv_bwrap`), capname="sys_admin".
+// (CAP_NET_ADMIN can't be shown the same way: the namespace is refused before anything in it could ask for it. `bwrap --cap-add` is accepted
+// without privilege, but a mount and a link setting fail with EPERM under the old unconfined shape too, so that form proves nothing.)
+sh("sudo dmesg -C");
+const nest = spawnSync("/usr/bin/bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "sh", "-c",
+  'bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-net sh -c "echo nested-net-ok"; echo "nested-exit=$?"'], { encoding: "utf8", timeout: 20_000 });
+const nestOut = `${nest.stdout ?? ""}${nest.stderr ?? ""}`;
+const denied = sh("sudo dmesg | grep 'apparmor=\"DENIED\"' | grep 'operation=\"capable\"' | grep -E 'profile=\"(moss-unpriv-bwrap|unpriv_bwrap)\"'");
+row("(negative) a bubblewrap of its own inside, with its own user and network namespace, is refused", !nestOut.includes("nested-net-ok") && !nestOut.includes("nested-exit=0"), nestOut.replace(/\s+/g, " ").trim().slice(0, 300));
+row("(negative) the kernel log shows that capability use denied by the child profile (capname sys_admin)", /capname="sys_admin"/.test(denied), `log: ${denied.replace(/\s+/g, " ").slice(0, 300) || "nothing"}`);
+
 // 3. The engine's own fence.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-stock-sandbox-")));
 try {

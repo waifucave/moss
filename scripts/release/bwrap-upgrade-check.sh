@@ -13,7 +13,11 @@
 #   1. ours is loaded and bwrap works;
 #   2. Ubuntu's arrives (loaded by its postinst while ours still is: the overlap): ours is gone, Ubuntu's alone applies, bwrap works;
 #   3. Ubuntu's is removed: ours is back and bwrap works;
-#   4. MOSS installed where Ubuntu's file is already there: ours is not written, bwrap works.
+#   4. MOSS installed where Ubuntu's file is already there: ours is not written, bwrap works;
+#   5. a profile for bwrap attached THROUGH A VARIABLE (`profile bwrap-var @{exec_path}`: no file names bwrap, so only the installer's probe
+#      of the label inside bwrap sees it): ours goes, and comes back when it is removed;
+#   6. the restriction OFF (the job sets the sysctl to 0, as the other Linux jobs do, and restores 1): a trigger removes ours, a fresh
+#      install writes nothing, and with the restriction back on and a trigger, ours is written again.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FIXTURE="$HERE/fixtures/ubuntu-26.04-bwrap-userns-restrict"
@@ -35,16 +39,26 @@ profiles() { sudo aa-status 2>/dev/null | grep -E '^   (moss-)?(unpriv-|unpriv_)
 [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 ] || { say "FAIL the restriction is not on"; exit 1; }
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
-pkg="$work/fake/ubuntu-apparmor-bwrap"
-mkdir -p "$pkg/DEBIAN" "$pkg/etc/apparmor.d"
-sed 's#abi/5.0#abi/4.0#' "$FIXTURE" > "$pkg/etc/apparmor.d/bwrap-userns-restrict"
-printf '%s\n' 'Package: ubuntu-apparmor-bwrap' 'Version: 1' 'Architecture: all' 'Maintainer: ci <ci@localhost>' 'Description: stand-in for the apparmor package that ships bwrap-userns-restrict' > "$pkg/DEBIAN/control"
-# Like the real package: load the profile as soon as it is unpacked and configured, before any trigger of ours runs.
-printf '%s\n' '#!/bin/sh' 'set -e' '[ "$1" = configure ] && apparmor_parser --replace /etc/apparmor.d/bwrap-userns-restrict' 'exit 0' > "$pkg/DEBIAN/postinst"
-printf '%s\n' '#!/bin/sh' '[ "$1" = remove ] && apparmor_parser --remove /etc/apparmor.d/bwrap-userns-restrict' 'exit 0' > "$pkg/DEBIAN/prerm"
-chmod 0755 "$pkg/DEBIAN/postinst" "$pkg/DEBIAN/prerm"
-dpkg-deb --root-owner-group --build "$pkg" "$work/ubuntu-apparmor-bwrap.deb" > /dev/null
+trap 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 > /dev/null 2>&1; rm -rf "$work"' EXIT
+# A stand-in package that ships one file into /etc/apparmor.d and loads it in its postinst (like the real apparmor package does), before any
+# trigger of ours runs; its prerm unloads it. mkfake <name> <file name in /etc/apparmor.d> <source file>
+mkfake() {
+  local name="$1" file="$2" src="$3" dir="$work/fake/$1"
+  mkdir -p "$dir/DEBIAN" "$dir/etc/apparmor.d"
+  cp "$src" "$dir/etc/apparmor.d/$file"
+  printf '%s\n' "Package: $name" 'Version: 1' 'Architecture: all' 'Maintainer: ci <ci@localhost>' "Description: stand-in that ships /etc/apparmor.d/$file" > "$dir/DEBIAN/control"
+  printf '%s\n' '#!/bin/sh' 'set -e' "[ \"\$1\" = configure ] && apparmor_parser --replace /etc/apparmor.d/$file" 'exit 0' > "$dir/DEBIAN/postinst"
+  printf '%s\n' '#!/bin/sh' "[ \"\$1\" = remove ] && apparmor_parser --remove /etc/apparmor.d/$file" 'exit 0' > "$dir/DEBIAN/prerm"
+  chmod 0755 "$dir/DEBIAN/postinst" "$dir/DEBIAN/prerm"
+  dpkg-deb --root-owner-group --build "$dir" "$work/$name.deb" > /dev/null
+}
+sed 's#abi/5.0#abi/4.0#' "$FIXTURE" > "$work/ubuntu4"
+# Ubuntu's profile attached through a variable: a header that names no path ending in bwrap.
+{ echo '@{exec_path} = /usr/bin/bwrap'; sed -e 's#abi/5.0#abi/4.0#' -e 's#profile bwrap /usr/bin/bwrap #profile bwrap-var @{exec_path} #' -e 's#&bwrap//#\&bwrap-var//#' -e 's#profile unpriv_bwrap#profile unpriv-var#' -e 's#&unpriv_bwrap#\&unpriv-var#g' "$FIXTURE"; } > "$work/varattach"
+printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-ci-unrelated /usr/bin/moss-ci-unrelated flags=(complain) {' '}' > "$work/unrelated"
+mkfake ubuntu-apparmor-bwrap bwrap-userns-restrict "$work/ubuntu4"
+mkfake ubuntu-apparmor-bwrap-var bwrap-var "$work/varattach"
+mkfake moss-ci-unrelated moss-ci-unrelated "$work/unrelated"
 
 say "the dpkg trigger the MOSS debs carry: $(dpkg-deb -I "$CODE_DEB" triggers 2>/dev/null | tr '\n' ' ') / $(dpkg-deb -I "$MOSS_DEB" triggers 2>/dev/null | tr '\n' ' ')"
 say "1. before: profiles loaded: $(profiles)"
@@ -83,6 +97,33 @@ sudo dpkg -r ubuntu-apparmor-bwrap 2>&1 | sed 's/^/bwrap-upgrade:   dpkg: /'
 say "   profiles loaded: $(profiles)"
 check "after Ubuntu's goes, ours is written" present "$OURS"
 check "bwrap works" plain
+
+say "5. a profile for bwrap attached through a variable"
+sudo dpkg -i "$work/ubuntu-apparmor-bwrap-var.deb" 2>&1 | sed 's/^/bwrap-upgrade:   dpkg: /'
+say "   profiles loaded: $(profiles) (the variable's own: $(sudo aa-status 2>/dev/null | grep -cE '^   (bwrap-var|unpriv-var)$') of 2)"
+check "no file names bwrap, and the installer still saw it: ours is gone" absent "$OURS"
+check "the variable-attached profile is loaded" loaded bwrap-var
+check "bwrap works under it alone" plain
+sudo dpkg -r ubuntu-apparmor-bwrap-var 2>&1 | sed 's/^/bwrap-upgrade:   dpkg: /'
+check "after it goes, ours is written" present "$OURS"
+check "bwrap works" plain
+
+say "6. the restriction off (set to 0 for this step only), then on again"
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 > /dev/null
+sudo dpkg -i "$work/moss-ci-unrelated.deb" 2>&1 | sed 's/^/bwrap-upgrade:   dpkg: /'
+say "   profiles loaded: $(profiles)"
+check "the trigger removed ours: the file" absent "$OURS"
+check "the trigger removed ours: unloaded" not_loaded moss-bwrap
+sudo apt-get remove -y -qq moss moss-code > /dev/null 2>&1
+sudo apt-get install -y -qq "$CODE_DEB" "$MOSS_DEB" > /dev/null 2>&1
+check "a fresh install with the restriction off writes nothing" absent "$OURS"
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 > /dev/null
+sudo dpkg -r moss-ci-unrelated 2>&1 | sed 's/^/bwrap-upgrade:   dpkg: /'
+say "   profiles loaded: $(profiles)"
+check "with the restriction on again, the trigger writes ours" present "$OURS"
+check "ours is loaded" loaded moss-bwrap
+check "bwrap works" plain
+check "the restriction is on again" test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
 
 if [ "$failed" -ne 0 ]; then say "FAILED"; exit 1; fi
 say "every row holds"

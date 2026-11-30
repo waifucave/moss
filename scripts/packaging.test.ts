@@ -3,7 +3,7 @@
 // build-packages.ts's pure parts. The packages themselves are built and opened by CI's packages job.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
@@ -147,7 +147,11 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
 
   test("the bot sandbox's bubblewrap gets Ubuntu's restricted AppArmor profile under our names, shared by both packages, never over another profile for bwrap", () => {
     const install = renderLinux("packaging/linux/after-install.sh");
-    expect(install).toContain("BWRAP_PROFILE_TARGET='/etc/apparmor.d/moss-bwrap'");
+    expect(install).toContain("APPARMOR_DIR='/etc/apparmor.d'");
+    expect(install).toContain('BWRAP_PROFILE_TARGET="$APPARMOR_DIR/moss-bwrap"');
+    // Only where the restriction reads 1; the effect probe reads the label inside bwrap.
+    expect(install).toContain("USERNS_SYSCTL_FILE='/proc/sys/kernel/apparmor_restrict_unprivileged_userns'");
+    expect(install).toContain("/proc/self/attr/apparmor/current");
     // The shape: bwrap sets its namespace up; what it starts is stacked into a child that has no capabilities. Never `unconfined`.
     expect(install).toContain("profile moss-bwrap /usr/bin/bwrap flags=(attach_disconnected,mediate_deleted) {");
     expect(install).toContain("allow pix /** -> &moss-bwrap//&moss-unpriv-bwrap,");
@@ -201,25 +205,73 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     }
   });
 
-  test("the shell function that looks for another profile skips our own file and backups, and sees Ubuntu's", () => {
-    if (process.platform === "win32") return;
+  /** The profile part of after-install.sh, run against a throwaway /etc/apparmor.d, a fake bwrap, a fake sysctl and fake apparmor tools. */
+  function reconcile(o: { sysctl?: "1" | "0" | "none"; probe: "unconfined" | "attached" | "variable" | "fails"; files?: Record<string, string>; ours?: boolean }) {
     const install = renderLinux("packaging/linux/after-install.sh");
-    const fn = install.slice(install.indexOf("# --- bwrap_other_profile begin"), install.indexOf("# --- bwrap_other_profile end"));
+    const block = install.slice(install.indexOf("# --- bwrap_profile begin"), install.indexOf("# --- bwrap_profile end"));
+    const re = /BWRAP_ATTACH_RE='([^\n]*)'\n/.exec(install)![1]!;
     const dir = mkdtempSync(join(tmpdir(), "mq15-aa-"));
     try {
-      const run = (): number => {
-        const script = `BWRAP_PROFILE_TARGET='${dir}/moss-bwrap'\nBWRAP_ATTACH_RE='${/BWRAP_ATTACH_RE='([^\n]*)'\n/.exec(install)![1]}'\n${fn.replaceAll("/etc/apparmor.d/*", `${dir}/*`)}\nbwrap_other_profile`;
-        return spawnSync("bash", ["-c", script], { encoding: "utf8" }).status ?? -1;
-      };
-      writeFileSync(join(dir, "moss-bwrap"), "profile moss-bwrap /usr/bin/bwrap {\n}\n");
-      writeFileSync(join(dir, "bwrap.dpkg-old"), "profile x /usr/bin/bwrap {\n}\n");
-      writeFileSync(join(dir, "chromium"), "profile chromium /usr/bin/chromium {\n  /usr/bin/bwrap ix,\n}\n");
-      expect(run()).toBe(1);
-      writeFileSync(join(dir, "bwrap-userns-restrict"), "abi <abi/4.0>,\nprofile bwrap /usr/bin/bwrap flags=(attach_disconnected) {\n}\n");
-      expect(run()).toBe(0);
+      const aa = join(dir, "aa"), bin = join(dir, "bin");
+      mkdirSync(aa); mkdirSync(bin);
+      const log = join(dir, "parser.log");
+      writeFileSync(log, "");
+      const tool = (name: string, body: string) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755); };
+      tool("apparmor_status", "exit 0");
+      tool("apparmor_parser", `echo "$*" >> '${log}'; exit 0`);
+      // The fake bwrap runs what it is given with the label the case wants: `unconfined`, a stacked profile's, or fails with nothing read.
+      const label = { unconfined: "unconfined", attached: "bwrap//&unpriv_bwrap (enforce)", variable: "bwrap-var//&unpriv-var (enforce)", fails: "" }[o.probe];
+      tool("fakebwrap", o.probe === "fails" ? "echo 'bwrap: loopback: Failed RTM_NEWADDR' >&2; exit 1" : `echo '${label}'`);
+      const sysctl = join(dir, "sysctl");
+      if ((o.sysctl ?? "1") !== "none") writeFileSync(sysctl, `${o.sysctl ?? "1"}\n`);
+      for (const [name, text] of Object.entries(o.files ?? {})) writeFileSync(join(aa, name), text);
+      if (o.ours) writeFileSync(join(aa, "moss-bwrap"), "profile moss-bwrap /usr/bin/bwrap {\n}\n");
+      const script = `APPARMOR_DIR='${aa}'\nBWRAP_BIN='${join(bin, "fakebwrap")}'\nUSERNS_SYSCTL_FILE='${sysctl}'\nBWRAP_PROFILE_TARGET='${aa}/moss-bwrap'\nBWRAP_ATTACH_RE='${re}'\n${block}\nbwrap_profile_reconcile`;
+      const r = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      return { status: r.status, stderr: r.stderr, installed: existsSync(join(aa, "moss-bwrap")), body: existsSync(join(aa, "moss-bwrap")) ? readFileSync(join(aa, "moss-bwrap"), "utf8") : "", parser: readFileSync(log, "utf8"), left: readdirOf(aa) };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+  const readdirOf = (d: string): string[] => (spawnSync("ls", [d], { encoding: "utf8" }).stdout ?? "").split("\n").filter((x) => x !== "").sort();
+
+  test("the shell's look for another profile skips our own file and backups, and sees Ubuntu's by its header", () => {
+    if (process.platform === "win32") return;
+    expect(reconcile({ probe: "fails", files: { chromium: "profile chromium /usr/bin/chromium {\n  /usr/bin/bwrap ix,\n}\n", "bwrap.dpkg-old": "profile x /usr/bin/bwrap {\n}\n" }, ours: true }).installed).toBe(true);
+    expect(reconcile({ probe: "fails", files: { "bwrap-userns-restrict": "abi <abi/4.0>,\nprofile bwrap /usr/bin/bwrap flags=(attach_disconnected) {\n}\n" } }).installed).toBe(false);
+  });
+
+  test("installs ONLY where the restriction reads 1; where it reads 0 or is missing nothing is installed and ours is removed", () => {
+    if (process.platform === "win32") return;
+    const on = reconcile({ sysctl: "1", probe: "unconfined" });
+    expect(on.installed).toBe(true);
+    expect(on.body).toContain("profile moss-bwrap /usr/bin/bwrap");
+    expect(on.parser).toContain("--replace");
+    for (const sysctl of ["0", "none"] as const) {
+      const off = reconcile({ sysctl, probe: "unconfined", ours: true });
+      expect(off.installed, sysctl).toBe(false);
+      expect(off.parser, sysctl).toContain("--remove");
+      expect(reconcile({ sysctl, probe: "unconfined" }).installed, sysctl).toBe(false);
+    }
+  });
+
+  test("another profile is told by its EFFECT: a label other than `unconfined` inside bwrap means one attaches, whatever the files say", () => {
+    if (process.platform === "win32") return;
+    // Attached through a variable: no file names bwrap, the label does.
+    const variable = reconcile({ probe: "variable", files: { "apparmor.d-style": "@{exec_path} = /usr/bin/bwrap\nprofile bwrap-var @{exec_path} {\n}\n" }, ours: true });
+    expect(variable.installed).toBe(false);
+    expect(variable.parser).toContain("--remove");
+    expect(reconcile({ probe: "attached" }).installed).toBe(false);
+    // Nothing attaches (the label is `unconfined`): ours is installed, though some file has the word.
+    expect(reconcile({ probe: "unconfined", files: { flatpak: "profile flatpak /usr/bin/flatpak {\n  /usr/bin/bwrap Px,\n}\n" } }).installed).toBe(true);
+  });
+
+  test("a probe that cannot run says nothing about a profile: it is not 'attached'; the files decide", () => {
+    if (process.platform === "win32") return;
+    // Probe fails, no file names bwrap: nothing attaches, install.
+    expect(reconcile({ probe: "fails" }).installed).toBe(true);
+    // Probe fails, a file does name it: attached, don't.
+    expect(reconcile({ probe: "fails", files: { x: "profile x /usr/bin/bwrap {\n}\n" } }).installed).toBe(false);
   });
 
   test("the bundled plugins go in every app's resources/plugins (the registry's bundledDirs), beside resources/daemon, from the staged tracked files", () => {
