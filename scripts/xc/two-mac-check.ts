@@ -51,7 +51,7 @@ import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-fi
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { hello, type MossClient } from "../acceptance/client";
 import { BETA_NOTE, COMPUTERS_BASH_STEP, COMPUTERS_PAIR_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP, TWO_MAC_LOST_STEP, TWO_MAC_STEPS, TWO_MAC_WORK_STEPS, WORK_BINARY_STEP, WORK_COPY_STEP, WORK_EDIT_STEP, WORK_ENV_STEP, WORK_FIND_STEP, WORK_NAME_STEP, WORK_OUTPUT_STEP, WORK_OUTSIDE_STEP, WORK_PIPELINE_STEP, WORK_ROUND_LOST_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_STEP, WORK_SIZE_STEP, WORK_STDIN_STEP, WORK_TEXT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, lostWrong, unnumbered, type Seen } from "../acceptance/computers-step";
-import { startFakeAnthropic, type FakeProvider } from "../acceptance/fake-anthropic";
+import { startFakeAnthropic, toolNamed, type FakeProvider } from "../acceptance/fake-anthropic";
 import { settingsWithFake } from "../acceptance/state";
 import { ownTurnEvents } from "../acceptance/turn-end";
 import { coreEndpoint } from "../acceptance/win";
@@ -415,6 +415,17 @@ async function main(): Promise<number> {
       return (await at("Alpha")) === level && (await at("Beta")) === level ? true : undefined;
     });
   };
+  // MOSS on Alpha (the app role, surface moss) with its own answer key, registered BEFORE the pairing as the computers unit
+  // registers it (the app registers on every connection), so Beta learns it over the link: a card naming Beta, raised
+  // on Alpha, is answered with it, and Beta checks the signature.
+  const mossHello = await hello(coreEndpoint(alphaHome), "app", tokenHere("app.token"), "MOSS two-mac", MOSS_PROTOCOL_VERSION, { surface: "moss" });
+  const mossApp = mossHello.client;
+  opened.push(mossApp);
+  const alphaDevice = String(mossHello.result["device"] ?? "") || fail("MOSS's hello on Alpha named no device");
+  const mossKey: KeyObject = generateKeyPairSync("ed25519").privateKey;
+  const mossPub = Buffer.from(String(createPublicKey(mossKey).export({ format: "jwk" }).x), "base64url").toString("base64");
+  const regSig = sign(null, Buffer.from(programAnswerKeyStatement({ device: alphaDevice, program: "moss", publicKey: mossPub, held: "none", alg: "ed25519" })), mossKey).toString("base64");
+  await mossApp.request("device.programKey.set", { publicKey: mossPub, held: "none", alg: "ed25519", signature: regSig });
   try {
     const t0 = Date.now();
     const begun = await c.request<{ qr: string }>("device.pair.begin", {});
@@ -473,16 +484,6 @@ async function main(): Promise<number> {
     return `ran in ${betaReal} on Beta; its pwd and its file in the output`;
   });
 
-  // MOSS on Alpha (the app role, surface moss) with its own answer key, as the computers unit registers it: a card naming
-  // Beta, raised on Alpha, is answered with it, and Beta checks the signature.
-  const mossHello = await hello(coreEndpoint(alphaHome), "app", tokenHere("app.token"), "MOSS two-mac", MOSS_PROTOCOL_VERSION, { surface: "moss" });
-  const mossApp = mossHello.client;
-  opened.push(mossApp);
-  const alphaDevice = String(mossHello.result["device"] ?? "") || fail("MOSS's hello on Alpha named no device");
-  const mossKey: KeyObject = generateKeyPairSync("ed25519").privateKey;
-  const mossPub = Buffer.from(String(createPublicKey(mossKey).export({ format: "jwk" }).x), "base64url").toString("base64");
-  const regSig = sign(null, Buffer.from(programAnswerKeyStatement({ device: alphaDevice, program: "moss", publicKey: mossPub, held: "none", alg: "ed25519" })), mossKey).toString("base64");
-  await mossApp.request("device.programKey.set", { publicKey: mossPub, held: "none", alg: "ed25519", signature: regSig });
   const namesBeta = (k: Card) => k.computer === "Beta" || k.binds?.computer === "Beta";
   const pressAsMoss = async (card: Card, kind: "approve" | "deny") => {
     const option = card.options.find((x) => x.kind === kind && x.remember === undefined) ?? fail(`card ${card.kind} has no ${kind} option`);
@@ -590,11 +591,26 @@ async function main(): Promise<number> {
     await bothAt(DEFAULT_LEVEL);
     await mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
     /** Every card of these rows answered yes, as MOSS signs it (the holder's cards for Beta), or as the app's frame does. */
-    const yes = async (card: Card) => { try { await pressAsMoss(card, "approve"); } catch { await approve(c, card); } };
+    const yes = async (card: Card) => {
+      try { await pressAsMoss(card, "approve"); } catch (e) {
+        say(`a ${card.kind} card${namesBeta(card) ? " naming Beta" : ""} wasn't taken as MOSS's yes (${(e as Error).message.slice(0, 200)}); options ${card.options.map((o) => `${o.kind}${o.remember ? `/${o.remember}` : ""}`).join(",")}; answered once as the app's frame`);
+        // Once, never an "always" answer that later calls would reuse.
+        const option = card.options.find((x) => x.kind === "approve" && x.remember === undefined);
+        if (option === undefined) return;
+        // Two turns at once each see the other's card too; a card the other one answered first is left alone.
+        try {
+          const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
+          await c.request("card.answer", { id: card.id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
+        } catch (e2) { say(`the card was gone before the app's answer (${(e2 as Error).message.slice(0, 120)})`); }
+      }
+    };
     const no = async (card: Card) => { try { await pressAsMoss(card, "deny"); } catch { /* a card with no deny: left to expire */ } };
     type Out = { tool: string; input: Record<string, unknown>; text: string; isError: boolean; length: number; tail: string; callTs: number; resTs: number };
     /** One model round of these calls (`ACCEPTANCE-CALLS`), each result on its own call, with its times from the session. */
     const roundOn = async (calls: { tool: string; input: Record<string, unknown> }[], bound = 240_000, answer = yes, session = bot) => {
+      // MOSS's window in front, said again before each round: a card goes to the island when MOSS's presence is stale,
+      // and only a card in MOSS's window takes MOSS's signed press.
+      await mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
       const asked = fake!.requests.length;
       const t0 = Date.now();
       const events = await turn(`ACCEPTANCE-CALLS ${JSON.stringify(calls)}`, bound, answer, session);
@@ -606,8 +622,10 @@ async function main(): Promise<number> {
         const callEv = callEvs.find((e) => String(e.callId).endsWith(`_${k}`)) ?? callEvs[k];
         const resEv = resEvs.find((e) => e.callId !== undefined && e.callId === callEv?.callId) ?? resEvs.find((e) => String(e.callId).endsWith(`_${k}`));
         const full = typeof resEv?.output === "string" ? resEv.output : undefined;
+        const toolsSeen = fake!.requests.slice(asked).at(0)?.tools ?? [];
+        const absent = callEv === undefined && r === undefined && !toolsSeen.some((t) => toolNamed(t, call.tool)) ? `(no call made: the bot's tools have no ${call.tool}; it has ${toolsSeen.join(",")})` : undefined;
         return {
-          ...call, text: full ?? r?.text ?? "", isError: resEv?.isError === true || r?.isError === true,
+          ...call, text: full ?? r?.text ?? absent ?? "", isError: resEv?.isError === true || r?.isError === true,
           length: full?.length ?? r?.length ?? 0, tail: full === undefined ? (r?.tail ?? "") : full.slice(-400),
           callTs: Number(callEv?.ts ?? NaN), resTs: Number(resEv?.ts ?? NaN),
         };
@@ -635,7 +653,10 @@ async function main(): Promise<number> {
       const readB = await one("Read", { file_path: "home/Beta/work/b2a.txt" });
       await one("Write", { file_path: "home/Alpha/work/b2a.txt", content: unnumbered(readB.text) });
       const a2 = await sha("Alpha", "b2a.txt"), b2 = await sha("Beta", "b2a.txt");
-      const detail = `Alpha→Beta sha ${a.slice(0, 12)} / ${b.slice(0, 12)}; Beta→Alpha sha ${b2.slice(0, 12)} / ${a2.slice(0, 12)} (Read returns numbered lines; the bot's copy strips them)`;
+      const onBeta = String((await helper!.request("fs.read", { rel: "work/a2b.txt" })).text ?? "");
+      const at = [...lines].findIndex((ch, i) => onBeta[i] !== ch);
+      const diff = at < 0 ? (onBeta.length === lines.length ? "" : `; Beta's copy is ${onBeta.length} characters, Alpha's ${lines.length}`) : `; first difference at character ${at}: Alpha "${JSON.stringify(lines.slice(Math.max(0, at - 10), at + 20))}", Beta "${JSON.stringify(onBeta.slice(Math.max(0, at - 10), at + 20))}"`;
+      const detail = `Alpha→Beta sha ${a.slice(0, 12)} / ${b.slice(0, 12)}; Beta→Alpha sha ${b2.slice(0, 12)} / ${a2.slice(0, 12)} (Read returns numbered lines; the bot's copy strips them)${diff}`;
       if (a !== b || a2 !== b2) return `FINDING: not byte for byte through Read then Write: ${detail}`;
       return `byte for byte both ways: ${detail}`;
     });
@@ -645,10 +666,10 @@ async function main(): Promise<number> {
       writeFileSync(join(alphaUser, "work", "bin.dat"), bytes);
       const read = await one("Read", { file_path: "home/Alpha/work/bin.dat" });
       if (read.isError) return `FINDING: Read of a binary file is refused: "${short(read.text)}" (packages/core/src/tree/tools.ts Read, encoding utf8)`;
-      await one("Write", { file_path: "home/Beta/work/bin-rw.dat", content: unnumbered(read.text) });
+      const w = await one("Write", { file_path: "home/Beta/work/bin-rw.dat", content: unnumbered(read.text) });
       const a = await sha("Alpha", "bin.dat"), b = await sha("Beta", "bin-rw.dat");
       const size = await bash("Beta", "wc -c < bin-rw.dat");
-      if (a !== b) return `FINDING: a binary file doesn't survive Read then Write: ${bytes.length} bytes in, ${short(size.text, 40)} bytes out, sha ${a.slice(0, 12)} vs ${b.slice(0, 12)}; Read decodes as UTF-8 and returns numbered lines cut at 2,000 characters (packages/core/src/tree/tools.ts:181 \`encoding: "utf8"\`, :79-80 READ_LIMIT/LINE_MAX, :338 numbered); Bash's cp across computers is the way (next row)`;
+      if (a !== b) return `FINDING: a binary file doesn't survive Read then Write: ${bytes.length} bytes in; Read gave ${read.length} characters ("${short(read.text, 60)}"); the Write ${w.isError ? "failed" : "said"} "${short(w.text, 120)}"; on Beta "${short(size.text, 60)}" bytes, sha ${a.slice(0, 12)} vs ${b.slice(0, 12)}; Read decodes as UTF-8 and returns numbered lines cut at 2,000 characters (packages/core/src/tree/tools.ts:181 \`encoding: "utf8"\`, :79-80 READ_LIMIT/LINE_MAX, :338 numbered); Bash's cp across computers is the way (next row)`;
       return `byte for byte (sha ${a.slice(0, 12)})`;
     });
 
@@ -695,6 +716,9 @@ async function main(): Promise<number> {
       const g = await one("Glob", { pattern: "*.txt", path: "home/Beta/work" });
       const gr = await one("Grep", { pattern: "SEVEN", path: "home/Beta/work" });
       const ls = await one("LS", { path: "home/Beta/work" });
+      if (ls.text.startsWith("(no call made") && g.text.includes("a2b.txt") && gr.text.includes("a2b.txt")) {
+        return `FINDING: Glob and Grep work on Beta, but a bot can't call LS: it's in TREE_TOOLS (packages/core/src/tree/tools.ts:28, handled at :224) but not among the tools the model is given ${short(ls.text, 300)}`;
+      }
       const wrong = [g.text.includes("a2b.txt") ? "" : `Glob: ${short(g.text, 120)}`, gr.text.includes("a2b.txt") ? "" : `Grep: ${short(gr.text, 120)}`, ls.text.includes("a2b.txt") ? "" : `LS: ${short(ls.text, 120)}`].filter((x) => x !== "");
       if (wrong.length > 0) fail(wrong.join("; "));
       return `Glob found a2b.txt among ${(g.text.match(/\.txt/g) ?? []).length} .txt names, Grep found SEVEN in it, LS listed it`;
@@ -712,11 +736,11 @@ async function main(): Promise<number> {
       const midOk = /mid-exit=[1-9]/.test(pipe.text) && /No such file/.test(pipe.text) && /\b3\b/.test(pipe.text);
       const failing = await bash("Beta", "ls /nonexistent-xc-dir");
       const back = await one("Bash", { command: "cp home/Beta/work/proj/counts.txt home/Alpha/work/counts-from-beta.txt", description: "bring the result back" });
-      await bash("Alpha", "cd proj && cat one.txt two.txt three.txt | sort | uniq -c | sort -rn > ../counts-alpha.txt && echo done");
+      const alphaRun = await bash("Alpha", "cd proj && cat one.txt two.txt three.txt | sort | uniq -c | sort -rn > ../counts-alpha.txt && echo done");
       const fromBeta = (() => { try { return readFileSync(join(alphaUser, "work", "counts-from-beta.txt"), "utf8"); } catch { return undefined; } })();
       const own = (() => { try { return readFileSync(join(alphaUser, "work", "counts-alpha.txt"), "utf8"); } catch { return undefined; } })();
       if (!midOk || fromBeta === undefined || own === undefined || fromBeta !== own) {
-        fail(`pipeline: ${short(pipe.text, 300)}; mid-way failure seen ${midOk}; result back ${fromBeta !== undefined} ("${short(back.text, 80)}"), equal to Alpha's own ${fromBeta === own}`);
+        fail(`pipeline: ${short(pipe.text, 300)}; mid-way failure seen ${midOk}; result back ${fromBeta !== undefined} ("${short(back.text, 80)}"), equal to Alpha's own ${fromBeta === own}: Beta's ${JSON.stringify(fromBeta?.slice(0, 120))}, Alpha's ${JSON.stringify(own?.slice(0, 120))} ("${short(alphaRun.text, 120)}")`);
       }
       return `carried by one cp across computers; on Beta tar, sha-256, sort | uniq -c > counts.txt, a loop writing 3 files and a failing ls mid-way (its exit code and stderr came back: "${short(pipe.text.match(/ls: [^\n]*/)?.[0] ?? "", 80)}", mid-exit ${/mid-exit=(\d+)/.exec(pipe.text)?.[1]}); a command ending non-zero: isError ${failing.isError}, "${short(failing.text, 100)}"; counts.txt brought back equals Alpha's own (${fromBeta!.split("\n").filter(Boolean).length} lines). The reverse, from Beta's bot, isn't driven: Beta has no model in this run (the fake provider answers Alpha only)`;
     });
@@ -749,6 +773,11 @@ async function main(): Promise<number> {
         roundOn([{ tool: "Bash", input: { command: cmd("BBB"), description: "b" } }], 240_000, yes, second).then((x) => ({ ...x, at: Date.now() - t0 })),
       ]);
       const ta = a.out[0]!.text, tb2 = b.out[0]!.text;
+      // The only second session this run can start on Alpha is a coding session (agent.start); if its Bash doesn't take
+      // the tree's paths, that is what the product does today, said as such.
+      if (/AAA-5/.test(ta) && /cd: home\/Beta\/work: No such file/.test(tb2)) {
+        return `FINDING: a second session on Alpha (a MOSS Code session, agent.start) runs Bash on Alpha only: \`cd home/Beta/work\` fails there ("${short(tb2, 120)}"); the bot's own call ran on Beta (AAA-1..5). Two sessions on Beta at once weren't reached`;
+      }
       const clean = /AAA-5/.test(ta) && /BBB-5/.test(tb2) && !/BBB/.test(ta) && !/AAA/.test(tb2.replace(/cd home[^\n]*/, ""));
       if (!clean) fail(`outputs: A "${short(ta, 120)}"; B "${short(tb2, 120)}"`);
       const together = Math.max(a.at, b.at) < a.at + b.at - 2_000;

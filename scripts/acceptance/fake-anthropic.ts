@@ -404,6 +404,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           return Array.isArray(v) && v.every((x) => typeof x === "object" && x !== null && typeof (x as { tool?: unknown }).tool === "string") ? v as { tool: string; input: Record<string, unknown> }[] : undefined;
         } catch { return undefined; }
       })();
+      // Whether this turn's round of calls (ids `toolu_acceptance_<n>_<k>`) went out already; a Glossary load before it doesn't count.
+      const roundIssued = since.some((m) => m.role === "assistant" && Array.isArray(m.content) && (m.content as Block[]).some((b) => b.type === "tool_use" && /^toolu_acceptance_\d+_\d+$/.test(String((b as { id?: unknown }).id ?? ""))));
       const forceLine = /ACCEPTANCE-FORCE (\S+) (\{.*\})\s*$/s.exec(said);
       const forceLoadLine = /ACCEPTANCE-FORCE-LOADED (\S+) (\S+) (\{.*\})\s*$/s.exec(said);
       const callTool = callWant === undefined ? undefined : record.tools.find((t) => toolNamed(t, callWant.tool));
@@ -438,11 +440,21 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: forceLine[1]!, input: (() => { try { return JSON.parse(forceLine[2]!) as Record<string, unknown>; } catch { return {}; } })() }];
         stop = "tool_use";
         record.toolUse = forceLine[1]!;
-      } else if (callsWant !== undefined && result === undefined && !since.some((m) => m.role === "assistant" && Array.isArray(m.content) && (m.content as Block[]).some((b) => b.type === "tool_use"))) {
-        // A round of several calls in one message (`ACCEPTANCE-CALLS`), each by the end of its tool's name.
+      } else if (callsWant !== undefined && !roundIssued) {
+        // A round of several calls in one message (`ACCEPTANCE-CALLS`), each by the end of its tool's name; a deferred one is
+        // loaded through Glossary first, one load a step, as a model does (`ACCEPTANCE-CALL`'s way).
         const blocks = callsWant.map((c, k) => ({ c, k, name: record.tools.find((t) => toolNamed(t, c.tool)) }));
         const missing = blocks.filter((b) => b.name === undefined).map((b) => b.c.tool);
-        if (missing.length > 0) {
+        const deferred = (name: string) => (body.tools ?? []).some((t) => t.name === name && (t as { defer_loading?: unknown }).defer_loading === true);
+        const loaded = (name: string) => messages.some((m) => m.role === "system" && Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown } }[]).some((b) => b.type === "tool_addition" && b.tool?.name === name));
+        const loading = [...new Set(blocks.map((b) => b.name).filter((n): n is string => n !== undefined && deferred(n) && !loaded(n)))];
+        const loadedThisTurn = (name: string) => since.some((m) => m.role === "assistant" && Array.isArray(m.content) && (m.content as Block[]).some((b) => b.type === "tool_use" && JSON.stringify((b as { input?: unknown }).input ?? {}).includes(name)));
+        const toLoad = loading.find((n) => !loadedThisTurn(n));
+        if (missing.length === 0 && toLoad !== undefined && glossary !== undefined) {
+          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: glossary, input: { load: toLoad } }];
+          stop = "tool_use";
+          record.toolUse = glossary;
+        } else if (missing.length > 0) {
           content = [{ type: "text", text: `ACCEPTANCE-NO-CALL-TOOL ${missing.join(",")}` }];
           stop = "end_turn";
         } else {
@@ -450,7 +462,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           stop = "tool_use";
           record.toolUse = blocks.map((b) => b.name).join(",");
         }
-      } else if (callsWant !== undefined && result !== undefined) {
+      } else if (callsWant !== undefined && roundIssued) {
         content = [{ type: "text", text: `ACCEPTANCE-DONE: ${record.toolResults?.length ?? 0} results` }];
         stop = "end_turn";
       } else if (callWant !== undefined && (callTool === undefined || callInput === undefined) && result === undefined) {

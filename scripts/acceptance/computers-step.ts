@@ -64,7 +64,7 @@ export const TWO_MAC_WORK_STEPS = [
 /** The text of a Read result without its line numbers (`     1\t…`, tree/tools.ts `numbered`), as a bot that copies a
  *  file through Read then Write would make it; each line ends with a newline. */
 export function unnumbered(read: string): string {
-  return read.split("\n").map((l) => l.replace(/^\s*\d+\t/, "")).join("\n") + "\n";
+  return read.replace(/\n$/, "").split("\n").map((l) => l.replace(/^\s*\d+\t/, "")).join("\n") + "\n";
 }
 
 /** What's wrong with the result of a call whose computer went away mid-call, or undefined: an error that says so, in time. */
