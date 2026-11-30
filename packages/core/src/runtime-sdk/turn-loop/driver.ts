@@ -34,13 +34,14 @@
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
 import { runtimeStderrSink } from "./runtime-stderr";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { mkdir, open, rm, type FileHandle } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
+import { open, unlink, type FileHandle } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
+import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { strictestLevel } from "../../contracts/approval-broker";
 import type { Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
@@ -418,8 +419,6 @@ declare const __MOSS_TEST_BUILD__: string | false | undefined;
 const TREE_ANSWER_MAX = 100_000;
 /** The most calls marked for the hand-off at once (lane XC): far above a turn's concurrent calls. */
 const REMOTE_MARKS_MAX = 256;
-/** The folder in a session's scratch folder that holds its copies of other computers' pictures and PDFs for Read. */
-export const REMOTE_READS_DIR = ".remote-reads";
 /** The largest picture or PDF a Read brings from another computer: the largest source the runtime's own Read still
  *  shrinks to what a model takes (agent runtime tools/read.ts and image-prep, `IMAGE_MAX_INPUT_BYTES`, 64 MiB; past it the
  *  runtime refuses the picture anyway). */
@@ -549,18 +548,32 @@ export class BotSessionDriver implements SessionDriver {
    *  turn ends, or the session does: never left behind, whatever ends first. */
   readonly #copies = new Map<string, { path: string; original: string }>();
 
-  /** A picture or a PDF on another computer, fetched into a fresh copy here: in the session's scratch folder, under
-   *  `REMOTE_READS_DIR`, named by the engine alone (a random name and the file's extension), mode 0600. Undefined when
-   *  the Read isn't of such a file. A fetch that fails or is cancelled removes what it had written. */
+  /** This session's folder of copies (`remoteReadsFolder`): `<MOSS home>/run/remote-reads/<session>`, which no bot
+   *  command or file tool of any session writes (the whole `run/` is write-denied at every level) and only this
+   *  session reads (`withOwnRemoteReads`, `#hostSandbox`). */
+  #remoteReadsDir(): string {
+    return remoteReadsFolder(this.#d.home, this.#ctx.sessionId, this.#hostOs());
+  }
+
+  #hostOs(): Os {
+    return this.#fileFence?.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  }
+
+  /** A picture or a PDF on another computer, fetched into a fresh copy here: in the session's folder of copies
+   *  (`#remoteReadsDir`, made and checked by `ownedFolderChain`), named by the engine alone (a random name and the
+   *  file's extension), created exclusively and never through a link, mode 0600. Undefined when the Read isn't of such
+   *  a file. A fetch that fails or is cancelled removes what it had written. */
   async #copyForRead(fetch: NonNullable<TreeHandOffTools["fetchShownLocally"]>, input: unknown, ctx: Parameters<TreeTools["run"]>[2], callId: string): Promise<{ path: string; original: string } | undefined> {
-    const dir = join(this.#ctx.paths.scratch, REMOTE_READS_DIR);
+    const dir = this.#remoteReadsDir();
     let file: { path: string; fh: FileHandle } | undefined;
     try {
       const got = await fetch(input, ctx, REMOTE_READ_MAX, {
         begin: async (ext) => {
-          await mkdir(dir, { recursive: true, mode: 0o700 });
+          // Every part from the MOSS home down a real folder of this user's, made 0700 one level at a time; anything
+          // else (a link, a file, another owner) refuses the fetch.
+          ownedFolderChain(this.#d.home, dir);
           const path = join(dir, `${crypto.randomUUID()}${ext}`);
-          file = { path, fh: await open(path, "wx", 0o600) };
+          file = { path, fh: await open(path, EXCLUSIVE_NEW_FILE, 0o600) };
           this.#copies.set(callId, { path, original: "" });
         },
         part: async (bytes) => { await file!.fh.write(bytes); },
@@ -587,18 +600,42 @@ export class BotSessionDriver implements SessionDriver {
     return elsewhereHint(command, ranOn, names);
   }
 
-  /** Removes a call's copy, if it made one. */
+  /** Removes a call's copy, if it made one: that one file by its exact path (never a folder, never recursively). */
   async #dropCopy(callId: string): Promise<void> {
     const c = this.#copies.get(callId);
     if (c === undefined) return;
     this.#copies.delete(callId);
-    await rm(c.path, { force: true }).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: a Read's copy couldn't be removed: ${err instanceof Error ? err.message : String(err)}`));
+    await unlink(c.path).catch((err: unknown) => {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+      this.#log(`bot driver ${this.#ctx.sessionId}: a Read's copy couldn't be removed: ${err instanceof Error ? err.message : String(err)}`);
+    });
   }
 
-  /** Every copy still here (a turn's end), and at the session's end the folder itself (anything a crash left). */
+  /** Every copy still here (a turn's end); at the session's end also what a crash left in the session's folder, file by
+   *  file by its exact path, and then the folder with a plain rmdir (one that isn't empty stays, and is logged). */
   async #sweepCopies(folderToo: boolean): Promise<void> {
     for (const id of [...this.#copies.keys()]) await this.#dropCopy(id);
-    if (folderToo) await rm(join(this.#ctx.paths.scratch, REMOTE_READS_DIR), { recursive: true, force: true }).catch(() => {});
+    if (!folderToo) return;
+    const dir = this.#remoteReadsDir();
+    let names: string[];
+    try {
+      // Only a real folder of ours is emptied (a link there is never followed).
+      if (!lstatSync(dir).isDirectory()) return;
+      names = readdirSync(dir);
+    } catch { return; }
+    for (const n of names) {
+      const p = join(dir, n);
+      try {
+        // A file or a link is removed as itself (unlink never follows one); anything else is left and logged.
+        const st = lstatSync(p);
+        if (st.isFile() || st.isSymbolicLink()) unlinkSync(p);
+      } catch (err) {
+        this.#log(`bot driver ${this.#ctx.sessionId}: a Read's copy couldn't be removed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    try { rmdirSync(dir); } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") this.#log(`bot driver ${this.#ctx.sessionId}: the folder of copies stays: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /** Marks a call for the hand-off, with a plugin's ask. Bounded: the oldest mark goes past `REMOTE_MARKS_MAX` (a call
@@ -782,7 +819,8 @@ export class BotSessionDriver implements SessionDriver {
       // A Read the hand-off rewrote onto its own copy of another computer's picture or PDF: exactly that one Read of that
       // one file, once. Anything else under the mark (another input, a second check) is refused, and the copy goes.
       if (mark?.copy !== undefined) {
-        if (name === "Read" && mark.copy.used !== true && canonicalJson(input) === mark.copy.input) {
+        // The copy as made: a plain file (no link, one name) directly in this session's folder of copies.
+        if (name === "Read" && mark.copy.used !== true && canonicalJson(input) === mark.copy.input && isOwnCopy(mark.copy.path, this.#remoteReadsDir())) {
           mark.copy.used = true;
           return { behavior: "allow", updatedInput: input };
         }
@@ -1686,7 +1724,11 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#d.sandbox === undefined) return undefined;
     const settings = this.#d.sandbox(this.#ctx);
     if (settings === undefined) throw new Error("the host gave no sandbox for this session");
-    return settings;
+    // This session's own folder of copies left out of the read deny on `run/` (lane XC's pictures): the runtime's Read
+    // of a copy is checked against these settings. Writes stay denied in all of `run/`.
+    const denyRead = settings.filesystem?.denyRead;
+    if (denyRead === undefined) return settings;
+    return { ...settings, filesystem: { ...settings.filesystem, denyRead: withOwnRemoteReads(denyRead, this.#d.home, this.#remoteReadsDir(), this.#hostOs()) } };
   }
 
   /** The bot's new effort, on the open runtime: true when it took it; false (logged) when it has no `setEffort` or
@@ -2027,4 +2069,43 @@ function providerOfModel(model: string): string {
 
 function modelOf(key: string): string {
   return key.slice(0, key.indexOf("\u0000"));
+}
+
+/** `open`'s flags for a copy: a new file only (never one that's there), never through a link. */
+const EXCLUSIVE_NEW_FILE = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0);
+
+/** Makes `dir` under `root`, one level at a time (mode 0700, never recursively), and checks every part from `root`
+ *  down by lstat: a real folder (never a link), owned by this process's user where the OS says. Throws on anything
+ *  else, naming the part. */
+export function ownedFolderChain(root: string, dir: string): void {
+  const rel = relative(root, dir);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) throw new Error("the folder for a copy isn't under the MOSS home");
+  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  const check = (p: string) => {
+    const st = lstatSync(p);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`a copy can't be made here: ${p} isn't a plain folder`);
+    if (uid !== undefined && st.uid !== uid) throw new Error(`a copy can't be made here: ${p} isn't this user's`);
+  };
+  check(root);
+  let at = root;
+  for (const part of rel.split(sep)) {
+    at = join(at, part);
+    try {
+      mkdirSync(at, { mode: 0o700 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+    check(at);
+  }
+}
+
+/** Whether `path` is a plain file (no link, one name) directly in `dir`. */
+export function isOwnCopy(path: string, dir: string): boolean {
+  if (dirname(path) !== dir) return false;
+  try {
+    const st = lstatSync(path);
+    return st.isFile() && st.nlink === 1;
+  } catch {
+    return false;
+  }
 }

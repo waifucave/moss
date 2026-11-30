@@ -23,6 +23,7 @@
 // reads and writes, so one made mid-run is denied too; a write-deny on a name inside each kept folder, so the
 // runtime's ancestor fence denies creating, removing or renaming the kept folder itself (its entry, not its insides:
 // #356's review); and no `.git/hooks` (nor `<name>.git/hooks`) anywhere under a write root, as the macOS profile has.
+import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -33,6 +34,7 @@ import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";
 import { pathKey, pathWithin } from "./fold";
 import { gitTemplateDir } from "./layout";
 import { diskSpelling } from "./canonical";
+import { patternsOtherThan } from "../runtime-sdk/turn-loop/home-deny";
 
 export interface SandboxSettingsOptions {
   /** A folder's entry names, or [] when it isn't a folder (tests pass a fake). */
@@ -206,9 +208,11 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   pathFolders?: readonly string[];
   /** A folder's entries, as `readdirSync` with types gives them (tests pass a fake; `ordinaryTopFolders`). */
   list?: (dir: string) => readonly { name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[];
+  /** The OS whose settings are drawn (tests draw all three on one computer); otherwise `windows`, then this one's. */
+  os?: Os;
 }): SandboxSettingsConfig {
   const wide = o.level === "accept-edits" || o.level === "automatic";
-  const os: Os = o.windows ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+  const os: Os = o.os ?? (o.windows ? "windows" : process.platform === "darwin" ? "macos" : "linux");
   // The one comparison (lane WS8): separators, a trailing one, a device prefix and `..` included, not case alone.
   const fold = (s: string) => pathKey(s, os);
   // A root whose path has a control character is never drawn (a newline would be written raw into the profile).
@@ -512,4 +516,44 @@ export function rootCovered(root: string, denies: readonly string[], os: Os): bo
   // Both sides by key (lane WS8): `denyRegex` knows only `/`, so on Windows a path strictly under a glob-denied folder
   // (`C:\Users\u\proj\.git\hooks\x` under `…\**\.git\hooks`) didn't match before; keys are `/`-joined and folded.
   return denies.some((d) => (d.includes("*") ? denyRegex(pathKey(d, os), os).test(pathKey(root, os)) : isInsideOrSame(root, d, os)));
+}
+
+/** The folder in `run/` that holds each session's copies of other computers' pictures and PDFs (lane XC). */
+export const REMOTE_READS = "remote-reads";
+
+/** The name of one session's folder of copies, from the engine's own session id: the id itself when it is lower-case
+ *  letters, digits, `_` and `-` (every minted id and a bot's main one, `b_<bot>`), so no two ids name one folder on a
+ *  disk that folds letter case; any other id as `h-` and its hash. */
+export function remoteReadsName(session: string): string {
+  if (/^[a-z0-9_-]{1,96}$/.test(session) && !session.startsWith("h-") && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(session)) return session;
+  return `h-${createHash("sha256").update(session).digest("hex").slice(0, 40)}`;
+}
+
+/** `<MOSS home>/run/remote-reads/<session>`: the one folder of copies for a session's Reads of other computers'
+ *  pictures and PDFs. The engine alone makes it (0700) and empties it; no bot command can write anywhere in `run/`. */
+export function remoteReadsFolder(mossHome: string, session: string, os: Os): string {
+  return (os === "windows" ? win32 : posix).join(mossHome, "run", REMOTE_READS, remoteReadsName(session));
+}
+
+/** The read deny with one session's own copies folder left out (the coordinator's ruling: never an allow on top of a
+ *  deny, which the runtime doesn't honour, but the folder left out of it). The whole `run/` entry becomes: every name in
+ *  `run/` but `remote-reads`, and every name in `run/remote-reads/` but this session's, each as the pattern form
+ *  (`patternsOtherThan`), so a name made later (a token, another session's folder) is denied too. Names fold in any case
+ *  where the disk does (macOS, Windows). Writes are untouched: `run/` stays write-denied whole. */
+export function withOwnRemoteReads(denyRead: readonly string[], mossHome: string, own: string | undefined, os: Os): string[] {
+  if (own === undefined) return [...denyRead];
+  const p = os === "windows" ? win32 : posix;
+  const run = p.join(mossHome, "run");
+  const reads = p.join(run, REMOTE_READS);
+  if (pathKey(p.dirname(own), os) !== pathKey(reads, os)) return [...denyRead];
+  const session = p.basename(own);
+  const same = (a: string, b: string) => pathKey(a, os) === pathKey(b, os);
+  if (!denyRead.some((d) => same(d, run))) return [...denyRead];
+  // Folding as the disk does: a name in another case is the same folder there.
+  const platform: NodeJS.Platform = os === "linux" ? "linux" : "darwin";
+  return [
+    ...denyRead.filter((d) => !same(d, run)),
+    ...patternsOtherThan(run, [REMOTE_READS], platform),
+    ...patternsOtherThan(reads, [session], platform),
+  ];
 }

@@ -1,0 +1,101 @@
+// Lane XC's pictures: the engine's copies of other computers' pictures and PDFs live in
+// `<MOSS home>/run/remote-reads/<session>/`. The coordinator's four conditions on the read exception, proven on the
+// settings each OS profile draws, at every level:
+// - no bot command or file tool of any session writes, creates, renames or deletes anything under run/remote-reads/;
+// - only that one session's folder is left out of the read deny: another session's folder (one made later too), the
+//   rest of run/ (a sibling file, a name made later) stay unreadable;
+// - the folder's name is the engine's own session id (or its hash), one per id on a disk that folds letter case.
+// The runtime's Read of a copy, and another session's Bash, Read, Glob and Grep, are proven live in
+// test/runtime-sdk/turn-loop/tree-pictures.e2e.test.ts (macOS); this file proves the settings on all three profiles.
+import { describe, expect, test } from "bun:test";
+import { posix, win32 } from "node:path";
+import { LEVELS, type Os } from "@waifucave/moss-protocol";
+import { MossFence } from "../../src/fence/fence";
+import { botSandboxSettings, REMOTE_READS, remoteReadsFolder, remoteReadsName, rootCovered, withOwnRemoteReads } from "../../src/fence/sandbox-settings";
+import { deniedBy } from "../helpers/sandbox-glob";
+
+const PROFILES: { os: Os; home: string; moss: string }[] = [
+  { os: "macos", home: "/Users/me", moss: "/Users/me/.moss" },
+  { os: "linux", home: "/home/me", moss: "/home/me/.moss" },
+  { os: "windows", home: "C:\\Users\\me", moss: "C:\\Users\\me\\.moss" },
+];
+const BOT = { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" } as const;
+
+/** A path as the deny lists' `/`-joined form compares it (Windows' `\` as `/`). */
+const slash = (p: string) => p.replace(/\\/g, "/");
+/** Whether `path` reads as denied under `list`, as the runtime matches it (names fold on macOS and Windows). */
+const readDenied = (list: readonly string[], path: string, os: Os) => deniedBy(list.map(slash), slash(path), os === "linux" ? "linux" : "darwin");
+
+describe("run/remote-reads: never written by a bot, read only by its own session", () => {
+  for (const { os, home, moss } of PROFILES) {
+    const p = os === "windows" ? win32 : posix;
+    const fence = new MossFence({ os, home, mossHome: moss, temp: os === "windows" ? "C:\\Temp" : "/tmp", canonical: (x) => x });
+    const reads = p.join(moss, "run", REMOTE_READS);
+    const own = remoteReadsFolder(moss, "b_luna", os);
+    for (const level of LEVELS) {
+      test(`${os}, ${level}`, () => {
+        const s = botSandboxSettings(fence.forCaller(BOT).policy(), {
+          mossHome: moss, userHome: home, level, os, ...(os === "windows" ? { windows: true } : {}),
+          ownFolders: [p.join(moss, "scratch", "luna"), p.join(moss, "bots", "luna")], pathFolders: [], list: () => [],
+        });
+        const allowWrite = s.filesystem?.allowWrite ?? [];
+        const denyWrite = s.filesystem?.denyWrite ?? [];
+        // Writable only inside an allowed root and under no deny (a deny always wins).
+        const writable = (x: string) => allowWrite.some((a) => rootCovered(x, [a], os)) && !rootCovered(x, denyWrite, os);
+        for (const x of [reads, own, p.join(own, "a.png"), p.join(reads, "b_nova", "a.png"), p.join(reads, "made-later"), p.join(moss, "run", "x")]) {
+          expect([x, writable(x)]).toEqual([x, false]);
+        }
+        // The whole run/ stays write-denied by name: the exception never touches writes.
+        expect(rootCovered(p.join(reads, "anything"), denyWrite, os)).toBe(true);
+
+        const before = s.filesystem?.denyRead ?? [];
+        const after = withOwnRemoteReads(before, moss, own, os);
+        // Unchanged but for run/: every other deny is kept as it was.
+        const run = p.join(moss, "run");
+        expect(after.filter((d) => !slash(d).startsWith(`${slash(run)}/`))).toEqual(before.filter((d) => slash(d) !== slash(run)));
+        expect(before.some((d) => slash(d) === slash(run))).toBe(true);
+        expect(after.some((d) => slash(d) === slash(run))).toBe(false);
+        // The session's own folder and what's in it: readable.
+        for (const x of [own, p.join(own, "0f3c.png")]) expect([x, readDenied(after, x, os)]).toEqual([x, false]);
+        // Another session's folder (made now or later, by any spelling the disk keeps apart), and every other name in
+        // run/ and in run/remote-reads/: denied.
+        // (Only the engine makes names here, and its names are letters, digits, `_` and `-`: `remoteReadsName`. A name
+        // leaving the kept one at a letter no pattern spells is denied by name when it is there as the settings are drawn:
+        // home-deny.test's "the pattern form lists a name …".)
+        const others = ["b_nova", "b_lun", "b_luna2", "b_luna.x", "b_luna-1", "c_0123456789ab", "h-00", "_x", ".hidden", "-x", "x", "0", remoteReadsName("b_Luna")];
+        if (os === "linux") others.push("B_LUNA", "b_Luna");
+        for (const n of others) {
+          for (const x of [p.join(reads, n), p.join(reads, n, "a.png")]) expect([x, readDenied(after, x, os)]).toEqual([x, true]);
+        }
+        for (const n of ["core.sock", "token", "remote-reads2", "remote-read", "Remote-Reads-x", "x", ".x"]) {
+          const x = p.join(run, n);
+          expect([x, readDenied(after, x, os)]).toEqual([x, true]);
+        }
+        // Only denies, and only under run/: the list is longer by the pattern form of two names and nothing else.
+        expect(after.length).toBeGreaterThan(before.length);
+        expect(after.length - before.length).toBeLessThan(4 * (REMOTE_READS.length + remoteReadsName("b_luna").length) + 12);
+      }, 30_000); // drawing the Linux profile on a Mac asks git for its places, a few seconds
+    }
+  }
+});
+
+describe("the folder's name", () => {
+  test("the engine's id when plain lower case; any other id by its hash, so no two ids share a folder on a folding disk", () => {
+    expect(remoteReadsName("b_luna")).toBe("b_luna");
+    expect(remoteReadsName("c_0123456789ab")).toBe("c_0123456789ab");
+    expect(remoteReadsName("b_pack--luna")).toBe("b_pack--luna");
+    const upper = remoteReadsName("b_Luna");
+    expect(upper).toMatch(/^h-[0-9a-f]{40}$/);
+    expect(upper).not.toBe(remoteReadsName("b_luna"));
+    expect(remoteReadsName("h-0")).toMatch(/^h-[0-9a-f]{40}$/);
+    // Every name the engine makes is in the deny patterns' alphabet (letters, digits, `_`, `-`).
+    for (const id of ["b_luna", "B_x", "☃", "a.b", "c_0123456789ab"]) expect(remoteReadsName(id)).toMatch(/^[a-z0-9_-]+$/);
+    for (const odd of ["../x", "a/b", "a\\b", "", "x".repeat(97), "a.b", "con"]) expect(remoteReadsName(odd)).toMatch(/^h-[0-9a-f]{40}$/);
+  });
+
+  test("an own folder outside run/remote-reads changes nothing", () => {
+    const before = ["/h/.moss/run", "/h/.moss/credentials"];
+    expect(withOwnRemoteReads(before, "/h/.moss", "/h/.moss/scratch/luna", "linux")).toEqual(before);
+    expect(withOwnRemoteReads(before, "/h/.moss", undefined, "linux")).toEqual(before);
+  });
+});
