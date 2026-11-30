@@ -49,9 +49,9 @@
 //     a command runs only as a principal whose generation isn't the one last used (`leaseFresh`), and marks it used
 //     before it starts. The reset is off the command's path; checked at every launch; failing closed.
 import { pathWithin } from "./fold";
-import { foldedSpelling, insideFolded, UNJUDGEABLE } from "./spelling";
+import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
-import { closeSync, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -169,6 +169,14 @@ export function windowsRoots(roots: readonly string[], o: { home: string; temp: 
 /** Where the heal's journal lives: MOSS's own folder under the user's AppData\Local (the daemon has no other per-user machine state on
  *  Windows; the app installs under AppData\Local\Programs, the pool's records are ProgramData's, srt-win's are its own). */
 export function poolJournalDir(home: string): string { return join(home, "AppData", "Local", "MOSS", "pool-denies"); }
+
+/** Whether a path is a Startup folder or inside one, judged by its spelling as given, by the folded spelling the other checks compare
+ *  (a trailing dot or space, an 8.3 name, a stream suffix and the `\\?\` prefix all fold away) and by its real path (a link's target):
+ *  setup's standing deny on a Startup folder is never the heal's to take off, whichever way the folder is named. */
+export function startupGuarded(x: string, o: SpellingOptions = {}): boolean {
+  if (isStartupPath(x) || isStartupPath(foldedSpelling(x, o))) return true;
+  try { return isStartupPath(realpathSync.native(x)); } catch { return false; }
+}
 
 /** The heal's one command per path: take the explicit DENY entries of `sid` off `path` (the object itself, never a link's target: `/L`). */
 export function healRemoveArgs(systemRoot: string, path: string, sid: string): string[] {
@@ -850,31 +858,61 @@ export function winFencedSpawner(o: {
   const journalFile = (principal: string): string => join(journalDir, `${principal.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
   const plainFolder = (d: string): boolean => { try { const st = lstatSync(d); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; } };
   const journalOk = (): boolean => plainFolder(journalParent) && plainFolder(journalDir);
-  /** The journal's folder, made if it isn't there (user and SYSTEM only), or false when it can't be used. */
-  const ensureJournal = async (): Promise<boolean> => {
-    if (journalOk()) return true;
-    try { lstatSync(journalDir); return false; } catch { /* not there: made below */ }
-    const parentThere = plainFolder(journalParent);
-    try { if (!parentThere) { try { lstatSync(journalParent); return false; } catch { mkdirSync(journalParent, { recursive: true }); } } mkdirSync(journalDir); } catch { return false; }
-    if (!journalOk()) return false;
-    if (deps.ownerSid !== null) {
-      for (const d of parentThere ? [journalDir] : [journalParent, journalDir]) {
-        const done = await deps.exec([win32.join(deps.systemRoot, "System32", "icacls.exe"), d, "/inheritance:r", "/grant:r", `*${deps.ownerSid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"], { timeoutMs: 30_000 });
-        if (done.code !== 0) return false;
-      }
+  const icacls = win32.join(deps.systemRoot, "System32", "icacls.exe");
+  /** The folder's DACL, read back (`icacls /save`, SDDL in a UTF-16 file): protected, and nobody in it but the owner and SYSTEM. */
+  const aclOnlyOwner = async (dir: string): Promise<boolean> => {
+    const owner = deps.ownerSid;
+    if (owner === null) return false;
+    const out = join(journalDir, ".acl-check");
+    try {
+      const done = await deps.exec([icacls, dir, "/save", out], { timeoutMs: 30_000 });
+      if (done.code !== 0) return false;
+      const raw = readFileSync(out);
+      const text = (raw[0] === 0xff && raw[1] === 0xfe ? raw.subarray(2).toString("utf16le") : raw.toString("utf8")).replace(/\0/g, "");
+      const sddl = /D:[^\r\n]*/.exec(text)?.[0]?.trim();
+      if (sddl === undefined || !/^D:P(?:AI)?(?:\(A;[A-Z]*;[A-Z0-9]+;;;[^)]+\))+$/.test(sddl)) return false;
+      return [...sddl.matchAll(/\(A;[A-Z]*;[A-Z0-9]+;;;([^)]+)\)/g)].every((m) => m[1] === owner || m[1] === "SY" || m[1] === "S-1-5-18");
+    } catch { return false; } finally { try { rmSync(out, { force: true }); } catch { /* best effort */ } }
+  };
+  /** The journal's folder, made if it isn't there, and its DACL (and its parent's) required to be protected with the owner and SYSTEM
+   *  alone: read back before each use, applied again when it isn't, and no journal at all when it still isn't (or the owner's SID is
+   *  unknown, or the folder or its parent is a link). */
+  const verifyJournal = async (): Promise<boolean> => {
+    if (deps.ownerSid === null) return false;
+    if (!journalOk()) {
+      try { lstatSync(journalDir); return false; } catch { /* not there: made below */ }
+      try {
+        if (!plainFolder(journalParent)) { try { lstatSync(journalParent); return false; } catch { mkdirSync(journalParent, { recursive: true }); } }
+        mkdirSync(journalDir);
+      } catch { return false; }
+      if (!journalOk()) return false;
+    }
+    for (const d of [journalParent, journalDir]) {
+      if (await aclOnlyOwner(d)) continue;
+      const done = await deps.exec([icacls, d, "/inheritance:r", "/grant:r", `*${deps.ownerSid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"], { timeoutMs: 30_000 });
+      if (done.code !== 0 || !(await aclOnlyOwner(d))) return false;
     }
     return journalOk();
   };
+  // Verified at the start of each command (a verdict under two seconds old is shared by commands that start together).
+  let journalTrust = false;
+  let journalCheckedAt = 0;
+  const usableJournal = async (): Promise<boolean> => {
+    if (journalTrust && Date.now() - journalCheckedAt < 2_000) return true;
+    journalTrust = await verifyJournal();
+    journalCheckedAt = Date.now();
+    return journalTrust;
+  };
   const writeJournal = async (principal: string, paths: readonly string[]): Promise<void> => {
     try {
-      if (!(await ensureJournal())) return;
+      if (!journalTrust || !journalOk()) return;
       try { if (!lstatSync(journalFile(principal)).isFile()) rmSync(journalFile(principal), { recursive: true, force: true }); } catch { /* not there */ }
       writeFileSync(journalFile(principal), JSON.stringify({ paths }));
     } catch { /* the refusal on the folder is the net */ }
   };
-  const clearJournal = (principal: string): void => { if (!journalOk()) return; try { rmSync(journalFile(principal), { force: true }); } catch { /* a stale one only costs a heal */ } };
+  const clearJournal = (principal: string): void => { if (!journalTrust || !journalOk()) return; try { rmSync(journalFile(principal), { force: true }); } catch { /* a stale one only costs a heal */ } };
   const readJournal = (principal: string): string[] | null => {
-    if (!journalOk()) return null;
+    if (!journalTrust || !journalOk()) return null;
     let text: string;
     try {
       // A regular file of a sane size only: a link or a huge file at its path is not a journal of ours (the heal then covers the
@@ -1097,8 +1135,11 @@ export function winFencedSpawner(o: {
             leftOut.add(lease.principal);
             console.error(`[win-fence] ${lease.principal} left out of the pool for this engine run: ${why}`);
             healFailed.add(r);
+            // TODO(lane EN, lane/en-engine-notice): when every account is left out the person is told only by this refusal and the console
+            // line above; raise an engine notice for "every sandbox account was left out; restart MOSS" once that lane's door exists.
             return refuse(`the sandbox account ${lease.principal} is left out (${why})`);
           };
+          await usableJournal();
           const leftover = readJournal(lease.principal);
           if (leftover !== null) {
             const why = await healHere(leftover, "journal");
@@ -1326,7 +1367,7 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
   if (busy !== null) return busy;
   const roots = [fence.mossHome, fence.home, fence.temp];
   const allowed = (x: string): boolean => (win32.isAbsolute(x) || x.startsWith("/"))
-    && foldedSpelling(x) !== UNJUDGEABLE && !/[*?<>|"]/.test(x) && !isStartupPath(x) && roots.some((root) => insideFolded(x, root)) && linkFreeUnder(x, roots);
+    && foldedSpelling(x) !== UNJUDGEABLE && !/[*?<>|"]/.test(x) && !startupGuarded(x) && roots.some((root) => insideFolded(x, root)) && linkFreeUnder(x, roots);
   const targets: string[] = [];
   for (const raw of [fence.mossHome, o.cwd, ...journaled]) {
     if (typeof raw !== "string" || raw === "") continue;
