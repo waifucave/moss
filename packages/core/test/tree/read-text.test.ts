@@ -50,11 +50,11 @@ describe("Read on another computer", () => {
     expect(e.isError).toBe(true);
     expect(new Uint8Array(readFileSync(join(laptop.home, "w", "bin.dat")))).toEqual(bytes);
     // A file with a NUL byte and nothing else odd: refused for Read and Edit alike.
-    writeFileSync(join(laptop.home, "w", "nul.txt"), "a\u0000b\n");
-    expect((await studio.node.tools.run("Read", { file_path: "home/Laptop1/w/nul.txt" }, { ...ctx, callId: "c4" })).isError).toBe(true);
-    const nulEdit = await studio.node.tools.run("Edit", { file_path: "home/Laptop1/w/nul.txt", old_string: "a", new_string: "c" }, { ...ctx, callId: "c5" });
-    expect((nulEdit.output as { message: string }).message).toBe("home/Laptop1/w/nul.txt isn't valid UTF-8 text (it has a NUL byte); an Edit would rewrite bytes it couldn't decode, so it is refused");
-    expect(readFileSync(join(laptop.home, "w", "nul.txt"), "utf8")).toBe("a\u0000b\n");
+    writeFileSync(join(laptop.home, "w", "zero-byte.txt"), "a\u0000b\n");
+    expect((await studio.node.tools.run("Read", { file_path: "home/Laptop1/w/zero-byte.txt" }, { ...ctx, callId: "c4" })).isError).toBe(true);
+    const nulEdit = await studio.node.tools.run("Edit", { file_path: "home/Laptop1/w/zero-byte.txt", old_string: "a", new_string: "c" }, { ...ctx, callId: "c5" });
+    expect((nulEdit.output as { message: string }).message).toBe("home/Laptop1/w/zero-byte.txt isn't valid UTF-8 text (it has a NUL byte); an Edit would rewrite bytes it couldn't decode, so it is refused");
+    expect(readFileSync(join(laptop.home, "w", "zero-byte.txt"), "utf8")).toBe("a\u0000b\n");
   });
 
   test("Latin-1 text: read as the runtime's Read reads it, U+FFFD and a line saying so; its Edit refused, its bytes unchanged", async () => {
