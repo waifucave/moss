@@ -985,34 +985,43 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // The explicit DENY entries the account has on the MOSS home, read back from icacls (one line per entry, `<name>:(DENY)(OI)(CI)(...)`).
     const deniedOn = (d: string): string => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().split(/\r?\n/)
       .filter((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && (l.includes("(DENY)") || l.includes("(N)")) && !l.includes("(I)")).join("\n");
-    const denies = (): string => [moss, scratch].map(deniedOn).join("");
+    // The command's folder is a child of its own (srt-win's session grant rewrites the scratch folder's list on every launch, which took a
+    // plant on the scratch folder itself off again: run 46432285657, 14 commands, none refused). The launcher's cwd is that child.
+    const child = join(scratch, `moss-planted-${process.pid}`);
+    rmSync(child, { recursive: true, force: true });
+    mkdirSync(child, { recursive: true });
+    const denies = (): string => [moss, child].map(deniedOn).join("");
+    const plantedBash = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => child, sandbox: sandboxFor, userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((t) => [t.name, t])).Bash!;
     // The entries a per-exec stamp writes (srt-win acl.rs): FILE_ALL, inheritable, on each denied folder (the MOSS home, and the scratch folder
     // itself, which is what the launcher can't enter: the one that bit in run 141509852232); FILE_DELETE_CHILD, inheritable, on the parent.
     const here: string[] = [];
     try {
-      for (const d of [moss, scratch]) expect(Bun.spawnSync(["icacls", d, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+      for (const d of [moss, child]) expect(Bun.spawnSync(["icacls", d, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
       expect(Bun.spawnSync(["icacls", home, "/deny", `*${sid}:(OI)(CI)(DC)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
-      expect(denies(), `icacls says: ${Bun.spawnSync(["icacls", scratch], { stdout: "pipe" }).stdout.toString().slice(0, 600)}`).not.toBe("");
+      expect(denies(), `icacls says: ${Bun.spawnSync(["icacls", child], { stdout: "pipe" }).stdout.toString().slice(0, 600)}`).not.toBe("");
       // The pool has four accounts: commands in a row reach each of them; every one must run, the planted one included, and it must be
       // healed (its deny gone) once a command has run on it again.
-      for (let i = 0; i < 14 && denies() !== ""; i++) {
-        const r = await call(tools.Bash!, { command: "echo plain-ok" });
+      for (let i = 0; i < 14 && deniedOn(child) !== ""; i++) {
+        const r = await call(plantedBash, { command: "echo plain-ok" });
         here.push(r.text.trim().slice(0, 160));
+        console.log(`[e2e] planted test, command ${i + 1}: the account's deny on the child: ${JSON.stringify(deniedOn(child))}; on the MOSS home: ${JSON.stringify(deniedOn(moss))}`);
       }
     } finally {
-      for (const d of [moss, scratch, home]) Bun.spawnSync(["icacls", d, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
+      for (const d of [moss, child, home]) Bun.spawnSync(["icacls", d, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
     }
     console.log(`[e2e] after a planted deny for ${sid}: ${JSON.stringify(here)}`);
     for (const t of here) expect(t).toContain("plain-ok");
     expect(here.length).toBeLessThan(14); // healed before the loop ran out: its deny was taken off
     // Runs on every account again.
-    for (let i = 0; i < 5; i++) expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok");
+    for (let i = 0; i < 5; i++) expect((await call(plantedBash, { command: "echo plain-ok" })).text).toContain("plain-ok");
     // A command that RAN and exited 27 by itself is its own result: returned as it is, not read as the launcher's refusal, not run again.
-    const own = await call(tools.Bash!, { command: "echo ran-once >> exit27.log; exit 27" });
+    const own = await call(plantedBash, { command: "echo ran-once >> exit27.log; exit 27" });
     expect(own.text).toContain("27");
     expect(own.text).not.toContain("can't enter");
-    expect(readFileSync(join(scratch, "exit27.log"), "utf8").trim().split(/\r?\n/)).toEqual(["ran-once"]);
-    rmSync(join(scratch, "exit27.log"), { force: true });
+    expect(readFileSync(join(child, "exit27.log"), "utf8").trim().split(/\r?\n/)).toEqual(["ran-once"]);
+    rmSync(child, { recursive: true, force: true });
   }, 900_000);
 
   test("what the heal rests on, asserted where it runs: a pool account's command can't create anything in the user's Temp or the journal's folder; a junction is a link to lstat; icacls /L on a junction leaves the target's deny", async () => {
