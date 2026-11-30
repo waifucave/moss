@@ -108,7 +108,36 @@ const launchProgram = async (program: "moss" | "code"): Promise<void> => {
   mkdirSync(launchDir, { recursive: true });
   writeFileSync(join(launchDir, `open-${program}`), String(Date.now()));
 };
-const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
+// The two-Mac check's peer (scripts/xc/peer.ts) alone sets MOSS_ACCEPTANCE_SECRETS_DIR: this engine's named secrets
+// go to plain files in a folder inside its temp MOSS home (startDaemon's `secrets` seam, auth/secret-store.ts
+// FileSecretStore), so no keychain is made or opened on the person's second Mac, and no `security` command runs there.
+// Anywhere but inside MOSS_HOME, and this daemon doesn't start.
+const secretsDir = process.env.MOSS_ACCEPTANCE_SECRETS_DIR;
+if (secretsDir !== undefined && (!secretsDir.startsWith(`${process.env.MOSS_HOME}/`) || secretsDir.split("/").includes(".."))) {
+  console.error("acceptance daemon: refusing MOSS_ACCEPTANCE_SECRETS_DIR outside MOSS_HOME");
+  process.exit(2);
+}
+// Both of the engine's stores go to files there: its named secrets (`secrets`) and its contract store (`contractSecrets`,
+// which holds the device key; with only `secrets` given a daemon keeps that one in memory, so a restart would be a new
+// device and the peer wouldn't know it again). Plain files, readable by this user only, in a temp home removed after the run.
+const fileSecrets = secretsDir === undefined ? {} : await (async () => {
+  const { FileSecretStore } = await import("../../packages/core/src/auth/secret-store");
+  const { MossSecretStore, KeychainValues } = await import("../../packages/core/src/secrets/moss-secret-store");
+  const { readFileSync: read, writeFileSync: write, rmSync: rm, existsSync: exists } = await import("node:fs");
+  const vaultDir = join(secretsDir, "contract");
+  mkdirSync(vaultDir, { recursive: true, mode: 0o700 });
+  const at = (name: string) => join(vaultDir, Buffer.from(name).toString("hex"));
+  const vault = {
+    get: async (n: string) => (exists(at(n)) ? read(at(n), "utf8") : null),
+    set: async (n: string, v: string) => { write(at(n), v, { mode: 0o600 }); },
+    delete: async (n: string) => { const had = exists(at(n)); rm(at(n), { force: true }); return had; },
+  };
+  return {
+    secrets: new FileSecretStore(secretsDir),
+    contractSecrets: new MossSecretStore({ home: process.env.MOSS_HOME!, values: new KeychainValues(vault), status: { backend: "memory", plaintext: true, state: "unlocked" } }),
+  };
+})();
+const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
 console.error(`acceptance daemon: listening on ${daemon.socketPath}`);
 // The `computers` unit pairs two daemons through the product's own path: the four words reach only the user's terminal
 // (the CLI role, the harness token), so this daemon puts its harness token beside app.token for the run, as a test

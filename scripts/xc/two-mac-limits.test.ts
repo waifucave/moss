@@ -2,7 +2,7 @@
 // path may never name, the ssh and scp argv (BatchMode always), the peer root, the link's address, the look's parse and
 // stops, the pid check before a kill, and the redaction of log lines.
 import { describe, expect, test } from "bun:test";
-import { forbiddenProblem, forwardSpec, hostProblem, insideRoot, linkBindProblem, LOOK_COMMAND, lookStops, modeLine, parseFirewall, parseLook, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv } from "./two-mac-limits";
+import { forbiddenProblem, forwardSpec, hostProblem, insideRoot, linkBindProblem, listenAddrs, listenerProblem, LOOK_COMMAND, lookStops, modeLine, parseFirewall, parseKeychainList, parseLook, peerCleanupPlan, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv } from "./two-mac-limits";
 
 describe("what no command and no path may name", () => {
   test("an installed app, a MOSS or Clover home, a launch agent, the login keychain, a kill by name, the screen, root", () => {
@@ -90,10 +90,9 @@ describe("the look", () => {
 });
 
 describe("the default mode's ssh connection and its forwards", () => {
-  test("the control connection: BatchMode, ExitOnForwardFailure, ControlMaster, no command, forwards not cleared", () => {
+  test("the control connection: BatchMode, ExitOnForwardFailure, ControlMaster, no command, the config's forwards cleared", () => {
     const a = sshMasterArgv("beta", "/tmp/x/cm").join(" ");
-    for (const want of ["-o BatchMode=yes", "-o ExitOnForwardFailure=yes", "-o ControlMaster=yes", "-o ControlPath=/tmp/x/cm", "-N -- beta"]) expect(a).toContain(want);
-    expect(a).not.toContain("ClearAllForwardings");
+    for (const want of ["-o BatchMode=yes", "-o ExitOnForwardFailure=yes", "-o ControlMaster=yes", "-o ControlPath=/tmp/x/cm", "-N -- beta", "-o ClearAllForwardings=yes"]) expect(a).toContain(want);
     expect(() => sshMasterArgv("-oProxyCommand=x", "/tmp/x/cm")).toThrow();
   });
   test("forwards are loopback on both ends; -L and -R ride the control connection", () => {
@@ -117,11 +116,44 @@ describe("the default mode's ssh connection and its forwards", () => {
   });
 });
 
-test("a pid is ended only when ps names the program the check started there", () => {
-  expect(pidIsOurs("/Users/s/moss-xc-test/moss-xc-peer\n", "/Users/s/moss-xc-test/moss-xc-peer")).toBe(true);
-  expect(pidIsOurs("moss-xc-peer", "/Users/s/moss-xc-test/moss-xc-peer")).toBe(false);
-  expect(pidIsOurs("/Applications/MOSS.app/Contents/MacOS/MOSS", "/Users/s/moss-xc-test/moss-xc-peer")).toBe(false);
-  expect(pidIsOurs("", "/Users/s/moss-xc-test/moss-xc-peer")).toBe(false);
+test("a pid is ended only when its whole command line is this run's helper or engine, with this run's root", () => {
+  const root = "/Users/s/moss-xc-test";
+  expect(pidIsOurs(`${root}/moss-xc-peer helper --root ${root} --run-id ab --name Beta\n`, root)).toBe(true);
+  expect(pidIsOurs(`${root}/moss-xc-peer engine --root ${root}`, root)).toBe(true);
+  expect(pidIsOurs(`/opt/bun /repo/scripts/xc/peer.ts engine --root ${root}`, root)).toBe(true);
+  // A program's name alone, another run's root, any other bun, an installed app: never.
+  expect(pidIsOurs("moss-xc-peer", root)).toBe(false);
+  expect(pidIsOurs(`${root}/moss-xc-peer helper --root /Users/s/other/moss-xc-test`, root)).toBe(false);
+  expect(pidIsOurs(`/opt/bun /repo/scripts/xc/peer.ts engine --root /tmp/x/moss-xc-test`, root)).toBe(false);
+  expect(pidIsOurs(`/opt/bun run dev --root ${root}`, root)).toBe(false);
+  expect(pidIsOurs("/Applications/MOSS.app/Contents/MacOS/MOSS", root)).toBe(false);
+  expect(pidIsOurs("", root)).toBe(false);
+});
+
+test("the -R forward's listener: read from netstat, loopback only", () => {
+  const out = [
+    "Active Internet connections (including servers)",
+    "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)",
+    "tcp4       0      0  127.0.0.1.45001        *.*                    LISTEN",
+    "tcp6       0      0  ::1.45001              *.*                    LISTEN",
+    "tcp4       0      0  *.45002                *.*                    LISTEN",
+    "tcp4       0      0  127.0.0.1.45001        127.0.0.1.50000        ESTABLISHED",
+  ].join("\n");
+  expect(listenAddrs(out, 45001)).toEqual(["127.0.0.1", "::1"]);
+  expect(listenerProblem(listenAddrs(out, 45001))).toBeUndefined();
+  expect(listenerProblem(listenAddrs(out, 45002))).toContain("GatewayPorts");
+  expect(listenerProblem(listenAddrs(out, 45003))).toContain("nothing is listening");
+});
+
+test("the mkdir failed (the root was there already): the cleanup removes nothing and signals nothing", () => {
+  expect(peerCleanupPlan({ madeRoot: false, root: "/Users/s/moss-xc-test", pids: [4242, 4343] })).toEqual({ removeRoot: undefined, pids: [] });
+  expect(peerCleanupPlan({ madeRoot: true, root: undefined, pids: [4242] })).toEqual({ removeRoot: undefined, pids: [] });
+  expect(peerCleanupPlan({ madeRoot: true, root: "/Users/s/moss-xc-test", pids: [4242, undefined, 1, 0] })).toEqual({ removeRoot: "/Users/s/moss-xc-test", pids: [4242] });
+});
+
+test("the keychain search list, as security prints it", () => {
+  expect(parseKeychainList(`    "/Users/s/Library/Keychains/login.keychain-db"\n    "/tmp/x/kc/alpha.keychain-db"\n`)).toEqual(["/Users/s/Library/Keychains/login.keychain-db", "/tmp/x/kc/alpha.keychain-db"]);
+  expect(parseKeychainList("")).toEqual([]);
 });
 
 test("a log line never carries a secret", () => {

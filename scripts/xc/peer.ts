@@ -1,21 +1,24 @@
 // The two-Mac check's helper on the peer (scripts/xc/two-mac-check.ts): the one program the check runs there, built on
 // the controlling Mac for the peer's CPU and copied into ~/moss-xc-test (the peer downloads nothing). Two modes:
 //
-//   moss-xc-peer helper --root <dir> --name <computer> --bind <addr> --port <n> [--sim] [--fwd-exit <tcp>:<udp>] [--fwd-entry <udp>:<tcp>]
+//   moss-xc-peer helper --root <dir> --run-id <hex> --name <computer> --bind <addr> --port <n> [--sim]
+//                       [--fwd-exit <tcp>:<udp>] [--fwd-entry <udp>:<tcp>]
 //       (the --fwd-* shims: the default mode's ends of the ssh forwards on this Mac, loopback only, udp-over-tcp.ts)
 //       speaks JSON lines on stdin/stdout (over ssh, or a pipe in the dry run): starts and stops ONE test engine as its
 //       child, carries the controller's connections to that engine's socket (so the engine's app-role check, which
-//       takes its run's own process, sees this helper), and reads or writes files only inside <root>/user. When stdin
-//       ends (the ssh session dropped, the controller died) it cleans up on its own: the engine ended by its own pid,
-//       the throwaway keychain file deleted, <root> removed by its literal path.
-//   moss-xc-peer engine
+//       takes its run's own process, sees this helper), and reads or writes files only inside <root>/user. It takes
+//       <root> only when <root>/run-id holds this run's id (the controller writes it right after making the folder).
+//       When stdin ends (the ssh session dropped, the controller died), or on SIGHUP or SIGTERM, it cleans up on its
+//       own: the engine ended by its own pid, <root> removed by its literal path, still only on that id.
+//   moss-xc-peer engine --root <dir>
 //       the test engine itself: the acceptance daemon (scripts/acceptance/daemon.ts) on the environment the helper gives
-//       it, a temp home and a throwaway keychain file, its link sidecar bound to <addr>:<port>, no app and no window.
+//       it, a temp home, its named secrets in files there (no keychain at all), its link sidecar bound to <addr>:<port>,
+//       no app and no window.
 //
 // The limits (two-mac-limits.ts) hold here too: <root> is exactly ~/moss-xc-test (or, with --sim, a folder of that name in
 // the temp folder), every path is checked inside it and against the forbidden list, the only process ever signalled is
-// the engine this helper started (its pid), and no token is ever written to stdout except inside a channel's data.
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+// the engine this helper started (its pid), no `security` command runs, and a token leaves only inside the channel.
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
@@ -83,22 +86,37 @@ async function helper(): Promise<void> {
     console.error(`moss-xc-peer: a forward's shim couldn't bind (a port in use here; run again): ${(e as Error).message}`);
     process.exit(3);
   }
+  // The root is this run's only when the controller made it and wrote this run's id in it (`run-id`, its first act
+  // after `mkdir`): a root without that id (another run's, or a folder of the person's own) is refused and never
+  // removed, and this helper removes the root only on that same proof.
+  const runId = arg("--run-id") ?? "";
+  let marked = "";
+  try { marked = readFileSync(join(root, "run-id"), "utf8").trim(); } catch { /* none */ }
+  if (!/^[0-9a-f]{16,64}$/.test(runId) || marked !== runId) {
+    console.error(`moss-xc-peer: ${root} isn't this run's (no run-id matching --run-id): refusing it, and touching nothing`);
+    for (const s of shims.splice(0)) s.close();
+    process.exit(2);
+  }
   const user = join(root, "user");
   const mossHome = join(user, "moss-home");
-  const keychain = join(root, "kc", "xc.keychain-db");
-  for (const d of [user, join(root, "tmp"), dirname(keychain)]) mkdirSync(d, { recursive: true, mode: 0o700 });
-  // A throwaway keychain FILE, made as the acceptance run makes it (never the login keychain; the tests' fixed password).
-  let keychainMade = false;
-  if (process.platform === "darwin" && !existsSync(keychain)) {
-    const made = spawnSync("/usr/bin/security", ["create-keychain", "-p", "moss-throwaway-test-keychain", keychain], { encoding: "utf8" });
-    keychainMade = made.status === 0;
-    if (keychainMade) spawnSync("/usr/bin/security", ["set-keychain-settings", keychain], { stdio: "ignore" });
-  }
+  for (const d of [user, join(root, "tmp")]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  // No keychain on this Mac at all: the engine keeps its named secrets in plain files in its temp MOSS home
+  // (MOSS_ACCEPTANCE_SECRETS_DIR, startDaemon's `secrets` seam), and MOSS_TEST_KEYCHAIN names a file that is never
+  // made, so any other way to a keychain throws before it opens one (auth/login-keychain.ts `resolveKeychain`). No
+  // `security` command ever runs here, so the person's keychain search list is never touched.
+  const noKeychain = join(root, "no-keychain", "never-made.keychain-db");
   const service = `com.waifucave.moss.core.test.xc-${randomBytes(4).toString("hex")}`;
   const self = import.meta.path.startsWith("/$bunfs/") ? [process.execPath] : [process.execPath, import.meta.path];
   let engine: ChildProcess | undefined;
   const conns = new Map<number, Socket>();
-  const send = (m: Record<string, unknown>) => { process.stdout.write(`${JSON.stringify(m)}\n`); };
+  // Once stdin ended (the ssh session dropped) nothing more is sent: stdout may be closed under us, and a write to it
+  // must never stop the cleanup.
+  let sending = true;
+  process.stdout.on("error", () => { sending = false; });
+  const send = (m: Record<string, unknown>) => {
+    if (!sending) return;
+    try { process.stdout.write(`${JSON.stringify(m)}\n`); } catch { sending = false; }
+  };
   /** A path inside <root>/user from a relative one, or undefined. */
   const inUser = (rel: unknown): string | undefined => {
     if (typeof rel !== "string" || rel.startsWith("/") || rel.split("/").includes("..")) return undefined;
@@ -111,7 +129,7 @@ async function helper(): Promise<void> {
     const env: Record<string, string> = {
       PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LANG: "en_US.UTF-8", HOME: user, TMPDIR: join(root, "tmp"),
       MOSS_HOME: mossHome, MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_RUN_PID: String(process.pid),
-      MOSS_KEYCHAIN_SERVICE: service, MOSS_TEST_KEYCHAIN: keychain,
+      MOSS_KEYCHAIN_SERVICE: service, MOSS_TEST_KEYCHAIN: noKeychain, MOSS_ACCEPTANCE_SECRETS_DIR: join(mossHome, "secret-files"),
       MOSS_ACCEPTANCE_COMPUTER_NAME: name, MOSS_ACCEPTANCE_LINK_BIN: join(root, "moss-link"),
       MOSS_ACCEPTANCE_LINK_HOST: bind, MOSS_ACCEPTANCE_LINK_PORT: port,
       // Usage-inert (packages/core/src/usage/wiring.ts USAGE_INERT_ENV): it never reads the peer user's own agents' usage.
@@ -119,7 +137,8 @@ async function helper(): Promise<void> {
     };
     const log = join(root, "engine.log");
     const out = Bun.file(log).writer();
-    const child = spawn(self[0]!, [...self.slice(1), "engine"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    // `--root <root>` on the engine's command line too, so the controller's pid check (pidIsOurs) can tell it is this run's.
+    const child = spawn(self[0]!, [...self.slice(1), "engine", "--root", root], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout?.on("data", (b: Buffer) => { out.write(b); out.flush(); });
     child.stderr?.on("data", (b: Buffer) => { out.write(b); out.flush(); });
     engine = child;
@@ -136,18 +155,21 @@ async function helper(): Promise<void> {
     conns.clear();
     return true;
   };
-  let cleaned = false;
-  /** Everything this helper made, gone: what it removed, each by its literal path. */
-  const cleanup = async (): Promise<string[]> => {
-    if (cleaned) return [];
-    cleaned = true;
+  let cleaning: Promise<string[]> | undefined;
+  /** Everything this helper made, gone (once, whoever asks first: the cleanup request, stdin's end, SIGHUP, SIGTERM):
+   *  what it removed, each by its literal path. The root goes only while it still carries this run's id. */
+  const cleanup = (): Promise<string[]> => cleaning ??= (async () => {
     const removed: string[] = [];
     if (await stopEngine(false)) removed.push(`the engine (pid ${engine?.pid})`);
     for (const s of shims.splice(0)) s.close();
-    if (keychainMade) { spawnSync("/usr/bin/security", ["delete-keychain", keychain], { stdio: "ignore" }); removed.push(keychain); }
-    if (checkedRoot() === root && existsSync(root)) { rmSync(root, { recursive: true, force: true }); removed.push(root); }
+    let still = "";
+    try { still = readFileSync(join(root, "run-id"), "utf8").trim(); } catch { /* gone */ }
+    if (checkedRoot() === root && still === runId) { rmSync(root, { recursive: true, force: true }); removed.push(root); }
     return removed;
-  };
+  })();
+  const endNow = () => { sending = false; void cleanup().finally(() => process.exit(0)); };
+  process.on("SIGHUP", endNow);
+  process.on("SIGTERM", endNow);
 
   let buf = "";
   process.stdin.on("data", (b: Buffer) => {
@@ -159,7 +181,8 @@ async function helper(): Promise<void> {
       if (line.trim() !== "") void handle(line);
     }
   });
-  process.stdin.on("end", () => { void cleanup().finally(() => process.exit(0)); });
+  process.stdin.on("end", endNow);
+  process.stdin.on("error", endNow);
   send({ ready: true, pid: process.pid, root, socket: join(mossHome, "run") });
 
   async function handle(line: string): Promise<void> {

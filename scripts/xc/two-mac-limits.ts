@@ -170,8 +170,10 @@ export function forwardSpec(listen: number, to: number): string {
   return `127.0.0.1:${listen}:127.0.0.1:${to}`;
 }
 
-/** The ssh options without ClearAllForwardings (the control connection holds forwards). */
-const MASTER_OPTIONS = SSH_OPTIONS.filter((o, i, a) => o !== "ClearAllForwardings=yes" && !(o === "-o" && a[i + 1] === "ClearAllForwardings=yes"));
+/** The control connection's options: every ssh option above, ClearAllForwardings included, so a LocalForward or
+ *  RemoteForward in the person's ssh config for that host is never opened; the run's own two forwards are added
+ *  afterwards with `-O forward`. */
+const MASTER_OPTIONS = SSH_OPTIONS;
 
 /** The control connection: one ssh to `host` that holds the forwards and carries the helper's session (ControlMaster),
  *  its socket at `controlPath`, nothing run (-N), a forward that can't be made a failure (ExitOnForwardFailure). */
@@ -197,10 +199,46 @@ export function sshMuxArgv(host: string, controlPath: string, command: string): 
   return [a[0]!, "-o", `ControlPath=${controlPath}`, "-o", "ControlMaster=no", ...a.slice(1)];
 }
 
-/** Whether `ps -o comm= -p <pid>` output names the program the check started there (pid reuse never kills another). */
-export function pidIsOurs(psComm: string, program: string): boolean {
-  const c = psComm.trim();
-  return c !== "" && (c === program || c.endsWith(`/${program.split("/").pop()}`));
+/** Whether `ps -o args= -p <pid>` output is a process of THIS run (pid reuse never kills another): the helper's program
+ *  (its compiled copy in the root, or scripts/xc/peer.ts from source) AND this run's root in its command line (the helper
+ *  and its engine both carry `--root <root>`). Never a match on a program's name alone. */
+export function pidIsOurs(psArgs: string, root: string): boolean {
+  const a = psArgs.trim();
+  if (a === "" || root.length < 8) return false;
+  const program = a.includes(`${root}/moss-xc-peer`) || /\/scripts\/xc\/peer\.ts(\s|$)/.test(a);
+  return program && a.includes(`--root ${root}`);
+}
+
+/** The addresses `netstat -an -p tcp` shows listening on `port` (macOS's spelling: `127.0.0.1.45001`, `*.45001`,
+ *  `::1.45001`). */
+export function listenAddrs(netstat: string, port: number): string[] {
+  const out: string[] = [];
+  for (const line of netstat.split("\n")) {
+    if (!/\bLISTEN\b/.test(line)) continue;
+    const local = line.trim().split(/\s+/)[3] ?? "";
+    const i = local.lastIndexOf(".");
+    if (i > 0 && local.slice(i + 1) === String(port)) out.push(local.slice(0, i));
+  }
+  return out;
+}
+
+/** Why a forward's listener isn't loopback only, or undefined (a peer sshd with `GatewayPorts yes` binds every interface). */
+export function listenerProblem(addrs: readonly string[]): string | undefined {
+  if (addrs.length === 0) return "nothing is listening there";
+  const off = addrs.filter((a) => a !== "127.0.0.1" && a !== "::1");
+  return off.length === 0 ? undefined : `it listens on ${off.join(", ")}, not loopback only (the peer's sshd has GatewayPorts on?)`;
+}
+
+/** What one cleanup on the peer may do, from what this run knows it made: nothing is removed or signalled unless this
+ *  run made the root (`madeRoot`), and only pids it recorded. */
+export function peerCleanupPlan(s: { madeRoot: boolean; root: string | undefined; pids: readonly (number | undefined)[] }): { removeRoot: string | undefined; pids: number[] } {
+  if (!s.madeRoot || s.root === undefined) return { removeRoot: undefined, pids: [] };
+  return { removeRoot: s.root, pids: s.pids.filter((p): p is number => p !== undefined && Number.isInteger(p) && p > 1) };
+}
+
+/** The keychain search list as `security list-keychains -d user` prints it: one quoted path a line. */
+export function parseKeychainList(stdout: string): string[] {
+  return stdout.split("\n").map((l) => l.trim().replace(/^"|"$/g, "")).filter((l) => l !== "");
 }
 
 /** A log line with every secret replaced. */

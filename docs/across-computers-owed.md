@@ -57,6 +57,14 @@ reach, because it needs something that isn't in a test run.
   real network stays open until a `--direct` run (each link on its Mac's Tailscale address), which is refused while
   either firewall is on and is run only on the controller's word. The report's first line says which mode ran.
 
+  Keychains:
+  - On the second Mac the run makes no keychain at all and runs no `security` command. Its engine keeps its secrets and
+    its device key in files in its temp home, removed with it.
+  - On the Mac that drives it, the run makes one throwaway keychain file, as the acceptance run does. That adds one entry
+    to the user's keychain search list. The list is read before the run and put back exactly as the first step of every
+    cleanup (a failure or a signal too). It is then checked against the saved list, and the result is printed.
+  - The login keychain itself is never read, added to or deleted from.
+
   `--peer localhost-sim` runs the same steps on one Mac, where the engines dial each other directly: the forwards are
   not in their path there, and the shims and a dropped forward are proven only by `scripts/xc/udp-over-tcp.test.ts`,
   with a loopback TCP relay standing in for ssh. What no mode can close:

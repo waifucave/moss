@@ -1,4 +1,4 @@
-// Bots across computers over a real network: two Macs, one engine on each, paired over Tailscale, driven from this Mac
+// Bots across computers over a real network: two Macs, one engine on each, paired over the ssh forwards (or Tailscale with --direct), driven from this Mac
 // over ssh (lane XC). The `computers` acceptance unit (scripts/acceptance/run.ts `computersRun`) proves the same rows with
 // both engines on one machine; this runs the rows a real link changes, by the same step names and checks
 // (scripts/acceptance/computers-step.ts `TWO_MAC_STEPS`), with Beta's engine on the second Mac.
@@ -7,10 +7,11 @@
 //       (a) look only: the peer's CPU, macOS version, free disk and firewall, and this Mac's firewall; then stop.
 //   scripts/pinned-bun scripts/xc/two-mac-check.ts --peer <ssh host> [--build] [--peer-bin <file>] [--link-bin <file>]
 //       (a) the look, (b) the helper (scripts/xc/peer.ts, compiled here for this Mac's CPU) and the link sidecar copied into
-//       ~/moss-xc-test on the peer with scp, (c) Alpha's engine here and Beta's there, each on its own temp home and a
-//       throwaway keychain file, no app and no window, (d) paired over the Tailscale addresses, (e) the checks, (f) always,
-//       also on a failure: Beta's engine ended by the pid its helper started, ~/moss-xc-test removed by that literal path,
-//       and what was removed printed.
+//       ~/moss-xc-test on the peer with scp, (c) Alpha's engine here (a throwaway keychain file) and Beta's there (its
+//       secrets in files, no keychain), each on its own temp home, no app and no window, (d) paired, (e) the checks,
+//       (f) always, also on a failure or a signal: this Mac's keychain search list put back first, Beta's engine ended by
+//       the pid its helper started, ~/moss-xc-test removed by that literal path only if this run made it, and the
+//       verified state printed.
 //   scripts/pinned-bun scripts/xc/two-mac-check.ts --peer localhost-sim [...]
 //       the dry run: the same steps through the same code with both engines on this Mac on loopback, the helper started
 //       as a child instead of over ssh (from source, or the compiled one with --peer-bin), in a moss-xc-test folder in the
@@ -48,7 +49,7 @@ import { startFakeAnthropic, type FakeProvider } from "../acceptance/fake-anthro
 import { settingsWithFake } from "../acceptance/state";
 import { ownTurnEvents } from "../acceptance/turn-end";
 import { coreEndpoint } from "../acceptance/win";
-import { LOOK_COMMAND, PEER_ROOT_NAME, forbiddenProblem, forwardSpec, insideRoot, linkBindProblem, lookStops, modeLine, parseLook, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv, type LinkMode, type Look } from "./two-mac-limits";
+import { LOOK_COMMAND, PEER_ROOT_NAME, forbiddenProblem, forwardSpec, insideRoot, linkBindProblem, listenAddrs, listenerProblem, lookStops, modeLine, parseKeychainList, parseLook, peerCleanupPlan, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv, type LinkMode, type Look } from "./two-mac-limits";
 import { entry, exit, type Shim } from "./udp-over-tcp";
 
 const REPO = join(import.meta.dir, "..", "..");
@@ -193,6 +194,12 @@ let fake: FakeProvider | undefined;
 const opened: MossClient[] = [];
 let keychainMade = false;
 const keychain = join(local, "kc", "alpha.keychain-db");
+/** This Mac's keychain search list as it was before the run made its keychain file (put back first in every cleanup). */
+let savedSearchList: string[] | undefined;
+/** This run's id, written in the peer root right after this run's `mkdir` made it. */
+const runId = randomBytes(16).toString("hex");
+/** Whether this run's own `mkdir` made the peer root: nothing on the peer is removed or signalled otherwise. */
+let madeRoot = false;
 /** The default mode's forwards, this Mac's shims on them, and the ssh control connection that holds them. */
 let fwd: { L: string; R: string; here: () => Promise<Shim[]> } | undefined;
 let shimsHere: Shim[] = [];
@@ -240,7 +247,11 @@ async function main(): Promise<number> {
   const rootOf = sim ? { root: join(mkdtempSync(join(realpathSync(tmpdir()), "xc2m-peer-")), PEER_ROOT_NAME) } : peerRootFor(p.home);
   if ("why" in rootOf) fail(rootOf.why);
   peerRoot = (rootOf as { root: string }).root;
-  if (onPeer(`mkdir -m 700 ${shq(peerRoot)}`).code !== 0) fail(`couldn't make ${peerRoot} on the peer (is one there from an earlier run? remove it first)`);
+  // The root is this run's only once its own `mkdir` made it (never one already there: another run's, or a folder of
+  // the person's own); then this run's id goes in it, which the helper and every remove check before acting.
+  if (onPeer(`mkdir -m 700 ${shq(peerRoot)}`).code !== 0) fail(`couldn't make ${peerRoot} on the peer (one is there already: another run's, or not ours; it is left as it is)`);
+  madeRoot = true;
+  if (onPeer(`echo ${runId} > ${shq(`${peerRoot}/run-id`)}`).code !== 0) fail(`couldn't write this run's id in ${peerRoot}`);
   copyToPeer(linkBin, `${peerRoot}/moss-link`, peerRoot);
   if (peerBin !== undefined) copyToPeer(peerBin, `${peerRoot}/moss-xc-peer`, peerRoot);
   onPeer(`chmod 700 ${shq(`${peerRoot}/moss-link`)}${peerBin !== undefined ? ` ${shq(`${peerRoot}/moss-xc-peer`)}` : ""}`);
@@ -260,7 +271,7 @@ async function main(): Promise<number> {
   // Each link's own address means the same engine on both Macs, so each learns the other's as the loopback forward.
   const forwarded = mode === "ssh" && !sim;
   let helperArgv: string[];
-  const helperBase = ["helper", "--root", peerRoot, "--name", "Beta", "--bind", peerAddr!, "--port", String(betaPort), ...(sim ? ["--sim"] : [])];
+  const helperBase = ["helper", "--root", peerRoot, "--run-id", runId, "--name", "Beta", "--bind", peerAddr!, "--port", String(betaPort), ...(sim ? ["--sim"] : [])];
   if (forwarded) {
     const L1 = await freeTcp(), L2 = await freeTcp();
     const P1 = 40_000 + (randomBytes(2).readUInt16BE(0) % 4_500), P2 = 44_500 + (randomBytes(2).readUInt16BE(0) % 4_500);
@@ -271,6 +282,13 @@ async function main(): Promise<number> {
     await until("the ssh control connection", 30_000, () => (run(sshControlArgv(peer!, controlPath!, "check")).code === 0 ? true : undefined), 500);
     const added = run(sshControlArgv(peer!, controlPath, "forward", fwd));
     if (added.code !== 0) fail(`ssh couldn't make the forwards (a port in use; run again): ${added.stderr.trim().slice(0, 200)}`);
+    // The -R forward's listener on the peer must be loopback only: a peer sshd with `GatewayPorts yes` would put it on
+    // every interface. Read from netstat (no privilege needed); anything else, the forwards go and the run stops.
+    const listening = listenerProblem(listenAddrs(onPeer("netstat -an -p tcp").stdout, P2));
+    if (listening !== undefined) {
+      run(sshControlArgv(peer!, controlPath, "cancel", fwd));
+      fail(`the -R forward's listener on the peer, port ${P2}: ${listening}; the forwards were cancelled`);
+    }
     helperArgv = sshMuxArgv(peer!, controlPath, [`${peerRoot}/moss-xc-peer`, ...helperBase, "--fwd-exit", `${P1}:${betaPort}`, "--fwd-entry", `${alphaPort}:${P2}`].map(shq).join(" "));
     say(`forwards on the one ssh connection: -L ${fwd.L}, -R ${fwd.R} (loopback ends on both Macs)`);
   } else {
@@ -289,9 +307,17 @@ async function main(): Promise<number> {
   const alphaUser = join(local, "alpha-user");
   const alphaHome = join(alphaUser, "moss-home");
   for (const d of [alphaHome, join(local, "tmp"), join(local, "kc")]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  // This Mac's throwaway keychain FILE, made as the acceptance run makes it. `security create-keychain` puts it on the
+  // user's keychain SEARCH LIST too, so that list is read first, kept in memory and in a file here, and put back exactly
+  // as the FIRST step of every cleanup, then checked. The login keychain itself is never read, added to or deleted from.
+  savedSearchList = parseKeychainList(run(["/usr/bin/security", "list-keychains", "-d", "user"]).stdout);
+  if (savedSearchList.length === 0) fail("couldn't read this Mac's keychain search list, so it couldn't be put back: no keychain is made");
+  writeFileSync(join(local, "kc", "saved-search-list.txt"), `${savedSearchList.join("\n")}\n`, { mode: 0o600 });
   const made = spawnSync("/usr/bin/security", ["create-keychain", "-p", "moss-throwaway-test-keychain", keychain], { encoding: "utf8" });
   if (made.status !== 0) fail("couldn't make the throwaway keychain file");
   keychainMade = true;
+  // It never locks while the run is alive (no timeout, no lock on sleep): a locked keychain would ask for its password.
+  spawnSync("/usr/bin/security", ["set-keychain-settings", keychain], { stdio: "ignore" });
   const dummyKey = `sk-ant-xc-dummy-${randomBytes(12).toString("hex")}`;
   secrets.push(dummyKey);
   fake = startFakeAnthropic({ key: dummyKey, writePath: join(alphaUser, "unused.txt"), writeContent: "unused" });
@@ -387,7 +413,7 @@ async function main(): Promise<number> {
     }
     await bothAt("automatic");
     await online();
-    record(COMPUTERS_PAIR_STEP, "PASS", `paired over ${sim ? "loopback" : "Tailscale"} (${hereAddr} and ${peerAddr}) in ${((Date.now() - t0) / 1000).toFixed(1)} s; Beta online on Alpha`);
+    record(COMPUTERS_PAIR_STEP, "PASS", `paired ${sim ? "on loopback" : forwarded ? "over the ssh forwards (both links on 127.0.0.1)" : "over Tailscale"} (${hereAddr} and ${peerAddr}) in ${((Date.now() - t0) / 1000).toFixed(1)} s; Beta online on Alpha`);
   } catch (e) {
     record(COMPUTERS_PAIR_STEP, "FAIL", (e as Error).message);
     throw e;
@@ -539,43 +565,49 @@ async function main(): Promise<number> {
 async function cleanup(): Promise<void> {
   for (const cl of opened) cl.close();
   const removedThere: string[] = [];
+  // FIRST: this Mac's keychain search list exactly as it was (before anything else can fail or be cut short).
+  restoreSearchList();
   // The helper's session ends as a dropped ssh connection ends it (the control connection closed, its stdin ended): the
-  // helper cleans up on its own (its stdin-end path). Then a fresh look on the peer verifies it: the root gone, and no
-  // process of ours left there.
+  // helper cleans up on its own (its stdin-end path). Then the peer is looked at again until the root and our pids are
+  // gone, up to 15 s.
+  const plan = peerCleanupPlan({ madeRoot, root: peerRoot, pids: [enginePid, helperPid] });
+  /** The pids of this run still running on the peer (each checked by its whole command line, pidIsOurs). */
+  const oursLeft = (): number[] => plan.pids.filter((pid) => pidIsOurs(onPeer(`ps -o args= -p ${pid}`).stdout, plan.removeRoot!));
+  const rootLeft = () => plan.removeRoot !== undefined && onPeer(`test -e ${shq(plan.removeRoot)}`).code === 0;
+  const settle = async (ms: number) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) if (!rootLeft() && oursLeft().length === 0) return true;
+    return !rootLeft() && oursLeft().length === 0;
+  };
   if (helper !== undefined) {
     helper.close();
     if (master !== undefined && controlPath !== undefined) run(sshControlArgv(peer!, controlPath, "exit"));
     helper.proc.stdin?.end();
     const h = helper.proc;
     for (let i = 0; i < 300 && h.exitCode === null && h.signalCode === null; i++) await sleep(100);
-    await sleep(2_000);
-    if (peerRoot !== undefined) {
-      const rootLeft = onPeer(`test -e ${shq(peerRoot)}`).code === 0;
-      const pids = [enginePid, helperPid].filter((x): x is number => x !== undefined && Number.isInteger(x) && x > 1);
-      const left = pids.length === 0 ? "" : onPeer(`ps -o pid= -p ${pids.join(",")}`).stdout.trim();
-      cleanedOnItsOwn = !rootLeft && left === "";
+    if (plan.removeRoot !== undefined) {
+      cleanedOnItsOwn = await settle(15_000);
       say(cleanedOnItsOwn
-        ? `the peer cleaned up on its own when its ssh session ended: ${peerRoot} is gone, and no process of ours is left (pids ${pids.join(", ")})`
-        : `the peer did NOT clean up on its own when its ssh session ended: ${rootLeft ? `${peerRoot} is still there` : "the root is gone"}${left !== "" ? `, pid(s) ${left.split(/\s+/).join(", ")} still running` : ""}; cleaning up from here`);
-      if (cleanedOnItsOwn) removedThere.push(`${peerRoot} and the engine (by the helper, when its session ended)`);
+        ? `the peer cleaned up on its own when its ssh session ended: ${plan.removeRoot} is gone, and no process of ours is left (pids ${plan.pids.join(", ")})`
+        : `the peer did NOT clean up on its own within 15 s of its ssh session ending: ${rootLeft() ? `${plan.removeRoot} is still there` : "the root is gone"}${oursLeft().length > 0 ? `, pid(s) ${oursLeft().join(", ")} still running` : ""}; cleaning up from here`);
+      if (cleanedOnItsOwn) removedThere.push(`${plan.removeRoot} and the engine (by the helper, when its session ended)`);
     }
   }
   for (const s of shimsHere.splice(0)) s.close();
   if (master !== undefined && master.exitCode === null && master.signalCode === null) master.kill("SIGTERM");
-  // The helper gone without cleaning up: ssh ends ITS processes by their pids, each checked against its program first,
-  // and removes the root by its literal path.
-  if (peerRoot !== undefined && onPeer(`test -e ${shq(peerRoot)}`).code === 0) {
-    for (const pid of [enginePid, helperPid]) {
-      if (pid === undefined || !Number.isInteger(pid) || pid <= 1) continue;
-      const comm = onPeer(`ps -o comm= -p ${pid}`).stdout;
-      if (pidIsOurs(comm, `${peerRoot}/moss-xc-peer`) || (sim && /bun|peer\.ts/.test(comm) && pid !== process.pid)) {
-        onPeer(`kill -TERM ${pid}`);
-        removedThere.push(`pid ${pid}`);
-      }
-    }
-    onPeer(`/usr/bin/security delete-keychain ${shq(`${peerRoot}/kc/xc.keychain-db`)} 2>/dev/null; rm -rf -- ${shq(peerRoot)}`);
-    removedThere.push(peerRoot);
-  }
+  // What the helper left: only if this run made the root. Its processes ended by their pids (each checked by its whole
+  // command line, TERM, a wait, then KILL, checked again), then the root removed by its literal path while it still holds
+  // this run's id, then looked at once more.
+  if (plan.removeRoot !== undefined && (rootLeft() || oursLeft().length > 0)) {
+    for (const pid of oursLeft()) { onPeer(`kill -TERM ${pid}`); removedThere.push(`pid ${pid} (TERM)`); }
+    for (let i = 0; i < 20 && oursLeft().length > 0; i++) await sleep(500);
+    for (const pid of oursLeft()) { onPeer(`kill -KILL ${pid}`); removedThere.push(`pid ${pid} (KILL)`); }
+    const id = `${plan.removeRoot}/run-id`;
+    onPeer(`if [ "$(cat ${shq(id)} 2>/dev/null)" = ${shq(runId)} ]; then rm -rf -- ${shq(plan.removeRoot)}; fi`);
+    const clean = await settle(5_000);
+    say(clean ? `verified on the peer: ${plan.removeRoot} is gone and no process of ours is left` : `NOT clean on the peer: ${rootLeft() ? `${plan.removeRoot} is still there` : "the root is gone"}${oursLeft().length > 0 ? `, pid(s) ${oursLeft().join(", ")} still running` : ""}`);
+    if (clean) removedThere.push(plan.removeRoot);
+    else cleanedOnItsOwn = false;
+  } else if (!madeRoot && peerRoot !== undefined) say(`${peerRoot} wasn't made by this run: nothing there was removed or signalled`);
   if (alphaProc?.pid !== undefined && alphaProc.exitCode === null) {
     alphaProc.kill("SIGTERM");
     for (let i = 0; i < 100 && alphaProc.exitCode === null && alphaProc.signalCode === null; i++) await sleep(100);
@@ -584,6 +616,13 @@ async function cleanup(): Promise<void> {
   }
   fake?.close();
   if (keychainMade) { spawnSync("/usr/bin/security", ["delete-keychain", keychain], { stdio: "ignore" }); removedHere.push(keychain); }
+  // The search list once more after the delete, and checked: it must equal the one read before the run.
+  restoreSearchList();
+  if (savedSearchList !== undefined) {
+    const now = parseKeychainList(run(["/usr/bin/security", "list-keychains", "-d", "user"]).stdout);
+    searchListBack = now.join("\n") === savedSearchList.join("\n");
+    say(searchListBack ? "this Mac's keychain search list is as it was before the run (checked)" : "this Mac's keychain search list is NOT as it was before the run");
+  }
   if (sim && peerRoot !== undefined) rmSync(join(peerRoot, ".."), { recursive: true, force: true });
   rmSync(local, { recursive: true, force: true });
   removedHere.push(local);
@@ -591,17 +630,31 @@ async function cleanup(): Promise<void> {
   say(`removed here: ${removedHere.join(", ")}`);
 }
 
+/** Puts this Mac's keychain search list back exactly as it was read before the run (a no-op before that). */
+function restoreSearchList(): void {
+  if (savedSearchList === undefined) return;
+  spawnSync("/usr/bin/security", ["list-keychains", "-d", "user", "-s", ...savedSearchList], { stdio: "ignore" });
+}
+
 let code = 1;
-process.on("SIGINT", () => { void cleanup().finally(() => process.exit(130)); });
+let searchListBack: boolean | undefined;
+let finishing: Promise<never> | undefined;
+/** One ending only, whoever comes first (the run's end, SIGINT, SIGTERM, SIGHUP): the cleanup, then the whole report,
+ *  then the exit. */
+const finish = (exitCode: number, why?: string): Promise<never> => finishing ??= (async () => {
+  if (why !== undefined) say(`stopped: ${why}`);
+  try { await cleanup(); } catch (e) { say(`the cleanup itself failed: ${(e as Error).message}`); cleanedOnItsOwn = false; }
+  console.log(modeLine(mode, sim));
+  for (const r of rows) console.log(`| ${r.status} | ${r.name} | ${r.detail} |`);
+  console.log(cleanedOnItsOwn === undefined ? "cleanup: no helper was started" : cleanedOnItsOwn ? "cleanup: the peer cleaned up on its own when its ssh session ended (verified: root gone, no process of ours)" : "cleanup: the peer did NOT clean up on its own; see the lines above");
+  if (searchListBack !== undefined) console.log(`keychain search list on this Mac: ${searchListBack ? "as before the run (checked)" : "NOT as before the run"}`);
+  const failed = cleanedOnItsOwn === false || searchListBack === false;
+  process.exit(failed ? 1 : exitCode);
+})();
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { void finish(sig === "SIGINT" ? 130 : 143, `${sig}`); });
 try {
   code = await main();
 } catch (e) {
   say(`stopped: ${(e as Error).message}`);
-} finally {
-  await cleanup();
 }
-console.log(modeLine(mode, sim));
-for (const r of rows) console.log(`| ${r.status} | ${r.name} | ${r.detail} |`);
-console.log(cleanedOnItsOwn === undefined ? "cleanup: no helper was started" : cleanedOnItsOwn ? "cleanup: the peer cleaned up on its own when its ssh session ended (verified: root gone, no process of ours)" : "cleanup: the peer did NOT clean up on its own; cleaned from here");
-if (cleanedOnItsOwn === false) code = 1;
-process.exit(code);
+await finish(code);
