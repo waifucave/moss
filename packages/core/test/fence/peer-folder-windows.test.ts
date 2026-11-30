@@ -226,6 +226,54 @@ describe("the after-walk (§2.3, §3)", () => {
     expect(checkAfter(s2, { qdir: Q, fs: f2, tempRoot: temp }).unchecked).toEqual([]);
   });
 
+  test("a hard link to a file INSIDE a held folder (mklink /H x repo\\.git\\HEAD): the new name is moved aside", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.hardlink(`${ROOT}\\x`, `${ROOT}\\repo\\.git\\HEAD`);
+    const a = after(s, fs);
+    expect(a.moved.map((m) => [m.path, m.why])).toEqual([[`${ROOT}\\x`, "a file the command gave another name (a hard link)"]]);
+    expect(fs.exists(`${ROOT}\\repo\\.git\\HEAD`)).toBe(true);
+  });
+
+  test("the person's own hard link from before the run stays; one more name for it goes", () => {
+    const fs = world();
+    fs.hardlink(`${ROOT}\\docs\\guide-copy.md`, `${ROOT}\\docs\\guide.md`);
+    const s = start(fs);
+    expect(after(s, fs).moved).toEqual([]);
+    fs.hardlink(`${ROOT}\\third.md`, `${ROOT}\\docs\\guide.md`);
+    const a = after(s, fs);
+    expect(a.moved.map((m) => m.path)).toEqual([`${ROOT}\\third.md`]);
+  });
+
+  test("a hard link to the person's own file (mklink /H x README.md): only the new name goes, the person's file stays", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.hardlink(`${ROOT}\\x`, `${ROOT}\\README.md`);
+    expect(after(s, fs).moved.map((m) => m.path)).toEqual([`${ROOT}\\x`]);
+    expect(fs.exists(`${ROOT}\\README.md`)).toBe(true);
+  });
+
+  test("past the move cap: the folder goes on the unchecked list and moving stops", () => {
+    const fs = world();
+    const s = start(fs);
+    for (let i = 0; i < 8; i++) fs.link(`${ROOT}\\j${i}`, "C:\\Users\\me\\elsewhere");
+    const a = after(s, fs, { moveCap: 3 });
+    expect(a.moved.length).toBe(3);
+    expect(a.unchecked).toEqual([expect.stringContaining("more than 3 entries to move aside")]);
+  });
+
+  test("what is moved aside is closed to other accounts; a close that fails leaves the folder unchecked", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.file(`${ROOT}\\new\\.envrc`);
+    const closedAt: string[] = [];
+    const a = checkAfter(s, { qdir: Q, fs, close: (to) => { closedAt.push(to); return undefined; } });
+    expect(closedAt).toEqual([a.moved[0]!.to]);
+    expect(a.unchecked).toEqual([]);
+    const f2 = world(); const s2 = start(f2); f2.file(`${ROOT}\\new\\.envrc`);
+    expect(checkAfter(s2, { qdir: Q, fs: f2, close: () => "access denied" }).unchecked).toEqual([expect.stringContaining("couldn't be closed to other accounts: access denied")]);
+  });
+
   test("a hard link at a held name to a file from outside: a new match, moved aside", () => {
     const fs = world().file("C:\\Users\\me\\outside.txt");
     const s = start(fs);
@@ -374,7 +422,8 @@ describe("the move aside (§3b)", () => {
 describe("what the bot reads", () => {
   test("moved, said and left lines in the note; the unchecked folder and what wasn't moved as end problems", () => {
     const e = peerEndOf(ROOT, { moved: [{ path: "a", why: "w", to: "q" }], notMoved: [{ path: "b", why: "x" }], unchecked: ["c"], said: ["moss: d"] });
-    expect(e.note).toContain("a (w) was moved aside into q");
+    expect(e.note).toContain("a (w) was moved aside into this computer's quarantine");
+    expect(e.note).not.toContain("into q\n");
     expect(e.note).toContain("couldn't fully check");
     expect(e.endProblems).toEqual({ unswept: [{ root: ROOT, why: "c" }], notMoved: [{ path: "b", why: "x" }] });
     expect(peerEndOf(ROOT, { moved: [], notMoved: [], unchecked: [], said: [] })).toEqual({});

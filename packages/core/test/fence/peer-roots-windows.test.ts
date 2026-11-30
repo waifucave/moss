@@ -241,11 +241,13 @@ describe("the quarantine's place (§3b)", () => {
 describe("the spawner (peer-folder-windows-spawner.ts)", () => {
   const ROOT = "C:\\Users\\me\\proj";
   const PEER = { kind: "peer", computer: "Alpha" } as unknown as Caller;
-  function setup(o: { fsName?: string; plant?: (fs: FakeWinFs) => void; race?: (fs: FakeWinFs) => void } = {}) {
+  function setup(o: { fsName?: string; plant?: (fs: FakeWinFs) => void; race?: (fs: FakeWinFs) => void; caller?: Caller } = {}) {
     const fs = new FakeWinFs().mkdirp("C:\\Users\\me\\.moss").file(`${ROOT}\\.envrc`).file(`${ROOT}\\repo\\.git\\HEAD`).file(`${ROOT}\\a.txt`);
     const home = mkdtempSync(join(tmpdir(), "pw-spawn-"));
     mkdirSync(join(home, "run"), { recursive: true });
     const roots = new PeerRoots({ mossHome: home, launcher: LAUNCHER, exec: async () => ({ code: 0, stdout: status([]), stderr: "" }) });
+    const closed: string[] = [];
+    const notices: { kind: string; text: string; where: Record<string, string | undefined> }[] = [];
     const ran: { checked?: { root: string; stamped: readonly string[] }; verified?: string | undefined }[] = [];
     const inner = (checked?: { root: string; stamped: readonly string[]; verify: () => string | undefined }): FencedSpawner => ({
       available: true,
@@ -265,9 +267,10 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
       fence: { policy: () => policy as never }, inner, roots, fs,
       quarantine: { mossHome: "C:\\Users\\me\\.moss", sid: SID, systemRoot: "C:\\Windows", exec: async () => ({ code: 0, stdout: "", stderr: "" }) },
       volume: () => ({ fs: o.fsName ?? "NTFS", serial: 7n }), spelling: { long: (p) => p },
+      close: (p) => { closed.push(p); return undefined; }, notice: (n) => notices.push(n),
     });
-    const run = () => sp.run({ command: "x", cwd: ROOT, env: {}, timeoutMs: 1000, who: { caller: PEER } } as FencedRun);
-    return { fs, roots, ran, run };
+    const run = () => sp.run({ command: "x", cwd: ROOT, env: {}, timeoutMs: 1000, who: { caller: o.caller ?? PEER } } as FencedRun);
+    return { fs, roots, ran, run, closed, notices };
   }
 
   test("the fence stamps exactly the held entries recorded; a planted .git is moved aside after, and said in the note", async () => {
@@ -283,6 +286,17 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
     const s = setup({ race: (fs) => { fs.rename(`${ROOT}\\repo`, `${ROOT}\\repo-old`); fs.mkdirp(`${ROOT}\\repo\\.git`); } });
     const r = await s.run();
     expect(r).toEqual({ kind: "refused", reason: expect.stringContaining("changed before the command started") });
+  });
+
+  test("what is moved aside is closed to other accounts, and the person is told where it went (the computer by name, never a device id)", async () => {
+    const s = setup({ plant: (fs) => fs.file(`${ROOT}\\new\\.git\\hooks\\post-checkout`) });
+    const r = await s.run();
+    expect(s.closed.length).toBe(1);
+    expect(s.notices).toEqual([{ kind: "peer-folder-moved-aside", text: expect.stringContaining("moved them aside into its quarantine"), where: { computer: "Alpha", folder: ROOT, file: "C:\\Users\\me\\.moss\\quarantine" } }]);
+    expect(r.kind === "exited" && r.note).not.toContain("C:\\Users\\me\\.moss\\quarantine");
+    const anon = setup({ caller: { kind: "peer", device: "dev_0123456789abcdef" } as unknown as Caller, plant: (fs) => fs.file(`${ROOT}\\x\\.envrc`) });
+    await anon.run();
+    expect(anon.notices[0]?.where.computer).toBe("another computer");
   });
 
   test("a volume that isn't NTFS: temp only, and the bot is told why in words", async () => {

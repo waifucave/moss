@@ -166,7 +166,9 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
     const last = noticed.get(folder);
     if (last !== undefined && at - last < HOLDER_NOTICE_WINDOW_MS) return;
     noticed.set(folder, at);
-    const computer = as.kind === "peer" ? (as as { computer?: string; device?: string }).computer ?? (as as { device?: string }).device ?? "another computer" : "another computer";
+    // Its name, or plain words: never a device id (the security reviewer's item 4).
+    const named = as.kind === "peer" ? (as as { computer?: string }).computer : undefined;
+    const computer = typeof named === "string" && named.trim() !== "" ? named : "another computer";
     try { o.holderNotice(holderNoticeText(p), { computer, folder, what: p.unswept.length > 0 ? "unchecked" : "not-moved", ...(p.unswept.length > 0 ? {} : { file: p.notMoved[0]!.path }) }); } catch { /* a notice never fails the call */ }
   };
   const floor = o.peerFloor === undefined ? undefined : { ...o.peerFloor, userHome: realOr(o.peerFloor.userHome), mossHome: realOr(o.peerFloor.mossHome) };
