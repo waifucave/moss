@@ -8,7 +8,6 @@
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,30 +57,6 @@ const sandboxFor = () => {
   });
   return botSandbox(withBotKeyReads(withSecretReads(settings, { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
 };
-/** PROBE: what is on the disk and in srt-win's records for the MOSS home when a command was refused for its working folder
- *  (`cwd_unusable`): every ACE on the folders that names a pool account or is a deny, with its type and rights, srt-win's own
- *  records for the home, and the processes of the pool accounts. Printed for the first refusals only. */
-let refusalDumps = 0;
-const dumpRefusal = (why: string): void => {
-  if (refusalDumps++ >= 2) return;
-  const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim().replace(/\r?\n/g, " ; ");
-  const aces = (d: string): string => ps(`try { (Get-Acl -LiteralPath '${d}').Access | ForEach-Object { "$($_.IdentityReference.Value.Split('\\')[-1]) $($_.AccessControlType) $($_.FileSystemRights) i=$($_.IsInherited) f=$($_.InheritanceFlags)" } } catch { 'unreadable ' + $_.Exception.Message }`).slice(0, 1800);
-  console.log(`[probe] refusal ${refusalDumps} (${why.slice(0, 90)})`);
-  for (const d of [moss, scratch, join(scratch, "alpha")]) console.log(`[probe]   ACEs on ${d.slice(-24)}: ${aces(d)}`);
-  try {
-    const db = new Database(join(process.env.LOCALAPPDATA ?? "", "sandbox-runtime", "state.db"), { readonly: true });
-    try {
-      const w = db.query("SELECT canonical_path, kind, mask FROM working_aces").all() as { canonical_path: string; kind: string; mask: string }[];
-      const h = db.query("SELECT canonical_path, kind, pid FROM ace_holders").all() as { canonical_path: string; kind: string; pid: number }[];
-      const b = db.query("SELECT pid FROM brokers").all() as { pid: number }[];
-      const short = (x: string) => x.replace(/^.*moss-e2e/i, "~");
-      console.log(`[probe]   srt-win working_aces ${w.length}: ${w.map((r) => `${short(r.canonical_path)}/${r.kind}/${r.mask}`).join(", ").slice(0, 900)}`);
-      console.log(`[probe]   srt-win ace_holders ${h.length}: ${h.map((r) => `${short(r.canonical_path)}/${r.kind}/pid${r.pid}`).join(", ").slice(0, 900)}`);
-      console.log(`[probe]   srt-win brokers: ${b.map((r) => r.pid).join(",")}`);
-    } finally { db.close(); }
-  } catch (err) { console.log(`[probe]   srt-win records unreadable: ${err instanceof Error ? err.message : String(err)}`); }
-  console.log(`[probe]   processes: ${ps(`Get-CimInstance Win32_Process | ForEach-Object { $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue; $u = if ($o) { "$($o.User)" } else { '' }; if ($u -like 'moss-sb-*' -or $_.Name -eq 'srt-win.exe') { "$($_.ProcessId)<-$($_.ParentProcessId) $($_.Name) $u" } }`)}`);
-};
 /** One call; a launch refusal (`was refused:`) fails the test there, so no refusal of the fence's own launch can pass
  *  as the fence refusing what the command did. `refusal: true` for the one call that must be refused by the tool. */
 const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal?: boolean; signal?: AbortSignal } = {}) => {
@@ -91,7 +66,6 @@ const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal
   // fail-closed check counts every "-> ok" as a command that ran).
   const how = r.isError ? "error" : input.run_in_background === true ? "started" : "ok";
   console.log(`[e2e] ${t.name} ${JSON.stringify(input.command).slice(0, 120)} -> ${how} in ${Date.now() - started} ms: ${r.text.slice(0, 300).replace(/\s+/g, " ")}`);
-  if (r.text.includes("can't enter")) dumpRefusal(r.text);
   if (o.refusal !== true) expect(r.text).not.toContain("was refused:");
   return r;
 };
@@ -949,8 +923,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
 
   test("a stopped command whose sandbox denies a folder ABOVE the scratch root leaves nothing behind: plain commands on every account still run in the scratch folder", async () => {
     // The stopped command's launcher is killed with its job, so it never takes its per-exec denies off: a deny on the MOSS home (a coding
-    // session's) once kept its pool account out of every folder under it. Its release is the daemon's, after the stop and before the
-    // next command's first stamp. The pool has four accounts: six plain commands in a row reach each of them, the poisoned one included.
+    // session's) can keep its pool account out of every folder under it (the launcher's cwd_unusable). srt-win has no reset for one account,
+    // so the engine runs the refused command on another account and leaves that one out of the pool. The pool has four accounts: six plain
+    // commands in a row reach each of them, the poisoned one included, and every one must run.
     const outside = join(home, "ws-stop-above");
     rmSync(outside, { recursive: true, force: true });
     mkdirSync(outside, { recursive: true });
@@ -960,67 +935,15 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       sandbox: () => botSandbox(withSecretReads({ filesystem: { allowWrite: [outside], denyWrite: [], denyRead: [moss] } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" }),
       wake: async (w) => { stopWakes.push({ task: w.task, status: w.status }); },
     }).map((t) => [t.name, t]));
-    // PROBE (what is left on the account, and who holds it): the processes of the pool accounts and the launcher with their parents, the
-    // DENY entries on the folders, and, when a plain command is refused, what releasing each launcher's holds does.
-    const launcherExe = join(process.env.ProgramFiles ?? "C:\\Program Files", "MOSS Sandbox", currentUserSid()!, "srt-win.exe");
-    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
-    const procs = (): string => ps(`Get-CimInstance Win32_Process | ForEach-Object { $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue; $u = if ($o) { "$($o.User)" } else { '' }; if ($u -like 'moss-sb-*' -or $_.Name -eq 'srt-win.exe') { "$($_.ProcessId)<-$($_.ParentProcessId) $($_.Name) $u" } }`).replace(/\r?\n/g, " | ");
-    // srt-win's own records (its state db, read-only): the ACEs it holds and who holds them, for the MOSS home.
-    const rows = (): string => {
-      try {
-        const db = new Database(join(process.env.LOCALAPPDATA ?? "", "sandbox-runtime", "state.db"), { readonly: true });
-        try {
-          const aces = db.query("SELECT canonical_path, kind, mask FROM working_aces WHERE lower(canonical_path) LIKE '%moss-e2e%' ORDER BY canonical_path").all() as { canonical_path: string; kind: string; mask: string }[];
-          const holders = db.query("SELECT canonical_path, kind, pid FROM ace_holders WHERE lower(canonical_path) LIKE '%moss-e2e%' ORDER BY canonical_path").all() as { canonical_path: string; kind: string; pid: number }[];
-          const brokers = db.query("SELECT pid FROM brokers").all() as { pid: number }[];
-          const short = (x: string) => x.replace(/^.*moss-e2e/i, "~");
-          return `working_aces ${aces.length}: ${aces.map((r) => `${short(r.canonical_path)}/${r.kind}/${r.mask}`).join(", ").slice(0, 500)} || holders ${holders.length}: ${holders.map((r) => `${short(r.canonical_path)}/${r.kind}/pid${r.pid}`).join(", ").slice(0, 500)} || brokers ${brokers.map((r) => r.pid).join(",")}`;
-        } finally { db.close(); }
-      } catch (err) { return `(state db unreadable: ${err instanceof Error ? err.message : String(err)})`; }
-    };
-    const poolSids = ps("(Get-LocalUser | Where-Object Name -like 'moss-sb-*' | ForEach-Object { $_.SID.Value }) -join '|'");
-    const denies = (): string => [moss, scratch].map((d) => `${d.slice(-14)}: ${ps(`$sids='${poolSids}'; (Get-Acl -LiteralPath '${d}').Access | Where-Object { $_.IdentityReference.Value -like '*moss-sb*' -or ($sids -ne '' -and $_.IdentityReference.Value -match $sids) } | ForEach-Object { "$($_.IdentityReference.Value.Split('\\')[-1]) $($_.AccessControlType) $($_.FileSystemRights) infl=$($_.IsInherited) $($_.InheritanceFlags)" }`).replace(/\r?\n/g, " ; ") || "no sandbox entries"}`).join(" || ");
-    const started = Date.now();
     const long = await call(denying.Bash!, { command: "echo above-began; sleep 600; echo never", run_in_background: true });
     const id = /win_bg_[0-9a-f]{8}/.exec(long.text)![0];
     await Bun.sleep(4_000); // it is running (its launcher holds its denies)
-    const before = procs();
-    console.log(`[probe] running: ${before}`);
-    console.log(`[probe] running: denies ${denies()}`);
     await stopWindowsBackground(CALLER.sessionId, id);
     for (let i = 0; i < 60 && !stopWakes.some((w) => w.task === id); i++) await Bun.sleep(500);
-    await Bun.sleep(3_000);
-    const after = procs();
-    console.log(`[probe] after the stop: ${after}`);
-    console.log(`[probe] after the stop: denies ${denies()}`);
-    console.log(`[probe] after the stop: srt-win records ${rows()}`);
-    console.log(`[probe] the stop was sent ${Date.now() - started} ms after the command began`);
-    const launcherPids = [...before.matchAll(/(\d+)<-\d+ srt-win\.exe/g)].map((m) => m[1]!);
-    console.log(`[probe] launcher pids before the stop ${launcherPids.join(",")}; alive after: ${launcherPids.filter((p) => new RegExp(`\\b${p}<-`).test(after)).join(",") || "none"}`);
     const here: string[] = [];
-    let refused = false;
     for (let i = 0; i < 6; i++) {
       const r = await call(tools.Bash!, { command: "echo plain-ok" });
-      here.push(r.text.trim().slice(0, 160));
-      if (!r.text.includes("plain-ok") && !refused) {
-        refused = true;
-        console.log(`[probe] refused at command ${i + 1}: ${r.text.replace(/\s+/g, " ").slice(0, 400)}`);
-        console.log(`[probe] refused: processes ${procs()}`);
-        console.log(`[probe] refused: denies ${denies()}`);
-        console.log(`[probe] refused: srt-win records ${rows()}`);
-        // Nothing released yet: five more plain commands (the pool has four accounts, so the refused account comes round again).
-        const again5: string[] = [];
-        for (let k = 0; k < 5; k++) again5.push((await call(tools.Bash!, { command: "echo plain-ok" }, { refusal: true })).text.replace(/\s+/g, " ").slice(0, 70));
-        console.log(`[probe] five more with nothing released: ${JSON.stringify(again5)}`);
-        const sids = ps("(Get-LocalUser | Where-Object Name -like 'moss-sb-*' | ForEach-Object { $_.Name + '=' + $_.SID.Value }) -join ','").split(",").filter((x) => x !== "");
-        const rel = (pid: string, sid: string) => { const o = Bun.spawnSync([launcherExe, "acl", "restore", "--holder-pid", pid, "--sandbox-user-sid", sid], { stdout: "pipe", stderr: "pipe" }); return `${o.exitCode} ${(o.stderr.toString() + o.stdout.toString()).replace(/\s+/g, " ").slice(0, 200)}`; };
-        for (const pid of launcherPids) for (const x of sids) console.log(`[probe] acl restore --holder-pid ${pid} for ${x.split("=")[0]}: ${rel(pid, x.split("=")[1]!)}`);
-        const after5: string[] = [];
-        for (let k = 0; k < 5; k++) after5.push((await call(tools.Bash!, { command: "echo plain-ok" }, { refusal: true })).text.replace(/\s+/g, " ").slice(0, 70));
-        console.log(`[probe] five after releasing the stopped launcher's holds: ${JSON.stringify(after5)}`);
-        console.log(`[probe] after the releases: denies ${denies()}`);
-        console.log(`[probe] after the releases: srt-win records ${rows()}`);
-      }
+      here.push(r.text.trim().slice(0, 120));
     }
     console.log(`[e2e] after a stop with a deny above scratch: ${JSON.stringify(here)}`);
     for (const t of here) expect(t).toContain("plain-ok");

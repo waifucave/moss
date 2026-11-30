@@ -916,24 +916,41 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(text).not.toContain("launching");
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
-  test.skipIf(process.platform === "win32")("a command ended from outside (a stop, a time limit) has its account's holds let go: its killed launcher never took its per-exec denies off", async () => {
+  test.skipIf(process.platform === "win32")("a command stopped under a whole-home deny leaves its account unable to enter its folder: the next command runs on another account, and that account is left out of the pool", async () => {
     const m = machine();
-    const dir = mkdtempSync(join(tmpdir(), "ws-stop-restore-"));
-    const launcher = join(dir, "slow-srt.sh");
-    writeFileSync(launcher, "#!/bin/sh\n/bin/sleep 30\nexit 0\n");
+    const dir = mkdtempSync(join(tmpdir(), "ws-stop-dirty-"));
+    const launcher = join(dir, "srt.sh");
+    // Launch 1 (stopped): hangs. Launch 2: the launcher's own refusal to enter the folder (a deny left by the killed one). After: starts.
+    writeFileSync(launcher, `#!/bin/sh
+n=0; [ -f "${dir}/n" ] && read n < "${dir}/n"; n=$((n+1)); echo $n > "${dir}/n"
+printf '%s\n' "$*" >> "${dir}/args"
+[ $n = 1 ] && /bin/sleep 30
+if [ $n = 2 ]; then echo '{"code":"cwd_unusable","cwd":"x","hresult":-2147024629,"exists":true,"driveType":3,"message":"m"}' >&2; exit 27; fi
+exit 0
+`);
     chmodSync(launcher, 0o755);
     const exec = m.deps.exec;
     const deps: WinFencedDeps = { ...m.deps, launcher, exec: (argv, o) => exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o) };
     const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    let remades = 0;
+    const remake = () => { remades++; for (const n of ["1", "2"]) m.files[`moss-sb-aaaaaa-${n}.gen`] = `${remades}${n}`.padEnd(32, "a"); };
     const stopped = new AbortController();
     setTimeout(() => stopped.abort(), 400);
-    const r = await s.run({ ...runOf(m.home), timeoutMs: 20_000, signal: stopped.signal });
-    expect(r.kind).toBe("timeout");
-    const restores = m.execs.filter((a) => a[1] === "acl" && a[2] === "restore");
-    expect(restores.length).toBe(2);
-    expect(restores[0]).toContain("--holder-pid");
+    expect((await s.run({ ...runOf(m.home), timeoutMs: 20_000, signal: stopped.signal })).kind).toBe("timeout");
+    remake();
+    const second = await s.run({ ...runOf(m.home), timeoutMs: 10_000 });
+    expect(second).toMatchObject({ kind: "exited", code: 0 });
+    remake();
+    const third = await s.run({ ...runOf(m.home), timeoutMs: 10_000 });
+    expect(third).toMatchObject({ kind: "exited", code: 0 });
+    const launches = readFileSync(join(dir, "args"), "utf8").trim().split("\n");
+    expect(launches).toHaveLength(4);
+    expect(launches[0]).toContain("moss-sb-aaaaaa-1"); // the stopped one
+    expect(launches[1]).toContain("moss-sb-aaaaaa-1"); // refused on entering its folder
+    expect(launches[2]).toContain("moss-sb-aaaaaa-2"); // the retry
+    expect(launches[3]).toContain("moss-sb-aaaaaa-2"); // later commands never go back to the left-out account
     rmSync(dir, { recursive: true, force: true });
-  }, 40_000);
+  }, 60_000);
   test("rule 8c's decision (lane WS8): a new protected root ends the command; a new match of a protected pattern is stamped for its account, live", () => {
     const sidecar = "C:\\h\\.moss\\projects\\p\\s9.provider-state.jsonl";
     expect(lateFenceStep({ freshReads: [], excludesGrew: false, sid: "S-1-5-21-9" })).toEqual({ kind: "none" });
