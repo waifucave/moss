@@ -44,12 +44,15 @@ export const TWO_MAC_STEPS = [COMPUTERS_PAIR_STEP, COMPUTERS_BASH_STEP, TWO_MAC_
 // direct `mv`/`cp` between computers, `transferCommand`). A product limit a row meets is a FINDING, not a failure.
 export const WORK_TEXT_STEP = "work: a text file Alpha to Beta and Beta to Alpha through Read then Write, byte for byte (sha-256 by a command on each side)";
 export const WORK_BINARY_STEP = "work: a binary file (300 KB of random bytes) on Beta read from Alpha: refused before decoding, naming its size and cp; and Alpha's own Read of one written to Beta, what lands";
-export const WORK_IMAGE_STEP = "work: pictures: a PNG, a JPEG and a GIF on Alpha read by the bot reach the model as images (hashed against the files); the PNG and the JPEG on Beta: what Read gives, and after one cp across computers Read shows them as images, equal by hash";
+export const WORK_IMAGE_STEP = "work: pictures: a PNG, a JPEG and a GIF on Alpha, and the PNG and the JPEG on Beta read from Alpha, reach the model as images hashing equal to the files";
+export const WORK_IMAGE_OVER_STEP = "work: a picture on Beta past the 64 MiB a Read brings from another computer: refused with the cp message, nothing fetched";
 export const WORK_IMAGE_BIG_STEP = "work: a picture past the image size limit (a 6.75 MB PNG): what the model gets (shrunk, re-encoded or refused), on Alpha and from Beta";
-export const WORK_KINDS_STEP = "work: a PDF and a zip on each computer: what Read gives locally and from the other computer (the cp message for what a local Read can't show either)";
+export const WORK_KINDS_STEP = "work: a PDF and a zip on each computer: what Read gives locally and from the other computer (the PDF's note naming home/Beta/…; the cp message for the zip)";
+export const WORK_CP_FORMS_STEP = "work: cp and mv between computers as a bot writes them: several sources, a pattern, quoted spaces, -p -n -v -i -f, cd here && cp, an existing file, and refusals by name (-u, ~, $VAR)";
+export const WORK_ELSEWHERE_STEP = "work: other commands naming the other computer's path (cat, diff, grep -r, ls, tar, a redirect, rsync, a cp after ;, a script with a cp): what the bot gets, with the line saying where the path is";
 export const WORK_COPY_STEP = "work: the same binary file both ways by one command naming both computers (cp across computers), byte for byte";
 export const WORK_SIZE_STEP = "work: Read at its limits on Beta (a file past 16 MiB; a file of 2,500 lines), what comes back and whether the cut is said";
-export const WORK_WRITE_MAX_STEP = "work: a Write on Beta one byte past its 16 MiB limit: refused, with a message (recorded)";
+export const WORK_WRITE_MAX_STEP = "work: a Write on Beta of 15 MiB lands; one past what one link message carries is refused before sending, in the limit's words with the cp hint, never \"offline\"";
 export const WORK_NAME_STEP = "work: a file name with spaces and non-ASCII characters, written on Beta from Alpha, listed and read back";
 export const WORK_EDIT_STEP = "work: an Edit on Beta of a file made from Alpha, read back from Alpha";
 export const WORK_FIND_STEP = "work: Glob and Grep on Beta (no LS: Glob covers it)";
@@ -63,7 +66,7 @@ export const WORK_ENV_STEP = "work: a command's working folder and HOME on Beta,
 export const WORK_STDIN_STEP = "work: a command on Beta reading stdin or asking for a tty returns, never hangs";
 export const WORK_LEVEL_STEP = "work: the computer's shared folder at the default level: Write, Edit and a command's write in home/Alpha/work, and a command's write in home/Beta/work, each with its card or refusal (facts)";
 export const WORK_ROUTES_STEP = "work: lane XC's C: at every level, a bot's `cd home/Alpha/… && <write>` (its folder, the home's top, a start file), a cp with both ends on Alpha and a read of a dummy in .ssh give exactly the fresh shell's result after its shell moved and visited Beta";
-export const WORK_REVERSE_STEP = "work: the reverse: a bot on Beta reads and writes on Alpha (a mixed round, one cp across computers)";
+export const WORK_REVERSE_STEP = "work: the reverse: a bot on Beta reads and writes on Alpha (a mixed round with a picture, one cp across computers; on this Mac's dry run only)";
 export const WORK_ROUND_STEP = "rounds: six Reads in one model round, three on each computer: each result on its own call, and whether the Beta ones run together";
 export const WORK_ROUND_MISSING_STEP = "rounds: the same round with a file missing on Beta: the other five return, the error names Beta and the path";
 export const WORK_ROUND_MIXED_STEP = "rounds: Read on Alpha, Grep, Glob and Bash on Beta in one round";
@@ -71,7 +74,7 @@ export const WORK_ROUND_ORDER_STEP = "rounds: a Write and a Read of the same fil
 export const WORK_ROUND_PICTURES_STEP = "rounds: one round reading a text file and a picture on each computer: each result on its own call and of the right kind";
 export const WORK_ROUND_LOST_STEP = "rounds: Beta's engine stopped while a mixed round runs: the Alpha calls return, the Beta ones fail clearly, the turn goes on";
 export const TWO_MAC_WORK_STEPS = [
-  WORK_TEXT_STEP, WORK_BINARY_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_KINDS_STEP, WORK_COPY_STEP, WORK_SIZE_STEP, WORK_WRITE_MAX_STEP, WORK_NAME_STEP, WORK_EDIT_STEP, WORK_FIND_STEP, WORK_PIPELINE_STEP,
+  WORK_TEXT_STEP, WORK_BINARY_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_IMAGE_OVER_STEP, WORK_KINDS_STEP, WORK_CP_FORMS_STEP, WORK_ELSEWHERE_STEP, WORK_COPY_STEP, WORK_SIZE_STEP, WORK_WRITE_MAX_STEP, WORK_NAME_STEP, WORK_EDIT_STEP, WORK_FIND_STEP, WORK_PIPELINE_STEP,
   WORK_OUTPUT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, WORK_CODER_STEP, WORK_OUTSIDE_STEP, WORK_ENV_STEP, WORK_STDIN_STEP, WORK_LEVEL_STEP, WORK_ROUTES_STEP, WORK_REVERSE_STEP,
   WORK_ROUND_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_PICTURES_STEP, WORK_ROUND_LOST_STEP,
 ] as const;
