@@ -965,7 +965,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(outside, { recursive: true, force: true });
     // The stop left its account's journal: it is healed at that account's next lease. Run on until no journal is left, so the tests after
     // this one start from a pool with nothing to heal.
-    const journals = join(moss, "run", "win-denies");
+    const journals = join(fence.temp, "moss-pool-denies");
     for (let i = 0; i < 12 && existsSync(journals) && readdirSync(journals).length > 0; i++) {
       expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok");
     }

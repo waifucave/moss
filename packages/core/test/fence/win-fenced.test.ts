@@ -943,7 +943,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       } };
       return winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
     };
-    const journal = (n: string) => join(m.fence.mossHome, "run", "win-denies", `moss-sb-aaaaaa-${n}.json`);
+    const journal = (n: string) => join(m.fence.temp, "moss-pool-denies", `moss-sb-aaaaaa-${n}.json`);
     return { m, dir, removes, remake, spawnerFor, journal };
   };
   test.skipIf(process.platform === "win32")("a command stopped under a whole-home deny leaves its account unable to enter its folder: the next lease finds it can't be healed, so the command runs on another account and that account stays out of the pool", async () => {
@@ -1012,7 +1012,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     mkdirSync(join(real, "inner"), { recursive: true });
     const linked = join(h.m.home, "swapped");
     symlinkSync(real, linked);
-    mkdirSync(join(moss, "run", "win-denies"), { recursive: true });
+    mkdirSync(join(h.m.fence.temp, "moss-pool-denies"), { recursive: true });
     writeFileSync(h.journal("1"), JSON.stringify({ paths: [join(startup, "sub"), startup, join(linked, "inner"), linked] }));
     const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok", "ok"]));
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
@@ -1024,7 +1024,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   }, 30_000);
   test.skipIf(process.platform === "win32")("a heal is refused while the account is leased: the command runs on the other account and nothing is removed", async () => {
     const h = healing();
-    mkdirSync(join(h.m.fence.mossHome, "run", "win-denies"), { recursive: true });
+    mkdirSync(join(h.m.fence.temp, "moss-pool-denies"), { recursive: true });
     writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
     const held = h.m.deps.leases().tryLock(poolStateFiles(h.m.deps.leasesDir, "moss-sb-aaaaaa-1").lock); // another command of that account runs
     expect(held).not.toBeNull();
@@ -1038,7 +1038,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   }, 30_000);
   test.skipIf(process.platform === "win32")("a heal is refused while a process runs as the account: nothing is removed, the account is left out and the command runs on the other", async () => {
     const h = healing({ tasklist: '"srt-runner.exe","812","Services","0","9,000 K","Running","HOST\\moss-sb-aaaaaa-1","0:00:01","N/A"\r\n' });
-    mkdirSync(join(h.m.fence.mossHome, "run", "win-denies"), { recursive: true });
+    mkdirSync(join(h.m.fence.temp, "moss-pool-denies"), { recursive: true });
     writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
     const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
