@@ -474,7 +474,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       node = n;
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
-      Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry })));
+      Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry, ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }) })));
       broker = new MossApprovalBroker({
         clock: input.clock,
         // A computer the registry doesn't know is judged at read-only, failing closed as the agents' manager does.

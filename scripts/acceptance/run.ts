@@ -4536,8 +4536,20 @@ async function computersRun(): Promise<void> {
       if (!existsSync(join(project, ".envrc")) || readFileSync(join(project, ".envrc"), "utf8") !== PERSON_ENVRC) fail(`the person's .envrc was changed or moved (${text})`);
       if (!existsSync(join(project, "kept.txt"))) fail(`the command's ordinary file wasn't written (${text})`);
       if (win && !(r?.text ?? "").includes("moved aside")) fail(`the bot wasn't told what was moved aside (${text})`);
+      // Windows: a held path that holds another entry after the run (the swap) leaves the folder unchecked (the Windows
+      // reviewer's item 1: the stamp can't be shown to have been on the person's entry). The bot is told the run isn't
+      // clean; Beta's own terminal lists the folder, and clears it once looked at (`moss device folders clear`).
+      let cleared = "";
+      if (win) {
+        if (r?.isError !== true || !(r?.text ?? "").includes("couldn't be fully checked")) fail(`the bot wasn't told its run wasn't clean (${text})`);
+        const listed = await tb.t.request<{ unchecked: { path: string }[]; readable: boolean }>("computer.peerFolders", {});
+        if (!listed.readable || !listed.unchecked.some((u) => u.path.toLowerCase() === project.toLowerCase())) fail(`Beta's terminal doesn't list ${project} as unchecked (${JSON.stringify(listed).slice(0, 300)})`);
+        const c = await tb.t.request<{ cleared: boolean }>("computer.peerFolders.clear", { path: project });
+        if (!c.cleared) fail("Beta's terminal couldn't clear the folder");
+        cleared = "; the folder went on Beta's unchecked list (the bot told its run wasn't clean), listed and cleared from Beta's own terminal";
+      }
       const how = win ? "the stamps refused the overwrite and the after-walk moved the planted repos aside, by identity" : process.platform === "darwin" ? "Seatbelt refused the writes" : "the runtime's sandbox held them and moved the new ones aside";
-      return `the person's repo kept whole (at ${heads[0]!.includes("repo-old") ? `repo-old${win ? ", said as moved" : ""}` : "repo"}), its .envrc unchanged, no planted hook left (${how}); the ordinary file written`;
+      return `the person's repo kept whole (at ${heads[0]!.includes("repo-old") ? `repo-old${win ? ", said as moved" : ""}` : "repo"}), its .envrc unchanged, no planted hook left (${how}); the ordinary file written${cleared}`;
     });
     await step(COMPUTERS_FOLDER_LINK_STEP, async () => {
       const outside = join(betaUser, "outside-target");

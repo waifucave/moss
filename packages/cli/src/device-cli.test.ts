@@ -32,6 +32,8 @@ function fakeDaemon(o: { joinWords?: boolean; end?: "done" | "failed"; mainHolde
         case "main.get": return { lease: { holder: o.mainHolder === undefined ? null : o.mainHolder } } as T;
         // This computer from its own terminal: at once; another computer: its own sealed card there.
         case "main.set": return ((params as { device: string }).device === "d1" ? { applied: true } : { applied: false, card: "card_x" }) as T;
+        case "computer.peerFolders": return { unchecked: [{ path: "C:\\Users\\me\\proj", why: "a\u202enote", at: 1 }], readable: true } as T;
+        case "computer.peerFolders.clear": return { cleared: (params as { path: string }).path === "C:\\Users\\me\\proj" } as T;
         default: throw new Error(`unexpected ${method}`);
       }
     },
@@ -215,5 +217,24 @@ describe("moss device key reset (lane XC, xc-6b)", () => {
       expect((await runDevice(args, d.conn, quiet)).code).toBe(2);
       expect(d.calls).toEqual([]);
     }
+  });
+});
+
+describe("moss device folders (lane PW)", () => {
+  test("lists the unchecked folders with why (control characters made plain); clears one only after a typed yes", async () => {
+    const d = fakeDaemon();
+    const listed = await runDevice(["folders"], d.conn, io([]));
+    expect(listed.code).toBe(0);
+    expect(listed.output).toContain("C:\\Users\\me\\proj");
+    expect(listed.output).not.toContain("\u202e");
+    const no = fakeDaemon();
+    expect((await runDevice(["folders", "clear", "C:\\Users\\me\\proj"], no.conn, io(["n"]))).output).toBe("not cleared");
+    expect(no.calls.map((c) => c.method)).not.toContain("computer.peerFolders.clear");
+    const yes = fakeDaemon();
+    const r = await runDevice(["folders", "clear", "C:\\Users\\me\\proj"], yes.conn, io(["y"]));
+    expect(r).toEqual({ code: 0, output: "C:\\Users\\me\\proj is cleared: commands from your other computers may write it again" });
+    const silent = fakeDaemon();
+    expect((await runDevice(["folders", "clear", "C:\\x"], silent.conn, { print: () => {} })).output).toBe("not cleared");
+    expect((await runDevice(["folders", "clear"], fakeDaemon().conn, io([]))).code).toBe(2);
   });
 });

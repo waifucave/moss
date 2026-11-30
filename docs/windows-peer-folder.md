@@ -253,6 +253,22 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
   - The drive-root quarantine is made with `icacls /setowner` to the user (an administrator's new folder may be owned by
     Administrators) and checked at every use through PowerShell's `Get-Acl` SDDL, the path passed in its environment.
   - The person learns of an unchecked folder from the holder's notice in the apps (the executor's `holderNotice`, kinds
-    `peer-folder-unchecked` and `peer-folder-not-moved`, fed by the same end problems as Linux's), and a restart of the
-    engine takes the grant back. The unchecked list has no way for the person to clear it yet besides
-    `PeerRoots.clearUnchecked` (no app or CLI door).
+    `peer-folder-unchecked` and `peer-folder-not-moved`, fed by the same end problems as Linux's), lists the unchecked
+    folders and clears one from their own terminal on this computer (`moss device folders`, `moss device folders clear
+    <folder>`: `computer.peerFolders`, the `cli` role only), and a restart of the engine takes the grant back. Clearing it
+    from the apps is owed.
+- **After the Windows reviewer's reading (lane PW, second round):**
+  - Stamp, verify, launch. The start record is taken before the Windows fence waits for a lease and other commands, so
+    a local command writing the same folder could rename a held entry in between and leave a decoy at its path. Now the
+    recorded held entries are stamped for the command's account first (`srt-win acl stamp`, released after the run),
+    every recorded identity (each held entry and each folder on the way) is read again (`verifyStart`), and only then
+    is the command launched; anything changed refuses it. After the run, a held entry found at a new path while its
+    recorded path holds another entry (a swap) puts the folder on the unchecked list: its inside isn't trusted.
+  - A held file's link count is read by its identity wherever it now is (moved with a renamed parent too); a grown file
+    whose other names aren't all found in the folder or the call's temp folder puts the folder on the unchecked list.
+  - The unchecked list never overwrites a record it can't read, and holds in memory for the engine's run when a write
+    fails.
+  - The quarantine is, in order: the MOSS home's on the folder's volume; else a folder of the person's own profile on it
+    (`<user home>\AppData\Local\MOSS\quarantine`); only for another volume `<drive>:\.moss-quarantine\<SID>`, whose
+    `.moss-quarantine` must be owned by the user, SYSTEM or Administrators. Each level's identity is checked again right
+    before every rename.
