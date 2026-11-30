@@ -16,6 +16,7 @@ import type { Level } from "@waifucave/moss-protocol";
 import { NO_HOOKS, type TurnHooks } from "../../../src/runtime-sdk/turn-loop/hooks";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 import { darwinTest } from "../../helpers/darwin-only";
+import { botPathsJudge } from "../../../src/approvals/bot-check";
 
 let cluster: Cluster | undefined;
 afterEach(() => { cluster?.close(); cluster = undefined; });
@@ -65,6 +66,9 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
           // Every call that goes to the other computer, counted.
           tools: { run: (tool, input, rc) => { o.runs?.push(`${tool} ${rc.callId}`); return n.tools.run(tool, input, rc); } },
           ...(o.askHere === undefined ? {} : { askHere: async (q: Asked) => o.askHere!(q) }),
+          // This computer's judgement of what a call does on its disk (lane XC's C): the bot check's own, over a broker
+          // that says yes, as \`canUseTool\` here does.
+          judgeHere: (jctx, origin, signal) => botPathsJudge({ request: async () => ({ allowed: true, by: "level" as const }) })(jctx, origin, signal),
         },
       }),
     };

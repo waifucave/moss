@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { isText } from "../../src/tree/holder";
 import { TREE_TOOLS } from "../../src/tree/tools";
 import { Cluster } from "./cluster-support";
+import { JUDGED } from "./here-support";
 
 let cluster: Cluster;
 afterEach(() => cluster?.close());
@@ -64,7 +65,7 @@ describe("Read on another computer", () => {
     const d = await studio.node.tools.run("Read", { file_path: "home/Laptop1/d.pdf" }, { ...ctx, callId: "c2" });
     expect((d.output as { message: string }).message).toStartWith("home/Laptop1/d.pdf is a PDF (18 bytes) on Laptop1; Read shows a PDF only");
     if (process.platform === "win32") return;
-    const cp = await studio.node.tools.run("Bash", { command: "cp home/Laptop1/p.PNG home/Studio/p.PNG" }, { ...ctx, callId: "c3", cwd: "home/Studio" });
+    const cp = await studio.node.tools.run("Bash", { command: "cp home/Laptop1/p.PNG home/Studio/p.PNG" }, { ...ctx, callId: "c3", cwd: "home/Studio", here: JUDGED });
     expect(cp.isError).toBe(false);
     expect(new Uint8Array(readFileSync(join(studio.home, "p.PNG")))).toEqual(png);
   });

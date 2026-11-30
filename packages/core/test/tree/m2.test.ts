@@ -12,6 +12,7 @@ import type { PeerReviewer } from "../../src/tree/judge";
 import { OUTPUT_BYTES_PER_SECOND, outputPacer, PASTE_NOT_CONFIRMED, type TerminalOutput } from "../../src/tree/terminals";
 import { answersFor, makePhone, type Phone } from "./answer-support";
 import { Cluster, until, type ClusterOptions } from "./cluster-support";
+import { JUDGED } from "./here-support";
 
 const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
 const rejection = async (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
@@ -160,7 +161,7 @@ describe("the direct path: copies, and mv and cp in Bash (item 89)", () => {
     mkdirSync(join(studio.home, "proj"));
     writeFileSync(join(studio.home, "proj", "a.txt"), "a");
     mkdirSync(join(laptop.home, "inbox"));
-    const ctx = { session: "s_alpha", sessionKind: "bot" as const, callId: "c1", cwd: "home/Studio" };
+    const ctx = { session: "s_alpha", sessionKind: "bot" as const, callId: "c1", cwd: "home/Studio", here: JUDGED };
     const cp = await studio.node.tools.run("Bash", { command: "cp -r proj home/Laptop1/inbox" }, ctx);
     expect(cp).toMatchObject({ isError: false, output: "" });
     expect(readFileSync(join(laptop.home, "inbox", "proj", "a.txt"), "utf8")).toBe("a");

@@ -37,6 +37,7 @@ import { checkActFence, fenceParam, type ActFence } from "./fencing";
 import type { HolderCall, LocalHolder } from "./holder";
 import { atOps } from "./at";
 import { answerNeeded, type AnswerAsker, type NeedsAnswer } from "./judge";
+import type { HereJudge } from "./here-judge";
 import type { BulkSlots } from "./service";
 import { offlineAs } from "./remote";
 
@@ -260,7 +261,7 @@ async function finishFile(fh: FileHandle, mode: number): Promise<void> {
 }
 
 /** Takes a stream of entries into `staging` (which must not exist). */
-function receive(stream: LinkStream, staging: string): Promise<{ sendId: string; files: number; bytes: number }> {
+function receive(stream: LinkStream, staging: string, fileMask = 0o777): Promise<{ sendId: string; files: number; bytes: number }> {
   return new Promise((resolveP, rejectP) => {
     const frames = new Frames();
     let sendId = "";
@@ -291,8 +292,8 @@ function receive(stream: LinkStream, staging: string): Promise<{ sendId: string;
         const fh = await make(staging, e);
         if (fh) {
           files++;
-          if ((e.size ?? 0) === 0) await finishFile(fh, e.mode);
-          else current = { fh, left: e.size ?? 0, mode: e.mode };
+          if ((e.size ?? 0) === 0) await finishFile(fh, e.mode & fileMask);
+          else current = { fh, left: e.size ?? 0, mode: e.mode & fileMask };
         }
         return;
       }
@@ -385,14 +386,27 @@ async function placeInto(staging: string, real: string, label: string, root?: st
 /** Every entry of what arrived in `staging`, judged at the real path it will have under `real` as the holder judges a
  *  write there for `call` (`LocalHolder.mayLand`); the first refused one refuses the whole transfer. */
 async function landingsAllowed(holder: LocalHolder, call: HolderCall, staging: string, real: string): Promise<void> {
+  const finals: string[] = [];
   const walk = async (dir: string, rel: string): Promise<void> => {
     const final = rel === "" ? real : join(real, rel);
     holder.mayLand(final, call);
+    finals.push(final);
     const st = await fsp.lstat(dir);
+    if (st.isFile() && st.nlink > 1) throw new ContractError("refused", `${rel || basename(real)} has other names (hard links)`);
     if (!st.isDirectory()) return;
     for (const name of await fsp.readdir(dir)) await walk(join(dir, name), rel === "" ? name : join(rel, name));
   };
   await walk(staging, "");
+  // A session's (lane XC's C): every path that lands, as its own Write of that path is judged here (the secret places,
+  // the fence, the run-later places: a `.git/hooks/…`, a shell's start file, a PATH folder's entry), after the command's
+  // one judgement of the level and its card (`TreeTools`' transfer).
+  if (call.as.kind === "session") await call.here!.judge({ effect: "write", paths: finals, top: false });
+}
+
+/** What a transfer keeps of a file's mode where it lands: a session's lands as its Write makes a file, never
+ *  executable (lane XC's C); anyone else's as it was. */
+function fileMaskFor(as: Caller): number {
+  return as.kind === "session" ? 0o666 : 0o777;
 }
 
 /** The deepest folder above `real` that exists already: what a failure leaves in place. */
@@ -431,9 +445,9 @@ function heldBy(holders: readonly LocalHolder[], fallback = "", as?: Caller): (p
   };
 }
 
-export async function localTransfer(src: LocalHolder, dst: LocalHolder, p: ReceiveParams, as: Caller): Promise<TransferResult> {
-  const dcall: HolderCall = { as, level: p.level, ...(p.answer ? { answer: p.answer } : {}) };
-  const scall: HolderCall = { as, level: p.level, ...(p.answer ? { answer: p.answer } : {}) };
+export async function localTransfer(src: LocalHolder, dst: LocalHolder, p: ReceiveParams, as: Caller, here?: HereJudge): Promise<TransferResult> {
+  const dcall: HolderCall = { as, level: p.level, ...(p.answer ? { answer: p.answer } : {}), ...(here === undefined ? {} : { here }) };
+  const scall: HolderCall = { as, level: p.level, ...(p.answer ? { answer: p.answer } : {}), ...(here === undefined ? {} : { here }) };
   const to = await dst.realEntry(p.to, dcall, "write");
   if (to.exists) throw new ContractError("conflict", `${p.to} already exists`);
   const from = await src.realEntry(p.from, scall, p.move ? "delete" : "read");
@@ -459,10 +473,11 @@ export async function localTransfer(src: LocalHolder, dst: LocalHolder, p: Recei
         await fh.close().catch(() => {});
         throw err;
       }
-      await finishFile(fh, e.mode);
+      await finishFile(fh, e.mode & fileMaskFor(as));
       files++;
       bytes += e.size ?? 0;
     }
+    await landingsAllowed(dst, dcall, staging, to.real);
     await placeInto(staging, to.real, p.to, to.root);
   } catch (e) {
     await cleanUp(staging, kept);
@@ -506,16 +521,16 @@ async function refuseStream(stream: LinkStream, e: unknown): Promise<void> {
 
 /** Serves `tree.receive` (this computer is the destination), the `tree.send` stream and `tree.sent` (the source), and
  *  `tree.judge`: whether this computer's level needs the user's answer for its part, with its card if so. */
-export function serveTransfer(o: TransferOptions): { receiveHere: (p: ReceiveParams, as: Caller) => Promise<TransferResult>; close: Unsubscribe } {
+export function serveTransfer(o: TransferOptions): { receiveHere: (p: ReceiveParams, as: Caller, here?: HereJudge) => Promise<TransferResult>; close: Unsubscribe } {
   const t = o.transport;
   const pending = new Map<string, { device: string; real: string; entries: Sent[]; timer: ReturnType<typeof setTimeout> }>();
   const offs: Unsubscribe[] = [];
 
   const ends = (path: string) => ({ computer: o.deviceFor(path).computer });
-  const receiveHere = async (p: ReceiveParams, as: Caller): Promise<TransferResult> => {
+  const receiveHere = async (p: ReceiveParams, as: Caller, here?: HereJudge): Promise<TransferResult> => {
     const src = o.deviceFor(p.from);
-    if (src.device === null) return localTransfer(o.holder, o.holder, p, as);
-    const call: HolderCall = { as, level: p.level, ...(p.answer ? { answer: p.answer } : {}) };
+    if (src.device === null) return localTransfer(o.holder, o.holder, p, as, here);
+    const call: HolderCall = { as, level: p.level, ...(p.answer ? { answer: p.answer } : {}), ...(here === undefined ? {} : { here }) };
     const dst = await o.holder.realEntry(p.to, call, "write");
     if (dst.exists) throw new ContractError("conflict", `${p.to} already exists`);
     await judgeEnd(o.holder, call, "destination", p.move, p.from, p.to, src.computer, o.holder.name, ends);
@@ -535,7 +550,7 @@ export function serveTransfer(o: TransferOptions): { receiveHere: (p: ReceivePar
     } satisfies z.infer<typeof SendMeta>);
     let got: { sendId: string; files: number; bytes: number };
     try {
-      got = await receive(stream, staging);
+      got = await receive(stream, staging, fileMaskFor(as));
       // Each entry where it will land, as a write there: a folder that brings a `.git/hooks/…` or a shell's start file
       // into a peer's reach is refused whole, as a peer's write of that one file is (fence/peer-floor.ts).
       await landingsAllowed(o.holder, call, staging, dst.real);
@@ -644,11 +659,13 @@ export async function transfer(o: {
   /** The destination's computer and device, or a null device when it is this computer. */
   destination: { computer: string; device: string | null };
   /** This computer's own `receiveHere`, for a destination here. */
-  receiveHere: (p: ReceiveParams, as: Caller) => Promise<TransferResult>;
+  receiveHere: (p: ReceiveParams, as: Caller, here?: HereJudge) => Promise<TransferResult>;
   params: ReceiveParams;
   as: Caller;
+  /** In-process only: this computer's judgement of a session's call (`here-judge.ts`). */
+  here?: HereJudge;
 }): Promise<TransferResult> {
-  if (o.destination.device === null) return o.receiveHere(o.params, o.as);
+  if (o.destination.device === null) return o.receiveHere(o.params, o.as, o.here);
   let link: Link;
   try {
     link = await o.transport.connect(o.destination.device);
@@ -671,7 +688,7 @@ export async function transferAsking(o: {
   transport: LinkTransport;
   /** This computer's holder, for its own part when it is the source. */
   holder: LocalHolder;
-  receiveHere: (p: ReceiveParams, as: Caller) => Promise<TransferResult>;
+  receiveHere: (p: ReceiveParams, as: Caller, here?: HereJudge) => Promise<TransferResult>;
   source: End;
   destination: End;
   params: ReceiveParams;
@@ -683,6 +700,8 @@ export async function transferAsking(o: {
   ask?: AnswerAsker;
   /** This computer's fencing token, on the `tree.judge` and `tree.receive` it asks. */
   fence?: ActFence;
+  /** In-process only: this computer's judgement of a session's call (`here-judge.ts`). */
+  here?: HereJudge;
 }): Promise<TransferResult> {
   const p: ReceiveParams = { ...o.params, ...fenceParam(o.fence) };
   const askCtx = { as: o.as, ...(o.origin === undefined ? {} : { origin: o.origin }), ...(o.afterAnswer === undefined ? {} : { afterAnswer: o.afterAnswer }) };
@@ -714,7 +733,7 @@ export async function transferAsking(o: {
   }
   for (let attempt = 0; ; attempt++) {
     try {
-      return await transfer({ transport: o.transport, destination: o.destination, receiveHere: o.receiveHere, params: p, as: o.as });
+      return await transfer({ transport: o.transport, destination: o.destination, receiveHere: o.receiveHere, params: p, as: o.as, ...(o.here === undefined ? {} : { here: o.here }) });
     } catch (e) {
       const need = answerNeeded(e);
       if (!need || !o.ask || attempt >= 1) throw e;

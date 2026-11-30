@@ -13,6 +13,8 @@
 // * A computer that is off answers `computer_offline` at once.
 import { fenceParam, type ActFence } from "./fencing";
 import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
 import { pathWithin } from "../fence/fold";
 import type { Caller, Level, SessionKind, SignedCardAnswer } from "@waifucave/moss-protocol";
@@ -54,6 +56,9 @@ export interface TreeToolContext {
   signal?: AbortSignal;
   /** A running Bash call's output, as it comes. */
   onOutput?(chunk: string, stream: "stdout" | "stderr"): void;
+  /** In-process only: this computer's own bot check for the call (`here-judge.ts`, the driver's). Without it nothing
+   *  of a session's call touches this computer's files. */
+  here?: HereJudge;
 }
 
 export interface TreeToolResult {
@@ -178,6 +183,8 @@ export class TreeTools {
       // In-process only (the card askUser raises on this computer for a holder's ask, and what runs after its answer).
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      // In-process only: this computer's judgement for what the call does on this disk (never sent to a holder elsewhere).
+      ...(ctx.here === undefined ? {} : { here: ctx.here }),
     };
     const tree = this.#o.tree;
     const where = (p: string) => tree.computersFor([p])[0]!;
@@ -316,8 +323,15 @@ export class TreeTools {
       // In-process only (the card askUser raises on this computer for a holder's ask, and what runs after its answer).
       ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      ...(ctx.here === undefined ? {} : { here: ctx.here }),
     };
     const verb = d.move ? "mv" : "cp";
+    const self = this.#o.directory.self();
+    const hereFrom = tree.computersFor([d.from])[0] === self, hereTo = tree.computersFor([d.to])[0] === self;
+    // Both ends on this computer: the session's own shell runs it (tree/route.ts), under its sandbox and level; never here.
+    if (hereFrom && hereTo && as.kind === "session") {
+      return { output: `${verb}: both ends are on this computer; it runs in the session's own shell, not through the folder tree. Run it again`, isError: true, computer, cwd };
+    }
     // This computer's secret places (keys, cloud credentials, sign-ins): never read or changed by a bot's transfer, as
     // its own shell and file tools can't (the sandbox's secret reads, the file fence); the holder judges only a peer.
     const local = this.#o.local;
@@ -327,8 +341,9 @@ export class TreeTools {
         if (tree.computersFor([end])[0] !== this.#o.directory.self()) continue;
         // A path the holder can't name throws its own refusal here: never a skipped check.
         const real = local.holder.realPathOf(end, as);
-        // Through any link on the way, as the holder's read would follow it (a path not there yet: as written).
-        const resolved = realOr(real);
+        // Through any link on the way, as the holder's read would follow it (a path not there yet: its nearest folder
+        // that is, with the rest joined on).
+        const resolved = realNearest(real);
         const os = local.holder.os;
         const inside = places.find((p) => pathWithin(real, p, os) || pathWithin(resolved, p, os) || pathWithin(resolved, realOr(p), os));
         if (inside !== undefined) return { output: `${verb}: ${end} is in a place no bot reads or changes on this computer (${inside})`, isError: true, computer, cwd };
@@ -345,6 +360,12 @@ export class TreeTools {
     const there = await tree.stat(to, opts);
     if (there?.type === "dir") to = `${to}/${d.from.slice(d.from.lastIndexOf("/") + 1)}`;
     else if (there) return { output: `${verb}: ${d.to} already exists; the direct path between computers doesn't replace files`, isError: true, computer, cwd };
+    // A session's write here (lane XC's C): judged as its own Write of the path is, once for the command (the level and
+    // its one card); each entry is judged again as it lands (`transfer.ts`'s `landingsAllowed`).
+    if (hereTo && as.kind === "session") {
+      if (ctx.here === undefined || local === undefined) return { output: `${verb}: this computer can't judge a write here for this call`, isError: true, computer, cwd };
+      await ctx.here.judge({ effect: "write", paths: [local.holder.realPathOf(to, as)], top: true });
+    }
     if (d.move) await tree.move(d.from, to, opts);
     else await tree.copy(d.from, to, opts);
     return { output: "", isError: false, computer, cwd };
@@ -354,6 +375,19 @@ export class TreeTools {
 /** A path's real path, or the path when it isn't there. */
 function realOr(p: string): string {
   try { return realpathSync.native(p); } catch { return p; }
+}
+
+/** A path's real path; when it isn't there, its nearest existing folder's real path with the rest joined on. */
+function realNearest(p: string): string {
+  const rest: string[] = [];
+  for (let at = p; ;) {
+    try { return join(realpathSync.native(at), ...rest.reverse()); } catch {
+      const up = dirname(at);
+      if (up === at) return p;
+      rest.push(basename(at));
+      at = up;
+    }
+  }
 }
 
 function str(v: unknown, name: string, allowEmpty = false): string {

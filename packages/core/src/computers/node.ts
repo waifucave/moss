@@ -375,6 +375,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
           ...(call.answer ? { answer: call.answer } : {}),
         },
         ...(o.askUser ? { ask: o.askUser } : {}),
+        ...(call.here === undefined ? {} : { here: call.here }),
       });
     },
   });

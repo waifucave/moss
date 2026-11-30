@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Cluster } from "./cluster-support";
+import { JUDGED } from "./here-support";
 
 let cluster: Cluster;
 afterEach(() => cluster?.close());
@@ -25,7 +26,7 @@ async function two() {
   writeFileSync(join(studio.home, "work", "ok.txt"), "fine\n");
   return { studio, laptop };
 }
-const ctx = { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: "c1", cwd: "home/Studio" };
+const ctx = { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: "c1", cwd: "home/Studio", here: JUDGED };
 
 describe.skipIf(process.platform === "win32")("transfers and this computer's secret places", () => {
   test("cp or mv out of .ssh, in any case or through a link, is refused and nothing lands on the other computer", async () => {
@@ -62,6 +63,13 @@ describe.skipIf(process.platform === "win32")("transfers and this computer's sec
       expect(JSON.stringify(r.output)).toMatch(/a place no bot reads or changes|the fence keeps bots out of/);
     }
     expect(existsSync(join(studio.home, ".ssh", "authorized_keys"))).toBe(false);
+    // A secret place the fence itself doesn't name, reached through a link to a file not there yet: this check, by the
+    // nearest folder that is there (the link's target), never the path as written.
+    mkdirSync(join(studio.home, ".aws"), { recursive: true });
+    symlinkSync(join(studio.home, ".aws"), join(studio.home, "work", "cloud"));
+    const aws = await studio.node.tools.run("Bash", { command: "cp home/Laptop1/key.pub home/Studio/work/cloud/credentials" }, { ...ctx, callId: "c8" });
+    expect([aws.isError, String(aws.output)]).toEqual([true, expect.stringMatching(/is in a place no bot reads or changes on this computer/)]);
+    expect(existsSync(join(studio.home, ".aws", "credentials"))).toBe(false);
     const ok = await studio.node.tools.run("Bash", { command: "cp home/Studio/work/ok.txt home/Laptop1/ok.txt" }, { ...ctx, callId: "c9" });
     expect(ok.isError).toBe(false);
     expect(existsSync(join(laptop.home, "ok.txt"))).toBe(true);

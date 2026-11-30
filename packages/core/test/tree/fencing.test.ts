@@ -11,6 +11,7 @@ import { fencingTokenOf, type Lease } from "../../src/contracts/lease";
 import { startComputerNode } from "../../src/computers/node";
 import { LocalHolder } from "../../src/tree/holder";
 import { Cluster } from "./cluster-support";
+import { JUDGED } from "./here-support";
 
 const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
 const utf8 = (text: string) => ({ encoding: "utf8" as const, text });
@@ -177,8 +178,8 @@ describe("Windows' aliases (lane B's rule)", () => {
   test("a short 8.3 name is refused wherever it is, for every caller", async () => {
     const h = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Studio", home: "/nonexistent-home", os: "windows" });
     for (const as of [BOT, { kind: "user", client: "app" } as const]) {
-      expect(await code(h.stat("home/Studio/MOSS~1/settings.json", { as }))).toBe("refused");
-      expect(await code(h.write("home/Studio/PROGRA~1/x.txt", utf8("x"), { as }))).toBe("refused");
+      expect(await code(h.stat("home/Studio/MOSS~1/settings.json", { as, here: JUDGED }))).toBe("refused");
+      expect(await code(h.write("home/Studio/PROGRA~1/x.txt", utf8("x"), { as, here: JUDGED }))).toBe("refused");
     }
   });
 });
