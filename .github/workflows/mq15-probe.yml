@@ -43,40 +43,57 @@ jobs:
         with:
           name: ubuntu-bwrap-profile
           path: ${{ runner.temp }}/p
-      - name: What 24.04's AppArmor makes of Ubuntu's profile, and of the unconfined one
+      - name: Stacked profile on 24.04's AppArmor, the upgrade overlap, nested namespaces
         run: |
           set +e +o pipefail
-          lsb_release -ds; uname -r; apparmor_parser --version | head -2
+          sudo apt-get install -y -qq bubblewrap >/dev/null; bwrap --version
+          lsb_release -ds; uname -r; apparmor_parser --version | head -1
           sysctl kernel.apparmor_restrict_unprivileged_userns
           T="$RUNNER_TEMP/p"
+          # Ubuntu's text, abi 4.0 (24.04's parser has no abi/5.0), as the same file would be on a system whose parser reads it.
+          sed 's#abi/5.0#abi/4.0#' "$T/bwrap-userns-restrict" > "$T/ubuntu4"
+          # Ours: Ubuntu's shape under our own names.
+          sed -e 's#abi/5.0#abi/4.0#' -e 's#profile bwrap #profile moss-bwrap #' -e 's#unpriv_bwrap#moss-unpriv-bwrap#g' -e 's#&bwrap//#\&moss-bwrap//#' -e 's#local/bwrap-userns-restrict#local/moss-bwrap#' "$T/bwrap-userns-restrict" > "$T/ours"
+          echo "=== ours, as built"; grep -vE '^\s*(#|$)' "$T/ours"
           caps() { bwrap --unshare-user --uid 0 --cap-add ALL --ro-bind / / --dev /dev --proc /proc --unshare-net sh -c 'grep CapEff /proc/self/status' 2>&1 | head -3; }
           plain() { bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid sh -c 'echo plain-ok; grep CapEff /proc/self/status' 2>&1 | head -3; }
-          nested() { bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid sh -c 'unshare -U true && echo nested-unshare-ok || echo nested-unshare-refused' 2>&1 | head -3;
-                     bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user true 2>&1 | head -3 && echo "nested-bwrap-exit: $?"; }
-          echo "=== 0. stock, no profile"; plain || true
-          echo "=== 1. does this AppArmor parse Ubuntu's stacked profile"
-          apparmor_parser --skip-kernel-load "$T/bwrap-userns-restrict"; echo "parse exit: $?"
-          apparmor_parser --skip-kernel-load --names "$T/bwrap-userns-restrict" 2>&1 | head
+          nested() { bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid sh -c 'unshare -U true && echo nested-unshare-ok || echo nested-unshare-refused' 2>&1 | head -3
+                     bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user true 2>&1 | head -3; echo "nested-bwrap-exit: ${PIPESTATUS[0]}"; }
+          echo "=== 0. stock, no profile"; plain
+          echo "=== 1. parse (no kernel load), as an ordinary tool run by root"
+          sudo apparmor_parser --skip-kernel-load "$T/ours"; echo "ours parse exit: $?"
+          sudo apparmor_parser --skip-kernel-load --names "$T/ours" 2>&1 | head -4
+          sudo apparmor_parser --skip-kernel-load "$T/ubuntu4"; echo "ubuntu4 parse exit: $?"
           echo "=== 2. the unconfined shape (the old moss-bwrap), loaded"
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/moss-bwrap >/dev/null
           sudo apparmor_parser --replace /etc/apparmor.d/moss-bwrap; echo "load exit: $?"
-          echo "--- capabilities inside, unconfined shape:"; caps || true
-          echo "--- nested, unconfined shape:"; nested || true
-          echo "=== 3. THE UPGRADE: Ubuntu's file added while ours is loaded"
-          sudo install -m 0644 "$T/bwrap-userns-restrict" /etc/apparmor.d/bwrap-userns-restrict
+          echo "--- plain:"; plain
+          echo "--- capabilities inside, unconfined shape:"; caps
+          echo "--- nested, unconfined shape:"; nested
+          sudo apparmor_parser --remove /etc/apparmor.d/moss-bwrap; sudo rm -f /etc/apparmor.d/moss-bwrap
+          echo "=== 3. ours, the stacked shape, from /etc/apparmor.d"
+          sudo install -m 0644 "$T/ours" /etc/apparmor.d/moss-bwrap
+          sudo apparmor_parser --replace --write-cache --skip-read-cache /etc/apparmor.d/moss-bwrap; echo "load exit: $?"
+          sudo aa-status 2>&1 | grep -iE 'bwrap' | tr '\n' ';'; echo
+          echo "--- plain:"; plain
+          echo "--- capabilities inside, ours:"; caps
+          echo "--- nested, ours:"; nested
+          echo "--- a few things a bot's command does inside:"
+          bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid --bind "$RUNNER_TEMP" "$RUNNER_TEMP" sh -c 'id; ls / >/dev/null && echo ls-ok; echo hi > '"$RUNNER_TEMP"'/w.txt && echo write-ok; curl -s -m 3 -o /dev/null https://example.com && echo net-ok || echo net-none; chown 0:0 /tmp 2>&1 | head -1; ping -c1 127.0.0.1 2>&1 | head -1' 2>&1 | head -12
+          echo "=== 4. THE UPGRADE: Ubuntu's profile appears beside ours (names bwrap, unpriv_bwrap)"
+          sudo install -m 0644 "$T/ubuntu4" /etc/apparmor.d/bwrap-userns-restrict
           sudo apparmor_parser --replace /etc/apparmor.d/bwrap-userns-restrict; echo "load exit: $?"
-          sudo aa-status 2>&1 | grep -iE 'bwrap|moss-bwrap' || true
+          sudo aa-status 2>&1 | grep -iE 'bwrap' | tr '\n' ';'; echo
           echo "--- bwrap --version:"; bwrap --version
-          echo "--- a plain sandboxed command with both loaded:"; plain; echo "exit: $?"
-          echo "--- reload both from disk, the order a boot does (apparmor.service):"
-          sudo systemctl reload apparmor 2>&1 | head -3; echo "reload exit: $?"
-          sudo aa-status 2>&1 | grep -iE 'bwrap|moss-bwrap' || true
-          plain; echo "exit: $?"
-          echo "=== 4. ours removed, Ubuntu's alone"
-          sudo apparmor_parser --remove /etc/apparmor.d/moss-bwrap || true; sudo rm -f /etc/apparmor.d/moss-bwrap
-          sudo apparmor_parser --replace /etc/apparmor.d/bwrap-userns-restrict
-          sudo aa-status 2>&1 | grep -iE 'bwrap' || true
-          plain; echo "exit: $?"
-          echo "--- capabilities inside, Ubuntu's shape:"; caps || true
-          echo "--- nested, Ubuntu's shape:"; nested || true
-          echo "--- kernel log:"; sudo dmesg 2>/dev/null | grep -i 'apparmor' | tail -15 || true
+          echo "--- plain, both loaded:"; plain
+          echo "--- capabilities inside, both:"; caps
+          echo "--- reload from disk like a boot:"
+          sudo systemctl reload apparmor 2>&1 | head -3; echo "reload exit: ${PIPESTATUS[0]}"
+          sudo aa-status 2>&1 | grep -iE 'bwrap' | tr '\n' ';'; echo
+          plain
+          echo "--- other programs still OK? (a plain command outside bwrap)"; echo ok-outside
+          echo "=== 5. ours removed, Ubuntu's alone"
+          sudo apparmor_parser --remove /etc/apparmor.d/moss-bwrap; sudo rm -f /etc/apparmor.d/moss-bwrap
+          sudo aa-status 2>&1 | grep -iE 'bwrap' | tr '\n' ';'; echo
+          plain; caps
+          echo "--- kernel log (ours, stacked):"; sudo dmesg 2>/dev/null | grep -iE 'apparmor.*(bwrap|DENIED)' | tail -12
