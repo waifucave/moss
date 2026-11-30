@@ -118,6 +118,11 @@ export function unpackedDir(arch: LinuxArch): string {
 export const LINK_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/link/Cargo.toml"] as const;
 export const LINK_OUTPUT = "native/link/target/release/moss-link";
 
+/** The terminal's pseudo-console helper on Windows (native/conpty, moss-conpty.exe), relative to the repo root: built for the
+ *  machine it is on, like the link sidecar, and staged beside the daemon by the Windows release build only. */
+export const CONPTY_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/conpty/Cargo.toml"] as const;
+export const CONPTY_OUTPUT = "native/conpty/target/release/moss-conpty.exe";
+
 /**
  * The privacy scrub for the sidecar's build: a Rust binary keeps the absolute paths of the sources it was built from
  * (for panic messages), which on the owner's Mac name their home folder. They are remapped to fixed names: the

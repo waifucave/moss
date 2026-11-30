@@ -429,6 +429,7 @@ describe("the path-to-area map", () => {
     { name: "the phone core (lane PC, when it lands)", files: ["native/phone-core/src/lib.rs", "native/phone-core/Cargo.toml"], areas: ["scripts"], units: [] },
     { name: "the native helpers", files: ["native/sandbox/windows-probe.cs", "native/input/macos/Package.swift", "native/link-sidecar/src/main.rs"], areas: ["scripts"], units: [] },
     { name: "the link sidecar", files: ["native/link/src/main.rs"], areas: ["packages", "link"], units: [] },
+    { name: "the terminal's helper on Windows", files: ["native/conpty/src/win.rs", "native/conpty/Cargo.toml"], areas: ["installers", "tree"], units: [] },
     // The harness and its steps: a test file starts none, a step file its own unit, anything shared every unit.
     { name: "the acceptance's evidence list (the driver and apps/desktop's file-log test load it)", files: ["scripts/acceptance/evidence-lines.ts"], areas: ["workspaces", "typecheck", "corelinux", "scripts", "acceptance"], units: "all" },
     { name: "a test of the acceptance harness", files: ["scripts/acceptance/sealed-press.test.ts"], areas: ["typecheck", "corelinux", "scripts"], units: [] },

@@ -164,7 +164,7 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
   });
 
   test("the daemon and its link sidecar go in every package's resources, side by side, from where build-packages.ts stages them", () => {
-    expect(builder.extraResources[0]).toEqual({ from: "out/daemon", to: "daemon", filter: ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder"] });
+    expect(builder.extraResources[0]).toEqual({ from: "out/daemon", to: "daemon", filter: ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder"] });
     // Beside the daemon, where the core looks for it (packages/core/src/links/sidecar-binary.ts).
     expect(REQUIRED_FILES as readonly string[]).toContain(`/opt/moss-code/resources/daemon/${linkBinaryName("linux")}`);
     expect(LINK_OUTPUT.endsWith(`/${linkBinaryName("linux")}`)).toBe(true);

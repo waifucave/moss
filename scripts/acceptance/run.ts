@@ -6778,7 +6778,7 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
       mkdirSync(join(res, "plugins"), { recursive: true });
       writeFileSync(join(res, "daemon", "moss-core"), `#!/bin/sh\necho "moss ${APP_NEWER}"\n`, { mode: 0o755 });
       // The files an engine copy carries beside the engine (engineSidecars: every OS's names; each OS places its own): the copy refuses a bundle without them.
-      for (const f of ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-plugin-bun.exe", "moss-link.exe"]) writeFileSync(join(res, "daemon", f), `#!/bin/sh\nexit 0\n`, { mode: 0o755 });
+      for (const f of ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"]) writeFileSync(join(res, "daemon", f), `#!/bin/sh\nexit 0\n`, { mode: 0o755 });
     }
     await stopDaemon();
     await startDaemonProc({ MOSS_TEST_ENGINE_RELEASE: ENGINE_OLDER, MOSS_TEST_ENGINE_COPY_CHECK: "pass" });

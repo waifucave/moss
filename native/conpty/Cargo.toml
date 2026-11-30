@@ -1,0 +1,22 @@
+[package]
+name = "moss-conpty"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "moss-core's terminal helper on Windows: one shell on a pseudo-console (ConPTY), relayed over stdin and stdout"
+
+[[bin]]
+name = "moss-conpty"
+path = "src/main.rs"
+
+# No dependencies: the Win32 calls it makes are declared by hand in src/win.rs, so the helper is this crate's code and
+# the standard library, nothing else.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+debug = false
+codegen-units = 16
+lto = false
+panic = "abort"

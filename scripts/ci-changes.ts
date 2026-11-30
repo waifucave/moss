@@ -106,7 +106,9 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // the macOS and Windows installers (the unsigned release build: dmg, zip, NSIS), on macOS and Windows machines: only
   // what makes them, so a code change alone doesn't spend a macOS job on them (the app and daemon jobs build those)
   installers: ["apps/desktop/electron-builder.yml", "apps/desktop/package.json", "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/", "packaging/", "scripts/release/", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts",
-    "scripts/build-packages.ts", "packages/update-feed/"],
+    "scripts/build-packages.ts", "packages/update-feed/",
+    // the Windows installer carries the terminal's helper (moss-conpty.exe, native/conpty), built by the release build
+    "native/conpty/"],
   // (the galleries are built against the plugin SDK and the protocol the plugins import)
   gallery: ["plugins/", "packages/plugin-sdk/", "packages/protocol/"],
   typecheck: ["packages/", "apps/desktop/", "apps/moss/", "plugins/", "services/", "examples/", "scripts/", "**/tsconfig*.json"],
@@ -153,7 +155,9 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
     // the bundled agent plugins' manifests, whose bare commands that check is about
     "plugins/moss/plugins/agent-*/moss.json",
     // the secrets file on Windows (its key in Credential Manager, its ACL), and the store's door
-    "packages/core/src/secrets/", "packages/core/test/secrets/", "packages/core/src/auth/secret-store.ts", "packages/core/test/fence/secrets-file-fence.test.ts"],
+    "packages/core/src/secrets/", "packages/core/test/secrets/", "packages/core/src/auth/secret-store.ts", "packages/core/test/fence/secrets-file-fence.test.ts",
+    // the terminal's pseudo-console helper on Windows (moss-conpty): its Rust tests, its build and the terminals over it, on the Windows leg
+    "native/conpty/"],
   // the link sidecar (moss-link) built on every OS, and the core's link tests over it: the sidecar, the links, and
   // what they import (the devices and identity the handshake and pairing use, the contracts, the clock, the protocol)
   link: ["native/link/", "packages/core/src/links/", "packages/core/src/devices/", "packages/core/src/identity/",
