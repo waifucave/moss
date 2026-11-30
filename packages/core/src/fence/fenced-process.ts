@@ -305,6 +305,10 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
             return { kind: "refused", reason: "a fenced process can't be started here: this run has credentials granted to it, and the bus relay that delivers them can't be started from this install (fail closed)" };
           }
           const broker = wantsBroker ? openBroker(r.credentials!) : null;
+          // Nor is it run without them when there is nothing to read them from (no session bus) or the broker's pipes can't be made.
+          if (wantsBroker && broker === null) {
+            return { kind: "refused", reason: "a fenced process can't be started here: credentials were granted, but this computer has no session bus to read them from (or the broker's pipes couldn't be made); the run is refused rather than run without them" };
+          }
           const inner = ["/bin/sh", "-c", r.command];
           if (broker !== null) shimEnv.MOSS_SANDBOX_EXTRA_FDS = "4,5";
           // The shim's proof that it, and not something that read its name as an argument, started (`reportReady`): a pipe end only the
@@ -390,7 +394,7 @@ function readReady(readFd: number): string | null {
 }
 
 /** The credential broker's pipes and its server for one run (Linux), or null when there is no session bus to read the
- *  keyring from (then the run reaches no bus, as before). `childIn`/`childOut` are the relay's ends, passed to the
+ *  keyring from (the caller then refuses a run that has grants, never running it without them). `childIn`/`childOut` are the relay's ends, passed to the
  *  child; `end()` closes them, waits for the broker to drain and closes the engine's ends. */
 function openBroker(policy: CredentialPolicy): { childIn: number; childOut: number; end(): Promise<void> } | null {
   if (unixBusPath(process.env.DBUS_SESSION_BUS_ADDRESS) === null) return null;

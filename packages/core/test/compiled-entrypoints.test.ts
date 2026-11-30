@@ -5,6 +5,8 @@
 //   dispatch  the compiled binary is started with an internal first argument that `packages/cli/src/main.ts` routes;
 //   entry     the file (or its pre-built bundle) is an entrypoint of `compile:core`, reached by its plain name inside the binary;
 //   dev       a development-only path (the compiled build never takes it).
+// This scan sees one shape (an `import.meta.*` mention beside a quoted .ts name); the check complete by construction is `scripts/internal-entries.ts`, which
+// derives every entry from main.ts's routes and STARTS each in the built binary (build:daemon, and the installed binary in the packages jobs).
 // A use that is not in the table fails (a new one must be covered and listed); an entry that no longer matches fails too.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";

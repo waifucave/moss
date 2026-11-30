@@ -657,6 +657,9 @@ jobs:
           # printed its help for the shim's path and "ran" nothing), including a granted dummy credential through the engine's own relay.
           sudo apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-tools
           echo "installed-core: with the profile:"; bash scripts/release/installed-core-sandbox-check.sh "$core" --with-broker || status=1
+          # Every internal entry of the INSTALLED binary starts (none answers with the usage text), and the hook shim passes exit 2 and a deny, drops an allow,
+          # skips a slow hook, as Claude Code starts one (scripts/internal-entries.ts).
+          bun scripts/release/internal-entries-check.ts "$core" || status=1
 
           sudo apparmor_parser --remove /etc/apparmor.d/moss-bwrap && sudo mv /etc/apparmor.d/moss-bwrap "$RUNNER_TEMP/moss-bwrap.saved"
           echo "installed-core: without the profile:"; "$core" sandbox status | tee "$RUNNER_TEMP/core-without.txt" || true
@@ -751,6 +754,7 @@ jobs:
           # The installed, compiled engine under Ubuntu's own profile: the command's own output, never exit 0 alone, and a granted dummy credential.
           sudo apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-tools
           echo "installed-core (26.04):"; bash scripts/release/installed-core-sandbox-check.sh /opt/moss-code/resources/daemon/moss-core --with-broker || status=1
+          bun scripts/release/internal-entries-check.ts /opt/moss-code/resources/daemon/moss-core || status=1
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the end"; exit 1; }
           sudo apt-get remove -y -qq moss moss-code
           exit $status

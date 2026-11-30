@@ -40,6 +40,7 @@ import { BUNDLED_MANIFEST_FILE, parseBundledManifest } from "../packages/core/sr
 import { HOST_BUNDLE_FILES } from "../packages/core/src/plugin-host/bundles";
 import { bunPinProblem, thisBunFirst } from "./bun-pin";
 import { bundledFiles, buildHolder, HOLDER_FILE, stagePluginBun } from "./bundled-binaries";
+import { internalEntriesLine } from "./internal-entries";
 import { sealFile } from "./seal-bun-doors";
 import { TEST_BUILD_LABEL, testBuildDefineArg, testBuildMarkerProblems } from "./test-build";
 
@@ -430,6 +431,9 @@ async function buildTargets(args: BuildDaemonArgs, root: string, cliDir: string,
         // The core's Worker entries resolve inside the binary that ships: an embedded file outside src/ once moved
         // every entry's name (Bun names entries by their common root; compile:core pins `--root src`).
         console.log(`build:daemon: ${target}: ${workerEntryLine(output, testBuild)}`);
+        // Every internal entry the binary routes (a worker, a shim, the hook wrapper) starts instead of answering with its usage text,
+        // and the hook wrapper behaves as Claude Code needs (scripts/internal-entries.ts): proven on this OS's binary.
+        console.log(`build:daemon: ${target}: ${internalEntriesLine(output, root, (home) => probeEnv(home, testBuild))}`);
       } catch (err) {
         console.error(`build:daemon: ${target}: ${(err as Error).message}`);
         return 1;

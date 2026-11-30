@@ -279,15 +279,14 @@ describe.skipIf(!ready)("linux: the credential broker inside the real fence", ()
     expect(outOf(s)).not.toContain(GH_TOKEN_VALUE);
   }, 120_000);
 
-  test("with grants but no session bus in the engine, a run behaves as before: no bus address, no broker", async () => {
+  test("with grants but no session bus in the engine, the run is refused, never run without them", async () => {
     const saved = process.env.DBUS_SESSION_BUS_ADDRESS;
     delete process.env.DBUS_SESSION_BUS_ADDRESS;
     try {
-      const r = await run("echo addr=$DBUS_SESSION_BUS_ADDRESS; secret-tool lookup service gh:github.com username octo", GRANTS);
-      expect(outOf(r)).toContain("addr=\n");
-      expect(outOf(r)).not.toContain(GH_TOKEN_VALUE);
-      expect(outOf(r)).not.toContain(REFUSAL);
-      expect(code(r)).not.toBe(0);
+      const r = await run("echo ran-without-the-credentials", GRANTS);
+      expect(r.kind).toBe("refused");
+      expect(outOf(r)).toContain("credentials were granted, but this computer has no session bus to read them from");
+      expect(outOf(r)).not.toContain("ran-without-the-credentials");
     } finally {
       process.env.DBUS_SESSION_BUS_ADDRESS = saved;
     }

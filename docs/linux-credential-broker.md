@@ -183,6 +183,7 @@ What the e2e shows, on ubuntu-24.04:
 - `busctl --user` to systemd1 and to the portal, `systemd-run --user` and the bus's name list get the broker's
   refusal. Owning a name gets AccessDenied. Each works outside.
 - A run without grants has no bus address at all.
+- A run WITH grants is never run without them: if the engine has no session bus to read them from, or the bus relay can't be started from this install (a compiled binary starts it as itself, `__linux-bus-relay`), the run is refused with that reason.
 - Garbage, many connections and a 5 MB flood on the port leave the command's next lookup working.
 - GDBus (libsecret) and sd-bus (busctl, systemd-run) both accept the `tcp:` address and the broker's EXTERNAL or
   ANONYMOUS answer, so the transport needs nothing from the clients.
