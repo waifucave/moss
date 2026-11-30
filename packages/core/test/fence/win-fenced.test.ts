@@ -12,7 +12,7 @@ import {
   type WinFencedDeps,
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
-import { linkFreeUnder, poolJournalDir } from "../../src/fence/win-fenced";
+import { linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -930,7 +930,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   };
   const launchesOf = (dir: string): string[] => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n"); } catch { return []; } };
   // `denyOn`: the paths whose `icacls` listing shows an explicit deny for the first account ("all": every path asked about); none by default.
-  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[] } = {}) => {
+  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied"; onRemove?: (argv: readonly string[]) => void } = {}) => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws-heal-"));
     const removes: string[][] = [];
@@ -943,12 +943,19 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       const exec = m.deps.exec;
       const deps: WinFencedDeps = { ...m.deps, launcher, exec: async (argv, x) => {
         // Both by full path in System32 (never a bare name a planted file could answer to).
+        if (argv[0] === "C:\\Windows\\System32\\icacls.exe" && argv[2] === "/save") {
+          // The folder's DACL as SDDL in a UTF-16 file, as icacls writes it.
+          const wide = o.acl === "wide" || (o.acl === "wide-until-applied" && acls.length === 0);
+          const sddl = `D:P(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;SY)${wide ? "(A;OICI;FA;;;BU)" : ""}`;
+          writeFileSync(argv[3]!, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${argv[1]}\r\n${sddl}\r\n`, "utf16le")]));
+          return { code: 0, stdout: "", stderr: "" };
+        }
         if (argv[0] === "C:\\Windows\\System32\\icacls.exe" && argv.length === 2) {
           reads.push(argv[1]!);
           const on = o.denyOn === "all" || (Array.isArray(o.denyOn) && o.denyOn.some((d) => argv[1]!.endsWith(d)));
           return { code: 0, stdout: `${argv[1]} BUILTIN\\Administrators:(OI)(CI)(F)\r\n${on ? `       HOST\\moss-sb-aaaaaa-1:(OI)(CI)(N)\r\n` : ""}       HOST\\moss-sb-aaaaaa-1:(R)\r\n\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n`, stderr: "" };
         }
-        if (argv[0] === "C:\\Windows\\System32\\icacls.exe") { (argv.includes("/remove:d") ? removes : acls).push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
+        if (argv[0] === "C:\\Windows\\System32\\icacls.exe") { if (argv.includes("/remove:d")) { removes.push([...argv]); o.onRemove?.(argv); } else acls.push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
         if (argv[0] === "C:\\Windows\\System32\\schtasks.exe") return { code: 0, stdout: '"HOST","\\MOSS reset","N/A","Ready","Interactive/Background","11/30/2026 3:00:00 PM","0"\r\n', stderr: "" };
         if (argv[0] === "C:\\Windows\\System32\\tasklist.exe") { listings++; return { code: 0, stdout: o.tasklist !== undefined && (o.tasklistFor === undefined || listings <= o.tasklistFor) ? o.tasklist : "", stderr: "" }; }
         return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, x);
@@ -1068,7 +1075,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
   test.skipIf(process.platform === "win32")("the journal's folder is MOSS's own: made user-only, outside Temp, the MOSS home, every root a command can be handed and the fenced set", async () => {
-    const h = healing();
+    const h = healing({ acl: "wide-until-applied" });
     const f = h.m.fence;
     const dir = poolJournalDir(f.home);
     const under = (x: string, root: string) => x.toLowerCase() === root.toLowerCase() || x.toLowerCase().startsWith(root.toLowerCase().replace(/[\\/]+$/, "") + "\\");
@@ -1082,7 +1089,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     // Made on a command's first launch, with a user-only list.
     const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
-    expect(h.acls.some((a) => a[1] === dir && a.includes("/inheritance:r") && a.includes("*S-1-5-21-1:(OI)(CI)F") && a.includes("*S-1-5-18:(OI)(CI)F"))).toBe(true);
+    expect(h.acls.some((a) => (a[1] === dir || a[1] === dirname(dir)) && a.includes("/inheritance:r") && a.includes("*S-1-5-21-1:(OI)(CI)F") && a.includes("*S-1-5-18:(OI)(CI)F"))).toBe(true);
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
   test.skipIf(process.platform === "win32")("a link at the journal's folder or the parent MOSS made is never used: nothing is written through it", async () => {
@@ -1121,6 +1128,50 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1"]); // the proof, then the command: not left out
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
+  test("startupGuarded: a Startup folder is one by its folded spelling and its real path too (trailing dot, 8.3 name, stream suffix, extended prefix)", () => {
+    const o = { win32: true, long: (p: string) => p.replace(/STARTM~1/i, "Start Menu") };
+    const base = "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows";
+    for (const x of [`${base}\\Start Menu\\Programs\\Startup`, `${base}\\Start Menu\\Programs\\Startup.`, `${base}\\Start Menu\\Programs\\Startup `, `${base}\\STARTM~1\\Programs\\Startup`,
+      `${base}\\Start Menu\\Programs\\Startup::$DATA`, `\\\\?\\${base}\\Start Menu\\Programs\\Startup\\sub`, `${base}\\Start Menu\\Programs\\StartUp\\x.lnk`]) {
+      expect(startupGuarded(x, o), x).toBe(true);
+    }
+    expect(startupGuarded(`${base}\\Start Menu\\Programs`, o)).toBe(false);
+    expect(startupGuarded("C:\\Users\\u\\Documents", o)).toBe(false);
+  });
+  test.skipIf(process.platform === "win32")("each target is judged again right before its own icacls call: a folder swapped for a junction in between is not followed", async () => {
+    const swap = { done: false, home: "" };
+    const h = healing({ denyOn: "all", onRemove: () => {
+      if (swap.done) return;
+      swap.done = true; // during the first call: the folder above the second target becomes a link
+      rmSync(join(swap.home, "swapme"), { recursive: true, force: true });
+      symlinkSync(join(swap.home, "elsewhere"), join(swap.home, "swapme"));
+    } });
+    swap.home = h.m.home;
+    mkdirSync(join(h.m.home, "elsewhere", "inner"), { recursive: true });
+    mkdirSync(join(h.m.home, "swapme", "inner"), { recursive: true });
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    writeFileSync(h.journal("1"), JSON.stringify({ paths: [join(h.m.home, "swapme", "inner")] }));
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok", "ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(swap.done).toBe(true);
+    expect(h.removes.some((a) => a[1]!.includes("swapme"))).toBe(false);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("the journal folder's DACL is read back before it is used: a wider one is applied again and then used; one that stays wide means no journal", async () => {
+    const again = healing({ acl: "wide-until-applied" });
+    const s1 = again.spawnerFor(scriptedLauncher(again.dir, ["ok"]));
+    expect(await s1.run({ ...runOf(again.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(again.acls.some((a) => a.includes("/inheritance:r"))).toBe(true); // applied again
+    rmSync(again.dir, { recursive: true, force: true });
+    const stuck = healing({ acl: "wide" });
+    const s2 = stuck.spawnerFor(scriptedLauncher(stuck.dir, ["hang"]));
+    const stopped = new AbortController();
+    const watch = setInterval(() => { if (launchesOf(stuck.dir).length > 0) { clearInterval(watch); setTimeout(() => stopped.abort(), 200); } }, 20);
+    expect((await s2.run({ ...runOf(stuck.m.home), timeoutMs: 20_000, signal: stopped.signal })).kind).toBe("timeout");
+    clearInterval(watch);
+    expect(existsSync(stuck.journal("1"))).toBe(false); // a journal in a folder anyone may write is not kept
+    rmSync(stuck.dir, { recursive: true, force: true });
+  }, 60_000);
   test.skipIf(process.platform === "win32")("a heal is refused while the account is leased: the command runs on the other account and nothing is removed", async () => {
     const h = healing();
     mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });

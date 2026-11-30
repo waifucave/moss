@@ -117,7 +117,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       wake: async (w) => { wakes.push(w); },
     }).map((t) => [t.name, t]));
   });
-  // A shell on a spawner of its own: its leftOut set (accounts a failed heal left out) starts empty and is dropped with it.
+  // A shell on a spawner of its own: its leftOut set (accounts a failed heal left out) starts empty and is dropped with it, so a test that
+  // plants or leaves a fault never leaves the next test a smaller pool.
   const freshBash = () => Object.fromEntries(windowsShellTools({
     spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => scratch, sandbox: sandboxFor, userHome: home, temp: fence.temp, mossHome: moss,
   }).map((t) => [t.name, t])).Bash!;
@@ -959,9 +960,10 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     await Bun.sleep(4_000); // it is running (its launcher holds its denies)
     await stopWindowsBackground(CALLER.sessionId, id);
     for (let i = 0; i < 60 && !stopWakes.some((w) => w.task === id); i++) await Bun.sleep(500);
+    const plainBash = freshBash();
     const here: string[] = [];
     for (let i = 0; i < 6; i++) {
-      const r = await call(tools.Bash!, { command: "echo plain-ok" });
+      const r = await call(plainBash, { command: "echo plain-ok" });
       here.push(r.text.trim().slice(0, 120));
     }
     console.log(`[e2e] after a stop with a deny above scratch: ${JSON.stringify(here)}`);
@@ -969,9 +971,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(outside, { recursive: true, force: true });
     // The stop left its account's journal: it is healed at that account's next lease. Run on until no journal is left, so the tests after
     // this one start from a pool with nothing to heal.
-    const journals = join(fence.temp, "moss-pool-denies");
+    const journals = poolJournalDir(home);
     for (let i = 0; i < 12 && existsSync(journals) && readdirSync(journals).length > 0; i++) {
-      expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok");
+      expect((await call(plainBash, { command: "echo plain-ok" })).text).toContain("plain-ok");
     }
   }, 600_000);
 
@@ -1084,6 +1086,66 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       rmSync(world, { recursive: true, force: true });
     }
   }, 300_000);
+
+  test("runner fact: after setup and the profile read grant, ~/.ssh and the other secret places carry no entry that names a single pool account (the grant's exclusions are group entries, so the heal's /remove:d has none to strip)", async () => {
+    expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok"); // the profile grant is in place
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const accounts = ps("Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' } | ForEach-Object { $_.Name + '|' + $_.SID.Value }").split(/\r?\n/).map((l) => l.trim().split("|")).filter((x) => x.length === 2);
+    console.log(`[e2e] pool accounts seen: ${accounts.length}`);
+    expect(accounts.length).toBeGreaterThan(0);
+    const places = secretReadPlaces("windows", home).map((p) => p.path).filter((p) => existsSync(p));
+    const checked = [join(home, ".ssh"), ...places].filter((p, i, a) => existsSync(p) && a.indexOf(p) === i).slice(0, 6);
+    expect(checked.length).toBeGreaterThan(0);
+    for (const place of checked) {
+      const listing = Bun.spawnSync(["icacls", place], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
+      const hits = accounts.filter(([n, sid]) => listing.toLowerCase().includes(`\\${n!.toLowerCase()}:`) || listing.toLowerCase().includes(sid!.toLowerCase()));
+      console.log(`[e2e] ACL of ${place}: ${hits.length} entries naming a single pool account; ${listing.split(/\r?\n/).filter((l) => /moss-|\(N\)|DENY/i.test(l)).map((l) => l.trim().slice(0, 100)).join(" || ")}`);
+      expect(hits.map((h) => h[0]), `a per-account entry on ${place}: the heal's /remove:d would strip it`).toEqual([]);
+    }
+  }, 300_000);
+
+  test("runner fact: a child a pool command starts through WMI Win32_Process.Create or a scheduled task, then the command is stopped: is it alive, as whom, and does the pool go on", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const bash = freshBash();
+    const owner = (pid: string): string => ps(`$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner; "alive owner=$($o.Domain)\\$($o.User) sess=$($p.SessionId) parent=$($p.ParentProcessId)" } else { "gone" }`);
+    const pids: string[] = [];
+    const taskName = `moss-e2e-child-${process.pid}`;
+    try {
+      const wmi = "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd.exe /d /c ping -n 300 127.0.0.1' }; Write-Output \"wmi-return=$($r.ReturnValue) wmi-pid=$($r.ProcessId)\"; Start-Sleep -Seconds 600";
+      const sch = `schtasks /create /tn ${taskName} /tr "cmd.exe /d /c ping -n 300 127.0.0.1" /sc once /st 23:59 /f; Write-Output "schtasks-create=$LASTEXITCODE"; schtasks /run /tn ${taskName}; Write-Output "schtasks-run=$LASTEXITCODE"; Start-Sleep -Seconds 600`;
+      for (const [label, command] of [["wmi", wmi], ["schtasks", sch]] as const) {
+        const started = await call(Object.fromEntries(windowsShellTools({
+          spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => scratch, sandbox: sandboxFor, userHome: home, temp: fence.temp, mossHome: moss,
+        }).map((t) => [t.name, t])).PowerShell!, { command, run_in_background: true });
+        const id = /win_bg_[0-9a-f]{8}/.exec(started.text)![0];
+        await Bun.sleep(15_000);
+        const out = (await answerWindowsTask(CALLER.sessionId, "TaskOutput", { task_id: id }))?.text ?? "";
+        const pid = /wmi-pid=(\d+)/.exec(out)?.[1];
+        if (label === "schtasks") console.log(`[e2e] (the scheduled task has no pid here; ping.exe processes are listed after)`);
+        console.log(`[e2e] child via ${label}: command printed ${JSON.stringify(out.slice(0, 200))}`);
+        if (pid !== undefined && pid !== "") pids.push(pid);
+        await stopWindowsBackground(CALLER.sessionId, id);
+        await Bun.sleep(5_000);
+        const after = pid !== undefined ? owner(pid) : "(no pid printed: the pool account could not create it)";
+        console.log(`[e2e] child via ${label} after the command was stopped: ${after}`);
+        if (after.startsWith("alive")) console.log(`[e2e] FINDING: a pool-account child (${label}, pid ${pid}) outlived its stopped launcher: ${after}`);
+      }
+      const survivors = ps(`Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | ForEach-Object { $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwner; "$($_.ProcessId) $($o.Domain)\\$($o.User)" }`);
+      console.log(`[e2e] ping.exe processes after both stops (pid owner): ${JSON.stringify(survivors)}`);
+      // The pool goes on: the next leases happen, and a journal left by the stopped commands is healed.
+      const next: string[] = [];
+      for (let i = 0; i < 6; i++) next.push((await call(bash, { command: "echo plain-ok" })).text.trim().slice(0, 100));
+      console.log(`[e2e] next leases after the stops: ${JSON.stringify(next)}`);
+      for (const t of next) expect(t).toContain("plain-ok");
+      const journal = poolJournalDir(home);
+      for (let i = 0; i < 12 && existsSync(journal) && readdirSync(journal).some((f) => f.endsWith(".json")); i++) await call(bash, { command: "echo plain-ok" });
+      console.log(`[e2e] journals left: ${existsSync(journal) ? JSON.stringify(readdirSync(journal)) : "(no folder)"}`);
+    } finally {
+      for (const pid of pids) Bun.spawnSync(["taskkill", "/F", "/T", "/PID", pid], { stdout: "pipe", stderr: "pipe" });
+      Bun.spawnSync(["schtasks", "/end", "/tn", taskName], { stdout: "pipe", stderr: "pipe" });
+      Bun.spawnSync(["schtasks", "/delete", "/tn", taskName, "/f"], { stdout: "pipe", stderr: "pipe" });
+    }
+  }, 600_000);
 
   test("evidence for the heal's process look: what `tasklist /v` shows for a running pool command in this job", async () => {
     const r = await call(bgTools.Bash!, { command: "sleep 40; echo done", run_in_background: true });
