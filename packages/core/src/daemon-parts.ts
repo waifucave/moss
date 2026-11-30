@@ -70,6 +70,8 @@ import { mayStartSessions } from "./contracts/device-registry";
 import { startComputerNode, type ComputerNode, type ComputerNodeOptions } from "./computers/node";
 import { computerMethods } from "./computers/rpc";
 import { nodeParts, type SafetyReviewer } from "./computers/node-parts";
+import type { HolderNoticeAbout } from "./computers/fenced-executor";
+import type { EngineNoticeStore } from "./engine-notices/store";
 import { appTerminals } from "./computers/app-terminals";
 import type { ApprovalBroker } from "./contracts/approval-broker";
 import type { FencedSpawner } from "./fence/spawn";
@@ -194,6 +196,9 @@ export interface DaemonPartsInput {
   /** Test seam: the fenced process for another computer's command, given its own write root. Default:
    *  `fencedSpawner` over `peerFence(fence, root)`. */
   peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
+  /** The engine's notice door (engine-notices/store.ts): what a peer's command left in a folder MOSS couldn't check is told
+   *  to the person here, beside its log line. */
+  notices?: Pick<EngineNoticeStore, "add">;
   /** The daemon's update gate: the bot side's running turns keep an update waiting. */
   updateGate?: BotSideOptions["updateGate"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
@@ -416,6 +421,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         answers: { devices: nodeLinks.devices, mossHome: input.mossHome, clock: input.clock },
         ...(input.canSign ? { canSign: input.canSign } : {}),
         log: (line) => log(`[computers] ${line}`),
+        ...(input.notices === undefined ? {} : { holderNotice: (text: string, about: HolderNoticeAbout) => {
+          input.notices?.add({ kind: about.what === "unchecked" ? "peer-folder-unchecked" : "peer-folder-not-moved", text, where: { computer: about.computer, folder: about.folder } });
+        } }),
       });
       const n = startComputerNode({
         ...nodeLinks,

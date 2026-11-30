@@ -1,0 +1,16 @@
+{
+  "type": "notice_changed",
+  "ts": 1781270000000,
+  "gone": false,
+  "notices": [
+    {
+      "id": "n-1",
+      "kind": "two-relays",
+      "text": "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.",
+      "first": 1781270000000,
+      "at": 1781270000000,
+      "count": 1,
+      "seen": false
+    }
+  ]
+}

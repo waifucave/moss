@@ -54,12 +54,16 @@ export interface FencedExecutorOptions {
   /** The holder's own notice for the PERSON here (not a card: shown, and kept in the log): a peer's command whose end
    *  left its folder not fully checked, or a path in it that couldn't be moved aside (`holderNoticeText`). At most one
    *  per folder per `HOLDER_NOTICE_WINDOW_MS`. */
-  holderNotice?: (text: string) => void;
+  holderNotice?: (text: string, about: HolderNoticeAbout) => void;
   /** The clock for that window (tests). */
   now?: () => number;
   /** The daemon's log (a peer call's temp folder that couldn't be removed). */
   log?: (line: string) => void;
 }
+
+/** What a holder's notice is about, beside its sentence: the calling computer's name and the folder, which the engine's notice
+ *  (engine-notices/) keys on; `unchecked` when the end left more than MOSS could check, else a path it couldn't move aside. */
+export interface HolderNoticeAbout { computer: string; folder: string; what: "unchecked" | "not-moved" }
 
 /** How often one folder may raise the holder's notice. */
 export const HOLDER_NOTICE_WINDOW_MS = 60 * 60_000;
@@ -163,7 +167,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
     if (last !== undefined && at - last < HOLDER_NOTICE_WINDOW_MS) return;
     noticed.set(folder, at);
     const computer = as.kind === "peer" ? (as as { computer?: string; device?: string }).computer ?? (as as { device?: string }).device ?? "another computer" : "another computer";
-    try { o.holderNotice(holderNoticeText(computer, folder, p)); } catch { /* a notice never fails the call */ }
+    try { o.holderNotice(holderNoticeText(computer, folder, p), { computer, folder, what: p.unswept.length > 0 ? "unchecked" : "not-moved" }); } catch { /* a notice never fails the call */ }
   };
   const floor = o.peerFloor === undefined ? undefined : { ...o.peerFloor, userHome: realOr(o.peerFloor.userHome), mossHome: realOr(o.peerFloor.mossHome) };
   /** The folder a peer's run may write, with its denies; or why not now. macOS (Seatbelt holds the denies by pattern

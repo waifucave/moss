@@ -32,7 +32,7 @@ import { FileAnswerLedger, usedAnswersPath } from "./store";
 import type { FencedSpawner } from "../fence/spawn";
 import type { PeerReviewer } from "../tree/judge";
 import { hostOs } from "../tree/names";
-import { fencedExecutor } from "./fenced-executor";
+import { fencedExecutor, type HolderNoticeAbout } from "./fenced-executor";
 import type { PeerFloorOptions, PeerWriteFolder } from "../fence/peer-floor";
 import type { ComputerNodeOptions } from "./node";
 
@@ -143,12 +143,12 @@ export function nodeParts(o: {
   log?: (line: string) => void;
   /** The engine's notice for the person here (shown in the apps), for a peer's folder the end left unchecked. Always
    *  kept in the log too. */
-  holderNotice?: (text: string) => void;
+  holderNotice?: (text: string, about: HolderNoticeAbout) => void;
 }): Pick<ComputerNodeOptions, "terminals" | "reviewer" | "cardRecord" | "executor" | "answers" | "askUser"> {
   const approvals = o.approvals;
-  const holderNotice = o.holderNotice === undefined && o.log === undefined ? undefined : (text: string) => {
+  const holderNotice = o.holderNotice === undefined && o.log === undefined ? undefined : (text: string, about: HolderNoticeAbout) => {
     o.log?.(`[computers] notice for the person here: ${text}`);
-    o.holderNotice?.(text);
+    o.holderNotice?.(text, about);
   };
   const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
   return {

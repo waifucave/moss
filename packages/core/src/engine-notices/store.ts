@@ -1,0 +1,180 @@
+// The engine's notices: what the engine has to tell the person that is neither a card to answer nor a chat message
+// (a command from another computer left more in a folder than MOSS could check; two relays are on). A source calls
+// `add` next to its log line; the person's own windows list, mark seen and dismiss them (`notices.*`, rpc.ts), and
+// `notice_changed` tells them live.
+//
+// * One list, the newest `NOTICES_MAX`, in `<home>/notices.json` (inside the home's default write-deny, so no bot, tool or
+//   plugin writes it), so notices survive a restart. A file that can't be read is an empty list, said once in the log;
+//   a write that fails never fails the source.
+// * The same notice said again (same `kind`, same where) is the same notice: its count goes up, its time moves, it is
+//   unseen again and its sentence is the newest one. Never a flood.
+// * Dismiss removes; the same thing said later is a new notice. Seen keeps it in the list.
+// * Every sentence and every `where` is cleaned and cut here: the sources are the engine's own, but a computer's name
+//   and a folder come from another computer.
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { EngineNotice, NOTICES_MAX } from "@waifucave/moss-protocol";
+
+/** `<MOSS home>/notices.json`. */
+export function noticesPath(home: string): string {
+  return join(home, "notices.json");
+}
+
+/** What a source says: its kind, the sentence, and where it is about. */
+export interface NoticeInput {
+  /** A short stable string per source (`peer-folder-unchecked`, `two-relays`). */
+  kind: string;
+  /** A plain sentence for the person (never JSON, never more than one path). */
+  text: string;
+  where?: { computer?: string; folder?: string; bot?: string };
+}
+
+export interface EngineNoticeStoreOptions {
+  home: string;
+  now?: () => number;
+  /** Told of every change: the notices now as they are, or (`gone`) the ones removed as they were. */
+  emit?: (change: { notices: EngineNotice[]; gone: boolean }) => void;
+  log?: (line: string) => void;
+  /** Kept at most (the newest); default `NOTICES_MAX`. */
+  max?: number;
+}
+
+const KIND = /^[a-z][a-z0-9._-]*$/;
+// Control, zero-width and bidirectional marks become a space: they draw nothing and could pad or reorder words.
+const UNSHOWN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\u2800\u3164\ufeff]+/g;
+
+function clean(s: unknown, max: number): string {
+  if (typeof s !== "string") return "";
+  const words = s.replace(UNSHOWN, " ").replace(/\s+/g, " ").trim();
+  const chars = [...words];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : words;
+}
+
+function whereOf(w: NoticeInput["where"]): EngineNotice["where"] {
+  if (w === undefined) return undefined;
+  const out: NonNullable<EngineNotice["where"]> = {};
+  const computer = clean(w.computer, 200);
+  const folder = clean(w.folder, 300);
+  const bot = clean(w.bot, 128);
+  if (computer !== "") out.computer = computer;
+  if (folder !== "") out.folder = folder;
+  if (bot !== "") out.bot = bot;
+  return Object.keys(out).length === 0 ? undefined : out;
+}
+
+/** What makes two notices the same one. */
+function keyOf(kind: string, where: EngineNotice["where"]): string {
+  return JSON.stringify([kind, where?.computer ?? "", where?.folder ?? "", where?.bot ?? ""]);
+}
+
+export class EngineNoticeStore {
+  readonly #path: string;
+  readonly #now: () => number;
+  readonly #emit: ((change: { notices: EngineNotice[]; gone: boolean }) => void) | undefined;
+  readonly #log: (line: string) => void;
+  readonly #max: number;
+  /** Newest first. */
+  #list: EngineNotice[] = [];
+
+  constructor(o: EngineNoticeStoreOptions) {
+    this.#path = noticesPath(o.home);
+    this.#now = o.now ?? Date.now;
+    this.#emit = o.emit;
+    this.#log = o.log ?? (() => {});
+    this.#max = Math.max(1, Math.min(o.max ?? NOTICES_MAX, NOTICES_MAX));
+    this.#load();
+  }
+
+  #load(): void {
+    let text: string;
+    try {
+      text = readFileSync(this.#path, "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") this.#log("[notices] the notices file couldn't be read; starting with none");
+      return;
+    }
+    try {
+      const raw = JSON.parse(text) as { notices?: unknown };
+      const items = Array.isArray(raw?.notices) ? raw.notices : [];
+      const kept: EngineNotice[] = [];
+      const keys = new Set<string>();
+      for (const item of items) {
+        const p = EngineNotice.safeParse(item);
+        if (!p.success) continue;
+        const key = keyOf(p.data.kind, p.data.where);
+        if (keys.has(key)) continue;
+        keys.add(key);
+        kept.push(p.data);
+      }
+      this.#list = kept.sort((a, b) => b.at - a.at).slice(0, this.#max);
+    } catch {
+      this.#log("[notices] the notices file didn't parse; starting with none");
+    }
+  }
+
+  #save(): void {
+    try {
+      mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
+      const tmp = `${this.#path}.${process.pid}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify({ v: 1, notices: this.#list })}\n`, { mode: 0o600 });
+      renameSync(tmp, this.#path);
+    } catch (e) {
+      this.#log(`[notices] the notices couldn't be saved: ${(e as Error).message}`);
+    }
+  }
+
+  #tell(notices: EngineNotice[], gone: boolean): void {
+    if (this.#emit === undefined || notices.length === 0) return;
+    try { this.#emit({ notices, gone }); } catch { /* a listener never fails a source */ }
+  }
+
+  /** Adds a notice, or says an existing one again. Returns it, or undefined when its kind or sentence is unusable. */
+  add(input: NoticeInput): EngineNotice | undefined {
+    const kind = typeof input.kind === "string" ? input.kind : "";
+    const text = clean(input.text, 400);
+    if (!KIND.test(kind) || kind.length > 64 || text === "") return undefined;
+    const where = whereOf(input.where);
+    const now = this.#now();
+    const key = keyOf(kind, where);
+    const at = this.#list.findIndex((n) => keyOf(n.kind, n.where) === key);
+    let notice: EngineNotice;
+    if (at >= 0) {
+      const old = this.#list[at]!;
+      notice = { ...old, text, at: Math.max(now, old.at), count: old.count + 1, seen: false };
+      this.#list.splice(at, 1);
+    } else {
+      notice = { id: `n-${randomUUID().slice(0, 12)}`, kind, text, ...(where === undefined ? {} : { where }), first: now, at: now, count: 1, seen: false };
+    }
+    this.#list.unshift(notice);
+    const dropped = this.#list.splice(this.#max);
+    this.#save();
+    this.#tell([notice], false);
+    this.#tell(dropped, true);
+    return notice;
+  }
+
+  list(): { notices: EngineNotice[]; unseen: number } {
+    return { notices: this.#list.map((n) => ({ ...n })), unseen: this.#list.filter((n) => !n.seen).length };
+  }
+
+  /** Marks one notice seen, or every one (`id` undefined). How many changed. */
+  seen(id?: string): number {
+    const changed = this.#list.filter((n) => !n.seen && (id === undefined || n.id === id));
+    if (changed.length === 0) return 0;
+    this.#list = this.#list.map((n) => (changed.includes(n) ? { ...n, seen: true } : n));
+    this.#save();
+    this.#tell(this.#list.filter((n) => changed.some((c) => c.id === n.id)), false);
+    return changed.length;
+  }
+
+  /** Removes one notice, or every one (`id` undefined). How many were removed. */
+  dismiss(id?: string): number {
+    const gone = this.#list.filter((n) => id === undefined || n.id === id);
+    if (gone.length === 0) return 0;
+    this.#list = this.#list.filter((n) => !gone.includes(n));
+    this.#save();
+    this.#tell(gone, true);
+    return gone.length;
+  }
+}

@@ -29,6 +29,28 @@ export type PairStatus = z.infer<typeof PairStatus>;
 export const BOT_FILES_MAX = 10;
 export const BOT_FILE_MAX_BYTES = 50 * 1024 * 1024;
 
+/** The most notices the engine keeps (the newest), and the most one event or list carries. */
+export const NOTICES_MAX = 200;
+
+/** One engine notice (spec: things the engine has to tell the person that are neither a card nor a message): a plain
+ *  sentence already written for a person, with where it is about. The same kind and where, said again, is the same
+ *  notice (`count` goes up, `at` moves), never a flood. */
+export const EngineNotice = z.object({
+  id: utf16(64, 1),
+  /** A short stable string per source (`peer-folder-unchecked`, `two-relays`): never shown, only grouped on. */
+  kind: utf16(64, 1).regex(/^[a-z][a-z0-9._-]*$/),
+  /** The sentence for the person: one or two plain sentences, never JSON, at most one path. */
+  text: utf16(400, 1),
+  where: z.object({ computer: utf16(200).optional(), folder: utf16(300).optional(), bot: utf16(128).optional() }).strict().optional(),
+  /** When it was first said, and last said. */
+  first: Timestamp,
+  at: Timestamp,
+  /** How many times it was said (1 for once). */
+  count: z.number().int().min(1),
+  seen: z.boolean(),
+}).strict();
+export type EngineNotice = z.infer<typeof EngineNotice>;
+
 /** A reference to one UI entry: `<plugin-id>` or `<plugin-id>#<entry-id>` (§5.5 `prefer`). */
 export const EntryRef = utf16(300, 2).regex(/^[a-z][a-z0-9/-]*(#[A-Za-z0-9._-]+)?$/);
 /** A theme, `<plugin-id>#<theme-id>` (§5.1 "Entry ids"). */
@@ -414,6 +436,21 @@ export const APP_METHODS = {
     params: z.object({ id: utf16(128, 1).optional() }), result: Ok,
     doc: "Closes one desktop notification, or every one the notifier showed.",
   }),
+  noticesList: defineMethod({
+    name: "notices.list", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    params: Empty, result: z.object({ notices: z.array(EngineNotice).max(NOTICES_MAX), unseen: z.number().int().nonnegative() }),
+    doc: "The engine's notices for the person, newest first. The person's window only: never a plugin, a bot, a phone or another computer.",
+  }),
+  noticesSeen: defineMethod({
+    name: "notices.seen", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ id: utf16(64, 1).optional() }), result: z.object({ changed: z.number().int().nonnegative() }),
+    doc: "Marks one notice seen, or every notice when `id` is left out. A seen notice stays in the list.",
+  }),
+  noticesDismiss: defineMethod({
+    name: "notices.dismiss", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ id: utf16(64, 1).optional() }), result: z.object({ changed: z.number().int().nonnegative() }),
+    doc: "Removes one notice, or every notice when `id` is left out. The same thing said again later is a new notice.",
+  }),
   updateStatus: defineMethod({
     name: "update.status", owner: "M", roles: ["app", "cli"],
     params: Empty,
@@ -436,6 +473,8 @@ export const APP_METHODS = {
 export const UiSettingsChangedEvent = coreEvent("ui_settings_changed", { settings: UiSettings });
 export const UpdateAvailableEvent = coreEvent("update_available", { version: utf16(64), ready: z.boolean(), at: Timestamp.optional() });
 
+export const NoticeChangedEvent = coreEvent("notice_changed", { notices: z.array(EngineNotice).max(NOTICES_MAX), gone: z.boolean() });
+
 export const APP_EVENTS = {
   uiSettingsChanged: defineEvent({
     type: "ui_settings_changed", owner: "E", roles: ["app"], schema: UiSettingsChangedEvent,
@@ -446,5 +485,10 @@ export const APP_EVENTS = {
     type: "update_available", owner: "M", roles: ["app", "cli"], schema: UpdateAvailableEvent,
     fixture: { type: "update_available", ts: 1781270000000, version: "1.111.2", ready: true },
     doc: "An update was found or is ready to install.",
+  }),
+  noticeChanged: defineEvent({
+    type: "notice_changed", owner: "E", roles: ["app"], schema: NoticeChangedEvent,
+    fixture: { type: "notice_changed", ts: 1781270000000, gone: false, notices: [{ id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first: 1781270000000, at: 1781270000000, count: 1, seen: false }] },
+    doc: "Notices were added or changed (`gone: false`, each with its fields now) or removed (`gone: true`: the dismissed ones as they were). For the person's apps only.",
   }),
 } as const;

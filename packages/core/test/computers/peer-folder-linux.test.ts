@@ -149,9 +149,12 @@ describe("the Linux folder spawner: the peer fence's policy, nothing widened", (
     const problems = { unswept: [{ root: w.project, why: "a folder in it can't be read" }], notMoved: [] };
     const spawner: FencedSpawner = { available: true, run: async (): Promise<FencedRunResult> => ({ kind: "exited", code: 0, stdout: "o", stderr: "e", shell: "sh", endProblems: problems }) };
     const notices: string[] = [];
+    const abouts: unknown[] = [];
     let t = 1_000_000;
-    const exec = fencedExecutor({ spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "linux", peerSpawner: () => spawner, peerFloor: { userHome: w.home, mossHome: w.moss, os: "linux", pathFolders: () => [] }, holderNotice: (x) => notices.push(x), now: () => t });
+    const exec = fencedExecutor({ spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "linux", peerSpawner: () => spawner, peerFloor: { userHome: w.home, mossHome: w.moss, os: "linux", pathFolders: () => [] }, holderNotice: (x, about) => { notices.push(x); abouts.push(about); }, now: () => t });
     const r = await exec.run("Bash", { command: "true" }, ctx(w.project, { folder: w.project }));
+    // What the engine's notice keys on: the computer, the folder and which kind of problem.
+    expect(abouts).toEqual([{ computer: "Laptop", folder: w.project, what: "unchecked" }]);
     expect(notices).toEqual([`A command from Laptop made more in ${w.project} than MOSS could check. Look there before you run git or open it in an editor.`]);
     // The exit code kept, the plain line first, an error to the asking bot.
     expect(r.isError).toBe(true);
