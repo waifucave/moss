@@ -3,6 +3,7 @@
 // the core draws around it: the safe-mode banner (§5.8), the note when nothing fills the window, and the placeholder
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
 import { showKey, showPlugins, showWelcome, stepAside } from "./pages";
+import { mountNotices } from "./notices";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 
 interface RootBridge {
@@ -25,6 +26,9 @@ const root = window.mossRoot as RootBridge;
 const stage = document.getElementById("moss-stage")!;
 const banner = document.getElementById("moss-banner")!;
 const pageHost = document.getElementById("moss-page")!;
+const noticesHost = document.getElementById("moss-notices")!;
+/** The engine's notices (notices.ts), in the main window only; none in a surface's root. */
+let notices: { refresh(): Promise<void> } | undefined;
 
 function cssName(token: string): string {
   return `--moss-${token.replace(/-/g, "_").replace(/\./g, "-")}`;
@@ -248,6 +252,7 @@ function onMessage(m: LayerMessage): void {
     if (shown === undefined) void render();
     if (page !== null) void showPage(page);
   }
+  if (m.type === "core-notices") void notices?.refresh();
   if (m.type === "core-page") void showPage(m.page);
   // A card waits in this window: the page steps aside (kept, at its step) and is back once none waits.
   if (m.type === "core-page-aside") { stepAside(pageHost, m.aside); syncDrag(); }
@@ -331,6 +336,10 @@ async function start(): Promise<void> {
     const current = (r as { page?: unknown } | undefined)?.page;
     if ((current === "welcome" || current === "plugins" || current === "key") && page === null) void showPage(current);
   }, () => undefined);
+  if (info.context.surface === undefined) {
+    notices = mountNotices(noticesHost, t, root.call);
+    void notices.refresh();
+  }
   reportTitlebar();
   navigator.windowControlsOverlay?.addEventListener("geometrychange", reportTitlebar);
   await render();

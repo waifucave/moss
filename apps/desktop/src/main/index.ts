@@ -1725,6 +1725,8 @@ function makePair(): Pair {
         applyThemeSource(parsed.data.settings.appearance);
       } else log("pair: ignored a ui_settings_changed event that isn't one");
     }
+    // The engine's notices changed: the window's small pill reads them again (the main window only; the host draws none).
+    if (type === "notice_changed" && program === "code" && mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-notices" });
     if (type === "release_changed") {
       const parsed = ReleaseChangedEvent.safeParse(params);
       if (parsed.success) {

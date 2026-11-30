@@ -165,7 +165,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -214,6 +214,12 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   const client = deps.client();
   if (client === undefined) throw new Error("MOSS Code isn't running");
+  // The engine's notices (the root's small pill): the person's own window, on the app's connection. An id is a short plain string; none means every notice.
+  if (name === "notices.list") return client.request("notices.list", {});
+  if (name === "notices.seen" || name === "notices.dismiss") {
+    const nid = typeof p.id === "string" && p.id.length > 0 && p.id.length <= 64 ? p.id : undefined;
+    return client.request(name, nid === undefined ? {} : { id: nid });
+  }
   if (name === "welcome.skip") {
     // The engine's: it doesn't open by itself again in either app (Settings opens it again).
     await client.request("setup.dismiss", { dismissed: true });

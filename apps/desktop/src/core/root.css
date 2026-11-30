@@ -49,3 +49,21 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 [data-moss-key-confirm] { align-items: center; }
 .moss-page [hidden] { display: none !important; }
 .moss-page__link { border: none !important; background: none !important; padding: 0 !important; color: var(--moss-color-accent-text, LinkText) !important; text-decoration: underline; align-self: flex-start; }
+
+/* The engine's notices (notices.ts): a small quiet pill in the window's lower corner while there are notices, a short list above it. */
+#moss-notices { position: fixed; right: 12px; bottom: 12px; z-index: 25; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(360px, calc(100vw - 24px)); -webkit-app-region: no-drag; }
+#moss-notices[hidden] { display: none; }
+.moss-notices__pill { display: inline-flex; align-items: center; gap: 6px; font: inherit; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 18%, transparent)); background: var(--moss-color-float, Canvas); color: var(--moss-color-text-muted, GrayText); cursor: default; }
+.moss-notices__pill:hover { color: var(--moss-color-text, CanvasText); }
+.moss-notices__count { min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--moss-color-text, CanvasText); color: var(--moss-color-canvas, Canvas); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.moss-notices__panel { width: 100%; max-height: 50vh; overflow: auto; padding: 8px; border-radius: 12px; border: 1px solid var(--moss-color-hairline, color-mix(in srgb, CanvasText 15%, transparent)); background: var(--moss-color-float, Canvas); color: var(--moss-color-text, CanvasText); box-shadow: 0 8px 28px rgb(0 0 0 / 0.16); }
+.moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px; }
+.moss-notices__head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.moss-notices__head button { font: inherit; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: transparent; color: inherit; cursor: default; }
+.moss-notices__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.moss-notices__item { position: relative; padding: 7px 28px 7px 8px; border-radius: 8px; }
+.moss-notices__item:hover { background: color-mix(in srgb, CanvasText 5%, transparent); }
+.moss-notices__text { margin: 0; overflow-wrap: anywhere; }
+.moss-notices__meta { margin: 2px 0 0; color: var(--moss-color-text-muted, GrayText); font-size: 12px; overflow-wrap: anywhere; }
+.moss-notices__x { position: absolute; top: 5px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--moss-color-text-muted, GrayText); font: inherit; line-height: 1; cursor: default; }
+.moss-notices__x:hover { color: var(--moss-color-text, CanvasText); background: color-mix(in srgb, CanvasText 8%, transparent); }

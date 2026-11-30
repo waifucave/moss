@@ -21,6 +21,12 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.release.switch-now": "Switch now",
   "moss.core.release.engine-down": "MOSS Code switched to release {incoming}, and the new background service hasn't answered yet. MOSS Code keeps trying to start it.",
   "moss.core.release.retry": "Try again",
+  // The engine's notices (the small pill in the window's corner and its list)
+  "moss.core.notices.row": "Notices",
+  "moss.core.notices.title": "From MOSS",
+  "moss.core.notices.dismiss": "Dismiss",
+  "moss.core.notices.dismiss-all": "Dismiss all",
+  "moss.core.notices.repeats": "said {count} times",
   "moss.core.root.empty-safe": "Nothing fills this window, even in safe mode.",
   "moss.core.root.failed": "The window could not be drawn: {error}",
   "moss.core.root.stopped": "MOSS's window stopped drawing. Its layer will start again when you reload.",
