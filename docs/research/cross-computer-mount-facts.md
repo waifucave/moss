@@ -25,7 +25,7 @@ deadline must stay under the client's own timeout (`timeo` on macOS). The figure
 helper itself stops answering: the engine or helper hangs, or a helper waits out a 16 s link silence without
 answering.
 
-Runs: 46417599511 (first), 46419735117 (second, the full set), 46422715458 (third, quick), 46425… (fourth, quick:
+Runs: 46417599511 (first), 46419735117 (second, the full set), 46422715458 (third, quick), 46424829402 (fourth, quick:
 refusals, the FUSE request timeout, a WinFsp freeze in another session). The jobs' `[probe]` lines are quoted
 below. The macOS runner was macOS 26.7.2 (25G332), arm64.
 Earlier facts from spike S6 (runs of 2026-11-05, [report](2026-11-05-s6-mounts.md)) are cited as "S6", not re-run.
@@ -222,7 +222,10 @@ Two ways to mount were probed, both with go-fuse's loopback over the far folder:
 - **Linux FUSE's request timeout exists on this kernel but is off.** The runner showed
   `/proc/sys/fs/fuse/default_request_timeout=0` and `max_request_timeout=0`. Only root can set them, and the setting
   covers the whole system. With them at 0, a frozen server holds its callers for as long as it is frozen. Run 4 sets
-  them to 10 s (labelled) and records what a blocked reader then gets.
+  them to 10 s (labelled, `linux.host.requestTimeout`). A reader blocked on the frozen server then got `Software caused
+connection abort` after 15.2 s, and the timeout aborts the **whole connection**: every later call got `Transport
+endpoint is not connected`, and the dead mount stayed listed until unmounted. So root can bound a hang, at the
+price of the mount, which the helper must then remount.
 - **The way out, by the unprivileged user:** `fusermount3 -u -z` (lazy) while frozen took 19–20 ms, and after it `df`
   answered at once. The `/sys/fs/fuse/connections/<n>/abort` file is owned by the mounting user (`--w------- fsprobe`).
   For A, the namespace and its mount go away with its last process.
@@ -308,7 +311,8 @@ What these say:
   - Only the provider's own `PrjUpdateFileIfNeeded` refreshed it ("second version" afterwards).
 - **Provider gone:**
   - A file never read became "does not exist".
-  - A file already read stays readable from the local copy.
+  - A file already read stays readable from the local copy: all 209,715,200 bytes, with the provider stopped
+    (run 3). A second full read asked the provider for nothing.
 - **Rule 3 (one file's callback hung):**
   - Other files, listings and `GetDrives` answered in about 0.3 s throughout.
   - The reader of that one file waited until the provider was killed, then got "The provider that supports file
@@ -335,6 +339,14 @@ What these say:
   - Not hung: `cmd.exe` `dir C:\`, `vol C:`, `net use`, and reading another drive (40–430 ms).
   - When the process was killed, the volume vanished and the blocked reader failed ("A drive with the name 'X' does
     not exist").
+  - This drive was mounted in the runner's own session, the one that hung. **Run 4 froze a drive letter (`Q:`)
+    mounted in the standard user's own logon session** (a pool account's layout) and watched the runner's session for
+    25 s:
+    - `Q:` was not visible there (`if exist Q:\` → no).
+    - New PowerShell processes started and listed `C:\` in 263–268 ms.
+    - `cmd` was fine.
+    - So the drive-enumeration hang stays inside the session that has the drive. The `DriveInfo` observer of that
+      run failed to parse (a quoting slip), so it is not counted.
   - WinFsp's own IRP timeout was not reached in 30 s. From memory it defaults to minutes, configurable per volume; not
     run here.
 - **Storage and cost: not re-measured here.** S6 measured WinFsp: no disk cache of its own, it re-reads a file's
@@ -385,8 +397,10 @@ holder's card, as a one-call RequestAccess grant"). That means a new kind of hol
 this command, until it ends", judged once with the level, the reviewer or the card. Every later request is then
 checked against that grant, the fence and the peer floor alone. What a write gets without a grant is the server's
 choice: EROFS (a read-only mount, or each write refused) or EACCES. The bot learns of it only through its command's
-stderr, as "Read-only file system" or "Permission denied". The engine can add a line to the tool result naming the
-grant to ask for. The probe shows what each client does with each error (section 4).
+stderr. Run 4 showed both ways on macOS NFS: a far-side refusal reaches the command as `Permission denied`, and a
+read-only mount as `Read-only file system`, with reads still working. Linux FUSE with `ro` answers `Read-only file
+system` too. Linux's far-side refusal was not obtained: a dead mount stacked under it answered ENOTCONN, a probe
+artifact. The engine can add a line to the tool result naming the grant to ask for.
 
 **Walkers that would enter a mount under the scratch folder.** The mount point `<scratch>/home/<Computer>` sits inside
 a write root. On Linux, `sandboxSettingsOf` makes each bot's scratch folder a write root (`fence/sandbox-settings.ts`,
@@ -466,10 +480,10 @@ refused at the holder, not by Seatbelt.
 | macOS | NFSv3 hard (default) | no admin | as above | every caller blocked until `umount`; another user's `df` hung the whole time | yes | passes | as above | |
 | macOS | WebDAV | no admin | as NFS | `stat` hung 30 s; the mount removed itself | cache | **fails**: +200 MB read, write spooled | not run | cache bound and lifetime |
 | macOS | FSKit | **fails**: System Settings switch, signed extension | | | S6: no | | | |
-| Linux | FUSE in a private user + mount namespace | **one elevated step at setup** (an AppArmor profile); no admin where the restriction is off | only the command's namespace; the user's own programs through `/proc/<pid>/root`; not other users or root | inside: hung until resumed; outside: nothing hung / ECONNABORTED at once | yes | passes | as C | the AppArmor profile itself; why a bwrap write inside A got EACCES |
-| Linux | FUSE through fusermount3 | no admin | every program of the user; `/proc/mounts` lists it to all; not other users or root | the user's `df`, `ls -l` and `find ~` hung; other users fine; lazy unmount 20 ms / ENOTCONN, `fusermount3 -u` | yes | passes: 0 MB | git status 2.2–6.4 s, grep 114 s | |
+| Linux | FUSE in a private user + mount namespace | **one elevated step at setup**: an AppArmor entry, riding the profile MOSS's package already installs; no admin where the restriction is off | only the command's namespace; the user's own programs through `/proc/<pid>/root`; not other users or root | inside: hung until resumed; outside: nothing hung / ECONNABORTED at once | yes (reads) | passes (C's numbers; same kernel client) | as C | the AppArmor entry; **writes**: every write inside A got EACCES, even without bwrap |
+| Linux | FUSE through fusermount3 | no admin | every program of the user; `/proc/mounts` lists it to all; not other users or root | the user's `df`, `ls -l` and `find ~` hung; other users fine; lazy unmount 20 ms / ENOTCONN, `fusermount3 -u`; with root's `fs.fuse` timeout at 10 s, the reader got ECONNABORTED at 15 s and the whole mount died | yes | passes: 0 MB | git status 2.2–6.4 s, grep 114 s | |
 | Windows | ProjFS | one elevated step (the optional feature, where it is off; on by default on the runner) | everything with NTFS access, Explorer included | one hung file blocks only its reader; killed: "provider … unavailable" | **no**: stale after the first read | **fails**: a 1 MiB read hydrated all 200 MB, kept until deleted | not run | |
-| Windows | WinFsp | one elevated step (a kernel driver MSI) | drive letter: its logon session only; UNC volume: every session | every new PowerShell process hung (drive enumeration), as did `type` and `DriveInfo`; `cmd` was fine / the volume vanished | yes (S6) | none of its own (S6) | S6: git status 2.5 s | the IRP timeout |
+| Windows | WinFsp | one elevated step (a kernel driver MSI) | drive letter: its logon session only; UNC volume: every session | in the session that has the drive, every new PowerShell process hung (drive enumeration), as did `type` and `DriveInfo`, while `cmd` was fine; with the drive in a pool session, the person's session was unaffected / the volume vanished | yes (S6) | none of its own (S6) | S6: git status 2.5 s | the IRP timeout |
 | Windows | WebDAV and NFS redirectors | **fails**: admin and a reboot | | | | | | |
 
 ## What follows
@@ -483,7 +497,9 @@ refused at the holder, not by Seatbelt.
     restricted (both images).
   - Fallback: C through fusermount3. It is simpler, but every program of the user sees it, and the user's own
     `df` and `find ~` hang while it is frozen.
-- **macOS: NFSv3 on loopback with SAFE options, from a Go or Rust helper** (S6's go-nfs work carries over).
+- **macOS: NFSv3 on loopback with SAFE options, from a Go or Rust helper** (S6's go-nfs work carries over). The
+  helper must answer every call within its own deadline, under the client's `timeo`, so that a silent link becomes
+  an error and not a frozen mount.
   - It is the only kernel-extension-free, approval-free mount that passed storage.
   - Honest limits: it is global, so reachable by path by the person's programs, and listed by `df` and Finder's disk
     list. Other users are kept out only by 0700 folders above it.
@@ -497,8 +513,8 @@ refused at the holder, not by Seatbelt.
     computer.
   - The built-in redirectors need a reboot, and WebClient is deprecated.
   - If one must be chosen, WinFsp with a drive letter mounted inside the pool account's own logon session is
-    invisible to the person's session and live. It costs one elevated install (MOSS setup is already elevated once)
-    and carries the hang risk above.
+    invisible to the person's session, live, and its freeze left the person's session unaffected (run 4). It costs
+    one elevated install of a third-party kernel driver; MOSS setup is already elevated once.
 
 **What stays impossible.**
 - On macOS and Windows a mount can't be made visible only inside the bot's sandbox. At best it is "hidden, but
@@ -539,4 +555,14 @@ refused at the holder, not by Seatbelt.
 - WinFsp's IRP timeout and licence (memory and S6).
 - That the AppArmor profile would allow the namespace mount (reading, not run).
 - Power-loss behaviour (how they work).
+- Not probed at all:
+  - shutdown with a frozen mount;
+  - Explorer, Finder's sidebar and the Desktop (no screen on a runner);
+  - whether a blocked reader on macOS can be killed;
+  - distributions other than Ubuntu;
+  - a real Windows 11 client;
+  - a real link between two machines.
+- Not obtained:
+  - Linux's "kill a blocked reader" (the read finished before the kill in all three runs);
+  - Linux's far-side refusal (a probe artifact).
 - The build size (an estimate).
