@@ -4564,10 +4564,18 @@ async function computersRun(): Promise<void> {
       await betaApp.request("pair.quit", { handOver: false }).catch(() => undefined);
       await until("Beta's engine to stop on its own", 60_000, () => (alive(betaProc) ? undefined : true));
       if (aclOf(project) === aclBefore && record() === 0) return "forgotten by Beta's engine as it stopped: the folder's access list is what it was before the first call, and the record is empty";
+      // What differs, entry by entry (SDDL), when a check fails: what the folder carries that it didn't, and the reverse.
+      const diff = () => {
+        const aces = (x: string) => new Set(x.match(/\([^)]*\)/g) ?? []);
+        const b = aces(aclBefore), a = aces(aclOf(project));
+        return `added ${[...a].filter((x) => !b.has(x)).join("") || "none"}; gone ${[...b].filter((x) => !a.has(x)).join("") || "none"}; flags before ${/D:[A-Z]*/.exec(aclBefore)?.[0]} after ${/D:[A-Z]*/.exec(aclOf(project))?.[0]}; record ${record()}`;
+      };
+      const afterStop = diff();
       // The stop's budget may cut the forget short: the next start takes back what is recorded before any command.
       const left = record();
+      if (left === 0) fail(`Beta's stop took the grant back (its record is empty) but the folder's access list isn't what it was: ${afterStop}`);
       betaProc = await startBeta();
-      await until("the next start's forget", 120_000, () => (aclOf(project) === aclBefore && record() === 0 ? true : undefined));
+      await until("the next start's forget", 120_000, () => (aclOf(project) === aclBefore && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)}: ${diff()}`));
       betaProc.kill("SIGTERM");
       await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
       return `not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: the access list is what it was before the first call`;
