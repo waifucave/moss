@@ -265,7 +265,7 @@ describe("limits (review minors 2, 5 and 7)", () => {
 });
 
 describe("tools run where the files are (with lane A)", () => {
-  test("Read, Write, Edit, Glob, Grep and LS on another computer's paths", async () => {
+  test("Read, Write, Edit, Glob and Grep on another computer's paths", async () => {
     const { studio, laptop } = await two({ Laptop1: "automatic" });
     const tools = studio.node.tools;
     const ctx = { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: "c1", cwd: "home/Laptop1" };
@@ -279,7 +279,6 @@ describe("tools run where the files are (with lane A)", () => {
     expect((await tools.run("Edit", { file_path: "src/a.ts", old_string: "nope", new_string: "x" }, ctx)).isError).toBe(true);
     expect((await tools.run("Glob", { pattern: "**/*.ts" }, ctx)).output).toEqual({ paths: ["home/Laptop1/src/a.ts"], truncated: false });
     expect((await tools.run("Grep", { pattern: "a = 2" }, ctx)).output).toEqual({ matches: [{ path: "home/Laptop1/src/a.ts", line: 1, text: "const a = 2;" }], truncated: false });
-    expect((await tools.run("LS", { path: "src" }, ctx)).output).toEqual([{ name: "a.ts", type: "file", size: 23 }]);
   });
 
   test("Bash runs on the computer that holds its folder, and its output streams back", async () => {

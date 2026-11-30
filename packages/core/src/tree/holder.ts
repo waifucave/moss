@@ -329,7 +329,13 @@ export class LocalHolder implements Holder {
         got += bytesRead;
       }
       const bytes = buf.subarray(0, got);
-      return call.encoding === "base64" ? { encoding: "base64", data: Buffer.from(bytes).toString("base64") } : { encoding: "utf8", text: new TextDecoder().decode(bytes) };
+      if (call.encoding === "base64") return { encoding: "base64", data: Buffer.from(bytes).toString("base64") };
+      // Text only, checked here before decoding (lane XC's work rows): a decode of bytes that aren't text would hand the
+      // caller replacement characters, and an Edit would write them back over the file.
+      if (!isText(bytes, offset > 0, offset + got < st.size)) {
+        throw new ContractError("invalid", `${path} is not a text file (${st.size} bytes)`, { reason: "not_text", bytes: st.size });
+      }
+      return { encoding: "utf8", text: new TextDecoder().decode(bytes) };
     } finally {
       await fh.close();
     }
@@ -1090,6 +1096,21 @@ export class LocalHolder implements Holder {
     let executable = false;
     if (type === "file") executable = this.os === "windows" ? await windowsExecutable(real, st.nlink > 1) : (st.mode & 0o111) !== 0;
     return { path: treePath, type, size: type === "file" ? st.size : 0, modifiedAt: Math.max(0, Math.floor(st.mtimeMs)), executable };
+  }
+}
+
+/** Whether bytes read as text are text: no NUL byte, and valid UTF-8. A part of a file may start inside a character
+ *  (`cutStart`: up to three continuation bytes are skipped) or end inside one (`cutEnd`: an unfinished last character
+ *  is allowed); a whole file must be whole characters. */
+export function isText(bytes: Uint8Array, cutStart = false, cutEnd = false): boolean {
+  if (bytes.includes(0)) return false;
+  let from = 0;
+  if (cutStart) while (from < 3 && from < bytes.length && (bytes[from]! & 0xc0) === 0x80) from++;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(from), { stream: cutEnd });
+    return true;
+  } catch {
+    return false;
   }
 }
 

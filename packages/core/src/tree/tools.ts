@@ -25,7 +25,7 @@ import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { CoreTree, TreeDirectory } from "./tree";
 
 /** The tools this layer runs on tree paths. */
-export const TREE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "LS", "Bash"] as const;
+export const TREE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"] as const;
 export type TreeToolName = (typeof TREE_TOOLS)[number];
 
 /** Whom a call is for and how it reaches the holder. */
@@ -78,6 +78,9 @@ export interface TreeToolsOptions {
 
 const READ_LIMIT = 2000;
 const LINE_MAX = 2000;
+/** The most characters one Read shows, under the 100,000 a tool's answer carries (driver.ts `TREE_ANSWER_MAX`), so the
+ *  line that says the read was cut is never cut itself. */
+const READ_CHARS_MAX = 99_000;
 
 /** Whether a tool call's path is a tree path, which this layer runs. */
 export function isTreePath(path: unknown): path is string {
@@ -179,8 +182,15 @@ export class TreeTools {
       switch (tool as TreeToolName) {
         case "Read": {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
-          const data = await tree.readPart(path, { ...opts, encoding: "utf8" });
-          return { output: numbered(text(data), num(i.offset), num(i.limit)), isError: false, computer: where(path) };
+          const data = await tree.readPart(path, { ...opts, encoding: "utf8" }).catch((e: unknown) => {
+            // Not text (the holder checks the bytes before decoding): said with the way that does copy it.
+            if (isContractError(e) && /is not a text file \(\d+ bytes\)$/.test(e.message)) {
+              throw new ContractError("invalid", `${e.message}. To copy it to another computer use Bash: cp ${path} home/<Computer>/…`, e.detail);
+            }
+            throw e;
+          });
+          const shown = numbered(text(data), path, num(i.offset), num(i.limit));
+          return { output: shown.text, isError: shown.isError, computer: where(path) };
         }
         case "Write": {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
@@ -220,11 +230,6 @@ export class TreeTools {
             ...(num(i.head_limit) !== undefined ? { limit: num(i.head_limit)! } : {}),
           });
           return { output: res, isError: false, computer: where(cwd) };
-        }
-        case "LS": {
-          const path = treePathFor(typeof i.path === "string" ? i.path : (ctx.cwd ?? ""), ctx.cwd);
-          const entries = await tree.list(path, opts);
-          return { output: entries.map((e) => ({ name: e.path.slice(e.path.lastIndexOf("/") + 1), type: e.type, size: e.size })), isError: false, computer: where(path) };
         }
         case "Bash":
           return await this.#bash(i, ctx, as);
@@ -334,18 +339,43 @@ function text(d: TreeData): string {
   return d.encoding === "utf8" ? d.text : Buffer.from(d.data, "base64").toString("utf8");
 }
 
-/** A file's lines numbered from 1, as the runtime's own Read shows them (`cat -n`): `offset` is the first line. */
-function numbered(body: string, offset?: number, limit?: number): string {
+/** A file's lines numbered from 1 (`cat -n`): `offset` is the first line. A Read that shows fewer lines than the file
+ *  has says so on its last line, in the runtime's own Read's words (agent runtime `read.ts`, `readPlainText`): the
+ *  2,000-line window and the character limit alike; a line past 2,000 characters is cut and that is said too. An
+ *  explicit `limit` whose lines pass the character limit is refused, as there. */
+function numbered(body: string, path: string, offset?: number, limit?: number): { text: string; isError: boolean } {
   const lines = body.split("\n");
   if (lines.at(-1) === "") lines.pop();
+  const total = lines.length;
+  const name = path.slice(path.lastIndexOf("/") + 1);
   const start = Math.max(1, offset ?? 1);
-  const end = Math.min(lines.length, start - 1 + (limit ?? READ_LIMIT));
+  if (start > total && !(start === 1 && total === 0)) {
+    return { text: `Error: offset ${start} is beyond ${name}'s ${total} line${total === 1 ? "" : "s"}`, isError: true };
+  }
+  const end = Math.min(total, start - 1 + (limit ?? READ_LIMIT));
   const out: string[] = [];
+  let size = 0, shownEnd = end, cutLine = false;
   for (let n = start; n <= end; n++) {
     const line = lines[n - 1]!;
-    out.push(`${String(n).padStart(6)}\t${line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)}…` : line}`);
+    const long = line.length > LINE_MAX;
+    const row = `${String(n).padStart(6)}\t${long ? `${line.slice(0, LINE_MAX)}…[line truncated]` : line}`;
+    if (size + row.length + 1 > READ_CHARS_MAX) {
+      if (limit !== undefined) {
+        return { text: `Error: the requested range (offset ${start}, limit ${limit}) is more than ${READ_CHARS_MAX} characters, exceeding the ${READ_CHARS_MAX}-character limit per read -- reduce limit and retry`, isError: true };
+      }
+      shownEnd = n - 1;
+      break;
+    }
+    cutLine ||= long;
+    out.push(row);
+    size += row.length + 1;
   }
-  return out.join("\n");
+  let text = out.join("\n");
+  if (limit === undefined && shownEnd < total) {
+    text += `\n\n[PARTIAL: showing lines ${start}-${shownEnd} of ${total} total lines in ${name}. Call again with offset=${shownEnd + 1} to continue.]`;
+  }
+  if (cutLine) text += `\n[one or more lines exceeded ${LINE_MAX} characters and were truncated]`;
+  return { text, isError: false };
 }
 
 function onAbort(signal: AbortSignal, fn: () => void): Unsubscribe {
