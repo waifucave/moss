@@ -182,6 +182,16 @@ export class TreeTools {
       switch (tool as TreeToolName) {
         case "Read": {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
+          // A picture or a PDF: the runtime's own Read shows these from this computer's disk (an image as an image, a PDF
+          // as its note), by the file's extension; that code isn't reachable for another computer's bytes yet, so the
+          // bot is told how to bring the file here, where Read shows it as it shows its own.
+          const kind = shownLocallyAs(path);
+          if (kind !== undefined) {
+            const st = await tree.stat(path, opts);
+            if (!st) throw new ContractError("not_found", `${path} doesn't exist`);
+            const self = this.#o.directory.self();
+            throw new ContractError("invalid", `${path} is ${kind} (${st.size} bytes) on ${where(path)}; Read shows ${kind === "a PDF" ? "a PDF" : "a picture"} only from this computer's own disk for now. Copy it here with Bash: cp ${path} home/${self}/… and Read the copy.`, { reason: "shown_locally", bytes: st.size });
+          }
           const data = await tree.readPart(path, { ...opts, encoding: "utf8" }).catch((e: unknown) => {
             // Not text (the holder checks the bytes before decoding): said with the way that does copy it.
             if (isContractError(e) && /is not a text file \(\d+ bytes\)$/.test(e.message)) {
@@ -376,6 +386,16 @@ function numbered(body: string, path: string, offset?: number, limit?: number): 
   }
   if (cutLine) text += `\n[one or more lines exceeded ${LINE_MAX} characters and were truncated]`;
   return { text, isError: false };
+}
+
+/** The extensions the runtime's own Read shows as something other than text (agent runtime `read.ts`: `IMAGE_MIME`,
+ *  and `.pdf`), and what it shows them as. */
+const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif", ".heic"]);
+export function shownLocallyAs(path: string): "an image" | "a PDF" | undefined {
+  const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+  const dot = name.lastIndexOf(".");
+  const ext = dot <= 0 ? "" : name.slice(dot);
+  return IMAGE_EXTS.has(ext) ? "an image" : ext === ".pdf" ? "a PDF" : undefined;
 }
 
 function onAbort(signal: AbortSignal, fn: () => void): Unsubscribe {

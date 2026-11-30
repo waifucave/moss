@@ -53,6 +53,22 @@ describe("Read on another computer", () => {
     expect((await studio.node.tools.run("Read", { file_path: "home/Laptop1/w/latin.txt" }, { ...ctx, callId: "c3" })).isError).toBe(true);
   });
 
+  test("a picture or a PDF on another computer: told to copy it here, where Read shows it; the copy is byte for byte", async () => {
+    const { studio, laptop } = await two();
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3]);
+    writeFileSync(join(laptop.home, "p.PNG"), png);
+    writeFileSync(join(laptop.home, "d.pdf"), "%PDF-1.4 text-ish\n");
+    const r = await studio.node.tools.run("Read", { file_path: "home/Laptop1/p.PNG" }, ctx);
+    expect(r.isError).toBe(true);
+    expect((r.output as { message: string }).message).toBe("home/Laptop1/p.PNG is an image (15 bytes) on Laptop1; Read shows a picture only from this computer's own disk for now. Copy it here with Bash: cp home/Laptop1/p.PNG home/Studio/… and Read the copy.");
+    const d = await studio.node.tools.run("Read", { file_path: "home/Laptop1/d.pdf" }, { ...ctx, callId: "c2" });
+    expect((d.output as { message: string }).message).toStartWith("home/Laptop1/d.pdf is a PDF (18 bytes) on Laptop1; Read shows a PDF only");
+    if (process.platform === "win32") return;
+    const cp = await studio.node.tools.run("Bash", { command: "cp home/Laptop1/p.PNG home/Studio/p.PNG" }, { ...ctx, callId: "c3", cwd: "home/Studio" });
+    expect(cp.isError).toBe(false);
+    expect(new Uint8Array(readFileSync(join(studio.home, "p.PNG")))).toEqual(png);
+  });
+
   test("2,500 lines: 2,000 and the line saying how to read the rest; exactly 2,000: no such line", async () => {
     const { studio, laptop } = await two();
     writeFileSync(join(laptop.home, "long.txt"), lines(2500));
