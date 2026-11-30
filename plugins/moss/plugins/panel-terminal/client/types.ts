@@ -17,6 +17,8 @@ export interface TerminalTab {
   title: string;
   /** The process ended; its output stays. */
   exited?: { code: number };
+  /** Its shell runs on pipes, without a console (Windows without its pseudo-console helper): the panel says so once. */
+  pipes?: boolean;
 }
 
 export interface TerminalPanelProps {

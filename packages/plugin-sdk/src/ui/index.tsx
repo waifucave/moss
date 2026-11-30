@@ -806,9 +806,10 @@ function terminalApi(mount: string, pluginId: string): NonNullable<PluginApi["te
     onData: (terminalId, fn) => {
       subscribe(mount, pluginId, "computers");
       return onApiEvent(pluginId, (method, params) => {
-        const e = params as { type?: unknown; terminalId?: unknown; data?: unknown; exited?: { code: number | null } } | undefined;
+        const e = params as { type?: unknown; terminalId?: unknown; data?: unknown; exited?: { code: number | null }; pipes?: unknown } | undefined;
         if (method !== "core.event" || e?.type !== "terminal_output" || e.terminalId !== terminalId) return;
-        fn(typeof e.data === "string" ? e.data : "", e.exited);
+        if (e.pipes === true) fn(typeof e.data === "string" ? e.data : "", e.exited, true);
+        else fn(typeof e.data === "string" ? e.data : "", e.exited);
       });
     },
     resize: (terminalId, cols, rows) => api<void>("terminal.resize", { terminalId, cols, rows }).then(() => undefined),

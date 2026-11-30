@@ -30,7 +30,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
   const offOutput = o.terminals.onOutput((out) => {
     const conn = owners.get(out.terminalId);
     if (!conn) return;
-    o.coreEvent({ type: "terminal_output", terminalId: out.terminalId, data: out.data, ...(out.exited ? { exited: out.exited } : {}) }, { to: (c) => c === conn });
+    o.coreEvent({ type: "terminal_output", terminalId: out.terminalId, data: out.data, ...(out.exited ? { exited: out.exited } : {}), ...(out.pipes ? { pipes: true as const } : {}) }, { to: (c) => c === conn });
     if (out.exited) {
       owners.delete(out.terminalId);
       conn.follows.delete(followKey(out.terminalId));

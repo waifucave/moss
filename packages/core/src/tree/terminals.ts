@@ -28,6 +28,9 @@ export interface TerminalOutput {
   terminalId: string;
   data: string;
   exited?: { code: number | null };
+  /** The shell runs on pipes, without a console (Windows without moss-conpty): on a frame of its own when that is known,
+   *  then on every frame after it. */
+  pipes?: true;
 }
 
 /** The most one write carries (B's `TERMINAL_WRITE_MAX`). */
@@ -148,11 +151,12 @@ export class LocalTerminals {
   }
 
   /** Windows: the shell on a pseudo-console through the helper, or on pipes when there is none or it can't start one. */
-  #windowsShell(cmd: string[], cwd: string, env: Record<string, string>, size: { cols: number; rows: number }, emit: (data: string) => void, done: (code: number | null) => void): ShellPort {
+  #windowsShell(cmd: string[], cwd: string, env: Record<string, string>, size: { cols: number; rows: number }, emit: (data: string) => void, done: (code: number | null) => void, onPipes: () => void): ShellPort {
     const helper = this.#helper();
     const program = cmd[0] === undefined ? null : isAbsoluteProgram(cmd[0]) ? cmd[0] : Bun.which(cmd[0], { PATH: env.PATH ?? env.Path ?? "" });
     if (helper === null || program === null || !isAbsoluteProgram(program)) {
       this.#pipesNote(helper === null ? "no moss-conpty beside the engine" : `the shell ${JSON.stringify(cmd[0] ?? "")} has no absolute path`);
+      onPipes();
       return pipeShell(cmd, cwd, env, emit, done);
     }
     let port: ShellPort | undefined;
@@ -160,6 +164,7 @@ export class LocalTerminals {
       binary: helper, cmd: [program, ...cmd.slice(1)], cwd, env, cols: size.cols, rows: size.rows, onData: emit, onExit: done,
       onFallback: (why, pending) => {
         this.#pipesNote(why);
+        onPipes();
         port = pipeShell(cmd, cwd, env, emit, done);
         for (const d of pending) port.write(d);
       },
@@ -179,14 +184,17 @@ export class LocalTerminals {
     const { cmd, env } = this.#launch(cwd);
     const dec = new TextDecoder();
     let entry!: Open;
+    // A Windows shell on pipes (no console): every frame from then on says so, so a panel that subscribes late still hears it.
+    let pipes = false;
+    const mark = (): { pipes?: true } => (pipes ? { pipes: true } : {});
     const emit = (data: string) => {
       if (data.includes(BRACKET_ON)) entry.bracketed = true;
       if (data.includes(BRACKET_OFF)) entry.bracketed = false;
-      output({ terminalId: id, data });
+      output({ terminalId: id, data, ...mark() });
     };
     const done = (code: number | null) => {
       if (!this.#open.delete(id)) return;
-      output({ terminalId: id, data: "", exited: { code } });
+      output({ terminalId: id, data: "", exited: { code }, ...mark() });
     };
     if (hostOs() !== "windows" && typeof Bun.Terminal === "function") {
       const proc = Bun.spawn(cmd, {
@@ -203,7 +211,11 @@ export class LocalTerminals {
     } else {
       // Windows: no PTY in Bun, so a pseudo-console through the helper beside the engine (pipes without it).
       entry = { id, device, session, bracketed: false, write: () => {}, resize: () => {}, close: () => {} };
-      const shell = this.#windowsShell(cmd, cwd, env, size, emit, done);
+      const shell = this.#windowsShell(cmd, cwd, env, size, emit, done, () => {
+        pipes = true;
+        // And a frame of its own at once, for a shell that prints nothing until it is typed into.
+        setTimeout(() => { if (this.#open.has(id)) output({ terminalId: id, data: "", pipes: true }); }, 0);
+      });
       entry.write = (d) => shell.write(d);
       entry.resize = (c, r) => shell.resize(c, r);
       entry.close = () => shell.close();
@@ -295,6 +307,7 @@ const PeerOutput = z.object({
   terminalId: TerminalId,
   data: z.string().max(OUTPUT_CHUNK_MAX),
   exited: z.object({ code: z.number().int().nullable() }).optional(),
+  pipes: z.literal(true).optional(),
 });
 
 /** Paces one terminal's output to another computer at `rate` bytes a second, in order, with its exit last. Output
@@ -310,10 +323,16 @@ export function outputPacer(
   let queued = 0;
   let dropped = false;
   let exited: TerminalOutput["exited"];
+  let pipes: false | "due" | "said" = false;
   let id = "";
   let timer: ReturnType<typeof setInterval> | null = null;
   const perTick = Math.max(1, Math.floor((rate * OUTPUT_TICK_MS) / 1000));
   const tick = () => {
+    if (pipes === "due") {
+      send({ terminalId: id, data: "", pipes: true });
+      pipes = "said";
+    }
+    const mark = pipes ? { pipes: true as const } : {};
     let budget = perTick;
     let out = "";
     while (queue.length && budget > 0 && out.length < OUTPUT_CHUNK_MAX) {
@@ -325,13 +344,13 @@ export function outputPacer(
       else queue[0] = head.slice(take);
     }
     queued -= out.length;
-    if (out) send({ terminalId: id, data: out });
+    if (out) send({ terminalId: id, data: out, ...mark });
     if (queue.length === 0) {
       if (dropped) {
-        send({ terminalId: id, data: "\r\n[moss: some output was dropped; the terminal printed faster than it could be sent]\r\n" });
+        send({ terminalId: id, data: "\r\n[moss: some output was dropped; the terminal printed faster than it could be sent]\r\n", ...mark });
         dropped = false;
       }
-      if (exited !== undefined) send({ terminalId: id, data: "", exited });
+      if (exited !== undefined) send({ terminalId: id, data: "", exited, ...mark });
       if (timer) clearInterval(timer);
       timer = null;
     }
@@ -339,6 +358,7 @@ export function outputPacer(
   return (o) => {
     id = o.terminalId;
     if (o.exited) exited = o.exited;
+    if (o.pipes && pipes === false) pipes = "due";
     if (o.data) {
       if (queued + o.data.length > backlog) dropped = true;
       else {

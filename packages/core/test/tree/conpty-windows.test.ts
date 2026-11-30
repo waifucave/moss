@@ -26,11 +26,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 class Term {
   raw = "";
   exited: { code: number | null } | undefined;
+  /** Whether any frame said the shell runs on pipes (the panel's one line). */
+  pipes = false;
   readonly id: string;
   constructor(readonly t: LocalTerminals, size = { cols: 100, rows: 30 }) {
     this.id = t.open(tmpdir(), size, { device: null }, (o) => {
       this.raw += o.data;
       if (o.exited) this.exited = o.exited;
+      if (o.pipes) this.pipes = true;
       if (/\u001b\[6n/.test(o.data)) void t.write(this.id, "\u001b[1;1R").catch(() => {});
       if (/\u001b\[0?c/.test(o.data)) void t.write(this.id, "\u001b[?1;0c").catch(() => {});
     });
@@ -98,6 +101,7 @@ describe.skipIf(!ON)("the terminal on a Windows pseudo-console (moss-conpty)", (
       const r = await term.run("'REDIR=' + [Console]::IsOutputRedirected + ',' + [Console]::IsInputRedirected", /REDIR=(\w+),(\w+)/);
       console.log(`conpty: ${r[0]}`);
       expect([r[1], r[2]]).toEqual(["False", "False"]);
+      expect(term.pipes).toBe(false);
       const tty = await term.run(`& '${process.execPath}' -e "console.log('TT' + 'Y=' + process.stdout.isTTY + ',' + process.stdin.isTTY)"`, /TTY=(\w+),(\w+)/);
       console.log(`conpty: ${tty[0]}`);
       expect([tty[1], tty[2]]).toEqual(["true", "true"]);
@@ -191,6 +195,8 @@ describe.skipIf(!ON)("the terminal on a Windows pseudo-console (moss-conpty)", (
         const term = new Term(t);
         const r = await term.run("'RE' + 'DIR=' + [Console]::IsOutputRedirected", /REDIR=(\w+)/);
         expect(r[1]).toBe("True");
+        // The panel is told, for its one line.
+        expect(term.pipes).toBe(true);
         term.close();
       }
       console.log(`conpty: fallback said ${JSON.stringify(logged)}`);
@@ -209,6 +215,7 @@ describe.skipIf(!ON)("the terminal on a Windows pseudo-console (moss-conpty)", (
       const term = new Term(t);
       const r = await term.run("'RE' + 'DIR=' + [Console]::IsOutputRedirected", /REDIR=(\w+)/);
       expect(r[1]).toBe("True");
+      expect(term.pipes).toBe(true);
       console.log(`conpty: a broken helper said ${JSON.stringify(logged)}`);
       expect(logged.length).toBe(1);
       expect(logged[0]).toContain("moss-conpty");

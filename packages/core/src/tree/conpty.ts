@@ -72,29 +72,49 @@ export type HelperFrame =
 /** Reads the helper's frames out of its stdout's chunks. A frame it would never send (a length out of bounds, an unknown
  *  kind, a ready or exit of the wrong size) throws: the terminal then ends the helper. */
 export class HelperFrames {
-  #buf = new Uint8Array(0);
+  // The chunks not yet read, kept as they came: each byte is copied once, when its frame is whole (no growing buffer
+  // copied on every chunk).
+  #parts: Uint8Array[] = [];
+  #size = 0;
+
+  /** The next `n` bytes (`n` <= `#size`), taken out of the parts when `take`, else only looked at. */
+  #read(n: number, take: boolean): Uint8Array {
+    const out = new Uint8Array(n);
+    let got = 0;
+    let i = 0;
+    while (got < n) {
+      const part = this.#parts[i]!;
+      const use = Math.min(part.length, n - got);
+      out.set(part.subarray(0, use), got);
+      got += use;
+      if (!take) i++;
+      else if (use === part.length) this.#parts.shift();
+      else this.#parts[0] = part.subarray(use);
+    }
+    if (take) this.#size -= n;
+    return out;
+  }
 
   push(chunk: Uint8Array): HelperFrame[] {
-    const joined = new Uint8Array(this.#buf.length + chunk.length);
-    joined.set(this.#buf);
-    joined.set(chunk, this.#buf.length);
+    if (chunk.length > 0) {
+      this.#parts.push(chunk);
+      this.#size += chunk.length;
+    }
     const out: HelperFrame[] = [];
-    let at = 0;
-    while (joined.length - at >= 4) {
-      const len = new DataView(joined.buffer, joined.byteOffset + at, 4).getUint32(0);
+    while (this.#size >= 4) {
+      const len = new DataView(this.#read(4, false).buffer).getUint32(0);
       if (len === 0 || len > CONPTY_PAYLOAD_MAX + 1) throw new Error(`moss-conpty sent a frame of ${len} bytes`);
-      if (joined.length - at - 4 < len) break;
-      const kind = joined[at + 4]!;
-      const payload = joined.slice(at + 5, at + 4 + len);
-      at += 4 + len;
+      if (this.#size < 4 + len) break;
+      const whole = this.#read(4 + len, true);
+      const kind = whole[4]!;
+      const payload = whole.subarray(5);
       if (kind === K_DATA_OUT) out.push({ kind: "data", bytes: payload });
       else if ((kind === K_READY || kind === K_EXIT) && payload.length === 4) {
-        const n = new DataView(payload.buffer).getUint32(0);
+        const n = new DataView(whole.buffer, 5, 4).getUint32(0);
         out.push(kind === K_READY ? { kind: "ready", pid: n } : { kind: "exit", code: n });
       } else if (kind === K_REFUSED) out.push({ kind: "refused", reason: new TextDecoder().decode(payload).slice(0, 500) });
       else throw new Error(`moss-conpty sent a frame of kind ${kind}`);
     }
-    this.#buf = joined.slice(at);
     return out;
   }
 }

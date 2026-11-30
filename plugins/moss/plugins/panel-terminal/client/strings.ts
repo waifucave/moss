@@ -6,4 +6,5 @@ export const S = {
   output: (title: string) => `${title} output`,
   exited: (code: number) => `Exited with code ${code}`,
   leaveHint: "The terminal keeps Tab. F6 leaves it.",
+  noConsole: "This terminal is running without a console: no colours or full-screen programs.",
 };

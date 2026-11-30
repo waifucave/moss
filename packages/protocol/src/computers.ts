@@ -445,7 +445,7 @@ export const ComputerHelloEvent = coreEvent("computer_hello", {
   level: Level,
   tree: TreeRoots,
 });
-export const TerminalOutputEvent = coreEvent("terminal_output", { terminalId: TerminalId, data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional() });
+export const TerminalOutputEvent = coreEvent("terminal_output", { terminalId: TerminalId, data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional(), pipes: z.literal(true).optional() });
 
 export const COMPUTERS_EVENTS = {
   computerChanged: defineEvent({
@@ -486,6 +486,6 @@ export const COMPUTERS_EVENTS = {
   terminalOutput: defineEvent({
     type: "terminal_output", owner: "J", roles: ["app", "layer", "peer"], capability: "terminal", schema: TerminalOutputEvent, transient: true,
     fixture: { type: "terminal_output", ts: 1781270000000, terminalId: "term_1", data: "$ " },
-    doc: "A terminal's output; `exited` once its shell ends.",
+    doc: "A terminal's output; `exited` once its shell ends; `pipes` once when its shell runs on pipes instead of a console (Windows without its pseudo-console helper), for the panel to say so.",
   }),
 } as const;

@@ -2,6 +2,7 @@
 // the helper is found. The helper's own half is tested in Rust (native/conpty), and the two together on a Windows runner
 // (conpty-windows.test.ts).
 import { describe, expect, test } from "bun:test";
+import { outputPacer, type TerminalOutput } from "../../src/tree/terminals";
 import { bundledConptyBinary, conptyArgv, CONPTY_PAYLOAD_MAX, HelperFrames, inputFrames, isAbsoluteProgram, resizeFrame } from "../../src/tree/conpty";
 
 const asIs = (p: string): string => p;
@@ -60,6 +61,17 @@ describe("the frames from the helper", () => {
     expect(new HelperFrames().push(helperFrame("E", new TextEncoder().encode("no pseudo-console")))).toEqual([{ kind: "refused", reason: "no pseudo-console" }]);
   });
 
+  test("a frame of 1 MiB in many small chunks is read whole, each chunk taken once", () => {
+    const big = new Uint8Array(1 << 20).map((_, i) => i % 253);
+    const stream = new Uint8Array([...helperFrame("D", big), ...helperFrame("X", [0, 0, 0, 0])]);
+    const r = new HelperFrames();
+    const got = [];
+    for (let at = 0; at < stream.length; at += 4093) got.push(...r.push(stream.subarray(at, at + 4093)));
+    expect(got.length).toBe(2);
+    expect((got[0] as { bytes: Uint8Array }).bytes).toEqual(big);
+    expect(got[1]).toEqual({ kind: "exit", code: 0 });
+  });
+
   test("a frame the helper never sends throws", () => {
     expect(() => new HelperFrames().push(new Uint8Array([0, 0, 0, 0]))).toThrow();
     const tooLong = new Uint8Array(4);
@@ -68,6 +80,33 @@ describe("the frames from the helper", () => {
     expect(() => new HelperFrames().push(helperFrame("d", [1]))).toThrow();
     expect(() => new HelperFrames().push(helperFrame("R", [1, 2]))).toThrow();
     expect(() => new HelperFrames().push(helperFrame("X", [1, 2, 3, 4, 5]))).toThrow();
+  });
+});
+
+describe("a terminal on pipes says so to another computer too (the pacer)", () => {
+  test("the mark goes once on a frame of its own, then on every frame after it, the exit included", async () => {
+    const got: TerminalOutput[] = [];
+    const pace = outputPacer((o) => got.push(o));
+    pace({ terminalId: "t", data: "", pipes: true });
+    pace({ terminalId: "t", data: "hi", pipes: true });
+    pace({ terminalId: "t", data: "", exited: { code: 0 }, pipes: true });
+    const end = Date.now() + 5_000;
+    while (!got.some((o) => o.exited) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    expect(got).toEqual([
+      { terminalId: "t", data: "", pipes: true },
+      { terminalId: "t", data: "hi", pipes: true },
+      { terminalId: "t", data: "", exited: { code: 0 }, pipes: true },
+    ]);
+  });
+
+  test("a terminal on a console carries no mark", async () => {
+    const got: TerminalOutput[] = [];
+    const pace = outputPacer((o) => got.push(o));
+    pace({ terminalId: "t", data: "hi" });
+    pace({ terminalId: "t", data: "", exited: { code: 0 } });
+    const end = Date.now() + 5_000;
+    while (!got.some((o) => o.exited) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    expect(got.every((o) => o.pipes === undefined)).toBe(true);
   });
 });
 
