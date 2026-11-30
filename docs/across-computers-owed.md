@@ -131,8 +131,14 @@ reach, because it needs something that isn't in a test run.
     (macOS refuses the write). The sweep isn't used there: after the fact it can't tell the command's new files from
     the person's, and at fully automatic the roots are the whole home. A proper fix needs who made each file: an
     overlay upper layer for the write roots, or seccomp user notification on the creating calls.
-  - Windows: a peer's command writes only its own temp folder. The ruled design (Linux's rule, checked by identity)
-    is `docs/windows-peer-folder.md`; its code waits on lane WA's two branches in `win-fenced.ts`.
+  - Windows (lane PW, built from `docs/windows-peer-folder.md`; proven by unit tests and the `computers` unit's four folder
+    rows on the Windows job, not yet by a person's two computers): a peer's command writes its folder under Linux's rule
+    checked by identity (fence/peer-folder-windows.ts): the held entries the fence stamps are recorded by identity before
+    the run, the folder walked again after it (new links, planted held names, hard links to held files moved aside into a
+    quarantine on the folder's own volume; what can't be checked or moved puts the folder on an unchecked list in
+    `<mossHome>/run/peer-roots.json`, and no later peer call gets it), and the persistent grant forgotten after 10 idle
+    minutes, at the engine's stop, or at the next start after a crash. Owed: a way for the person to clear the unchecked
+    list (none in the apps or CLI yet), and the holder's notice in the apps (the log only, as on Linux).
 - **A bot committing on another computer.** Every `.git` is denied whole to a peer's command, as to a local bot's
   sandboxed one; a commit is the outside-the-sandbox card on the bot's own computer only. A peer's form of that card
   (on the holder, run as the person there) is not built. One backlog item for both.
