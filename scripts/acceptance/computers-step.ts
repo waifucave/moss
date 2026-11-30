@@ -10,6 +10,7 @@ export const COMPUTERS_PAIR_STEP = "computers: two engines, each with its own li
 export const COMPUTERS_READ_STEP = "computers: a bot on Alpha reads a file on Beta (home/Beta/…): the text only Beta's disk holds";
 export const COMPUTERS_WRITE_STEP = "computers: a bot on Alpha writes a file on Beta: it lands on Beta's disk, nothing in the bot's own folder";
 export const COMPUTERS_BASH_STEP = "computers: a bot on Alpha runs a command in a folder on Beta: its output names Beta's real folder and reads Beta's file";
+export const COMPUTERS_ROUTE_STEP = "computers: with the bot's shell on Beta, `cd home/Alpha && <write the home's top>` and a read of a dummy in .ssh run in its own shell under its level: nothing written, the dummy not visible, never the tree's executor";
 export const COMPUTERS_REFUSED_STEP = "computers: Beta refuses what no bot reaches: its run folder's token, its secrets file and another bot's memory never reach the bot on Alpha";
 export const COMPUTERS_CARD_STEP = "computers: at the default levels a write on Beta raises one card on Alpha naming Beta, answered yes as MOSS signs it, and lands on Beta's disk after the yes";
 export const COMPUTERS_CARD_NO_STEP = "computers: the same card answered no: nothing written on Beta, and the bot told the person said no";
@@ -21,7 +22,7 @@ export const COMPUTERS_OFFLINE_STEP = "computers: with Beta's engine stopped, a 
 
 export const COMPUTERS_STEPS = [
   COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_WRITE_STEP, COMPUTERS_BASH_STEP, COMPUTERS_REFUSED_STEP,
-  COMPUTERS_CARD_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP,
+  COMPUTERS_ROUTE_STEP, COMPUTERS_CARD_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP,
 ] as const;
 
 // The two-Mac check (scripts/xc/two-mac-check.ts): this unit's rows that a real network changes, run with Beta's engine
@@ -56,6 +57,7 @@ export const WORK_OUTSIDE_STEP = "work: a command on Beta writing outside its fo
 export const WORK_ENV_STEP = "work: a command's working folder and HOME on Beta, and a variable set in one call not seen by the next";
 export const WORK_STDIN_STEP = "work: a command on Beta reading stdin or asking for a tty returns, never hangs";
 export const WORK_LEVEL_STEP = "work: the computer's shared folder at the default level: Write, Edit and a command's write in home/Alpha/work, and a command's write in home/Beta/work, each with its card or refusal (facts)";
+export const WORK_ROUTES_STEP = "work: lane XC's C: at every level, a bot's `cd home/Alpha/… && <write>` (its folder, the home's top, a start file) and a read of a dummy in .ssh give exactly the fresh shell's result after its shell moved and visited Beta";
 export const WORK_REVERSE_STEP = "work: the reverse: a bot on Beta reads and writes on Alpha (a mixed round, one cp across computers)";
 export const WORK_ROUND_STEP = "rounds: six Reads in one model round, three on each computer: each result on its own call, and whether the Beta ones run together";
 export const WORK_ROUND_MISSING_STEP = "rounds: the same round with a file missing on Beta: the other five return, the error names Beta and the path";
@@ -65,7 +67,7 @@ export const WORK_ROUND_PICTURES_STEP = "rounds: one round reading a text file a
 export const WORK_ROUND_LOST_STEP = "rounds: Beta's engine stopped while a mixed round runs: the Alpha calls return, the Beta ones fail clearly, the turn goes on";
 export const TWO_MAC_WORK_STEPS = [
   WORK_TEXT_STEP, WORK_BINARY_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_KINDS_STEP, WORK_COPY_STEP, WORK_SIZE_STEP, WORK_WRITE_MAX_STEP, WORK_NAME_STEP, WORK_EDIT_STEP, WORK_FIND_STEP, WORK_PIPELINE_STEP,
-  WORK_OUTPUT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, WORK_CODER_STEP, WORK_OUTSIDE_STEP, WORK_ENV_STEP, WORK_STDIN_STEP, WORK_LEVEL_STEP, WORK_REVERSE_STEP,
+  WORK_OUTPUT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, WORK_CODER_STEP, WORK_OUTSIDE_STEP, WORK_ENV_STEP, WORK_STDIN_STEP, WORK_LEVEL_STEP, WORK_ROUTES_STEP, WORK_REVERSE_STEP,
   WORK_ROUND_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_PICTURES_STEP, WORK_ROUND_LOST_STEP,
 ] as const;
 
