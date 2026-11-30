@@ -568,13 +568,20 @@ export function withOwnRemoteReads(denyRead: readonly string[], mossHome: string
   return [...denyRead.filter((d) => !same(d, root)), ...patternsOtherThan(root, [p.basename(own)], platform)];
 }
 
-/** At the engine's start: every session's folder of copies emptied and removed, as at a session's end (what a crash
- *  left). File by file by its exact path (a file or a link unlinked, never followed), then each folder with a plain
- *  rmdir; never a recursive remove. A folder holding anything else stays, and is logged; a link where a folder should
- *  be is unlinked itself. `remote-reads/` itself stays. */
+/** At the engine's start, before any session: `remote-reads/` made (0700) when it isn't there, so it exists for every
+ *  command's whole life (on Linux a deny on a path that isn't there yet hides nothing: a command started before the
+ *  first copy would read the whole folder once it appeared); then every session's folder of copies emptied and
+ *  removed, as at a session's end (what a crash left). File by file by its exact path (a file or a link unlinked, never
+ *  followed), then each folder with a plain rmdir; never a recursive remove. A folder holding anything else stays, and
+ *  is logged; a link where a folder should be is unlinked itself. `remote-reads/` itself stays. */
 export function sweepRemoteReads(mossHome: string, os: Os, log: (line: string) => void): void {
   const root = remoteReadsRoot(mossHome, os);
   const p = os === "windows" ? win32 : posix;
+  try {
+    mkdirSync(root, { mode: 0o700 });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") { log(`the folder of copies ${root} couldn't be made: ${err instanceof Error ? err.message : String(err)}`); return; }
+  }
   try {
     const st = lstatSync(root);
     if (!st.isDirectory() || st.isSymbolicLink()) { log(`the folder of copies ${root} isn't a plain folder: left as it is`); return; }
