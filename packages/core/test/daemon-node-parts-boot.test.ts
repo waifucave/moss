@@ -113,10 +113,10 @@ describe("a terminal on a real daemon (the person's own shell, in a bot's conver
     node.terminals.onOutput((out) => { seen += out.data; });
     const t = await node.terminals.open({ computer: "Studio", cols: 80, rows: 24, session: LUNA.sessionId }, USER);
     await waitFor("the shell", () => seen.includes("ready"));
-    await node.terminals.write(t.terminalId, "hello from luna\n");
+    await node.terminals.write(t.terminalId, "hello from luna\n", { as: { kind: "user", client: "app" } as const });
     await waitFor("the echo", () => seen.includes("hello from luna"));
     // The daemon's one broker (INT, #292) asks: a card shows, and the paste waits for it.
-    const pasted = node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true }).catch((e: Error) => e);
+    const pasted = node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: { kind: "user", client: "app" } as const }).catch((e: Error) => e);
     await waitFor("the paste's card", () => broker.cards().length === 1);
     let settled = false;
     void pasted.then(() => (settled = true));
@@ -135,7 +135,7 @@ describe("a terminal on a real daemon (the person's own shell, in a bot's conver
     node.terminals.onOutput((out) => { seen += out.data; });
     const t = await node.terminals.open({ computer: "Studio", cols: 80, rows: 24, session: LUNA.sessionId }, USER);
     await waitFor("the shell", () => seen.includes("ready"));
-    await node.terminals.write(t.terminalId, "first line\nsecond line\n", { paste: true });
+    await node.terminals.write(t.terminalId, "first line\nsecond line\n", { paste: true, as: { kind: "user", client: "app" } as const });
     await waitFor("the paste", () => seen.includes("second line"));
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ kind: "confirm", computers: ["Studio"], fields: { command: { type: "list", items: ["first line", "second line"] } } });

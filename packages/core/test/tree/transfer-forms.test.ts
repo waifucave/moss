@@ -4,10 +4,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bashFailed, elsewhereHint } from "../../src/tree/route";
+import { bashFailed, elsewhereHint, treeBashFailed } from "../../src/tree/route";
 import { simpleWords, transferParse, TRANSFER_GLOB_MAX } from "../../src/tree/tools";
 import { Cluster } from "./cluster-support";
 import { JUDGED } from "./here-support";
+import { mintHereJudge } from "../../src/tree/here-judge";
 
 let cluster: Cluster;
 afterEach(() => cluster?.close());
@@ -33,6 +34,13 @@ describe("transferParse", () => {
     expect(transferParse("cp -u a b", "\0")).toBeNull();
     expect(transferParse("cat home/Beta/a", "\0")).toBeNull();
     expect(transferParse("cp home/Beta/a home/Alpha/ && ls", "\0")).toBeNull();
+    // A newline ends the command (the review's should-fix 5), in quotes too; a trailing one is only the line's end.
+    expect(transferParse("cp home/Beta/a home/Alpha/x\nrm -rf home/Alpha/c", "\0")).toBeNull();
+    expect(transferParse("cp home/Beta/a home/Alpha/x\r\nls", "\0")).toBeNull();
+    expect(transferParse("cp 'home/Beta/a\nb' home/Alpha/", "\0")).toBeNull();
+    expect(transferParse("cp home/Beta/a\u2028home/Alpha/", "\0")).toBeNull();
+    expect(transferParse("cp home/Beta/a home/Alpha/\n", "\0")).toMatchObject({ sources: [{ path: "home/Beta/a", glob: false }], to: "home/Alpha" });
+    expect(transferParse("cp\thome/Beta/a\thome/Alpha/", "\0")).toMatchObject({ to: "home/Alpha" });
   });
 });
 
@@ -76,6 +84,30 @@ describe("cp and mv between computers", () => {
     // A flag it doesn't take: refused by name, nothing copied.
     expect(await run(8, "cp -u home/Laptop1/w/c.md home/Studio/in/")).toMatchObject({ isError: true, output: "cp between computers takes -r, -a, -f, -p, -n, -i and -v; not -u" });
     expect(existsSync(join(studio.home, "in", "c.md"))).toBe(false);
+    // Sources on both computers into this one: the ones here go in the session's own shell, so a command of their own.
+    writeFileSync(join(studio.home, "here.txt"), "here");
+    expect(await run(9, "cp home/Studio/here.txt home/Laptop1/w/b.txt home/Studio/in/")).toMatchObject({ isError: true, output: "cp: some sources are on this computer and the destination is too: copy this computer's sources in a separate command (nothing was copied)" });
+    // Every end here: the session's own shell (refused before the transfer is read, as any command here is).
+    expect(await run(10, "cp home/Studio/here.txt home/Studio/in/")).toMatchObject({ isError: true, output: { error: "refused" } });
+  });
+
+  test("several sources failing part-way say what was done and where it stopped", async () => {
+    if (process.platform === "win32") return;
+    const { studio, laptop } = await two();
+    mkdirSync(join(laptop.home, "w"), { recursive: true });
+    for (const n of ["a.txt", "b.txt", "c.txt"]) writeFileSync(join(laptop.home, "w", n), n);
+    mkdirSync(join(studio.home, "in"), { recursive: true });
+    // b.txt's place there is taken by a folder after the plan is made: copy a, then stop at b.
+    let calls = 0;
+    const judged = { ...ctx(1), here: mintHereJudge("test", async (op) => {
+      if (op.effect === "write" && op.top === false && ++calls === 2) mkdirSync(join(studio.home, "in", "b.txt", "x"), { recursive: true });
+    }) };
+    const r = await studio.node.tools.run("Bash", { command: "mv home/Laptop1/w/a.txt home/Laptop1/w/b.txt home/Laptop1/w/c.txt home/Studio/in" }, judged);
+    expect(r.isError).toBe(true);
+    expect(r.output).toStartWith("mv: done: home/Laptop1/w/a.txt; stopped at home/Laptop1/w/b.txt: ");
+    expect(readFileSync(join(studio.home, "in", "a.txt"), "utf8")).toBe("a.txt");
+    expect(existsSync(join(laptop.home, "w", "a.txt"))).toBe(false);
+    expect(existsSync(join(laptop.home, "w", "c.txt"))).toBe(true);
   });
 
   test("a pattern past the bound is refused with what to do", () => {
@@ -101,7 +133,16 @@ describe("the line a failed command gets when it names another computer's path",
     // Failed or not, as each runner says it.
     expect(bashFailed("(no stdout)\n[stderr]\ncat: x: No such file\n[exit 1]\n[sandbox]")).toBe(true);
     expect(bashFailed("hi\n[exit 0]\n[sandbox]")).toBe(false);
-    expect(bashFailed("cat: x: No such file\nExit code 1")).toBe(true);
+    expect(bashFailed("cat: x: No such file\n\n[exit 2]\n")).toBe(true);
+    expect(bashFailed("[timed out after 120000ms]\n[sandbox: sandboxed]")).toBe(true);
     expect(bashFailed("done")).toBe(false);
+    // Only the runtime's trailer: a line the command printed itself never counts (the review's nit).
+    expect(bashFailed("[exit 1]\nok\n[exit 0]\n[sandbox]")).toBe(false);
+    expect(bashFailed("cat: x: No such file\nExit code 1")).toBe(false);
+    // Another computer's result: from its status, never its text.
+    expect(treeBashFailed({ stdout: "[exit 1]", stderr: "", code: 0 })).toBe(false);
+    expect(treeBashFailed({ stdout: "", stderr: "x", code: 1 })).toBe(true);
+    expect(treeBashFailed({ stdout: "", code: 0, timedOut: true })).toBe(true);
+    expect(treeBashFailed({ error: "refused", message: "no" })).toBe(true);
   });
 });

@@ -522,8 +522,8 @@ export class TerminalRouter {
   }
 
   /** `as`: who writes; a session never does (a terminal takes the person's key presses and pastes alone). */
-  async write(terminalId: string, data: string, opts: { paste?: boolean; as?: Caller } = {}): Promise<void> {
-    if (opts.as?.kind === "session") throw new ContractError("refused", "a session writes into no terminal; it takes the person's own key presses and pastes");
+  async write(terminalId: string, data: string, opts: { paste?: boolean; as: Caller }): Promise<void> {
+    if (opts.as.kind === "session") throw new ContractError("refused", "a session writes into no terminal; it takes the person's own key presses and pastes");
     const r = this.#remote.get(terminalId);
     if (!r) return this.#o.local.terminals.write(terminalId, data, opts.paste === true ? { paste: true } : {});
     await this.#request(r, "terminal.write", { terminalId, data, ...(opts.paste ? { paste: true } : {}), ...(r.session ? { session: r.session } : {}) });

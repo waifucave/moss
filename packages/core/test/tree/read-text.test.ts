@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isText } from "../../src/tree/holder";
-import { TREE_TOOLS } from "../../src/tree/tools";
+import { decodeCounting, TREE_TOOLS } from "../../src/tree/tools";
 import { Cluster } from "./cluster-support";
 import { JUDGED } from "./here-support";
 
@@ -138,5 +138,14 @@ describe("Read on another computer", () => {
     expect((TREE_TOOLS as readonly string[]).includes("LS")).toBe(false);
     const { studio } = await two();
     expect(studio.node.tools.owns("LS", { path: "home/Laptop1" })).toBe(false);
+  });
+});
+
+describe("decodeCounting: the one decode, and the bytes it showed as U+FFFD", () => {
+  test("bad bytes counted, the file's own U+FFFD not, a BOM kept", () => {
+    expect(decodeCounting(Buffer.from("plain"))).toEqual({ text: "plain", replaced: 0 });
+    expect(decodeCounting(Buffer.from([0x61, 0xff, 0x62, 0xfe]))).toEqual({ text: "a\uFFFDb\uFFFD", replaced: 2 });
+    expect(decodeCounting(Buffer.concat([Buffer.from("x\uFFFDy"), Buffer.from([0xc3])]))).toEqual({ text: "x\uFFFDy\uFFFD", replaced: 1 });
+    expect(decodeCounting(Buffer.from([0xef, 0xbb, 0xbf, 0x61])).text).toBe("\uFEFFa");
   });
 });
