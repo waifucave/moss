@@ -43,12 +43,24 @@ const appPeer = (peer: PeerFacts): boolean => peer.pid !== null && (peer.pid ===
 // pair and call each other over the real link and nothing leaves the machine. Read here only: the product's own
 // startup reads no such variable.
 const linkBin = process.env.MOSS_ACCEPTANCE_LINK_BIN;
+// The two-Mac check (scripts/xc/two-mac-check.ts) alone sets MOSS_ACCEPTANCE_LINK_HOST: its two engines are on two Macs, so
+// each link binds this Mac's Tailscale address. Loopback or one Tailscale address only (two-mac-limits.ts), never every
+// interface; anything else and this daemon doesn't start.
+const linkHost = process.env.MOSS_ACCEPTANCE_LINK_HOST ?? "127.0.0.1";
+if (linkHost !== "127.0.0.1") {
+  const { linkBindProblem } = await import("../xc/two-mac-limits");
+  const problem = linkBindProblem(linkHost);
+  if (problem !== undefined) {
+    console.error(`acceptance daemon: refusing MOSS_ACCEPTANCE_LINK_HOST: ${problem}`);
+    process.exit(2);
+  }
+}
 const publicTime = { sample: async () => ({ offsetMs: 37.5 + Math.random(), rttMs: 1.25 }) };
 const links = linkBin !== undefined && linkBin !== ""
   ? {
     // A port the run picked (MOSS_ACCEPTANCE_LINK_PORT), so an engine the run starts again on the same home comes back on
     // the same loopback address: with no relay and no lookup, a peer reaches it only where it was. Otherwise any port.
-    binary: linkBin, sidecar: { relay: "disabled" as const, n0Lookup: false, bind: `127.0.0.1:${/^\d{1,5}$/.test(process.env.MOSS_ACCEPTANCE_LINK_PORT ?? "") ? process.env.MOSS_ACCEPTANCE_LINK_PORT : "0"}` },
+    binary: linkBin, sidecar: { relay: "disabled" as const, n0Lookup: false, bind: `${linkHost}:${/^\d{1,5}$/.test(process.env.MOSS_ACCEPTANCE_LINK_PORT ?? "") ? process.env.MOSS_ACCEPTANCE_LINK_PORT : "0"}` },
     // Two daemons on one machine: each its own computer name (Alpha, Beta), never the machine's one for both.
     self: { name: process.env.MOSS_ACCEPTANCE_COMPUTER_NAME || "Alpha", kind: "desktop" as const, os: process.platform === "darwin" ? "macos" as const : "linux" as const },
     handshake: null, account: null, driver: false as const, watch: () => () => {}, publicTime,

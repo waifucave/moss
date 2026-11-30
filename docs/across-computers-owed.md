@@ -41,11 +41,26 @@ reach, because it needs something that isn't in a test run.
 - **Two machines on a real network.** Every proof runs both engines on one machine. A call to another computer across a
   real LAN, with its latency and its drops (a link that goes and comes back mid-call, a computer that sleeps), is
   unproven; "computer offline" is proven only for an engine stopped on the same machine.
+
+  **The two-Mac check** (`scripts/xc/two-mac-check.ts`, lane XC) is the run that closes this item once it has been run
+  between two Macs. It pairs one engine on each Mac over Tailscale (a direct path, the same user on both, driven from one
+  Mac over ssh with BatchMode). It then checks that:
+  - a bot's command runs on the other Mac;
+  - a command writes its folder there after the holder's card;
+  - the engine ended mid-command gives a clear error in time;
+  - the next call works once the engine is back;
+  - and it measures the latency of a call and of a streamed command.
+
+  `--peer localhost-sim` runs the same steps on one Mac. What it can't close:
+  - a computer that sleeps (no step puts a Mac to sleep);
+  - two different routers: a Tailscale direct path between two Macs on one LAN is not the hole punching of the next item;
+  - the n0 or MOSS relays: the run binds each engine's link to its Tailscale address with no relay and no lookup.
 - **Two NATs.** Two computers each behind its own NAT, reaching each other by hole punching or a relay: unproven.
 - **A phone signing a holder's card.** In the proofs, a holder's card (a write at the holder's default level, a transfer
   between two computers) is answered in one of two ways: by a test phone key, or by the harness signing as MOSS does
   (MOSS's own program key, registered as the app registers it). A real phone that shows the card and signs the answer
-  with its own key, checked by the holder, is unproven.
+  with its own key, checked by the holder, is unproven. The two-Mac check answers the holder's card as MOSS on the other
+  Mac, so it doesn't close this item either.
 - **Two Windows machines.** The `computers` unit runs on macOS and Linux, and on Windows with both engines on one
   runner (the `computers-windows` choice of a dispatched run, `scripts/ci/lane start --only computers-windows`; it
   isn't part of a push's run). Two Windows computers on a real network are unproven, as in the first item.

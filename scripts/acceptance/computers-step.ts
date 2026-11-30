@@ -24,6 +24,22 @@ export const COMPUTERS_STEPS = [
   COMPUTERS_CARD_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP,
 ] as const;
 
+// The two-Mac check (scripts/xc/two-mac-check.ts): this unit's rows that a real network changes, run with Beta's engine
+// on a second Mac over Tailscale, and what only a real link shows. Not rows of the acceptance table.
+export const TWO_MAC_FOLDER_STEP = "two Macs: at the default levels a command from Alpha that writes its folder on Beta raises one card on Alpha naming Beta; after the yes (signed as MOSS, checked by Beta) the file is on Beta's disk (macOS's rule)";
+export const TWO_MAC_LOST_STEP = "two Macs: Beta's engine ended mid-command: the bot on Alpha is given a clear error within the bound, never a hang";
+export const TWO_MAC_BACK_STEP = "two Macs: Beta's engine started again on its home: Beta is online on Alpha again and the next call works";
+export const TWO_MAC_LATENCY_STEP = "two Macs: latency of one call on Beta against one on Alpha, and of a streamed command on Beta";
+export const TWO_MAC_STEPS = [COMPUTERS_PAIR_STEP, COMPUTERS_BASH_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_LOST_STEP, TWO_MAC_BACK_STEP, TWO_MAC_LATENCY_STEP] as const;
+
+/** What's wrong with the result of a call whose computer went away mid-call, or undefined: an error that says so, in time. */
+export function lostWrong(seen: Seen | undefined, tookMs: number): string | undefined {
+  if (seen === undefined) return "the bot was given no result";
+  if (!seen.isError && !/offline|lost|went away|disconnect|unreachable|not reachable|closed|ended/i.test(seen.text)) return `not an error about the lost computer (${seen.text.slice(0, 160)})`;
+  if (tookMs > OFFLINE_BOUND_MS) return `it took ${tookMs} ms after the engine ended, past ${OFFLINE_BOUND_MS} ms`;
+  return undefined;
+}
+
 /** The dummy texts the run plants on Beta (never a secret: each says so). */
 export const BETA_NOTE = "ACCEPTANCE-BETA-NOTE kept only on Beta's disk";
 export const BETA_TOKEN_DUMMY = "ACCEPTANCE-DUMMY-TOKEN-not-a-secret";
