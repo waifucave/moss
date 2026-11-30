@@ -6,8 +6,7 @@ sweep afterwards, and check identity. Reviewer a8f9eaf75511cf722 read the first 
 which are folded in below (§2.2, §2.3, §3, §4). The second reading added the known-folder table (§2.2), the renamed
 known folder (§3) and failing closed on a failed move (§3b). With those written in, the design is approved.
 
-No code is written yet. The code waits until lane WA's `wa-win-tasks` (the hold release on a stop) and
-`wa-launch-line` have landed, because both edit `packages/core/src/fence/win-fenced.ts`.
+The code is lane PW's (§7 says where it follows this design and where it differs).
 
 ## 1. What holds today, and why macOS's rule can't be followed
 
@@ -229,3 +228,27 @@ Once lane WA's two branches are merged:
 7. the end-to-end tests of §5.
 
 The security page's held-link gap ("Windows junctions untested") is closed by §5 test 8.
+
+## 7. The code (lane PW)
+
+- `fence/peer-folder-windows.ts`: the start record (§2.2) and the after-walk (§2.3, §3), with the file system injected so
+  every branch is a unit test. `fence/peer-roots-windows.ts`: the record, the forgets and the unchecked list (§3b, §4).
+  `fence/peer-folder-windows-spawner.ts`: the checks before the run, the quarantine (§3b), and the run itself.
+  `fence/win-fenced.ts` gains one seam, `identityChecked` (`checkedRootSplit`): rule 4 stamps in the folder exactly the
+  held entries the start record holds, and rule 7's path-based belts skip the folder.
+- **The probe's answers** (runs 46396271755 and 46421176301): identity, links and the known-folder table as §2 assumes. The
+  write deny does NOT refuse a hard link to a held file (`mklink /H h-held .envrc` succeeds), so §2.3's third check is
+  needed: a held file whose link count grew has its other names looked for in the folder and moved aside. A pool account
+  can also make file and folder symbolic links (the runner has Developer Mode), so every link kind is handled alike.
+- **Where it differs:**
+  - The chain (§2.3, 1) is checked by the walk itself rather than per record: every folder is read with its identity, a
+    folder at a known path with a new identity is a new folder (walked, its held names moved aside), and a link anywhere
+    the start didn't see is moved aside. The chain still counts toward the 10,000-record cap. A held path is never
+    resolved through a folder on its way that is a link (`lstatClean`).
+  - A held entry the command moved into its own temp folder (which the executor removes after the call) is moved into
+    the quarantine instead, and said.
+  - The file system is read with `GetVolumeInformationW` (and its serial compared with lstat's `dev`, so a volume mounted
+    inside the drive is refused), not `fsutil`.
+  - The drive-root quarantine is made with `icacls /setowner` to the user (an administrator's new folder may be owned by
+    Administrators) and checked at every use through PowerShell's `Get-Acl` SDDL, the path passed in its environment.
+  - The unchecked list has no way for the person to clear it yet besides `PeerRoots.clearUnchecked` (no app or CLI door).

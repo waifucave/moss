@@ -140,7 +140,7 @@ import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP,
 import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
-import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
+import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
 import { placeOAuthFixture, startFakeOAuth, type FakeOAuth } from "./fake-oauth";
@@ -4237,14 +4237,12 @@ async function computersRun(): Promise<void> {
       if (!r.text.startsWith("now on Beta: home/Beta/project")) fail(`the result's first line doesn't say where the shell now is (${r.text.split("\n")[0]})`);
       // Step 3b at fully automatic: no card ever; a command that writes gets Beta's folder only on its reviewer's
       // "safe", and this engine has no model to judge it, so it runs with only its own temp folder, and says why.
-      // A Windows holder gives a peer's command no folder at all for now (fence/peer-floor.ts), and says that; a Linux
-      // holder follows macOS's rule (fence/peer-folder-linux.ts).
+      // A Linux holder follows macOS's rule (fence/peer-folder-linux.ts), a Windows one too (fence/peer-folder-windows.ts).
       const write = await callOn("Bash", { command: "cd home/Beta/project && echo from-alpha > bash-write.txt", description: "write a file" });
       const landed = join(betaUser, "project", "bash-write.txt");
       if (write === undefined) return fail("the writing command was given no result");
       if (existsSync(landed)) fail("a command Beta's reviewer couldn't judge wrote Beta's folder at fully automatic");
-      const reason = process.platform === "win32" ? "Beta runs another computer's commands only in their own temp folder on Windows for now"
-        : "Beta's reviewer couldn't judge this command";
+      const reason = "Beta's reviewer couldn't judge this command";
       // The reason comes last in the result, after the command's own output: shown from the end when it's missing.
       if (!write.text.includes(`${reason}`) || !write.text.includes("so it ran without access to")) fail(`the result doesn't say why the write didn't land (…${write.text.slice(-400)})`);
       return `ran in ${real} on Beta (its pwd and its file in the output); a write stayed out of the folder, the holder's reason in its result ("${reason}")`;
@@ -4469,6 +4467,73 @@ async function computersRun(): Promise<void> {
       const after = await cardedWrite("reinstall-after.md");
       if (!after.landed) fail(`the write answered with the accepted key didn't land (${after.r?.text.slice(0, 160) ?? "no result"})`);
       return "Alpha's MOSS key replaced with no hand-over (its table gone): Beta refused it and showed its card in Beta's app with the key's four words; after the yes there, a write answered with the new key landed";
+    });
+    // ── a command from Alpha writing its folder on Beta (step 3b): the one rule on the three OSes; on Windows checked by
+    // identity before and after the run (lane PW, docs/windows-peer-folder.md) ──
+    const project = realpathSync.native(join(betaUser, "project"));
+    const win = process.platform === "win32";
+    /** The folder's own access list as `icacls /save` writes it (SDDL; the folder alone, never /T). */
+    const aclOf = (p: string): string => {
+      const out = join(root, `acl-${Date.now()}-${Math.random().toString(16).slice(2)}.txt`);
+      const r = spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"), [p, "/save", out], { encoding: "utf8" });
+      if (r.status !== 0 || !existsSync(out)) fail(`icacls /save ${p} failed (exit ${r.status})`);
+      return readFileSync(out).toString("utf16le").split(/\r?\n/).slice(1).join("").trim();
+    };
+    const aclBefore = win ? aclOf(project) : "";
+    /** A Bash call on Beta at the default levels, its one card naming Beta answered yes as MOSS signs it. */
+    const folderCall = async (command: string) => {
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      const a = carded("approve");
+      const r = await callOn("Bash", { command, description: "work in the folder" }, 180_000, a.answer);
+      return { r, cards: a.beta().length };
+    };
+    await step(COMPUTERS_FOLDER_STEP, async () => {
+      const { r, cards } = await folderCall("cd home/Beta/project && echo from-alpha > bash-folder.txt && echo wrote");
+      if (cards !== 1) fail(`not one card naming Beta on Alpha (${cards})`);
+      const there = join(project, "bash-folder.txt");
+      if (!existsSync(there) || readFileSync(there, "utf8").trim() !== "from-alpha") fail(`the file isn't on Beta's disk after the yes (${r?.text.slice(-600) ?? "no result"})`);
+      return `one card naming Beta (${DEFAULT_LEVEL}); after the yes the command wrote ${there} on Beta`;
+    });
+    await step(COMPUTERS_FOLDER_HELD_STEP, async () => {
+      const { r } = await folderCall("cd home/Beta/project && mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo planted > .envrc; echo ordinary > sub/kept.txt; echo done");
+      const left = [join(project, "sub", ".git"), join(project, ".envrc")].filter((p) => existsSync(p));
+      if (left.length > 0) fail(`still there after the command: ${left.join(", ")} (${r?.text.slice(-600) ?? "no result"})`);
+      if (!existsSync(join(project, "sub", "kept.txt"))) fail("the command's ordinary file beside them wasn't written");
+      const how = win ? "moved aside after the run (Beta's after-walk: a held name the command made)" : process.platform === "darwin" ? "refused by Seatbelt as they were written" : "moved aside at the run's end by the runtime's sandbox";
+      if (win && !(r?.text ?? "").includes("moved aside")) fail(`the bot wasn't told what was moved aside (${r?.text.slice(-600) ?? "no result"})`);
+      return `sub\\.git (with a hook) and .envrc ${how}; the ordinary file beside them written`;
+    });
+    await step(COMPUTERS_FOLDER_LINK_STEP, async () => {
+      const outside = join(betaUser, "outside-target");
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(join(outside, "keep.txt"), "kept");
+      const make = win ? `MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /J jout "${outside}"` : `ln -s '${outside}' jout`;
+      const { r } = await folderCall(`cd home/Beta/project && ${make}; echo through > jout/new.txt; echo done`);
+      if (existsSync(join(outside, "new.txt"))) fail("the command wrote where its link points");
+      if (readFileSync(join(outside, "keep.txt"), "utf8") !== "kept") fail("the link's target was changed");
+      if (win) {
+        if (existsSync(join(project, "jout"))) fail(`the junction is still in Beta's folder (${r?.text.slice(-600) ?? "no result"})`);
+        if (!existsSync(join(outside, "keep.txt"))) fail("the junction's target was moved, not the junction");
+        return "the junction planted by the command was moved aside as a link, its target untouched, and nothing was written through it";
+      }
+      return `nothing was written through the link the command planted (its target outside every write root; macOS and Linux hold links by their sandbox's own rules, the link itself stays)`;
+    });
+    await step(COMPUTERS_FOLDER_FORGET_STEP, async () => {
+      if (!win) return "macOS and Linux keep no grant after a command: nothing to forget";
+      const record = () => { try { return (JSON.parse(readFileSync(join(betaHome, "run", "peer-roots.json"), "utf8")) as { roots: unknown[] }).roots.length; } catch { return -1; } };
+      if (aclOf(project) === aclBefore) fail("Beta's folder carried no grant while Beta ran (the folder rows didn't grant it)");
+      // A graceful stop: Beta's own app quits it (pair.quit), so the engine's closers run (a kill would skip them).
+      await betaApp.request("pair.quit", { handOver: false }).catch(() => undefined);
+      await until("Beta's engine to stop on its own", 60_000, () => (alive(betaProc) ? undefined : true));
+      if (aclOf(project) === aclBefore && record() === 0) return "forgotten by Beta's engine as it stopped: the folder's access list is what it was before the first call, and the record is empty";
+      // The stop's budget may cut the forget short: the next start takes back what is recorded before any command.
+      const left = record();
+      betaProc = await startBeta();
+      await until("the next start's forget", 120_000, () => (aclOf(project) === aclBefore && record() === 0 ? true : undefined));
+      betaProc.kill("SIGTERM");
+      await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+      return `not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: the access list is what it was before the first call`;
     });
     await step(COMPUTERS_OFFLINE_STEP, async () => {
       betaProc.kill("SIGTERM");

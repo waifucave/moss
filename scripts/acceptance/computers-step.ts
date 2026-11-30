@@ -18,11 +18,16 @@ export const COMPUTERS_ROTATE_STEP = "computers: MOSS on Alpha replaces its key 
 export const COMPUTERS_LOST_STEP = "computers: MOSS on Alpha loses its key (its table kept): Alpha's own card for the new key, answered with MOSS Code's key there; then Beta's card in Beta's app; then a write on Beta is answered with the new key";
 export const COMPUTERS_REINSTALL_STEP = "computers: MOSS on Alpha gets a new key with no hand-over (its key table gone): Beta refuses it, asks in Beta's app with the key's four words, and after the yes there a write is answered with it";
 export const COMPUTERS_MOVE_STEP = "computers: mv of a small folder from Alpha to Beta: on Beta with its files, gone from Alpha";
+export const COMPUTERS_FOLDER_STEP = "computers: at the default levels a command from Alpha that writes its folder on Beta raises one card on Alpha naming Beta; after the yes the file is on Beta's disk (the one rule on macOS, Linux and Windows)";
+export const COMPUTERS_FOLDER_HELD_STEP = "computers: a held name the command from Alpha writes in Beta's folder (a new .git with a hook, an .envrc) is refused or moved aside, as Beta's own rule says, never left there";
+export const COMPUTERS_FOLDER_LINK_STEP = "computers: a junction the command from Alpha plants in Beta's folder is not followed: nothing written where it points, the junction itself moved aside (Windows)";
+export const COMPUTERS_FOLDER_FORGET_STEP = "computers: after Beta's engine stops, the folder Alpha's command was given is forgotten: its access list on Beta is what it was before the first call (Windows)";
 export const COMPUTERS_OFFLINE_STEP = "computers: with Beta's engine stopped, a read on Beta says \"computer offline\" within the bound";
 
 export const COMPUTERS_STEPS = [
   COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_WRITE_STEP, COMPUTERS_BASH_STEP, COMPUTERS_REFUSED_STEP,
-  COMPUTERS_ROUTE_STEP, COMPUTERS_CARD_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP,
+  COMPUTERS_ROUTE_STEP, COMPUTERS_CARD_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_MOVE_STEP,
+  COMPUTERS_FOLDER_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_OFFLINE_STEP,
 ] as const;
 
 // The two-Mac check (scripts/xc/two-mac-check.ts): this unit's rows that a real network changes, run with Beta's engine
