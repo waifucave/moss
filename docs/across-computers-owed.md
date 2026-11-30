@@ -135,7 +135,10 @@ reach, because it needs something that isn't in a test run.
     idle, at the stop or at the next start), proven by unit tests and the `computers` unit's folder rows on the Windows job;
     the person learns of an unchecked folder from the holder's notice in the apps (`peer-folder-unchecked`,
     `peer-folder-not-moved`) and clears it from their terminal (`moss device folders clear <folder>`); a restart of the
-    engine takes the grant back. Owed: clearing it from the apps.
+    engine takes the grant back. What it moves aside is said in a notice too (`peer-folder-moved-aside`, where it went).
+- **Clearing an unchecked folder from the apps** (the person-facing gap): a Windows folder another computer's command left
+  unchecked is cleared only from the person's terminal today (`moss device folders clear <folder>`); the notice in the
+  apps says what happened but has no button for it.
 - **A bot committing on another computer.** Every `.git` is denied whole to a peer's command, as to a local bot's
   sandboxed one; a commit is the outside-the-sandbox card on the bot's own computer only. A peer's form of that card
   (on the holder, run as the person there) is not built. One backlog item for both.

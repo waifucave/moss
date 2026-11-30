@@ -18,6 +18,7 @@ import type { SpellingOptions } from "./spelling";
 import { minimalChildEnv } from "./win-sandbox";
 import { checkAfter, heldMatcher, idOf, judgeable, peerEndOf, recordStart, REAL_WIN_FS, verifyStart, type StartRecord, type WalkLimits, type WinFs } from "./peer-folder-windows";
 import { peerFence, type PeerWriteFolder } from "./peer-floor";
+import { closeToOthers } from "./win-close";
 import { PeerRoots } from "./peer-roots-windows";
 import type { MossFence } from "./fence";
 import { openedInFlight, rootGrantListeners, windowsDeps, winFencedSpawner } from "./win-fenced";
@@ -180,6 +181,10 @@ export interface PeerFolderWindowsOptions {
   readonly limits?: WalkLimits;
   /** The spelling check's long-name lookup (tests: the real one is `GetLongPathNameW`). */
   readonly spelling?: SpellingOptions;
+  /** What is moved aside is closed to other accounts (win-close.ts on Windows; tests pass a fake). */
+  readonly close?: (path: string) => string | undefined;
+  /** The person's notice here (the engine's notices: shown in the apps). */
+  readonly notice?: (n: { kind: string; text: string; where: { computer?: string; folder?: string; file?: string } }) => void;
   readonly log?: (line: string) => void;
 }
 
@@ -208,7 +213,15 @@ export async function prepareWinFolder(o: PeerFolderWindowsOptions, caller: Call
   return { start, q };
 }
 
-const computerOf = (c: Caller): string => (c.kind === "peer" ? (c as { computer?: string; device?: string }).computer ?? (c as { device?: string }).device ?? "another computer" : "another computer");
+/** The calling computer as the person reads it: its name, or plain words (never a device id). */
+const computerOf = (c: Caller): string => {
+  const name = c.kind === "peer" ? (c as { computer?: string }).computer : undefined;
+  return typeof name === "string" && name.trim() !== "" ? name : "another computer";
+};
+
+/** The person's notice when an after-walk moved something aside (the security reviewer's item 3): MOSS's fixed words; the
+ *  computer, the folder and where it went only in `where`. */
+export const PEER_FOLDER_MOVED_TEXT = "A command from another computer made names in this folder that MOSS holds (a repository, an editor's or tool's settings, a link, a second name for a file). MOSS moved them aside into its quarantine, and anything of yours made there with such a name while the command ran goes there too. Look there before you use the folder.";
 
 /** The note on a result, joined to what it says already. */
 function noted(r: FencedRunResult, extra: { note?: string; endProblems?: EndProblems }): FencedRunResult {
@@ -238,7 +251,12 @@ export function peerFolderSpawnerWindows(o: PeerFolderWindowsOptions): FencedSpa
         const fs = o.fs ?? REAL_WIN_FS;
         const res = await o.inner({ root: folder, stamped: ready.start.stamped, verify: () => verifyStart(ready.start, fs) }).run(r);
         if (res.kind === "refused") return res;
-        const after = checkAfter(ready.start, { qdir: ready.q.qdir, qok: ready.q.qok, tempRoot: o.root, ...(o.fs ? { fs: o.fs } : {}), ...(o.limits ?? {}) });
+        const close = o.close ?? (process.platform === "win32" && o.quarantine.sid !== null ? ((p: string) => closeToOthers(p, o.quarantine.sid!)) : undefined);
+        const after = checkAfter(ready.start, { qdir: ready.q.qdir, qok: ready.q.qok, tempRoot: o.root, ...(close === undefined ? {} : { close }), ...(o.fs ? { fs: o.fs } : {}), ...(o.limits ?? {}) });
+        if (after.moved.length > 0) {
+          try { o.notice?.({ kind: "peer-folder-moved-aside", text: PEER_FOLDER_MOVED_TEXT, where: { computer: computerOf(r.who.caller), folder, file: ready.q.qdir } }); } catch { /* a notice never fails the call */ }
+          o.log?.(`[peer-folder] a command from ${computerOf(r.who.caller)} had ${after.moved.length} entr${after.moved.length === 1 ? "y" : "ies"} in ${folder} moved aside into ${ready.q.qdir}`);
+        }
         if (after.unchecked.length > 0) {
           o.roots.markUnchecked(folder, after.unchecked[0]!);
           // The engine's log line; the person's notice in the apps comes from the same end problems through the executor's
@@ -253,7 +271,7 @@ export function peerFolderSpawnerWindows(o: PeerFolderWindowsOptions): FencedSpa
 
 /** The daemon's one Windows peer-folder door (daemon-parts.ts): the record of the grants (forgotten at the engine's stop,
  *  and at its next start what a crash left), and a spawner for each peer call given its folder. */
-export function windowsPeerFolders(o: { fence: MossFence; userHome: string; mossHome: string; log?: (line: string) => void }): {
+export function windowsPeerFolders(o: { fence: MossFence; userHome: string; mossHome: string; log?: (line: string) => void; notice?: PeerFolderWindowsOptions["notice"] }): {
   spawner(root: string, folder: PeerWriteFolder): FencedSpawner; start(): Promise<void>; stop(): Promise<void>; roots: PeerRoots;
 } {
   const sid = currentUserSid();
@@ -274,6 +292,7 @@ export function windowsPeerFolders(o: { fence: MossFence; userHome: string; moss
           ? winFencedSpawner({ fence: peerFence(o.fence, root, homes), deps })
           : winFencedSpawner({ fence: withFolder, deps, identityChecked: checked }),
         quarantine: { mossHome: o.mossHome, userHome: o.userHome, sid, systemRoot: deps.systemRoot, exec: runTool },
+        ...(o.notice ? { notice: o.notice } : {}),
         ...(o.log ? { log: o.log } : {}),
       });
     },

@@ -402,7 +402,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // A Windows holder's peer folders (lane PW, fence/peer-folder-windows-spawner.ts): the grants a crash left are taken
       // back before any peer call (each call waits for it), the rest at the engine's stop.
       const winPeer = input.spawner !== false && input.peerSpawner === undefined && hostOs() === "windows"
-        ? windowsPeerFolders({ fence, userHome: input.userHome, mossHome: input.mossHome, log: (line) => log(line) }) : undefined;
+        ? windowsPeerFolders({ fence, userHome: input.userHome, mossHome: input.mossHome, log: (line) => log(line),
+          ...(input.notices === undefined ? {} : { notice: (x: { kind: string; text: string; where: { computer?: string; folder?: string; file?: string } }) => { input.notices?.add(x); } }) }) : undefined;
       if (winPeer !== undefined) { void winPeer.start(); closers.push(() => winPeer.stop()); }
       const own = nodeParts({
         computer: () => node?.registry.self().name ?? nodeLinks.self.name,

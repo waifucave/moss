@@ -272,3 +272,15 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
     (`<user home>\AppData\Local\MOSS\quarantine`); only for another volume `<drive>:\.moss-quarantine\<SID>`, whose
     `.moss-quarantine` must be owned by the user, SYSTEM or Administrators. Each level's identity is checked again right
     before every rename.
+- **After the security reviewer's reading (lane PW, follow-ups):**
+  - A name a command adds to any file (a hard link, to a file inside a held folder too) is found by its link count: every
+    plain file's path and identity are recorded at the start, and after the run a file with more than one name at a path
+    that didn't hold it then is moved aside (the person's own names stay). srt-win's write deny already holds
+    `FILE_WRITE_ATTRIBUTES` (`acl.rs`, `DenyMask::WriteDeny`), so no launcher change is needed; whether that deny alone
+    refuses a hard link to a held file is proven on a runner (the probe's test 7).
+  - At most 10,000 entries are moved aside in one after-walk; past that the folder goes on the unchecked list.
+  - What is moved aside, and everything under it, gets the person as its owner and the quarantine's protected access
+    list (win-close.ts: each entry opened itself, never through a link, never `icacls /T`), so a pool account can't open it
+    again by its path. The asking bot isn't told where it went; the person is (`peer-folder-moved-aside`, which also says
+    that anything of theirs made there with a held name while the command ran is moved aside too).
+  - The person's notice names the calling computer by its name, or "another computer", never a device id.
