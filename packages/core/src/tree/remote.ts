@@ -34,6 +34,10 @@ export function viaPeer(call: HolderCall): { session?: string; level?: HolderCal
 
 /** A link failure as the tree's: a peer that can't be reached is a computer that is offline. */
 export function offlineAs(computer: string, err: unknown): unknown {
+  // A call that was already sent when the link was closed as silent: the computer may have run it. Never worded as "offline" (which reads as not run).
+  if (err instanceof ContractError && err.code === "offline" && (err.detail as { lostInFlight?: unknown } | undefined)?.lostInFlight === true) {
+    return new ContractError("computer_offline", `the link to ${computer} was lost while the command ran; it may have run there; check before running it again`, { computer, lostInFlight: true });
+  }
   if (err instanceof ContractError && (err.code === "offline" || err.code === "closed" || err.code === "computer_offline")) {
     return new ContractError("computer_offline", `${computer} is offline`, { computer });
   }

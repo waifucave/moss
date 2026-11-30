@@ -122,6 +122,8 @@ const RETIRE_LINGER_MS = 250;
 type Handler = (params: unknown, from: string) => unknown | Promise<unknown>;
 
 const offline = (peer: string) => new ContractError("offline", `${peer} can't be reached`, { peer });
+/** A call that was sent when the link was closed as silent: the peer may have run it (`offlineAs`, tree/remote.ts, words it so). */
+const lostInFlight = (peer: string) => new ContractError("offline", `the link to ${peer} was lost while a call was in flight`, { peer, lostInFlight: true });
 
 function errorToWire(err: unknown): { code: string; message: string; detail?: unknown } {
   if (err instanceof ContractError) return err.toJSON();
@@ -331,10 +333,14 @@ export class MossLinkTransport implements LinkTransport {
 
   #schedule(): void {
     if (this.#closed) return;
+    const every = Math.max(250, Math.floor(Math.min(this.#o.keepaliveMs, this.#o.directKeepaliveMs) / 2));
+    const due = this.#o.clock.monotonic() + every;
     this.#tick = this.#o.clock.setTimeout(() => {
-      for (const l of this.#links.values()) l.tick();
+      // How late this check itself ran: after a stall of THIS engine's loop the peer's bytes may sit unread.
+      const late = Math.max(0, this.#o.clock.monotonic() - due);
+      for (const l of this.#links.values()) l.tick(late);
       this.#schedule();
-    }, Math.max(250, Math.floor(Math.min(this.#o.keepaliveMs, this.#o.directKeepaliveMs) / 2)));
+    }, every);
   }
 }
 
@@ -594,8 +600,8 @@ class PeerLink implements Link {
   }
 
   /** Called on the transport's timer: keep-alives and idle checks. */
-  tick(): void {
-    for (const s of this.sessions) s.tick();
+  tick(lateMs = 0): void {
+    for (const s of this.sessions) s.tick(lateMs);
   }
 
   shutdown(code: number, reason: string): void {
@@ -683,6 +689,8 @@ class Session {
   #rejectReady!: (e: Error) => void;
   readonly readyPromise: Promise<Session>;
   #lastIn: number;
+  /** Set when `tick` closes the link as silent: what was in flight then fails as `lostInFlight`, not as plain offline. */
+  #lostInFlight = false;
   #lastOut: number;
   #helloTimer: TimerHandle | undefined;
   retiring = false;
@@ -819,11 +827,19 @@ class Session {
     return this.#t.opts.clock.monotonic() - this.#lastIn;
   }
 
-  tick(): void {
+  tick(lateMs = 0): void {
     if (!this.#ready || this.#ended) return;
     const now = this.#t.opts.clock.monotonic();
     const { keepaliveMs, idleTimeoutMs, direct } = this.liveness();
+    // This check ran more than a probe interval late: this engine's own loop was stalled, and the peer's bytes (which prove it is
+    // alive) may sit unread, `lastIn` only moving when this engine reads them. No decision about silence this time: the next check
+    // follows the I/O that has had its turn.
+    if (lateMs > keepaliveMs) {
+      this.#t.opts.log?.(`links: ${this.#link.peer}: the liveness check ran ${(lateMs / 1000).toFixed(1)} s late (this engine was stalled); the decision on silence waits for the next check`);
+      return;
+    }
     if (now - this.#lastIn > idleTimeoutMs) {
+      this.#lostInFlight = true;
       this.#t.opts.log?.(`links: ${this.#link.peer} heard nothing for ${((now - this.#lastIn) / 1000).toFixed(1)} s (limit ${idleTimeoutMs / 1000} s, ${direct ? "direct link between computers" : "phone, browser or relay-carried link"}); closed as silent`);
       this.close(CLOSE_SUPERSEDED, "nothing heard from the peer");
       return;
@@ -879,7 +895,7 @@ class Session {
   close(code: number, reason: string): void {
     if (this.#ended) return;
     this.conn.close(code, reason);
-    this.#end(code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`) : offline(this.#link.peer));
+    this.#end(code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`) : this.#lostInFlight ? lostInFlight(this.#link.peer) : offline(this.#link.peer));
   }
 
   #end(err: Error): void {
