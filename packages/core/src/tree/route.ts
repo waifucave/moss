@@ -350,13 +350,14 @@ export function elsewhereHint(command: string, here: string, names: readonly str
 /** Whether a Bash result of the runtime's (this computer's shell) says the command ended non-zero or timed out, from
  *  the runtime's own status trailer. Another computer's result: `treeBashFailed`. */
 export function bashFailed(text: string): boolean {
-  // The runtime's own trailer only: its status lines after the output (`[exit N]`, `[timed out after …]`, then
-  // `[sandbox…]`), never a line the command printed itself.
+  // The runtime's own status line, which it writes after all of the command's output (only notes about the sandbox,
+  // its denials among them, come after it): the last such line decides, so one the command printed itself before it
+  // never does.
   const lines = text.split("\n");
   for (let k = lines.length - 1; k >= 0; k--) {
     const l = lines[k]!.trim();
-    if (l === "" || l.startsWith("[sandbox")) continue;
-    return /^\[exit [1-9]\d*\]$/.test(l) || /^\[timed out after/.test(l);
+    if (/^\[exit \d+\]$/.test(l)) return l !== "[exit 0]";
+    if (/^\[timed out after/.test(l)) return true;
   }
   return false;
 }
