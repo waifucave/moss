@@ -32,7 +32,8 @@ export function viaPeer(call: HolderCall): { session?: string; level?: HolderCal
   };
 }
 
-/** A link failure as the tree's: a peer that can't be reached is a computer that is offline. */
+/** A link failure as the tree's: a peer that can't be reached is a computer that is offline. A call too large for one
+ *  link message (`links/frames.ts` `frame`) is said as that, with the limit: the computer is still there. */
 export function offlineAs(computer: string, err: unknown): unknown {
   // A call that was already sent when the link was closed as silent: the computer may have run it. Never worded as "offline" (which reads as not run).
   if (err instanceof ContractError && err.code === "offline" && (err.detail as { lostInFlight?: unknown } | undefined)?.lostInFlight === true) {
@@ -40,6 +41,10 @@ export function offlineAs(computer: string, err: unknown): unknown {
   }
   if (err instanceof ContractError && (err.code === "offline" || err.code === "closed" || err.code === "computer_offline")) {
     return new ContractError("computer_offline", `${computer} is offline`, { computer });
+  }
+  const frameMax = err instanceof ContractError && err.code === "refused" ? /^a frame is at most (\d+) bytes$/.exec(err.message)?.[1] : undefined;
+  if (frameMax !== undefined) {
+    return new ContractError("invalid", `the call to ${computer} is larger than one link message carries (${frameMax} bytes); nothing was sent`, { computer, reason: "too_large", max: Number(frameMax) });
   }
   return err;
 }

@@ -939,6 +939,7 @@ class Session {
 
   async #send(priority: LinkPriority, msg: unknown[]): Promise<void> {
     if (this.#ended) throw offline(this.#link.peer);
+    // Framed before the write: a message past one frame is refused as that (`frame`), never read as the peer gone.
     const bytes = frame(encode(msg));
     this.#lastOut = this.#t.opts.clock.monotonic();
     try {
@@ -952,10 +953,11 @@ class Session {
     if (this.#ended) throw offline(this.#link.peer);
     // The params were encoded once by the caller; splice them in as the last element of the message array.
     const headBytes = encode(head);
-    const msg = spliceLast(headBytes, payload);
+    // Framed before the write: a message past one frame is refused as that (`frame`), never read as the peer gone.
+    const bytes = frame(spliceLast(headBytes, payload));
     this.#lastOut = this.#t.opts.clock.monotonic();
     try {
-      await this.#lane(priority).write(frame(msg));
+      await this.#lane(priority).write(bytes);
     } catch {
       throw offline(this.#link.peer);
     }

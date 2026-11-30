@@ -440,3 +440,15 @@ describe("an incoming stream's window, from its header (#288 N2)", () => {
     }
   });
 });
+
+describe("a message past one frame", () => {
+  test("a request too large for one frame is refused as that, the link stays up, and the next request works", async () => {
+    const c = await cluster(["a", "b"]);
+    c.t("b").handle("tree.write", (params) => ({ got: String((params as { text: string }).text).length }));
+    const link = await c.t("a").connect(c.id("b"));
+    const err = await rejection(link.request("tree.write", { text: "x".repeat(16 * 1024 * 1024 + 1) }));
+    expect(isContractError(err, "refused")).toBe(true);
+    expect((err as Error).message).toBe(`a frame is at most ${16 * 1024 * 1024} bytes`);
+    expect(await link.request("tree.write", { text: "small" })).toEqual({ got: 5 });
+  });
+});
