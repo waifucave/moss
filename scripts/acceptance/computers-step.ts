@@ -59,6 +59,7 @@ export const WORK_OUTSIDE_STEP = "work: a command on Beta writing outside its fo
 export const WORK_ENV_STEP = "work: a command's working folder and HOME on Beta, and a variable set in one call not seen by the next";
 export const WORK_STDIN_STEP = "work: a command on Beta reading stdin or asking for a tty returns, never hangs";
 export const WORK_LEVEL_STEP = "work: the computer's shared folder at the default level: Write, Edit and a command's write in home/Alpha/work, and a command's write in home/Beta/work, each with its card or refusal (facts)";
+export const WORK_ROUTES_STEP = "facts: a bot's own `cd home/Alpha/… && <write>` at every level, by the runtime's Bash (a fresh shell) and after the shell has moved and been on Beta (the tree's own executor): cards, what is written, what is read";
 export const WORK_REVERSE_STEP = "work: the reverse: a bot on Beta reads and writes on Alpha (a mixed round with a picture, one cp across computers; on this Mac's dry run only)";
 export const WORK_ROUND_STEP = "rounds: six Reads in one model round, three on each computer: each result on its own call, and whether the Beta ones run together";
 export const WORK_ROUND_MISSING_STEP = "rounds: the same round with a file missing on Beta: the other five return, the error names Beta and the path";
@@ -68,7 +69,7 @@ export const WORK_ROUND_PICTURES_STEP = "rounds: one round reading a text file a
 export const WORK_ROUND_LOST_STEP = "rounds: Beta's engine stopped while a mixed round runs: the Alpha calls return, the Beta ones fail clearly, the turn goes on";
 export const TWO_MAC_WORK_STEPS = [
   WORK_TEXT_STEP, WORK_BINARY_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_IMAGE_OVER_STEP, WORK_KINDS_STEP, WORK_CP_FORMS_STEP, WORK_ELSEWHERE_STEP, WORK_COPY_STEP, WORK_SIZE_STEP, WORK_WRITE_MAX_STEP, WORK_NAME_STEP, WORK_EDIT_STEP, WORK_FIND_STEP, WORK_PIPELINE_STEP,
-  WORK_OUTPUT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, WORK_CODER_STEP, WORK_OUTSIDE_STEP, WORK_ENV_STEP, WORK_STDIN_STEP, WORK_LEVEL_STEP, WORK_REVERSE_STEP,
+  WORK_OUTPUT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, WORK_CODER_STEP, WORK_OUTSIDE_STEP, WORK_ENV_STEP, WORK_STDIN_STEP, WORK_LEVEL_STEP, WORK_ROUTES_STEP, WORK_REVERSE_STEP,
   WORK_ROUND_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_PICTURES_STEP, WORK_ROUND_LOST_STEP,
 ] as const;
 

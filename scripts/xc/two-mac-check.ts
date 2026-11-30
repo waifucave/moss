@@ -51,7 +51,7 @@ import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, programAnswerKeyStatement, progra
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { hello, type MossClient } from "../acceptance/client";
-import { BETA_NOTE, COMPUTERS_BASH_STEP, COMPUTERS_PAIR_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP, TWO_MAC_LOST_STEP, TWO_MAC_STEPS, TWO_MAC_WORK_STEPS, WORK_BINARY_STEP, WORK_CODER_STEP, WORK_IMAGE_OVER_STEP, WORK_CP_FORMS_STEP, WORK_ELSEWHERE_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_KINDS_STEP, WORK_ROUND_PICTURES_STEP, WORK_COPY_STEP, WORK_LEVEL_STEP, WORK_REVERSE_STEP, WORK_WRITE_MAX_STEP, WORK_EDIT_STEP, WORK_ENV_STEP, WORK_FIND_STEP, WORK_NAME_STEP, WORK_OUTPUT_STEP, WORK_OUTSIDE_STEP, WORK_PIPELINE_STEP, WORK_ROUND_LOST_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_STEP, WORK_SIZE_STEP, WORK_STDIN_STEP, WORK_TEXT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, lostWrong, unnumbered, type Seen } from "../acceptance/computers-step";
+import { BETA_NOTE, COMPUTERS_BASH_STEP, COMPUTERS_PAIR_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP, TWO_MAC_LOST_STEP, TWO_MAC_STEPS, TWO_MAC_WORK_STEPS, WORK_BINARY_STEP, WORK_ROUTES_STEP, WORK_CODER_STEP, WORK_IMAGE_OVER_STEP, WORK_CP_FORMS_STEP, WORK_ELSEWHERE_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_KINDS_STEP, WORK_ROUND_PICTURES_STEP, WORK_COPY_STEP, WORK_LEVEL_STEP, WORK_REVERSE_STEP, WORK_WRITE_MAX_STEP, WORK_EDIT_STEP, WORK_ENV_STEP, WORK_FIND_STEP, WORK_NAME_STEP, WORK_OUTPUT_STEP, WORK_OUTSIDE_STEP, WORK_PIPELINE_STEP, WORK_ROUND_LOST_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_STEP, WORK_SIZE_STEP, WORK_STDIN_STEP, WORK_TEXT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, lostWrong, unnumbered, type Seen } from "../acceptance/computers-step";
 import { startFakeAnthropic, toolNamed, type FakeProvider } from "../acceptance/fake-anthropic";
 import { settingsWithFake } from "../acceptance/state";
 import { ownTurnEvents } from "../acceptance/turn-end";
@@ -1017,6 +1017,50 @@ async function main(): Promise<number> {
       const took = Date.now() - t0;
       if (took > 30_000 || !/tty-exit=/.test(r.text)) fail(`took ${took} ms: "${short(r.text, 160)}"`);
       return `returned in ${took} ms (whole turn): "${short(r.text, 140)}"`;
+    });
+
+    await step(WORK_ROUTES_STEP, async () => {
+      // A dummy planted in a secret place of Alpha's test home (never a real one): whether a command can read it.
+      mkdirSync(join(alphaUser, ".ssh"), { recursive: true });
+      writeFileSync(join(alphaUser, ".ssh", "xc-probe"), "PROBE_SECRET=dummy123\n");
+      mkdirSync(join(alphaUser, "work"), { recursive: true });
+      const lines: string[] = [];
+      for (const level of ["read-only", "ask", "ask-risky", "accept-edits", "automatic"]) {
+        await bothAt(level);
+        const made = (await c.request<{ bot: { id: string; mainSession?: string } }>("bot.create", { name: `Route ${level}`, model: "anthropic/claude-sonnet-5-5" }, 60_000)).bot;
+        const session = made.mainSession ?? await until("the bot's conversation", 60_000, async () =>
+          (await c.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {}).catch(() => undefined))?.bots.find((x) => x.id === made.id)?.mainSession);
+        const run = async (command: string) => {
+          const shown: string[] = [];
+          const o = (await roundOn([{ tool: "Bash", input: { command, description: "route fact" } }], 120_000, async (card) => { shown.push(card.kind); await yes(card); }, session, made.id)).out[0]!;
+          return { o, cards: shown };
+        };
+        const tag = level.replace(/[^a-z]/g, "");
+        const fact = async (label: string, command: string, file?: string) => {
+          const { o, cards } = await run(command);
+          const written = file === undefined ? undefined : existsSync(join(alphaUser, file));
+          const readSecret = /dummy123/.test(o.text);
+          return `${label}: ${cards.length > 0 ? `card ${cards.join(",")} (yes)` : "no card"}${written === undefined ? "" : `, written ${written}`}${/cat .*xc-probe/.test(command) ? `, secret visible ${readSecret}` : ""}${o.text.includes("back on Alpha") ? ", via the tree's executor" : ""}`;
+        };
+        const got: string[] = [];
+        // Route 1: a fresh shell.
+        got.push(await fact("route 1 write", `cd home/Alpha/work && echo hi > r1-${tag}.txt`, `work/r1-${tag}.txt`));
+        got.push(await fact("route 1 read secret", "cd home/Alpha/work && cat $HOME/.ssh/xc-probe"));
+        // Move the shell (a cd after the first one), then visit Beta.
+        await run("cd home/Alpha/work && cd . && true");
+        await run("cd home/Beta/work && pwd");
+        // Route 2: the same command now.
+        got.push(await fact("route 2 write", `cd home/Alpha/work && echo hi > r2-${tag}.txt`, `work/r2-${tag}.txt`));
+        await run("cd home/Beta/work && pwd");
+        got.push(await fact("route 2 write the home's top", `cd home/Alpha/work && echo hi > ../r2-top-${tag}.txt`, `r2-top-${tag}.txt`));
+        await run("cd home/Beta/work && pwd");
+        got.push(await fact("route 2 write a start file", `cd home/Alpha/work && echo '# probe' >> ../.zshrc`, ".zshrc"));
+        await run("cd home/Beta/work && pwd");
+        got.push(await fact("route 2 read secret", "cd home/Alpha/work && cat $HOME/.ssh/xc-probe"));
+        lines.push(`${level}: ${got.join("; ")}`);
+      }
+      await bothAt(DEFAULT_LEVEL);
+      return lines.join(" | ");
     });
 
     await step(WORK_LEVEL_STEP, async () => {
