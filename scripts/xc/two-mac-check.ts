@@ -736,10 +736,13 @@ async function main(): Promise<number> {
       const midOk = /mid-exit=[1-9]/.test(pipe.text) && /No such file/.test(pipe.text) && /\b3\b/.test(pipe.text);
       const failing = await bash("Beta", "ls /nonexistent-xc-dir");
       const back = await one("Bash", { command: "cp home/Beta/work/proj/counts.txt home/Alpha/work/counts-from-beta.txt", description: "bring the result back" });
-      const alphaRun = await bash("Alpha", "cd proj && cat one.txt two.txt three.txt | sort | uniq -c | sort -rn > ../counts-alpha.txt && echo done");
+      // Alpha's own count, by the bot's Bash on Alpha to its output: at the default level that Bash can't write a file in
+      // home/Alpha/work (its sandbox refused ../counts-alpha.txt in the first real run), so the count isn't written there.
+      const alphaRun = await bash("Alpha", "cd proj && cat one.txt two.txt three.txt | sort | uniq -c | sort -rn");
       const fromBeta = (() => { try { return readFileSync(join(alphaUser, "work", "counts-from-beta.txt"), "utf8"); } catch { return undefined; } })();
-      const own = (() => { try { return readFileSync(join(alphaUser, "work", "counts-alpha.txt"), "utf8"); } catch { return undefined; } })();
-      if (!midOk || fromBeta === undefined || own === undefined || fromBeta !== own) {
+      const counts = (s: string) => s.split("\n").filter((l) => /^\s*\d+ \S+$/.test(l)).join("\n") + "\n";
+      const own = alphaRun.isError || !/\bapple\b/.test(alphaRun.text) ? undefined : counts(alphaRun.text);
+      if (!midOk || fromBeta === undefined || own === undefined || fromBeta !== own || counts(fromBeta) !== fromBeta) {
         fail(`pipeline: ${short(pipe.text, 300)}; mid-way failure seen ${midOk}; result back ${fromBeta !== undefined} ("${short(back.text, 80)}"), equal to Alpha's own ${fromBeta === own}: Beta's ${JSON.stringify(fromBeta?.slice(0, 120))}, Alpha's ${JSON.stringify(own?.slice(0, 120))} ("${short(alphaRun.text, 120)}")`);
       }
       return `carried by one cp across computers; on Beta tar, sha-256, sort | uniq -c > counts.txt, a loop writing 3 files and a failing ls mid-way (its exit code and stderr came back: "${short(pipe.text.match(/ls: [^\n]*/)?.[0] ?? "", 80)}", mid-exit ${/mid-exit=(\d+)/.exec(pipe.text)?.[1]}); a command ending non-zero: isError ${failing.isError}, "${short(failing.text, 100)}"; counts.txt brought back equals Alpha's own (${fromBeta!.split("\n").filter(Boolean).length} lines). The reverse, from Beta's bot, isn't driven: Beta has no model in this run (the fake provider answers Alpha only)`;
