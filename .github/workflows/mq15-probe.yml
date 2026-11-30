@@ -1,0 +1,80 @@
+# TEMPORARY (lane MQ, mq-15): facts from a stock Ubuntu 26.04 and 24.04 about bubblewrap's AppArmor profile. Deleted before the lane merges.
+name: mq15 probe
+on:
+  push:
+    branches: [lane/mq-15-stock-ubuntu-sandbox]
+    paths: [.github/workflows/mq15-probe.yml]
+permissions:
+  contents: read
+jobs:
+  p26:
+    name: probe 26.04
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Ubuntu's own bwrap profile, verbatim
+        run: |
+          lsb_release -ds; uname -r; apparmor_parser --version | head -2
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          dpkg -l apparmor bubblewrap apparmor-profiles 2>&1 | tail -4
+          ls -la /etc/apparmor.d | head -60
+          echo "=== profiles naming /usr/bin/bwrap"; grep -ln '/usr/bin/bwrap' /etc/apparmor.d/* /etc/apparmor.d/*/* 2>/dev/null
+          echo "=== bwrap-userns-restrict"; cat /etc/apparmor.d/bwrap-userns-restrict
+          echo "=== names"; apparmor_parser --skip-kernel-load --names /etc/apparmor.d/bwrap-userns-restrict 2>&1 | head
+          mkdir -p "$RUNNER_TEMP/p"; cp /etc/apparmor.d/bwrap-userns-restrict "$RUNNER_TEMP/p/"
+          for f in /etc/apparmor.d/abi/4.0 /etc/apparmor.d/tunables/global; do echo "=== $f exists: $(test -e $f && echo yes || echo no)"; done
+          dpkg -S /etc/apparmor.d/bwrap-userns-restrict 2>&1
+          dpkg-query -W -f='${Version}\n' apparmor
+          echo "=== the package's triggers"; cat /var/lib/dpkg/info/apparmor.triggers 2>/dev/null | head
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ubuntu-bwrap-profile
+          path: ${{ runner.temp }}/p/bwrap-userns-restrict
+          retention-days: 1
+
+  p24:
+    name: probe 24.04
+    needs: p26
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ubuntu-bwrap-profile
+          path: ${{ runner.temp }}/p
+      - name: What 24.04's AppArmor makes of Ubuntu's profile, and of the unconfined one
+        run: |
+          lsb_release -ds; uname -r; apparmor_parser --version | head -2
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          T="$RUNNER_TEMP/p"
+          caps() { bwrap --unshare-user --uid 0 --cap-add ALL --ro-bind / / --dev /dev --proc /proc --unshare-net sh -c 'grep CapEff /proc/self/status' 2>&1 | head -3; }
+          plain() { bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid sh -c 'echo plain-ok; grep CapEff /proc/self/status' 2>&1 | head -3; }
+          nested() { bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid sh -c 'unshare -U true && echo nested-unshare-ok || echo nested-unshare-refused' 2>&1 | head -3;
+                     bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user true 2>&1 | head -3 && echo "nested-bwrap-exit: $?"; }
+          echo "=== 0. stock, no profile"; plain || true
+          echo "=== 1. does this AppArmor parse Ubuntu's stacked profile"
+          apparmor_parser --skip-kernel-load "$T/bwrap-userns-restrict"; echo "parse exit: $?"
+          apparmor_parser --skip-kernel-load --names "$T/bwrap-userns-restrict" 2>&1 | head
+          echo "=== 2. the unconfined shape (the old moss-bwrap), loaded"
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/moss-bwrap >/dev/null
+          sudo apparmor_parser --replace /etc/apparmor.d/moss-bwrap; echo "load exit: $?"
+          echo "--- capabilities inside, unconfined shape:"; caps || true
+          echo "--- nested, unconfined shape:"; nested || true
+          echo "=== 3. THE UPGRADE: Ubuntu's file added while ours is loaded"
+          sudo install -m 0644 "$T/bwrap-userns-restrict" /etc/apparmor.d/bwrap-userns-restrict
+          sudo apparmor_parser --replace /etc/apparmor.d/bwrap-userns-restrict; echo "load exit: $?"
+          sudo aa-status 2>&1 | grep -iE 'bwrap|moss-bwrap' || true
+          echo "--- bwrap --version:"; bwrap --version
+          echo "--- a plain sandboxed command with both loaded:"; plain; echo "exit: $?"
+          echo "--- reload both from disk, the order a boot does (apparmor.service):"
+          sudo systemctl reload apparmor 2>&1 | head -3; echo "reload exit: $?"
+          sudo aa-status 2>&1 | grep -iE 'bwrap|moss-bwrap' || true
+          plain; echo "exit: $?"
+          echo "=== 4. ours removed, Ubuntu's alone"
+          sudo apparmor_parser --remove /etc/apparmor.d/moss-bwrap || true; sudo rm -f /etc/apparmor.d/moss-bwrap
+          sudo apparmor_parser --replace /etc/apparmor.d/bwrap-userns-restrict
+          sudo aa-status 2>&1 | grep -iE 'bwrap' || true
+          plain; echo "exit: $?"
+          echo "--- capabilities inside, Ubuntu's shape:"; caps || true
+          echo "--- nested, Ubuntu's shape:"; nested || true
+          echo "--- kernel log:"; sudo dmesg 2>/dev/null | grep -i 'apparmor' | tail -15 || true
