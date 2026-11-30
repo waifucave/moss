@@ -963,6 +963,12 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     console.log(`[e2e] after a stop with a deny above scratch: ${JSON.stringify(here)}`);
     for (const t of here) expect(t).toContain("plain-ok");
     rmSync(outside, { recursive: true, force: true });
+    // The stop left its account's journal: it is healed at that account's next lease. Run on until no journal is left, so the tests after
+    // this one start from a pool with nothing to heal.
+    const journals = join(moss, "run", "win-denies");
+    for (let i = 0; i < 12 && existsSync(journals) && readdirSync(journals).length > 0; i++) {
+      expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok");
+    }
   }, 600_000);
 
   test("the fault a killed launcher leaves, planted on purpose (a deny for a pool account on the MOSS home, no srt-win record): the command runs, and the account is healed and runs again", async () => {
@@ -973,7 +979,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const sid = ps("(Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' } | Select-Object -First 1).SID.Value");
     expect(sid).toMatch(/^S-1-5-21-/);
     const denies = (): string => ps(`(Get-Acl -LiteralPath '${moss}').Access | Where-Object { $_.AccessControlType -eq 'Deny' -and $_.IsInherited -eq $false -and $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq '${sid}' } | ForEach-Object { 'deny' }`);
+    // The two entries a per-exec stamp writes (srt-win acl.rs): FILE_ALL, inheritable, on the denied folder; FILE_DELETE_CHILD, inheritable, on its parent.
     expect(Bun.spawnSync(["icacls", moss, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+    expect(Bun.spawnSync(["icacls", home, "/deny", `*${sid}:(OI)(CI)(DC)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
     expect(denies()).toContain("deny");
     const here: string[] = [];
     try {
@@ -984,14 +992,31 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
         here.push(r.text.trim().slice(0, 160));
       }
     } finally {
-      Bun.spawnSync(["icacls", moss, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
+      for (const d of [moss, home]) Bun.spawnSync(["icacls", d, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
     }
     console.log(`[e2e] after a planted deny for ${sid}: ${JSON.stringify(here)}`);
     for (const t of here) expect(t).toContain("plain-ok");
     expect(here.length).toBeLessThan(14); // healed before the loop ran out: its deny was taken off
     // Runs on every account again.
     for (let i = 0; i < 5; i++) expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok");
+    // A command that RAN and exited 27 by itself is its own result: returned as it is, not read as the launcher's refusal, not run again.
+    const own = await call(tools.Bash!, { command: "echo ran-once >> exit27.log; exit 27" });
+    expect(own.text).toContain("27");
+    expect(own.text).not.toContain("can't enter");
+    expect(readFileSync(join(scratch, "exit27.log"), "utf8").trim().split(/\r?\n/)).toEqual(["ran-once"]);
+    rmSync(join(scratch, "exit27.log"), { force: true });
   }, 900_000);
+
+  test("evidence for the heal's process look: what `tasklist /v` shows for a running pool command in this job", async () => {
+    const r = await call(bgTools.Bash!, { command: "sleep 40; echo done", run_in_background: true });
+    const id = /win_bg_[0-9a-f]{8}/.exec(r.text)![0];
+    await Bun.sleep(12_000);
+    const rows = Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tasklist.exe"), "/v", "/fo", "csv", "/nh"], { stdout: "pipe", stderr: "pipe" }).stdout.toString().split(/\r?\n/).filter((l) => l.trim() !== "");
+    const user = (l: string): string => (l.split('","')[6] ?? "").replace(/"/g, "");
+    const pool = rows.filter((l) => /moss-sb-/i.test(user(l)));
+    console.log(`[e2e] tasklist /v: ${rows.length} rows, ${rows.filter((l) => user(l) === "N/A").length} with user N/A, ${pool.length} as a pool account; sample user column: ${JSON.stringify(rows.slice(0, 400).map(user).filter((u, i, a) => a.indexOf(u) === i).slice(0, 8))}; pool rows: ${JSON.stringify(pool.slice(0, 3).map((l) => l.split('","').slice(0, 1).concat(user(l))))}`);
+    await stopWindowsBackground(CALLER.sessionId, id);
+  }, 300_000);
 
   test("MOSS's coding agent's background command on Windows: reported started and ended, TaskOutput reads it, TaskStop (another session's refused) stops it and its processes, and its end is told", async () => {
     const project = join(home, "ws8-agent-bg");

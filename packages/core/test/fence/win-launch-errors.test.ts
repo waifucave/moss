@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { missingFolderNote } from "../../src/fence/win-fenced";
-import { explainLauncherCwd } from "../../src/fence/win-launch-errors";
+import { explainLauncherCwd, launcherNeverStarted } from "../../src/fence/win-launch-errors";
 
 const line = (o: Record<string, unknown>) => `srt-win: launching runner as 'moss-sb-1' (overlay=16 var(s))\n${JSON.stringify(o)}\n`;
 
@@ -43,5 +43,20 @@ describe("the launcher's working-folder refusals, in words", () => {
       expect(missingFolderNote(join(d, "f.txt"))).toContain("isn't a folder");
       expect(missingFolderNote(join(d, "f.txt", "below"))).toContain("isn't there");
     } finally { rmSync(d, { recursive: true, force: true }); }
+  });
+});
+
+describe("proof that the launcher never started the command", () => {
+  const refusal = line({ code: "cwd_unusable", cwd: "C:\\x", hresult: "0x8007010B", exists: true, driveType: 3, message: "m" });
+  test("exit 27, empty stdout and the launcher's cwd_unusable line last", () => {
+    expect(launcherNeverStarted(27, "", refusal)).toBe(true);
+  });
+  test("a command's own exit 27 is not proof: another code, output on stdout, no line, another code in the line, or the line not last", () => {
+    expect(launcherNeverStarted(1, "", refusal)).toBe(false);
+    expect(launcherNeverStarted(27, "it ran\n", refusal)).toBe(false);
+    expect(launcherNeverStarted(27, "", "")).toBe(false);
+    expect(launcherNeverStarted(27, "", "boom\n")).toBe(false);
+    expect(launcherNeverStarted(27, "", line({ code: "mapped_drive_cwd", drive: "Z:" }))).toBe(false);
+    expect(launcherNeverStarted(27, "", `${refusal}the command printed this after\n`)).toBe(false);
   });
 });
