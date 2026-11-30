@@ -122,11 +122,12 @@ describe("tree routes: this computer's part of the tree", () => {
     expect(routerOn(a).route("Bash", { command: "cp -r home/Alpha/site home/memory/site" })).toEqual({ kind: "here", input: { command: `cp -r ${shellQuote(join(a.home, "site"))} ${shellQuote(join(mem, "site"))}` } });
   });
 
-  test("once a command has moved the shell's folder, its relative paths are that folder's, not the tree's (but another computer's cd still goes there)", async () => {
+  test("once a command has moved the shell's folder, its relative paths are that folder's, not the tree's (but a cd into the tree still goes there)", async () => {
     const { a } = await two();
     const r = routerOn(a);
     r.settled({ kind: "local" }, undefined, "cd /work/project && ls");
-    expect(r.route("Bash", { command: "cd bots/luna && ls" })).toEqual({ kind: "local" });
+    // Lane XC's C: a leading cd into this computer's tree is always the session's own shell on the real path.
+    expect(r.route("Bash", { command: "cd bots/luna && ls" })).toEqual({ kind: "here", input: { command: `cd ${shellQuote(join(a.mossHome, "bots", "luna"))} && ls` } });
     expect(r.route("Bash", { command: "mv home/memory/a home/memory/b" })).toEqual({ kind: "local" });
     expect(r.route("Bash", { command: "cd home/Studoi && ls" })).toEqual({ kind: "local" });
     expect(r.route("Bash", { command: "cd home/Beta/x && ls" })).toEqual({ kind: "other", computer: "Beta", online: true });
@@ -145,7 +146,7 @@ describe("tree routes: this computer's part of the tree", () => {
     expect(r.route("Grep", { pattern: "x", glob: "home/memory/**/../*" }).kind).toBe("refused");
   });
 
-  test("after our own cd into this computer's tree, another leading cd into it still works; after the bot's own cd it is the shell's", async () => {
+  test("after our own cd into this computer's tree, another leading cd into it still works; after the bot's own cd too (lane XC's C)", async () => {
     const { a } = await two();
     const r = routerOn(a);
     const first = "cd home/Alpha/p && ls";
@@ -156,7 +157,7 @@ describe("tree routes: this computer's part of the tree", () => {
     // Transfers aren't the tree's there: their relative ends are that folder's.
     expect(r.route("Bash", { command: "mv home/memory/a home/memory/b" })).toEqual({ kind: "local" });
     r.settled({ kind: "local" }, undefined, "cd /tmp && ls");
-    expect(r.route("Bash", { command: "cd home/Alpha/q && ls" })).toEqual({ kind: "local" });
+    expect(r.route("Bash", { command: "cd home/Alpha/q && ls" })).toEqual({ kind: "here", input: { command: `cd ${shellQuote(join(a.home, "q"))} && ls` } });
   });
 
   test("bots/<a bot> whose computer hasn't said where its home is yet names the tree: refused or offline, never a local folder of that name", () => {
@@ -234,6 +235,41 @@ describe("tree routes: another computer", () => {
     expect(here.kind).toBe("here");
     r.settled(here);
     expect(r.treeCwd).toBeUndefined();
+  });
+
+  test("lane XC's C: after the shell moved and visited Beta, a command in this computer's folders routes exactly as in a fresh shell", async () => {
+    const { a } = await two();
+    const commands = [
+      "cd home/Alpha/work && echo hi > x",
+      "cd home/Alpha && echo hi > top.txt",
+      "cd home/Alpha && echo 'export X=1' >> .zshrc",
+      "cd home/Alpha/.ssh && cat id_probe",
+      "cd home/alpha/work; ls",
+    ];
+    for (const command of commands) {
+      const fresh = routerOn(a).route("Bash", { command });
+      expect([command, fresh.kind]).toEqual([command, "here"]);
+      // The shell moved, then went to Beta and stayed there.
+      const r = routerOn(a);
+      r.settled({ kind: "local" }, undefined, "cd /tmp && ls");
+      const there = r.route("Bash", { command: "cd home/Beta/project && ls" });
+      r.settled(there, "home/Beta/project");
+      expect(r.treeCwd).toBe("home/Beta/project");
+      expect([command, r.route("Bash", { command })]).toEqual([command, fresh]);
+      // Cleared at the routing decision, before any settle: the next command never inherits "elsewhere".
+      expect(r.treeCwd).toBeUndefined();
+      expect(r.route("Bash", { command: "echo hi > y" })).toEqual({ kind: "local" });
+    }
+  });
+
+  test("lane XC's C, the mirror: the shell is on Beta and the command starts with a cd into this computer's folders", async () => {
+    const { a } = await two();
+    const r = routerOn(a);
+    r.settled(r.route("Bash", { command: "cd home/Beta/project" }), "home/Beta/project");
+    expect(r.route("Bash", { command: "pwd" })).toEqual({ kind: "other", computer: "Beta", online: true, cwd: "home/Beta/project" });
+    expect(r.route("Bash", { command: "cd home/Alpha/work && echo hi > x" })).toEqual({ kind: "here", input: { command: `cd ${shellQuote(join(a.home, "work"))} && echo hi > x` } });
+    expect(r.treeCwd).toBeUndefined();
+    expect(r.route("Bash", { command: "cat x" })).toEqual({ kind: "local" });
   });
 
   test("a plain mv or cp between computers takes the direct path; both ends here stay local", async () => {

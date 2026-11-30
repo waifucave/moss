@@ -184,6 +184,14 @@ export class TreeRouter {
       // Into another computer's folder, a `cd` goes there wherever the shell is (the spec's `cd home/Studio/x && …`;
       // nothing of this computer's is touched). Into this computer's tree, only from the start folder.
       const anywhere = this.#place(folder);
+      // Into this computer's tree (a tree path naming this computer): always the session's own shell on the real path,
+      // under the runtime's sandbox, wherever the shell has been. Its folder is here now, so no later call inherits a
+      // folder on another computer (lane XC's C: never the tree's own executor for this computer's folders).
+      if (anywhere !== null && "here" in anywhere) {
+        this.#treeCwd = undefined;
+        const rest = m[6]?.trim();
+        return { kind: "here", input: { ...i, command: `cd ${shellQuote(anywhere.here)}${rest ? ` ${m[5]} ${rest}` : ""}` } };
+      }
       const p = anywhere !== null && "other" in anywhere ? anywhere : this.#bashPlace(folder, true);
       if (p === null) {
         // A `cd` to a folder that isn't in the tree: this computer's own, as before. A relative one while the folder

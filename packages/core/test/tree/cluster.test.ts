@@ -292,10 +292,10 @@ describe("tools run where the files are (with lane A)", () => {
     expect(r).toMatchObject({ isError: false, computer: "Laptop1", cwd: "home/Laptop1/proj" });
     expect((r.output as { stdout: string }).stdout).toBe(`${join(laptop.home, "proj")}\non Laptop1\n`);
     expect(chunks.join("")).toBe(`${join(laptop.home, "proj")}\non Laptop1\n`);
-    // Studio's own folder runs here.
+    // Studio's own folder: never through the tree (lane XC's C); the session's own shell runs it.
     const here = await studio.node.tools.run("Bash", { command: "pwd" }, { ...ctx, callId: "c3", cwd: "home/Studio" });
-    expect(here).toMatchObject({ computer: "Studio" });
-    expect((here.output as { stdout: string }).stdout.trim()).toBe(studio.home);
+    expect(here).toMatchObject({ computer: "Studio", isError: true });
+    expect(JSON.stringify(here.output)).toContain("runs in the session's own shell");
     // Into the fence: refused at the holder before anything runs.
     expect((await studio.node.tools.run("Bash", { command: "cd home/Laptop1/.moss/run && ls" }, { ...ctx, callId: "c4" })).isError).toBe(true);
   });

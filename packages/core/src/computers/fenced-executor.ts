@@ -65,6 +65,9 @@ export interface FencedExecutorOptions {
  *  (engine-notices/) keys on; `unchecked` when the end left more than MOSS could check, else a path it couldn't move aside. */
 export interface HolderNoticeAbout { computer: string; folder: string; what: "unchecked" | "not-moved"; /** The path it couldn't move aside (`not-moved`). */ file?: string }
 
+/** The callers the node's executor serves: another computer's calls, judged by the tree service first. */
+export const EXECUTOR_CALLERS: ReadonlySet<Caller["kind"]> = new Set(["peer"]);
+
 /** How often one folder may raise the holder's notice. */
 export const HOLDER_NOTICE_WINDOW_MS = 60 * 60_000;
 
@@ -183,6 +186,10 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       peerFolder: (x: Parameters<NonNullable<ToolExecutor["peerFolder"]>>[0]) => peerFolderFor(x, { ...floor, pathFolders: floor.pathFolders() }),
     }),
     async run(tool, input, ctx) {
+      // Only another computer's call, judged by this computer's tree service (tree/service.ts `#run`): a session of
+      // this computer's runs its commands in its own shell under the runtime's sandbox, never here, where the level and
+      // the secret places don't apply (lane XC's C). Any other caller is refused, fail closed.
+      if (!EXECUTOR_CALLERS.has(ctx.as.kind)) return { output: { error: `refused: this computer's executor runs only another computer's commands, not a ${ctx.as.kind} caller's` }, isError: true };
       const wants = ctx.as.kind === "peer" && ctx.write !== undefined && "folder" in ctx.write ? ctx.write.folder : undefined;
       if (wants !== undefined) return oneAtATime(realOr(wants), () => runOnce(tool, input, ctx, wants));
       return runOnce(tool, input, ctx, undefined);
