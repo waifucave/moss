@@ -33,6 +33,40 @@ export const TWO_MAC_FWD_LOST_STEP = "two Macs (over ssh): the forward itself dr
 export const TWO_MAC_LATENCY_STEP = "two Macs: latency of one call on Beta against one on Alpha, and of a streamed command on Beta";
 export const TWO_MAC_STEPS = [COMPUTERS_PAIR_STEP, COMPUTERS_BASH_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_LOST_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP] as const;
 
+// The two-Mac check's WORK rows (`--rows work`): real work across the two computers, through the tools a bot has on
+// another computer (packages/core/src/tree/tools.ts TREE_TOOLS: Read, Write, Edit, Glob, Grep, LS, Bash; and Bash's
+// direct `mv`/`cp` between computers, `transferCommand`). A product limit a row meets is a FINDING, not a failure.
+export const WORK_TEXT_STEP = "work: a text file Alpha to Beta and Beta to Alpha through Read then Write, byte for byte (sha-256 by a command on each side)";
+export const WORK_BINARY_STEP = "work: a binary file (300 KB of random bytes) Alpha to Beta through Read then Write";
+export const WORK_COPY_STEP = "work: the same binary file both ways by one command naming both computers (cp across computers), byte for byte";
+export const WORK_SIZE_STEP = "work: Read at its limits on Beta (a file past 16 MiB; a file of 2,500 lines), what comes back and whether the cut is said";
+export const WORK_NAME_STEP = "work: a file name with spaces and non-ASCII characters, written on Beta from Alpha, listed and read back";
+export const WORK_EDIT_STEP = "work: an Edit on Beta of a file made from Alpha, read back from Alpha";
+export const WORK_FIND_STEP = "work: Glob, Grep and LS on Beta";
+export const WORK_PIPELINE_STEP = "work: a project made on Alpha, carried to Beta, a real pipeline there (tar, sha-256, sort | uniq -c > file, a loop, a failing command mid-way with its exit code and stderr), one result brought back and compared with Alpha's own";
+export const WORK_OUTPUT_STEP = "work: a command on Beta whose output is past the output limit: what comes back, and whether the cut is said";
+export const WORK_TIMEOUT_STEP = "work: a command on Beta past its time limit: stopped there, the caller told, nothing left running on Beta (by pid)";
+export const WORK_TWO_STEP = "work: two commands on Beta at once from two sessions on Alpha: both finish, outputs not mixed";
+export const WORK_OUTSIDE_STEP = "work: a command on Beta writing outside its folder, its card answered no: nothing written";
+export const WORK_ENV_STEP = "work: a command's working folder and HOME on Beta, and a variable set in one call not seen by the next";
+export const WORK_STDIN_STEP = "work: a command on Beta reading stdin or asking for a tty returns, never hangs";
+export const WORK_ROUND_STEP = "rounds: six Reads in one model round, three on each computer: each result on its own call, and whether the Beta ones run together";
+export const WORK_ROUND_MISSING_STEP = "rounds: the same round with a file missing on Beta: the other five return, the error names Beta and the path";
+export const WORK_ROUND_MIXED_STEP = "rounds: Read on Alpha, Grep, Glob and Bash on Beta in one round";
+export const WORK_ROUND_ORDER_STEP = "rounds: a Write and a Read of the same file on Beta in one round: the order rule";
+export const WORK_ROUND_LOST_STEP = "rounds: Beta's engine stopped while a mixed round runs: the Alpha calls return, the Beta ones fail clearly, the turn goes on";
+export const TWO_MAC_WORK_STEPS = [
+  WORK_TEXT_STEP, WORK_BINARY_STEP, WORK_COPY_STEP, WORK_SIZE_STEP, WORK_NAME_STEP, WORK_EDIT_STEP, WORK_FIND_STEP, WORK_PIPELINE_STEP,
+  WORK_OUTPUT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, WORK_OUTSIDE_STEP, WORK_ENV_STEP, WORK_STDIN_STEP,
+  WORK_ROUND_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_LOST_STEP,
+] as const;
+
+/** The text of a Read result without its line numbers (`     1\t…`, tree/tools.ts `numbered`), as a bot that copies a
+ *  file through Read then Write would make it; each line ends with a newline. */
+export function unnumbered(read: string): string {
+  return read.split("\n").map((l) => l.replace(/^\s*\d+\t/, "")).join("\n") + "\n";
+}
+
 /** What's wrong with the result of a call whose computer went away mid-call, or undefined: an error that says so, in time. */
 export function lostWrong(seen: Seen | undefined, tookMs: number): string | undefined {
   if (seen === undefined) return "the bot was given no result";
