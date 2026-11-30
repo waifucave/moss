@@ -28,6 +28,14 @@ function Run([string]$cmd, [int]$timeoutSec = 60) {
   if (-not $ok) { try { $p.Kill() } catch {} ; return @{ result = "HUNG>${timeoutSec}s"; out = (Brief (Get-Content $f -Raw -ErrorAction SilentlyContinue) 200) } }
   return @{ rc = $p.ExitCode; ms = $ms; out = (Brief ((Get-Content $f -Raw -ErrorAction SilentlyContinue) + (Get-Content "$f.err" -Raw -ErrorAction SilentlyContinue)) 300) }
 }
+# The same through cmd.exe: a PowerShell start enumerates every drive (InitializeDefaultDrives), cmd.exe doesn't.
+function RunCmd([string]$cmd, [int]$timeoutSec = 10) {
+  $f = [System.IO.Path]::GetTempFileName()
+  $p = Start-Process cmd.exe -ArgumentList @('/d', '/c', $cmd) -RedirectStandardOutput $f -RedirectStandardError "$f.err" -PassThru -WindowStyle Hidden
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  if (-not $p.WaitForExit($timeoutSec * 1000)) { try { $p.Kill() } catch {}; return @{ result = "HUNG>${timeoutSec}s" } }
+  return @{ rc = $p.ExitCode; ms = $sw.ElapsedMilliseconds; out = (Brief ((Get-Content $f -Raw -ErrorAction SilentlyContinue) + (Get-Content "$f.err" -Raw -ErrorAction SilentlyContinue)) 200) }
+}
 function Section([string]$name, [scriptblock]$b) {
   Write-Output "::group::$name"
   try { & $b } catch { Fact "$name.error" (Brief $_ 1500) }
@@ -92,6 +100,7 @@ Section 'win.projfs.enable' {
 }
 
 $root = 'C:\fsprobe-root\home\Studio'
+New-Item -ItemType Directory -Force -Path 'C:\fsprobe-root\home' | Out-Null
 $stop = 'C:\fsprobe-root\stop'
 $script:pfLog = 'C:\fsprobe-root\provider.log'
 function StartProvider([string]$hang = '') {
@@ -225,7 +234,7 @@ Section 'win.winfsp.hang' {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   foreach ($t in 2, 10, 30) {
     $left = $t * 1000 - $clock.ElapsedMilliseconds; if ($left -gt 0) { Start-Sleep -Milliseconds $left }
-    $timeline += @{ t = $t; newRead = (Run "Get-Content 'X:\f.txt'" 5); psDrives = (Run '(Get-PSDrive -PSProvider FileSystem).Name -join ","' 5); driveInfoFree = (Run '[IO.DriveInfo]::GetDrives() | ForEach-Object { "$($_.Name):$($_.AvailableFreeSpace)" }' 5); dirC = (Run "(Get-ChildItem C:\).Count" 5); readerExited = $reader.HasExited }
+    $timeline += @{ t = $t; cmdDirC = (RunCmd 'dir C:\ /b' 5); cmdVolC = (RunCmd 'vol C:' 5); cmdTypeOther = (RunCmd "type $far\stat.txt" 5); cmdTypeFrozen = (RunCmd 'type X:\f.txt' 5); cmdNetUse = (RunCmd 'net use' 5); newRead = (Run "Get-Content 'X:\f.txt'" 5); psDrives = (Run '(Get-PSDrive -PSProvider FileSystem).Name -join ","' 5); driveInfoFree = (Run '[IO.DriveInfo]::GetDrives() | ForEach-Object { "$($_.Name):$($_.AvailableFreeSpace)" }' 5); dirC = (Run "(Get-ChildItem C:\).Count" 5); readerExited = $reader.HasExited }
   }
   Fact 'win.winfsp.hang.timeline' $timeline
   $m.Kill()

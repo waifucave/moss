@@ -30,7 +30,7 @@ async function fixture(): Promise<void> {
   const r = await sh([
     `set -e; cd ${q(FAR)}; mkdir -p dir1000 small repo fresh/d`,
     `head -c 209715200 /dev/urandom > big200; head -c 1048576 /dev/urandom > one1m; head -c 4194304 /dev/urandom > SLOW.bin`,
-    `echo hi > stat.txt; echo fresh > fresh/s.txt; head -c 1048576 /dev/urandom > fresh/r.bin; touch fresh/d/x`,
+    `echo hi > stat.txt; for f in fresh fresh2 fresh3 fresh4 fresh5; do mkdir -p $f/d; echo fresh > $f/s.txt; head -c 1048576 /dev/urandom > $f/r.bin; touch $f/d/x; done`,
     `for i in $(seq 1 1000); do : > dir1000/f$i; done`,
     `for d in $(seq 1 20); do mkdir -p small/d$d; for i in $(seq 1 100); do printf 'line %s\\nneedle %s\\n' $i $d > small/d$d/f$i.txt; done; done`,
     `cd repo && git init -q && for i in $(seq 1 200); do echo $i > f$i.txt; done && git add . && git -c user.email=p@e -c user.name=p commit -qm init`,
@@ -305,7 +305,7 @@ async function macos(): Promise<void> {
     const s3 = await up();
     await freeze("mac.webdav.freeze", {
       pid: s3.a.pid, holdMs: 30_000, ticks: [2000, 10_000, 20_000, 29_000], afterHold: "kill",
-      blocked: [{ as: "actor", name: "readNewFile", cmd: `cat ${q(DMNT)}/fresh/r.bin | wc -c` }],
+      blocked: [{ as: "actor", name: "readNewFile", cmd: `cat ${q(DMNT)}/fresh5/r.bin | wc -c` }],
       observers: [
         { as: "actor", name: "newStat", cmd: `stat ${q(DMNT)}/stat.txt` },
         { as: "actor", name: "lsParent", cmd: `ls ${q(HOMES)}` },
@@ -327,9 +327,9 @@ async function macos(): Promise<void> {
 
   await step("mac.nfs.freezeSafe", async () => {
     const s = await nfsUp(NFS_SAFE);
-    await nfsFreeze("mac.nfs.freezeSafe", s, "resume");
+    await nfsFreeze("mac.nfs.freezeSafe", s, "resume", "fresh");
     const s2 = await nfsUp(NFS_SAFE);
-    await nfsFreeze("mac.nfs.killSafe", s2, "kill");
+    await nfsFreeze("mac.nfs.killSafe", s2, "kill", "fresh2");
   });
   await step("mac.nfs.kernelLog", async () => {
     fact("mac.nfs.kernelLog", brief(await sh(`log show --last 30m --style compact --predicate 'eventMessage CONTAINS[c] "nfs server" OR eventMessage CONTAINS[c] "not responding" OR eventMessage CONTAINS[c] "KUNC" OR process == "NetAuthAgent" OR process == "UserNotificationCenter"' 2>/dev/null | tail -40`, { as: "root", timeoutMs: 90_000 }), 4000));
@@ -337,17 +337,17 @@ async function macos(): Promise<void> {
   // Last: macOS's own default (a hard mount), whose callers can outlive everything.
   if (want("hard")) await step("mac.nfs.freezeHard", async () => {
     const s = await nfsUp("intr,locallocks,nobrowse,noresvport");
-    await nfsFreeze("mac.nfs.freezeHard", s, "kill");
+    await nfsFreeze("mac.nfs.freezeHard", s, "kill", "fresh3");
   });
 }
 
-async function nfsFreeze(label: string, s: { a: any }, after: "resume" | "kill"): Promise<void> {
+async function nfsFreeze(label: string, s: { a: any }, after: "resume" | "kill", fresh: string): Promise<void> {
   await freeze(label, {
     pid: s.a.pid, holdMs: 30_000, ticks: [1000, 3000, 6000, 10_000, 16_000, 22_000, 29_000], afterHold: after,
     blocked: [
-      { as: "actor", name: "readNewFile", cmd: `cat ${q(MNT)}/fresh/r.bin | wc -c` },
-      { as: "actor", name: "statNewFile", cmd: `stat ${q(MNT)}/fresh/s.txt` },
-      { as: "actor", name: "listNewFolder", cmd: `ls ${q(MNT)}/fresh/d` },
+      { as: "actor", name: "readNewFile", cmd: `cat ${q(MNT)}/${fresh}/r.bin | wc -c` },
+      { as: "actor", name: "statNewFile", cmd: `stat ${q(MNT)}/${fresh}/s.txt` },
+      { as: "actor", name: "listNewFolder", cmd: `ls ${q(MNT)}/${fresh}/d` },
     ],
     observers: [
       { as: "actor", name: "newStat", cmd: `stat ${q(MNT)}/stat.txt` },
@@ -416,6 +416,13 @@ async function linux(): Promise<void> {
 
   // A: inside a user + mount namespace of the actor's own, by mount(2), no fusermount3.
   await step("linux.userns", async () => {
+    await sh(`mkdir -p ${q(MNT)}`, { as: "actor" });
+    // Under Ubuntu's AppArmor user-namespace restriction: what an unconfined process of the user gets, what the
+    // distribution's bwrap gets, and whether bwrap's namespace can hold a FUSE mount.
+    fact("linux.userns.unshareAsUser", brief(await sh("unshare -Urm -- id -u", { as: "actor", timeoutMs: 10_000 })));
+    fact("linux.userns.bwrapUserns", brief(await sh("bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc -- id -u", { as: "actor", timeoutMs: 10_000 })));
+    fact("linux.userns.bwrapCapsInside", brief(await sh("bwrap --unshare-user --uid 0 --cap-add CAP_SYS_ADMIN --bind / / --dev-bind /dev /dev --proc /proc -- grep CapEff /proc/self/status", { as: "actor", timeoutMs: 10_000 })));
+    fact("linux.userns.bwrapFuseMount", brief(await sh(`bwrap --unshare-user --uid 0 --cap-add CAP_SYS_ADMIN --bind / / --dev-bind /dev /dev --proc /proc -- timeout 5 ${BIN}/fused -direct -root ${q(FAR)} -mnt ${q(MNT)}`, { as: "actor", timeoutMs: 15_000 })));
     const start = () => announced(`exec unshare -Urm -- ${BIN}/fused -direct -root ${q(FAR)} -mnt ${q(MNT)} -o noexec,nosuid,nodev`, "actor").then(
       (x) => x, (e) => ({ error: String(e).slice(0, 600) }) as const);
     let s: any = await start();
@@ -511,7 +518,7 @@ async function linux(): Promise<void> {
     s = await up();
     await freeze("linux.host.freeze", {
       pid: s.a.pid, holdMs: 30_000, ticks: [1000, 3000, 6000, 16_000, 29_000], afterHold: "resume",
-      blocked: [{ as: "actor", name: "readNewFile", cmd: `cat ${q(MNT2)}/fresh/r.bin | wc -c` }, { as: "actor", name: "statNewFile", cmd: `stat ${q(MNT2)}/fresh/s.txt` }],
+      blocked: [{ as: "actor", name: "readNewFile", cmd: `cat ${q(MNT2)}/fresh2/r.bin | wc -c` }, { as: "actor", name: "statNewFile", cmd: `stat ${q(MNT2)}/fresh2/s.txt` }],
       observers: [
         { as: "actor", name: "newStat", cmd: `stat ${q(MNT2)}/stat.txt` },
         { as: "actor", name: "lsParent", cmd: `ls ${q(HOMES)}` },
@@ -526,7 +533,7 @@ async function linux(): Promise<void> {
     // Kill a blocked reader, and take the mount away while the server is frozen.
     const s2 = await up();
     await sh(`kill -STOP ${s2.a.pid}`, { as: "root" });
-    const r = bg(`cat ${q(MNT2)}/fresh/r.bin | wc -c`, "actor");
+    const r = bg(`cat ${q(MNT2)}/fresh3/r.bin | wc -c`, "actor");
     await sleep(3000);
     const readers = (await sh(`pgrep -u ${ACTOR} -x cat`)).out.trim().split("\n").filter(Boolean);
     const t = performance.now();
@@ -537,9 +544,9 @@ async function linux(): Promise<void> {
     fact("linux.host.dfAfterLazyUnmount", brief(await sh("df -k | wc -l", { as: "actor", timeoutMs: 5000 })));
     await sh(`kill -CONT ${s2.a.pid}; sleep 1; kill -9 ${s2.a.pid}`, { as: "root" });
     // Kill the server under a read in flight.
-    const s3 = await up(0);
-    const rd = bg(`cat ${q(MNT2)}/SLOW.bin | wc -c`, "actor");
-    await sleep(1500);
+    const s3 = await up(2000);
+    const rd = bg(`cat ${q(MNT2)}/fresh4/r.bin | wc -c`, "actor");
+    await sleep(3000);
     await sh(`kill -9 ${s3.a.pid}`, { as: "root" });
     const d = await rd.wait(10_000);
     fact("linux.host.killServer", { reader: d ?? "still blocked after 10 s", newOp: brief(await sh(`stat ${q(MNT2)}/stat.txt`, { as: "actor", timeoutMs: 5000 })), left: brief(await sh(`grep fsprobe /proc/self/mountinfo`, { as: "actor" })), cleanup: brief(await sh(`fusermount3 -u ${q(MNT2)} && echo unmounted`, { as: "actor", timeoutMs: 10_000 })) });

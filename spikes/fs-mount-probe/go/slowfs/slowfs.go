@@ -54,7 +54,7 @@ func (s *Stats) Reset() {
 
 // FS serves Root.
 type FS struct {
-	Root      string
+	Dir       string
 	DelayNs   atomic.Int64
 	SlowExtra time.Duration
 	Stats     *Stats
@@ -62,7 +62,7 @@ type FS struct {
 
 // New serves root with no delay.
 func New(root string) *FS {
-	return &FS{Root: root, SlowExtra: 3 * time.Second, Stats: &Stats{Ops: map[string]int64{}}}
+	return &FS{Dir: root, SlowExtra: 3 * time.Second, Stats: &Stats{Ops: map[string]int64{}}}
 }
 
 func (f *FS) wait(op, name string) {
@@ -74,7 +74,7 @@ func (f *FS) wait(op, name string) {
 
 func (f *FS) real(name string) string {
 	clean := filepath.Clean("/" + filepath.FromSlash(name))
-	return filepath.Join(f.Root, clean)
+	return filepath.Join(f.Dir, clean)
 }
 
 type file struct {
@@ -156,7 +156,7 @@ func (f *FS) TempFile(dir, prefix string) (billy.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	rel, _ := filepath.Rel(f.Root, o.Name())
+	rel, _ := filepath.Rel(f.Dir, o.Name())
 	return f.wrap(filepath.ToSlash(rel), o), nil
 }
 func (f *FS) ReadDir(name string) ([]os.FileInfo, error) {

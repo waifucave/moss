@@ -115,6 +115,12 @@ func (s slow) Write(c <-chan struct{}, i *fuse.WriteIn, data []byte) (uint32, fu
 	s.c.wrote.Add(int64(n))
 	return n, st
 }
+func (s slow) Writev(c <-chan struct{}, i *fuse.WriteIn, data [][]byte) (uint32, fuse.Status) {
+	s.w("write")
+	n, st := s.RawFileSystem.Writev(c, i, data)
+	s.c.wrote.Add(int64(n))
+	return n, st
+}
 func (s slow) OpenDir(c <-chan struct{}, i *fuse.OpenIn, o *fuse.OpenOut) fuse.Status {
 	s.w("opendir")
 	return s.RawFileSystem.OpenDir(c, i, o)
