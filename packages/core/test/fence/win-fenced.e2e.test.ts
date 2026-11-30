@@ -71,6 +71,20 @@ const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal
 };
 const fresh = (name: string) => { const p = join(home, name); rmSync(p, { force: true }); return p; };
 
+/** A coding session's command on the fenced spawner, as the node's executor ran it before lane XC's C (the same base
+ *  environment), with its result in the executor's shape. */
+function codingSpawn() {
+  const spawner = fencedSpawner({ fence });
+  return {
+    async run(_tool: "Bash", input: { command: string }, ctx: { as: Caller; cwd: string }): Promise<{ output: unknown; isError: boolean }> {
+      const env: Record<string, string> = { PATH: process.env.Path ?? process.env.PATH ?? "", HOME: home, LANG: "en_US.UTF-8", TERM: "dumb", TMPDIR: fence.temp };
+      const r = await spawner.run({ command: input.command, cwd: ctx.cwd, env, timeoutMs: 120_000, signal: new AbortController().signal, who: { caller: ctx.as } });
+      if (r.kind === "refused") return { output: { error: `refused: ${r.reason}` }, isError: true };
+      return { output: { stdout: r.stdout, stderr: r.stderr, code: r.kind === "exited" ? r.code : null }, isError: r.kind !== "exited" || r.code !== 0 };
+    },
+  };
+}
+
 describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
   beforeAll(() => {
     rmSync(moss, { recursive: true, force: true });
@@ -1117,8 +1131,10 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // B's command runs first and reads A's outputs folder in a loop; A's folder is made only after B started (B's plan
     // can't deny it by name), and then A's first command makes it a write root. The wait keeps them apart (rule 3b with
     // write roots, lane WS4): A starts only after B ends, and B never reads A's file.
-    const exec = fencedExecutor({ spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows" });
-    const ctxOf = (id: string, cwd: string) => ({ as: { kind: "session", sessionId: id, sessionKind: "coding" } as Caller, cwd, signal: new AbortController().signal, output: () => {} }) as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2];
+    // Lane XC's C: the node's executor serves only another computer's calls now, so a coding session's commands are
+    // run on the fenced spawner itself (as its own shell's are), which is what this checks.
+    const exec = codingSpawn();
+    const ctxOf = (id: string, cwd: string) => ({ as: { kind: "session", sessionId: id, sessionKind: "coding" } as Caller, cwd });
     const outA = join(moss, "outputs", "e2e-ov-a"), outB = join(moss, "outputs", "e2e-ov-b");
     for (const d of [outA, outB]) rmSync(d, { recursive: true, force: true });
     mkdirSync(outB, { recursive: true });
@@ -1173,11 +1189,17 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, 900_000);
 
-  test("the computer node's Bash (no runtime settings): a coding session writes its own outputs and nothing of the MOSS home", async () => {
+  test("a coding session's command on the fenced spawner (no runtime settings) writes its own outputs and nothing of the MOSS home; the node's executor refuses it", async () => {
     const outputs = join(moss, "outputs", "e2e-code");
-    const exec = fencedExecutor({ spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows" });
+    mkdirSync(outputs, { recursive: true });
     const as = { kind: "session", sessionId: "e2e-code", sessionKind: "coding" } as Caller;
-    const ctx = { as, cwd: outputs, signal: new AbortController().signal, output: () => {} } as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2];
+    // Lane XC's C: the node's executor runs only another computer's commands.
+    const node = fencedExecutor({ spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows" });
+    const refused = await node.run("Bash", { command: "echo out > refused.txt" }, { as, cwd: outputs, signal: new AbortController().signal, output: () => {} } as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2]);
+    expect([refused.isError, JSON.stringify(refused.output)]).toEqual([true, expect.stringContaining("runs only another computer's commands")]);
+    expect(existsSync(join(outputs, "refused.txt"))).toBe(false);
+    const exec = codingSpawn();
+    const ctx = { as, cwd: outputs };
     const ok = await exec.run("Bash", { command: "echo out > out.txt && whoami" }, ctx);
     console.log(`[e2e] node Bash: ${JSON.stringify(ok.output).slice(0, 300)}`);
     expect(ok.isError).toBe(false);
