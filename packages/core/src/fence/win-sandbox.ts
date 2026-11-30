@@ -66,7 +66,7 @@ export function principalNameFromSid(sid: string): string {
 }
 
 /** Pool size: concurrent sessions per user (controller ruling 2). */
-export const SANDBOX_POOL_SIZE = 4;
+export const SANDBOX_POOL_SIZE = 6;
 
 /** Pool principal `n` (1-based) for an owner SID: `moss-sb-<6hex>-<n>`, 16 chars, leased
  *  exclusively — two bots never share a principal while they run. */

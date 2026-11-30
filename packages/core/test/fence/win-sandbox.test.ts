@@ -717,18 +717,18 @@ describe("the install marker (ruling 3)", () => {
 
 describe("the pool (ruling 2)", () => {
   const owner = "S-1-5-21-2049286435-129160171-2159440921-1000";
-  test("four exclusive 16-char names with distinct sublayers", () => {
+  test("six exclusive 16-char names with distinct sublayers", () => {
     const pool = sandboxPool(owner);
-    expect(pool).toHaveLength(4);
+    expect(pool).toHaveLength(6);
     const names = pool.map((x) => x.principal);
-    expect(new Set(names).size).toBe(4);
+    expect(new Set(names).size).toBe(6);
     for (const [i, p] of names.entries()) {
-      expect(p).toMatch(/^moss-sb-[0-9a-f]{6}-[1-4]$/);
+      expect(p).toMatch(/^moss-sb-[0-9a-f]{6}-[1-6]$/);
       expect(p.length).toBe(16);
       expect(p.endsWith(`-${i + 1}`)).toBe(true);
     }
     const guids = pool.map((x) => x.sublayer);
-    expect(new Set(guids).size).toBe(4);
+    expect(new Set(guids).size).toBe(6);
     for (const g of guids) expect(g).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     // Deterministic per owner.
     expect(sandboxPool(owner)).toEqual(pool);

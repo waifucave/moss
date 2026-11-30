@@ -2368,31 +2368,44 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       }
       const { writeFile } = await import("node:fs/promises");
       const read = async (p: string) => readFile(p, "utf8").catch(() => null);
+      // The members are remade at most `RESET_PARALLEL` at a time: each is its own profile and its own lock, and a command that
+      // waits for a free account waits for the slowest one in line (design/windows-pool-burst-2026-11-30.md). Each member's time is said.
+      const RESET_PARALLEL = 3;
       for (let pass = 0; pass < 10; pass++) {
         let remade = 0;
-        for (const m of marker.members) {
-          if (m.principalSid === null) continue;
+        const one = async (m: (typeof marker.members)[number]): Promise<void> => {
+          if (m.principalSid === null) return;
           const files = poolStateFiles(poolDir, m.principal);
           const guard = store.tryLock(files.lock);
-          if (guard === null) { say(`${m.principal}: in use, left for the next pass`); continue; }
+          if (guard === null) { say(`${m.principal}: in use, left for the next pass`); return; }
+          const began = Date.now();
           try {
-            if (isFreshGeneration(await read(files.gen), await read(files.used))) continue;
+            if (isFreshGeneration(await read(files.gen), await read(files.used))) return;
             // An account that is gone (`sandbox remove` took it, under this same lock) is never given a profile again.
             const acct = await run(["net", "user", m.principal]);
             const state = netUserState(acct.code, acct.out);
-            if (state === "gone") { say(`${m.principal}: no such account, left`); continue; }
-            if (state === "unknown") { say(`${m.principal}: the account couldn't be checked (net user exit ${acct.code}), left for the next pass`); continue; }
+            if (state === "gone") { say(`${m.principal}: no such account, left`); return; }
+            if (state === "unknown") { say(`${m.principal}: the account couldn't be checked (net user exit ${acct.code}), left for the next pass`); return; }
             // No process of this account remains before its profile is remade and a new generation written (a COM server a command started
             // outside its job would otherwise carry into the next session): ended here, and checked.
             if (!(await endAccountUntilGone(run, m.principal, { say }))) { failed++; say(`${m.principal}: a process of it still runs, the account is not handed over`); continue; }
             const r = await run([...remakeProfileArgs(m.principalSid, m.principal)]);
-            if (r.code === PROFILE_IN_USE_EXIT) { say(`${m.principal}: its profile is still loaded, left for the next pass`); continue; }
-            if (r.code !== 0) { failed++; say(`${m.principal}: its profile couldn't be remade (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); continue; }
+            if (r.code === PROFILE_IN_USE_EXIT) { say(`${m.principal}: its profile is still loaded, left for the next pass`); return; }
+            if (r.code !== 0) { failed++; say(`${m.principal}: its profile couldn't be remade (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); return; }
+            // The remade profile has no Startup folder of its own and so none of setup's deny on it: made and denied again before the new
+            // generation is written (the account is not leased until then); the real user's and the common Startup keep theirs.
+            const root = await memberProfile(m.principalSid);
+            if (root === null) { failed++; say(`${m.principal}: its remade profile isn't found, left unused`); return; }
+            const ownStartup = startupFolders({ profileRoot: root, realUserProfile: root, commonStartup: root })[0]!;
+            const madeStartup = await run([...mkdirArgs(ownStartup)]);
+            const deniedStartup = madeStartup.code === 0 ? await run([...icaclsDenyArgs(ownStartup, m.principalSid)]) : madeStartup;
+            if (deniedStartup.code !== 0) { failed++; say(`${m.principal}: its Startup folder couldn't be made and denied again (exit ${deniedStartup.code}), left unused`); return; }
             await writeFile(files.gen, await newGeneration());
             remade++;
-            say(`${m.principal}: reset`);
+            say(`${m.principal}: reset in ${((Date.now() - began) / 1000).toFixed(1)} s`);
           } finally { guard.release(); }
-        }
+        };
+        for (let i = 0; i < marker.members.length; i += RESET_PARALLEL) await Promise.all(marker.members.slice(i, i + RESET_PARALLEL).map(one));
         if (remade === 0) break;
       }
       process.exitCode = failed === 0 ? SANDBOX_EXIT.OK : SANDBOX_EXIT.FAILED;

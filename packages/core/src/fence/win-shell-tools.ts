@@ -18,8 +18,8 @@
 // id stops it (`stopWindowsBackground`), and its end comes back to the conversation as a background task's notification
 // (`wake`), saying why it ended. A command outside the sandbox never runs in the background (the approval check refuses
 // that pair before any card, and so does this tool). The bounds (the WS7 reviewer's items 1 to 3):
-//  - the pool is four accounts shared by every session, and each background command holds one for its life: at most
-//    `WIN_SHELL_BACKGROUND_ENGINE` run in the whole engine (two accounts always stay for ordinary commands), and at
+//  - the pool is six accounts shared by every session, and each background command holds one for its life: at most
+//    `WIN_SHELL_BACKGROUND_ENGINE` run in the whole engine (the other accounts always stay for ordinary commands), and at
 //    most `WIN_SHELL_BACKGROUND_PER_SESSION` in one conversation;
 //  - it ends when the fenced set grows past what it was started under (the spawner's rule 8c, `onFenceGrew`, looked at
 //    every 30 s): a protected path that appears later is never open to it for longer than that, and the profile
@@ -48,7 +48,9 @@ export const WIN_SHELL_MAX_TIMEOUT_MS = 600_000;
  *  log keeps (past it, one line says the rest was dropped). */
 export const WIN_SHELL_BACKGROUND_PER_SESSION = 2;
 /** Running background commands in the whole engine: the pool less the two accounts kept for ordinary commands. */
-export const WIN_SHELL_BACKGROUND_ENGINE = SANDBOX_POOL_SIZE - 2;
+/** At most this many background commands in the whole engine: each holds an account for its life, and the rest of the pool (SANDBOX_POOL_SIZE
+ *  less this) stays for foreground commands and the accounts kept for sessions (win-fenced.ts affinity). */
+export const WIN_SHELL_BACKGROUND_ENGINE = 2;
 export const WIN_SHELL_BACKGROUND_MAX_MS = 24 * 3_600_000;
 export const WIN_SHELL_BACKGROUND_LOG_CAP = 64 * 1024 * 1024;
 

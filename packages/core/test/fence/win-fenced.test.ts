@@ -14,7 +14,7 @@ import {
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
-import { dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { askReset, callerKey, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -948,7 +948,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     expect(ok.isError).toBe(false);
     await stopWindowsBackground("bg-e", /win_bg_[0-9a-f]{8}/.exec(ok.text)![0]);
   }, 30_000);
-  test("the whole engine runs at most two (the pool's four accounts less two kept for ordinary commands), across sessions", async () => {
+  test("the whole engine runs at most two background commands (the pool's other accounts stay for ordinary commands), across sessions", async () => {
     expect(WIN_SHELL_BACKGROUND_ENGINE).toBe(2);
     const s = slow();
     const a = make(s.spawner, "bg-f1", []), b = make(s.spawner, "bg-f2", []), c = make(s.spawner, "bg-f3", []);
@@ -1185,7 +1185,8 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
     h.remake();
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
-    expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1", "2", "1"]); // refused, proof, retried elsewhere, back on the healed one
+    expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1", "2", "2"]); // refused, proof, retried elsewhere; the session's next command stays on the account it is bound to (no reset between)
+    expect(existsSync(h.journal("1"))).toBe(false);
     const sidRemoves = h.removes.filter((a) => a.includes("*S-1-5-21-1001"));
     expect(sidRemoves.length).toBeGreaterThan(0);
     expect(sidRemoves.every((a) => a[2] === "/remove:d" && a[4] === "/L" && a.length === 5)).toBe(true); // argv, never a shell string; a link at the target isn't followed
@@ -1365,6 +1366,26 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(h.reads).toHaveLength(0);
     expect(files.lock.length).toBeGreaterThan(0);
     rmSync(h.dir, { recursive: true, force: true });
+  });
+  test("a reset task that can't be started is said once, with its exit code (it was fire-and-forget: it showed only as a lease timeout)", async () => {
+    const lines: string[] = [];
+    const was = console.error;
+    console.error = (...a: unknown[]) => { lines.push(a.join(" ")); };
+    try {
+      const deps = { ownerSid: "S-1-5-21-1", exec: async () => ({ code: 1, stdout: "", stderr: "ERROR: The system cannot find the file specified." }) };
+      askReset(deps); askReset(deps);
+      await Bun.sleep(50);
+    } finally { console.error = was; }
+    expect(lines.filter((l) => l.includes("reset task couldn't be started"))).toHaveLength(1);
+    expect(lines.join("\n")).toContain("schtasks exit 1");
+  });
+  test("callerKey: two peer devices (and a peer's two sessions) are two callers, as are two user devices; one caller keeps one key", () => {
+    const peer = (device: string, sessionId?: string) => ({ kind: "peer", device, ...(sessionId === undefined ? {} : { sessionId }) }) as unknown as Caller;
+    expect(callerKey(peer("d1"))).not.toBe(callerKey(peer("d2")));
+    expect(callerKey(peer("d1", "s1"))).not.toBe(callerKey(peer("d1", "s2")));
+    expect(callerKey(peer("d1", "s1"))).toBe(callerKey(peer("d1", "s1")));
+    expect(callerKey({ kind: "user", client: "cli", device: "a" } as unknown as Caller)).not.toBe(callerKey({ kind: "user", client: "cli", device: "b" } as unknown as Caller));
+    expect(callerKey({ kind: "core" } as Caller)).toBe("core");
   });
   test("startupGuarded: a Startup folder is one by its folded spelling and its real path too (trailing dot, 8.3 name, stream suffix, extended prefix)", () => {
     const o = { win32: true, long: (p: string) => p.replace(/STARTM~1/i, "Start Menu") };
@@ -1699,6 +1720,79 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(existsSync(h.journal("1"))).toBe(true);
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
+  // Session affinity (design/windows-pool-burst-2026-11-30.md, the controller's per-session ruling).
+  const sess = (id: string) => ({ kind: "session", sessionId: id, sessionKind: "bot", bot: "b" }) as Caller;
+  const resetsAsked = (m: { execs: (readonly string[])[] }): number => m.execs.filter((a) => a[0] === "schtasks" && a[1] === "/run").length;
+  const accountsOf = (dir: string): string[] => launchesOf(dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1]!);
+  const affine = (h: ReturnType<typeof healing>, launcher: string, extra: Partial<WinFencedDeps> = {}) =>
+    winFencedSpawner({ fence: h.m.fence, deps: { ...h.m.deps, launcher, ...extra, exec: async (argv, x) => h.m.deps.exec(argv[0] === launcher ? [h.m.deps.launcher, ...argv.slice(1)] : argv, x) }, grantAhead: false });
+  const as = (id: string, cwd: string, o: Partial<FencedRun> = {}): FencedRun => ({ ...runOf(cwd), who: { caller: sess(id) }, timeoutMs: 10_000, ...o });
+  test.skipIf(process.platform === "win32")("affinity: one session's sequential commands stay on one account, with no reset between them; another session gets the other account", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["ok", "ok", "ok", "ok", "ok", "ok"]));
+    for (let i = 0; i < 5; i++) expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    expect(new Set(accountsOf(h.dir)).size).toBe(1);
+    expect(resetsAsked(h.m)).toBe(0);
+    expect(await s.run(as("B", h.m.home))).toMatchObject({ kind: "exited", code: 0 }); // A's account is held: B takes the other one
+    expect(accountsOf(h.dir).at(-1)).not.toBe(accountsOf(h.dir)[0]);
+    expect(resetsAsked(h.m)).toBe(0);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: a peer, the user, core and an escape command are never bound: each ends with its reset and the next one needs a new generation", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["ok", "ok", "ok", "ok"]));
+    for (const caller of [{ kind: "core" }, { kind: "user" }] as unknown as Caller[]) {
+      const before = resetsAsked(h.m);
+      expect(await s.run({ ...runOf(h.m.home), who: { caller } })).toMatchObject({ kind: "exited", code: 0 });
+      expect(resetsAsked(h.m)).toBe(before + 1);
+    }
+    const free = h.m.deps.leases().tryLock(poolStateFiles(h.m.deps.leasesDir, `moss-sb-aaaaaa-${accountsOf(h.dir)[0]}`).lock);
+    expect(free).not.toBeNull(); // nothing is held between them
+    free!.release();
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: a stopped command ends the binding before another lease: the lock is let go, the reset asked, and the session's next command takes a fresh generation", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["ok", "hang", "ok"]));
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    const stopped = new AbortController();
+    const watch = setInterval(() => { if (launchesOf(h.dir).length > 1) { clearInterval(watch); setTimeout(() => stopped.abort(), 200); } }, 20);
+    expect((await s.run(as("A", h.m.home, { signal: stopped.signal }))).kind).toBe("timeout");
+    clearInterval(watch);
+    expect(resetsAsked(h.m)).toBe(1); // asked when the binding ended
+    const first = accountsOf(h.dir)[0]!;
+    h.remake(); // the reset remade both
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    expect(accountsOf(h.dir)).toHaveLength(3);
+    rmSync(h.dir, { recursive: true, force: true });
+    expect(first.length).toBe(1);
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: with every account held, another caller evicts the idle binding (LRU), it is reset, and the caller gets it once remade", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["ok", "ok", "ok"]), { leaseTimeoutMs: 10_000, leasePollMs: 20 });
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    expect(await s.run(as("B", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    expect(resetsAsked(h.m)).toBe(0);
+    const c = s.run(as("C", h.m.home)); // both accounts are bound and idle
+    await Bun.sleep(300);
+    expect(resetsAsked(h.m)).toBeGreaterThan(0); // A (the older) was let go and reset
+    h.remake();
+    expect(await c).toMatchObject({ kind: "exited", code: 0 });
+    expect(accountsOf(h.dir).at(-1)).toBe(accountsOf(h.dir)[0]); // C ran on A's old account
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: an idle binding is let go after its idle time and the account is reset; a second concurrent command of the session takes another account", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["ok", "ok"]), { bindIdleMs: 150 });
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    expect(resetsAsked(h.m)).toBe(0);
+    await Bun.sleep(400);
+    expect(resetsAsked(h.m)).toBe(1);
+    const held = h.m.deps.leases().tryLock(poolStateFiles(h.m.deps.leasesDir, `moss-sb-aaaaaa-${accountsOf(h.dir)[0]}`).lock);
+    expect(held).not.toBeNull(); // the lock was let go
+    held!.release();
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
   test("rule 8c's decision (lane WS8): a new protected root ends the command; a new match of a protected pattern is stamped for its account, live", () => {
     const sidecar = "C:\\h\\.moss\\projects\\p\\s9.provider-state.jsonl";
     expect(lateFenceStep({ freshReads: [], excludesGrew: false, sid: "S-1-5-21-9" })).toEqual({ kind: "none" });

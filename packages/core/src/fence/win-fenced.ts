@@ -505,6 +505,10 @@ export interface WinFencedDeps {
   writeFile(path: string, text: string): boolean;
   /** How long a command waits for a free, reset principal before it is refused, and how often it looks. */
   readonly leaseTimeoutMs?: number;
+  /** Session affinity (rule 9, the controller's per-session ruling): an account kept for one session's own commands, off by this
+   *  being false (tests of the per-command rotation), and for how long it is kept idle before it is reset. */
+  readonly affinity?: boolean;
+  readonly bindIdleMs?: number;
   readonly leasePollMs?: number;
   /** How long a command's session grant waits while another process's profile grant is being written or removed
    *  (srt-win's exit 25, `profile_operation_in_progress`), and how often it tries again. */
@@ -915,7 +919,10 @@ export function strayRoots(granted: Iterable<string>, denyRead: readonly string[
   const same = (a: string, b: string) => win32.normalize(a).toUpperCase() === win32.normalize(b).toUpperCase();
   return [...granted].filter((g) => !own.some((o) => winUnder(g, o)) && !denyRead.some((d) => same(d, g)) && denyRead.some((d) => winUnder(g, d)));
 }
-const callerKey = (c: Caller): string => c.kind === "session" ? `session:${c.sessionId}` : c.kind === "plugin" ? `plugin:${c.pluginId}` : c.kind;
+/** One key per caller that is not another: each peer device (and its session), each user device, each session and plugin. Every peer was one
+ *  caller once, so `grantsConflict` never kept two peers apart. */
+export const callerKey = (c: Caller): string => c.kind === "session" ? `session:${c.sessionId}` : c.kind === "plugin" ? `plugin:${c.pluginId}`
+  : c.kind === "peer" ? `peer:${c.device}:${c.sessionId ?? ""}:${c.bot ?? ""}` : c.kind === "user" ? `user:${c.device ?? ""}` : c.kind;
 /** Two commands of different callers where one's read grant lies STRICTLY under the other's read deny and the other
  *  doesn't deny that very folder too. Windows orders an object's explicit deny before its explicit allow, and a
  *  closer inherited entry before a farther one: a grant on the denied folder itself (a bot's on the MOSS home beside a
@@ -1257,6 +1264,30 @@ export function winFencedSpawner(o: {
   const suspects = new Set<FencedRun>();
   const healFailed = new Set<FencedRun>();
   const leftOut = new Set<string>();
+  // Session affinity. An account is bound to ONE session (`kind: "session"` caller, not an escape, not a background command) between that
+  // session's own commands: its OS lock stays held by this process, nothing resets it, and no other caller can take it (invariants 1, 2,
+  // 7 of design/windows-pool-burst-2026-11-30.md). Any other end (a stop, a time limit, a launch refusal, exit 27, a failed heal, this
+  // process ending) ends the binding BEFORE another lease: the lock is let go and the reset task asked for (invariant 3); an idle one
+  // is evicted LRU when another caller can get no account, and after `bindIdleMs` (invariants 4, 5).
+  interface Binding { session: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null }
+  const bindings = new Map<string, Binding>();
+  const endBinding = (b: Binding): void => {
+    if (b.timer !== null) clearTimeout(b.timer);
+    b.timer = null;
+    if (bindings.get(b.session) === b) bindings.delete(b.session);
+    b.release();
+    heldNow.delete(b.principal);
+    askReset(deps);
+    restoreAfterReset(b.principal); // the account's stamps come off once its reset has remade the generation (they stood for the whole binding)
+  };
+  const evictIdleBinding = (): boolean => {
+    let oldest: Binding | undefined;
+    for (const b of bindings.values()) if (!b.busy && (oldest === undefined || b.idleSince < oldest.idleSince)) oldest = b;
+    if (oldest === undefined) return false;
+    console.error(`[win-fence] ${oldest.principal}: session binding ended (another caller needs an account); it is reset`);
+    endBinding(oldest);
+    return true;
+  };
   /** The paths a command stamped per-exec denies on, kept from just before its launch until its launcher ended on its own (the
    *  holds it took are its own, released by its own exit): a command ended from outside (a stop, a time limit) leaves the file, and
    *  the next lease of that account finds it. One file per account, in `poolJournalDir`: MOSS's own folder under the user's
@@ -1559,10 +1590,28 @@ export function winFencedSpawner(o: {
       // read can wait up to 30 s for `user status`). It needs neither the plan nor the account.
       if (!(await seedRoots())) return refuse("the sandbox's list of folders it already opened (srt-win user status) couldn't be read; try again in a moment, and if it keeps failing run `moss-core sandbox setup` again, or restart MOSS");
       mark("seed");
-      const lease = await leaseFresh(leases, { ...got.marker, members }, deps.ownerSid!);
+      const affinityKey = deps.affinity !== false && r.who.caller.kind === "session" && r.network !== true && r.onFenceGrew === undefined ? r.who.caller.sessionId : null;
+      let bound: Binding | null = null;
+      let lease: Awaited<ReturnType<typeof leaseFresh>>;
+      const kept = affinityKey === null ? undefined : bindings.get(affinityKey);
+      if (kept !== undefined && !kept.busy && !leftOut.has(kept.principal) && members.some((m) => m.principal === kept.principal)) {
+        // This session's own account, as its last command left it: no reset, no new lease (the lock is still held).
+        if (kept.timer !== null) clearTimeout(kept.timer);
+        kept.timer = null;
+        kept.busy = true;
+        bound = kept;
+        lease = { ok: true, principal: kept.principal, release: () => { /* a bound account's lock is let go by endBinding */ }, proof: kept.proof };
+      } else {
+        lease = await leaseFresh(leases, { ...got.marker, members }, deps.ownerSid!, evictIdleBinding);
+        if (lease.ok && affinityKey !== null && !bindings.has(affinityKey)) {
+          bound = { session: affinityKey, principal: lease.principal, release: lease.release, proof: lease.proof, busy: true, idleSince: Date.now(), timer: null };
+          bindings.set(affinityKey, bound);
+        }
+      }
       const leasedAt = Date.now();
       mark("lease");
       if (!lease.ok) return refuse(lease.reason);
+      let keepBinding = false;
       let runHome: string | null = null;
       let flight: PlanInFlight | null = null;
       heldNow.add(lease.principal);
@@ -1892,6 +1941,8 @@ export function winFencedSpawner(o: {
             if (why !== null) return leaveOut(why);
             suspects.add(r);
           }
+          // The binding goes on only when the command ran to its own end (not a stop, a time limit, a launch refusal or the launcher's own).
+          keepBinding = ran.kind === "exited" && !launcherNeverStarted(ran.code, ran.stdout, ran.stderr);
           mark("exec");
           if (ran.kind === "refused") return ran;
           let result = ran;
@@ -1945,20 +1996,30 @@ export function winFencedSpawner(o: {
         if (flight !== null) plansInFlight.delete(flight);
         // Roots a forget left because this command (or another) opened them: tried again now that it ended.
         if (deferredForgets.size > 0) { const keys = [...deferredForgets]; void forgetBehind(keys, (line) => console.error(line)); }
-        lease.release();
-        heldNow.delete(lease.principal);
         if (runHome !== null) { try { rmSync(runHome, { recursive: true, force: true }); } catch { /* best effort: it is in the command's own temp */ } }
-        // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM; it ends every process of the
-        // account and checks that none remains before it writes the new generation). The account's stamps come off then.
-        void deps.exec(runResetTaskArgs(deps.ownerSid!), { timeoutMs: 30_000 });
-        restoreAfterReset(lease.principal);
+        if (bound !== null && keepBinding && !leftOut.has(bound.principal)) {
+          const b = bound;
+          b.busy = false;
+          b.idleSince = Date.now();
+          b.timer = setTimeout(() => { if (!b.busy) { console.error(`[win-fence] ${b.principal}: session binding idle, ended; it is reset`); endBinding(b); } }, deps.bindIdleMs ?? 5 * 60_000);
+          (b.timer as { unref?: () => void }).unref?.();
+        } else if (bound !== null) {
+          endBinding(bound); // lets the lock go, asks for the reset and, once it has remade the generation, takes the account's stamps off (rule 9)
+        } else {
+          lease.release();
+          heldNow.delete(lease.principal);
+          // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM; it ends every process of the
+          // account and checks that none remains before it writes the new generation). The account's stamps come off then.
+          askReset(deps);
+          restoreAfterReset(lease.principal);
+        }
       }
     }
   }
 
   function healAccount(lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
     o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; strict?: boolean }): Promise<string | null> { return healPoolAccount({ deps, fence }, lease, sid, journaled, verify, o); }
-  function leaseFresh(leases: LeaseStore, marker: InstallMarker, ownerSid: string) { return leasePoolAccount(deps, leases, marker, ownerSid); }
+  function leaseFresh(leases: LeaseStore, marker: InstallMarker, ownerSid: string, onWait?: () => boolean) { return leasePoolAccount(deps, leases, marker, ownerSid, onWait); }
 }
 
 /** The ACEs of an SDDL string whose trustee is exactly `sid` (never a longer SID with the same prefix), each with whether it is an explicit
@@ -2028,6 +2089,17 @@ export function daclEntries(sddl: string): string[] | null {
     i = j + 1;
   }
   return out;
+}
+
+let resetWarned = false;
+const noteReset = (r: { code: number; stderr: string }): void => {
+  if (r.code === 0 || resetWarned) return;
+  resetWarned = true; // once per process: a reset that never starts shows only as a lease timeout otherwise
+  console.error(`[win-fence] the reset task couldn't be started (schtasks exit ${r.code}${r.stderr.trim() === "" ? "" : `: ${r.stderr.trim().slice(0, 200)}`}); sandbox accounts are not remade, so commands wait for one`);
+};
+/** Asks the reset task for a pass (rule 9) and says so, once, when it can't be started. */
+export function askReset(deps: Pick<WinFencedDeps, "exec" | "ownerSid">): void {
+  void deps.exec(runResetTaskArgs(deps.ownerSid!), { timeoutMs: 30_000 }).then(noteReset, () => noteReset({ code: -1, stderr: "the call failed" }));
 }
 
 declare const leaseBrand: unique symbol;
@@ -2134,7 +2206,7 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
  *  member not remade yet is let go and the reset task asked for; past the wait, the command is refused, never run on
  *  a profile another command wrote. The reset's own work (delete and `CreateProfile`, ~10 s a member) is off every
  *  command's path: the task is started when a command ends. */
-export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, marker: InstallMarker, ownerSid: string): Promise<{ ok: true; principal: string; release: () => void; proof: LeaseProof } | { ok: false; reason: string }> {
+export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, marker: InstallMarker, ownerSid: string, onWait?: () => boolean): Promise<{ ok: true; principal: string; release: () => void; proof: LeaseProof } | { ok: false; reason: string }> {
   // Up to two minutes: when more commands come at once than the pool has principals, the later ones wait for the
   // reset to remake one (~10–30 s each on the runner, one at a time) rather than being refused.
   const deadline = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
@@ -2164,7 +2236,9 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
       stale++;
       guard.release();
     }
-    if (stale > 0 && Date.now() - asked >= 3_000) { asked = Date.now(); await deps.exec(runResetTaskArgs(ownerSid), { timeoutMs: 30_000 }); }
+    // Every account is held and none waits for its reset: an idle account kept for a session is let go, one at a time (it is then reset).
+    if (stale === 0) onWait?.();
+    if (stale > 0 && Date.now() - asked >= 3_000) { asked = Date.now(); const r = await deps.exec(runResetTaskArgs(ownerSid), { timeoutMs: 30_000 }); noteReset(r); }
     if (Date.now() >= deadline) {
       return { ok: false, reason: stale > 0
         ? "no sandbox account was reset since its last command (the reset task didn't run, or couldn't remake its profile); run `moss-core sandbox setup` again"

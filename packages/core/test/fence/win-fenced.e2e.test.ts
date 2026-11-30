@@ -1118,6 +1118,68 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
   }, 300_000);
 
+  test("runner fact: after commands and resets, each pool account's OWN Startup folder still carries its standing deny (the reset makes and denies it again)", async () => {
+    for (let i = 0; i < 8; i++) expect((await call(freshBash(), { command: "echo plain-ok" })).text).toContain("plain-ok"); // every account has been reset by now
+    const deps = windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const marker = parseInstallMarker(deps.readFile(installMarkerPath(deps.programData!, deps.ownerSid!)));
+    expect(marker).not.toBeNull();
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const report: string[] = [];
+    for (const m of marker!.members) {
+      if (m.principalSid === null) continue;
+      let path = "";
+      for (let i = 0; i < 24 && path === ""; i++) { path = ps(`(Get-CimInstance Win32_UserProfile -Filter "SID='${m.principalSid}'" -ErrorAction SilentlyContinue).LocalPath`); if (path === "") await Bun.sleep(5_000); }
+      if (path === "") { report.push(`${m.principal}: no profile now (being remade)`); continue; }
+      const startup = join(path, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+      const listing = Bun.spawnSync(["icacls", startup], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
+      const has = new RegExp(`\\\\${m.principal}:\\(OI\\)\\(CI\\)\\(N\\)`, "i").test(listing);
+      report.push(`${m.principal}: ${startup} deny ${has}`);
+      expect(has, `${m.principal}'s own Startup folder ${startup}: ${listing.slice(0, 400)}`).toBe(true);
+    }
+    console.log(`[e2e] own Startup deny after resets: ${JSON.stringify(report)}`);
+  }, 600_000);
+
+  test("session affinity on a runner: a session's commands stay on one account (HKCU state carries between them), a peer never sees it, and once every account is bound another session evicts the oldest: its state is gone", async () => {
+    const spawner = fencedSpawner({ fence });
+    const bashFor = (caller: Extract<Caller, { kind: "session" }>) => Object.fromEntries(windowsShellTools({
+      spawner, caller, kind: "bot", cwd: () => scratch, sandbox: sandboxFor, userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((t) => [t.name, t])).Bash!;
+    const session = (n: string) => ({ kind: "session", sessionId: `e2e-aff-${n}`, sessionKind: "bot", bot: BOT }) as Extract<Caller, { kind: "session" }>;
+    const who = async (b: ReturnType<typeof bashFor>): Promise<string> => /moss-sb-[0-9a-f]{6}-[0-9e]/i.exec((await call(b, { command: "whoami" })).text)?.[0] ?? "?";
+    const plantKey = `HKCU\\Software\\MossAffinity${process.pid}`;
+    const seen = async (b: ReturnType<typeof bashFor>): Promise<boolean> => (await call(b, { command: `reg query '${plantKey}' /v v 2>&1; echo done` })).text.includes("dummy123");
+    const a = bashFor(session("A"));
+    const accountA = await who(a);
+    expect((await call(a, { command: `reg add '${plantKey}' /v v /d dummy123 /f 2>&1; reg query '${plantKey}' /v v 2>&1` })).text, "the plant landed").toContain("dummy123");
+    const times: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const t0 = Date.now();
+      expect(await who(a), `command ${i + 2} of A is on A's account`).toBe(accountA);
+      times.push(Date.now() - t0);
+    }
+    expect(await seen(a), "A sees its own plant").toBe(true);
+    console.log(`[e2e] affinity: ${accountA}; A's next commands took ${JSON.stringify(times)} ms`);
+    // A peer (never bound) gets a fresh account: no plant, and A's account is not the one it runs on.
+    const peer = bashFor({ kind: "peer", device: "e2e-peer-device" } as unknown as Extract<Caller, { kind: "session" }>);
+    expect(await seen(peer), "a peer sees A's plant").toBe(false);
+    // Bind the rest of the pool; the next session finds every account held and evicts the oldest idle one (A's).
+    const others: ReturnType<typeof bashFor>[] = [];
+    const accounts = new Set<string>([accountA]);
+    for (let i = 0; i < 12 && accounts.size < 6; i++) {
+      const b = bashFor(session(`fill${i}`));
+      const acc = await who(b);
+      others.push(b);
+      accounts.add(acc);
+    }
+    console.log(`[e2e] affinity: accounts bound so far ${JSON.stringify([...accounts])}`);
+    const late = bashFor(session("late"));
+    const t1 = Date.now();
+    const lateAccount = await who(late);
+    console.log(`[e2e] affinity: a new session took ${lateAccount} after ${Date.now() - t1} ms (A's account was ${accountA})`);
+    expect(await seen(late), "the evicted account's plant is gone for the next session").toBe(false);
+    expect(lateAccount).toBe(accountA); // the least recently used binding was evicted
+  }, 900_000);
+
   test.skipIf(!FACTS)("runner fact: a child a pool command starts through WMI Win32_Process.Create or a scheduled task, then the command is stopped: is it alive, as whom, and does the pool go on", async () => {
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
     const bash = freshBash();
