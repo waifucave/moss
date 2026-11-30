@@ -968,7 +968,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(events).toEqual([`started ${id} agent wait`]);
     expect(windowsBackgroundOf("e2e-agent-bg")).toEqual([id]);
     let out = await answerWindowsTask("e2e-agent-bg", "TaskOutput", { task_id: id });
-    for (let i = 0; i < 100 && !out?.text.includes("bg-began"); i++) { await Bun.sleep(100); out = await answerWindowsTask("e2e-agent-bg", "TaskOutput", { task_id: id }); }
+    // Up to a minute: its launch waits for a reset account (10-15 s on the runner) before it prints anything.
+    for (let i = 0; i < 600 && !out?.text.includes("bg-began"); i++) { await Bun.sleep(100); out = await answerWindowsTask("e2e-agent-bg", "TaskOutput", { task_id: id }); }
     expect(out?.text).toContain("still running");
     expect(out?.text).toContain("bg-began");
     // Another session can't see or stop it, and the id is no one else's.
