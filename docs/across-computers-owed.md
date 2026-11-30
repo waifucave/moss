@@ -43,18 +43,26 @@ reach, because it needs something that isn't in a test run.
   unproven; "computer offline" is proven only for an engine stopped on the same machine.
 
   **The two-Mac check** (`scripts/xc/two-mac-check.ts`, lane XC) is the run that closes this item once it has been run
-  between two Macs. It pairs one engine on each Mac over Tailscale (a direct path, the same user on both, driven from one
-  Mac over ssh with BatchMode). It then checks that:
+  between two Macs. It pairs one engine on each Mac (the same user on both, driven from one Mac over ssh with
+  BatchMode). It then checks that:
   - a bot's command runs on the other Mac;
   - a command writes its folder there after the holder's card;
   - the engine ended mid-command gives a clear error in time;
   - the next call works once the engine is back;
   - and it measures the latency of a call and of a streamed command.
 
-  `--peer localhost-sim` runs the same steps on one Mac. What it can't close:
+  Its default mode (`--via ssh`) keeps both links on loopback and carries their datagrams over the ssh connection's
+  forwards, so no engine listens on the network and neither firewall is asked. A forwarded run closes the latency, a
+  lost link (the engine ended, and the forward itself dropped) and two real machines. The link's own listener across a
+  real network stays open until a `--direct` run (each link on its Mac's Tailscale address), which is refused while
+  either firewall is on and is run only on the controller's word. The report's first line says which mode ran.
+
+  `--peer localhost-sim` runs the same steps on one Mac, where the engines dial each other directly: the forwards are
+  not in their path there, and the shims and a dropped forward are proven only by `scripts/xc/udp-over-tcp.test.ts`,
+  with a loopback TCP relay standing in for ssh. What no mode can close:
   - a computer that sleeps (no step puts a Mac to sleep);
-  - two different routers: a Tailscale direct path between two Macs on one LAN is not the hole punching of the next item;
-  - the n0 or MOSS relays: the run binds each engine's link to its Tailscale address with no relay and no lookup.
+  - two different routers: a path between two Macs on one LAN is not the hole punching of the next item;
+  - the n0 or MOSS relays: the run uses no relay and no lookup.
 - **Two NATs.** Two computers each behind its own NAT, reaching each other by hole punching or a relay: unproven.
 - **A phone signing a holder's card.** In the proofs, a holder's card (a write at the holder's default level, a transfer
   between two computers) is answered in one of two ways: by a test phone key, or by the harness signing as MOSS does

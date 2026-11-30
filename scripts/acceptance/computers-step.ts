@@ -29,8 +29,9 @@ export const COMPUTERS_STEPS = [
 export const TWO_MAC_FOLDER_STEP = "two Macs: at the default levels a command from Alpha that writes its folder on Beta raises one card on Alpha naming Beta; after the yes (signed as MOSS, checked by Beta) the file is on Beta's disk (macOS's rule)";
 export const TWO_MAC_LOST_STEP = "two Macs: Beta's engine ended mid-command: the bot on Alpha is given a clear error within the bound, never a hang";
 export const TWO_MAC_BACK_STEP = "two Macs: Beta's engine started again on its home: Beta is online on Alpha again and the next call works";
+export const TWO_MAC_FWD_LOST_STEP = "two Macs (over ssh): the forward itself dropped mid-command: a clear error within the bound, no hang; the next call works once the forward is back";
 export const TWO_MAC_LATENCY_STEP = "two Macs: latency of one call on Beta against one on Alpha, and of a streamed command on Beta";
-export const TWO_MAC_STEPS = [COMPUTERS_PAIR_STEP, COMPUTERS_BASH_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_LOST_STEP, TWO_MAC_BACK_STEP, TWO_MAC_LATENCY_STEP] as const;
+export const TWO_MAC_STEPS = [COMPUTERS_PAIR_STEP, COMPUTERS_BASH_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_LOST_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP] as const;
 
 /** What's wrong with the result of a call whose computer went away mid-call, or undefined: an error that says so, in time. */
 export function lostWrong(seen: Seen | undefined, tookMs: number): string | undefined {

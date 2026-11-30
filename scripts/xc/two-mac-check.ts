@@ -16,6 +16,14 @@
 //       as a child instead of over ssh (from source, or the compiled one with --peer-bin), in a moss-xc-test folder in the
 //       temp folder.
 //
+// The link's two modes (two-mac-limits.ts `LinkMode`; the report's first line says which ran):
+//   --via ssh (the default): both links bind 127.0.0.1 only; their datagrams ride two loopback forwards on the one ssh
+//       connection the run holds (ControlMaster; -L for Alpha dialing Beta, -R for Beta dialing Alpha, ExitOnForwardFailure),
+//       with a UDP-over-TCP shim at each end (udp-over-tcp.ts). sshd is the only listener on the network: no dialog on either
+//       screen, whatever the firewalls say. Not proof of the link's own listener on a real network.
+//   --direct: each link binds its Mac's Tailscale address. Refused while either firewall is on or unknown; run only on
+//       the controller's word.
+//
 // --build compiles the helper (`bun build --compile`, about a minute of CPU) and, when it is missing, the link sidecar
 // (`cargo build --release` in native/link, several minutes): on AC power only.
 //
@@ -35,12 +43,13 @@ import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, programAnswerKeyStatement, progra
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { hello, type MossClient } from "../acceptance/client";
-import { BETA_NOTE, COMPUTERS_BASH_STEP, COMPUTERS_PAIR_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_LATENCY_STEP, TWO_MAC_LOST_STEP, TWO_MAC_STEPS, lostWrong, type Seen } from "../acceptance/computers-step";
+import { BETA_NOTE, COMPUTERS_BASH_STEP, COMPUTERS_PAIR_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP, TWO_MAC_LOST_STEP, TWO_MAC_STEPS, lostWrong, type Seen } from "../acceptance/computers-step";
 import { startFakeAnthropic, type FakeProvider } from "../acceptance/fake-anthropic";
 import { settingsWithFake } from "../acceptance/state";
 import { ownTurnEvents } from "../acceptance/turn-end";
 import { coreEndpoint } from "../acceptance/win";
-import { LOOK_COMMAND, PEER_ROOT_NAME, forbiddenProblem, insideRoot, linkBindProblem, lookStops, parseLook, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, type Look } from "./two-mac-limits";
+import { LOOK_COMMAND, PEER_ROOT_NAME, forbiddenProblem, forwardSpec, insideRoot, linkBindProblem, lookStops, modeLine, parseLook, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv, type LinkMode, type Look } from "./two-mac-limits";
+import { entry, exit, type Shim } from "./udp-over-tcp";
 
 const REPO = join(import.meta.dir, "..", "..");
 const args = process.argv.slice(2);
@@ -48,6 +57,10 @@ const arg = (n: string) => { const i = args.indexOf(n); return i >= 0 ? args[i +
 const peer = arg("--peer");
 const lookOnly = args.includes("--look");
 const sim = peer === "localhost-sim";
+/** The default carries the links over the ssh connection's forwards (`--via ssh`); `--direct` is run only on the
+ *  controller's word, and refused while either firewall is on. */
+const mode: LinkMode = args.includes("--direct") ? "direct" : "ssh";
+if (args.includes("--via") && arg("--via") !== "ssh") { console.error("two-mac-check: --via takes ssh (the default); --direct is the other mode"); process.exit(2); }
 if (peer === undefined) { console.error("two-mac-check: --peer <ssh host> | localhost-sim"); process.exit(2); }
 
 const secrets: string[] = [];
@@ -163,7 +176,9 @@ class Helper {
 }
 
 // ── the run ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-type Status = "PASS" | "FAIL" | "BLOCKED";
+type Status = "PASS" | "FAIL" | "BLOCKED" | "SKIP";
+/** Whether the peer's helper cleaned up on its own when its session ended (verified on the peer), once tried. */
+let cleanedOnItsOwn: boolean | undefined;
 const rows: { name: string; status: Status; detail: string }[] = [];
 const record = (name: string, status: Status, detail: string) => { rows.push({ name, status, detail: redact(detail, secrets) }); say(`${status} ${name.slice(0, 60)}… ${redact(detail, secrets).slice(0, 300)}`); };
 
@@ -178,6 +193,16 @@ let fake: FakeProvider | undefined;
 const opened: MossClient[] = [];
 let keychainMade = false;
 const keychain = join(local, "kc", "alpha.keychain-db");
+/** The default mode's forwards, this Mac's shims on them, and the ssh control connection that holds them. */
+let fwd: { L: string; R: string; here: () => Promise<Shim[]> } | undefined;
+let shimsHere: Shim[] = [];
+let controlPath: string | undefined;
+let master: ChildProcess | undefined;
+const freeTcp = () => new Promise<number>((resolve, reject) => {
+  const s = createServer();
+  s.once("error", reject);
+  s.listen(0, "127.0.0.1", () => { const a = s.address(); const port = typeof a === "object" && a !== null ? a.port : 0; s.close(() => resolve(port)); });
+});
 
 async function main(): Promise<number> {
   // (a) the look: the peer's facts and this Mac's firewall; the run stops here when either says no.
@@ -187,8 +212,10 @@ async function main(): Promise<number> {
   if ("why" in hereLook) fail(`this Mac's look: ${hereLook.why}`);
   const p = peerLook as Look, h = hereLook as Look;
   say(`the peer${sim ? " (this Mac, dry run)" : ` ${peer}`}: ${p.arch}, macOS ${p.macos}, ${p.freeGiB} GiB free, firewall ${p.firewall}; this Mac: ${h.arch}, firewall ${h.firewall}`);
-  // The dry run binds loopback only, which no firewall asks about.
-  const stops = lookStops(p, h).filter((s) => !(sim && /firewall/.test(s)));
+  say(modeLine(mode, sim));
+  // The default mode, and the dry run, bind loopback only, which no firewall asks about: the state is printed and the
+  // run goes on. `--direct` stops on either firewall (lookStops).
+  const stops = lookStops(p, h, mode).filter((s) => !(sim && /firewall/.test(s)));
   if (lookOnly) return stops.length === 0 ? 0 : (say(`the run would stop: ${stops.join("; ")}`), 1);
   if (stops.length > 0) fail(`stopping before anything starts: ${stops.join("; ")}`);
 
@@ -219,16 +246,38 @@ async function main(): Promise<number> {
   onPeer(`chmod 700 ${shq(`${peerRoot}/moss-link`)}${peerBin !== undefined ? ` ${shq(`${peerRoot}/moss-xc-peer`)}` : ""}`);
   say(`copied the link sidecar${peerBin !== undefined ? " and the helper" : ""} into ${peerRoot}`);
 
-  // (c) the engines. The addresses: loopback for the dry run, each Mac's Tailscale address for the real one.
-  const hereAddr = sim ? "127.0.0.1" : tailscaleAddress(run(["/sbin/ifconfig"]).stdout);
-  const peerAddr = sim ? "127.0.0.1" : tailscaleAddress(onPeer("/sbin/ifconfig").stdout);
+  // (c) the engines. The addresses: loopback by default (and in the dry run), each Mac's Tailscale address with --direct.
+  const direct = mode === "direct" && !sim;
+  const hereAddr = direct ? tailscaleAddress(run(["/sbin/ifconfig"]).stdout) : "127.0.0.1";
+  const peerAddr = direct ? tailscaleAddress(onPeer("/sbin/ifconfig").stdout) : "127.0.0.1";
   if (hereAddr === undefined || peerAddr === undefined) fail(`no Tailscale address on ${hereAddr === undefined ? "this Mac" : "the peer"}`);
   const alphaPort = await freePort();
-  const betaPort = sim ? await freePort() : 40_000 + (randomBytes(2).readUInt16BE(0) % 9_000);
-  const helperArgs = ["helper", "--root", peerRoot, "--name", "Beta", "--bind", peerAddr!, "--port", String(betaPort), ...(sim ? ["--sim"] : [])];
-  const helperArgv = sim
-    ? (peerBin !== undefined ? [`${peerRoot}/moss-xc-peer`, ...helperArgs] : [process.execPath, join(import.meta.dir, "peer.ts"), ...helperArgs])
-    : sshArgv(peer!, [`${peerRoot}/moss-xc-peer`, ...helperArgs].map(shq).join(" "));
+  // Beta's link port is free HERE too: in the default mode this Mac's entry shim stands at it for Alpha to dial.
+  const betaPort = direct ? 40_000 + (randomBytes(2).readUInt16BE(0) % 9_000) : await freePort();
+  // The default mode's forwards (real run only: in the dry run both engines are on this Mac and dial each other).
+  //   Alpha dials Beta: here 127.0.0.1:<betaPort> (entry) → TCP L1 → ssh -L → peer TCP P1 (exit) → Beta's link.
+  //   Beta dials Alpha: peer 127.0.0.1:<alphaPort> (entry) → TCP P2 → ssh -R → here TCP L2 (exit) → Alpha's link.
+  // Each link's own address means the same engine on both Macs, so each learns the other's as the loopback forward.
+  const forwarded = mode === "ssh" && !sim;
+  let helperArgv: string[];
+  const helperBase = ["helper", "--root", peerRoot, "--name", "Beta", "--bind", peerAddr!, "--port", String(betaPort), ...(sim ? ["--sim"] : [])];
+  if (forwarded) {
+    const L1 = await freeTcp(), L2 = await freeTcp();
+    const P1 = 40_000 + (randomBytes(2).readUInt16BE(0) % 4_500), P2 = 44_500 + (randomBytes(2).readUInt16BE(0) % 4_500);
+    fwd = { L: forwardSpec(L1, P1), R: forwardSpec(P2, L2), here: async () => [await entry(betaPort, L1), await exit(L2, alphaPort)] };
+    shimsHere = await fwd.here();
+    controlPath = join(local, "cm");
+    master = spawn(sshMasterArgv(peer!, controlPath)[0]!, sshMasterArgv(peer!, controlPath).slice(1), { stdio: "ignore" });
+    await until("the ssh control connection", 30_000, () => (run(sshControlArgv(peer!, controlPath!, "check")).code === 0 ? true : undefined), 500);
+    const added = run(sshControlArgv(peer!, controlPath, "forward", fwd));
+    if (added.code !== 0) fail(`ssh couldn't make the forwards (a port in use; run again): ${added.stderr.trim().slice(0, 200)}`);
+    helperArgv = sshMuxArgv(peer!, controlPath, [`${peerRoot}/moss-xc-peer`, ...helperBase, "--fwd-exit", `${P1}:${betaPort}`, "--fwd-entry", `${alphaPort}:${P2}`].map(shq).join(" "));
+    say(`forwards on the one ssh connection: -L ${fwd.L}, -R ${fwd.R} (loopback ends on both Macs)`);
+  } else {
+    helperArgv = sim
+      ? (peerBin !== undefined ? [`${peerRoot}/moss-xc-peer`, ...helperBase] : [process.execPath, join(import.meta.dir, "peer.ts"), ...helperBase])
+      : sshArgv(peer!, [`${peerRoot}/moss-xc-peer`, ...helperBase].map(shq).join(" "));
+  }
   const proc = spawn(helperArgv[0]!, helperArgv.slice(1), { stdio: ["pipe", "pipe", "pipe"] });
   helper = new Helper(proc, local);
   const ready = await Promise.race([helper.ready, sleep(30_000).then(() => fail("the peer's helper never said it was ready"))]);
@@ -283,8 +332,8 @@ async function main(): Promise<number> {
   // The model on Alpha: the fake's dummy key, Alpha's bot on it.
   const plugin = "moss/model-anthropic";
   const auth = await until("plugin.auth.list served", 120_000, async () => c.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: plugin }).catch(() => undefined), 500);
-  const entry = auth.auth.find((a) => a.method === "api-key") ?? fail(`${plugin} has no api-key entry`);
-  await c.request("plugin.auth.signIn", { id: plugin, index: entry.index, key: dummyKey });
+  const keyEntry = auth.auth.find((a) => a.method === "api-key") ?? fail(`${plugin} has no api-key entry`);
+  await c.request("plugin.auth.signIn", { id: plugin, index: keyEntry.index, key: dummyKey });
   await until("Alpha's bot record", 60_000, async () => (await c.request("bot.edit", { id: "alpha", patch: { model: "anthropic/claude-sonnet-5-5" } }).catch(() => undefined)) !== undefined ? true : undefined, 500);
   const bot = await until("the bot on the keyed model", 60_000, async () => {
     const b = (await c.request<{ bots: { id: string; mainSession: string; model?: string }[] }>("bot.list", {}).catch(() => undefined))?.bots.find((x) => x.id === "alpha");
@@ -434,6 +483,34 @@ async function main(): Promise<number> {
     return `Beta online on Alpha ${(back / 1000).toFixed(1)} s after its engine started again (pid ${enginePid}); a read on Beta was given its note`;
   });
 
+  // The forward itself dropped mid-command (the default mode, a real run): the ssh connection's forwards cancelled and
+  // every channel through them cut (this Mac's shims closed), then both made again.
+  if (!forwarded) record(TWO_MAC_FWD_LOST_STEP, "SKIP", sim ? "the dry run's engines dial each other directly: no forward is in their path (the shims and a dropped relay are proven by udp-over-tcp.test.ts)" : "--direct has no forward");
+  else await step(TWO_MAC_FWD_LOST_STEP, async () => {
+    await bothAt("automatic");
+    const asked = fake!.requests.length;
+    const going = turn(`ACCEPTANCE-CALL Bash ${JSON.stringify({ command: "cd home/Beta/project && sleep 40 && echo late", description: "a long command" })}`, 120_000).catch((e: Error) => e);
+    await sleep(5_000);
+    const cancelled = run(sshControlArgv(peer!, controlPath!, "cancel", fwd!));
+    for (const s of shimsHere.splice(0)) s.close();
+    const droppedAt = Date.now();
+    const done = await going;
+    if (done instanceof Error) fail(`the turn never ended after the forward dropped (${done.message})`);
+    const seen = fake!.requests.slice(asked).map((x) => x.toolResult).find((x): x is Seen => x !== undefined);
+    const took = Date.now() - droppedAt;
+    const wrong = lostWrong(seen, took);
+    // Back: the shims and the forwards made again, Beta online, the next call works.
+    shimsHere = await fwd!.here();
+    const again = run(sshControlArgv(peer!, controlPath!, "forward", fwd!));
+    if (again.code !== 0) fail(`the forwards couldn't be made again: ${again.stderr.trim().slice(0, 200)}`);
+    const t0 = Date.now();
+    await online(90_000);
+    const r = await callOn("Read", { file_path: "home/Beta/project/notes.md" });
+    if (wrong !== undefined) fail(`${wrong}${cancelled.code !== 0 ? ` (the cancel itself said: ${cancelled.stderr.trim().slice(0, 120)})` : ""}`);
+    if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`after the forward came back the next call didn't work (${r?.text.slice(0, 200) ?? "no result"})`);
+    return `the bot was given an error ${took} ms after the forward dropped ("${seen!.text.slice(0, 120)}"); Beta online again ${((Date.now() - t0) / 1000).toFixed(1)} s after the forward came back, and a read on Beta worked`;
+  });
+
   await step(TWO_MAC_LATENCY_STEP, async () => {
     mkdirSync(join(alphaUser, "project"), { recursive: true });
     writeFileSync(join(alphaUser, "project", "notes.md"), "on Alpha\n");
@@ -455,21 +532,38 @@ async function main(): Promise<number> {
     return `a read: median ${ms(med(there))} on Beta against ${ms(med(here))} on Alpha (each a whole turn on the fake model; Beta's extra ${ms(med(there) - med(here))}); five 1 s ticks on Beta: ${ms(total)} in all, the first tick seen on Alpha ${firstAt === undefined ? "only with the result (no live output in the session)" : `after ${ms(firstAt)}`}`;
   });
   void tb;
-  return rows.every((r) => r.status === "PASS") && rows.length === TWO_MAC_STEPS.length ? 0 : 1;
+  return rows.every((r) => r.status === "PASS" || r.status === "SKIP") && rows.length === TWO_MAC_STEPS.length ? 0 : 1;
 }
 
 /** (f) always: everything this run started or made, on both Macs, ended and removed, each named. */
 async function cleanup(): Promise<void> {
   for (const cl of opened) cl.close();
   const removedThere: string[] = [];
+  // The helper's session ends as a dropped ssh connection ends it (the control connection closed, its stdin ended): the
+  // helper cleans up on its own (its stdin-end path). Then a fresh look on the peer verifies it: the root gone, and no
+  // process of ours left there.
   if (helper !== undefined) {
-    const r = await helper.request("cleanup", {}, 60_000).catch(() => undefined);
-    for (const x of (r?.removed as string[] | undefined) ?? []) removedThere.push(x);
     helper.close();
+    if (master !== undefined && controlPath !== undefined) run(sshControlArgv(peer!, controlPath, "exit"));
     helper.proc.stdin?.end();
+    const h = helper.proc;
+    for (let i = 0; i < 300 && h.exitCode === null && h.signalCode === null; i++) await sleep(100);
+    await sleep(2_000);
+    if (peerRoot !== undefined) {
+      const rootLeft = onPeer(`test -e ${shq(peerRoot)}`).code === 0;
+      const pids = [enginePid, helperPid].filter((x): x is number => x !== undefined && Number.isInteger(x) && x > 1);
+      const left = pids.length === 0 ? "" : onPeer(`ps -o pid= -p ${pids.join(",")}`).stdout.trim();
+      cleanedOnItsOwn = !rootLeft && left === "";
+      say(cleanedOnItsOwn
+        ? `the peer cleaned up on its own when its ssh session ended: ${peerRoot} is gone, and no process of ours is left (pids ${pids.join(", ")})`
+        : `the peer did NOT clean up on its own when its ssh session ended: ${rootLeft ? `${peerRoot} is still there` : "the root is gone"}${left !== "" ? `, pid(s) ${left.split(/\s+/).join(", ")} still running` : ""}; cleaning up from here`);
+      if (cleanedOnItsOwn) removedThere.push(`${peerRoot} and the engine (by the helper, when its session ended)`);
+    }
   }
-  // The helper gone without cleaning up (the link dropped): ssh ends ITS processes by their pids, each checked against
-  // its program first, and removes the root by its literal path.
+  for (const s of shimsHere.splice(0)) s.close();
+  if (master !== undefined && master.exitCode === null && master.signalCode === null) master.kill("SIGTERM");
+  // The helper gone without cleaning up: ssh ends ITS processes by their pids, each checked against its program first,
+  // and removes the root by its literal path.
   if (peerRoot !== undefined && onPeer(`test -e ${shq(peerRoot)}`).code === 0) {
     for (const pid of [enginePid, helperPid]) {
       if (pid === undefined || !Number.isInteger(pid) || pid <= 1) continue;
@@ -506,5 +600,8 @@ try {
 } finally {
   await cleanup();
 }
+console.log(modeLine(mode, sim));
 for (const r of rows) console.log(`| ${r.status} | ${r.name} | ${r.detail} |`);
+console.log(cleanedOnItsOwn === undefined ? "cleanup: no helper was started" : cleanedOnItsOwn ? "cleanup: the peer cleaned up on its own when its ssh session ended (verified: root gone, no process of ours)" : "cleanup: the peer did NOT clean up on its own; cleaned from here");
+if (cleanedOnItsOwn === false) code = 1;
 process.exit(code);

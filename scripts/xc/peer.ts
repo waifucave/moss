@@ -1,7 +1,8 @@
 // The two-Mac check's helper on the peer (scripts/xc/two-mac-check.ts): the one program the check runs there, built on
 // the controlling Mac for the peer's CPU and copied into ~/moss-xc-test (the peer downloads nothing). Two modes:
 //
-//   moss-xc-peer helper --root <dir> --name <computer> --bind <addr> --port <n> [--sim]
+//   moss-xc-peer helper --root <dir> --name <computer> --bind <addr> --port <n> [--sim] [--fwd-exit <tcp>:<udp>] [--fwd-entry <udp>:<tcp>]
+//       (the --fwd-* shims: the default mode's ends of the ssh forwards on this Mac, loopback only, udp-over-tcp.ts)
 //       speaks JSON lines on stdin/stdout (over ssh, or a pipe in the dry run): starts and stops ONE test engine as its
 //       child, carries the controller's connections to that engine's socket (so the engine's app-role check, which
 //       takes its run's own process, sees this helper), and reads or writes files only inside <root>/user. When stdin
@@ -60,6 +61,27 @@ async function helper(): Promise<void> {
   if (!/^[A-Za-z][A-Za-z0-9 -]{0,31}$/.test(name) || linkBindProblem(bind) !== undefined || !/^\d{4,5}$/.test(port)) {
     console.error(`moss-xc-peer: refusing --name/--bind/--port (${linkBindProblem(bind) ?? "a bad name or port"})`);
     process.exit(2);
+  }
+  // The default mode's shims on this end of the ssh forwards (udp-over-tcp.ts), all on loopback: the exit takes the
+  // `-L` forward's TCP on <tcp> and gives its datagrams to this engine's link on <udp>; the entry is the other engine's
+  // link port here (<udp>), framed onto the `-R` forward's TCP on <tcp>.
+  const shims: { close(): void }[] = [];
+  const pair = (v: string | undefined): [number, number] | undefined => {
+    const m = /^(\d{4,5}):(\d{4,5})$/.exec(v ?? "");
+    return m === null ? undefined : [Number(m[1]), Number(m[2])];
+  };
+  const fwdExit = pair(arg("--fwd-exit")), fwdEntry = pair(arg("--fwd-entry"));
+  if ((arg("--fwd-exit") !== undefined && fwdExit === undefined) || (arg("--fwd-entry") !== undefined && fwdEntry === undefined) || (bind !== "127.0.0.1" && (fwdExit !== undefined || fwdEntry !== undefined))) {
+    console.error("moss-xc-peer: refusing --fwd-exit/--fwd-entry (two ports each, loopback links only)");
+    process.exit(2);
+  }
+  try {
+    const { entry, exit } = await import("./udp-over-tcp");
+    if (fwdExit !== undefined) shims.push(await exit(fwdExit[0], fwdExit[1]));
+    if (fwdEntry !== undefined) shims.push(await entry(fwdEntry[0], fwdEntry[1]));
+  } catch (e) {
+    console.error(`moss-xc-peer: a forward's shim couldn't bind (a port in use here; run again): ${(e as Error).message}`);
+    process.exit(3);
   }
   const user = join(root, "user");
   const mossHome = join(user, "moss-home");
@@ -121,6 +143,7 @@ async function helper(): Promise<void> {
     cleaned = true;
     const removed: string[] = [];
     if (await stopEngine(false)) removed.push(`the engine (pid ${engine?.pid})`);
+    for (const s of shims.splice(0)) s.close();
     if (keychainMade) { spawnSync("/usr/bin/security", ["delete-keychain", keychain], { stdio: "ignore" }); removed.push(keychain); }
     if (checkedRoot() === root && existsSync(root)) { rmSync(root, { recursive: true, force: true }); removed.push(root); }
     return removed;

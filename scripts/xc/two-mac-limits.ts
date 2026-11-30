@@ -8,7 +8,8 @@
 //    or the login keychain (`forbiddenProblem`, on every remote command and every helper path);
 //  - never kill a process by name: only a pid the check itself started, checked against its command (`pidIsOurs`);
 //  - ssh and scp with BatchMode=yes only, so nothing ever asks for a password (`sshArgv`, `scpArgv`);
-//  - a link bound to loopback or a Tailscale address only, never to every interface (`linkBindProblem`);
+//  - a link bound to loopback or a Tailscale address only, never to every interface (`linkBindProblem`); by default
+//    loopback, its datagrams over the ssh connection's loopback forwards (`LinkMode`, `forwardSpec`);
 //  - everything on the peer inside ~/moss-xc-test, removed by that literal path (`peerRootFor`, `insideRoot`);
 //  - no secret in an argv or a log line (`redact`): tokens travel only inside the helper's channel.
 
@@ -130,16 +131,70 @@ export function parseLook(stdout: string): Look | { why: string } {
   return { arch, macos, home, freeGiB: Math.floor((free / 1024 / 1024) * 10) / 10, firewall: parseFirewall(kv.get("firewall") ?? "") };
 }
 
+/** How the two engines' links reach each other:
+ *  - `ssh` (the default): both links bind 127.0.0.1 only, and their datagrams ride the ssh connection's forwards (sshd is
+ *    the only listener on the network, and the firewall already allows it), so no dialog on either screen;
+ *  - `direct`: each link binds its Mac's Tailscale address, the link's own listener on the network, refused while either
+ *    firewall is on or unknown (the owner would have to allow it himself). */
+export type LinkMode = "ssh" | "direct";
+
 /** Why the run stops after the look, or undefined. Same CPU as this Mac (the engine is built here for it; no Intel
- *  build of the engine exists), the firewall off on both (an unsigned listener on a non-loopback address would raise the
- *  "accept incoming connections" dialog), and room for the copy. */
-export function lookStops(peer: Look, here: { arch: string; firewall: "on" | "off" | "unknown" }): string[] {
+ *  build of the engine exists) and room for the copy; in `direct` mode, also the firewall off on both (an unsigned
+ *  listener on a non-loopback address would raise the "accept incoming connections" dialog). */
+export function lookStops(peer: Look, here: { arch: string; firewall: "on" | "off" | "unknown" }, mode: LinkMode = "ssh"): string[] {
   const out: string[] = [];
   if (peer.arch !== here.arch) out.push(`the peer is ${peer.arch} and this Mac ${here.arch}: the test engine is built for this Mac's CPU only`);
-  if (peer.firewall !== "off") out.push(`the peer's firewall is ${peer.firewall}: its engine's listener would raise a dialog on its screen`);
-  if (here.firewall !== "off") out.push(`this Mac's firewall is ${here.firewall}: its engine's listener would raise a dialog here`);
+  if (mode === "direct") {
+    const allow = "--direct needs it off; the owner would have to allow it himself (the default mode carries the link over ssh instead)";
+    if (peer.firewall !== "off") out.push(`the peer's firewall is ${peer.firewall}: its engine's listener would raise a dialog on its screen; ${allow}`);
+    if (here.firewall !== "off") out.push(`this Mac's firewall is ${here.firewall}: its engine's listener would raise a dialog here; ${allow}`);
+  }
   if (peer.freeGiB < 2) out.push(`the peer has ${peer.freeGiB} GiB free, under 2 GiB`);
   return out;
+}
+
+/** The one line the report starts with: which mode ran, so a forwarded run is never read as proof of the link's own
+ *  listener on a real network. */
+export function modeLine(mode: LinkMode, sim: boolean): string {
+  if (sim) return mode === "direct"
+    ? "mode: dry run, --direct on loopback (both engines on this Mac; nothing crossed a network)"
+    : "mode: dry run, both engines on this Mac on loopback; they dial each other directly, so the ssh forwards and their shims are NOT in the path (proven only by udp-over-tcp.test.ts); nothing crossed a network";
+  return mode === "direct"
+    ? "mode: --direct, each link's own listener on its Mac's Tailscale address"
+    : "mode: --via ssh, both links on loopback, their datagrams over the ssh connection's forwards (NOT proof of the link's own listener on a real network)";
+}
+
+/** One forward's spec for ssh, loopback on both ends: `127.0.0.1:<listen>:127.0.0.1:<to>`. */
+export function forwardSpec(listen: number, to: number): string {
+  for (const p of [listen, to]) if (!Number.isInteger(p) || p < 1024 || p > 65535) throw new Error(`forward refused: port ${p}`);
+  return `127.0.0.1:${listen}:127.0.0.1:${to}`;
+}
+
+/** The ssh options without ClearAllForwardings (the control connection holds forwards). */
+const MASTER_OPTIONS = SSH_OPTIONS.filter((o, i, a) => o !== "ClearAllForwardings=yes" && !(o === "-o" && a[i + 1] === "ClearAllForwardings=yes"));
+
+/** The control connection: one ssh to `host` that holds the forwards and carries the helper's session (ControlMaster),
+ *  its socket at `controlPath`, nothing run (-N), a forward that can't be made a failure (ExitOnForwardFailure). */
+export function sshMasterArgv(host: string, controlPath: string): string[] {
+  const h = hostProblem(host);
+  if (h !== undefined) throw new Error(`ssh refused: ${h}`);
+  return ["ssh", ...MASTER_OPTIONS, "-o", "ExitOnForwardFailure=yes", "-o", "ControlMaster=yes", "-o", `ControlPath=${controlPath}`, "-o", "ControlPersist=no", "-N", "--", host];
+}
+
+/** A request to the control connection: `forward` or `cancel` the two forwards (`-L` for Alpha dialing Beta, `-R` for
+ *  Beta dialing Alpha), `check` it, or `exit` it. */
+export function sshControlArgv(host: string, controlPath: string, op: "forward" | "cancel" | "check" | "exit", fwd?: { L: string; R: string }): string[] {
+  const h = hostProblem(host);
+  if (h !== undefined) throw new Error(`ssh refused: ${h}`);
+  if ((op === "forward" || op === "cancel") && fwd === undefined) throw new Error(`ssh -O ${op}: no forwards`);
+  const f = fwd !== undefined && (op === "forward" || op === "cancel") ? ["-L", fwd.L, "-R", fwd.R] : [];
+  return ["ssh", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", `ControlPath=${controlPath}`, "-O", op, ...f, "--", host];
+}
+
+/** A command over the control connection (the helper's session). */
+export function sshMuxArgv(host: string, controlPath: string, command: string): string[] {
+  const a = sshArgv(host, command);
+  return [a[0]!, "-o", `ControlPath=${controlPath}`, "-o", "ControlMaster=no", ...a.slice(1)];
 }
 
 /** Whether `ps -o comm= -p <pid>` output names the program the check started there (pid reuse never kills another). */

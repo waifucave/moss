@@ -70,4 +70,24 @@ test("refused: a root that isn't moss-xc-test in the temp folder, and a link add
   expect(await start(join(d, "other")).ended).toBe(2);
   const bad = spawn(process.execPath, [join(import.meta.dir, "peer.ts"), "helper", "--root", join(d, "moss-xc-test"), "--name", "Beta", "--bind", "0.0.0.0", "--port", "45123", "--sim"], { stdio: "ignore" });
   expect(await new Promise<number>((r) => bad.on("exit", (c) => r(c ?? 1)))).toBe(2);
+  // The forwards' shims: two ports each, and only for a link on loopback.
+  for (const extra of [["--fwd-exit", "80:45123"], ["--fwd-entry", "not-a-port"]]) {
+    const p = spawn(process.execPath, [join(import.meta.dir, "peer.ts"), "helper", "--root", join(d, "moss-xc-test"), "--name", "Beta", "--bind", "127.0.0.1", "--port", "45123", "--sim", ...extra], { stdio: "ignore" });
+    expect([extra.join(" "), await new Promise<number>((r) => p.on("exit", (c) => r(c ?? 1)))]).toEqual([extra.join(" "), 2]);
+  }
+  const off = spawn(process.execPath, [join(import.meta.dir, "peer.ts"), "helper", "--root", join(d, "moss-xc-test"), "--name", "Beta", "--bind", "100.99.186.78", "--port", "45123", "--sim", "--fwd-exit", "45001:45123"], { stdio: "ignore" });
+  expect(await new Promise<number>((r) => off.on("exit", (c) => r(c ?? 1)))).toBe(2);
+});
+
+test("the forwards' shims start with the helper and go with its cleanup", async () => {
+  const r = root();
+  const { createServer, connect } = await import("node:net");
+  const tcp = await new Promise<number>((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const a = s.address() as { port: number }; s.close(() => ok(a.port)); }); });
+  const h = start(r, ["--fwd-exit", `${tcp}:45123`]);
+  await h.wait((m) => m.ready === true);
+  const reach = () => new Promise<boolean>((ok) => { const c = connect({ host: "127.0.0.1", port: tcp }); c.once("connect", () => { c.destroy(); ok(true); }); c.once("error", () => ok(false)); });
+  expect(await reach()).toBe(true);
+  h.p.stdin.end();
+  expect(await h.ended).toBe(0);
+  expect(await reach()).toBe(false);
 });

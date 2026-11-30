@@ -2,7 +2,7 @@
 // path may never name, the ssh and scp argv (BatchMode always), the peer root, the link's address, the look's parse and
 // stops, the pid check before a kill, and the redaction of log lines.
 import { describe, expect, test } from "bun:test";
-import { forbiddenProblem, hostProblem, insideRoot, linkBindProblem, LOOK_COMMAND, lookStops, parseFirewall, parseLook, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv } from "./two-mac-limits";
+import { forbiddenProblem, forwardSpec, hostProblem, insideRoot, linkBindProblem, LOOK_COMMAND, lookStops, modeLine, parseFirewall, parseLook, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv } from "./two-mac-limits";
 
 describe("what no command and no path may name", () => {
   test("an installed app, a MOSS or Clover home, a launch agent, the login keychain, a kill by name, the screen, root", () => {
@@ -81,9 +81,39 @@ describe("the look", () => {
     if ("why" in look) throw new Error("unreachable");
     expect(lookStops(look, { arch: "arm64", firewall: "off" })).toEqual([]);
     expect(lookStops({ ...look, arch: "x86_64" }, { arch: "arm64", firewall: "off" })[0]).toContain("CPU");
-    expect(lookStops({ ...look, firewall: "on" }, { arch: "arm64", firewall: "off" })[0]).toContain("dialog");
-    expect(lookStops(look, { arch: "arm64", firewall: "unknown" })[0]).toContain("this Mac's firewall");
+    // The default mode (links on loopback, over ssh) goes on whatever the firewalls say; --direct stops on either.
+    expect(lookStops({ ...look, firewall: "on" }, { arch: "arm64", firewall: "on" })).toEqual([]);
+    expect(lookStops({ ...look, firewall: "on" }, { arch: "arm64", firewall: "off" }, "direct")[0]).toContain("allow it himself");
+    expect(lookStops(look, { arch: "arm64", firewall: "unknown" }, "direct")[0]).toContain("this Mac's firewall");
     expect(lookStops({ ...look, freeGiB: 1 }, { arch: "arm64", firewall: "off" })[0]).toContain("GiB");
+  });
+});
+
+describe("the default mode's ssh connection and its forwards", () => {
+  test("the control connection: BatchMode, ExitOnForwardFailure, ControlMaster, no command, forwards not cleared", () => {
+    const a = sshMasterArgv("beta", "/tmp/x/cm").join(" ");
+    for (const want of ["-o BatchMode=yes", "-o ExitOnForwardFailure=yes", "-o ControlMaster=yes", "-o ControlPath=/tmp/x/cm", "-N -- beta"]) expect(a).toContain(want);
+    expect(a).not.toContain("ClearAllForwardings");
+    expect(() => sshMasterArgv("-oProxyCommand=x", "/tmp/x/cm")).toThrow();
+  });
+  test("forwards are loopback on both ends; -L and -R ride the control connection", () => {
+    const fwd = { L: forwardSpec(50_001, 41_000), R: forwardSpec(45_000, 50_002) };
+    expect(fwd.L).toBe("127.0.0.1:50001:127.0.0.1:41000");
+    expect(sshControlArgv("beta", "/tmp/x/cm", "forward", fwd)).toEqual(["ssh", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ControlPath=/tmp/x/cm", "-O", "forward", "-L", fwd.L, "-R", fwd.R, "--", "beta"]);
+    expect(sshControlArgv("beta", "/tmp/x/cm", "exit")).toContain("exit");
+    expect(() => sshControlArgv("beta", "/tmp/x/cm", "cancel")).toThrow();
+    for (const bad of [0, 80, 70_000, 1.5]) expect(() => forwardSpec(bad, 41_000)).toThrow();
+  });
+  test("the helper's session goes over the control connection, with the same command checks", () => {
+    const a = sshMuxArgv("beta", "/tmp/x/cm", "true");
+    expect(a.join(" ")).toContain("-o ControlPath=/tmp/x/cm -o ControlMaster=no");
+    expect(a.join(" ")).toContain("-o BatchMode=yes");
+    expect(() => sshMuxArgv("beta", "/tmp/x/cm", "ls /Applications")).toThrow();
+  });
+  test("the report's mode line never reads a forwarded run as the link's own listener", () => {
+    expect(modeLine("ssh", false)).toContain("NOT proof of the link's own listener");
+    expect(modeLine("direct", false)).toContain("own listener on its Mac's Tailscale address");
+    expect(modeLine("ssh", true)).toContain("NOT in the path");
   });
 });
 
