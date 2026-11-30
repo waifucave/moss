@@ -965,22 +965,30 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(h.removes.some((a) => a.includes("*S-1-5-21-1001"))).toBe(true);
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
-  test.skipIf(process.platform === "win32")("a command refused with exit 27 and no mark at all (an engine restarted since) runs once more on another account; that account is healed at its next lease and is back in the pool", async () => {
+  test.skipIf(process.platform === "win32")("a command refused with exit 27 with nothing journaled (an engine restarted since): its account is healed on the spot, the command runs once more on another account, and the healed one is back in the pool", async () => {
     const h = healing();
-    // Launch 1: refused with 27 (nothing journaled it). 2: the retry starts. 3: the proof launch after the heal. 4: the command.
+    // Launch 1: refused with 27. 2: the proof launch after the heal (it starts). 3: the command again, on the other account. 4: later.
     const s = h.spawnerFor(scriptedLauncher(h.dir, ["27", "ok", "ok", "ok"]));
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
-    expect(existsSync(h.journal("1"))).toBe(true); // the faulty one is journaled, not left out
-    expect(h.removes).toHaveLength(0); // nothing is healed while it can't be leased: no command ran as it
     h.remake();
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
-    const launches = launchesOf(h.dir);
-    expect(launches.map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "2", "1", "1"]); // refused, retried, proof, command: back on the healed one
+    expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1", "2", "1"]); // refused, proof, retried elsewhere, back on the healed one
     const sidRemoves = h.removes.filter((a) => a.includes("*S-1-5-21-1001"));
     expect(sidRemoves.length).toBeGreaterThan(0);
     expect(sidRemoves.every((a) => a[2] === "/remove:d" && a.length === 4)).toBe(true); // argv, never a shell string
     expect(h.removes.some((a) => a.includes("*S-1-5-21-1002"))).toBe(false);
     expect(existsSync(h.journal("1"))).toBe(false);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("a folder that really can't be entered: every account's refusal is healed and retried within the pool, and the launcher's refusal stands, with nobody left out", async () => {
+    const h = healing();
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["27", "ok", "27", "ok", "27", "ok"]));
+    const r = await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 });
+    expect(r).toMatchObject({ kind: "exited", code: 27 });
+    const users = launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1]);
+    expect(users.slice(0, 4)).toEqual(["1", "1", "2", "2"]); // each account: refused, proof that it was only the folder
+    h.remake();
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 }); // both are still in the pool
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   test.skipIf(process.platform === "win32")("a heal is refused while the account is leased: the command runs on the other account and nothing is removed", async () => {

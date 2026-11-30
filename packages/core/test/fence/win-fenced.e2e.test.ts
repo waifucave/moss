@@ -952,8 +952,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
 
   test("the fault a killed launcher leaves, planted on purpose (a deny for a pool account on the MOSS home, no srt-win record): the command runs, and the account is healed and runs again", async () => {
     // What the intermittent fault leaves: the account's own `Deny FullControl (OI)(CI)` on a folder above its scratch folder. The launcher
-    // is refused entering the scratch folder (cwd_unusable) as the account; the command runs once more on another account, and the faulty
-    // one is healed at its next lease (its explicit denies taken off the MOSS home, then a launch in its scratch folder proves it).
+    // is refused entering the scratch folder (cwd_unusable) as the account; that account is healed on the spot (its explicit denies taken
+    // off the MOSS home, then a launch in its scratch folder proves it) and the command runs once more on another account.
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
     const sid = ps("(Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' } | Select-Object -First 1).SID.Value");
     expect(sid).toMatch(/^S-1-5-21-/);
@@ -973,7 +973,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
     console.log(`[e2e] after a planted deny for ${sid}: ${JSON.stringify(here)}`);
     for (const t of here) expect(t).toContain("plain-ok");
-    expect(here.length).toBeLessThan(14); // healed before the loop ran out: the account was leased again and its deny taken off
+    expect(here.length).toBeLessThan(14); // healed before the loop ran out: its deny was taken off
     // Runs on every account again.
     for (let i = 0; i < 5; i++) expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok");
   }, 900_000);

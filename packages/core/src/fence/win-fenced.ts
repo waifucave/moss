@@ -778,10 +778,11 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
     if (!ok) rootsSeeded.delete(deps.launcher);
     return ok;
   };
-  // A command refused with exit 27 (the launcher's `cwd_unusable`): its account, for the one retry on another account. A command
-  // that was cut off before it could take its account's holds off is journaled below and healed at its account's next lease; an
-  // account that can't be healed is left out of the pool for this engine run. A heal that failed tells the run loop to go again.
-  const suspects = new Map<FencedRun, string>();
+  // A command refused with exit 27 (the launcher's `cwd_unusable`) has its account healed on the spot (it holds the lease), then the
+  // run loop goes again, on an account the reset has remade. A command that was cut off before it could take its account's holds off
+  // is journaled below and healed at its account's next lease. An account that can't be healed is left out of the pool for this
+  // engine run, and the run loop goes again.
+  const suspects = new Set<FencedRun>();
   const healFailed = new Set<FencedRun>();
   const leftOut = new Set<string>();
   /** The paths a command stamped per-exec denies on, kept from just before its launch until its launcher ended on its own (the
@@ -806,27 +807,26 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
     // Rule 8b's count: every command of this process from its exclusions' check to its end, so a fresh grant waits
     // until none is between that check and its own session grant.
     run: async (r: FencedRun): Promise<FencedRunResult> => {
-      const avoid = new Set<string>();
+      let again = 0;
+      let refusedOnFolder: FencedRunResult | undefined;
       for (;;) {
         let res: FencedRunResult;
-        try { res = await runOne(r, avoid); } finally { if (counted.delete(r)) commandsActive--; }
-        // An account found faulty at its lease and not healed is out of the pool now: the command goes round again.
+        try { res = await runOne(r); } finally { if (counted.delete(r)) commandsActive--; }
+        // An account found faulty and not healed is out of the pool now: the command goes round again.
         if (healFailed.delete(r)) continue;
-        const suspect = suspects.get(r);
-        suspects.delete(r);
-        // Refused on entering its folder: once, on another account. Refused again, the folder is really unusable and that stands.
-        if (suspect !== undefined && avoid.size === 0) { avoid.add(suspect); continue; }
-        // The retry started: the first account is the faulty one. Its holds are on the MOSS home (and the folder) with no record
-        // that reaches them; it is healed at its next lease, before any command runs on it.
-        if (avoid.size > 0 && suspect === undefined && res.kind === "exited" && res.code !== 27) {
-          for (const p of avoid) writeJournal(p, [fence.mossHome, r.cwd]);
+        // Refused on entering its folder, its account healed: once more on another account, up to the pool's size. Refused every
+        // time, or no account left to try, the folder is really unusable and that refusal stands.
+        if (suspects.delete(r)) {
+          if (again++ < 4) { refusedOnFolder = res; continue; }
+          return res;
         }
+        if (refusedOnFolder !== undefined && res.kind === "refused") return refusedOnFolder;
         return res;
       }
     },
   };
 
-  async function runOne(r: FencedRun, avoid: ReadonlySet<string>): Promise<FencedRunResult> {
+  async function runOne(r: FencedRun): Promise<FencedRunResult> {
     {
       if (r.signal?.aborted) return { kind: "refused", reason: "cancelled before it started" };
       const got = install();
@@ -850,8 +850,7 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
       // command only as a pool account (no network); an install without the escape account refuses the escape.
       const kind = got.marker.members.filter((m) => (m.network === true) === (r.network === true));
       const open = kind.filter((m) => !leftOut.has(m.principal));
-      // An account a retry avoids is skipped unless it is the only one left.
-      const members = open.filter((m) => !avoid.has(m.principal)).length > 0 ? open.filter((m) => !avoid.has(m.principal)) : open;
+      const members = open;
       if (members.length === 0 && kind.length > 0) return refuse("every sandbox account was left out after a stopped command left it unable to enter its folder; restart MOSS");
       if (members.length === 0) return refuse(r.network === true ? "the escape account isn't set up; run `moss-core sandbox setup` again" : setupBashRefusal(null));
       // The command's folder must be there: the launcher starts in it (the process's own cwd), so a missing one makes the spawn itself
@@ -979,25 +978,27 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
           }
           const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
           const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template });
-          // This account's leftover holds, if an earlier command of it was cut off (its journal) or a retry found it faulty: healed now,
-          // while this command holds its lease, before anything is stamped for this one; not healed, the account is out of the pool.
-          const leftover = readJournal(lease.principal);
+          // This account's leftover holds: healed while this command holds its lease (no command runs as it), before anything is
+          // stamped for this one, if an earlier command of it was cut off (its journal); not healed, the account is out of the pool.
           const healSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
+          const healHere = (paths: readonly string[]): Promise<string | null> => healSid === null ? Promise.resolve("its SID isn't recorded") : healAccount(lease.principal, healSid, paths, async () => {
+            const noop = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: { ...grantPlan, denyRead: [], denyWrite: [] }, denyRead: [], denyWrite: [], env,
+              shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid });
+            if ("refused" in noop) return noop.refused;
+            const v = await runCommand({ command: "exit 0", cwd: temp, env: minimalChildEnv(), timeoutMs: 60_000, who: r.who }, { shell: "none", argv: noop.argv });
+            return v.kind === "exited" && v.code === 0 ? null : v.kind === "exited" ? `it still can't start a command in ${temp} (exit ${v.code})` : `a launch as it ${v.kind === "refused" ? "was refused" : "didn't end"}`;
+          });
+          const leaveOut = (why: string): FencedRunResult => {
+            leftOut.add(lease.principal);
+            console.error(`[win-fence] ${lease.principal} left out of the pool for this engine run: ${why}`);
+            healFailed.add(r);
+            return refuse(`the sandbox account ${lease.principal} is left out (${why})`);
+          };
+          const leftover = readJournal(lease.principal);
           if (leftover !== null) {
-            const why = healSid === null ? "its SID isn't recorded" : await healAccount(lease.principal, healSid, leftover, async () => {
-              const noop = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: { ...grantPlan, denyRead: [], denyWrite: [] }, denyRead: [], denyWrite: [], env,
-                shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid });
-              if ("refused" in noop) return noop.refused;
-              const v = await runCommand({ command: "exit 0", cwd: temp, env: minimalChildEnv(), timeoutMs: 60_000, who: r.who }, { shell: "none", argv: noop.argv });
-              return v.kind === "exited" && v.code === 0 ? null : v.kind === "exited" ? `it still can't start a command in ${temp} (exit ${v.code})` : `a launch as it ${v.kind === "refused" ? "was refused" : "didn't end"}`;
-            });
-            if (why === null) clearJournal(lease.principal);
-            else {
-              leftOut.add(lease.principal);
-              console.error(`[win-fence] ${lease.principal} left out of the pool for this engine run: ${why}`);
-              healFailed.add(r);
-              return refuse(`the sandbox account ${lease.principal} is left out (${why})`);
-            }
+            const why = await healHere(leftover);
+            if (why !== null) return leaveOut(why);
+            clearJournal(lease.principal);
           }
           const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead, denyWrite, env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid });
           if ("refused" in built) return refuse(built.refused);
@@ -1070,7 +1071,14 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
           // Exit 27 itself: the command is run once more on another account (the run loop in `run`).
           // (A launcher that never started stamped nothing.)
           if (ran.kind === "exited" || ran.kind === "refused") clearJournal(lease.principal);
-          if (ran.kind === "exited" && ran.code === 27) suspects.set(r, lease.principal);
+          // Refused on entering its folder: this account may hold a deny with no record (what a killed launcher, or two launchers
+          // rewriting one folder's list at once, can leave). Healed now, while its lease is held and its launcher is gone; the run
+          // loop then goes again. Healed and still refused further on, the folder is the cause and the refusal stands.
+          if (ran.kind === "exited" && ran.code === 27) {
+            const why = await healHere([fence.mossHome, r.cwd, ...(readJournal(lease.principal) ?? [])]);
+            if (why !== null) return leaveOut(why);
+            suspects.add(r);
+          }
           mark("exec");
           if (ran.kind === "refused") return ran;
           let result = ran;
