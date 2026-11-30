@@ -177,8 +177,9 @@ function noted(r: FencedRunResult, extra: { note?: string; endProblems?: EndProb
 /** The spawner for one peer call given its folder, on a Windows holder. */
 export function peerFolderSpawnerWindows(o: PeerFolderWindowsOptions): FencedSpawner {
   const folder = o.folder.path;
+  let tempOnly: FencedSpawner | undefined;
   return {
-    get available() { return o.inner().available; },
+    get available() { return (tempOnly ??= o.inner()).available; },
     async run(r: FencedRun): Promise<FencedRunResult> {
       // A crash's leftover grants go first, outside the folder's queue (the forget takes it).
       await o.roots.start();
