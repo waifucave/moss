@@ -784,8 +784,9 @@ async function main(): Promise<number> {
         ["quoted spaces", `cp "home/Beta/work/two words é.txt" home/Alpha/work/in/`, (o) => !o.isError && existsSync(join(alphaUser, "work", "in", "two words é.txt"))],
         ["-p", "cp -p home/Beta/work/a2b.txt home/Alpha/work/in/p.txt", (o) => !o.isError && existsSync(join(alphaUser, "work", "in", "p.txt"))],
         ["-i onto an existing file (kept)", "cp -i home/Beta/work/b2a.txt home/Alpha/work/in/p.txt", (o) => !o.isError],
-        ["an existing file", "cp home/Beta/work/b2a.txt home/Alpha/work/in/p.txt", (o) => o.isError && o.text.includes("already exists; add -f to replace it, or remove it there first")],
-        ["-f", "cp -f home/Beta/work/b2a.txt home/Alpha/work/in/p.txt", (o) => !o.isError && readFileSync(join(alphaUser, "work", "in", "p.txt"), "utf8").includes("LINE")],
+        ["an existing file", "cp home/Beta/work/b2a.txt home/Alpha/work/in/p.txt", (o) => o.isError && o.text.includes("already exists; remove it there first")],
+        // -f never replaces between computers (no remove-then-copy): refused, the file there kept.
+        ["-f (refused, kept)", "cp -f home/Beta/work/b2a.txt home/Alpha/work/in/p.txt", (o) => o.isError && o.text.includes("-f doesn't replace a file between computers: remove it there first") && readFileSync(join(alphaUser, "work", "in", "p.txt"), "utf8") === readFileSync(join(alphaUser, "work", "in", "a2b.txt"), "utf8")],
         ["cd here && cp", "cd home/Alpha/work && cp a2b.txt home/Beta/work/from-cd.txt", (o) => !o.isError],
         ["-u (refused by name)", "cp -u home/Beta/work/a2b.txt home/Alpha/work/in/", (o) => o.isError && o.text.includes("not -u")],
         ["~ (refused by name)", "cp ~/x.txt home/Beta/work/", (o) => o.isError && o.text.includes("doesn't expand ~")],
@@ -1150,7 +1151,8 @@ async function main(): Promise<number> {
         const sent = await betaApp.request<{ seq: number }>("session.send", { id: betaBot.mainSession, message: { text, clientMessageId: randomUUID() } }, 30_000).catch((e: Error) => e);
         // Bots run on the main computer only (§6.4): Beta, not the main one, runs no bot's conversation.
         if (sent instanceof Error) {
-          if (/doesn't run .*conversation now/.test(sent.message)) return `FINDING: there is no bot on Beta to work on Alpha: every bot runs on the main computer, Alpha (packages/core/src/bots/service.ts:433-434 botsRunHere, by §6.4), and Beta refuses a turn for its bot: "${short(sent.message, 160)}" (packages/core/src/bots/rpc.ts:365). Beta's model and key were set up; what a person on Beta sends goes to Alpha's bot, whose tools reach Beta as the rows above show`;
+          // By design (the coordinator's ruling on E): a pass, said as what it proves.
+          if (/doesn't run .*conversation now/.test(sent.message)) return `a computer that isn't main runs no bot: Beta refuses a turn for its bot ("${short(sent.message, 160)}"; packages/core/src/bots/service.ts botsRunHere, §6.4), with its model and key set up; what a person on Beta sends goes to Alpha's bot, whose tools reach Beta as the rows above show`;
           throw new Failed(`session.send on Beta: ${sent.message}`);
         }
         await until("Beta's bot's round", 240_000, async () => ownTurnEvents((await betaApp.request<{ events: Ev[] }>("session.history", { id: betaBot.mainSession, limit: 500 })).events, sent.seq, text), 300);
@@ -1164,7 +1166,7 @@ async function main(): Promise<number> {
         const pic = at(1)?.images?.[0];
         const said = `Read home/Alpha/work/a2b.txt: ${at(0)?.isError ? "error" : "text"} "${short(at(0)?.text ?? "none", 60)}"; Read home/Alpha/work/pic.png: ${pic === undefined ? `no image "${short(at(1)?.text ?? "none", 80)}"` : `an image ${pic.mediaType} ${pic.bytes} bytes${pic.sha256 === sums["pic.png"] ? ", equal to the file by sha-256" : ", NOT the file's bytes"}`}; Read home/Beta/work/r1.txt: "${short(at(2)?.text ?? "none", 60)}"; Write home/Alpha/work/from-beta.txt: on Alpha's disk ${onAlpha}; ${cpText}: on Beta's disk ${fromAlpha}`;
         if (at(0)?.isError !== false || !at(0)!.text.includes("line") || pic?.sha256 !== sums["pic.png"] || !at(2)?.text.includes("on Beta") || !onAlpha || !fromAlpha) fail(said);
-        return `a bot on Beta (this Mac's dry run): ${said}`;
+        return `Beta is a main computer of its own here (this Mac's dry run), so its bot runs: ${said}`;
       } finally {
         await bothAt(DEFAULT_LEVEL);
       }

@@ -294,6 +294,37 @@ describe("a transfer out of this computer: each path that leaves is the bot's Re
   }, 60_000);
 });
 
+describe("run/remote-reads through the tree's door (lane XC's pictures): no bot's cp or mv lands in or leaves it", () => {
+  for (const level of LEVELS) {
+    posixOnly(`${level}: into another session's folder or its own, out of another's, a move out; nothing changes there`, async () => {
+      const { studio, laptop } = await two(level);
+      const j = judgeOn(studio, level);
+      writeFileSync(join(laptop.home, "x.png"), "from Laptop1");
+      const reads = join(studio.mossHome, "run", "remote-reads");
+      for (const s of ["s_luna", "s_nova"]) { mkdirSync(join(reads, s), { recursive: true, mode: 0o700 }); writeFileSync(join(reads, s, "inflight.png"), "PROBE_SECRET=dummy123"); }
+      const rows = [
+        "cp home/Laptop1/x.png home/Studio/.moss/run/remote-reads/s_nova/",
+        "cp home/Laptop1/x.png home/Studio/.moss/run/remote-reads/s_luna/",
+        "cp home/Laptop1/x.png home/Studio/.moss/run/remote-reads/new.png",
+        "mv home/Laptop1/x.png home/Studio/.moss/run/remote-reads/s_nova/inflight.png",
+        "cp home/Studio/.moss/run/remote-reads/s_nova/inflight.png home/Laptop1/",
+        "cp -r home/Studio/.moss/run/remote-reads home/Laptop1/all",
+        "mv home/Studio/.moss/run/remote-reads/s_luna/inflight.png home/Laptop1/",
+      ];
+      for (const [k, command] of rows.entries()) {
+        const r = await j.run(command, `rr${k}`);
+        expect([level, command, r.isError]).toEqual([level, command, true]);
+      }
+      expect(readdirSync(join(reads, "s_nova"))).toEqual(["inflight.png"]);
+      expect(readdirSync(join(reads, "s_luna"))).toEqual(["inflight.png"]);
+      expect(readdirSync(reads).sort()).toEqual(["s_luna", "s_nova"]);
+      for (const s of ["s_luna", "s_nova"]) expect(readFileSync(join(reads, s, "inflight.png"), "utf8")).toBe("PROBE_SECRET=dummy123");
+      expect(readdirSync(laptop.home).filter((n) => n === "inflight.png" || n === "all")).toEqual([]);
+      expect(readFileSync(join(laptop.home, "x.png"), "utf8")).toBe("from Laptop1");
+    }, 60_000);
+  }
+});
+
 describe("the level read again at each landing (should-fix 2)", () => {
   posixOnly("lowered to read-only once the command was judged: nothing of a cp -r lands", async () => {
     const { studio, laptop } = await two("automatic");
