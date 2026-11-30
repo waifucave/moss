@@ -33,7 +33,7 @@ import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
 import { installWrapped } from "../registry/wrap";
-import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, pendingRemovals, RemovalIncomplete } from "../registry/leftovers";
+import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
 import { REDACTED } from "../computer-use/browser/page-runtime/redact";
 import type { CardOpener } from "../devices/rpc";
@@ -121,6 +121,17 @@ async function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
   try { return await Promise.race([p.catch(() => undefined), new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), ms); })]); } finally { clearTimeout(timer); }
 }
 
+/** One removal or completion per plugin id at a time: `plugin.remove` and the start's completion of a half-done removal queue
+ *  here, so neither runs its steps over the other's. */
+const idQueues = new Map<string, Promise<unknown>>();
+async function withIdLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const before = idQueues.get(id) ?? Promise.resolve();
+  const run = before.then(fn, fn);
+  const tail = run.then(() => undefined, () => undefined);
+  idQueues.set(id, tail);
+  try { return await run; } finally { if (idQueues.get(id) === tail) idQueues.delete(id); }
+}
+
 /** What finishing a plugin's removal needs, a subset of what `pluginRegistryMethods` is given. */
 type RemovalDeps = Pick<Parameters<typeof pluginRegistryMethods>[0], "opened" | "home" | "secrets" | "stopProcesses" | "indexes" | "updater" | "log"> & { host: Partial<Pick<PluginHost, "stop">> };
 
@@ -128,7 +139,7 @@ type RemovalDeps = Pick<Parameters<typeof pluginRegistryMethods>[0], "opened" | 
  *  yes, and the one the engine takes at start for a removal that stopped part-way (`completePendingRemovals`). Its data
  *  folder is deleted only when `deleteData` says so (the person's choice at that removal); otherwise it is kept (moved
  *  aside), never deleted. Throws a `ContractError` naming what is left when a step fails (the plugin is switched off then). */
-async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boolean): Promise<void> {
+async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boolean, recheck?: () => void): Promise<void> {
   const { registry, folders } = o.opened;
   const id = now.id;
   const folder = resolve(now.folder);
@@ -146,7 +157,7 @@ async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boo
     }
   }
   try {
-    await forgetRemovedPlugin({ home: o.home, ...(o.secrets !== undefined ? { secrets: o.secrets } : {}), record: now, children, ...(deleteData === true ? { deleteData: true } : {}) });
+    await forgetRemovedPlugin({ home: o.home, ...(o.secrets !== undefined ? { secrets: o.secrets } : {}), record: now, children, folder, ...(recheck !== undefined ? { recheck } : {}), ...(deleteData === true ? { deleteData: true } : {}) });
   } catch (err) {
     if (err instanceof DataFolderBusy) {
       try { registry.setEnabled(id, false); } catch { /* it stays as it is */ }
@@ -162,7 +173,7 @@ async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boo
   }
   // This computer's record for the id goes too: a later install under it is never pinned.
   o.indexes?.setPinned(id, false);
-  rmSync(folder, { recursive: true, force: true });
+  // (The folder itself went inside `forgetRemovedPlugin`, before its mark.)
   await o.opened.folders.refresh(folder);
   // Forgotten above: the folder's going leaves nothing to record, and no update of it comes back.
   o.opened.leftovers?.cleared(id);
@@ -179,22 +190,29 @@ export async function completePendingRemovals(o: RemovalDeps): Promise<string[]>
   const { registry } = o.opened;
   const done: string[] = [];
   for (const id of pendingRemovals(o.home)) {
-    const r = registry.get(id);
-    // No plugin under the id (its folder went by other means): nothing to finish here; the mark waits for the id's next remove or install.
-    if (r === undefined) continue;
-    if (r.source === "bundled" || r.dev) continue;
-    const pluginsDir = resolve(join(o.home, "plugins"));
-    const folder = resolve(r.folder);
-    if (!folder.startsWith(pluginsDir + sep) || !existsSync(folder)) continue;
-    // A mark for another tree than the one installed now is dropped by this check: the plugin was installed again since.
-    if (!hasRemovingMark(o.home, id, r)) continue;
-    try {
-      await finishRemoval(o, r);
-      o.log?.(`plugins: finished removing ${id}, which an earlier removal left part-way`);
-      done.push(id);
-    } catch (err) {
-      o.log?.(`plugins: ${id} is still only partly removed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    // Whether this is still the install the mark was made for, read from the registry and the disk each time it is asked.
+    const stillThis = (): PluginRecord | undefined => {
+      const r = registry.get(id);
+      // No plugin under the id (its folder went by other means): nothing to finish here; the mark waits for the id's next install, which clears what it left.
+      if (r === undefined) return undefined;
+      if (r.source === "bundled" || r.dev) return undefined;
+      const pluginsDir = resolve(join(o.home, "plugins"));
+      const folder = resolve(r.folder);
+      if (!folder.startsWith(pluginsDir + sep) || !existsSync(folder)) return undefined;
+      // A mark for another tree or another folder than the install now is dropped by this check: the plugin was installed again since.
+      return hasRemovingMark(o.home, id, r) ? r : undefined;
+    };
+    await withIdLock(id, async () => {
+      const r = stillThis();
+      if (r === undefined) return;
+      try {
+        await finishRemoval(o, r, undefined, () => { if (stillThis() === undefined) throw new ContractError("refused", `${id} changed while its removal was being finished`); });
+        o.log?.(`plugins: finished removing ${id}, which an earlier removal left part-way`);
+        done.push(id);
+      } catch (err) {
+        o.log?.(`plugins: ${id} is still only partly removed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
   }
   return done;
 }
@@ -268,7 +286,13 @@ export function pluginRegistryMethods(o: {
         ...(o.os ? { os: o.os } : {}),
         taken: (pluginId: string) => registry.get(pluginId) !== undefined,
         // What an earlier plugin under the id left, settled before the folder lands (`leftovers.ts`).
-        ...(leftovers !== undefined ? { leftovers: (pluginId: string, treeHash: string | undefined, from: Partial<PluginProvenance>) => leftovers.settle(pluginId, { ...(treeHash !== undefined ? { treeHash } : {}), provenance: { by, at: 0, ...asker, ...from } }) } : {}),
+        // An earlier removal under the id that stopped part-way is finished first, from its mark (the old install's keys and settings cleared,
+        // its data kept aside), and its mark goes: the new install is never finished off by it. (The mark was once kept through an install
+        // so a plugin half removed couldn't be switched on; that plugin is no longer in the registry when an install can land.)
+        leftovers: async (pluginId: string, treeHash: string | undefined, from: Partial<PluginProvenance>) => {
+          await withIdLock(pluginId, () => settleMarkedRemoval({ home: o.home, ...(o.secrets !== undefined ? { secrets: o.secrets } : {}), id: pluginId }));
+          if (leftovers !== undefined) await leftovers.settle(pluginId, { ...(treeHash !== undefined ? { treeHash } : {}), provenance: { by, at: 0, ...asker, ...from } });
+        },
       };
       const raise = async (id: string, treeHash: string) => {
         if (registry.get(id) === undefined) throw new ContractError("failed", `${id} was copied in but isn't found; its folder is ${join(o.home, "plugins", id)}`);
@@ -410,14 +434,14 @@ export function pluginRegistryMethods(o: {
       // declines changes nothing the question was about.
       const guard = await o.beforeRemove?.(id);
       const commit = guard?.commit;
-      const remove = async (): Promise<string | undefined> => {
+      const remove = (): Promise<string | undefined> => withIdLock(id, async (): Promise<string | undefined> => {
         // The tree as it is when the user says yes (a card may wait).
         const now = registry.get(id);
         if (now === undefined) return "It was already removed.";
         await commit?.();
         await finishRemoval(o, now, deleteData);
         return undefined;
-      };
+      });
       if (card !== true) {
         await remove();
         return { ok: true as const };
@@ -524,8 +548,7 @@ export function pluginRegistryMethods(o: {
     // OK card raised at once (§5.1). The index and npm wait for their clients.
     [M.pluginInstall.name]: handler(M.pluginInstall, async ({ source }, ctx) => {
       const user = requireUser(ctx, "install a plugin");
-      // A half-done removal's mark is never cleared here (the OK card can still be declined): it stays until the registry holds a DIFFERENT tree under
-      // the id (`hasRemovingMark` with the record, which clears a mismatching one) or the removal is finished.
+      // A half-done removal's mark is dealt with where the folder lands (`target.leftovers`): the old removal's leftovers are cleared and its mark goes.
       return installDoor(source, user.client === "cli" ? { by: "user-terminal" } : { by: "user-app" });
     }),
     [M.pluginUpdate.name]: handler(M.pluginUpdate, async ({ id, list, card }, ctx) => {

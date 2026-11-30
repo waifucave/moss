@@ -2,10 +2,10 @@
 // `plugin.remove` makes: the data folder the person kept stays, a plugin put in again since is never touched, and one that
 // still can't be finished stays marked and is listed as partly removed.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { forgetRemovedPlugin, hasRemovingMark, pendingRemovals, RemovalIncomplete } from "../../registry/leftovers";
+import { forgetRemovedPlugin, hasRemovingMark, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../../registry/leftovers";
 import { completePendingRemovals, partlyRemovedIds } from "../registry-methods";
 
 const temps: string[] = [];
@@ -46,7 +46,7 @@ const working = ({ list: async () => [{ ref: "r1" }], delete: async () => true }
 
 /** The removal's first attempt, which stops at the keys: the data is moved aside, the mark is kept. */
 async function stopPartWay(w: ReturnType<typeof world>) {
-  const err = await forgetRemovedPlugin({ home: w.home, secrets: failing, record: { id: ID, source: "local", ...OLD } as never, children: [], now: () => 1 }).catch((e: unknown) => e);
+  const err = await forgetRemovedPlugin({ home: w.home, secrets: failing, record: { id: ID, source: "local", ...OLD } as never, children: [], folder: w.folder, now: () => 1 }).catch((e: unknown) => e);
   expect(err).toBeInstanceOf(RemovalIncomplete);
   expect(pendingRemovals(w.home)).toEqual([ID]);
 }
@@ -130,5 +130,88 @@ describe("finishing a removal that stopped part-way, at start", () => {
     await stopPartWay(w);
     expect([...partlyRemovedIds(w.home, [...w.records.values()] as never)]).toEqual([ID]);
     expect([...partlyRemovedIds(w.home, [{ id: ID, treeHash: "sha256:other", okHash: "sha256:x" }])]).toEqual([]);
+  });
+});
+
+/** The folder gone and made again under the same path: another folder (waits a moment so a reused inode still has a new birth time). */
+async function putBackBySameTree(w: ReturnType<typeof world>) {
+  rmSync(w.folder, { recursive: true, force: true });
+  await new Promise((r) => setTimeout(r, 25));
+  mkdirSync(w.folder, { recursive: true });
+  writeFileSync(join(w.folder, "moss.json"), "{}");
+}
+
+describe("a plugin installed again with the SAME tree since the removal stopped", () => {
+  test("its folder is not the one the mark was made on: the start never removes it, nor its keys, and the mark is dropped", async () => {
+    const w = world();
+    await stopPartWay(w);
+    await putBackBySameTree(w);
+    const deleted: string[] = [];
+    const secrets = ({ list: async () => [{ ref: "r1" }], delete: async (r: string) => { deleted.push(r); return true; } }) as never;
+    // The registry holds it again under the same hashes.
+    expect(await completePendingRemovals({ opened: w.opened, host: {}, home: w.home, secrets })).toEqual([]);
+    expect(existsSync(w.folder)).toBe(true);
+    expect(deleted).toEqual([]);
+    expect(existsSync(join(w.home, "settings", "plugins", `${ID}.json`))).toBe(true);
+    expect(pendingRemovals(w.home)).toEqual([]);
+  });
+
+  test("the install landing under the id clears the old removal's leftovers first, from its mark, and the mark goes", async () => {
+    const w = world();
+    await stopPartWay(w);
+    // The old folder is gone and the registry lost the record: the mark waits for the id's next install.
+    rmSync(w.folder, { recursive: true, force: true });
+    w.records.delete(ID);
+    expect(await completePendingRemovals({ opened: w.opened, host: {}, home: w.home, secrets: working })).toEqual([]);
+    expect(pendingRemovals(w.home)).toEqual([ID]);
+    const deleted: string[] = [];
+    await settleMarkedRemoval({ home: w.home, secrets: ({ list: async () => [{ ref: "r1" }], delete: async (r: string) => { deleted.push(r); return true; } }) as never, id: ID });
+    expect(deleted).toEqual(["r1"]);
+    expect(pendingRemovals(w.home)).toEqual([]);
+    expect(existsSync(join(w.home, "settings", "plugins", `${ID}.json`))).toBe(false);
+    // Nothing is left to settle for the next install.
+    expect(await settleMarkedRemoval({ home: w.home, id: ID })).toBe(false);
+  });
+});
+
+describe("the start's completion beside a person's own steps", () => {
+  test("an install landing during the completion (the folder replaced while its processes stop): nothing of the new install is removed", async () => {
+    const w = world();
+    await stopPartWay(w);
+    const deleted: string[] = [];
+    const secrets = ({ list: async () => [{ ref: "r1" }], delete: async (r: string) => { deleted.push(r); return true; } }) as never;
+    const host = { stop: async () => { await putBackBySameTree(w); } };
+    const logs: string[] = [];
+    const done = await completePendingRemovals({ opened: w.opened, host, home: w.home, secrets, log: (l) => logs.push(l) });
+    expect(done).toEqual([]);
+    expect(existsSync(w.folder)).toBe(true);
+    expect(deleted).toEqual([]);
+    expect(logs.join("\n")).toContain("changed while its removal was being finished");
+  });
+
+  test("two completions of one id run one after the other: the second finds nothing left", async () => {
+    const w = world();
+    await stopPartWay(w);
+    const [a, b] = await Promise.all([
+      completePendingRemovals({ opened: w.opened, host: {}, home: w.home, secrets: working }),
+      completePendingRemovals({ opened: w.opened, host: {}, home: w.home, secrets: working }),
+    ]);
+    expect([...a, ...b]).toEqual([ID]);
+    expect(existsSync(w.folder)).toBe(false);
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("the plugin's folder goes before the mark: a folder that can't be removed leaves the mark, never a folder without one", async () => {
+    const w = world();
+    const pluginsDir = join(w.home, "plugins");
+    chmodSync(pluginsDir, 0o500);
+    try {
+      const err = await forgetRemovedPlugin({ home: w.home, secrets: working, record: { id: ID, source: "local", ...OLD } as never, children: [], folder: w.folder, now: () => 1 }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(RemovalIncomplete);
+      expect((err as RemovalIncomplete).step).toContain("folder");
+      expect(pendingRemovals(w.home)).toEqual([ID]);
+      expect(existsSync(w.folder)).toBe(true);
+    } finally {
+      chmodSync(pluginsDir, 0o700);
+    }
   });
 });

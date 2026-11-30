@@ -71,7 +71,13 @@ export class RemovalIncomplete extends Error {
 }
 
 /** The "removing" mark: what a half-done removal needs to finish on the next attempt (the record's own facts, where the data went). */
-interface Mark { record: { treeHash?: string; okHash?: string }; children: readonly string[]; kept?: string; at: number }
+interface Mark { record: { treeHash?: string; okHash?: string }; children: readonly string[]; kept?: string; at: number; /** The plugin folder the removal was made on (`installIdOf`): the mark finishes THAT install and no other. */ install?: string }
+
+/** Who a plugin folder is, as this computer has it: its device, inode and birth time. A folder put back by hand or installed again under the same id, even with the same tree, is another folder. Undefined when it can't be read. */
+export function installIdOf(folder: string | undefined): string | undefined {
+  if (folder === undefined) return undefined;
+  try { const st = lstatSync(folder); return `${st.dev}:${st.ino}:${Math.round(st.birthtimeMs)}`; } catch { return undefined; }
+}
 const markPath = (home: string, id: string): string => `${pluginPath(join(home, "plugin-data", ".removing"), id)}.json`;
 
 /** Makes `parts` under `base` one directory at a time, each a real directory: a link (symlink or junction) planted at any of them is refused, never followed. */
@@ -91,11 +97,27 @@ function mkdirNoLink(base: string, parts: readonly string[]): string {
 }
 
 /** Whether a removing mark is there for `id` (a half-done removal): the plugin must be removed again, not switched on. */
-export function hasRemovingMark(home: string, id: string, record?: { treeHash?: string; okHash?: string }): boolean {
+export function hasRemovingMark(home: string, id: string, record?: { treeHash?: string; okHash?: string; folder?: string }): boolean {
   const m = readMark(home, id);
   if (m === undefined) return false;
   // The registry holds a different tree under the id now (a reinstall or update that landed): the mark belongs to the old install and is dropped.
   if (record !== undefined && (m.record?.treeHash !== record.treeHash || m.record?.okHash !== record.okHash)) { clearRemovingMark(home, id); return false; }
+  // The same tree in another folder (put back by hand, or installed again after the old one went): another install, and the mark is dropped.
+  if (record?.folder !== undefined && m.install !== undefined) {
+    const now = installIdOf(record.folder);
+    if (now !== m.install) { clearRemovingMark(home, id); return false; }
+  }
+  return true;
+}
+
+/** An install is landing under `id` and a removal of an earlier one under it stopped part-way (its mark is still here, and
+ *  the registry holds no record: a plugin the registry holds can't be installed over). The old removal's leftovers (its keys,
+ *  settings, synced store and secret files) are cleared first, from the mark, with its data kept aside, so the new install
+ *  neither inherits them nor is ever finished off by the old mark. Throws when a step fails: the install is not put. */
+export async function settleMarkedRemoval(o: { home: string; secrets?: Pick<SecretStore, "list" | "delete">; id: string }): Promise<boolean> {
+  const m = readMark(o.home, o.id);
+  if (m === undefined) return false;
+  await forgetRemovedPlugin({ home: o.home, ...(o.secrets !== undefined ? { secrets: o.secrets } : {}), record: { id: o.id, source: "local", ...(m.record?.treeHash !== undefined ? { treeHash: m.record.treeHash } : {}), ...(m.record?.okHash !== undefined ? { okHash: m.record.okHash } : {}) } as never, children: m.children });
   return true;
 }
 
@@ -152,7 +174,9 @@ export function pendingRemovals(home: string): string[] {
  *  be moved, and when it can't, `DataFolderBusy` is thrown with nothing else touched. Once it has moved, a "removing" mark
  *  is kept and each later step is tried again on a busy file; a step that still fails throws `RemovalIncomplete` naming what
  *  was done, and the next attempt (every step is idempotent) finishes it from the mark. */
-export async function forgetRemovedPlugin(o: { home: string; secrets?: Pick<SecretStore, "list" | "delete">; record: Pick<PluginRecord, "id" | "source" | "treeHash" | "okHash" | "provenance">; children: readonly string[]; now?: () => number; deleteData?: boolean; sleep?: Sleep; platform?: string; rename?: (from: string, to: string) => void }): Promise<{ dataKeptAt?: string }> {
+export async function forgetRemovedPlugin(o: { home: string; secrets?: Pick<SecretStore, "list" | "delete">; record: Pick<PluginRecord, "id" | "source" | "treeHash" | "okHash" | "provenance">; children: readonly string[]; now?: () => number; deleteData?: boolean; sleep?: Sleep; platform?: string; rename?: (from: string, to: string) => void; folder?: string; recheck?: () => void }): Promise<{ dataKeptAt?: string }> {
+  // Before anything is touched: whoever finishes a removal on its own (the start's) says here whether it is still the same install.
+  o.recheck?.();
   const data = pluginPath(join(o.home, "plugin-data"), o.record.id);
   // The mark is used only for the install it was written for (same tree and OK hashes) and only for where its data went; whether data is
   // deleted is the CALLER's choice, always, never the mark's.
@@ -187,7 +211,7 @@ export async function forgetRemovedPlugin(o: { home: string; secrets?: Pick<Secr
   // From here the data is gone from its place: a failure says what was done, and the mark lets the next attempt finish.
   const done: string[] = [];
   if (kept !== undefined || deleteData) done.push(deleteData ? "its data folder was deleted" : "its data folder was moved aside");
-  try { writeMark(o.home, o.record.id, { record: { ...(o.record.treeHash !== undefined ? { treeHash: o.record.treeHash } : {}), ...(o.record.okHash !== undefined ? { okHash: o.record.okHash } : {}) }, children: o.children, ...(kept !== undefined ? { kept } : {}), at: o.now?.() ?? Date.now() }); } catch (e) { throw new RemovalIncomplete(done, "the removing mark written", codeOf(e), e instanceof Error ? e.message.slice(0, 200) : undefined); }
+  try { writeMark(o.home, o.record.id, { record: { ...(o.record.treeHash !== undefined ? { treeHash: o.record.treeHash } : {}), ...(o.record.okHash !== undefined ? { okHash: o.record.okHash } : {}) }, children: o.children, ...(kept !== undefined ? { kept } : {}), at: o.now?.() ?? Date.now(), ...(installIdOf(o.folder) !== undefined ? { install: installIdOf(o.folder)! } : resumed?.install !== undefined ? { install: resumed.install } : {}) }); } catch (e) { throw new RemovalIncomplete(done, "the removing mark written", codeOf(e), e instanceof Error ? e.message.slice(0, 200) : undefined); }
   const step = async (name: string, fn: () => void | Promise<void>): Promise<void> => {
     try { await retryBusyAsync(async () => { await fn(); }, o.sleep, o.platform); } catch (e) { throw new RemovalIncomplete(done, name, codeOf(e), e instanceof Error ? e.message.slice(0, 200) : undefined); }
     done.push(name);
@@ -203,6 +227,13 @@ export async function forgetRemovedPlugin(o: { home: string; secrets?: Pick<Secr
   }
   // Its secrets' files (`${secretFile:…}`) go with it.
   await step("its secret files released", () => new PluginSecretFiles(o.home).releasePlugin(o.record.id));
+  // The plugin's folder goes BEFORE the mark: a stop between the two leaves the mark (the next start finishes it), never a folder
+  // with its keys and settings gone and no mark. Nothing reads the mark's absence before this (`plugin.remove` removed the folder after
+  // `forgetRemovedPlugin` returned, with the mark already gone).
+  if (o.folder !== undefined) {
+    o.recheck?.();
+    await step("its folder removed", () => rmSync(o.folder!, { recursive: true, force: true }));
+  }
   try { rmSync(markPath(o.home, o.record.id), { force: true }); } catch { /* a stale mark is read as nothing left to do */ }
   return kept === undefined ? {} : { dataKeptAt: kept };
 }
