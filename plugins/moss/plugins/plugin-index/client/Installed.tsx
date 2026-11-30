@@ -107,6 +107,7 @@ function Row({ p, onOpen, onAppParts }: { p: InstalledPlugin; onOpen: () => void
         <AppPartsSwitch p={p} onChange={onAppParts} />
         {p.notYet && <span className="cl-plugin-index__description" data-not-yet="">{S.notYet}</span>}
         {!p.notYet && p.notYetParts !== undefined && p.notYetParts.length > 0 && <span className="cl-plugin-index__line" data-not-yet-parts="">{S.notYetPartsLine(p.notYetParts.length)}</span>}
+        {p.partlyRemoved && <span className="cl-plugin-index__description" data-tone="attention" data-partly-removed="">{S.partlyRemoved}</span>}
         {p.state === "off" && !p.notYet && p.reason !== undefined && p.reason.startsWith(NOT_HERE) && (
           <span className="cl-plugin-index__description" data-tone="attention" data-not-here="">{p.reason}</span>
         )}
@@ -265,6 +266,7 @@ export function Detail(props: DetailProps) {
       <AppPartsSwitch p={p} onChange={props.onAppParts} />
       <p className="cl-plugin-index__intro">{p.provenance}</p>
       {p.description && <p className="cl-plugin-index__intro">{p.description}</p>}
+      {p.partlyRemoved && <p className="cl-plugin-index__state-line" data-state={p.state} data-partly-removed="" role="status">{S.partlyRemoved}</p>}
       {p.notYet ? (
         <p className="cl-plugin-index__state-line" data-state={p.state} data-not-yet="" role="status">{S.notYet}</p>
       ) : (GROUP_OF[p.state] === "attention" || p.state === "waiting" || p.reason) && (

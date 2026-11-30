@@ -174,6 +174,7 @@ export type PluginSummary = {
   children: string[];
   labels?: string[];
   dev: boolean;
+  partlyRemoved?: true;
   parts?: {
     app: {
       enabled: boolean;
@@ -209,6 +210,7 @@ export type PluginDetail = {
   children: string[];
   labels?: string[];
   dev: boolean;
+  partlyRemoved?: true;
   parts?: {
     app: {
       enabled: boolean;

@@ -43,6 +43,7 @@ export const S = {
   appPartsHas: (names: string) => `: ${names}`,
   children: (n: number) => (n === 1 ? "1 part" : `${n} parts`),
   notYet: "Not available in this build yet",
+  partlyRemoved: "Partly removed: remove again to finish",
   notYetParts: "Parts not available in this build yet",
   notYetPartsLine: (n: number) => (n === 1 ? "1 part not available in this build yet" : `${n} parts not available in this build yet`),
   dev: "In development",

@@ -138,6 +138,7 @@ export function toInstalled(plugins: readonly PluginSummary[], lang = "en", icon
       return parts.length > 0 ? { parts } : {};
     })(),
     ...(isNotYet(p) ? { notYet: true as const } : {}),
+    ...(p.partlyRemoved === true ? { partlyRemoved: true as const } : {}),
     ...((() => {
       const parts = plugins.filter((c) => c.parent === p.id && isNotYet(c)).map((c) => named.get(c.id) ?? c.id);
       return parts.length > 0 ? { notYetParts: parts } : {};

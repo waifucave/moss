@@ -78,6 +78,8 @@ export interface InstalledPlugin {
   notYet?: true;
   /** Its parts (child plugins) this build can't run yet, by name. */
   notYetParts?: string[];
+  /** Its removal stopped part-way (it is switched off; its data is kept aside): removing it again finishes the job. */
+  partlyRemoved?: true;
 }
 
 /** The list's groups, in order. */

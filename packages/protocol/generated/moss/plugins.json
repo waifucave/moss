@@ -178,6 +178,10 @@
                 "dev": {
                   "type": "boolean"
                 },
+                "partlyRemoved": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "parts": {
                   "type": "object",
                   "properties": {
@@ -422,6 +426,10 @@
               },
               "dev": {
                 "type": "boolean"
+              },
+              "partlyRemoved": {
+                "type": "boolean",
+                "const": true
               },
               "parts": {
                 "type": "object",

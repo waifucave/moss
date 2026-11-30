@@ -121,7 +121,7 @@ import { registryEvents } from "./plugin-host/registry-events";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { CoreNotices } from "./notify/core-updates";
 import { notifyLayerMethods, notifyMuteMethods, NotifyService, type DesktopPort } from "./notify/service";
-import { beforePluginsOpen, PLUGIN_METHOD_NAMES, pluginRegistryMethods, type ComponentInstallDoor } from "./plugin-host/registry-methods";
+import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, type ComponentInstallDoor } from "./plugin-host/registry-methods";
 import { pluginsInstallApi } from "./plugin-host/api/install";
 import type { MethodContext, MethodHandler } from "./rpc/handler";
 import { pluginSettingsMethods } from "./plugin-host/api/settings";
@@ -4451,6 +4451,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopRegistryEvents = () => { stopEvents(); stopGrantDrops(); notices.stop(); stopGrantRefence(); activeNotices.close(); };
     glossary = new GlossaryIndex({ registry: opened.registry });
     const notifyRouter = pluginHost.gate;
+    // What a plugin runs outside its module, ended before a removal moves its data folder (`plugin.remove`, and the start's
+    // completing of a removal that stopped part-way).
+    const stopPluginProcesses = async (id: string): Promise<string[]> => {
+    // What a plugin runs outside its module: its own host process, its supervised process and its stdio servers.
+    // Only a process this call really ended is waited for and named (never another plugin's shared one).
+    const ended = pluginHost?.stopOwn(id) ?? [];
+    pluginSupervisor.stop(id);
+    await stdioMcp?.stopPlugin(id).catch(() => undefined);
+    const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    for (let i = 0; i < 10 && ended.some(alive); i++) await new Promise((r) => setTimeout(r, 200));
+    return ended.some(alive) ? ["its host process"] : [];
+    };
     pluginMethods = {
       // `notify.send` from a plugin's UI layer, on its own connection: the plugin is the connection's, and the call goes
       // through the same router as its host half's (the `notify` capability, the same rules and rate).
@@ -4461,16 +4473,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...glossaryMethods(glossary),
       // Its sealed cards (a development folder from the app, a removal or an update from the Plugins page) ask on the
       // daemon's one broker once the parts are up (`pluginsBroker`); before, they wait for it, bounded.
-      ...pluginRegistryMethods({ stopProcesses: async (id) => {
-        // What a plugin runs outside its module: its own host process, its supervised process and its stdio servers.
-        // Only a process this call really ended is waited for and named (never another plugin's shared one).
-        const ended = pluginHost?.stopOwn(id) ?? [];
-        pluginSupervisor.stop(id);
-        await stdioMcp?.stopPlugin(id).catch(() => undefined);
-        const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
-        for (let i = 0; i < 10 && ended.some(alive); i++) await new Promise((r) => setTimeout(r, 200));
-        return ended.some(alive) ? ["its host process"] : [];
-      }, beforeRemove: (id) => askCloudComputers(id, "remove"), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}) }),
+      ...pluginRegistryMethods({ stopProcesses: stopPluginProcesses, beforeRemove: (id) => askCloudComputers(id, "remove"), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}) }),
       ...pluginUiParts.methods,
       // The deletion lane: Settings › Erase everything (`home.erase`): on the person's yes the apps quit, the engine stops,
       // and `afterStop` erases.
@@ -4484,6 +4487,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
       }),
     };
+    // A removal that stopped part-way is finished at start, under `plugin.remove`'s own checks and keeping the data folder (a
+    // plugin put in again since is never touched: its tree is not the one the mark was written for). Not awaited: a plugin
+    // that still can't be finished stays switched off and marked, and the Plugins page says "partly removed".
+    void completePendingRemovals({
+      stopProcesses: stopPluginProcesses, opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, log: (line) => console.error(line),
+      ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}),
+    }).catch((err: unknown) => console.error(`[plugins] finishing the removals left part-way failed: ${err instanceof Error ? err.message : String(err)}`));
     const host = pluginHost;
     // A-M2 on B-M2's host: the model plugins load through it once the store answers, links or not, every session
     // created once they're up running on them (a test daemon handed `modelPluginHost` started its own at boot). Not
