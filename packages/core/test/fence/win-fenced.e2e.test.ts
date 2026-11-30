@@ -981,15 +981,15 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(sid).toMatch(/^S-1-5-21-/);
     // The explicit DENY entries the account has on the MOSS home, read back from icacls (one line per entry, `<name>:(DENY)(OI)(CI)(...)`).
     const deniedOn = (d: string): string => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().split(/\r?\n/)
-      .filter((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && l.includes("(DENY)") && !l.includes("(I)")).join("\n");
+      .filter((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && (l.includes("(DENY)") || l.includes("(N)")) && !l.includes("(I)")).join("\n");
     const denies = (): string => [moss, scratch].map(deniedOn).join("");
     // The entries a per-exec stamp writes (srt-win acl.rs): FILE_ALL, inheritable, on each denied folder (the MOSS home, and the scratch folder
     // itself, which is what the launcher can't enter: the one that bit in run 141509852232); FILE_DELETE_CHILD, inheritable, on the parent.
-    for (const d of [moss, scratch]) expect(Bun.spawnSync(["icacls", d, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
-    expect(Bun.spawnSync(["icacls", home, "/deny", `*${sid}:(OI)(CI)(DC)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
-    expect(denies(), `icacls says: ${Bun.spawnSync(["icacls", scratch], { stdout: "pipe" }).stdout.toString().slice(0, 600)}`).not.toBe("");
     const here: string[] = [];
     try {
+      for (const d of [moss, scratch]) expect(Bun.spawnSync(["icacls", d, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+      expect(Bun.spawnSync(["icacls", home, "/deny", `*${sid}:(OI)(CI)(DC)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+      expect(denies(), `icacls says: ${Bun.spawnSync(["icacls", scratch], { stdout: "pipe" }).stdout.toString().slice(0, 600)}`).not.toBe("");
       // The pool has four accounts: commands in a row reach each of them; every one must run, the planted one included, and it must be
       // healed (its deny gone) once a command has run on it again.
       for (let i = 0; i < 14 && denies() !== ""; i++) {
@@ -1053,7 +1053,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       expect(sid).toMatch(/^S-1-5-21-/);
       const target = join(world, "target");
       const denyOn = (d: string): boolean => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().split(/\r?\n/)
-        .some((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && l.includes("(DENY)") && !l.includes("(I)"));
+        .some((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && (l.includes("(DENY)") || l.includes("(N)")) && !l.includes("(I)"));
       expect(Bun.spawnSync(["icacls", target, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
       expect(denyOn(target)).toBe(true);
       const [exe, ...args] = healRemoveArgs(process.env.SystemRoot ?? "C:\\Windows", junction, sid);
