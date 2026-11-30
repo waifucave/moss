@@ -787,8 +787,10 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
   const leftOut = new Set<string>();
   /** The paths a command stamped per-exec denies on, kept from just before its launch until its launcher ended on its own (the
    *  holds it took are its own, released by its own exit): a command ended from outside (a stop, a time limit) leaves the file, and
-   *  the next lease of that account finds it. One file per account, in the MOSS home's run folder (the daemon alone writes there). */
-  const journalDir = join(fence.mossHome, "run", "win-denies");
+   *  the next lease of that account finds it. One file per account, in a folder of the user's temp (the owner's: no pool account has
+   *  a right there; and not in the MOSS home, where a new file changes the fenced set the profile grant follows and would make a new
+   *  grant). A journal lost to a temp cleanup only costs the hint: a refusal on the folder heals the account all the same. */
+  const journalDir = join(fence.temp, "moss-pool-denies");
   const journalFile = (principal: string): string => join(journalDir, `${principal.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
   const writeJournal = (principal: string, paths: readonly string[]): void => {
     try { mkdirSync(journalDir, { recursive: true }); writeFileSync(journalFile(principal), JSON.stringify({ paths })); } catch { /* the retry on exit 27 is the net */ }
