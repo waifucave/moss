@@ -133,7 +133,8 @@ reach, because it needs something that isn't in a test run.
     overlay upper layer for the write roots, or seccomp user notification on the creating calls.
   - Windows (lane PW, `docs/windows-peer-folder.md` §7): built (Linux's rule checked by identity, the grant forgotten when
     idle, at the stop or at the next start), proven by unit tests and the `computers` unit's folder rows on the Windows job;
-    owed: a way for the person to clear the unchecked list, and the holder's notice in the apps (the log only, as on Linux).
+    the person learns of an unchecked folder from the holder's notice in the apps (`peer-folder-unchecked`,
+    `peer-folder-not-moved`); a restart of the engine takes the grant back. Owed: a way for the person to clear the unchecked list.
 - **A bot committing on another computer.** Every `.git` is denied whole to a peer's command, as to a local bot's
   sandboxed one; a commit is the outside-the-sandbox card on the bot's own computer only. A peer's form of that card
   (on the holder, run as the person there) is not built. One backlog item for both.
