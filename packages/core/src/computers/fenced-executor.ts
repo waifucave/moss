@@ -242,7 +242,8 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       // holder's notice), and the asking bot's result is marked: its plain line first, an error, the exit code kept.
       // Only what is in the folder: the call's own temp root is removed after it anyway.
       // A root that isn't a path ("(the sweep)": the sweep failed) checked nothing, so it counts.
-      const inFolder = (x: string) => wants !== undefined && pathWithin(x, realOr(wants), o.os);
+      // On Windows by the fence's own compare (case, either separator, a device prefix): a path spelled otherwise is still in it.
+      const inFolder = (x: string) => wants !== undefined && (o.os === "windows" ? pathWithin(x, realOr(wants), "windows") : overlaps(x, realOr(wants)) && x.length >= realOr(wants).length);
       const isPath = (x: string) => (o.os === "windows" ? win32.isAbsolute(x) : x.startsWith("/"));
       const p = r.endProblems === undefined ? undefined : { unswept: r.endProblems.unswept.filter((u) => inFolder(u.root) || !isPath(u.root)), notMoved: r.endProblems.notMoved.filter((n) => inFolder(n.path)) };
       const notClean = ctx.as.kind === "peer" && wants !== undefined && p !== undefined && (p.unswept.length > 0 || p.notMoved.length > 0);
