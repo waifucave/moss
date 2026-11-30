@@ -684,7 +684,8 @@ jobs:
   stock-ubuntu-26:
     name: stock ubuntu 26.04 sandbox
     needs: [changes, packages]
-    if: ${{ always() && needs.packages.result == 'success' }}
+    # As `packages`: a skipped or failed `packages` skips this one (it has no debs then).
+    if: github.event_name != 'pull_request' && needs.changes.outputs.packages == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
