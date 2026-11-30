@@ -161,6 +161,8 @@ export interface StartRecord {
   readonly heldIds: ReadonlyMap<string, string>;
   /** The folders held whole past the start's budget (a subset of `held`): checked by identity, not walked. */
   readonly whole: ReadonlySet<string>;
+  /** Every folder on the way from the root down to a held entry, by folded path (`verifyStart` reads them again). */
+  readonly chain: ReadonlyMap<string, Recorded>;
   /** Every link the walk saw, by folded path, to its identity. */
   readonly links: ReadonlyMap<string, string>;
   /** The known-folder table: every folder the walk read, by identity, to its path (§2.2; not under the record cap). */
@@ -181,7 +183,7 @@ export function recordStart(folder: string, held: HeldMatcher, fs: WinFs = REAL_
   const heldIds = new Map<string, string>();
   const links = new Map<string, string>();
   const known = new Map<string, string>([[idOf(top), folder]]);
-  const folders = new Set<string>([fold(folder)]);
+  const folders = new Map<string, Recorded>([[fold(folder), { path: folder, id: idOf(top), kind: "folder", nlink: top.nlink }]]);
   const whole = new Set<string>();
   let budget = budgetMax;
   const queue: { dir: string; names: string[] }[] = [{ dir: folder, names: [] }];
@@ -200,7 +202,7 @@ export function recordStart(folder: string, held: HeldMatcher, fs: WinFs = REAL_
         if (st === undefined) return { why: `${p} changed while ${folder} was being checked` };
         if (st.kind === "folder" && st.dev !== top.dev) return { why: `${p} is on another volume, so ${folder} can't be checked` };
         if (st.kind === "link") links.set(fold(p), idOf(st));
-        if (st.kind === "folder") { known.set(idOf(st), p); folders.add(fold(p)); }
+        if (st.kind === "folder") { known.set(idOf(st), p); folders.set(fold(p), { path: p, id: idOf(st), kind: "folder", nlink: st.nlink }); }
         if (isMatch) { heldMap.set(fold(p), { path: p, id: idOf(st), kind: st.kind, nlink: st.nlink }); heldIds.set(idOf(st), p); }
         // A held folder isn't walked: the stamp holds it whole. Nor is a link: never followed.
         if (st.kind === "folder" && !isMatch) queue.push({ dir: p, names: n });
@@ -226,24 +228,43 @@ export function recordStart(folder: string, held: HeldMatcher, fs: WinFs = REAL_
   }
   // The chain (every folder from the root down to each held entry, each once) counts toward the cap: the after-walk
   // reads each of them again by identity (as a known folder) before it trusts what is below.
-  const chain = new Set<string>();
+  const chain = new Map<string, Recorded>();
   for (const h of heldMap.values()) {
     for (let at = win32.dirname(h.path); under(at, folder); at = win32.dirname(at)) {
-      if (!folders.has(fold(at))) return { why: `${at} wasn't read by the walk, so ${folder} can't be checked` };
-      chain.add(fold(at));
+      const f = folders.get(fold(at));
+      if (f === undefined) return { why: `${at} wasn't read by the walk, so ${folder} can't be checked` };
+      chain.set(fold(at), f);
       if (fold(at) === fold(folder)) break;
     }
   }
   const records = heldMap.size + chain.size + links.size;
   if (records > cap) return { why: `${folder} has more held places than MOSS can record before a command (${records}, at most ${cap})` };
-  return { root: folder, rootId: idOf(top), dev: top.dev, held: heldMap, matcher: held, heldIds, whole, links, known, stamped: [...heldMap.values()].map((h) => h.path) };
+  return { root: folder, rootId: idOf(top), dev: top.dev, held: heldMap, matcher: held, heldIds, whole, chain, links, known, stamped: [...heldMap.values()].map((h) => h.path) };
+}
+
+/** After the held entries are stamped and before the command starts (win-fenced.ts `identityChecked.verify`): every held
+ *  entry and every folder on the way to one read again, from the root down and never through a link, must still be the
+ *  object the record holds. Anything renamed or swapped between the record and the stamps (a local command writing the
+ *  same folder) would have left the person's object unstamped and a decoy stamped: the command is refused instead. */
+export function verifyStart(s: StartRecord, fs: WinFs = REAL_WIN_FS): string | undefined {
+  const top = fs.lstat(s.root);
+  if (top === undefined || top.kind !== "folder" || idOf(top) !== s.rootId) return `${s.root} changed before the command started`;
+  for (const r of [...s.chain.values(), ...s.held.values()]) {
+    for (let at = win32.dirname(r.path); under(at, s.root) && fold(at) !== fold(s.root); at = win32.dirname(at)) {
+      const st = fs.lstat(at);
+      if (st === undefined || st.kind !== "folder") return `${at} changed before the command started`;
+    }
+    const st = fs.lstat(r.path);
+    if (st === undefined || idOf(st) !== r.id) return `${r.path} changed before the command started`;
+  }
+  return undefined;
 }
 
 // ── the quarantine (§3b) ─────────────────────────────────────────────────────────────────────────────────────────
 
 /** The move aside: one rename into `qdir`, the path checked first from the root down (every folder on its way a plain
  *  folder with the identity the walk read, never a link), the entry itself still the one decided on. */
-export function moveAside(path: string, expect: string, o: { root: string; qdir: string; fs: WinFs; ok?: (folder: string) => string | undefined }): { to: string } | { why: string } {
+export function moveAside(path: string, expect: string, o: { root: string; qdir: string; fs: WinFs; ok?: (folder: string) => string | undefined; qok?: () => string | undefined }): { to: string } | { why: string } {
   const { fs } = o;
   for (let at = win32.dirname(path); ; at = win32.dirname(at)) {
     const st = fs.lstat(at);
@@ -256,6 +277,9 @@ export function moveAside(path: string, expect: string, o: { root: string; qdir:
   if (now === undefined || idOf(now) !== expect) return { why: "it changed after the check" };
   const q = fs.lstat(o.qdir);
   if (q === undefined || q.kind !== "folder") return { why: `the quarantine ${o.qdir} isn't a plain folder` };
+  // The quarantine's own check, right before the rename (a drive-root one: each level still the folder it was).
+  const qbad = o.qok?.();
+  if (qbad !== undefined) return { why: qbad };
   for (let i = 0; i < 4; i++) {
     const to = win32.join(o.qdir, `${win32.basename(path)}.quarantined-${randomBytes(8).toString("hex")}`);
     if (fs.lstat(to) !== undefined) continue; // a rename replaces a file at its target: never over one
@@ -283,6 +307,8 @@ export interface AfterResult {
 
 export interface AfterOptions extends WalkLimits {
   readonly qdir: string;
+  /** The quarantine's own check right before each rename (`moveAside`'s `qok`). */
+  readonly qok?: () => string | undefined;
   readonly fs?: WinFs;
   /** The call's own temp folder (removed after the call): a held entry the command moved there is moved to the quarantine. */
   readonly tempRoot?: string;
@@ -298,7 +324,7 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   const movedPaths: string[] = [];
   const aside = (path: string, id: string, why: string): void => {
     if (movedPaths.some((m) => under(path, m))) return;
-    const r = moveAside(path, id, { root: s.root, qdir: o.qdir, fs });
+    const r = moveAside(path, id, { root: s.root, qdir: o.qdir, fs, ...(o.qok ? { qok: o.qok } : {}) });
     if ("to" in r) { moved.push({ path, why, to: r.to }); movedPaths.push(path); } else notMoved.push({ path, why: `${why}; it couldn't be moved aside: ${r.why}` });
   };
   /** lstat of a path in the folder only when every folder from the root down to it is a plain folder (lstat follows a
@@ -324,10 +350,22 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   let newLeft = o.budget ?? WALK_BUDGET;
   const matches: Seen[] = [];
   const seenIds = new Map<string, string>();
+  /** What the walk saw at each path it read an identity for (before anything was moved aside). */
+  const seenAt = new Map<string, string>();
   const newLinks: Seen[] = [];
   const unreadNew: { dir: string; id: string }[] = [];
   let knownOver = false;
   const held = (names: readonly string[], p: string) => s.held.has(fold(p)) || s.matcher.matches(names);
+  /** A held entry seen at another path than recorded. Moved by the command, its stamp went with it (the stamps are on the
+   *  object, and verified on it before the run): said, and left. But when its recorded path now holds another object of
+   *  the same name, something swapped them, and the stamp may never have been on the person's entry (a rename racing the
+   *  stamps): its inside isn't trusted, and the folder goes on the unchecked list. */
+  const movedHeld = (was: string, now: string, id: string): void => {
+    if (fold(was) === fold(now)) return;
+    const thereId = seenAt.get(fold(was)) ?? (() => { const t = lstatClean(was); return t === undefined ? undefined : idOf(t); })();
+    if (thereId !== undefined && thereId !== id) unchecked.push(`${was} was swapped for another entry while ${now} took its place: what is inside ${now} can't be trusted`);
+    else if (said.length < 50) said.push(`moss: ${was} was moved to ${now} by the command`);
+  };
   const unreadable: { dir: string; id: string }[] = [];
   const read = (dir: string, names: string[], isKnown: boolean, parentId: string): void => {
     const listed = fs.list(dir);
@@ -344,13 +382,14 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
       if (st === undefined) { unchecked.push(`${p} changed while the folder was being checked`); continue; }
       const id = idOf(st);
       seenIds.set(id, p);
+      seenAt.set(fold(p), id);
       if (st.kind === "link") { if (s.links.get(fold(p)) !== id) newLinks.push({ path: p, names: n, id, kind: st.kind, nlink: st.nlink }); continue; }
       if (isMatch) { matches.push({ path: p, names: n, id, kind: st.kind, nlink: st.nlink }); continue; } // moved or checked whole below
       if (st.kind !== "folder") continue;
       if (st.dev !== s.dev) { unchecked.push(`${p} is on another volume`); continue; }
       // A held folder (a match, or one held whole past the start's budget) is checked by its identity, never walked: the
       // stamp holds it whole. Moved by a rename above it, it is the person's own, said as moved, and still not walked.
-      if (s.heldIds.has(id)) { const was = s.heldIds.get(id)!; if (fold(was) !== fold(p) && said.length < 50) said.push(`moss: ${was} was moved to ${p} by the command`); continue; }
+      if (s.heldIds.has(id)) { movedHeld(s.heldIds.get(id)!, p, id); continue; }
       if (s.known.has(id)) {
         // One of the person's folders, renamed by the command (§3): checked as known, never moved aside, and said once
         // at the top of what moved (its parent is where it was).
@@ -391,19 +430,31 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
     if (was !== undefined) {
       const orig = lstatClean(was);
       if (orig !== undefined && idOf(orig) === m.id && fold(was) !== fold(m.path)) aside(m.path, m.id, `a hard link to ${was}`);
-      else said.push(`moss: ${was} was moved to ${m.path} by the command`);
+      else movedHeld(was, m.path, m.id);
       continue;
     }
     aside(m.path, m.id, "a held name the command made");
   }
   // 3. A held file whose link count grew: its other names in the folder (any name, held or not) are moved aside.
-  const grew = [...s.held.values()].filter((h) => { const now = lstatClean(h.path); return h.kind === "file" && now !== undefined && idOf(now) === h.id && now.nlink > h.nlink; });
+  // By identity: wherever the held file is now (at its path, or where the walk saw it), its link count against the record.
+  const grew: { id: string; path: string; at: string; links: bigint }[] = [];
+  for (const h of s.held.values()) {
+    if (h.kind !== "file") continue;
+    const at = seenIds.get(h.id) ?? h.path;
+    const now = lstatClean(at);
+    if (now !== undefined && idOf(now) === h.id && now.nlink > h.nlink) grew.push({ id: h.id, path: h.path, at, links: now.nlink });
+  }
   if (grew.length > 0) {
-    const want = new Map(grew.map((g) => [g.id, g.path] as const));
+    const want = new Map(grew.map((g) => [g.id, g.at] as const));
     const found = aliasesOf(s.root, want, fs, o.budget ?? WALK_BUDGET);
+    // Names in the call's temp folder go with it (removed after the call): they count as found.
+    const inTemp = o.tempRoot === undefined ? { aliases: [], partial: false } : aliasesOf(o.tempRoot, want, fs, 20_000);
     for (const a of found.aliases) aside(a.path, a.id, `a hard link to ${want.get(a.id)}`);
-    if (found.partial) unchecked.push(`the other names of ${grew.map((g) => g.path).join(", ")} couldn't all be looked for`);
-    for (const g of grew) if (!found.aliases.some((a) => a.id === g.id)) said.push(`moss: ${g.path} has another name the command made outside ${s.root}`);
+    if (found.partial || inTemp.partial) unchecked.push(`the other names of ${grew.map((g) => g.path).join(", ")} couldn't all be looked for`);
+    for (const g of grew) {
+      const names = 1 + found.aliases.filter((a) => a.id === g.id).length + inTemp.aliases.filter((a) => a.id === g.id).length;
+      if (BigInt(names) < g.links) unchecked.push(`${g.path} has ${g.links} names and only ${names} were found in ${s.root} and the command's temp folder`);
+    }
   }
   // §3: new folders the walk didn't read go whole.
   for (const u of unreadNew) aside(u.dir, u.id, "a folder the command made that MOSS couldn't read in time");
@@ -418,7 +469,7 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
     if (o.tempRoot !== undefined) {
       const t = findIn(o.tempRoot, h.id, fs, 20_000);
       if (t !== undefined) {
-        const r = moveAside(t, h.id, { root: o.tempRoot, qdir: o.qdir, fs });
+        const r = moveAside(t, h.id, { root: o.tempRoot, qdir: o.qdir, fs, ...(o.qok ? { qok: o.qok } : {}) });
         if ("to" in r) { moved.push({ path: t, why: `${h.path}, moved by the command into its temp folder`, to: r.to }); continue; }
         notMoved.push({ path: h.path, why: `the command moved it into its temp folder (${t}), and it couldn't be kept: ${r.why}` });
         continue;

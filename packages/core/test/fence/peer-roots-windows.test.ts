@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { PeerRoots, forgetDone } from "../../src/fence/peer-roots-windows";
-import { peerFolderSpawnerWindows, quarantineFor, quarantineSddlOk } from "../../src/fence/peer-folder-windows-spawner";
+import { ownerTrusted, peerFolderSpawnerWindows, quarantineFor, quarantineSddlOk } from "../../src/fence/peer-folder-windows-spawner";
+import { moveAside } from "../../src/fence/peer-folder-windows";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 import { FakeWinFs } from "./win-fake-fs";
 
@@ -144,6 +145,26 @@ describe("the unchecked list (§3, §3b)", () => {
     expect(JSON.parse(readFileSync(join(r.home, "run", "peer-roots.json"), "utf8")).unchecked).toEqual([]);
   });
 
+  test("a record that can't be read is never overwritten by a new unchecked folder; the folder holds for this engine run", () => {
+    const r = rig();
+    const bad = "{not json";
+    writeFileSync(join(r.home, "run", "peer-roots.json"), bad);
+    r.roots.markUnchecked(FOLDER, "x");
+    expect(readFileSync(join(r.home, "run", "peer-roots.json"), "utf8")).toBe(bad);
+    // Readable again (the person mended it): the in-memory entry still holds.
+    writeFileSync(join(r.home, "run", "peer-roots.json"), JSON.stringify({ version: 1, roots: [], unchecked: [] }));
+    expect(r.roots.uncheckedWhy(FOLDER)).toContain("has to look");
+    expect(r.roots.unchecked()?.map((u) => u.path)).toEqual([FOLDER]);
+  });
+
+  test("a write that fails still holds the folder for this engine run", () => {
+    const r = rig();
+    // The record's place made a folder: a write (a rename onto it) fails.
+    mkdirSync(join(r.home, "run", "peer-roots.json"));
+    r.roots.markUnchecked(FOLDER, "x");
+    expect(r.roots.uncheckedWhy(FOLDER)).toBeDefined();
+  });
+
   test("a record that can't be read counts every folder as unchecked (fails closed)", () => {
     const r = rig();
     writeFileSync(join(r.home, "run", "peer-roots.json"), "{not json");
@@ -162,52 +183,81 @@ describe("the quarantine's place (§3b)", () => {
     expect(quarantineSddlOk(`O:${SID}D:PAI(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;${SID})`, SID)).toBe(false); // not full control
   });
 
-  const exec = (sddl: string, calls: string[][]) => async (argv: readonly string[], o?: { env?: Record<string, string> }) => {
+  const OWNED_BASE = "O:BAG:BAD:AI(A;OICIIO;FA;;;CO)";
+  const exec = (sddl: string, calls: string[][], base = OWNED_BASE) => async (argv: readonly string[], o?: { env?: Record<string, string> }) => {
     calls.push([...argv, ...(o?.env ? [`env:${JSON.stringify(o.env)}`] : [])]);
-    return { code: 0, stdout: argv[0]!.endsWith("powershell.exe") ? `${sddl}\r\n` : "", stderr: "" };
+    return { code: 0, stdout: argv[0]!.endsWith("powershell.exe") ? `${base}\r\n${sddl}\r\n` : "", stderr: "" };
   };
   const base = { sid: SID, systemRoot: "C:\\Windows", writeRoots: [] as string[] };
 
-  test("the MOSS home's on the folder's volume; a drive-root one on another volume, made with a pinned icacls argv", async () => {
+  test("the MOSS home's on the folder's volume; else the person's profile on it; a drive-root one only on another volume, made with a pinned icacls argv", async () => {
     const fs = new FakeWinFs().mkdirp("C:\\Users\\me\\.moss").mkdirp("C:\\Users\\me\\proj");
     const calls: string[][] = [];
-    expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...base, mossHome: "C:\\Users\\me\\.moss", fs, exec: exec(SDDL_OK, calls) })).toEqual({ qdir: "C:\\Users\\me\\.moss\\quarantine" });
+    expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...base, mossHome: "C:\\Users\\me\\.moss", fs, exec: exec(SDDL_OK, calls) })).toMatchObject({ qdir: "C:\\Users\\me\\.moss\\quarantine" });
+    // The MOSS home on another volume: the person's own profile on the folder's volume.
+    const fsP = new FakeWinFs().mkdirp("D:\\moss-home", 9n).mkdirp("C:\\Users\\me\\proj");
+    expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...base, mossHome: "D:\\moss-home", userHome: "C:\\Users\\me", fs: fsP, exec: exec(SDDL_OK, calls) })).toMatchObject({ qdir: "C:\\Users\\me\\AppData\\Local\\MOSS\\quarantine" });
+    expect(fsP.exists("C:\\Users\\me\\AppData\\Local\\MOSS\\quarantine")).toBe(true);
     expect(calls).toEqual([]);
-    const fs2 = new FakeWinFs().mkdirp("D:\\moss-home", 9n).mkdirp("C:\\Users\\me\\proj");
-    const got = await quarantineFor("C:\\Users\\me\\proj", 7n, { ...base, mossHome: "D:\\moss-home", fs: fs2, exec: exec(SDDL_OK, calls) });
-    expect(got).toEqual({ qdir: `C:\\.moss-quarantine\\${SID}` });
+    // Neither on it: the drive's root.
+    const fs2 = new FakeWinFs().mkdirp("D:\\moss-home", 9n).mkdirp("D:\\Users\\me", 9n).mkdirp("C:\\work\\proj");
+    const got = await quarantineFor("C:\\work\\proj", 7n, { ...base, mossHome: "D:\\moss-home", userHome: "D:\\Users\\me", fs: fs2, exec: exec(SDDL_OK, calls) });
+    expect(got).toMatchObject({ qdir: `C:\\.moss-quarantine\\${SID}` });
     expect(calls.slice(0, 2)).toEqual([
       ["C:\\Windows\\System32\\icacls.exe", `C:\\.moss-quarantine\\${SID}`, "/inheritance:r", "/grant:r", `*${SID}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"],
       ["C:\\Windows\\System32\\icacls.exe", `C:\\.moss-quarantine\\${SID}`, "/setowner", `*${SID}`],
     ]);
-    // The path reaches PowerShell in its environment, never in its code.
-    expect(calls[2]!.join(" ")).toContain("$env:MOSS_QUARANTINE");
+    // The paths reach PowerShell in its environment, never in its code.
+    expect(calls[2]!.join(" ")).toContain("$env:MOSS_QUARANTINE_BASE");
     expect(calls[2]!.at(-1)).toContain(`C:\\\\.moss-quarantine\\\\${SID}`);
   });
 
-  test("one that already exists and isn't ours, a link where it should be, a write root at the volume's root, a mounted volume: none", async () => {
+  test("a drive-root .moss-quarantine another user owns, a <SID> folder not ours, a link, a write root at the volume's root, a mounted volume: none", async () => {
     const other = { ...base, mossHome: "D:\\moss-home" };
-    const fs = new FakeWinFs().mkdirp("D:\\moss-home", 9n).mkdirp("C:\\Users\\me\\proj").mkdirp(`C:\\.moss-quarantine\\${SID}`);
-    expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...other, fs, exec: exec(`O:S-1-5-21-9-9-9-1002D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;${SID})`, []) })).toEqual({ why: expect.stringContaining("isn't MOSS's own") });
+    const fs = () => new FakeWinFs().mkdirp("D:\\moss-home", 9n).mkdirp("C:\\Users\\me\\proj").mkdirp(`C:\\.moss-quarantine\\${SID}`);
+    expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...other, fs: fs(), exec: exec(SDDL_OK, [], "O:S-1-5-21-9-9-9-1002D:AI(A;;FA;;;S-1-5-21-9-9-9-1002)") })).toEqual({ why: expect.stringContaining("isn't owned by the user, SYSTEM or Administrators") });
+    expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...other, fs: fs(), exec: exec(`O:S-1-5-21-9-9-9-1002D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;${SID})`, []) })).toEqual({ why: expect.stringContaining("isn't MOSS's own") });
     const linked = new FakeWinFs().mkdirp("D:\\moss-home", 9n).mkdirp("C:\\Users\\me\\proj").link("C:\\.moss-quarantine", "C:\\Users\\other");
     expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...other, fs: linked, exec: exec("", []) })).toEqual({ why: expect.stringContaining("isn't a plain folder") });
-    expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...other, writeRoots: ["C:\\"], fs, exec: exec("", []) })).toEqual({ why: expect.stringContaining("root of C:") });
-    expect(await quarantineFor("C:\\Users\\me\\proj", 8n, { ...other, fs, exec: exec("", []) })).toEqual({ why: expect.stringContaining("mounted") });
+    expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...other, writeRoots: ["C:\\"], fs: fs(), exec: exec("", []) })).toEqual({ why: expect.stringContaining("root of C:") });
+    expect(await quarantineFor("C:\\Users\\me\\proj", 8n, { ...other, fs: fs(), exec: exec("", []) })).toEqual({ why: expect.stringContaining("mounted") });
+    expect(ownerTrusted("O:SYD:", SID) && ownerTrusted("O:BAD:", SID) && ownerTrusted(`O:${SID}D:`, SID) && !ownerTrusted("O:WDD:", SID)).toBe(true);
+  });
+
+  test("a quarantine swapped after its check (a junction, or another folder at its path): the rename right after is refused", async () => {
+    const fs = new FakeWinFs().mkdirp("D:\\moss-home", 9n).mkdirp("C:\\Users\\me\\proj").file("C:\\Users\\me\\proj\\.envrc");
+    const q = await quarantineFor("C:\\Users\\me\\proj", 7n, { ...base, mossHome: "D:\\moss-home", fs, exec: exec(SDDL_OK, []) });
+    if ("why" in q) throw new Error(q.why);
+    expect(q.qok()).toBeUndefined();
+    fs.rename("C:\\.moss-quarantine", "C:\\old-q");
+    fs.link("C:\\.moss-quarantine", "C:\\Users\\other");
+    expect(q.qok()).toContain("changed");
+    const r = moveAside("C:\\Users\\me\\proj\\.envrc", fs.idOf("C:\\Users\\me\\proj\\.envrc"), { root: "C:\\Users\\me\\proj", qdir: q.qdir, fs, qok: q.qok });
+    expect("why" in r).toBe(true);
+    expect(fs.exists("C:\\Users\\me\\proj\\.envrc")).toBe(true);
   });
 });
 
 describe("the spawner (peer-folder-windows-spawner.ts)", () => {
   const ROOT = "C:\\Users\\me\\proj";
   const PEER = { kind: "peer", computer: "Alpha" } as unknown as Caller;
-  function setup(o: { fsName?: string; plant?: (fs: FakeWinFs) => void } = {}) {
+  function setup(o: { fsName?: string; plant?: (fs: FakeWinFs) => void; race?: (fs: FakeWinFs) => void } = {}) {
     const fs = new FakeWinFs().mkdirp("C:\\Users\\me\\.moss").file(`${ROOT}\\.envrc`).file(`${ROOT}\\repo\\.git\\HEAD`).file(`${ROOT}\\a.txt`);
     const home = mkdtempSync(join(tmpdir(), "pw-spawn-"));
     mkdirSync(join(home, "run"), { recursive: true });
     const roots = new PeerRoots({ mossHome: home, launcher: LAUNCHER, exec: async () => ({ code: 0, stdout: status([]), stderr: "" }) });
-    const ran: { checked?: { root: string; stamped: readonly string[] } }[] = [];
-    const inner = (checked?: { root: string; stamped: readonly string[] }): FencedSpawner => ({
+    const ran: { checked?: { root: string; stamped: readonly string[] }; verified?: string | undefined }[] = [];
+    const inner = (checked?: { root: string; stamped: readonly string[]; verify: () => string | undefined }): FencedSpawner => ({
       available: true,
-      run: async () => { ran.push(checked === undefined ? {} : { checked }); if (checked !== undefined) o.plant?.(fs); return { kind: "exited", code: 0, stdout: "ok", stderr: "", shell: "git-bash" }; },
+      run: async () => {
+        // As win-fenced does: the stamps, then the verify, then the launch (refused when it says something changed).
+        o.race?.(fs);
+        const verified = checked?.verify();
+        ran.push(checked === undefined ? {} : { checked: { root: checked.root, stamped: checked.stamped }, verified });
+        if (verified !== undefined) return { kind: "refused", reason: verified };
+        if (checked !== undefined) o.plant?.(fs);
+        return { kind: "exited", code: 0, stdout: "ok", stderr: "", shell: "git-bash" };
+      },
     });
     const policy = { allowWrite: ["C:\\Users\\me\\AppData\\Local\\Temp\\p", ROOT], denyWrite: [`${ROOT}\\**\\*.[gG][iI][tT]`, `${ROOT}\\**\\.[eE][nN][vV][rR][cC]`], denyRead: [] };
     const sp = peerFolderSpawnerWindows({
@@ -223,10 +273,16 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
   test("the fence stamps exactly the held entries recorded; a planted .git is moved aside after, and said in the note", async () => {
     const s = setup({ plant: (fs) => fs.file(`${ROOT}\\new\\.git\\hooks\\post-checkout`) });
     const r = await s.run();
-    expect(s.ran).toEqual([{ checked: { root: ROOT, stamped: expect.arrayContaining([`${ROOT}\\.envrc`, `${ROOT}\\repo\\.git`]) } }]);
+    expect(s.ran).toEqual([{ checked: { root: ROOT, stamped: expect.arrayContaining([`${ROOT}\\.envrc`, `${ROOT}\\repo\\.git`]) }, verified: undefined }]);
     expect(r.kind === "exited" && r.note).toContain(`${ROOT}\\new\\.git (a held name the command made) was moved aside`);
     expect(s.fs.exists(`${ROOT}\\new\\.git`)).toBe(false);
     expect(s.roots.roots()).toEqual([expect.objectContaining({ path: ROOT, computer: "Alpha" })]);
+  });
+
+  test("a rename between the record and the stamps (a local command in the same folder): the launch is refused", async () => {
+    const s = setup({ race: (fs) => { fs.rename(`${ROOT}\\repo`, `${ROOT}\\repo-old`); fs.mkdirp(`${ROOT}\\repo\\.git`); } });
+    const r = await s.run();
+    expect(r).toEqual({ kind: "refused", reason: expect.stringContaining("changed before the command started") });
   });
 
   test("a volume that isn't NTFS: temp only, and the bot is told why in words", async () => {

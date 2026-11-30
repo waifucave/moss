@@ -16,7 +16,7 @@ import { fenceContextFor, type Fence, type FenceContext } from "../contracts/fen
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import type { SpellingOptions } from "./spelling";
 import { minimalChildEnv } from "./win-sandbox";
-import { checkAfter, heldMatcher, judgeable, peerEndOf, recordStart, REAL_WIN_FS, type StartRecord, type WalkLimits, type WinFs } from "./peer-folder-windows";
+import { checkAfter, heldMatcher, idOf, judgeable, peerEndOf, recordStart, REAL_WIN_FS, verifyStart, type StartRecord, type WalkLimits, type WinFs } from "./peer-folder-windows";
 import { peerFence, type PeerWriteFolder } from "./peer-floor";
 import { PeerRoots } from "./peer-roots-windows";
 import type { MossFence } from "./fence";
@@ -70,6 +70,8 @@ export function quarantineSddlOk(sddl: string, sid: string): boolean {
 
 export interface QuarantineOptions {
   readonly mossHome: string;
+  /** The person's home: a folder of their profile is the quarantine on its volume when the MOSS home is elsewhere. */
+  readonly userHome?: string;
   readonly sid: string | null;
   readonly systemRoot: string;
   readonly exec: ToolExec;
@@ -78,17 +80,55 @@ export interface QuarantineOptions {
   readonly writeRoots: readonly string[];
 }
 
-/** The quarantine for a folder on volume `dev` (§3b): the MOSS home's when it is on that volume, else
- *  `<drive>:\.moss-quarantine\<SID>`, made with a protected DACL for the user and SYSTEM and the user its owner, and
- *  checked at every use. Or why there is none. */
-export async function quarantineFor(folder: string, dev: bigint, o: QuarantineOptions): Promise<{ qdir: string } | { why: string }> {
+/** The owner part of an SDDL string is the user, SYSTEM or Administrators (a parent another user made isn't). */
+export function ownerTrusted(sddl: string, sid: string): boolean {
+  const owner = /O:([A-Z]{2}|S-1-[0-9-]+)/.exec(sddl)?.[1];
+  return owner !== undefined && (owner.toUpperCase() === sid.toUpperCase() || (owner === "LA" && /-500$/.test(sid)) || ["SY", "BA", "S-1-5-18", "S-1-5-32-544"].includes(owner));
+}
+
+/** A quarantine and its check right before each rename: each level still the plain folder (the same object) it was. */
+export interface Quarantine { readonly qdir: string; readonly qok: () => string | undefined }
+
+/** Makes the folders from `base` (which must be a plain folder on `dev`) down to `q`, never through a link; their ids. */
+function plainChain(base: string, q: string, dev: bigint, fs: WinFs): { ids: [string, string][] } | { why: string } {
+  const b = fs.lstat(base);
+  if (b === undefined || b.kind !== "folder" || b.dev !== dev) return { why: `${base} isn't a plain folder on the folder's volume` };
+  const ids: [string, string][] = [[base, idOf(b)]];
+  const rel = win32.relative(base, q).split("\\").filter((n) => n !== "");
+  let at = base;
+  for (const n of rel) {
+    at = win32.join(at, n);
+    let st = fs.lstat(at);
+    if (st === undefined) { try { fs.mkdir(at); } catch { /* checked below */ } st = fs.lstat(at); }
+    if (st === undefined || st.kind !== "folder" || st.dev !== dev) return { why: `${at} isn't a plain folder` };
+    ids.push([at, idOf(st)]);
+  }
+  return { ids };
+}
+const recheck = (ids: readonly [string, string][], fs: WinFs) => (): string | undefined => {
+  for (const [p, id] of ids) { const st = fs.lstat(p); if (st === undefined || st.kind !== "folder" || idOf(st) !== id) return `the quarantine's ${p} changed`; }
+  return undefined;
+};
+
+/** The quarantine for a folder on volume `dev` (§3b; the Windows reviewer's item 4), in this order:
+ *  1. the MOSS home's `quarantine`, when the MOSS home is on that volume;
+ *  2. a folder of the person's own profile on that volume (`<user home>\AppData\Local\MOSS\quarantine`): only the
+ *     person (and SYSTEM, Administrators) owns a profile;
+ *  3. only for another volume, `<drive>:\.moss-quarantine\<SID>`: `.moss-quarantine` must be owned by the user,
+ *     SYSTEM or Administrators (any authenticated user may make a folder at a drive's root, and its owner could rename
+ *     what is in it), `<SID>` made by the engine with a protected DACL for the user and SYSTEM, the user its owner,
+ *     both read back (PowerShell's Get-Acl SDDL, the paths in its environment, never in code).
+ *  Each level's identity is checked again right before every rename (`qok`). Or why there is none. */
+export async function quarantineFor(folder: string, dev: bigint, o: QuarantineOptions): Promise<Quarantine | { why: string }> {
   const fs = o.fs ?? REAL_WIN_FS;
-  const home = fs.lstat(o.mossHome);
-  if (home !== undefined && home.kind === "folder" && home.dev === dev) {
-    const q = win32.join(o.mossHome, "quarantine");
-    let st = fs.lstat(q);
-    if (st === undefined) { try { fs.mkdir(q); } catch { /* checked below */ } st = fs.lstat(q); }
-    return st !== undefined && st.kind === "folder" ? { qdir: q } : { why: `the MOSS home's quarantine ${q} isn't a plain folder` };
+  const inRoot = (p: string) => o.writeRoots.some((r) => win32.normalize(p).toLowerCase().startsWith(`${win32.normalize(r).toLowerCase().replace(/\\$/, "")}\\`) || win32.normalize(p).toLowerCase() === win32.normalize(r).toLowerCase());
+  for (const [base, q] of [[o.mossHome, win32.join(o.mossHome, "quarantine")], ...(o.userHome === undefined ? [] : [[o.userHome, win32.join(o.userHome, "AppData", "Local", "MOSS", "quarantine")]])] as const) {
+    const st = fs.lstat(base);
+    if (st === undefined || st.kind !== "folder" || st.dev !== dev) continue;
+    if (inRoot(q)) continue;
+    const c = plainChain(base, q, dev, fs);
+    if ("why" in c) return c;
+    return { qdir: q, qok: recheck(c.ids, fs) };
   }
   const drive = win32.parse(folder).root;
   if (!/^[A-Za-z]:\\$/.test(drive)) return { why: `${folder} isn't on a lettered drive` };
@@ -113,11 +153,16 @@ export async function quarantineFor(folder: string, dev: bigint, o: QuarantineOp
     st = fs.lstat(q);
   }
   if (st === undefined || st.kind !== "folder") return { why: `${q} isn't a plain folder` };
-  // Checked at every use: owner and DACL, read back (PowerShell's Get-Acl, the path in its environment, never in code).
+  // Checked at every use: both levels' SDDL read back, the paths in PowerShell's environment, never in its code.
   const ps = win32.join(sys32, "WindowsPowerShell", "v1.0", "powershell.exe");
-  const r = await o.exec([ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "(Get-Acl -LiteralPath $env:MOSS_QUARANTINE).Sddl"], { env: { MOSS_QUARANTINE: q }, timeoutMs: 60_000 });
-  if (r.code !== 0 || !quarantineSddlOk(r.stdout.trim(), o.sid)) return { why: `${q} isn't MOSS's own (made by someone else first, or changed), so it isn't used` };
-  return { qdir: q };
+  const r = await o.exec([ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "(Get-Acl -LiteralPath $env:MOSS_QUARANTINE_BASE).Sddl; (Get-Acl -LiteralPath $env:MOSS_QUARANTINE).Sddl"],
+    { env: { MOSS_QUARANTINE_BASE: base, MOSS_QUARANTINE: q }, timeoutMs: 60_000 });
+  const [baseSddl, qSddl] = r.stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+  if (r.code !== 0 || baseSddl === undefined || !ownerTrusted(baseSddl, o.sid)) return { why: `${base} isn't owned by the user, SYSTEM or Administrators, so it isn't used` };
+  if (qSddl === undefined || !quarantineSddlOk(qSddl, o.sid)) return { why: `${q} isn't MOSS's own (made by someone else first, or changed), so it isn't used` };
+  const b2 = fs.lstat(base), q2 = fs.lstat(q);
+  if (b2 === undefined || q2 === undefined || idOf(b2) !== idOf(b) || idOf(q2) !== idOf(st)) return { why: `${q} changed while it was checked` };
+  return { qdir: q, qok: recheck([[base, idOf(b)], [q, idOf(st)]], fs) };
 }
 
 export interface PeerFolderWindowsOptions {
@@ -127,7 +172,7 @@ export interface PeerFolderWindowsOptions {
   /** The peer fence with the folder (its policy's `denyWrite` is what the fence stamps). */
   readonly fence: Pick<Fence, "policy"> & { contextFor?(caller: Caller): FenceContext };
   /** The Windows fence's spawner: with `identityChecked` and the folder, or with neither (temp only). */
-  readonly inner: (checked?: { root: string; stamped: readonly string[] }) => FencedSpawner;
+  readonly inner: (checked?: { root: string; stamped: readonly string[]; verify: () => string | undefined }) => FencedSpawner;
   readonly roots: PeerRoots;
   readonly quarantine: Omit<QuarantineOptions, "writeRoots" | "fs">;
   readonly volume?: (driveRoot: string) => { fs: string; serial: bigint } | null;
@@ -139,7 +184,7 @@ export interface PeerFolderWindowsOptions {
 }
 
 /** Why the call gets no folder, or its start record and quarantine. */
-export async function prepareWinFolder(o: PeerFolderWindowsOptions, caller: Caller): Promise<{ start: StartRecord; qdir: string } | { why: string }> {
+export async function prepareWinFolder(o: PeerFolderWindowsOptions, caller: Caller): Promise<{ start: StartRecord; q: Quarantine } | { why: string }> {
   const fs = o.fs ?? REAL_WIN_FS;
   const folder = o.folder.path;
   if (!judgeable(folder, o.spelling)) return { why: `${folder} can't be judged by its spelling` };
@@ -160,7 +205,7 @@ export async function prepareWinFolder(o: PeerFolderWindowsOptions, caller: Call
   if ("why" in held) return held;
   const start = recordStart(folder, held, fs, o.limits);
   if ("why" in start) return start;
-  return { start, qdir: q.qdir };
+  return { start, q };
 }
 
 const computerOf = (c: Caller): string => (c.kind === "peer" ? (c as { computer?: string; device?: string }).computer ?? (c as { device?: string }).device ?? "another computer" : "another computer");
@@ -190,12 +235,14 @@ export function peerFolderSpawnerWindows(o: PeerFolderWindowsOptions): FencedSpa
           const res = await o.inner().run(r);
           return noted(res, { note: `${why}, so it ran without access to ${folder}` });
         }
-        const res = await o.inner({ root: folder, stamped: ready.start.stamped }).run(r);
+        const fs = o.fs ?? REAL_WIN_FS;
+        const res = await o.inner({ root: folder, stamped: ready.start.stamped, verify: () => verifyStart(ready.start, fs) }).run(r);
         if (res.kind === "refused") return res;
-        const after = checkAfter(ready.start, { qdir: ready.qdir, tempRoot: o.root, ...(o.fs ? { fs: o.fs } : {}), ...(o.limits ?? {}) });
+        const after = checkAfter(ready.start, { qdir: ready.q.qdir, qok: ready.q.qok, tempRoot: o.root, ...(o.fs ? { fs: o.fs } : {}), ...(o.limits ?? {}) });
         if (after.unchecked.length > 0) {
           o.roots.markUnchecked(folder, after.unchecked[0]!);
-          // The holder's notice reaches the engine's log only for now (the executor's `holderNotice`).
+          // The engine's log line; the person's notice in the apps comes from the same end problems through the executor's
+          // `holderNotice` (daemon-parts.ts: `peer-folder-unchecked`, `peer-folder-not-moved`).
           o.log?.(`[peer-folder] a command from ${computerOf(r.who.caller)} left more in ${folder} than MOSS could check: ${after.unchecked.slice(0, 5).join("; ")}`);
         }
         return noted(res, peerEndOf(folder, after));
@@ -207,7 +254,7 @@ export function peerFolderSpawnerWindows(o: PeerFolderWindowsOptions): FencedSpa
 /** The daemon's one Windows peer-folder door (daemon-parts.ts): the record of the grants (forgotten at the engine's stop,
  *  and at its next start what a crash left), and a spawner for each peer call given its folder. */
 export function windowsPeerFolders(o: { fence: MossFence; userHome: string; mossHome: string; log?: (line: string) => void }): {
-  spawner(root: string, folder: PeerWriteFolder): FencedSpawner; start(): Promise<void>; stop(): Promise<void>;
+  spawner(root: string, folder: PeerWriteFolder): FencedSpawner; start(): Promise<void>; stop(): Promise<void>; roots: PeerRoots;
 } {
   const sid = currentUserSid();
   const deps = windowsDeps(o.mossHome, { ownerSid: sid, programData: process.env.ProgramData ?? null });
@@ -226,10 +273,11 @@ export function windowsPeerFolders(o: { fence: MossFence; userHome: string; moss
         inner: (checked) => checked === undefined
           ? winFencedSpawner({ fence: peerFence(o.fence, root, homes), deps })
           : winFencedSpawner({ fence: withFolder, deps, identityChecked: checked }),
-        quarantine: { mossHome: o.mossHome, sid, systemRoot: deps.systemRoot, exec: runTool },
+        quarantine: { mossHome: o.mossHome, userHome: o.userHome, sid, systemRoot: deps.systemRoot, exec: runTool },
         ...(o.log ? { log: o.log } : {}),
       });
     },
+    roots,
     start: () => roots.start(),
     stop: async () => { rootGrantListeners.delete(listener); await roots.stop(); },
   };
