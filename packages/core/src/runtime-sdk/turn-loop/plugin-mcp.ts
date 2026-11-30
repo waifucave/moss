@@ -351,6 +351,8 @@ export class PluginMcp {
   #closed = false;
   /** Plugins whose slow start a turn has been told about in the log (`#startingSettled`): once each. */
   readonly #startingSaid = new Set<string>();
+  /** Plugins a turn waited the bound for and gave up on, until the host says they left `starting` (or they list). */
+  readonly #startingGaveUp = new Set<string>();
   readonly #off: Unsubscribe;
   /** Told when what the servers list changed (a listing published, a server dropped or stopped): `watchListing`. */
   readonly #listingWatchers = new Listeners<void>();
@@ -368,6 +370,7 @@ export class PluginMcp {
     // a tool's changed description or a new tool reaches the bots, and no channel stays open to the old module.
     const offTrees = o.registry.watchTrees?.(({ id }) => this.#treeChanged(id));
     const offHost = o.host.watch?.((s) => {
+      if (s.state !== "starting") this.#startingGaveUp.delete(s.pluginId);
       const w = this.#treeWaits.get(s.pluginId);
       if (w === undefined) {
         // Running again after its listing failed or found it stopped (the crash rules' stop, then its builder's fix
@@ -747,8 +750,10 @@ export class PluginMcp {
   /** Waits, at most `timeoutMs`, for the first listing of every server wanted but not yet listed (one just installed
    *  or enabled), so a turn that starts right after it sees its tools. A server whose last listing failed isn't
    *  waited for. */
-  async settled(timeoutMs: number): Promise<void> {
-    await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS));
+  async settled(timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
+    await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS), signal);
+    if (signal?.aborted) return;
     // A server that failed is not waited for (one that never answers would hold every turn), except while the user's own setting or
     // key is starting it: it failed because that was not set (`waits for the user to set …`), they have just set it, and a turn
     // sent now is theirs, offered its tools (`relist`).
@@ -756,18 +761,22 @@ export class PluginMcp {
     for (const e of this.#expected.values()) pending.push(e.done);
     if (pending.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([Promise.all(pending), new Promise<void>((r) => { timer = setTimeout(r, timeoutMs); })]);
+    const aborted = new Promise<void>((r) => signal?.addEventListener("abort", () => r(), { once: true }));
+    await Promise.race([Promise.all(pending), aborted, new Promise<void>((r) => { timer = setTimeout(r, timeoutMs); })]);
     clearTimeout(timer);
   }
 
   /** Servers this computer serves that hold no listing, whose plugin the host says is starting (`HostedState`). */
   #unlistedStarting(): { key: string; pluginId: string }[] {
     const out: { key: string; pluginId: string }[] = [];
+    // A plugin given up on that has listed everything since is waited for again if it ever starts again unlisted.
+    for (const id of [...this.#startingGaveUp]) if (![...this.#want].some(([key, c]) => c.pluginId === id && !this.#listed.has(key))) this.#startingGaveUp.delete(id);
     for (const [key, c] of this.#want) {
       if (this.#listed.has(key)) continue;
       let state: string | undefined;
       try { state = this.#o.host.status?.(c.pluginId)?.state; } catch { state = undefined; }
-      if (state === "starting") out.push({ key, pluginId: c.pluginId });
+      // A plugin a wait already gave up on stays unwaited for until its state changes or it lists (`#startingGaveUp`).
+      if (state === "starting" && !this.#startingGaveUp.has(c.pluginId)) out.push({ key, pluginId: c.pluginId });
     }
     return out;
   }
@@ -775,7 +784,7 @@ export class PluginMcp {
   /** Waits, at most `boundMs`, while a plugin the host reports as starting has a server without a listing, ending as
    *  soon as each is listed or its plugin is no longer starting. At the bound it goes ahead and says so, once per
    *  plugin (`#startingSaid`). Returns at once when no plugin is starting. */
-  async #startingSettled(boundMs: number): Promise<void> {
+  async #startingSettled(boundMs: number, signal?: AbortSignal): Promise<void> {
     const first = this.#unlistedStarting();
     if (this.#closed || first.length === 0) return;
     const end = Date.now() + boundMs;
@@ -784,6 +793,8 @@ export class PluginMcp {
     await new Promise<void>((resolve) => {
       const check = () => { if (this.#closed || this.#unlistedStarting().length === 0) resolve(); };
       offs = [this.#listingWatchers.add(check), ...(this.#o.host.watch === undefined ? [] : [this.#o.host.watch(check)])];
+      if (signal?.aborted) return resolve();
+      signal?.addEventListener("abort", () => resolve(), { once: true });
       timer = setTimeout(resolve, boundMs);
     });
     clearTimeout(timer);
@@ -795,7 +806,11 @@ export class PluginMcp {
       await Promise.race([Promise.all(listing), new Promise<void>((r) => { t = setTimeout(r, end - Date.now()); })]);
       clearTimeout(t);
     }
+    // A turn that was cancelled, or one whose wait ended because the plugin came up, gave up on nothing.
+    if (signal?.aborted) return;
     for (const { pluginId } of this.#unlistedStarting()) {
+      // Not waited for again until it leaves `starting` or lists: a plugin stuck there costs one turn the bound, not every turn.
+      this.#startingGaveUp.add(pluginId);
       if (this.#startingSaid.has(pluginId)) continue;
       this.#startingSaid.add(pluginId);
       this.#o.log?.(`plugin MCP ${pluginId}: still starting after ${boundMs} ms; a turn went ahead without its tools, and the session opens again with them once they are listed`);

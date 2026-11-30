@@ -1265,3 +1265,59 @@ test("no plugin starting, no added delay: an idle, running or failed-but-not-sta
     mcp.close();
   }
 }, 15_000);
+
+test("a turn cancelled during the starting-plugin wait ends at once", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? Promise.reject(new Error("the plugin is still starting")) : undefined));
+  const state = { value: "starting" as "idle" | "starting" | "running" };
+  const mcp = new PluginMcp({ registry, host: startingHost(fake, state).host, self: () => "Studio", log: () => {}, listTimeoutMs: 1_000 });
+  try {
+    await mcp.refresh();
+    const ctl = new AbortController();
+    const t0 = Date.now();
+    const waited = mcp.settled(10_000, ctl.signal);
+    setTimeout(() => ctl.abort(), 100);
+    await waited;
+    expect(Date.now() - t0).toBeLessThan(500);
+    // Already cancelled: no wait at all, and the plugin is not given up on by a cancelled turn.
+    const t1 = Date.now();
+    await mcp.settled(10_000, ctl.signal);
+    expect(Date.now() - t1).toBeLessThan(50);
+    const t2 = Date.now();
+    await mcp.settled(10_000);
+    expect(Date.now() - t2).toBeGreaterThanOrEqual(MCP_STARTING_PLUGIN_WAIT_MS - 50);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+test("a plugin stuck in starting costs one turn the bound, not every turn; it is waited for again after it leaves starting and starts again", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? Promise.reject(new Error("the plugin is still starting")) : undefined));
+  const state = { value: "starting" as "idle" | "starting" | "running" | "stopped" };
+  const h = startingHost(fake, state as never);
+  const mcp = new PluginMcp({ registry, host: h.host, self: () => "Studio", log: () => {}, listTimeoutMs: 1_000 });
+  try {
+    await mcp.refresh();
+    const t0 = Date.now();
+    await mcp.settled(10_000);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(MCP_STARTING_PLUGIN_WAIT_MS - 50);
+    // The second turn, the same plugin still stuck: no added delay.
+    const t1 = Date.now();
+    await mcp.settled(10_000);
+    expect(Date.now() - t1).toBeLessThan(50);
+    // It fails (leaves starting), then starts again: waited for once more.
+    state.value = "stopped";
+    h.emit();
+    await Bun.sleep(10);
+    state.value = "starting";
+    h.emit();
+    const t2 = Date.now();
+    await mcp.settled(10_000);
+    expect(Date.now() - t2).toBeGreaterThanOrEqual(MCP_STARTING_PLUGIN_WAIT_MS - 50);
+  } finally {
+    mcp.close();
+  }
+}, 30_000);
