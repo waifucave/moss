@@ -81,6 +81,9 @@ const LINE_MAX = 2000;
 /** The most characters one Read shows, under the 100,000 a tool's answer carries (driver.ts `TREE_ANSWER_MAX`), so the
  *  line that says the read was cut is never cut itself. */
 const READ_CHARS_MAX = 99_000;
+/** The most one write to another computer carries: one link message (`links/frames.ts` MAX_FRAME, 16 MiB) less room for
+ *  the call around the text (its path, session, level and a signed answer are well under 64 KiB). */
+export const REMOTE_WRITE_MAX = 16 * 1024 * 1024 - 64 * 1024;
 
 /** Whether a tool call's path is a tree path, which this layer runs. */
 export function isTreePath(path: unknown): path is string {
@@ -204,7 +207,9 @@ export class TreeTools {
         }
         case "Write": {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
-          await tree.write(path, { encoding: "utf8", text: str(i.content, "content", true) }, opts);
+          const content = str(i.content, "content", true);
+          this.#fitsOneMessage(path, content);
+          await tree.write(path, { encoding: "utf8", text: content }, opts);
           return { output: `Wrote ${path}`, isError: false, computer: where(path) };
         }
         case "Edit": {
@@ -223,6 +228,7 @@ export class TreeTools {
           if (text(await tree.readPart(path, { ...opts, encoding: "utf8" })) !== before) {
             throw new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
           }
+          this.#fitsOneMessage(path, after);
           await tree.write(path, { encoding: "utf8", text: after }, opts);
           return { output: `Edited ${path} (${i.replace_all === true ? count : 1} replacement${count > 1 && i.replace_all === true ? "s" : ""})`, isError: false, computer: where(path) };
         }
@@ -249,6 +255,16 @@ export class TreeTools {
     } catch (e) {
       if (isContractError(e)) return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer: safeWhere(where, i, ctx) };
       throw e;
+    }
+  }
+
+  /** A write to another computer goes in one link message: past what one carries it is refused here, before anything
+   *  is sent, in the holder's own words for its limit and with the way that carries big files (cp). */
+  #fitsOneMessage(path: string, text: string): void {
+    if (this.#o.tree.computersFor([path])[0] === this.#o.directory.self()) return;
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > REMOTE_WRITE_MAX) {
+      throw new ContractError("invalid", `${path}: a write carries at most ${REMOTE_WRITE_MAX} bytes to another computer (this one is ${bytes}). To carry a big file there, write it on this computer and use Bash: cp <that file> ${path}`, { reason: "too_large", max: REMOTE_WRITE_MAX, bytes });
     }
   }
 
