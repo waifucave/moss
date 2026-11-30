@@ -121,6 +121,8 @@ const RETIRE_LINGER_MS = 250;
 
 type Handler = (params: unknown, from: string) => unknown | Promise<unknown>;
 
+/** How often a link says its liveness check ran late. */
+const LATE_SAID_EVERY_MS = 60_000;
 const offline = (peer: string) => new ContractError("offline", `${peer} can't be reached`, { peer });
 /** A call that was sent when the link was closed as silent: the peer may have run it (`offlineAs`, tree/remote.ts, words it so). */
 const lostInFlight = (peer: string) => new ContractError("offline", `the link to ${peer} was lost while a call was in flight`, { peer, lostInFlight: true });
@@ -691,6 +693,8 @@ class Session {
   #lastIn: number;
   /** Set when `tick` closes the link as silent: what was in flight then fails as `lostInFlight`, not as plain offline. */
   #lostInFlight = false;
+  /** When `tick` last said it ran late (`LATE_SAID_EVERY_MS`). */
+  #lateSaidAt: number | undefined;
   #lastOut: number;
   #helloTimer: TimerHandle | undefined;
   retiring = false;
@@ -835,7 +839,13 @@ class Session {
     // alive) may sit unread, `lastIn` only moving when this engine reads them. No decision about silence this time: the next check
     // follows the I/O that has had its turn.
     if (lateMs > keepaliveMs) {
-      this.#t.opts.log?.(`links: ${this.#link.peer}: the liveness check ran ${(lateMs / 1000).toFixed(1)} s late (this engine was stalled); the decision on silence waits for the next check`);
+      // This side's probe still goes: a late check must not also cost the peer its view of us.
+      if (now - this.#lastOut >= keepaliveMs) void this.#send("control", ["p"]).catch(() => undefined);
+      // Said at most once a minute per link, not at every check while the loop lags.
+      if (this.#lateSaidAt === undefined || now - this.#lateSaidAt >= LATE_SAID_EVERY_MS) {
+        this.#lateSaidAt = now;
+        this.#t.opts.log?.(`links: ${this.#link.peer}: the liveness check ran ${(lateMs / 1000).toFixed(1)} s late (this engine was stalled); the decision on silence waits for the next check`);
+      }
       return;
     }
     if (now - this.#lastIn > idleTimeoutMs) {

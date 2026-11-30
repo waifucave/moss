@@ -195,3 +195,24 @@ describe("this engine's own stall", () => {
     expect(link.view().up).toBe(false);
   });
 });
+
+describe("a late liveness check", () => {
+  test("says so at most once a minute, and still sends this side's probe", async () => {
+    const clock = new FakeClock();
+    const lines: string[] = [];
+    const c = await makeLinkCluster(["a", "b"], { clock, perDevice: { a: { log: (l: string) => lines.push(l) } } });
+    closers.push(() => c.close());
+    const a = c.devices.get("a")!;
+    const b = c.devices.get("b")!;
+    b.transport.handle("who", () => "b");
+    const link = await a.transport.connect(b.id);
+    await advanceAndSettle(clock, 500, 250);
+    for (let i = 0; i < 5; i++) {
+      clock.stall(4_000); // each check after it runs 4 s late (over a probe interval)
+      await advanceAndSettle(clock, 1, 1);
+      await advanceAndSettle(clock, 250, 250);
+    }
+    expect(lines.filter((l) => l.includes("ran ") && l.includes(" late"))).toHaveLength(1);
+    expect(link.view().up).toBe(true);
+  });
+});
