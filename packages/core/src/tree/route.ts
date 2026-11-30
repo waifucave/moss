@@ -47,7 +47,12 @@ export interface TreeRouteDeps {
 
 export type TreeRoute =
   | { kind: "local" }
-  | { kind: "here"; input: Record<string, unknown> }
+  | {
+    kind: "here"; input: Record<string, unknown>;
+    /** Bash only: the call names this computer's paths in full and leaves the session's folder (on another computer)
+     *  where it is: a cp or mv with both ends here while the shell is elsewhere. */
+    keepsFolder?: true;
+  }
   | {
     kind: "other"; computer: string; online: boolean;
     /** Bash only: the session's tree folder the call runs in (its leading `cd` may move it). */
@@ -74,6 +79,9 @@ export class TreeRouter {
   readonly #as: Caller;
   /** Bash's folder on another computer, when a call left it there. */
   #treeCwd: string | undefined;
+  /** A cp or mv with both ends here that this router rewrote to real paths while the session's folder is on another
+   *  computer (`keepsFolder`): the same command, routed again by a later hook, stays here. */
+  #keptHere: string | undefined;
   /** Where the runtime's shell is: its start folder; a folder of this computer's tree that our own rewritten `cd` put
    *  it in (a leading `cd home/<this computer>/y` still names the tree there: no such folder is under it); or
    *  anywhere, after a command of the bot's own that may have moved it. */
@@ -208,7 +216,25 @@ export class TreeRouter {
       }
       return { kind: "other", computer: p.other, online: p.online, ...(this.#treeCwd === undefined ? {} : { cwd: this.#treeCwd }) };
     }
-    if (this.#treeCwd !== undefined) return this.#elsewhere(this.#treeCwd);
+    // A cp or mv with both ends written as this computer's tree paths while the shell is on another computer: the session's
+    // own shell runs it on the real paths, under its sandbox and level (lane XC's C), decided before the folder there
+    // takes the command; that folder stays the session's.
+    if (this.#treeCwd !== undefined) {
+      // The command this router itself rewrote to real paths a moment ago, routed again by a later hook: still here.
+      if (command === this.#keptHere) return LOCAL;
+      const both = transferCommand(command, "\0");
+      if (both) {
+        const ends = [this.#place(both.from), this.#place(both.to)];
+        if (ends.every((e) => e !== null && "here" in e)) {
+          const [from, to] = ends as { here: string }[];
+          const head = /^\s*(mv|cp)((?:\s+-[rRaf]+)*)/.exec(command)!;
+          const rewritten = `${head[1]}${head[2]} ${shellQuote(from!.here)} ${shellQuote(to!.here)}`;
+          this.#keptHere = rewritten;
+          return { kind: "here", input: { ...i, command: rewritten }, keepsFolder: true };
+        }
+      }
+      return this.#elsewhere(this.#treeCwd);
+    }
     // A plain `mv` or `cp` between tree paths: against a folder that is never in the tree, so only ends written as
     // tree paths count.
     const t = transferCommand(command, "\0");
@@ -240,12 +266,15 @@ export class TreeRouter {
    *  call ran here, where its shell's folder may have moved. */
   settled(route: TreeRoute, cwd?: string, command?: string): void {
     if (route.kind === "other" && cwd !== undefined) {
+      this.#keptHere = undefined;
       const p = this.#place(cwd);
       this.#treeCwd = p !== null && "other" in p ? cwd : undefined;
       return;
     }
     if (route.kind !== "here" && route.kind !== "local") return;
+    if (route.kind === "here" && route.keepsFolder === true) return;
     this.#treeCwd = undefined;
+    this.#keptHere = undefined;
     // The command as it ran here. Our own leading `cd` to a tree folder, with nothing after it that moves the shell,
     // leaves it in a known tree folder; any other `cd`, `pushd` or `popd` leaves it anywhere.
     if (route.kind === "here" && typeof command === "string") {

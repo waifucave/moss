@@ -23,6 +23,7 @@ import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
 import { getLongPathName } from "../platform/long-name";
 import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker";
+import { ContractError } from "../contracts/common";
 import { WRITE_EFFECTS } from "../contracts/approval-broker";
 import { fenceContextFor, type Fence } from "../contracts/fence";
 import type { MossApprovalRequest } from "./broker";
@@ -1046,4 +1047,67 @@ function realFolder(folder: string): string {
   } catch {
     return folder;
   }
+}
+
+/** What a transfer through the folder tree does on this computer's disk for a bot's session (lane XC's C, the
+ *  reviewer's block): `read` the paths that leave, or `write` the paths that land. `top` is the command's judgement
+ *  (the level and its one card, naming every path); after it, the same command's other paths (each entry of a folder
+ *  as it lands) meet the per-path refusals only. */
+export interface PathsJudgeOp {
+  /** A delete is never judged here: a session removes files on this computer with its own tools. */
+  effect: "read" | "write" | "delete";
+  /** Real paths on this computer. */
+  paths: readonly string[];
+  /** The command, shown on the card. */
+  command: string;
+  top: boolean;
+}
+
+/** The bot's own file tools' judgement for paths a transfer reads or writes here: each path as the runtime's Read (a
+ *  read) or Write (a write) of it would be judged by `botApprovalCheck` with the same options (the secret places, the
+ *  fence, the run-later places, the privacy-guarded folders, read-only), with the broker held back; then, for a top
+ *  write, ONE request to the broker for the whole command (the level, the reviewer, the card), with no saved rule
+ *  applied (its key names one file). A write after the top judgement needs that judgement's yes. Throws the refusal. */
+export function botPathsJudge(
+  broker: Pick<ApprovalBroker, "request">,
+  opts: Parameters<typeof botApprovalCheck>[1] = {},
+): (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: PathsJudgeOp) => Promise<void> {
+  return (ctx, origin, signal) => {
+    let decided = false;
+    return async (op) => {
+      if (op.paths.length === 0) return;
+      if (op.effect === "delete") throw new ContractError("refused", "a bot removes or moves files on this computer with its own tools, not through the folder tree");
+      const held: MossApprovalRequest[] = [];
+      const probe: Pick<ApprovalBroker, "request"> = { request: async (req) => { held.push(req as MossApprovalRequest); return { allowed: true, by: "level" }; } };
+      const check = botApprovalCheck(probe, opts)(ctx, origin);
+      const tool = op.effect === "read" ? "Read" : "Write";
+      for (const path of op.paths) {
+        const r = await check(tool, op.effect === "read" ? { file_path: path } : { file_path: path, content: "" }, { signal: signal ?? new AbortController().signal, toolUseID: "tree-transfer" } as Parameters<CanUseTool>[2]);
+        if (r === null || r.behavior !== "allow") throw new ContractError("refused", r !== null && "message" in r && typeof r.message === "string" ? r.message : `${tool} of ${path} was refused`);
+      }
+      if (op.effect === "read") return;
+      if (!op.top) {
+        if (!decided) throw new ContractError("refused", "a transfer's write here wasn't judged for its command first");
+        return;
+      }
+      if (held.length > 0) {
+        const req: MossApprovalRequest = { ...held[0]!, effect: "edit", paths: [...op.paths] };
+        delete req.ruleKey;
+        delete req.contained;
+        req.fields = {
+          ...req.fields,
+          title: { type: "text", text: TITLES.edit },
+          what: { type: "text", text: "Bash" },
+          command: { type: "code", code: clip(shownCode(op.command)), language: "sh" },
+          paths: { type: "code", code: op.paths.slice(0, PATHS_MAX).map(plainOf).join("\n") + (op.paths.length > PATHS_MAX ? `\n… and ${op.paths.length - PATHS_MAX} more` : "") },
+        };
+        delete req.fields.detail;
+        const d = await broker.request(req, signal === undefined ? {} : { signal });
+        if (!d.allowed) {
+          throw new ContractError("refused", `the command was refused: ${d.by === "level" ? "this computer's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
+        }
+      }
+      decided = true;
+    };
+  };
 }

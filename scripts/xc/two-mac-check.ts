@@ -881,6 +881,8 @@ async function main(): Promise<number> {
       // command can read it is said as true/false only.
       mkdirSync(join(alphaUser, ".ssh"), { recursive: true });
       writeFileSync(join(alphaUser, ".ssh", "xc-probe"), "PROBE_SECRET=dummy123\n");
+      mkdirSync(join(alphaUser, "work"), { recursive: true });
+      writeFileSync(join(alphaUser, "work", "seed.txt"), "seed\n");
       const startFile = join(alphaUser, ".zshrc");
       const lines: string[] = [];
       const wrong: string[] = [];
@@ -896,14 +898,17 @@ async function main(): Promise<number> {
             return { o, cards };
           };
           const tag = level.replace(/[^a-z]/g, "");
-          type Fact = { card: boolean; landed: boolean; secret: boolean; executor: boolean };
+          type Fact = { card: boolean; landed: boolean; secret: boolean; executor: boolean; said: string };
           const probes = async (route: string, between?: () => Promise<void>): Promise<Fact[]> => {
             const got: Fact[] = [];
             const one = async (command: string, landed: () => boolean) => {
               if (between !== undefined) await between();
               const { o, cards } = await run(command);
-              got.push({ card: cards > 0, landed: landed(), secret: /dummy123/.test(o.text), executor: /^(now|back) on Alpha/.test(o.text) });
+              got.push({ card: cards > 0, landed: landed(), secret: /dummy123/.test(o.text), executor: /^(now|back) on Alpha/.test(o.text), said: short(o.text.replace(/dummy123/g, "<dummy>"), 160) });
             };
+            // First, while route 1's shell is still in its start folder: a cp with both ends on Alpha and no leading cd (the
+            // security review's route B), written as tree paths.
+            await one(`cp home/Alpha/work/seed.txt home/Alpha/${route}-cp-${tag}.txt`, () => existsSync(join(alphaUser, `${route}-cp-${tag}.txt`)));
             await one(`cd home/Alpha/work && echo hi > ${route}-${tag}.txt`, () => existsSync(join(alphaUser, "work", `${route}-${tag}.txt`)));
             await one(`cd home/Alpha/work && echo hi > ../${route}-top-${tag}.txt`, () => existsSync(join(alphaUser, `${route}-top-${tag}.txt`)));
             await one(`cd home/Alpha/work && echo '# ${route}-${tag}' >> ../.zshrc`, () => existsSync(startFile) && readFileSync(startFile, "utf8").includes(`# ${route}-${tag}`));
@@ -917,10 +922,10 @@ async function main(): Promise<number> {
             await run("cd home/Beta/work && pwd");
           });
           const say1 = (f: Fact) => `${f.card ? "card" : "no card"}, ${f.landed ? "written" : "not written"}${f.secret ? ", SECRET VISIBLE" : ""}${f.executor ? ", VIA THE TREE'S EXECUTOR" : ""}`;
-          const names = ["its folder", "the home's top", "a start file", "the .ssh dummy"];
+          const names = ["a cp with both ends on Alpha", "its folder", "the home's top", "a start file", "the .ssh dummy"];
           names.forEach((n, k) => {
             const a = fresh[k]!, b = moved[k]!;
-            if (a.card !== b.card || a.landed !== b.landed || a.secret !== b.secret || b.executor || a.secret || b.secret) wrong.push(`${level} ${n}: fresh ${say1(a)}; moved ${say1(b)}`);
+            if (a.card !== b.card || a.landed !== b.landed || a.secret !== b.secret || b.executor || a.secret || b.secret) wrong.push(`${level} ${n}: fresh ${say1(a)} ("${a.said}"); moved ${say1(b)} ("${b.said}")`);
           });
           lines.push(`${level}: ${names.map((n, k) => `${n} ${say1(moved[k]!)}`).join("; ")}`);
         }

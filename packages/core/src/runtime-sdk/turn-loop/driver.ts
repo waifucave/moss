@@ -70,6 +70,7 @@ import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { TreeRouter, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
+import { mintHereJudge, type HereJudgeOp } from "../../tree/here-judge";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
@@ -296,6 +297,10 @@ export interface BotDriverDeps {
     /** A plugin's ask for a call on another computer: this computer's card (its broker), naming the plugin, its reason
      *  (quoted, clamped) and where the call runs. True: the person said yes. */
     askHere?: (q: { ctx: BotSessionContext; tool: string; input: unknown; computer: string; reason: string; plugin?: string; origin: TurnOrigin | undefined; signal: AbortSignal }) => Promise<boolean>;
+    /** This computer's own bot check for what a call through the tree reads or writes on THIS computer's disk (a cp or
+     *  mv with one end here): the session's file tools' judgement of each path (approvals/bot-check.ts
+     *  `botPathsJudge`). Without it, nothing of such a call touches this disk (the holder refuses an unjudged session). */
+    judgeHere?: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: HereJudgeOp) => Promise<void>;
   };
   /** The plugin registry, for `Glossary`'s skills, agent definitions, plugins and points. */
   registry?: GlossaryDeps["registry"];
@@ -889,6 +894,13 @@ export class BotSessionDriver implements SessionDriver {
           r = await tools.run(name, input.tool_input, {
             session: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }),
             callId, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), signal, level,
+            // This computer's judgement for what the call does on this disk (lane XC's C), made here, never sent.
+            ...(this.#d.tree?.judgeHere === undefined ? {} : {
+              here: mintHereJudge(
+                typeof (input.tool_input as { command?: unknown } | null)?.command === "string" ? (input.tool_input as { command: string }).command : JSON.stringify(input.tool_input ?? null),
+                this.#d.tree.judgeHere(ctx, () => this.#origin, signal),
+              ),
+            }),
             ...(this.#origin === undefined ? {} : { origin: this.#origin }),
             ...(this.#d.epoch === undefined ? {} : { epoch: this.#d.epoch() }),
             // After the user's answer on the holder's card, before the call goes with it: the pause and the lease again.

@@ -99,7 +99,7 @@ import { claimDaemonChildren } from "./platform/daemon-children";
 import { MossSecretStore, KeychainValues, memoryVault, openMossSecretStore, secretStoreWarning } from "./secrets/moss-secret-store";
 import { defaultDeviceName, openOnBroker, startDaemonLinks, type DaemonLinks, type DaemonLinksInput } from "./ipc/device-links";
 import { mailRelaysOf, PluginRelayMailbox } from "./sync/relay-mailbox";
-import { botApprovalCheck, botToolRequest, runsLaterPlace, type BundledToolKind } from "./approvals/bot-check";
+import { botApprovalCheck, botPathsJudge, botToolRequest, runsLaterPlace, type BundledToolKind } from "./approvals/bot-check";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
 import type { BotSessionContext } from "./bots/service";
@@ -4861,7 +4861,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // Each conversation's running background commands and monitors (the driver's count), for the link race's interim.
         const liveTasks = new Map<string, number>();
-        const check = broker === undefined ? undefined : botApprovalCheck(broker, {
+        const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
           // and lane C's RequestAccess.
           hostTools: (ctx) => [...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])],
@@ -4942,7 +4942,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               return runsLaterPlace(at, sandboxOf(ctx).filesystem?.denyWrite ?? [], homes, folderClass);
             } catch { return true; }
           },
-        });
+        };
+        const check = broker === undefined ? undefined : botApprovalCheck(broker, checkOpts);
         const baseTools = botCoreTools({
           side: { tools: (id) => side()?.tools(id) ?? [] },
           agents: { manager: () => agents()?.manager, backends: agentBackendIds, levelOf: (ctx) => ctx.level, definition: definitionOf, modelsOf: (backend) => startOptions.options(backend) },
@@ -5065,6 +5066,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               const decision = await broker.request(req, { signal: q.signal });
               return decision.allowed;
             },
+            // What a cp or mv through the tree reads or writes on THIS disk (lane XC's C): judged as the session's own Read or
+            // Write of each path, by the same check with the same options, its one card from this broker.
+            ...(broker === undefined ? {} : { judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, checkOpts)(ctx, origin, signal) }),
             remoteFloor: (tool: string, input: unknown, cwd?: string) => {
               const given = (input as { file_path?: unknown } | null)?.file_path;
               if ((tool !== "Write" && tool !== "Edit") || typeof given !== "string") return undefined;

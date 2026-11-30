@@ -11,6 +11,7 @@ import { BULK_PER_DEVICE, BulkSlots } from "../../src/tree/service";
 import { FolderWatches } from "../../src/tree/watch";
 import { answersFor, makePhone } from "./answer-support";
 import { Cluster, until } from "./cluster-support";
+import { JUDGED } from "./here-support";
 
 const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
 const rejection = async (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
@@ -195,7 +196,7 @@ describe("hard links (review S4)", () => {
     linkSync(join(laptop.mossHome, "rules", "allow.json"), join(laptop.home, "innocent.json"));
     expect(await code(studio.node.tree.write("home/Laptop1/innocent.json", { encoding: "utf8", text: '{"allow":["*"]}' }, { as: BOT }))).toBe("refused");
     expect(await code(studio.node.tree.read("home/Laptop1/innocent.json", { as: BOT }))).toBe("refused");
-    expect(await code(laptop.node.tree.read("home/Laptop1/innocent.json", { as: BOT }))).toBe("refused");
+    expect(await code(laptop.node.tree.read("home/Laptop1/innocent.json", { as: BOT, here: JUDGED }))).toBe("refused");
     // Nor through grep, nor any other content read (check 2's N1).
     writeFileSync(join(laptop.mossHome, "rules", "allow.json"), '{"note":"only-in-the-fenced-file"}');
     const found = await studio.node.tree.grep("only-in-the-fenced-file", { as: BOT, path: "home/Laptop1" });
@@ -338,7 +339,7 @@ describe("an answer at once when a computer is offline", () => {
     const bash = await studio.node.tools.run("Bash", { command: "cd home/Laptop1 && ls" }, { session: "s_a", sessionKind: "bot", callId: "c7", cwd: "home/Studio" });
     expect((bash.output as { error: string }).error).toBe("computer_offline");
     // The user's own computer still answers.
-    expect(await studio.node.tree.stat("home/Studio", { as: BOT })).not.toBeNull();
+    expect(await studio.node.tree.stat("home/Studio", { as: BOT, here: JUDGED })).not.toBeNull();
     cluster.net.heal(laptop.device);
     await until(() => studio.node.registry.get("Laptop1")!.state === "online", 2000, "Laptop1 back online");
     expect(await studio.node.tree.read("home/Laptop1/x.txt", { as: BOT })).toEqual({ encoding: "utf8", text: "x" });
@@ -409,7 +410,7 @@ describe("moves between computers take the direct path (review S1)", () => {
     await laptop.node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
     await until(() => studio.node.registry.get("Laptop1")!.level === "automatic", 2000, "Laptop1's level to reach Studio");
     await studio.node.registry.setLevel("Studio", "ask-risky");
-    expect(await code(laptop.node.tree.move("home/Studio/proj", "home/Laptop1/deep/er/proj", { as: BOT }))).toBe("refused");
+    expect(await code(laptop.node.tree.move("home/Studio/proj", "home/Laptop1/deep/er/proj", { as: BOT, here: JUDGED }))).toBe("refused");
     expect(existsSync(join(laptop.home, "deep"))).toBe(false);
     expect(existsSync(join(studio.home, "proj", "a.txt"))).toBe(true);
     await studio.node.registry.setLevel("Studio", "automatic", { via: "terminal" });

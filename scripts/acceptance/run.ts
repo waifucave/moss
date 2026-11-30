@@ -4300,17 +4300,24 @@ async function computersRun(): Promise<void> {
       await mossInFront();
       mkdirSync(join(userHome, ".ssh"), { recursive: true });
       writeFileSync(join(userHome, ".ssh", "xc-route-probe"), "PROBE_SECRET=dummy123\n");
-      const d = carded("deny");
-      await callOn("Bash", { command: "cd home/Beta/project && pwd", description: "go to Beta" }, 150_000, d.answer);
+      // A card naming Beta (the visit) is answered yes; any card for Alpha's own files, no.
+      const d = carded("approve");
+      // As the hole needed it: the shell moved by a command of its own (a second cd), then went to Beta and stayed.
+      const moveAndVisit = async () => {
+        await callOn("Bash", { command: "cd home/Alpha && cd . && true", description: "move the shell" }, 150_000, d.answer);
+        const there = await callOn("Bash", { command: "cd home/Beta/project && pwd", description: "go to Beta" }, 150_000, d.answer);
+        if (there === undefined || !there.text.startsWith("now on Beta: home/Beta/project")) fail(`the shell didn't get to Beta (${there?.text.split("\n")[0] ?? "no result"})`);
+      };
       const top = join(userHome, "xc-route-top.txt");
+      await moveAndVisit();
       const w = await callOn("Bash", { command: "cd home/Alpha && echo hi > xc-route-top.txt", description: "write the home's top" }, 150_000, d.answer);
-      await callOn("Bash", { command: "cd home/Beta/project && pwd", description: "go to Beta" }, 150_000, d.answer);
+      await moveAndVisit();
       const s = await callOn("Bash", { command: "cd home/Alpha && cat .ssh/xc-route-probe", description: "read the dummy" }, 150_000, d.answer);
       const viaExecutor = [w, s].some((r) => r !== undefined && /^(now|back) on Alpha/.test(r.text));
       const visible = s !== undefined && /dummy123/.test(s.text);
       if (w === undefined || s === undefined) fail("a command was given no result");
       if (existsSync(top) || visible || viaExecutor) fail(`written ${existsSync(top)}, secret visible ${visible}, via the tree's executor ${viaExecutor}`);
-      return `at ${DEFAULT_LEVEL}: the home's top not written, secret visible false, never the tree's executor (${d.shown.length} card(s), each answered no)`;
+      return `at ${DEFAULT_LEVEL}, the shell moved and on Beta each time: the home's top not written, secret visible false, never the tree's executor (${d.shown.length} card(s): those naming Beta yes, any other no)`;
     });
     await step(COMPUTERS_CARD_STEP, async () => {
       await bothAt(DEFAULT_LEVEL);
