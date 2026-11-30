@@ -411,7 +411,7 @@ describe("MCP tools across computers", () => {
         }),
       },
     });
-    const ctx = { session: "s_alpha", as: BOT as Caller, callId: "call_1" };
+    const ctx = { session: "s_alpha", as: BOT as Caller, callId: "call_1", here: JUDGED };
     const r = await studio.node.mcp!.run("blender", "Render", { scene: "a", computer: "Laptop1" }, ctx);
     expect(r.computer).toBe("Laptop1");
     expect(calls).toEqual(['Laptop1 blender.Render {"scene":"a"} as peer']);

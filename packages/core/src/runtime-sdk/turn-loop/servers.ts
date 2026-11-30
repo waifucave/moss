@@ -15,6 +15,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import { isContractError } from "../../contracts/common";
 import type { ToolUi } from "../../computers/mcp";
+import type { HereJudge } from "../../tree/here-judge";
 
 /** A core tool in lane K's neutral shape (`agents/tools.ts`, `bots/tools.ts`). */
 export interface CoreToolDef {
@@ -74,7 +75,7 @@ export interface BotMcpServer {
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
@@ -121,6 +122,8 @@ export function routedMcpServer(o: {
   callIds?: CallIds;
   /** Called once a routed call answers, with the computer that ran it. */
   onRan?(call: { server: string; tool: string; computer: string }): void;
+  /** This computer's judgement for where the call saves files here (lane XC's C, the driver's). */
+  here?(command: string, signal?: AbortSignal): HereJudge | undefined;
   /** Where a result's `structuredContent` waits, by call id, for the projector's `tool_result.display`
    *  (`ToolDisplays`, which keeps only a success's valid display). The runtime, and so the model, gets the content
    *  alone, as before. */
@@ -143,8 +146,10 @@ export function routedMcpServer(o: {
       const callId = o.callIds?.take(server.server, name) ?? `mcp-${crypto.randomUUID()}`;
       const epoch = o.epoch?.();
       try {
+        const here = o.here?.(`mcp__${server.server}__${name}`, extra?.signal);
         const { result, computer } = await o.runner.run(server.server, name, args, {
           session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
+          ...(here === undefined ? {} : { here }),
         });
         o.onRan?.({ server: server.server, tool: name, computer });
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.

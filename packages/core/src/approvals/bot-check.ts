@@ -24,7 +24,7 @@ import { getLongPathName } from "../platform/long-name";
 import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker";
 import { ContractError } from "../contracts/common";
-import { WRITE_EFFECTS } from "../contracts/approval-broker";
+import { DECISION_RANK, WRITE_EFFECTS, levelDecision } from "../contracts/approval-broker";
 import { fenceContextFor, type Fence } from "../contracts/fence";
 import type { MossApprovalRequest } from "./broker";
 import type { BotSessionContext } from "../bots/service";
@@ -1054,7 +1054,7 @@ function realFolder(folder: string): string {
  *  (the level and its one card, naming every path); after it, the same command's other paths (each entry of a folder
  *  as it lands) meet the per-path refusals only. */
 export interface PathsJudgeOp {
-  /** A delete is never judged here: a session removes files on this computer with its own tools. */
+  /** A delete (a move's source here) is judged as the bot's Write of each path. */
   effect: "read" | "write" | "delete";
   /** Real paths on this computer. */
   paths: readonly string[];
@@ -1074,12 +1074,16 @@ export function botPathsJudge(
 ): (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: PathsJudgeOp) => Promise<void> {
   return (ctx, origin, signal) => {
     let decided = false;
+    /** How much the level let a write through at the command's judgement (`DECISION_RANK`). */
+    let rankAtTop = -1;
+    /** The session's level now: its own (a routine's), else its computer's, read at each call. */
+    const levelNow = (): Level | undefined => ctx.level ?? opts.levelOf?.(ctx.computer);
     return async (op) => {
       if (op.paths.length === 0) return;
-      if (op.effect === "delete") throw new ContractError("refused", "a bot removes or moves files on this computer with its own tools, not through the folder tree");
       const held: MossApprovalRequest[] = [];
       const probe: Pick<ApprovalBroker, "request"> = { request: async (req) => { held.push(req as MossApprovalRequest); return { allowed: true, by: "level" }; } };
       const check = botApprovalCheck(probe, opts)(ctx, origin);
+      // A removal (the source of a move) is judged as the bot's Write of each path, as the ruling has it.
       const tool = op.effect === "read" ? "Read" : "Write";
       for (const path of op.paths) {
         const r = await check(tool, op.effect === "read" ? { file_path: path } : { file_path: path, content: "" }, { signal: signal ?? new AbortController().signal, toolUseID: "tree-transfer" } as Parameters<CanUseTool>[2]);
@@ -1088,6 +1092,12 @@ export function botPathsJudge(
       if (op.effect === "read") return;
       if (!op.top) {
         if (!decided) throw new ContractError("refused", "a transfer's write here wasn't judged for its command first");
+        // The level read again at each landing (the review's should-fix 2): lowered during a long transfer, the rest
+        // that the lower level wouldn't let through without asking doesn't land.
+        const now = levelNow();
+        if (now !== undefined && DECISION_RANK[levelDecision(now, "edit")] < rankAtTop) {
+          throw new ContractError("refused", `this computer's level changed to ${now} while the transfer ran; the rest wasn't written`);
+        }
         return;
       }
       if (held.length > 0) {
@@ -1096,7 +1106,7 @@ export function botPathsJudge(
         delete req.contained;
         req.fields = {
           ...req.fields,
-          title: { type: "text", text: TITLES.edit },
+          title: { type: "text", text: op.effect === "delete" ? TITLES.move : TITLES.edit },
           what: { type: "text", text: "Bash" },
           command: { type: "code", code: clip(shownCode(op.command)), language: "sh" },
           paths: { type: "code", code: op.paths.slice(0, PATHS_MAX).map(plainOf).join("\n") + (op.paths.length > PATHS_MAX ? `\n… and ${op.paths.length - PATHS_MAX} more` : "") },
@@ -1108,6 +1118,38 @@ export function botPathsJudge(
         }
       }
       decided = true;
+      const top = levelNow();
+      rankAtTop = top === undefined ? -1 : DECISION_RANK[levelDecision(top, "edit")];
     };
+  };
+}
+
+/** The options of `botApprovalCheck` that judge a file tool's path (the user's home for the secret places, the fence,
+ *  the MOSS home, the level, the run-later places): ONE builder, which the daemon's check for the session's own file
+ *  tools spreads and a test of `botPathsJudge` uses too, so "the same options as the file tools" holds there as well. */
+export function fileToolCheckOptions(o: {
+  /** The user's home, as the daemon names it. */
+  userHome: string;
+  /** Its real path, for the run-later names. */
+  userHomeReal: string;
+  mossHome: string;
+  localComputer: string;
+  fence: Pick<Fence, "check">;
+  os: Os;
+  levelOf: (computer: string) => Level | undefined;
+  /** The session's sandbox `denyWrite` now (`botSandboxSettings`); a throw refuses. */
+  denyWriteOf: (ctx: BotSessionContext) => readonly string[];
+  /** The class of paths on the disk (`pathsClassOnDisk`). */
+  folderClass: (paths: readonly string[]) => string;
+}): Pick<NonNullable<Parameters<typeof botApprovalCheck>[1]>, "home" | "localComputer" | "fence" | "mossHome" | "levelOf" | "runsLaterByName" | "runsLater"> {
+  const homes = { os: o.os, userHome: o.userHomeReal, mossHome: o.mossHome };
+  return {
+    home: o.userHome, localComputer: o.localComputer, fence: o.fence, mossHome: o.mossHome, levelOf: o.levelOf,
+    runsLaterByName: (_ctx, path) => runLaterByName(path, homes),
+    // Fails closed: a sandbox that can't be drawn refuses.
+    runsLater: (ctx, path) => {
+      const at = isAbsolute(path) ? path : resolve(ctx.paths.scratch, path);
+      try { return runsLaterPlace(at, o.denyWriteOf(ctx), homes, o.folderClass); } catch { return true; }
+    },
   };
 }

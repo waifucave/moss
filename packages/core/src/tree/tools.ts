@@ -12,7 +12,7 @@
 //   takes the tree's direct path instead (the owner's item 89): the files go holder to holder.
 // * A computer that is off answers `computer_offline` at once.
 import { fenceParam, type ActFence } from "./fencing";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
@@ -332,9 +332,19 @@ export class TreeTools {
     if (hereFrom && hereTo && as.kind === "session") {
       return { output: `${verb}: both ends are on this computer; it runs in the session's own shell, not through the folder tree. Run it again`, isError: true, computer, cwd };
     }
+    const local = this.#o.local;
+    // A session's source here (the security review's ruling): every path that leaves is judged as the bot's own Read of
+    // it, and for a move its removal as the bot's Write of it (the command's one judgement, with its card). The peer
+    // judgement the source then meets as the destination's stream stays too: the stricter wins.
+    if (hereFrom && as.kind === "session") {
+      if (ctx.here === undefined || local === undefined) return { output: `${verb}: this computer can't judge a read here for this call`, isError: true, computer, cwd };
+      const leaving = pathsUnder(local.holder.realPathOf(d.from, as));
+      if (leaving === undefined) return { output: `${verb}: ${d.from} holds more than ${TRANSFER_WALK_MAX} entries; move or copy its folders one by one`, isError: true, computer, cwd };
+      await ctx.here.judge({ effect: "read", paths: leaving, top: false });
+      if (d.move) await ctx.here.judge({ effect: "delete", paths: leaving, top: true });
+    }
     // This computer's secret places (keys, cloud credentials, sign-ins): never read or changed by a bot's transfer, as
     // its own shell and file tools can't (the sandbox's secret reads, the file fence); the holder judges only a peer.
-    const local = this.#o.local;
     if (local !== undefined) {
       const places = secretReadPlaces(local.holder.os, local.holder.home).map((p) => p.path);
       for (const end of [d.from, d.to]) {
@@ -370,6 +380,27 @@ export class TreeTools {
     else await tree.copy(d.from, to, opts);
     return { output: "", isError: false, computer, cwd };
   }
+}
+
+/** The most entries a transfer's source here is judged by, path by path. */
+export const TRANSFER_WALK_MAX = 100_000;
+
+/** `root` and everything under it, links not followed (a link is one entry, as it travels); undefined past
+ *  `TRANSFER_WALK_MAX`. A root that isn't there is itself. */
+function pathsUnder(root: string): string[] | undefined {
+  const out: string[] = [];
+  const visit = (p: string): boolean => {
+    if (out.length >= TRANSFER_WALK_MAX) return false;
+    out.push(p);
+    let st;
+    try { st = lstatSync(p); } catch { return true; }
+    if (!st.isDirectory()) return true;
+    let names: string[] = [];
+    try { names = readdirSync(p); } catch { return true; }
+    for (const n of names.sort()) if (!visit(join(p, n))) return false;
+    return true;
+  };
+  return visit(root) ? out : undefined;
 }
 
 /** A path's real path, or the path when it isn't there. */

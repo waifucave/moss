@@ -99,7 +99,7 @@ import { claimDaemonChildren } from "./platform/daemon-children";
 import { MossSecretStore, KeychainValues, memoryVault, openMossSecretStore, secretStoreWarning } from "./secrets/moss-secret-store";
 import { defaultDeviceName, openOnBroker, startDaemonLinks, type DaemonLinks, type DaemonLinksInput } from "./ipc/device-links";
 import { mailRelaysOf, PluginRelayMailbox } from "./sync/relay-mailbox";
-import { botApprovalCheck, botPathsJudge, botToolRequest, runsLaterPlace, type BundledToolKind } from "./approvals/bot-check";
+import { botApprovalCheck, botPathsJudge, botToolRequest, fileToolCheckOptions, type BundledToolKind } from "./approvals/bot-check";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
 import type { BotSessionContext } from "./bots/service";
@@ -4865,8 +4865,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
           // and lane C's RequestAccess.
           hostTools: (ctx) => [...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])],
-          home: opts.parts?.userHome ?? homedir(), localComputer: main.self, fence, mossHome,
-          levelOf: (c) => node?.registry.get(c)?.level,
+          // The file tools' paths: one builder, shared with the tests of `botPathsJudge` (lane XC's C). Its run-later place
+          // (the coordinator's ruling): what the session's sandbox write-denies (the runtime refuses it to the file tools
+          // too), or, at every level and wherever it is, a run-later name, a `.git`, a git directory or a PATH folder.
+          ...fileToolCheckOptions({
+            userHome: opts.parts?.userHome ?? homedir(), userHomeReal: realOrSelfPath(fence.home), mossHome, localComputer: main.self, fence, os: hostOs(),
+            levelOf: (c) => node?.registry.get(c)?.level,
+            denyWriteOf: (ctx) => sandboxOf(ctx).filesystem?.denyWrite ?? [],
+            folderClass,
+          }),
           // The drop: a bot's file-tool write into a folder it makes new in the plugins folder names it as the builder.
           dropped: (name: string, bot: string) => void partsRegistry?.folders.dropped(name, bot),
           // A bot's file-tool write into the plugins folder: the registry reads that plugin once it settles, whatever the
@@ -4929,19 +4936,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // The link race's interim: while a background command runs, a write inside its folders isn't contained.
           liveShell: (ctx) => (liveTasks.get(ctx.sessionId) ?? 0) > 0,
           shellRoots: (ctx) => { try { return sandboxOf(ctx).filesystem?.allowWrite ?? []; } catch { return []; } },
-          // A run-later place (the coordinator's ruling): what the session's sandbox write-denies (the runtime refuses it to
-          // the file tools too), or, at every level and wherever it is, a run-later name, a `.git`, a git directory or a PATH
-          // folder. Fails closed: a sandbox that can't be drawn refuses.
-          runsLaterByName: (_ctx, path) => runLaterByName(path, { os: hostOs(), userHome: realOrSelfPath(fence.home), mossHome }),
-          runsLater: (ctx, path) => {
-            const at = isAbsolute(path) ? path : resolveForGrant(ctx.paths.scratch, path);
-            try {
-              // The MOSS home as MOSS_HOME gives it (the fence's is its real path): a bot names its scratch in that
-              // spelling (its prompt does), and runLaterByName matches the home in it and in its real one.
-              const homes = { os: hostOs(), userHome: realOrSelfPath(fence.home), mossHome };
-              return runsLaterPlace(at, sandboxOf(ctx).filesystem?.denyWrite ?? [], homes, folderClass);
-            } catch { return true; }
-          },
         };
         const check = broker === undefined ? undefined : botApprovalCheck(broker, checkOpts);
         const baseTools = botCoreTools({

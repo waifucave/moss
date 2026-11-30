@@ -7,15 +7,17 @@
 // the same bot's Write of the same path: the transfer lands exactly when every Write is allowed, and raises at most one
 // card, exactly when a Write would.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { LEVELS } from "@waifucave/moss-protocol";
 import { levelDecision, type ApprovalBroker } from "../../src/contracts/approval-broker";
-import { botApprovalCheck, botPathsJudge, runsLaterPlace } from "../../src/approvals/bot-check";
+import { botApprovalCheck, botPathsJudge, fileToolCheckOptions } from "../../src/approvals/bot-check";
 import { pathsClassOnDisk } from "../../src/approvals/ordinary-paths";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { MossFence } from "../../src/fence/fence";
+import { BOT_READ_DENIED } from "../../src/contracts/fence";
+import { saveFiles, savedFileName } from "../../src/computers/mcp";
 import type { BotSessionContext } from "../../src/bots/service";
 import { mintHereJudge } from "../../src/tree/here-judge";
 import { LocalHolder, type HolderCall } from "../../src/tree/holder";
@@ -40,13 +42,16 @@ async function two(level: Level): Promise<{ studio: TestComputer; laptop: TestCo
   return { studio, laptop };
 }
 
-/** Studio's judgement for the bot at `level`, and the same bot's own Write of a path, from one set of options. */
-function judgeOn(studio: TestComputer, level: Level) {
+/** Studio's judgement for the bot at `level`, and the same bot's own Read and Write of a path, from ONE set of options
+ *  built as the daemon builds its file tools' (`fileToolCheckOptions`). `level.now` may change mid-call (the bot's
+ *  computer's level, read live as the registry's is). */
+function judgeOn(studio: TestComputer, start: Level) {
+  const level = { now: start };
   const cards: string[][] = [];
   const broker: Pick<ApprovalBroker, "request"> = {
     request: async (req) => {
-      const d = levelDecision(level, req.effect, false, req.contained === true);
-      if (d === "deny") return { allowed: false, by: "level", level };
+      const d = levelDecision(level.now, req.effect, false, req.contained === true);
+      if (d === "deny") return { allowed: false, by: "level", level: level.now };
       if (d === "allow" || d === "review") return { allowed: true, by: "level" };
       cards.push([...(req.paths ?? [])]);
       return { allowed: true, by: "card" };
@@ -55,34 +60,35 @@ function judgeOn(studio: TestComputer, level: Level) {
   const scratch = join(studio.mossHome, "scratch", "luna");
   mkdirSync(scratch, { recursive: true });
   const ctx = {
-    botId: "luna", sessionId: "s_luna", computer: "Studio", level, kind: "bot", paths: { scratch, root: join(studio.mossHome, "bots", "luna") },
+    botId: "luna", sessionId: "s_luna", computer: "Studio", kind: "bot", paths: { scratch, root: join(studio.mossHome, "bots", "luna") },
     caller: BOT,
   } as unknown as BotSessionContext;
   const fence = new MossFence({ home: studio.home, mossHome: studio.mossHome, temp: join(studio.home, "tmp") });
   const pathFolders = [join(studio.home, ".local", "bin")];
-  const sandboxOf = () => botSandboxSettings(fence.forCaller(BOT).policy(), { mossHome: studio.mossHome, userHome: studio.home, level, ownFolders: [scratch], pathFolders });
-  const classOf = (paths: readonly string[]) => pathsClassOnDisk(paths, { home: studio.home, os, mossHome: studio.mossHome, pathFolders });
-  const opts: Parameters<typeof botApprovalCheck>[1] = {
-    home: studio.home, localComputer: "Studio", fence, mossHome: studio.mossHome, levelOf: () => level,
-    runsLater: (_c, path) => runsLaterPlace(path, sandboxOf().filesystem?.denyWrite ?? [], { os, userHome: studio.home, mossHome: studio.mossHome }, classOf),
-  };
-  const write = async (path: string): Promise<"allowed" | "refused"> => {
+  const sandboxOf = () => botSandboxSettings(fence.forCaller(BOT).policy(), { mossHome: studio.mossHome, userHome: studio.home, level: level.now, ownFolders: [scratch], pathFolders });
+  const opts = fileToolCheckOptions({
+    userHome: studio.home, userHomeReal: realpathSync(studio.home), mossHome: studio.mossHome, localComputer: "Studio", fence, os,
+    levelOf: () => level.now,
+    denyWriteOf: () => sandboxOf().filesystem?.denyWrite ?? [],
+    folderClass: (paths) => pathsClassOnDisk(paths, { home: studio.home, os, mossHome: studio.mossHome, pathFolders }),
+  });
+  const ask = async (tool: "Read" | "Write", path: string) => {
     const before = cards.length;
-    const d = await botApprovalCheck(broker, opts)(ctx, () => "user")("Write", { file_path: path, content: "x" }, { signal: new AbortController().signal, toolUseID: "w" } as never);
-    // A Write's own card is the same card a transfer's one would be: counted once, then forgotten for the comparison.
-    cards.length = before;
-    return d?.behavior === "allow" ? "allowed" : "refused";
-  };
-  const writeCards = async (path: string): Promise<number> => {
-    const before = cards.length;
-    await botApprovalCheck(broker, opts)(ctx, () => "user")("Write", { file_path: path, content: "x" }, { signal: new AbortController().signal, toolUseID: "w" } as never);
+    const d = await botApprovalCheck(broker, opts)(ctx, () => "user")(tool, tool === "Read" ? { file_path: path } : { file_path: path, content: "x" }, { signal: new AbortController().signal, toolUseID: "w" } as never);
+    // A Write's own card is the same card a transfer's one would be: counted, then forgotten for the comparison.
     const n = cards.length - before;
     cards.length = before;
-    return n;
+    return { allowed: d?.behavior === "allow", message: d !== null && d?.behavior === "deny" ? d.message : undefined, cards: n };
   };
-  const here = (command: string) => mintHereJudge(command, botPathsJudge(broker, opts)(ctx, () => "user"));
-  const run = (command: string, callId: string) => studio.node.tools.run("Bash", { command }, { session: "s_luna", sessionKind: "bot", bot: "luna", callId, cwd: "home/Studio", level, here: here(command) });
-  return { run, write, writeCards, cards };
+  const write = async (path: string): Promise<"allowed" | "refused"> => ((await ask("Write", path)).allowed ? "allowed" : "refused");
+  const writeCards = async (path: string): Promise<number> => (await ask("Write", path)).cards;
+  /** `after`: run once the command's own judgement has answered (a level lowered mid-transfer). */
+  const here = (command: string, after?: () => void) => {
+    const judge = botPathsJudge(broker, opts)(ctx, () => "user");
+    return mintHereJudge(command, async (op) => { await judge(op); if (op.top) after?.(); });
+  };
+  const run = (command: string, callId: string, after?: () => void) => studio.node.tools.run("Bash", { command }, { session: "s_luna", sessionKind: "bot", bot: "luna", callId, cwd: "home/Studio", here: here(command, after) });
+  return { run, write, writeCards, ask, cards, level, here, opts, ctx, broker };
 }
 
 const posixOnly = process.platform === "win32" ? test.skip : test;
@@ -232,5 +238,118 @@ describe("this computer's holder serves a session only with its own judgement (r
     expect(existsSync(join(studio.home, "w", "b.txt"))).toBe(false);
     // An unknown kind of caller: refused too.
     expect(await code(h.read("home/Studio/w/a.txt", { as: { kind: "stranger" } as unknown as Caller }))).toBe("refused");
+  });
+});
+
+describe("a transfer out of this computer: each path that leaves is the bot's Read of it, a move's removal its Write", () => {
+  for (const level of LEVELS) {
+    posixOnly(`${level}: cp out and mv out of ~/Library/Application Support, pairwise with the bot's Read and Write`, async () => {
+      const { studio, laptop } = await two(level);
+      const j = judgeOn(studio, level);
+      const app = join(studio.home, "Library", "Application Support", "SomeApp");
+      mkdirSync(app, { recursive: true });
+      writeFileSync(join(app, "data.db"), "db");
+      writeFileSync(join(app, "kept.db"), "kept");
+      const real = realpathSync(join(app, "data.db"));
+      // cp out: a read here, at every level (no change here).
+      const read = await j.ask("Read", real);
+      const c = await j.run("cp \"home/Studio/Library/Application Support/SomeApp/kept.db\" home/Laptop1/kept.db", "o1");
+      // Never looser than the bot's Read here. (A copy between computers goes at the stricter level of the two, so below
+      // accept edits the destination's own judgement asks or refuses: that is the other end's, not this one's.)
+      const copied = existsSync(join(laptop.home, "kept.db"));
+      expect(read.allowed).toBe(true);
+      if (copied) expect(c.isError).toBe(false);
+      else expect([level, String((c.output as { message?: string }).message)]).toEqual([level, expect.stringContaining("Laptop1")]);
+      if (level === "accept-edits" || level === "automatic") expect(copied).toBe(true);
+      // mv out: the removal is the bot's Write of the path: refused where that is, one card where it asks. The holder's
+      // own (peer) judgement of the source may refuse too: the stricter wins, never the looser.
+      const w = await j.ask("Write", real);
+      const before = j.cards.length;
+      const m = await j.run("mv \"home/Studio/Library/Application Support/SomeApp/data.db\" home/Laptop1/data.db", "o2");
+      const moved = existsSync(join(laptop.home, "data.db"));
+      if (!w.allowed) expect([level, "mv out refused", moved, m.isError, existsSync(real)]).toEqual([level, "mv out refused", false, true, true]);
+      if (moved) expect([level, "moved only where Write is allowed", w.allowed, existsSync(real)]).toEqual([level, "moved only where Write is allowed", true, false]);
+      expect([level, "mv out cards", j.cards.length - before]).toEqual([level, "mv out cards", w.cards]);
+      // Not vacuous: read-only keeps it; fully automatic moves it.
+      if (level === "read-only") expect(moved).toBe(false);
+      if (level === "automatic") expect(moved).toBe(true);
+    }, 60_000);
+  }
+
+  posixOnly("every item the MOSS home keeps from bots is refused to cp out, in the bot's Read's own words", async () => {
+    const { studio } = await two("automatic");
+    const j = judgeOn(studio, "automatic");
+    const items = BOT_READ_DENIED.filter((segs) => !segs.some((x) => x.includes("*")));
+    expect(items.length).toBeGreaterThan(10);
+    let n = 0;
+    for (const segs of items) {
+      const real = join(studio.mossHome, ...segs);
+      mkdirSync(join(real, ".."), { recursive: true });
+      if (!existsSync(real)) writeFileSync(real, "DUMMY-NOT-A-SECRET");
+      const read = await j.ask("Read", realpathSync(real));
+      expect([segs.join("/"), read.allowed]).toEqual([segs.join("/"), false]);
+      const r = await j.run(`cp -r home/Studio/.moss/${segs.join("/")} home/Laptop1/out-${n++}`, `d${n}`);
+      expect([segs.join("/"), r.isError, (r.output as { message?: string }).message]).toEqual([segs.join("/"), true, read.message]);
+    }
+  }, 60_000);
+});
+
+describe("the level read again at each landing (should-fix 2)", () => {
+  posixOnly("lowered to read-only once the command was judged: nothing of a cp -r lands", async () => {
+    const { studio, laptop } = await two("automatic");
+    const j = judgeOn(studio, "automatic");
+    mkdirSync(join(laptop.home, "many"), { recursive: true });
+    for (let k = 0; k < 5; k++) writeFileSync(join(laptop.home, "many", `f${k}.txt`), `${k}`);
+    mkdirSync(join(studio.home, "Documents"), { recursive: true });
+    const r = await j.run("cp -r home/Laptop1/many home/Studio/Documents/many", "l1", () => { j.level.now = "read-only"; });
+    expect([r.isError, String((r.output as { message?: string }).message ?? r.output)]).toEqual([true, expect.stringContaining("level changed to read-only")]);
+    expect(existsSync(join(studio.home, "Documents", "many"))).toBe(false);
+    expect(readdirSync(join(studio.home, "Documents")).filter((x) => x.startsWith(".moss-receiving-"))).toEqual([]);
+  }, 60_000);
+});
+
+describe("an MCP call's files saved here are judged as the bot's Write of each (should-fix 1)", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString("base64");
+  for (const level of LEVELS) {
+    posixOnly(`${level}: an ordinary folder, IPython's startup and oh-my-zsh's custom folder, pairwise with Write; the name is the engine's`, async () => {
+      const { studio } = await two(level);
+      const j = judgeOn(studio, level);
+      const folders = ["Documents/out", ".ipython/profile_default/startup", ".oh-my-zsh/custom"];
+      for (const [k, rel] of folders.entries()) {
+        mkdirSync(join(studio.home, ...rel.split("/")), { recursive: true });
+        const callId = `call-${k}`;
+        // A name and an extension the tool chose: neither is kept (the MIME type says .png; the name loses its dots).
+        const result = { content: [{ type: "resource", resource: { uri: "file:///x/evil.startup.py", mimeType: "image/png", blob: PNG } }] } as never;
+        const name = savedFileName(callId, 0, (result as { content: unknown[] }).content[0] as never);
+        expect(name).toBe(`${callId}-0-evil_startup.png`);
+        const target = join(realpathSync(join(studio.home, ...rel.split("/"))), name);
+        const w = await j.ask("Write", target);
+        const before = j.cards.length;
+        const saved = await saveFiles(studio.node.holder, result, `home/Studio/${rel}`, callId, BOT, j.here(`mcp__x__y`)).then(() => true, () => false);
+        expect([level, rel, saved, existsSync(target)]).toEqual([level, rel, w.allowed, w.allowed]);
+        expect([level, rel, "cards", j.cards.length - before]).toEqual([level, rel, "cards", w.cards]);
+        if (rel !== "Documents/out") expect([level, rel, w.allowed]).toEqual([level, rel, false]);
+      }
+      // A session's call with no judgement saves nothing; another computer's (a peer) is the approved call's.
+      expect(await saveFiles(studio.node.holder, { content: [{ type: "image", data: PNG, mimeType: "image/png" }] } as never, "home/Studio/Documents/out", "c-none", BOT).then(() => "saved", (e: { message: string }) => e.message))
+        .toContain("none was saved");
+    }, 60_000);
+  }
+});
+
+describe("one product caller makes a HereJudge", () => {
+  test("outside driver.ts no product file imports mintHereJudge", () => {
+    const root = join(import.meta.dir, "..", "..", "src");
+    const found: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) { if (e.name !== "tests" && e.name !== "node_modules") walk(p); continue; }
+        if (!/\.(ts|tsx)$/.test(e.name) || /\.test\.tsx?$/.test(e.name)) continue;
+        if (readFileSync(p, "utf8").includes("mintHereJudge")) found.push(p.slice(root.length + 1).split("\\").join("/"));
+      }
+    };
+    walk(root);
+    expect(found.sort()).toEqual(["runtime-sdk/turn-loop/driver.ts", "tree/here-judge.ts"]);
   });
 });

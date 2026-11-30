@@ -782,6 +782,9 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
   // Shells, readline, editors, tmux.
   for (const name of SHELL_FILES) f(name);
   f(".vimrc"); d(".vim"); f(".emacs"); d(".emacs.d"); f(".tmux.conf");
+  // Folders where ANY file runs (the security review on lane XC's C): IPython's profiles (each `profile_*/startup/*.py`
+  // runs at every start, and its config is Python) and oh-my-zsh's `custom/*.zsh`, sourced by every shell.
+  d(".ipython"); d(".oh-my-zsh", "custom");
   for (const parts of CONFIG_RUN_LATER) d(".config", ...parts);
   // SSH's files that run or admit something: `rc` runs at each login, `config` holds `ProxyCommand`/`LocalCommand`,
   // `environment` is read by sshd, the keys admit whoever holds them. `known_hosts` stays writable (ssh writes it).
