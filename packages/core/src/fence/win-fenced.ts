@@ -49,8 +49,9 @@
 //     a command runs only as a principal whose generation isn't the one last used (`leaseFresh`), and marks it used
 //     before it starts. The reset is off the command's path; checked at every launch; failing closed.
 import { pathWithin } from "./fold";
+import { foldedSpelling, insideFolded, UNJUDGEABLE } from "./spelling";
 import { randomBytes } from "node:crypto";
-import { closeSync, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { join, win32 } from "node:path";
 import { explainLauncherCwd } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -777,10 +778,29 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
     if (!ok) rootsSeeded.delete(deps.launcher);
     return ok;
   };
-  // Accounts that ran a command ended from outside, the one whose refusal (27) a retry decides, and the accounts left out.
-  const dirtyAccounts = new Set<string>();
+  // A command refused with exit 27 (the launcher's `cwd_unusable`): its account, for the one retry on another account. A command
+  // that was cut off before it could take its account's holds off is journaled below and healed at its account's next lease; an
+  // account that can't be healed is left out of the pool for this engine run. A heal that failed tells the run loop to go again.
   const suspects = new Map<FencedRun, string>();
+  const healFailed = new Set<FencedRun>();
   const leftOut = new Set<string>();
+  /** The paths a command stamped per-exec denies on, kept from just before its launch until its launcher ended on its own (the
+   *  holds it took are its own, released by its own exit): a command ended from outside (a stop, a time limit) leaves the file, and
+   *  the next lease of that account finds it. One file per account, in the MOSS home's run folder (the daemon alone writes there). */
+  const journalDir = join(fence.mossHome, "run", "win-denies");
+  const journalFile = (principal: string): string => join(journalDir, `${principal.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
+  const writeJournal = (principal: string, paths: readonly string[]): void => {
+    try { mkdirSync(journalDir, { recursive: true }); writeFileSync(journalFile(principal), JSON.stringify({ paths })); } catch { /* the retry on exit 27 is the net */ }
+  };
+  const clearJournal = (principal: string): void => { try { rmSync(journalFile(principal), { force: true }); } catch { /* a stale one only costs a heal */ } };
+  const readJournal = (principal: string): string[] | null => {
+    let text: string;
+    try { text = readFileSync(journalFile(principal), "utf8"); } catch { return null; }
+    try {
+      const j = JSON.parse(text) as { paths?: unknown };
+      return Array.isArray(j.paths) ? j.paths.filter((x): x is string => typeof x === "string").slice(0, 2_000) : [];
+    } catch { return []; }
+  };
   return {
     get available() { return !("why" in install()); },
     // Rule 8b's count: every command of this process from its exclusions' check to its end, so a fresh grant waits
@@ -790,15 +810,16 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
       for (;;) {
         let res: FencedRunResult;
         try { res = await runOne(r, avoid); } finally { if (counted.delete(r)) commandsActive--; }
+        // An account found faulty at its lease and not healed is out of the pool now: the command goes round again.
+        if (healFailed.delete(r)) continue;
         const suspect = suspects.get(r);
         suspects.delete(r);
-        if (suspect !== undefined) { avoid.add(suspect); continue; }
-        // The retry started: the avoided account really can't enter its folder, so it is out for this engine run.
-        if (avoid.size > 0 && res.kind === "exited" && res.code !== 27) {
-          for (const p of avoid) {
-            leftOut.add(p);
-            console.error(`[win-fence] ${p} left out of the pool: it couldn't enter its folder after a stopped command, and another account could`);
-          }
+        // Refused on entering its folder: once, on another account. Refused again, the folder is really unusable and that stands.
+        if (suspect !== undefined && avoid.size === 0) { avoid.add(suspect); continue; }
+        // The retry started: the first account is the faulty one. Its holds are on the MOSS home (and the folder) with no record
+        // that reaches them; it is healed at its next lease, before any command runs on it.
+        if (avoid.size > 0 && suspect === undefined && res.kind === "exited" && res.code !== 27) {
+          for (const p of avoid) writeJournal(p, [fence.mossHome, r.cwd]);
         }
         return res;
       }
@@ -958,8 +979,30 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
           }
           const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
           const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template });
+          // This account's leftover holds, if an earlier command of it was cut off (its journal) or a retry found it faulty: healed now,
+          // while this command holds its lease, before anything is stamped for this one; not healed, the account is out of the pool.
+          const leftover = readJournal(lease.principal);
+          const healSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
+          if (leftover !== null) {
+            const why = healSid === null ? "its SID isn't recorded" : await healAccount(lease.principal, healSid, leftover, async () => {
+              const noop = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: { ...grantPlan, denyRead: [], denyWrite: [] }, denyRead: [], denyWrite: [], env,
+                shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid });
+              if ("refused" in noop) return noop.refused;
+              const v = await runCommand({ command: "exit 0", cwd: temp, env: minimalChildEnv(), timeoutMs: 60_000, who: r.who }, { shell: "none", argv: noop.argv });
+              return v.kind === "exited" && v.code === 0 ? null : v.kind === "exited" ? `it still can't start a command in ${temp} (exit ${v.code})` : `a launch as it ${v.kind === "refused" ? "was refused" : "didn't end"}`;
+            });
+            if (why === null) clearJournal(lease.principal);
+            else {
+              leftOut.add(lease.principal);
+              console.error(`[win-fence] ${lease.principal} left out of the pool for this engine run: ${why}`);
+              healFailed.add(r);
+              return refuse(`the sandbox account ${lease.principal} is left out (${why})`);
+            }
+          }
           const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead, denyWrite, env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid });
           if ("refused" in built) return refuse(built.refused);
+          // The paths about to carry this account's per-exec denies, kept until its launcher ends on its own.
+          writeJournal(lease.principal, [...denyRead, ...denyWrite]);
           // Rule 7's snapshot: the git places under the roots as they are now.
           const places = gitPlaces(roots);
           const configBefore = snapshotFiles(places.configs);
@@ -1020,13 +1063,14 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
           if (stampedLate && memberSid !== null) {
             await deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", memberSid], { timeoutMs: 120_000 });
           }
-          // A command ended from outside (a stop, a time limit) had its launcher killed with its job, which never took its per-exec
-          // denies off; on some runs one of them (a whole-account deny on a folder above the scratch folder) stays and the account
-          // then can't enter any folder under it (the launcher's `cwd_unusable`, exit 27). srt-win has no reset for one account, so the
-          // account is marked: if its next command is refused that way, the command runs again on another account, and if that one
-          // starts, this account is left out of the pool for this engine run (one log line).
-          if (ran.kind === "timeout") dirtyAccounts.add(lease.principal);
-          else if (ran.kind === "exited" && ran.code === 27 && dirtyAccounts.delete(lease.principal)) suspects.set(r, lease.principal);
+          // The launcher ended on its own, so it took its per-exec denies off: nothing for a heal to find. A command ended from outside
+          // (a stop, a time limit) had its launcher killed with its job, which never took them off, and on some runs a whole-account
+          // deny on a folder above the scratch folder stays with no srt-win record that reaches it: the account then can't enter any
+          // folder under it (the launcher's `cwd_unusable`, exit 27). That journal stays, and the account is healed at its next lease.
+          // Exit 27 itself: the command is run once more on another account (the run loop in `run`).
+          // (A launcher that never started stamped nothing.)
+          if (ran.kind === "exited" || ran.kind === "refused") clearJournal(lease.principal);
+          if (ran.kind === "exited" && ran.code === 27) suspects.set(r, lease.principal);
           mark("exec");
           if (ran.kind === "refused") return ran;
           let result = ran;
@@ -1063,6 +1107,42 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
         void deps.exec(runResetTaskArgs(deps.ownerSid!), { timeoutMs: 30_000 });
       }
     }
+  }
+
+  /** Takes an account's leftover per-exec denies off, ONLY called by a command that holds the account's lease (so no command of ours or
+   *  of another engine runs as it) and after a process listing found none running as it; then proves it with `verify`, a launch that
+   *  must start in the scratch folder. null: healed; else why not (the account is then left out).
+   *
+   *  What goes: the explicit DENY entries whose trustee is this account on the paths in its journal and on those paths' parents (and on
+   *  the MOSS home), by `icacls <path> /remove:d *<SID>` (argv, never a shell string). Only a per-exec stamp is a deny for a pool
+   *  account: srt-win writes `(D;OICI;<read or write rights>;;;<SID>)` on each denied path and `(D;OICI;FILE_DELETE_CHILD;;;<SID>)` on
+   *  its parent (acl.rs `SbAceSet`), and the profile read grant's standing denies name the sandbox GROUP, never an account. So no deny
+   *  that is meant to stay names the account, and the removal is by trustee on the paths a command could have denied. The entries
+   *  copied down the tree are inherited, so removing the explicit one removes them. Each path is judged by `spelling.ts` and must lie
+   *  in the MOSS home, the user's home or the temp folder; a path that can't be judged or lies elsewhere is left alone. */
+  async function healAccount(principal: string, sid: string, journaled: readonly string[], verify: () => Promise<string | null>): Promise<string | null> {
+    if (!/^S-1-5-21-[0-9-]+$/.test(sid)) return "its SID isn't one of a local account";
+    // A live process as the account: a heal now would open the folders to it.
+    const listed = await deps.exec(["tasklist", "/v", "/fo", "csv", "/nh"], { timeoutMs: 60_000 });
+    if (listed.code !== 0) return "the running processes couldn't be listed";
+    const who = principal.toLowerCase();
+    if (listed.stdout.split(/\r?\n/).some((line) => { const cols = line.split('","'); const user = (cols[6] ?? "").replace(/"/g, "").toLowerCase(); return user === who || user.endsWith(`\\${who}`); })) {
+      return "a process still runs as it";
+    }
+    const roots = [fence.mossHome, fence.home, fence.temp];
+    const allowed = (x: string): boolean => win32.isAbsolute(x) || x.startsWith("/") ? (foldedSpelling(x) !== UNJUDGEABLE && !/[*?<>|"]/.test(x) && roots.some((root) => insideFolded(x, root))) : false;
+    const targets: string[] = [fence.mossHome];
+    for (const raw of journaled) {
+      if (typeof raw !== "string" || raw === "") continue;
+      for (const x of [raw, win32.dirname(raw)]) if (allowed(x) && !targets.includes(x)) targets.push(x);
+      if (targets.length >= 2_000) break;
+    }
+    for (const x of targets) {
+      if (!existsSync(x)) continue;
+      const done = await deps.exec(["icacls", x, "/remove:d", `*${sid}`], { timeoutMs: 60_000 });
+      if (done.code !== 0) return `removing its denies from ${x} failed (icacls exit ${done.code})`;
+    }
+    return verify();
   }
 
   /** Rules 2 and 9: lease a pool member no command holds (its `.lock`, an OS lock the reset takes too) whose profile

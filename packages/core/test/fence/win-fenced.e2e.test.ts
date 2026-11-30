@@ -950,6 +950,34 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(outside, { recursive: true, force: true });
   }, 600_000);
 
+  test("the fault a killed launcher leaves, planted on purpose (a deny for a pool account on the MOSS home, no srt-win record): the command runs, and the account is healed and runs again", async () => {
+    // What the intermittent fault leaves: the account's own `Deny FullControl (OI)(CI)` on a folder above its scratch folder. The launcher
+    // is refused entering the scratch folder (cwd_unusable) as the account; the command runs once more on another account, and the faulty
+    // one is healed at its next lease (its explicit denies taken off the MOSS home, then a launch in its scratch folder proves it).
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const sid = ps("(Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' } | Select-Object -First 1).SID.Value");
+    expect(sid).toMatch(/^S-1-5-21-/);
+    const denies = (): string => ps(`(Get-Acl -LiteralPath '${moss}').Access | Where-Object { $_.AccessControlType -eq 'Deny' -and $_.IsInherited -eq $false -and $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq '${sid}' } | ForEach-Object { 'deny' }`);
+    expect(Bun.spawnSync(["icacls", moss, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+    expect(denies()).toContain("deny");
+    const here: string[] = [];
+    try {
+      // The pool has four accounts: commands in a row reach each of them; every one must run, the planted one included, and it must be
+      // healed (its deny gone) once a command has run on it again.
+      for (let i = 0; i < 14 && denies().includes("deny"); i++) {
+        const r = await call(tools.Bash!, { command: "echo plain-ok" });
+        here.push(r.text.trim().slice(0, 160));
+      }
+    } finally {
+      Bun.spawnSync(["icacls", moss, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
+    }
+    console.log(`[e2e] after a planted deny for ${sid}: ${JSON.stringify(here)}`);
+    for (const t of here) expect(t).toContain("plain-ok");
+    expect(here.length).toBeLessThan(14); // healed before the loop ran out: the account was leased again and its deny taken off
+    // Runs on every account again.
+    for (let i = 0; i < 5; i++) expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok");
+  }, 900_000);
+
   test("MOSS's coding agent's background command on Windows: reported started and ended, TaskOutput reads it, TaskStop (another session's refused) stops it and its processes, and its end is told", async () => {
     const project = join(home, "ws8-agent-bg");
     rmSync(project, { recursive: true, force: true });
