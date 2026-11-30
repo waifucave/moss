@@ -650,6 +650,16 @@ jobs:
           sudo apt-get remove -y -qq moss moss-code
           exit $status
 
+      # The two x64 debs, for `stock-ubuntu-26` (the same proof on a real 26.04 kernel, which this 24.04 runner can't give).
+      - name: Keep the x64 debs for the 26.04 proof
+        if: ${{ matrix.arch == 'x64' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stock-debs
+          path: apps/desktop/out/dist/*.deb
+          retention-days: 1
+          if-no-files-found: error
+
       # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time.
       - name: Install both rpms in Fedora, check them, and remove them one at a time
         run: |
@@ -667,6 +677,44 @@ jobs:
             # rpm leaves a directory it did not list; what matters is that no file or link of the app is left.
             test -z "$(find /opt/moss-code ! -type d 2>/dev/null)" || { find /opt/moss-code ! -type d | head; exit 1; }
             test ! -e /usr/bin/moss'
+
+  # The bot sandbox on a STOCK Ubuntu 26.04 (lane MQ, mq-15): the debs the `packages` job built, installed on a real 26.04 runner (its own
+  # kernel and AppArmor; the 26.04 container of `linux-repo-signatures` shares a 24.04 kernel and proves nothing about this), the
+  # restriction left on (asserted at the start and at the end), the same checks as `packages`' stock-Ubuntu step.
+  stock-ubuntu-26:
+    name: stock ubuntu 26.04 sandbox
+    needs: [changes, packages]
+    if: ${{ always() && needs.packages.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: stock-debs
+          path: ${{ runner.temp }}/debs
+
+      - name: The bot sandbox on stock Ubuntu 26.04 (the restriction stays on)
+        run: |
+          lsb_release -ds; uname -r
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the start"; exit 1; }
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "$RUNNER_TEMP"/debs/moss-code_*_amd64.deb "$RUNNER_TEMP"/debs/moss_*_amd64.deb
+          status=0
+          bun scripts/release/stock-sandbox-check.ts || status=$?
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the end"; exit 1; }
+          sudo apt-get remove -y -qq moss moss-code
+          exit $status
 
   # The macOS and Windows installers (plan §4 M-M2): the release build itself, unsigned (scripts/release/build.ts), so
   # each PR that touches them shows they still build: the dmg and its update zip on Apple silicon, the NSIS installer
@@ -1745,7 +1793,7 @@ jobs:
   lane-gate:
     name: lane gate
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard]
+    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1892,7 +1940,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard]
+    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
