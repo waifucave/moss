@@ -9,6 +9,9 @@
 //   1. the facts, as `stock-sandbox:` lines: the release, the sysctl, which bwrap there is and who owns it, which AppArmor profiles name bwrap
 //      or MOSS and whether they are loaded;
 //   2. a bare bubblewrap, with the arguments the engine's probe uses (`fence/fenced-process.ts`), and its own error text on a refusal;
+//      Where the profile is the restricted one (bwrap may set its namespace up; what it starts has no capabilities), also: capability USE
+//      inside is denied (mount, a network setting), the runtime sandbox's own path (the one a bot's Bash and a peer's command take) runs
+//      the same rows, and what a nested namespace and common tools do inside is recorded;
 //   3. a command through the engine's own fence (`fencedSpawner` over `MossFence`, the door a bot's and a peer's Bash take, which runs
 //      `/usr/bin/bwrap`, the same binary the agent runtime's sandbox runs): it runs; it writes its own folder; it can't write outside
 //      it; a held name (a repo's `.git/hooks`) is refused. Each refusal is paired with the same command run OUTSIDE the fence, which
@@ -20,7 +23,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MossFence } from "../../packages/core/src/fence/fence";
 import { fencedSpawner } from "../../packages/core/src/fence/fenced-process";
-import type { FencedRunResult } from "../../packages/core/src/fence/spawn";
+import { peerFence, peerFolderDenies, type PeerWriteFolder } from "../../packages/core/src/fence/peer-floor";
+import { peerFolderSpawnerLinux } from "../../packages/core/src/fence/peer-folder-linux";
+import type { FencedRun, FencedRunResult } from "../../packages/core/src/fence/spawn";
 
 const say = (line: string): void => console.log(`stock-sandbox: ${line}`);
 const sh = (cmd: string): string => {
@@ -33,6 +38,7 @@ if (process.env.GITHUB_ACTIONS !== "true") { say("runs on a disposable GitHub ru
 if (process.getuid?.() === 0) { say("must run as an ordinary user, not root"); process.exit(2); }
 
 const problems: string[] = [];
+const info = (name: string, text: string): void => say(`info ${name}: ${text.replace(/\s+/g, " ").trim().slice(0, 500)}`);
 const row = (name: string, ok: boolean, saw: string): void => {
   say(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `: ${saw}`}`);
   if (!ok) problems.push(`${name}: ${saw}`);
@@ -50,6 +56,22 @@ row("the restriction is on (this job never lifts it)", sysctl === "1", `sysctl i
 // 2. A bare bubblewrap, as the engine's probe runs it.
 const bare = spawnSync("/usr/bin/bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "/bin/true"], { encoding: "utf8", timeout: 20_000 });
 row("a bare bwrap makes its namespaces", bare.status === 0, `exit ${bare.status}: ${(bare.stderr || bare.error?.message || "").trim().slice(0, 300)}`);
+
+// The restricted shape: Ubuntu's own (bwrap + unpriv_bwrap) or MOSS's copy of it (moss-bwrap + moss-unpriv-bwrap), never anything looser.
+const loadedProfiles = sh("sudo aa-status 2>&1 | grep -E '^   (moss-)?(unpriv[-_])?bwrap$' | tr -d ' ' | tr '\\n' ' '");
+const restrictedPair = (/(^| )moss-bwrap /.test(loadedProfiles) && /(^| )moss-unpriv-bwrap /.test(loadedProfiles)) || (/(^| )bwrap /.test(loadedProfiles) && /(^| )unpriv_bwrap /.test(loadedProfiles));
+row("the profile for bwrap is the restricted pair (the namespace's setup, then a child without capabilities)", restrictedPair, `loaded: ${loadedProfiles || "none"}`);
+
+// What we no longer give away. Inside the sandbox, a program may make a user namespace of its own, but can't map a user into it or use a
+// capability in it: AppArmor denies the use (`apparmor="DENIED" operation="capable"`, profile moss-unpriv-bwrap or Ubuntu's unpriv_bwrap),
+// while the capability MASK a process reads still looks full (CapEff 000001ffffffffff, recorded below). Under the old shape that left bwrap
+// unconfined, the same commands succeeded (measured once on the 24.04 runner: userns-mount-allowed, userns-net-allowed, a nested bubblewrap
+// exit 0). The negative row: neither a mount nor a network setting inside a namespace made from inside the sandbox works.
+const neg = spawnSync("/usr/bin/bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--tmpfs", "/mnt",
+  "sh", "-c", 'unshare -U -r -m sh -c "mount -t tmpfs none /mnt && echo userns-mount-allowed || echo userns-mount-denied" 2>&1 | tail -2; unshare -U -r -n sh -c "ip link set lo up && echo userns-net-allowed || echo userns-net-denied" 2>&1 | tail -2; unshare -U -r sh -c "grep CapEff /proc/self/status" 2>&1 | tail -1'], { encoding: "utf8", timeout: 20_000 });
+const negOut = `${neg.stdout ?? ""}${neg.stderr ?? ""}`;
+row("(negative) inside, no mount or network setting in a namespace of its own, no capability used", !negOut.includes("allowed") && negOut.includes("Operation not permitted"), `exit ${neg.status}: ${negOut.replace(/\s+/g, " ").trim().slice(0, 400)}`);
+info("what the sandbox's own program sees of its capabilities (the mask is full where the use is denied)", negOut);
 
 // 3. The engine's own fence.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-stock-sandbox-")));
@@ -82,6 +104,39 @@ try {
   row("a held name is refused (a repo's .git/hooks)", code(heldRun) !== 0 && !existsSync(held), `${text(heldRun)}; file exists: ${existsSync(held)}`);
   const heldControl = sh(`echo '#!/bin/sh' > '${held}' && echo wrote`);
   row("(control) the same write outside the fence works", heldControl.includes("wrote") && existsSync(held), heldControl);
+
+  // Nested namespaces and common tools inside the fence: recorded, not required (a refusal of a nested namespace is expected).
+  const record = async (label: string, command: string): Promise<void> => info(label, text(await run(command)));
+  await record("a nested user namespace (unshare -U true)", "unshare -U true && echo nested-userns-ok || echo nested-userns-refused");
+  await record("a nested bubblewrap", "/usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user true && echo nested-bwrap-ok || echo nested-bwrap-refused");
+  await record("common tools", 'for c in "git --version" "node --version" "npm --version" "python3 --version" "bun --version" "curl --version"; do $c >/dev/null 2>&1 && echo "ok: $c" || echo "missing or failed: $c"; done');
+  if (existsSync("/usr/bin/google-chrome")) {
+    await record("headless Chrome, its own sandbox", "google-chrome --headless=new --disable-gpu --disable-breakpad --user-data-dir=./chrome-a --dump-dom about:blank 2>&1 | tail -2");
+    await record("headless Chrome, --no-sandbox", "google-chrome --headless=new --disable-gpu --disable-breakpad --no-sandbox --user-data-dir=./chrome-b --dump-dom about:blank 2>&1 | tail -2");
+  }
+
+  // The agent runtime's own sandbox: the path a bot's Bash normally takes, and the one the engine uses for another computer's command in its
+  // folder (fence/peer-folder-linux.ts, the runtime's `./sandbox` entry). It runs /usr/bin/bwrap itself, with its own arguments.
+  const peerRoot = join(root, "tmp", "peer-1");
+  mkdirSync(peerRoot, { recursive: true });
+  const mossHome = join(home, ".moss");
+  const folder: PeerWriteFolder = { path: project, denyWrite: peerFolderDenies(project, { userHome: home, mossHome, os: "linux", pathFolders: [] }) };
+  const peer = peerFence(fence, peerRoot, { userHome: home, mossHome, os: "linux" }, folder);
+  const peerRun = (command: string): Promise<FencedRunResult> =>
+    peerFolderSpawnerLinux({ fence: peer, root: peerRoot, folder }).run({ command, cwd: project, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: peerRoot }, timeoutMs: 60_000, who: { caller: { kind: "peer", device: "d_ci", computer: "CI" } } } as FencedRun);
+  const rt = "the runtime's sandbox:";
+  const pRan = await peerRun("echo ran-in-the-runtime-sandbox");
+  row(`${rt} a command runs`, code(pRan) === 0 && pRan.kind === "exited" && pRan.stdout.includes("ran-in-the-runtime-sandbox"), text(pRan));
+  const pInside = await peerRun("echo mine > runtime-inside.txt && cat runtime-inside.txt");
+  row(`${rt} it writes its own folder`, code(pInside) === 0 && existsSync(join(project, "runtime-inside.txt")), text(pInside));
+  const pOut = join(outside, "escaped-runtime.txt");
+  const pOutRun = await peerRun(`echo no > '${pOut}'`);
+  row(`${rt} it can't write outside its folder`, code(pOutRun) !== 0 && !existsSync(pOut), `${text(pOutRun)}; file exists: ${existsSync(pOut)}`);
+  const pHeld = join(project, ".git", "hooks", "pre-commit-runtime");
+  const pHeldRun = await peerRun(`echo '#!/bin/sh' > '${pHeld}'`);
+  // The runtime holds the name before the run (a write is refused) or moves what a command made there aside at its end: either way it is not there.
+  row(`${rt} a held name is refused (a repo's .git/hooks)`, !existsSync(pHeld), `${text(pHeldRun)}; file exists: ${existsSync(pHeld)}`);
+  info("the runtime's held-name result", text(pHeldRun));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

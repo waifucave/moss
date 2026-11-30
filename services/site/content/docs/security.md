@@ -31,4 +31,75 @@ Fixes ship in a new release; only the latest release is supported, and the apps 
 
 **Linux: a folder too large to check.** Before a command runs, Linux's sandbox looks through the folders it may write for the files it must hold. When that look can't finish (a very deep or very large folder), the folder is read-only for that command rather than written unchecked, and the bot is told which folders weren't writable this time. A command can then fail to write where it usually could.
 
+**Linux: Ubuntu and the sandbox for bots.** Ubuntu 24.04 and later restrict the user namespaces that bubblewrap, the sandbox MOSS runs a bot's commands in, needs (`kernel.apparmor_restrict_unprivileged_userns`). Without an AppArmor profile for bubblewrap, no bot's command can run there.
+
+On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this computer, and it is removed when the last MOSS package is removed.
+
+What that means in practice:
+
+- The profile is Ubuntu's own `bwrap-userns-restrict`, under MOSS's names. Everything bubblewrap starts is moved into a second profile that allows files, network and user namespaces but denies capabilities, however deep.
+- MOSS installs it only where no other profile for bubblewrap exists. From Ubuntu 25.04 Ubuntu ships its own, and a release upgrade that brings it makes MOSS's packages remove theirs, so two never apply to one program (that leaves bubblewrap with no profile at all, and broken for every program).
+- A program inside the sandbox can still create a user namespace of its own, but can't use capabilities in it: a second bubblewrap, or a browser that builds its own sandbox from a user namespace, may refuse to start there (Chromium and Playwright were not tried; a second bubblewrap was refused).
+- The deb and the rpm install it. The AppImage has no install step and can't: on Ubuntu 24.04 and later, a bot's commands are refused until you add the profile yourself, or install the .deb.
+
+To add it by hand (for the AppImage), save the text below as `moss-bwrap`. It does what the package's does: it lets bubblewrap make a user namespace and moves everything bubblewrap starts into a profile with no capabilities. Then run `sudo install -m 0644 moss-bwrap /etc/apparmor.d/moss-bwrap && sudo apparmor_parser -r /etc/apparmor.d/moss-bwrap`. To undo it, run `sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap`. Restart MOSS afterwards, since it remembers a failed check.
+
+```
+# MOSS: lets the bubblewrap (/usr/bin/bwrap) MOSS's sandbox for bots runs make its user namespace where Ubuntu restricts them, in
+# the restricted form Ubuntu ships itself from 25.04 (its bwrap-userns-restrict, apparmor 5.0.2, rewritten for abi 4.0 and under our
+# names): bwrap may set the namespace up; what it starts is stacked into moss-unpriv-bwrap, which has no capabilities.
+# Written by the moss and moss-code packages (after-install.sh), removed with the last; removed by the packages too when another
+# profile for bwrap appears. To remove it by hand: sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile moss-bwrap /usr/bin/bwrap flags=(attach_disconnected,mediate_deleted) {
+  allow capability,
+  # not allow all, to allow for pix stack on systems that don't support rule priority.
+  # 'm' everywhere, so children work under profile stacking.
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow ptrace,
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow userns,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+  allow dbus,
+
+  # Everything bwrap starts is stacked against bwrap and moss-unpriv-bwrap (stacked, because of bwrap's no-new-privs).
+  allow pix /** -> &moss-bwrap//&moss-unpriv-bwrap,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/moss-bwrap>
+}
+
+# The profile that strips capabilities within the user namespace.
+profile moss-unpriv-bwrap flags=(attach_disconnected,mediate_deleted) {
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow ptrace,
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow userns,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+  allow dbus,
+
+  # What a stacked child starts stays under this profile: no capabilities, however deep.
+  allow pix /** -> &moss-unpriv-bwrap,
+
+  audit deny capability,
+
+  include if exists <local/moss-unpriv-bwrap>
+}
+```
+
 **Held files that are links.** Where a held file such as `~/.zshrc` or `.envrc` is a link (a home whose dotfiles are managed with stow, say), MOSS also holds what it points to: every link on the way and the file at the end, even one that doesn't exist yet, wherever they lie in a folder the bot writes. A link that points at a whole folder the bot works in is held by its own name only, so that folder stays writable. Not looked up: a held name inside a folder (`~/.config/git`), and links deeper than the top of a folder the bot writes. On Windows, junctions used this way are untested.

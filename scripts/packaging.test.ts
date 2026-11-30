@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
+import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
 import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, LINK_BUILD, LINK_OUTPUT, packageArchNames, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
 import { caskFrom } from "./release-lib";
@@ -144,16 +145,81 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     expect(remove).toContain("apparmor_parser --remove");
   });
 
-  test("the bot sandbox's bubblewrap gets its own AppArmor profile (stock Ubuntu makes bwrap's namespaces without capabilities), shared by both packages", () => {
+  test("the bot sandbox's bubblewrap gets Ubuntu's restricted AppArmor profile under our names, shared by both packages, never over another profile for bwrap", () => {
     const install = renderLinux("packaging/linux/after-install.sh");
     expect(install).toContain("BWRAP_PROFILE_TARGET='/etc/apparmor.d/moss-bwrap'");
-    expect(install).toContain("'profile moss-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,'");
-    // Never over a profile of that path already there (Ubuntu's own, an admin's): two for one path overlap.
-    expect(install).toContain("/etc/apparmor.d/*");
+    // The shape: bwrap sets its namespace up; what it starts is stacked into a child that has no capabilities. Never `unconfined`.
+    expect(install).toContain("profile moss-bwrap /usr/bin/bwrap flags=(attach_disconnected,mediate_deleted) {");
+    expect(install).toContain("allow pix /** -> &moss-bwrap//&moss-unpriv-bwrap,");
+    expect(install).toContain("profile moss-unpriv-bwrap flags=(attach_disconnected,mediate_deleted) {");
+    expect(install).toContain("audit deny capability,");
+    expect(install.slice(install.indexOf("BWRAP_PROFILE'") , install.indexOf("\nBWRAP_PROFILE\n"))).not.toContain("unconfined");
+    // Built in a private folder and installed whole: never a `.new` file inside /etc/apparmor.d.
+    expect(install).toContain("mktemp -d /run/moss-bwrap.XXXXXX");
+    expect(install).toContain('install -m 0644 "$work/moss-bwrap" "$BWRAP_PROFILE_TARGET"');
+    expect(install).not.toContain('.new"');
+    // A dpkg trigger runs the script again as `triggered`.
+    expect(install).toContain('if [ "${1:-}" = triggered ]; then');
     const remove = renderLinux("packaging/linux/after-remove.sh");
     // Removed with the last MOSS package only.
     expect(remove).toContain("BWRAP_PROFILE_DEST='/etc/apparmor.d/moss-bwrap'");
     expect(remove).toContain("OTHER_INSTALLED=1");
+  });
+
+  test("the docs' security page carries the same profile text, to save by hand, and the disclosure sentence", () => {
+    const install = renderLinux("packaging/linux/after-install.sh");
+    const body = install.slice(install.indexOf("<<'BWRAP_PROFILE'\n") + "<<'BWRAP_PROFILE'\n".length, install.indexOf("\nBWRAP_PROFILE\n  if apparmor_parser"));
+    expect(body.length).toBeGreaterThan(500);
+    const page = readFileSync(join(ROOT, "services", "site", "content", "docs", "security.md"), "utf8");
+    expect(page).toContain(body);
+    expect(page).toContain("On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this computer, and it is removed when the last MOSS package is removed.");
+    for (const file of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) {
+      const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { description: string }; rpm: { description: string } };
+      for (const d of [cfg.deb.description, cfg.rpm.description]) expect(d.replace(/\s+/g, " ")).toContain("On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this computer, and it is removed when the last MOSS package is removed.");
+    }
+  });
+
+  test("the deb watches /etc/apparmor.d (a dpkg trigger), for both apps", () => {
+    for (const file of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) {
+      const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { fpm?: string[] } };
+      expect(cfg.deb.fpm, file).toContain("--deb-interest-noawait=/etc/apparmor.d");
+    }
+  });
+
+  test("the shell's test for 'another profile attaches to bwrap' and the engine's agree on every line", () => {
+    if (process.platform === "win32") return;
+    const install = renderLinux("packaging/linux/after-install.sh");
+    const re = /BWRAP_ATTACH_RE='([^\n]*)'\n/.exec(install)![1]!;
+    const lines = [
+      "profile bwrap /usr/bin/bwrap flags=(attach_disconnected,mediate_deleted) {", "/usr/bin/bwrap {", "/usr/bin/bwrap flags=(unconfined) {",
+      "profile x /{,usr/}bin/bwrap {", "  profile moss @{bin}/bwrap flags=(complain) {", 'profile x "/usr/bin/bwrap" {', "\t/usr/bin/bwrap",
+      "  /usr/bin/bwrap ix,", "  /usr/bin/bwrap Px -> flatpak,", "# profile x /usr/bin/bwrap {", "profile bwrap {", "profile x /usr/bin/bwrapper {", "profile x /usr/bin/other flags=(unconfined) {",
+    ];
+    for (const line of lines) {
+      const shell = spawnSync("grep", ["-qE", re], { input: `${line}\n`, encoding: "utf8" }).status === 0;
+      expect(shell, line).toBe(BWRAP_ATTACH.test(`${line}\n`));
+    }
+  });
+
+  test("the shell function that looks for another profile skips our own file and backups, and sees Ubuntu's", () => {
+    if (process.platform === "win32") return;
+    const install = renderLinux("packaging/linux/after-install.sh");
+    const fn = install.slice(install.indexOf("# --- bwrap_other_profile begin"), install.indexOf("# --- bwrap_other_profile end"));
+    const dir = mkdtempSync(join(tmpdir(), "mq15-aa-"));
+    try {
+      const run = (): number => {
+        const script = `BWRAP_PROFILE_TARGET='${dir}/moss-bwrap'\nBWRAP_ATTACH_RE='${/BWRAP_ATTACH_RE='([^\n]*)'\n/.exec(install)![1]}'\n${fn.replaceAll("/etc/apparmor.d/*", `${dir}/*`)}\nbwrap_other_profile`;
+        return spawnSync("bash", ["-c", script], { encoding: "utf8" }).status ?? -1;
+      };
+      writeFileSync(join(dir, "moss-bwrap"), "profile moss-bwrap /usr/bin/bwrap {\n}\n");
+      writeFileSync(join(dir, "bwrap.dpkg-old"), "profile x /usr/bin/bwrap {\n}\n");
+      writeFileSync(join(dir, "chromium"), "profile chromium /usr/bin/chromium {\n  /usr/bin/bwrap ix,\n}\n");
+      expect(run()).toBe(1);
+      writeFileSync(join(dir, "bwrap-userns-restrict"), "abi <abi/4.0>,\nprofile bwrap /usr/bin/bwrap flags=(attach_disconnected) {\n}\n");
+      expect(run()).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("the bundled plugins go in every app's resources/plugins (the registry's bundledDirs), beside resources/daemon, from the staged tracked files", () => {
