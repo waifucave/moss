@@ -976,23 +976,28 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // is refused entering the scratch folder (cwd_unusable) as the account; that account is healed on the spot (its explicit denies taken
     // off the MOSS home, then a launch in its scratch folder proves it) and the command runs once more on another account.
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
-    const sid = ps("(Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' } | Select-Object -First 1).SID.Value");
+    const named = ps("$u = Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' } | Select-Object -First 1; \"$($u.Name)|$($u.SID.Value)\"").split("|");
+    const [account, sid] = [named[0]!, named[1]!];
     expect(sid).toMatch(/^S-1-5-21-/);
-    const denies = (): string => ps(`(Get-Acl -LiteralPath '${moss}').Access | Where-Object { $_.AccessControlType -eq 'Deny' -and $_.IsInherited -eq $false -and $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq '${sid}' } | ForEach-Object { 'deny' }`);
-    // The two entries a per-exec stamp writes (srt-win acl.rs): FILE_ALL, inheritable, on the denied folder; FILE_DELETE_CHILD, inheritable, on its parent.
-    expect(Bun.spawnSync(["icacls", moss, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+    // The explicit DENY entries the account has on the MOSS home, read back from icacls (one line per entry, `<name>:(DENY)(OI)(CI)(...)`).
+    const deniedOn = (d: string): string => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().split(/\r?\n/)
+      .filter((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && l.includes("(DENY)") && !l.includes("(I)")).join("\n");
+    const denies = (): string => [moss, scratch].map(deniedOn).join("");
+    // The entries a per-exec stamp writes (srt-win acl.rs): FILE_ALL, inheritable, on each denied folder (the MOSS home, and the scratch folder
+    // itself, which is what the launcher can't enter: the one that bit in run 141509852232); FILE_DELETE_CHILD, inheritable, on the parent.
+    for (const d of [moss, scratch]) expect(Bun.spawnSync(["icacls", d, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
     expect(Bun.spawnSync(["icacls", home, "/deny", `*${sid}:(OI)(CI)(DC)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
-    expect(denies()).toContain("deny");
+    expect(denies(), `icacls says: ${Bun.spawnSync(["icacls", scratch], { stdout: "pipe" }).stdout.toString().slice(0, 600)}`).not.toBe("");
     const here: string[] = [];
     try {
       // The pool has four accounts: commands in a row reach each of them; every one must run, the planted one included, and it must be
       // healed (its deny gone) once a command has run on it again.
-      for (let i = 0; i < 14 && denies().includes("deny"); i++) {
+      for (let i = 0; i < 14 && denies() !== ""; i++) {
         const r = await call(tools.Bash!, { command: "echo plain-ok" });
         here.push(r.text.trim().slice(0, 160));
       }
     } finally {
-      for (const d of [moss, home]) Bun.spawnSync(["icacls", d, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
+      for (const d of [moss, scratch, home]) Bun.spawnSync(["icacls", d, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
     }
     console.log(`[e2e] after a planted deny for ${sid}: ${JSON.stringify(here)}`);
     for (const t of here) expect(t).toContain("plain-ok");
