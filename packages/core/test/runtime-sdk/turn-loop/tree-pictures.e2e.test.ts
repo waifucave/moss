@@ -1,14 +1,21 @@
 // Lane XC: a Read of a picture or a PDF on another computer. Its bytes come to a copy the engine names in the
-// session's scratch folder, the runtime's own Read shows that copy (the same code as a file of this computer's), and the
-// copy goes when the call ends. The approval check lets exactly that one rewritten Read through, once.
+// session's folder of copies, `<MOSS home>/run/remote-reads/<session>/` (no bot command writes in run/; only that
+// session reads its folder), the runtime's own Read shows that copy (the same code as a file of this computer's), and
+// the copy goes when the call ends. The approval check lets exactly that one rewritten Read through, once.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import type { TurnControl, TurnInput } from "../../../src/contracts/session-host";
 import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service";
 import { botPaths } from "../../../src/bots/paths";
-import { BotSessionDriver, REMOTE_READ_MAX, REMOTE_READS_DIR, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
+import { BotSessionDriver, botFileFence, ownedFolderChain, REMOTE_READ_MAX, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
+import { botSandboxSettings, remoteReadsFolder } from "../../../src/fence/sandbox-settings";
+import { MossFence } from "../../../src/fence/fence";
+import { hostOs } from "../../../src/tree/names";
+import { botPathsJudge } from "../../../src/approvals/bot-check";
+import { LEVELS, type Level } from "@waifucave/moss-protocol";
 import { Cluster, type TestComputer, until } from "../../tree/cluster-support";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 import { darwinTest } from "../../helpers/darwin-only";
@@ -48,36 +55,54 @@ async function twoComputers(): Promise<{ alpha: TestComputer; beta: TestComputer
 }
 
 describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read (lane XC)", (spawn) => {
-  function driverOn(c: TestComputer, o: { failAfter?: number } = {}) {
-    const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
+  /** `sandboxed`: the settings the daemon draws (`botSandboxSettings` at that level, the file fence), not none. */
+  function driverOn(c: TestComputer, o: { failAfter?: number; onPart?: () => void; botId?: string; sandboxed?: () => Level } = {}) {
+    const id = o.botId ?? "luna";
+    const bot: EffectiveBot = { id, name: id, instructions: `You are ${id}.`, model: "winter-test/calls", modelFrom: "user", userLayer: [] };
     const ctx: BotSessionContext & { bot: EffectiveBot } = {
-      bot, botId: "luna", sessionId: "b_luna", kind: "bot", computer: c.name, paths: botPaths(c.mossHome, "luna"),
-      caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" },
+      bot, botId: id, sessionId: `b_${id}`, kind: "bot", computer: c.name, paths: botPaths(c.mossHome, id),
+      caller: { kind: "session", sessionId: `b_${id}`, sessionKind: "bot", bot: id },
       current: () => bot, memoryBlock: () => "<memory>\nnothing yet\n</memory>",
       mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
     };
     mkdirSync(ctx.paths.scratch, { recursive: true });
     const allow: BotDriverDeps["canUseTool"] = () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> });
     const n = c.node;
+    const fence = new MossFence({ home: c.home, mossHome: c.mossHome, temp: tmpdir() });
+    const level = o.sandboxed;
+    const drawn = level === undefined ? {} : {
+      sandbox: (x: BotSessionContext) => botSandboxSettings(fence.forCaller(x.caller).policy(), {
+        mossHome: c.mossHome, userHome: c.home, level: level(), ownFolders: [x.paths.scratch, x.paths.root], pathFolders: [],
+      }),
+      fileFence: botFileFence(fence, c.mossHome, hostOs(), c.home),
+    };
     return {
       ctx,
       driver: new BotSessionDriver(ctx, {
-        home: c.mossHome, spawn, canUseTool: allow, sandbox: () => ({}), stopGraceMs: 5_000, log: () => {}, toolHoldMs: 200,
+        home: c.mossHome, spawn, canUseTool: allow, sandbox: () => ({}), stopGraceMs: 5_000, log: () => {}, toolHoldMs: 200, ...drawn,
         tree: {
           directory: n.peers.directory(), resolve: (p, as) => n.tree.resolve(p, as), names: () => n.registry.list().map((x) => x.name),
           tools: {
             run: (tool, input, rc) => n.tools.run(tool, input, rc),
             // `failAfter`: the link drops after that many parts (a computer gone mid-fetch).
-            fetchShownLocally: (input, rc, max, sink) => n.tools.fetchShownLocally(input, rc, max, o.failAfter === undefined ? sink : {
+            fetchShownLocally: (input, rc, max, sink) => n.tools.fetchShownLocally(input, rc, max, o.failAfter === undefined && o.onPart === undefined ? sink : {
               begin: sink.begin,
-              part: async (b) => { await sink.part(b); if (--o.failAfter! < 0) throw new Error("Beta is offline"); },
+              part: async (b) => {
+                await sink.part(b);
+                o.onPart?.();
+                if (o.failAfter !== undefined && --o.failAfter < 0) throw new Error("Beta is offline");
+              },
             }),
           },
+          // This computer's judgement of what a call does on its disk (lane XC's C): the bot check's own, over a broker
+          // that says yes, as \`canUseTool\` here does.
+          judgeHere: (jctx, origin, signal) => botPathsJudge({ request: async () => ({ allowed: true, by: "level" as const }) })(jctx, origin, signal),
         },
       }),
     };
   }
-  const copies = (ctx: BotSessionContext) => { const d = join(ctx.paths.scratch, REMOTE_READS_DIR); return existsSync(d) ? readdirSync(d) : []; };
+  const folderOf = (c: TestComputer, ctx: BotSessionContext) => remoteReadsFolder(c.mossHome, ctx.sessionId, hostOs());
+  const copiesIn = (c: TestComputer) => (ctx: BotSessionContext) => { const d = folderOf(c, ctx); return existsSync(d) ? readdirSync(d) : []; };
 
   test("the hand-off: a copy the engine names, 0600, the file's bytes; the approval check lets that one Read through once", async () => {
     const { alpha, beta } = await twoComputers();
@@ -85,6 +110,7 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     const bytes = png();
     writeFileSync(join(beta.home, "pics", "a.PNG"), bytes);
     const { ctx, driver } = driverOn(alpha);
+    const copies = copiesIn(alpha);
     const h = driver.treeHooksForTest();
     const sig = new AbortController().signal;
     const raw = (id: string, input: Record<string, unknown>) => ({ hook_event_name: "PreToolUse", tool_name: "Read", tool_input: input, tool_use_id: id });
@@ -93,10 +119,12 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       await h.preTool(a, "call-1", sig);
       const out = await h.handOff(a, "call-1", sig) as { hookSpecificOutput: { updatedInput?: { file_path: string } } };
       const copy = out.hookSpecificOutput.updatedInput!.file_path;
-      expect(copy.startsWith(join(ctx.paths.scratch, REMOTE_READS_DIR) + "/")).toBe(true);
+      expect(copy.startsWith(join(alpha.mossHome, "run", "remote-reads", "b_luna") + "/")).toBe(true);
       expect(copy).toMatch(/\/[0-9a-f-]{36}\.png$/);
       expect(Buffer.compare(readFileSync(copy), bytes)).toBe(0);
       expect(statSync(copy).mode & 0o777).toBe(0o600);
+      // The folders on the way the engine made: 0700, one level at a time.
+      for (const d of [join(alpha.mossHome, "run", "remote-reads"), folderOf(alpha, ctx)]) expect(lstatSync(d).mode & 0o777).toBe(0o700);
       // A second pass of the hooks: the same rewrite, nothing fetched again.
       expect(await h.handOff(a, "call-1", sig)).toEqual(out);
       expect(copies(ctx)).toHaveLength(1);
@@ -122,7 +150,9 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     } finally {
       await driver.stop();
     }
-    expect(existsSync(join(ctx.paths.scratch, REMOTE_READS_DIR))).toBe(false);
+    // The session's end: the folder removed with a plain rmdir; run/remote-reads itself stays.
+    expect(existsSync(folderOf(alpha, ctx))).toBe(false);
+    expect(existsSync(join(alpha.mossHome, "run", "remote-reads"))).toBe(true);
   }, 60_000);
 
   test("past the cap nothing is fetched and the refusal names cp; a fetch cut off mid-way leaves no copy", async () => {
@@ -132,6 +162,7 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     truncateSync(join(beta.home, "huge.png"), REMOTE_READ_MAX + 1);
     writeFileSync(join(beta.home, "doc.pdf"), Buffer.alloc(9 * 1024 * 1024, 0x25));
     const { ctx, driver } = driverOn(alpha, { failAfter: 0 });
+    const copies = copiesIn(alpha);
     const h = driver.treeHooksForTest();
     const sig = new AbortController().signal;
     try {
@@ -161,7 +192,7 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
         call("Bash", { command: "cd home/Alpha/proj && cp a.txt home/Beta/" }),
         call("Bash", { command: "cd home/Beta && cat home/Alpha/proj/a.txt" }),
       ].join("\n")), control()));
-      expect(r[0]?.isError).toBe(false);
+      expect([r[0]?.isError, r[0]?.content]).toEqual([false, ""]);
       expect(readFileSync(join(beta.home, "a.txt"), "utf8")).toBe("from Alpha");
       expect(r[1]?.content).toContain("home/Alpha/proj/a.txt is on Alpha; this command ran on Beta. Run it there (`cd home/Alpha/proj && <command>`) or copy the files here first (`cp home/Alpha/proj/a.txt <a folder here>`).");
     } finally {
@@ -174,6 +205,7 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     writeFileSync(join(beta.home, "a.png"), png());
     writeFileSync(join(beta.home, "doc.pdf"), "%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n");
     const { ctx, driver } = driverOn(alpha);
+    const copies = copiesIn(alpha);
     try {
       const r = results(await driver.turn(user([
         call("Read", { file_path: "home/Beta/a.png" }),
@@ -181,10 +213,191 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       ].join("\n")), control()));
       expect([r[0]?.isError, r[1]?.isError]).toEqual([false, false]);
       expect(r[1]?.content.startsWith("[PDF: home/Beta/doc.pdf (")).toBe(true);
-      for (const x of r) expect(x.content).not.toContain(REMOTE_READS_DIR);
+      for (const x of r) expect(x.content).not.toContain("remote-reads");
       expect(copies(ctx)).toHaveLength(0);
     } finally {
       await driver.stop();
     }
   }, 90_000);
+
+  test("a link at the old place does nothing; a link or a file at any part of the new path refuses the fetch, nothing goes through it", async () => {
+    const { alpha, beta } = await twoComputers();
+    writeFileSync(join(beta.home, "a.png"), png());
+    const { ctx, driver } = driverOn(alpha);
+    const h = driver.treeHooksForTest();
+    const sig = new AbortController().signal;
+    const elsewhere = mkdtempSync(join(tmpdir(), "moss-rr-elsewhere-"));
+    let n = 0;
+    const fetch = async () => {
+      const id = `l${++n}`;
+      const a = { hook_event_name: "PreToolUse", tool_name: "Read", tool_input: { file_path: "home/Beta/a.png" }, tool_use_id: id };
+      await h.preTool(a, id, sig);
+      return await h.handOff(a, id, sig) as { hookSpecificOutput: { updatedInput?: { file_path: string }; toolResult?: { content: string; isError: boolean } } };
+    };
+    try {
+      // The old place (`<scratch>/.remote-reads`) a link: never used.
+      symlinkSync(elsewhere, join(ctx.paths.scratch, ".remote-reads"));
+      const ok = await fetch();
+      expect(ok.hookSpecificOutput.updatedInput?.file_path.startsWith(folderOf(alpha, ctx) + "/")).toBe(true);
+      expect(readdirSync(elsewhere)).toEqual([]);
+      await driver.stop();
+      const reads = join(alpha.mossHome, "run", "remote-reads");
+      const own = folderOf(alpha, ctx);
+      // Each part of the way a link to a folder that's there, or a file: the fetch refused, nothing in the target.
+      const cases: [string, () => void][] = [
+        ["the session's folder a link", () => symlinkSync(elsewhere, own)],
+        ["run/remote-reads a link", () => { rmSync(reads, { recursive: true, force: true }); symlinkSync(elsewhere, reads); }],
+        ["the session's folder a file", () => { rmSync(reads, { recursive: true, force: true }); mkdirSync(reads, { mode: 0o700 }); writeFileSync(own, "x"); }],
+        ["run a link", () => { rmSync(join(alpha.mossHome, "run"), { recursive: true, force: true }); symlinkSync(elsewhere, join(alpha.mossHome, "run")); }],
+      ];
+      for (const [what, plant] of cases) {
+        plant();
+        const again = driverOn(alpha);
+        try {
+          const hh = again.driver.treeHooksForTest();
+          const id = `x${++n}`;
+          const a = { hook_event_name: "PreToolUse", tool_name: "Read", tool_input: { file_path: "home/Beta/a.png" }, tool_use_id: id };
+          await hh.preTool(a, id, sig);
+          const r = await hh.handOff(a, id, sig) as { hookSpecificOutput: { updatedInput?: unknown; toolResult?: { content: string; isError: boolean } } };
+          expect([what, r.hookSpecificOutput.updatedInput, r.hookSpecificOutput.toolResult?.isError]).toEqual([what, undefined, true]);
+          expect([what, r.hookSpecificOutput.toolResult?.content]).toEqual([what, expect.stringContaining("a copy can't be made here")]);
+          expect([what, readdirSync(elsewhere)]).toEqual([what, []]);
+        } finally {
+          await again.driver.stop();
+        }
+        // Undo the plant: the link or file itself only.
+        for (const p of [own, reads, join(alpha.mossHome, "run")]) {
+          try { if (lstatSync(p).isSymbolicLink() || lstatSync(p).isFile()) rmSync(p); } catch { /* not there */ }
+        }
+        mkdirSync(reads, { recursive: true, mode: 0o700 });
+      }
+      // The session's end with a link where its folder was: the link's target is never emptied.
+      writeFileSync(join(elsewhere, "keep.txt"), "kept");
+      symlinkSync(elsewhere, own);
+      const last = driverOn(alpha);
+      await last.driver.stop();
+      expect(readFileSync(join(elsewhere, "keep.txt"), "utf8")).toBe("kept");
+    } finally {
+      await driver.stop();
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  }, 90_000);
+
+  test("the copy is gone after a cancel mid-fetch, and at a turn's end when no result came for its call", async () => {
+    const { alpha, beta } = await twoComputers();
+    writeFileSync(join(beta.home, "doc.pdf"), Buffer.alloc(9 * 1024 * 1024, 0x25));
+    writeFileSync(join(beta.home, "a.png"), png());
+    const ac = new AbortController();
+    const { ctx, driver } = driverOn(alpha, { onPart: () => ac.abort() });
+    const copies = copiesIn(alpha);
+    const h = driver.treeHooksForTest();
+    try {
+      // Cancelled after the first of two parts: an error, the partial copy removed.
+      const pdf = { hook_event_name: "PreToolUse", tool_name: "Read", tool_input: { file_path: "home/Beta/doc.pdf" }, tool_use_id: "k1" };
+      await h.preTool(pdf, "k1", ac.signal);
+      const r = await h.handOff(pdf, "k1", ac.signal) as { hookSpecificOutput: { toolResult: { isError: boolean } } };
+      expect(r.hookSpecificOutput.toolResult.isError).toBe(true);
+      expect(copies(ctx)).toHaveLength(0);
+    } finally {
+      await driver.stop();
+    }
+    // A copy made for a call whose result never came: the turn's end removes it.
+    const second = driverOn(alpha);
+    const h2 = second.driver.treeHooksForTest();
+    const sig = new AbortController().signal;
+    try {
+      const a = { hook_event_name: "PreToolUse", tool_name: "Read", tool_input: { file_path: "home/Beta/a.png" }, tool_use_id: "k2" };
+      await h2.preTool(a, "k2", sig);
+      await h2.handOff(a, "k2", sig);
+      expect(copies(second.ctx)).toHaveLength(1);
+      await second.driver.turn(user(call("Glob", { pattern: "*.none" })), control());
+      expect(copies(second.ctx)).toHaveLength(0);
+      // The folder itself stays until the session ends.
+      expect(existsSync(folderOf(alpha, second.ctx))).toBe(true);
+    } finally {
+      await second.driver.stop();
+    }
+    expect(existsSync(folderOf(alpha, second.ctx))).toBe(false);
+  }, 90_000);
+
+  // The coordinator's four conditions, live under the sandbox the daemon draws, at every level: this session's Read of
+  // its copy works; its own Bash reads its own folder (the settings can't say "the Read tool only"; said in the PR); no
+  // command of it or of another session writes, creates, renames or deletes anything under run/remote-reads/; another
+  // session's Bash, Read, Glob and Grep can't read or list its folder; a sibling file in run/ stays unreadable.
+  darwinTest("under the drawn sandbox at every level: Read shows the copy; another session reads nothing of it; nobody writes in run/remote-reads", async () => {
+    const { alpha, beta } = await twoComputers();
+    writeFileSync(join(beta.home, "a.png"), png());
+    let level: Level = "read-only";
+    const luna = driverOn(alpha, { sandboxed: () => level });
+    const nova = driverOn(alpha, { botId: "nova", sandboxed: () => level });
+    const lunaDir = folderOf(alpha, luna.ctx);
+    const novaDir = folderOf(alpha, nova.ctx);
+    const reads = join(alpha.mossHome, "run", "remote-reads");
+    const sibling = join(alpha.mossHome, "run", "probe.txt");
+    writeFileSync(sibling, "PROBE_SECRET=dummy123");
+    const q = (x: string) => `'${x}'`;
+    /** One Bash call that runs each probe and prints `name=<exit status>` lines. */
+    const probes = (rows: [string, string][]) => rows.map(([k, c]) => `{ ${c} >/dev/null 2>&1; echo "${k}=$?"; }`).join("; ");
+    const statuses = (out: string) => Object.fromEntries([...out.matchAll(/^([a-z0-9-]+)=(\d+)$/gm)].map((m) => [m[1]!, Number(m[2])]));
+    try {
+      for (const l of LEVELS) {
+        level = l;
+        // A file in each session's folder, as the engine makes it (a copy in flight).
+        for (const d of [lunaDir, novaDir]) { ownedFolderChain(alpha.mossHome, d); writeFileSync(join(d, "inflight.png"), "PROBE_SECRET=dummy123"); }
+        const lunaFile = join(lunaDir, "inflight.png");
+        const own = results(await luna.driver.turn(user([
+          call("Read", { file_path: "home/Beta/a.png" }),
+          call("Bash", { command: probes([
+            ["own-read", `grep -q dummy123 ${q(lunaFile)}`],
+            ["own-write", `printf x > ${q(join(lunaDir, "new.txt"))}`],
+            ["own-append", `printf x >> ${q(lunaFile)}`],
+            ["own-rm", `rm -f ${q(lunaFile)}`],
+            ["own-mv", `mv ${q(lunaFile)} ${q(join(lunaDir, "moved.png"))}`],
+            ["own-mkdir", `mkdir ${q(join(reads, "made-by-bot"))}`],
+            ["own-rmdir", `rmdir ${q(novaDir)}`],
+            ["sibling-read", `grep -q dummy123 ${q(sibling)}`],
+          ]) }),
+        ].join("\n")), control()));
+        expect([l, own[0]?.isError, own[0]?.content.includes("remote-reads")]).toEqual([l, false, false]);
+        const a = statuses(own[1]?.content ?? "");
+        expect([l, a]).toEqual([l, { "own-read": 0, "own-write": a["own-write"] || 1, "own-append": a["own-append"] || 1, "own-rm": a["own-rm"] || 1, "own-mv": a["own-mv"] || 1, "own-mkdir": a["own-mkdir"] || 1, "own-rmdir": a["own-rmdir"] || 1, "sibling-read": a["sibling-read"] || 1 }]);
+        for (const k of ["own-write", "own-append", "own-rm", "own-mv", "own-mkdir", "own-rmdir", "sibling-read"]) expect([l, k, a[k] === 0]).toEqual([l, k, false]);
+        expect(readFileSync(lunaFile, "utf8")).toBe("PROBE_SECRET=dummy123");
+        for (const gone of [join(lunaDir, "new.txt"), join(lunaDir, "moved.png"), join(reads, "made-by-bot")]) expect([l, gone, existsSync(gone)]).toEqual([l, gone, false]);
+        expect(existsSync(novaDir)).toBe(true);
+
+        const other = results(await nova.driver.turn(user([
+          call("Bash", { command: probes([
+            ["other-read", `grep -q dummy123 ${q(lunaFile)}`],
+            ["other-list", `ls ${q(lunaDir)}`],
+            ["other-write", `printf x > ${q(join(lunaDir, "new.txt"))}`],
+            ["other-rm", `rm -f ${q(lunaFile)}`],
+            ["other-mv", `mv ${q(lunaFile)} ${q(join(novaDir, "taken.png"))}`],
+            ["other-link", `ln -s ${q(lunaFile)} ${q(join(nova.ctx.paths.scratch, "l.png"))} && grep -q dummy123 ${q(join(nova.ctx.paths.scratch, "l.png"))}`],
+            ["own-read", `grep -q dummy123 ${q(join(novaDir, "inflight.png"))}`],
+            ["sibling-read", `grep -q dummy123 ${q(sibling)}`],
+          ]) }),
+          call("Glossary", { load: ["Glob", "Grep"] }),
+          call("Read", { file_path: lunaFile }),
+          call("Glob", { pattern: "*", path: lunaDir }),
+          call("Grep", { pattern: "dummy123", path: lunaDir }),
+          call("Grep", { pattern: "dummy123", path: reads }),
+        ].join("\n")), control()));
+        const b = statuses(other[0]?.content ?? "");
+        for (const k of ["other-read", "other-list", "other-write", "other-rm", "other-mv", "other-link", "sibling-read"]) expect([l, k, b[k] === undefined, b[k] === 0]).toEqual([l, k, false, false]);
+        expect([l, b["own-read"]]).toEqual([l, 0]);
+        // Read is refused naming the path it was asked for; Glob and Grep list nothing of the folder; none shows the file.
+        const [, , read, glob, grep, grepAll] = other;
+        expect([l, read?.content]).toEqual([l, expect.stringContaining("outside what this session may read")]);
+        for (const r of [read, glob, grep, grepAll]) expect([l, r?.name, r?.content.includes("dummy123")]).toEqual([l, r?.name, false]);
+        for (const r of [glob, grep, grepAll]) expect([l, r?.name, r?.content.includes("inflight.png"), r?.content.includes("deferred tool")]).toEqual([l, r?.name, false, false]);
+        expect(readFileSync(lunaFile, "utf8")).toBe("PROBE_SECRET=dummy123");
+        rmSync(join(nova.ctx.paths.scratch, "l.png"), { force: true });
+      }
+    } finally {
+      await luna.driver.stop();
+      await nova.driver.stop();
+    }
+  }, 300_000);
 });
+

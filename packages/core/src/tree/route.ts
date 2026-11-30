@@ -198,6 +198,12 @@ export class TreeRouter {
       if (anywhere !== null && "here" in anywhere) {
         this.#treeCwd = undefined;
         const rest = m[6]?.trim();
+        // `cd <a folder here> && cp|mv …` with an end on another computer: the transfer goes from that folder (its
+        // relative paths are the folder's), by the direct path, judged on this computer as the bot's own Read (and for
+        // a move its Write) of what leaves and its Write of what lands (tools.ts `#transfer`).
+        const away = rest ? this.#transferAway(rest, folder) : null;
+        if (away !== null && "refused" in away) return { kind: "refused", reason: away.refused };
+        if (away !== null) return { kind: "other", computer: away.other, online: away.online, cwd: folder };
         return { kind: "here", input: { ...i, command: `cd ${shellQuote(anywhere.here)}${rest ? ` ${m[5]} ${rest}` : ""}` } };
       }
       const p = anywhere !== null && "other" in anywhere ? anywhere : this.#bashPlace(folder, true);
@@ -214,12 +220,9 @@ export class TreeRouter {
         const rest = m[6]?.trim();
         // `cd <a folder here> && cp|mv …` with an end on another computer: the transfer goes from that folder (its
         // relative paths are the folder's), by the direct path.
-        const t = rest ? transferParse(rest, folder) : null;
-        if (t !== null && "refused" in t) return { kind: "refused", reason: t.refused };
-        if (t !== null) {
-          const away = [...t.sources.map((x) => (x.glob ? x.path.slice(0, x.path.lastIndexOf("/")) : x.path)), t.to].map((x) => this.#place(x)).find((e): e is { other: string; online: boolean } => e !== null && "other" in e);
-          if (away) return { kind: "other", computer: away.other, online: away.online, cwd: folder };
-        }
+        const away = rest ? this.#transferAway(rest, folder) : null;
+        if (away !== null && "refused" in away) return { kind: "refused", reason: away.refused };
+        if (away !== null) return { kind: "other", computer: away.other, online: away.online, cwd: folder };
         return { kind: "here", input: { ...i, command: `cd ${shellQuote(p.here)}${rest ? ` ${m[5]} ${rest}` : ""}` } };
       }
       return { kind: "other", computer: p.other, online: p.online, ...(this.#treeCwd === undefined ? {} : { cwd: this.#treeCwd }) };
@@ -263,6 +266,16 @@ export class TreeRouter {
       }
     }
     return LOCAL;
+  }
+
+  /** A `cp` or `mv` (`rest`, its relative paths `folder`'s) with an end on another computer: that computer; its
+   *  refusal; or null (not a transfer, or every end here). */
+  #transferAway(rest: string, folder: string): { other: string; online: boolean } | { refused: string } | null {
+    const t = transferParse(rest, folder);
+    if (t === null) return null;
+    if ("refused" in t) return t;
+    const ends = [...t.sources.map((x) => (x.glob ? x.path.slice(0, x.path.lastIndexOf("/")) : x.path)), t.to].map((x) => this.#place(x));
+    return ends.find((e): e is { other: string; online: boolean } => e !== null && "other" in e) ?? null;
   }
 
   /** A call run in the session's folder on another computer. */
