@@ -96,7 +96,7 @@ export function heldMatcher(folder: string, denyWrite: readonly string[]): HeldM
   const literals = new Set<string>();
   const folderNames = win32.normalize(folder).split("\\").filter((n) => n !== "");
   for (const p of denyWrite) {
-    if (!GLOB.test(p)) { if (under(p, folder) && fold(p) !== fold(folder)) literals.add(fold(p)); else if (fold(p) === fold(folder)) return { why: `${folder} is itself a place the sandbox holds` }; continue; }
+    if (!GLOB.test(p)) { if (under(p, folder) && fold(p) !== fold(folder)) literals.add(fold(win32.relative(folder, p))); else if (fold(p) === fold(folder)) return { why: `${folder} is itself a place the sandbox holds` }; continue; }
     const parts = win32.normalize(p).split("\\").filter((n) => n !== "");
     const first = parts.findIndex((x) => GLOB.test(x));
     const prefix = parts.slice(0, first);
@@ -329,11 +329,11 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   let knownOver = false;
   const held = (names: readonly string[], p: string) => s.held.has(fold(p)) || s.matcher.matches(names);
   const unreadable: { dir: string; id: string }[] = [];
-  const read = (dir: string, names: string[], isKnown: boolean, id: string): void => {
+  const read = (dir: string, names: string[], isKnown: boolean, parentId: string): void => {
     const listed = fs.list(dir);
     // A known folder that can't be read leaves the folder unchecked; a new one (its maker may have closed it to the
     // person) goes whole.
-    if (listed === undefined) { if (isKnown) unchecked.push(`${dir} couldn't be read after the command`); else unreadable.push({ dir, id }); return; }
+    if (listed === undefined) { if (isKnown) unchecked.push(`${dir} couldn't be read after the command`); else unreadable.push({ dir, id: parentId }); return; }
     for (const e of listed) {
       if (isKnown) knownLeft--; else newLeft--;
       const p = win32.join(dir, e.name);
@@ -350,7 +350,13 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
       if (st.dev !== s.dev) { unchecked.push(`${p} is on another volume`); continue; }
       // The start's folders held whole are checked by their identity, never walked.
       if (s.whole.has(fold(p)) && s.held.get(fold(p))?.id === id) continue;
-      if (s.known.has(id)) knownQ.push({ dir: p, names: n, id });
+      if (s.known.has(id)) {
+        // One of the person's folders, renamed by the command (§3): checked as known, never moved aside, and said once
+        // at the top of what moved (its parent is where it was).
+        const was = s.known.get(id)!;
+        if (fold(was) !== fold(p) && fold(s.known.get(parentId) ?? "") === fold(dir) && said.length < 50) said.push(`moss: ${was} was moved to ${p} by the command`);
+        knownQ.push({ dir: p, names: n, id });
+      }
       else newQ.push({ dir: p, names: n, id });
     }
   };

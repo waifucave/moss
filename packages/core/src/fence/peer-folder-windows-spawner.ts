@@ -14,6 +14,7 @@ import { win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { fenceContextFor, type Fence, type FenceContext } from "../contracts/fence";
 import { ffiLib, ffiPtr } from "../platform/ffi";
+import type { SpellingOptions } from "./spelling";
 import { minimalChildEnv } from "./win-sandbox";
 import { checkAfter, heldMatcher, judgeable, peerEndOf, recordStart, REAL_WIN_FS, type StartRecord, type WalkLimits, type WinFs } from "./peer-folder-windows";
 import { peerFence, type PeerWriteFolder } from "./peer-floor";
@@ -132,6 +133,8 @@ export interface PeerFolderWindowsOptions {
   readonly volume?: (driveRoot: string) => { fs: string; serial: bigint } | null;
   readonly fs?: WinFs;
   readonly limits?: WalkLimits;
+  /** The spelling check's long-name lookup (tests: the real one is `GetLongPathNameW`). */
+  readonly spelling?: SpellingOptions;
   readonly log?: (line: string) => void;
 }
 
@@ -139,7 +142,7 @@ export interface PeerFolderWindowsOptions {
 export async function prepareWinFolder(o: PeerFolderWindowsOptions, caller: Caller): Promise<{ start: StartRecord; qdir: string } | { why: string }> {
   const fs = o.fs ?? REAL_WIN_FS;
   const folder = o.folder.path;
-  if (!judgeable(folder)) return { why: `${folder} can't be judged by its spelling` };
+  if (!judgeable(folder, o.spelling)) return { why: `${folder} can't be judged by its spelling` };
   const drive = win32.parse(folder).root;
   if (!/^[A-Za-z]:\\$/.test(drive)) return { why: `${folder} isn't on a lettered drive` };
   const top = fs.lstat(folder);
