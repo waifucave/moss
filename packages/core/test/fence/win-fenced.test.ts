@@ -916,41 +916,98 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(text).not.toContain("launching");
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
-  test.skipIf(process.platform === "win32")("a command stopped under a whole-home deny leaves its account unable to enter its folder: the next command runs on another account, and that account is left out of the pool", async () => {
-    const m = machine();
-    const dir = mkdtempSync(join(tmpdir(), "ws-stop-dirty-"));
+  // A scripted launcher: launch N (1-based) runs the Nth line of `plan`: "hang", "27" (the launcher's own refusal to enter the folder),
+  // or "ok". Every launch's arguments are appended to `args`, one line each.
+  const scriptedLauncher = (dir: string, plan: readonly string[]): string => {
     const launcher = join(dir, "srt.sh");
-    // Launch 1 (stopped): hangs. Launch 2: the launcher's own refusal to enter the folder (a deny left by the killed one). After: starts.
-    writeFileSync(launcher, `#!/bin/sh
-n=0; [ -f "${dir}/n" ] && read n < "${dir}/n"; n=$((n+1)); echo $n > "${dir}/n"
-printf '%s\n' "$*" >> "${dir}/args"
-[ $n = 1 ] && /bin/sleep 30
-if [ $n = 2 ]; then echo '{"code":"cwd_unusable","cwd":"x","hresult":-2147024629,"exists":true,"driveType":3,"message":"m"}' >&2; exit 27; fi
-exit 0
-`);
+    const cases = plan.map((what, k) => `if [ $n = ${k + 1} ]; then ${what === "hang" ? "/bin/sleep 30; exit 0" : what === "27"
+      ? `echo '{"code":"cwd_unusable","cwd":"x","hresult":-2147024629,"exists":true,"driveType":3,"message":"m"}' >&2; exit 27` : "exit 0"}; fi`).join("\n");
+    writeFileSync(launcher, `#!/bin/sh\nn=0; [ -f "${dir}/n" ] && read n < "${dir}/n"; n=$((n+1)); echo $n > "${dir}/n"\nprintf '%s %s\\n' "$n" "$*" >> "${dir}/args"\n${cases}\nexit 0\n`);
     chmodSync(launcher, 0o755);
-    const exec = m.deps.exec;
-    const deps: WinFencedDeps = { ...m.deps, launcher, exec: (argv, o) => exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o) };
-    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    return launcher;
+  };
+  const launchesOf = (dir: string): string[] => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n"); } catch { return []; } };
+  const healing = (o: { tasklist?: string } = {}) => {
+    const m = machine();
+    const dir = mkdtempSync(join(tmpdir(), "ws-heal-"));
+    const removes: string[][] = [];
     let remades = 0;
     const remake = () => { remades++; for (const n of ["1", "2"]) m.files[`moss-sb-aaaaaa-${n}.gen`] = `${remades}${n}`.padEnd(32, "a"); };
+    const spawnerFor = (launcher: string) => {
+      const exec = m.deps.exec;
+      const deps: WinFencedDeps = { ...m.deps, launcher, exec: async (argv, x) => {
+        if (argv[0] === "icacls") { removes.push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
+        if (argv[0] === "tasklist") return { code: 0, stdout: o.tasklist ?? "", stderr: "" };
+        return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, x);
+      } };
+      return winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    };
+    const journal = (n: string) => join(m.fence.mossHome, "run", "win-denies", `moss-sb-aaaaaa-${n}.json`);
+    return { m, dir, removes, remake, spawnerFor, journal };
+  };
+  test.skipIf(process.platform === "win32")("a command stopped under a whole-home deny leaves its account unable to enter its folder: the next lease finds it can't be healed, so the command runs on another account and that account stays out of the pool", async () => {
+    const h = healing();
+    // Launch 1 (stopped): hangs. 2: the heal's proof launch, refused on entering its folder (the deny stays). After: starts.
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["hang", "27"]));
     const stopped = new AbortController();
-    setTimeout(() => stopped.abort(), 400);
-    expect((await s.run({ ...runOf(m.home), timeoutMs: 20_000, signal: stopped.signal })).kind).toBe("timeout");
-    remake();
-    const second = await s.run({ ...runOf(m.home), timeoutMs: 10_000 });
-    expect(second).toMatchObject({ kind: "exited", code: 0 });
-    remake();
-    const third = await s.run({ ...runOf(m.home), timeoutMs: 10_000 });
-    expect(third).toMatchObject({ kind: "exited", code: 0 });
-    const launches = readFileSync(join(dir, "args"), "utf8").trim().split("\n");
+    // Stopped once its launcher is running (a stop that came before it started would leave nothing stamped).
+    const watch = setInterval(() => { if (launchesOf(h.dir).length > 0) { clearInterval(watch); setTimeout(() => stopped.abort(), 200); } }, 20);
+    expect((await s.run({ ...runOf(h.m.home), timeoutMs: 20_000, signal: stopped.signal })).kind).toBe("timeout");
+    clearInterval(watch);
+    expect(existsSync(h.journal("1"))).toBe(true); // the killed launcher left its journal
+    h.remake();
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    h.remake();
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    const launches = launchesOf(h.dir);
     expect(launches).toHaveLength(4);
-    expect(launches[0]).toContain("moss-sb-aaaaaa-1"); // the stopped one
-    expect(launches[1]).toContain("moss-sb-aaaaaa-1"); // refused on entering its folder
-    expect(launches[2]).toContain("moss-sb-aaaaaa-2"); // the retry
-    expect(launches[3]).toContain("moss-sb-aaaaaa-2"); // later commands never go back to the left-out account
-    rmSync(dir, { recursive: true, force: true });
+    expect(launches.map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1", "2", "2"]); // the stopped one, its proof, then only the other
+    expect(h.removes.some((a) => a.includes("*S-1-5-21-1001"))).toBe(true);
+    rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
+  test.skipIf(process.platform === "win32")("a command refused with exit 27 and no mark at all (an engine restarted since) runs once more on another account; that account is healed at its next lease and is back in the pool", async () => {
+    const h = healing();
+    // Launch 1: refused with 27 (nothing journaled it). 2: the retry starts. 3: the proof launch after the heal. 4: the command.
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["27", "ok", "ok", "ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(existsSync(h.journal("1"))).toBe(true); // the faulty one is journaled, not left out
+    expect(h.removes).toHaveLength(0); // nothing is healed while it can't be leased: no command ran as it
+    h.remake();
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    const launches = launchesOf(h.dir);
+    expect(launches.map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "2", "1", "1"]); // refused, retried, proof, command: back on the healed one
+    const sidRemoves = h.removes.filter((a) => a.includes("*S-1-5-21-1001"));
+    expect(sidRemoves.length).toBeGreaterThan(0);
+    expect(sidRemoves.every((a) => a[2] === "/remove:d" && a.length === 4)).toBe(true); // argv, never a shell string
+    expect(h.removes.some((a) => a.includes("*S-1-5-21-1002"))).toBe(false);
+    expect(existsSync(h.journal("1"))).toBe(false);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("a heal is refused while the account is leased: the command runs on the other account and nothing is removed", async () => {
+    const h = healing();
+    mkdirSync(join(h.m.fence.mossHome, "run", "win-denies"), { recursive: true });
+    writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
+    const held = h.m.deps.leases().tryLock(poolStateFiles(h.m.deps.leasesDir, "moss-sb-aaaaaa-1").lock); // another command of that account runs
+    expect(held).not.toBeNull();
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["2"]);
+    expect(h.removes).toHaveLength(0);
+    expect(existsSync(h.journal("1"))).toBe(true);
+    held!.release();
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a heal is refused while a process runs as the account: nothing is removed, the account is left out and the command runs on the other", async () => {
+    const h = healing({ tasklist: '"srt-runner.exe","812","Services","0","9,000 K","Running","HOST\\moss-sb-aaaaaa-1","0:00:01","N/A"\r\n' });
+    mkdirSync(join(h.m.fence.mossHome, "run", "win-denies"), { recursive: true });
+    writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["2"]);
+    expect(h.removes).toHaveLength(0);
+    expect(existsSync(h.journal("1"))).toBe(true);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
   test("rule 8c's decision (lane WS8): a new protected root ends the command; a new match of a protected pattern is stamped for its account, live", () => {
     const sidecar = "C:\\h\\.moss\\projects\\p\\s9.provider-state.jsonl";
     expect(lateFenceStep({ freshReads: [], excludesGrew: false, sid: "S-1-5-21-9" })).toEqual({ kind: "none" });
