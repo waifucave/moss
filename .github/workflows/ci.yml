@@ -603,6 +603,8 @@ jobs:
           test -x /opt/moss/moss-app
           test -f /etc/apparmor.d/moss-code
           test -f /etc/apparmor.d/moss-app
+          # Both debs watch /etc/apparmor.d (a dpkg trigger), so the bwrap profile goes when another one for bwrap appears.
+          for deb in "$code" "$moss"; do dpkg-deb -I "$deb" triggers | grep -q '^interest-noawait /etc/apparmor.d$' || { echo "::error::$deb has no trigger on /etc/apparmor.d"; exit 1; }; done
           # The bot sandbox's bubblewrap profile, one file for both packages (after-install.sh).
           test -f /etc/apparmor.d/moss-bwrap
           grep -q 'profile moss-bwrap /usr/bin/bwrap' /etc/apparmor.d/moss-bwrap
@@ -646,8 +648,13 @@ jobs:
           sudo apt-get install -y -qq "./apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb" "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
           status=0
           bun scripts/release/stock-sandbox-check.ts || status=$?
+          # The release-upgrade case, through dpkg's own trigger (the debs watch /etc/apparmor.d): Ubuntu's profile for bwrap arrives and
+          # ours must go, or bwrap breaks for the whole machine; and back, and MOSS installed over Ubuntu's.
+          bash scripts/release/bwrap-upgrade-check.sh "$PWD/apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb" "$PWD/apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb" || status=$?
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the end"; exit 1; }
           sudo apt-get remove -y -qq moss moss-code
+          test ! -e /etc/apparmor.d/moss-bwrap || { echo "::error::the bwrap profile is still on disk after both packages are removed"; exit 1; }
+          ! sudo aa-status | grep -qx '   moss-bwrap' || { echo "::error::the bwrap profile is still loaded after both packages are removed"; exit 1; }
           exit $status
 
       # The two x64 debs, for `stock-ubuntu-26` (the same proof on a real 26.04 kernel, which this 24.04 runner can't give).

@@ -17,6 +17,7 @@ import { fenceContextFor } from "../contracts/fence";
 import type { MossFence } from "./fence";
 import { pathWithin } from "./fold";
 import { bwrapPlan, heldFolderNote } from "./linux-bwrap";
+import { usernsRefusal } from "./linux-userns-hint";
 import { unixSocketFilter } from "./seccomp";
 import { BROKER_LIMITS, type CredentialPolicy, type SecretBackend, serveSandboxBus, sessionBusSecrets, unixBusPath } from "./linux-secret-broker";
 import { BoundedPipeWriter, closeFd, linuxPipe, PipeReader, setNonBlocking } from "./relay-pipe";
@@ -202,7 +203,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
       if (probed !== undefined) return probed;
       if (!existsSync(bwrap)) return (probed = "bubblewrap isn't installed (/usr/bin/bwrap)");
       const r = spawnSync(bwrap, ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "/bin/true"], { encoding: "utf8", timeout: 10_000 });
-      return (probed = r.status === 0 ? null : `bubblewrap can't make its namespaces here (${(r.stderr || r.error?.message || `exit ${r.status}`).trim().slice(0, 200)})`);
+      return (probed = r.status === 0 ? null : usernsRefusal({ said: (r.stderr || r.error?.message || `exit ${r.status}`).trim().slice(0, 200), mossHome: o.fence.mossHome }));
     };
     return {
       get available() { return probe() === null; },
