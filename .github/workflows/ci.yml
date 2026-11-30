@@ -603,6 +603,9 @@ jobs:
           test -x /opt/moss/moss-app
           test -f /etc/apparmor.d/moss-code
           test -f /etc/apparmor.d/moss-app
+          # The bot sandbox's bubblewrap profile, one file for both packages (after-install.sh).
+          test -f /etc/apparmor.d/moss-bwrap
+          grep -q 'profile moss-bwrap /usr/bin/bwrap' /etc/apparmor.d/moss-bwrap
           # MOSS carries the host: MOSS Code's app, with MOSS Code's own app.asar, and the host's profile for it.
           test -x /opt/moss/resources/host/moss-host
           cmp /opt/moss/resources/host/resources/app.asar /opt/moss-code/resources/app.asar
@@ -613,6 +616,7 @@ jobs:
           sudo apt-get remove -y -qq moss
           test ! -e /opt/moss/resources/daemon/install.json
           test ! -e /etc/apparmor.d/moss-app
+          test -f /etc/apparmor.d/moss-bwrap
           test "$(readlink -f /usr/bin/moss)" = /opt/moss-code/resources/daemon/moss-core
           MOSS_HOME="$(mktemp -d)" moss --version
           test -f /etc/apparmor.d/moss-code
@@ -621,6 +625,7 @@ jobs:
           test ! -e /opt/moss-code/resources/daemon/install.json
           test ! -e /usr/bin/moss
           test ! -e /etc/apparmor.d/moss-code
+          test ! -e /etc/apparmor.d/moss-bwrap
           # And the other way round: MOSS Code first.
           sudo apt-get install -y -qq "./$code" "./$moss"
           sudo apt-get remove -y -qq moss-code

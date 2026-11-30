@@ -61,3 +61,27 @@ if apparmor_status --enabled > /dev/null 2>&1; then
     echo "Skipping the AppArmor profile: this AppArmor can't parse it"
   fi
 fi
+
+# The bot sandbox's own bubblewrap (/usr/bin/bwrap, the `bubblewrap` package this one depends on). On Ubuntu 24.04 and later an
+# unprivileged user namespace is created but without capabilities, so bwrap's `--unshare-net` fails at the loopback
+# ("RTM_NEWADDR: Operation not permitted") and the bot's commands are refused; the engine's profile above names only the apps.
+# One profile for /usr/bin/bwrap, shared by MOSS and MOSS Code (one file, written by whichever installs first, removed with the last,
+# after-remove.sh). Not where a profile of that path is already there (Ubuntu's own `bwrap-userns-restrict`, an admin's): two
+# profiles for one path overlap, and theirs decides.
+if apparmor_status --enabled > /dev/null 2>&1; then
+  BWRAP_PROFILE_TARGET='/etc/apparmor.d/moss-bwrap'
+  if [ -x /usr/bin/bwrap ] && ! grep -lE '^(profile[[:space:]]+[^[:space:]]+[[:space:]]+)?/usr/bin/bwrap[[:space:]]+(flags=|[{])' /etc/apparmor.d/* 2>/dev/null | grep -qvx "$BWRAP_PROFILE_TARGET"; then
+    printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' '' \
+      '# MOSS: the bot sandbox runs /usr/bin/bwrap as the user; grant it unprivileged user namespaces (installed by the moss and moss-code packages).' \
+      'profile moss-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '' '  include if exists <local/moss-bwrap>' '}' > "$BWRAP_PROFILE_TARGET.new"
+    if apparmor_parser --skip-kernel-load "$BWRAP_PROFILE_TARGET.new" > /dev/null 2>&1; then
+      mv -f "$BWRAP_PROFILE_TARGET.new" "$BWRAP_PROFILE_TARGET"
+      if ! { [ -x '/usr/bin/ischroot' ] && /usr/bin/ischroot; } && hash apparmor_parser 2>/dev/null; then
+        apparmor_parser --replace --write-cache --skip-read-cache "$BWRAP_PROFILE_TARGET" || true
+      fi
+    else
+      rm -f "$BWRAP_PROFILE_TARGET.new"
+      echo "Skipping the AppArmor profile for bubblewrap: this AppArmor can't parse it"
+    fi
+  fi
+fi

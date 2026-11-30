@@ -144,6 +144,18 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     expect(remove).toContain("apparmor_parser --remove");
   });
 
+  test("the bot sandbox's bubblewrap gets its own AppArmor profile (stock Ubuntu makes bwrap's namespaces without capabilities), shared by both packages", () => {
+    const install = renderLinux("packaging/linux/after-install.sh");
+    expect(install).toContain("BWRAP_PROFILE_TARGET='/etc/apparmor.d/moss-bwrap'");
+    expect(install).toContain("'profile moss-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,'");
+    // Never over a profile of that path already there (Ubuntu's own, an admin's): two for one path overlap.
+    expect(install).toContain("/etc/apparmor.d/*");
+    const remove = renderLinux("packaging/linux/after-remove.sh");
+    // Removed with the last MOSS package only.
+    expect(remove).toContain("BWRAP_PROFILE_DEST='/etc/apparmor.d/moss-bwrap'");
+    expect(remove).toContain("OTHER_INSTALLED=1");
+  });
+
   test("the bundled plugins go in every app's resources/plugins (the registry's bundledDirs), beside resources/daemon, from the staged tracked files", () => {
     expect(builder.extraResources).toHaveLength(2);
     const plugins = builder.extraResources[1];
