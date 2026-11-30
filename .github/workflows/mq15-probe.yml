@@ -14,10 +14,11 @@ jobs:
     steps:
       - name: Ubuntu's own bwrap profile, verbatim
         run: |
+          set +e +o pipefail
           lsb_release -ds; uname -r; apparmor_parser --version | head -2
           sysctl kernel.apparmor_restrict_unprivileged_userns
           dpkg -l apparmor bubblewrap apparmor-profiles 2>&1 | tail -4
-          ls -la /etc/apparmor.d | head -60
+          ls /etc/apparmor.d | tr '\n' ' ' | head -c 3000; echo
           echo "=== profiles naming /usr/bin/bwrap"; grep -ln '/usr/bin/bwrap' /etc/apparmor.d/* /etc/apparmor.d/*/* 2>/dev/null
           echo "=== bwrap-userns-restrict"; cat /etc/apparmor.d/bwrap-userns-restrict
           echo "=== names"; apparmor_parser --skip-kernel-load --names /etc/apparmor.d/bwrap-userns-restrict 2>&1 | head
@@ -44,6 +45,7 @@ jobs:
           path: ${{ runner.temp }}/p
       - name: What 24.04's AppArmor makes of Ubuntu's profile, and of the unconfined one
         run: |
+          set +e +o pipefail
           lsb_release -ds; uname -r; apparmor_parser --version | head -2
           sysctl kernel.apparmor_restrict_unprivileged_userns
           T="$RUNNER_TEMP/p"
