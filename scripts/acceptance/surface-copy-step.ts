@@ -135,7 +135,16 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     const frames = await until("the copy island to place the OK card's sealed frames", 30_000, async () => {
       const n = await sealedFramesOf(ctx, MIRROR_ID.island, card.id);
       return n >= 3 ? n : undefined;
-    }, async () => `the copy island's documents: ${(await layerDocs(cdp, MIRROR_ID.island)).map((d) => d.url.slice(0, 60)).join(" ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`);
+    }, async () => {
+      // What each of the island's documents holds at the cut: a failure with the buttons reported visible and fewer than three sealed frames
+      // counted is either a page not laid out (zero size, hidden) or a card not drawn, and this says which.
+      const look = async (d: { url: string; session: string }) => {
+        const dom = await cdp.evaluate(d.session, `JSON.stringify({ card: document.querySelectorAll('[data-moss-card="${card.id}"]').length, sealed: document.querySelectorAll('[data-moss-card="${card.id}"] iframe[data-moss-sealed]').length, iframes: document.querySelectorAll('iframe').length, visibility: document.visibilityState, ready: document.readyState, size: innerWidth + 'x' + innerHeight })`).catch((e: unknown) => `evaluate failed: ${String(e).slice(0, 80)}`);
+        return `${d.url.slice(0, 60)} ${String(dom)}`;
+      };
+      const docs = await layerDocs(cdp, MIRROR_ID.island);
+      return `the copy island's documents: ${(await Promise.all(docs.map(look))).join(" ; ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`;
+    });
     said.push(`the copy island drew the plugin OK card's ${frames} sealed frames, a card of no bot`);
     const surfaceLines = (ref: string) => ctx.appLog().split("\n").filter((l) => l.includes(`surface: ${ref} `));
     const coverRef = `${COVER_ID}#cover`;
