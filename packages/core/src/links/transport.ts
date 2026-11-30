@@ -26,7 +26,7 @@ import { deviceIdFor, type DeviceChange, type DeviceRecord } from "../contracts/
 import { LINK_PRIORITIES, type Link, type LinkPriority, type LinkRequestOptions, type LinkStream, type LinkTransport } from "../contracts/link-transport";
 import { decode, encode } from "./codec";
 import { FrameReader, frame } from "./frames";
-import { LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "./timings";
+import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "./timings";
 import {
   ALPN_LINK, CLOSE_PROTOCOL, LIVE_STREAM_WINDOW, STREAM_WINDOW, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, type DialTarget,
   type PathInfo, RESET_ABORTED, RESET_CONN_LOST, RESET_NOT_FOUND, WIRE_PRIORITY, type WireConn, type WireEndpoint,
@@ -75,8 +75,16 @@ export interface LinkTransportOptions {
   relayLabel?: (url: string) => string | undefined;
   dialTimeoutMs?: number;
   failFastMs?: number;
+  /** The probe interval and idle timeout of every link but a direct one between two computers (a phone's, a browser's, a
+   *  relay-carried one): `timings.ts`'s LEGACY pair. A test naming them names them for every link. */
   keepaliveMs?: number;
   idleTimeoutMs?: number;
+  /** The same for a direct link between two computers (default `timings.ts`'s short pair; else `keepaliveMs` and
+   *  `idleTimeoutMs` when those are named). */
+  directKeepaliveMs?: number;
+  directIdleTimeoutMs?: number;
+  /** Told when a link is closed for silence, with how long it had been quiet. */
+  log?: (line: string) => void;
   helloTimeoutMs?: number;
   retireGraceMs?: number;
   redialBackoffMs?: readonly number[];
@@ -88,15 +96,15 @@ export interface LinkTransportOptions {
 const DEFAULTS = {
   dialTimeoutMs: 5_000,
   failFastMs: 2_000,
-  keepaliveMs: LINK_KEEPALIVE_MS,
-  idleTimeoutMs: LINK_IDLE_TIMEOUT_MS,
+  keepaliveMs: LEGACY_KEEPALIVE_MS,
+  idleTimeoutMs: LEGACY_IDLE_TIMEOUT_MS,
   helloTimeoutMs: 5_000,
   retireGraceMs: 5_000,
   redialBackoffMs: [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000] as readonly number[],
   unpairedGraceMs: 60_000,
 };
 
-type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch">;
+type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "log">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "log">;
 
 const PRIORITY_OF: Record<number, LinkPriority> = { 3: "control", 2: "tokens", 1: "screenshots", 0: "files" };
 
@@ -138,6 +146,9 @@ export class MossLinkTransport implements LinkTransport {
     this.#o = {
       planner: ONE_DIAL, features: [], ...DEFAULTS, ...opts,
     } as ResolvedLinkOptions;
+    // A direct link between two computers takes the short pair; a test that names the probe and idle times names them for all.
+    this.#o.directKeepaliveMs = opts.directKeepaliveMs ?? opts.keepaliveMs ?? LINK_KEEPALIVE_MS;
+    this.#o.directIdleTimeoutMs = opts.directIdleTimeoutMs ?? opts.idleTimeoutMs ?? LINK_IDLE_TIMEOUT_MS;
     this.#offs.push(opts.wire.onIncoming(ALPN_LINK, (conn) => void this.#accept(conn)));
     this.#offs.push(opts.registry.watch((c) => {
       if (c.type === "revoked") this.#revoked(c.id);
@@ -194,7 +205,7 @@ export class MossLinkTransport implements LinkTransport {
   recentlyHeard(peer: string): boolean {
     const l = this.#links.get(peer);
     if (!l) return false;
-    for (const s of l.sessions) if (s.silentFor() <= 2 * this.#o.keepaliveMs) return true;
+    for (const s of l.sessions) if (s.silentFor() <= 2 * s.liveness().keepaliveMs) return true;
     return false;
   }
 
@@ -323,7 +334,7 @@ export class MossLinkTransport implements LinkTransport {
     this.#tick = this.#o.clock.setTimeout(() => {
       for (const l of this.#links.values()) l.tick();
       this.#schedule();
-    }, Math.max(250, Math.floor(this.#o.keepaliveMs / 2)));
+    }, Math.max(250, Math.floor(Math.min(this.#o.keepaliveMs, this.#o.directKeepaliveMs) / 2)));
   }
 }
 
@@ -507,7 +518,7 @@ class PeerLink implements Link {
     // A connection that has heard nothing for a while is likely stale after a network change: close it first, since
     // iroh dials a peer slowly while a stale connection to it is still open (S1, network changes, point 5).
     // Two keep-alive intervals: the peer's ping is due every interval, and the tick that sends it runs every half.
-    for (const s of this.sessions) if (s.silentFor() > 2 * this.#t.opts.keepaliveMs) s.close(CLOSE_SUPERSEDED, "stale after a network change");
+    for (const s of this.sessions) if (s.silentFor() > 2 * s.liveness().keepaliveMs) s.close(CLOSE_SUPERSEDED, "stale after a network change");
     // A fresh dial, even with one in flight: that one may be headed for an address the peer has left.
     void this.#dial(true).catch(() => undefined);
   }
@@ -791,6 +802,19 @@ class Session {
     this.close(CLOSE_PROTOCOL, e.message);
   }
 
+  /** The probe interval and idle timeout this link keeps now: the short pair for a direct link between two computers (a
+   *  peer that runs moss-core and isn't a phone or a browser, on a path that isn't a relay's), the legacy pair for every
+   *  other. Read at each check, since a path can change from a relay's to a direct one while the link stays. */
+  liveness(): { keepaliveMs: number; idleTimeoutMs: number; direct: boolean } {
+    const o = this.#t.opts;
+    const d = o.registry.get(this.#link.peer);
+    const computer = d !== undefined && d.runsCore && d.kind !== "phone" && d.kind !== "browser";
+    let path: string | undefined;
+    try { path = this.conn.path().kind; } catch { path = undefined; }
+    if (computer && path !== undefined && path !== "relay") return { keepaliveMs: o.directKeepaliveMs, idleTimeoutMs: o.directIdleTimeoutMs, direct: true };
+    return { keepaliveMs: o.keepaliveMs, idleTimeoutMs: o.idleTimeoutMs, direct: false };
+  }
+
   silentFor(): number {
     return this.#t.opts.clock.monotonic() - this.#lastIn;
   }
@@ -798,11 +822,13 @@ class Session {
   tick(): void {
     if (!this.#ready || this.#ended) return;
     const now = this.#t.opts.clock.monotonic();
-    if (now - this.#lastIn > this.#t.opts.idleTimeoutMs) {
+    const { keepaliveMs, idleTimeoutMs, direct } = this.liveness();
+    if (now - this.#lastIn > idleTimeoutMs) {
+      this.#t.opts.log?.(`links: ${this.#link.peer} heard nothing for ${((now - this.#lastIn) / 1000).toFixed(1)} s (limit ${idleTimeoutMs / 1000} s, ${direct ? "direct link between computers" : "phone, browser or relay-carried link"}); closed as silent`);
       this.close(CLOSE_SUPERSEDED, "nothing heard from the peer");
       return;
     }
-    if (now - this.#lastOut >= this.#t.opts.keepaliveMs) void this.#send("control", ["p"]).catch(() => undefined);
+    if (now - this.#lastOut >= keepaliveMs) void this.#send("control", ["p"]).catch(() => undefined);
     this.#closeWhenIdle();
   }
 
@@ -819,7 +845,7 @@ class Session {
   #armRetireGrace(): void {
     this.#t.opts.clock.setTimeout(() => {
       if (this.#ended) return;
-      if (this.#streams.size > 0 && this.silentFor() < this.#t.opts.idleTimeoutMs) {
+      if (this.#streams.size > 0 && this.silentFor() < this.liveness().idleTimeoutMs) {
         this.#armRetireGrace();
         return;
       }

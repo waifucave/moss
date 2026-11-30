@@ -19,12 +19,17 @@
 //  * Detection lands between 6 s and about 7 s (the check runs every half probe interval).
 // A longer stall than about 4 s reads as offline and the link dials again, which is the same as a real drop.
 //
-// Phones and relays: every connection of the transport shares these, a phone's link and one carried by a relay
-// included (this transport's check applies to the connection whichever path carries it; the sidecar's QUIC settings
-// are untouched, so a relay's own 30 s path idle is only a backstop).
+// Phones, browsers and relays keep the LEGACY pair below, exactly as before: only a direct link between two computers
+// takes the short one (`Session.liveness` in transport.ts decides, at each check, from the peer's kind and the path).
 
-/** How often a quiet link sends a probe (the transport's ping). */
+/** How often a quiet link between two computers on a direct path sends a probe (the transport's ping). */
 export const LINK_KEEPALIVE_MS = 2_000;
 
-/** How long a link may hear nothing before it is closed and reads offline. */
+/** How long such a link may hear nothing before it is closed and reads offline. */
 export const LINK_IDLE_TIMEOUT_MS = 6_000;
+
+/** The pair every other link keeps, exactly as before: a phone's, a browser's, and any link a relay carries. A phone on a
+ *  mobile network stalls for more than 4 s as a matter of course, and a relay adds delay by nature; neither has been
+ *  measured against the short pair, so neither gets it. */
+export const LEGACY_KEEPALIVE_MS = 5_000;
+export const LEGACY_IDLE_TIMEOUT_MS = 20_000;
