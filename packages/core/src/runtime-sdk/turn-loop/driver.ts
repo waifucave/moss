@@ -69,7 +69,7 @@ import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFla
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
 import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
-import { TreeRouter, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
+import { TreeRouter, bashFailed, elsewhereHint, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
@@ -573,6 +573,15 @@ export class BotSessionDriver implements SessionDriver {
     }
   }
 
+  /** The line for a failed command that names another computer's path (`tree/route.ts` `elsewhereHint`). */
+  #elsewhereHint(toolInput: unknown, ranOn: string): string | undefined {
+    const command = (toolInput as { command?: unknown } | null)?.command;
+    if (typeof command !== "string" || this.#d.tree === undefined) return undefined;
+    let names: readonly string[];
+    try { names = this.#d.tree.names?.() ?? []; } catch { return undefined; }
+    return elsewhereHint(command, ranOn, names);
+  }
+
   /** Removes a call's copy, if it made one. */
   async #dropCopy(callId: string): Promise<void> {
     const c = this.#copies.get(callId);
@@ -1008,6 +1017,9 @@ export class BotSessionDriver implements SessionDriver {
           this.#router?.settled(route, r.cwd);
           const after = this.#router?.treeCwd;
           if (after !== before) text = `${after !== undefined ? `now on ${r.computer}: ${after} (the commands after this run there; file tools need the full path: ${after}/…)` : `back on ${ctx.computer}: the commands after this run here`}\n${text}`;
+          // It failed and names another computer's path: where that path is, and how to use it.
+          const hint = r.isError || bashFailed(text) ? this.#elsewhereHint(input.tool_input, r.computer) : undefined;
+          if (hint !== undefined) text = `${text}\n${hint}`;
         }
         return answer(text, r.isError);
       }],
@@ -1155,6 +1167,9 @@ export class BotSessionDriver implements SessionDriver {
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
     // goes on in a new runtime turn.
     const stop = this.#continueWith !== undefined ? { continue: false, stopReason: "MOSS continues this turn under a changed sandbox." } : {};
+    // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
+    const hint = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response) ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined;
+    if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
     if (result === input.tool_response) return stop;
     // A picture's result is its image block alone (the runtime's Read hands the model no text with it): replacing the
     // text would drop the picture, so only a plugin's own change replaces it.
@@ -1183,7 +1198,10 @@ export class BotSessionDriver implements SessionDriver {
         // A failed Read of a copy: the runtime keeps its own error text (a failure's output can't be replaced), so the
         // model is told which file the copy stood for.
         const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
-        if (copy === undefined) return {};
+        if (copy === undefined) {
+          const hint = input.tool_name === "Bash" ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined;
+          return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
+        }
         await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
         return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: `${copy.path} was this computer's copy of ${copy.original}, made for this Read and removed now.` } };
       }],

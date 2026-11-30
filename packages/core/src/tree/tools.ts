@@ -121,22 +121,102 @@ export function bashTarget(command: string, cwd: string | undefined): { cwd: str
   return { cwd: folder, command: rest ? rest : null };
 }
 
-/** A plain `mv A B` or `cp [-r] A B` between tree paths: no globs, no variables, no options but -r, -R, -a, -f. */
-export function transferCommand(command: string, cwd: string): { move: boolean; recursive: boolean; from: string; to: string } | null {
-  const tok = '("([^"$`\\\\]+)"|\'([^\']+)\'|([^\\s;&|<>()"\'$`\\\\*?[\\]{}~]+))';
-  const m = new RegExp(`^\\s*(mv|cp)((?:\\s+-[rRaf]+)*)\\s+${tok}\\s+${tok}\\s*$`).exec(command);
-  if (!m) return null;
-  const move = m[1] === "mv";
-  const flags = m[2]!.replace(/[\s-]/g, "");
-  if (move && /[rRa]/.test(flags)) return null;
+/** A `cp` or `mv` between tree paths, as one simple command: its flags and its paths. */
+export interface Transfer {
+  move: boolean;
+  recursive: boolean;
+  /** `-f`: an existing file at the destination is replaced. */
+  force: boolean;
+  /** `-n` (and `-i`, which nobody is there to answer): an existing file at the destination is left as it is. */
+  noClobber: boolean;
+  /** `-v`: each file said as it goes. */
+  verbose: boolean;
+  /** The flags as given, all of them ones it takes (for the same command on this computer's real paths). */
+  flags: string;
+  /** The sources as tree paths; `glob`: the last part has `*`, `?` or `[…]`, expanded on the computer that holds it. */
+  sources: { path: string; glob: boolean }[];
+  to: string;
+}
+
+/** The flags a transfer between computers takes, each with what it does there. */
+const TRANSFER_FLAGS = new Set(["r", "R", "a", "f", "p", "n", "i", "v"]);
+
+/** A command as words, when it is ONE simple command: quoted words ('…', or "…" without $, ` or \) kept whole, and
+ *  whether each unquoted word has glob characters. Undefined when it has anything a shell would read as more than a
+ *  list of words (a pipe, a redirect, `;`, `&`, a subshell, a substitution, a backslash). */
+export function simpleWords(command: string): { text: string; quoted: boolean }[] | undefined {
+  const words: { text: string; quoted: boolean }[] = [];
+  const re = /\s*(?:"([^"$`\\]*)"|'([^']*)'|([^\s"';&|<>()`\\]+))(?=\s|$)/y;
+  let at = 0;
+  const rest = command.trimEnd();
+  while (at < rest.length) {
+    re.lastIndex = at;
+    const m = re.exec(rest);
+    if (m === null) return undefined;
+    words.push(m[3] !== undefined ? { text: m[3], quoted: false } : { text: m[1] ?? m[2]!, quoted: true });
+    at = re.lastIndex;
+    while (at < rest.length && /\s/.test(rest[at]!)) at++;
+  }
+  return words;
+}
+
+/** A `cp` or `mv` naming the tree, as one simple command: what it moves, or why it can't go between computers (a flag
+ *  it doesn't take, `~` or `$`, too few paths), or null when it isn't one (another command, a shell construct, no
+ *  tree path in it: then it runs as any command does). Relative paths are `cwd`'s. */
+export function transferParse(command: string, cwd: string): Transfer | { refused: string } | null {
+  const words = simpleWords(command);
+  if (words === undefined || words.length === 0 || words[0]!.quoted || (words[0]!.text !== "cp" && words[0]!.text !== "mv")) return null;
+  const verb = words[0]!.text;
+  const flags = new Set<string>();
+  const operands: { text: string; quoted: boolean }[] = [];
+  let ended = false;
+  for (const w of words.slice(1)) {
+    if (!ended && !w.quoted && w.text === "--") ended = true;
+    else if (!ended && !w.quoted && w.text.startsWith("-") && w.text.length > 1) for (const f of w.text.slice(1)) flags.add(f);
+    else operands.push(w);
+  }
+  const tree = (t: string) => { try { treePathFor(t, cwd); return true; } catch { return false; } };
+  // Only a command whose every path is a tree path is a transfer (as before: an end written otherwise, `..` in it, a
+  // path of this computer's own, is the shell's); `~` and `$` are refused by name below, as no tree path has them.
+  const plain = (o: { text: string; quoted: boolean }) => !o.quoted && (o.text.startsWith("~") || o.text.includes("$") || /[{}]/.test(o.text));
+  if (operands.length === 0 || !operands.some((o) => !plain(o) && tree(o.text.replace(/[*?[].*$/, "x")))) return null;
+  if (!operands.every((o) => plain(o) || tree(o.text.replace(/[*?[].*$/, "x")))) return null;
+  const unknown = [...flags].filter((f) => !TRANSFER_FLAGS.has(f));
+  if (unknown.length > 0) return { refused: `${verb} between computers takes -r, -a, -f, -p, -n, -i and -v; not ${unknown.map((f) => `-${f}`).join(", ")}` };
+  if (verb === "mv" && ["r", "R", "a"].some((f) => flags.has(f))) return { refused: "mv takes no -r: it moves a folder as it is" };
+  for (const o of operands) {
+    if (!o.quoted && o.text.startsWith("~")) return { refused: `${verb} between computers doesn't expand ~: write the path out (home/<Computer>/…)` };
+    if (!o.quoted && o.text.includes("$")) return { refused: `${verb} between computers doesn't expand $ variables: write the path out` };
+    if (!o.quoted && /[{}]/.test(o.text)) return { refused: `${verb} between computers doesn't expand {…}: name each path` };
+  }
+  if (operands.length < 2) return { refused: `${verb}: a source and a destination, as tree paths (home/<Computer>/…)` };
+  const to = operands.at(-1)!;
+  if (!to.quoted && /[*?[]/.test(to.text)) return { refused: `${verb}: the destination can't be a pattern` };
   try {
-    const from = treePathFor(m[4] ?? m[5] ?? m[6]!, cwd);
-    const to = treePathFor(m[8] ?? m[9] ?? m[10]!, cwd);
-    return { move, recursive: /[rRa]/.test(flags), from, to };
-  } catch {
-    return null;
+    const sources = operands.slice(0, -1).map((o) => {
+      const glob = !o.quoted && /[*?[]/.test(o.text);
+      if (glob && /[*?[]/.test(o.text.slice(0, o.text.lastIndexOf("/") + 1))) throw new ContractError("invalid", "only the last part of a source may be a pattern");
+      const slash = o.text.lastIndexOf("/");
+      return { path: glob ? `${treePathFor(slash < 0 ? "." : o.text.slice(0, slash), cwd)}/${o.text.slice(slash + 1)}` : treePathFor(o.text, cwd), glob };
+    });
+    return {
+      move: verb === "mv", recursive: ["r", "R", "a"].some((f) => flags.has(f)), force: flags.has("f"),
+      noClobber: flags.has("n") || flags.has("i"), verbose: flags.has("v"), flags: [...flags].join(""), sources, to: treePathFor(to.text, cwd),
+    };
+  } catch (e) {
+    return { refused: `${verb} between computers: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
+
+/** A plain `mv A B` or `cp [-r] A B` between tree paths (`transferParse` with one source and no pattern). */
+export function transferCommand(command: string, cwd: string): { move: boolean; recursive: boolean; from: string; to: string } | null {
+  const t = transferParse(command, cwd);
+  if (t === null || "refused" in t || t.sources.length !== 1 || t.sources[0]!.glob) return null;
+  return { move: t.move, recursive: t.recursive, from: t.sources[0]!.path, to: t.to };
+}
+
+/** The most files one pattern in a cp or mv between computers brings. */
+export const TRANSFER_GLOB_MAX = 1000;
 
 export class TreeTools {
   readonly #o: TreeToolsOptions;
@@ -343,10 +423,11 @@ export class TreeTools {
       await this.#o.tree.list(cwd, { as, ...(ctx.level === undefined ? {} : { level: ctx.level }) });
       return { output: "", isError: false, computer: loc.computer, cwd };
     }
-    const direct = transferCommand(command, cwd);
-    if (direct) {
-      const ends = [direct.from, direct.to].map((p) => this.#o.tree.computersFor([p])[0]!);
-      if (ends[0] !== ends[1] || ends[0] !== loc.computer) return this.#transfer(direct, ctx, as, loc.computer, cwd);
+    const direct = transferParse(command, cwd);
+    if (direct !== null && "refused" in direct) return { output: direct.refused, isError: true, computer: loc.computer, cwd };
+    if (direct !== null) {
+      const ends = [...direct.sources.map((x) => x.path), direct.to].map((p) => this.#o.tree.computersFor([p])[0]!);
+      if (ends.some((e) => e !== loc.computer)) return this.#transfer(direct, ctx, as, loc.computer, cwd);
     }
     const timeoutMs = num(i.timeout);
     const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }) };
@@ -393,8 +474,9 @@ export class TreeTools {
       this.#outputs.delete(key);
     }
   }
-  /** `mv` or `cp` between computers by the direct path, answering the way the shell would. */
-  async #transfer(d: { move: boolean; recursive: boolean; from: string; to: string }, ctx: TreeToolContext, as: Caller, computer: string, cwd: string): Promise<TreeToolResult> {
+  /** `mv` or `cp` between computers by the direct path, answering the way the shell would: a pattern expanded on the
+   *  computer that holds it, several sources into a folder, an existing file kept unless `-f` (skipped with `-n`). */
+  async #transfer(d: Transfer, ctx: TreeToolContext, as: Caller, computer: string, cwd: string): Promise<TreeToolResult> {
     const tree = this.#o.tree;
     const opts = {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
@@ -403,17 +485,38 @@ export class TreeTools {
       ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
     };
     const verb = d.move ? "mv" : "cp";
-    const src = await tree.stat(d.from, opts);
-    if (!src) return { output: `${verb}: ${d.from}: No such file or directory`, isError: true, computer, cwd };
-    if (!d.move && src.type === "dir" && !d.recursive) return { output: `cp: ${d.from} is a directory (not copied)`, isError: true, computer, cwd };
-    // Into a folder that's there, under the same name, as the shell does.
-    let to = d.to;
-    const there = await tree.stat(to, opts);
-    if (there?.type === "dir") to = `${to}/${d.from.slice(d.from.lastIndexOf("/") + 1)}`;
-    else if (there) return { output: `${verb}: ${d.to} already exists; the direct path between computers doesn't replace files`, isError: true, computer, cwd };
-    if (d.move) await tree.move(d.from, to, opts);
-    else await tree.copy(d.from, to, opts);
-    return { output: "", isError: false, computer, cwd };
+    const fail = (output: string): TreeToolResult => ({ output, isError: true, computer, cwd });
+    // The sources, each pattern expanded where its files are.
+    const from: string[] = [];
+    for (const s of d.sources) {
+      if (!s.glob) { from.push(s.path); continue; }
+      const dir = s.path.slice(0, s.path.lastIndexOf("/"));
+      const found = await tree.globAll(s.path.slice(dir.length + 1), { ...opts, cwd: dir, limit: TRANSFER_GLOB_MAX + 1 });
+      if (found.paths.length === 0) return fail(`${verb}: ${s.path}: No such file or directory (the pattern matched nothing)`);
+      if (found.paths.length > TRANSFER_GLOB_MAX || found.truncated) return fail(`${verb}: ${s.path} matches more than ${TRANSFER_GLOB_MAX} files; copy their folder with -r, or narrow the pattern`);
+      from.push(...[...found.paths].sort());
+    }
+    const there = await tree.stat(d.to, opts);
+    if (from.length > 1 && there?.type !== "dir") return fail(`${verb}: target ${d.to} is not a directory (several sources go into a folder that's there)`);
+    const said: string[] = [];
+    for (const f of from) {
+      const src = await tree.stat(f, opts);
+      if (!src) return fail(`${verb}: ${f}: No such file or directory`);
+      if (!d.move && src.type === "dir" && !d.recursive) return fail(`cp: ${f} is a directory (not copied; add -r)`);
+      // Into a folder that's there, under the same name, as the shell does.
+      const to = there?.type === "dir" ? `${d.to}/${f.slice(f.lastIndexOf("/") + 1)}` : d.to;
+      const existing = to === d.to ? there : await tree.stat(to, opts);
+      if (existing) {
+        if (d.noClobber) continue;
+        if (!d.force) return fail(`${verb}: ${to} already exists; add -f to replace it, or remove it there first`);
+        if (existing.type === "dir") return fail(`${verb}: ${to} is a folder there; -f replaces files only`);
+        await tree.remove(to, opts);
+      }
+      if (d.move) await tree.move(f, to, opts);
+      else await tree.copy(f, to, opts);
+      if (d.verbose) said.push(`${f} -> ${to}`);
+    }
+    return { output: said.join("\n"), isError: false, computer, cwd };
   }
 }
 

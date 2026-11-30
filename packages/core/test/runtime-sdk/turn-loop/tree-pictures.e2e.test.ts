@@ -151,6 +151,24 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     }
   }, 60_000);
 
+  darwinTest("cd into a folder here, then cp to Beta: the direct path; a failed command on Beta naming Alpha's path is told where it is", async () => {
+    const { alpha, beta } = await twoComputers();
+    mkdirSync(join(alpha.home, "proj"), { recursive: true });
+    writeFileSync(join(alpha.home, "proj", "a.txt"), "from Alpha");
+    const { driver } = driverOn(alpha);
+    try {
+      const r = results(await driver.turn(user([
+        call("Bash", { command: "cd home/Alpha/proj && cp a.txt home/Beta/" }),
+        call("Bash", { command: "cd home/Beta && cat home/Alpha/proj/a.txt" }),
+      ].join("\n")), control()));
+      expect(r[0]?.isError).toBe(false);
+      expect(readFileSync(join(beta.home, "a.txt"), "utf8")).toBe("from Alpha");
+      expect(r[1]?.content).toContain("home/Alpha/proj/a.txt is on Alpha; this command ran on Beta. Run it there (`cd home/Alpha/proj && <command>`) or copy the files here first (`cp home/Alpha/proj/a.txt <a folder here>`).");
+    } finally {
+      await driver.stop();
+    }
+  }, 90_000);
+
   darwinTest("in a real turn: the picture and the PDF on Beta are read; no result names the copy, and no copy is left", async () => {
     const { alpha, beta } = await twoComputers();
     writeFileSync(join(beta.home, "a.png"), png());

@@ -28,7 +28,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import { splitTreePath } from "../contracts/tree";
 import { MEMORY_FOLDER } from "./holder";
-import { transferCommand } from "./tools";
+import { transferParse } from "./tools";
 import type { TreeDirectory } from "./tree";
 
 /** The file tools whose path the router reads, and the field each names it in. */
@@ -196,6 +196,14 @@ export class TreeRouter {
       if ("refused" in p) return { kind: "refused", reason: p.refused };
       if ("here" in p) {
         const rest = m[6]?.trim();
+        // `cd <a folder here> && cp|mv …` with an end on another computer: the transfer goes from that folder (its
+        // relative paths are the folder's), by the direct path.
+        const t = rest ? transferParse(rest, folder) : null;
+        if (t !== null && "refused" in t) return { kind: "refused", reason: t.refused };
+        if (t !== null) {
+          const away = [...t.sources.map((x) => (x.glob ? x.path.slice(0, x.path.lastIndexOf("/")) : x.path)), t.to].map((x) => this.#place(x)).find((e): e is { other: string; online: boolean } => e !== null && "other" in e);
+          if (away) return { kind: "other", computer: away.other, online: away.online, cwd: folder };
+        }
         return { kind: "here", input: { ...i, command: `cd ${shellQuote(p.here)}${rest ? ` ${m[5]} ${rest}` : ""}` } };
       }
       return { kind: "other", computer: p.other, online: p.online, ...(this.#treeCwd === undefined ? {} : { cwd: this.#treeCwd }) };
@@ -203,18 +211,27 @@ export class TreeRouter {
     if (this.#treeCwd !== undefined) return this.#elsewhere(this.#treeCwd);
     // A plain `mv` or `cp` between tree paths: against a folder that is never in the tree, so only ends written as
     // tree paths count.
-    const t = transferCommand(command, "\0");
-    if (t) {
-      const ends = [this.#bashPlace(t.from), this.#bashPlace(t.to)];
+    const t = transferParse(command, "\0");
+    if (t !== null && "refused" in t) return { kind: "refused", reason: t.refused };
+    if (t !== null) {
+      // A pattern's place is its folder's.
+      const where = (x: { path: string; glob: boolean }) => this.#bashPlace(x.glob ? x.path.slice(0, x.path.lastIndexOf("/")) : x.path);
+      const ends = [...t.sources.map(where), this.#bashPlace(t.to)];
       for (const e of ends) if (e !== null && "refused" in e) return { kind: "refused", reason: e.refused };
       const away = ends.find((e): e is { other: string; online: boolean } => e !== null && "other" in e);
       if (away) return { kind: "other", computer: away.other, online: away.online, cwd: `home/${this.#d.directory.self()}` };
-      // Both ends here: the same command on their real paths.
+      // Every end here: the same command on their real paths (a pattern's folder quoted, the pattern itself left to the
+      // shell when it is plain: letters, digits, `.`, `_`, `-` and the pattern's own characters).
       if (ends.every((e) => e !== null && "here" in e)) {
-        const [from, to] = ends as { here: string }[];
-        // The verb and its options exactly as written (`transferCommand` takes only -r, -R, -a and -f).
-        const head = /^\s*(mv|cp)((?:\s+-[rRaf]+)*)/.exec(command)!;
-        return { kind: "here", input: { ...i, command: `${head[1]}${head[2]} ${shellQuote(from!.here)} ${shellQuote(to!.here)}` } };
+        const reals = ends as { here: string }[];
+        const words: string[] = [];
+        for (const [k, x] of t.sources.entries()) {
+          if (!x.glob) { words.push(shellQuote(reals[k]!.here)); continue; }
+          const pattern = x.path.slice(x.path.lastIndexOf("/") + 1);
+          if (!/^[A-Za-z0-9._*?[\]-]+$/.test(pattern)) return { kind: "refused", reason: `${x.path}: a pattern here takes letters, digits, ".", "_", "-", "*", "?" and [...] only` };
+          words.push(`${shellQuote(reals[k]!.here)}/${pattern}`);
+        }
+        return { kind: "here", input: { ...i, command: `${t.move ? "mv" : "cp"}${t.flags === "" ? "" : ` -${t.flags}`} ${words.join(" ")} ${shellQuote(reals.at(-1)!.here)}` } };
       }
     }
     return LOCAL;
@@ -263,4 +280,27 @@ function splitPattern(pattern: string): { root: string; rest: string } | undefin
   if (n < 2) return undefined;
   const rest = parts.slice(n).join("/");
   return { root: parts.slice(0, n).join("/"), rest: rest === "" ? "*" : rest };
+}
+
+/** When a command that ran on `here` failed, and its text names a path on another computer the tree knows
+ *  (`home/<Name>/…`, quoted or not): one line saying where that path is and the two ways to use it. Undefined when no
+ *  such path is named (an unknown name, or `here` itself). The command text only: a bot may print such a string, or
+ *  have a real folder of that name, so this never refuses, and is said only after a failure. */
+export function elsewhereHint(command: string, here: string, names: readonly string[]): string | undefined {
+  const token = /(?:^|[\s'"=:(<>|;&`])(home\/([^/\s'"`;&|<>()]+)(?:\/[^\s'"`;&|<>()]*)?)/g;
+  for (let m = token.exec(command); m !== null; m = token.exec(command)) {
+    const name = names.find((n) => n.toLowerCase() === m![2]!.toLowerCase());
+    if (name === undefined || name.toLowerCase() === here.toLowerCase()) continue;
+    const path = m[1]!.replace(/\/+$/, "");
+    const parts = path.split("/");
+    const folder = parts.length > 3 ? parts.slice(0, -1).join("/") : path;
+    return `${path} is on ${name}; this command ran on ${here}. Run it there (\`cd ${folder} && <command>\`) or copy the files here first (\`cp ${path} <a folder here>\`).`;
+  }
+  return undefined;
+}
+
+/** Whether a Bash result says the command ended non-zero: the runtime's own (`[exit N]`, `[timed out …`) or the
+ *  holder's (`Exit code N`, `(timed out)`). */
+export function bashFailed(text: string): boolean {
+  return /\[exit [1-9]\d*\]|\[timed out after|(^|\n)Exit code [1-9]\d*|(^|\n)\(timed out\)/.test(text);
 }
