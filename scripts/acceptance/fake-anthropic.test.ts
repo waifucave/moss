@@ -1,7 +1,7 @@
 // The acceptance fake's documented rules (`requestRefusal`): what the real API refuses with a 400 is refused, what its
 // docs accept is accepted. Each case names the rule in fake-anthropic.ts it exercises.
 import { describe, expect, test } from "bun:test";
-import { netCommand, netCommandCall, newestDirective, requestRefusal, startFakeAnthropic, withoutNotifications } from "./fake-anthropic";
+import { netCommand, netCommandCall, newestDirective, repeatsExpanded, requestRefusal, startFakeAnthropic, withoutNotifications } from "./fake-anthropic";
 
 const BETA = "mid-conversation-output-config-2026-07-01";
 const effort = { role: "system", content: [], output_config: { effort: "high" } };
@@ -229,5 +229,13 @@ describe("a folded background-agent report", () => {
     expect(withoutNotifications("ACCEPTANCE-TAG-AB12 hello")).toBe("ACCEPTANCE-TAG-AB12 hello");
     expect(withoutNotifications("x <task-notification agent=\"a\">ACCEPTANCE-REPLY y")).toBe("x ");
     expect(withoutNotifications("Loaded <system-reminder>The user sent a new message: ACCEPTANCE-CHILD</system-reminder> ok")).toBe("Loaded  ok");
+  });
+});
+
+describe("a round's repeated input (ACCEPTANCE-REPEAT)", () => {
+  test("a top-level string is expanded; anything else is left as it is", () => {
+    expect(repeatsExpanded({ file_path: "a", content: "ACCEPTANCE-REPEAT:5:x" })).toEqual({ file_path: "a", content: "xxxxx" });
+    expect(repeatsExpanded({ content: "ACCEPTANCE-REPEAT:5:xy", n: 3 })).toEqual({ content: "ACCEPTANCE-REPEAT:5:xy", n: 3 });
+    expect(repeatsExpanded({ content: `ACCEPTANCE-REPEAT:${32 * 1024 * 1024 + 1}:x` }).content).toBe(`ACCEPTANCE-REPEAT:${32 * 1024 * 1024 + 1}:x`);
   });
 });

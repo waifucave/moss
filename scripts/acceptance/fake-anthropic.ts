@@ -4,7 +4,9 @@
 //                       input, once in the turn (a deferred one loaded through Glossary first); the examples' steps
 //   ACCEPTANCE-CALLS <json array of {tool, input}> → ONE assistant message with a `tool_use` for each, in that order (a
 //                       model's round of several calls), once in the turn; every result is kept (`toolResults`, by id)
-//                       and the reply is `ACCEPTANCE-DONE: <n> results` (the two-Mac check's rounds across computers)
+//                       and the reply is `ACCEPTANCE-DONE: <n> results` (the two-Mac check's rounds across computers);
+//                       a string input `ACCEPTANCE-REPEAT:<n>:<c>` is sent as <c> <n> times (a Write at its size limit
+//                       without the user's message carrying it)
 //   ACCEPTANCE-ECHO   → a `tool_use` of the tool whose name ends in `Echo` (the fixture plugin's MCP tool)
 //   ACCEPTANCE-STDIO  → a `tool_use` of the tool whose name ends in `StdioProbe` (the fixture's stdio server's tool)
 //   ACCEPTANCE-STAGE <mood> → a `tool_use` of the tool whose name ends in `__set_mood` (Alpha's stage) with that mood
@@ -54,6 +56,7 @@
 // It is STRICT where the provider documents a rule (`requestRefusal`): a request the real API would refuse gets the
 // 400 it would give, so the run can't pass on a request the owner's first real turn would fail. Each rule names its
 // source; a rule with no source isn't checked.
+import { createHash } from "node:crypto";
 import { activeCatalog } from "../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
 
 export interface FakeRequest {
@@ -72,7 +75,7 @@ export interface FakeRequest {
   toolResult?: { text: string; isError: boolean; images?: number };
   /** Every tool result the request carried, by its call's id (a round of several calls, `ACCEPTANCE-CALLS`): the
    *  first 4000 characters, the whole length and the last 400. */
-  toolResults?: { id: string; text: string; isError: boolean; length: number; tail: string }[];
+  toolResults?: { id: string; text: string; isError: boolean; length: number; tail: string; images?: { mediaType: string; bytes: number; sha256: string }[] }[];
   answered: "text" | "tool_use" | "slow" | "stream" | "400" | "401" | "404" | "torn" | "failed";
   /** When the request came (ms since the epoch), and, for a `torn` one, why its body never arrived whole (the
    *  connection closed under it: Bun's 10 s idle timeout once the sender stopped sending). The fake answered nothing. */
@@ -318,7 +321,12 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         record.toolResult = { text: textOf(result.content).slice(0, 2000), isError: result.is_error === true, ...(images > 0 ? { images } : {}) };
         record.toolResults = lastBlocks.filter((b) => b.type === "tool_result").map((b) => {
           const all = textOf(b.content);
-          return { id: String((b as { tool_use_id?: unknown }).tool_use_id ?? ""), text: all.slice(0, 4000), isError: b.is_error === true, length: all.length, tail: all.slice(-400) };
+          // Each image the model was given, by its decoded bytes' sha-256 (never the bytes).
+          const images = (Array.isArray(b.content) ? (b.content as { type?: string; source?: { media_type?: unknown; data?: unknown } }[]) : []).filter((x) => x.type === "image" && typeof x.source?.data === "string").map((x) => {
+            const raw = Buffer.from(String(x.source!.data), "base64");
+            return { mediaType: String(x.source!.media_type ?? ""), bytes: raw.length, sha256: createHash("sha256").update(raw).digest("hex") };
+          });
+          return { id: String((b as { tool_use_id?: unknown }).tool_use_id ?? ""), text: all.slice(0, 4000), isError: b.is_error === true, length: all.length, tail: all.slice(-400), ...(images.length > 0 ? { images } : {}) };
         });
       }
       const lastUser = carriesMessage ? last : [...messages].reverse().find((m) => m.role === "user" && !(Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result")));
@@ -458,7 +466,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           content = [{ type: "text", text: `ACCEPTANCE-NO-CALL-TOOL ${missing.join(",")}` }];
           stop = "end_turn";
         } else {
-          content = blocks.map((b) => ({ type: "tool_use", id: `toolu_acceptance_${n}_${b.k}`, name: b.name!, input: b.c.input }));
+          content = blocks.map((b) => ({ type: "tool_use", id: `toolu_acceptance_${n}_${b.k}`, name: b.name!, input: repeatsExpanded(b.c.input) }));
           stop = "tool_use";
           record.toolUse = blocks.map((b) => b.name).join(",");
         }
@@ -743,6 +751,16 @@ export const REVIEW_MARK = "ACCEPTANCE-REVIEW";
 
 /** Whether the offered `name` is the tool `tool`: by name, by the end of its name (`mcp__<server>__<tool>`), or as a code
  *  session's bridge shortens a long one (`<server cut>__<tool>_<hex>`, agents/plugin-reach.ts `bridgeShortName`). */
+/** A round's input with each `ACCEPTANCE-REPEAT:<n>:<c>` string (top level) made <c> repeated <n> times, n at most 32 MiB. */
+export function repeatsExpanded(input: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input)) {
+    const m = typeof v === "string" ? /^ACCEPTANCE-REPEAT:(\d{1,9}):(.)$/su.exec(v) : null;
+    out[k] = m !== null && Number(m[1]) <= 32 * 1024 * 1024 ? m[2]!.repeat(Number(m[1])) : v;
+  }
+  return out;
+}
+
 export function toolNamed(name: string, tool: string): boolean {
   if (name === tool || name.endsWith(`__${tool}`)) return true;
   const i = name.lastIndexOf(`__${tool}_`);

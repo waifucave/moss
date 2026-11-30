@@ -34,31 +34,39 @@ export const TWO_MAC_LATENCY_STEP = "two Macs: latency of one call on Beta again
 export const TWO_MAC_STEPS = [COMPUTERS_PAIR_STEP, COMPUTERS_BASH_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_LOST_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP] as const;
 
 // The two-Mac check's WORK rows (`--rows work`): real work across the two computers, through the tools a bot has on
-// another computer (packages/core/src/tree/tools.ts TREE_TOOLS: Read, Write, Edit, Glob, Grep, LS, Bash; and Bash's
+// another computer (packages/core/src/tree/tools.ts TREE_TOOLS: Read, Write, Edit, Glob, Grep, Bash; and Bash's
 // direct `mv`/`cp` between computers, `transferCommand`). A product limit a row meets is a FINDING, not a failure.
 export const WORK_TEXT_STEP = "work: a text file Alpha to Beta and Beta to Alpha through Read then Write, byte for byte (sha-256 by a command on each side)";
-export const WORK_BINARY_STEP = "work: a binary file (300 KB of random bytes) Alpha to Beta through Read then Write";
+export const WORK_BINARY_STEP = "work: a binary file (300 KB of random bytes) on Beta read from Alpha: refused before decoding, naming its size and cp; and Alpha's own Read of one written to Beta, what lands";
+export const WORK_IMAGE_STEP = "work: pictures: a PNG, a JPEG and a GIF on Alpha read by the bot reach the model as images (hashed against the files); the PNG and the JPEG on Beta: what Read gives, and after one cp across computers Read shows them as images, equal by hash";
+export const WORK_IMAGE_BIG_STEP = "work: a picture past the image size limit (a 6.75 MB PNG): what the model gets (shrunk, re-encoded or refused), on Alpha and from Beta";
+export const WORK_KINDS_STEP = "work: a PDF and a zip on each computer: what Read gives locally and from the other computer (the cp message for what a local Read can't show either)";
 export const WORK_COPY_STEP = "work: the same binary file both ways by one command naming both computers (cp across computers), byte for byte";
 export const WORK_SIZE_STEP = "work: Read at its limits on Beta (a file past 16 MiB; a file of 2,500 lines), what comes back and whether the cut is said";
+export const WORK_WRITE_MAX_STEP = "work: a Write on Beta one byte past its 16 MiB limit: refused, with a message (recorded)";
 export const WORK_NAME_STEP = "work: a file name with spaces and non-ASCII characters, written on Beta from Alpha, listed and read back";
 export const WORK_EDIT_STEP = "work: an Edit on Beta of a file made from Alpha, read back from Alpha";
-export const WORK_FIND_STEP = "work: Glob, Grep and LS on Beta";
+export const WORK_FIND_STEP = "work: Glob and Grep on Beta (no LS: Glob covers it)";
 export const WORK_PIPELINE_STEP = "work: a project made on Alpha, carried to Beta, a real pipeline there (tar, sha-256, sort | uniq -c > file, a loop, a failing command mid-way with its exit code and stderr), one result brought back and compared with Alpha's own";
 export const WORK_OUTPUT_STEP = "work: a command on Beta whose output is past the output limit: what comes back, and whether the cut is said";
 export const WORK_TIMEOUT_STEP = "work: a command on Beta past its time limit: stopped there, the caller told, nothing left running on Beta (by pid)";
-export const WORK_TWO_STEP = "work: two commands on Beta at once from two sessions on Alpha: both finish, outputs not mixed";
+export const WORK_TWO_STEP = "work: two bots on Alpha each run a command on Beta at the same time: both finish, outputs not mixed";
+export const WORK_CODER_STEP = "work: a coding agent's Bash stays on its own computer by design (across computers is the bots' feature): `cd home/Beta/…` there is a clean error";
 export const WORK_OUTSIDE_STEP = "work: a command on Beta writing outside its folder, its card answered no: nothing written";
 export const WORK_ENV_STEP = "work: a command's working folder and HOME on Beta, and a variable set in one call not seen by the next";
 export const WORK_STDIN_STEP = "work: a command on Beta reading stdin or asking for a tty returns, never hangs";
+export const WORK_LEVEL_STEP = "work: the computer's shared folder at the default level: Write, Edit and a command's write in home/Alpha/work, and a command's write in home/Beta/work, each with its card or refusal (facts)";
+export const WORK_REVERSE_STEP = "work: the reverse: a bot on Beta reads and writes on Alpha (a mixed round, one cp across computers)";
 export const WORK_ROUND_STEP = "rounds: six Reads in one model round, three on each computer: each result on its own call, and whether the Beta ones run together";
 export const WORK_ROUND_MISSING_STEP = "rounds: the same round with a file missing on Beta: the other five return, the error names Beta and the path";
 export const WORK_ROUND_MIXED_STEP = "rounds: Read on Alpha, Grep, Glob and Bash on Beta in one round";
 export const WORK_ROUND_ORDER_STEP = "rounds: a Write and a Read of the same file on Beta in one round: the order rule";
+export const WORK_ROUND_PICTURES_STEP = "rounds: one round reading a text file and a picture on each computer: each result on its own call and of the right kind";
 export const WORK_ROUND_LOST_STEP = "rounds: Beta's engine stopped while a mixed round runs: the Alpha calls return, the Beta ones fail clearly, the turn goes on";
 export const TWO_MAC_WORK_STEPS = [
-  WORK_TEXT_STEP, WORK_BINARY_STEP, WORK_COPY_STEP, WORK_SIZE_STEP, WORK_NAME_STEP, WORK_EDIT_STEP, WORK_FIND_STEP, WORK_PIPELINE_STEP,
-  WORK_OUTPUT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, WORK_OUTSIDE_STEP, WORK_ENV_STEP, WORK_STDIN_STEP,
-  WORK_ROUND_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_LOST_STEP,
+  WORK_TEXT_STEP, WORK_BINARY_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_KINDS_STEP, WORK_COPY_STEP, WORK_SIZE_STEP, WORK_WRITE_MAX_STEP, WORK_NAME_STEP, WORK_EDIT_STEP, WORK_FIND_STEP, WORK_PIPELINE_STEP,
+  WORK_OUTPUT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, WORK_CODER_STEP, WORK_OUTSIDE_STEP, WORK_ENV_STEP, WORK_STDIN_STEP, WORK_LEVEL_STEP, WORK_REVERSE_STEP,
+  WORK_ROUND_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_PICTURES_STEP, WORK_ROUND_LOST_STEP,
 ] as const;
 
 /** The text of a Read result without its line numbers (`     1\t…`, tree/tools.ts `numbered`), as a bot that copies a

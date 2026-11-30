@@ -40,17 +40,18 @@
 //  - the saved list's file in the run's temp folder is not read again after a crash of this script: a crash between
 //    making the keychain file and the cleanup leaves its search-list entry until the person removes it.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign, type KeyObject } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign, type KeyObject } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { createSocket } from "node:dgram";
 import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, programAnswerKeyStatement, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { hello, type MossClient } from "../acceptance/client";
-import { BETA_NOTE, COMPUTERS_BASH_STEP, COMPUTERS_PAIR_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP, TWO_MAC_LOST_STEP, TWO_MAC_STEPS, TWO_MAC_WORK_STEPS, WORK_BINARY_STEP, WORK_COPY_STEP, WORK_EDIT_STEP, WORK_ENV_STEP, WORK_FIND_STEP, WORK_NAME_STEP, WORK_OUTPUT_STEP, WORK_OUTSIDE_STEP, WORK_PIPELINE_STEP, WORK_ROUND_LOST_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_STEP, WORK_SIZE_STEP, WORK_STDIN_STEP, WORK_TEXT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, lostWrong, unnumbered, type Seen } from "../acceptance/computers-step";
+import { BETA_NOTE, COMPUTERS_BASH_STEP, COMPUTERS_PAIR_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP, TWO_MAC_LOST_STEP, TWO_MAC_STEPS, TWO_MAC_WORK_STEPS, WORK_BINARY_STEP, WORK_CODER_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_KINDS_STEP, WORK_ROUND_PICTURES_STEP, WORK_COPY_STEP, WORK_LEVEL_STEP, WORK_REVERSE_STEP, WORK_WRITE_MAX_STEP, WORK_EDIT_STEP, WORK_ENV_STEP, WORK_FIND_STEP, WORK_NAME_STEP, WORK_OUTPUT_STEP, WORK_OUTSIDE_STEP, WORK_PIPELINE_STEP, WORK_ROUND_LOST_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_STEP, WORK_SIZE_STEP, WORK_STDIN_STEP, WORK_TEXT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, lostWrong, unnumbered, type Seen } from "../acceptance/computers-step";
 import { startFakeAnthropic, toolNamed, type FakeProvider } from "../acceptance/fake-anthropic";
 import { settingsWithFake } from "../acceptance/state";
 import { ownTurnEvents } from "../acceptance/turn-end";
@@ -73,12 +74,16 @@ const rowsArg = arg("--rows") ?? "base";
 if (!["base", "work", "all"].includes(rowsArg)) { console.error("two-mac-check: --rows takes base, work or all"); process.exit(2); }
 const runBase = rowsArg !== "work";
 const runWork = rowsArg !== "base";
+/** `--only <text>[|<text>…]`: of the work rows, only those whose name has one of the texts (a quick dry run of a few rows). */
+const onlyArg = arg("--only");
 if (args.includes("--via") && arg("--via") !== "ssh") { console.error("two-mac-check: --via takes ssh (the default); --direct is the other mode"); process.exit(2); }
 if (peer === undefined) { console.error("two-mac-check: --peer <ssh host> | localhost-sim"); process.exit(2); }
 
 const secrets: string[] = [];
 const say = (s: string) => console.error(`two-mac-check: ${redact(s, secrets)}`);
 class Failed extends Error {}
+/** A row that can't be driven here, with why. */
+class Skipped extends Error {}
 const fail = (s: string): never => { throw new Failed(s); };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(what: string, ms: number, probe: () => Promise<T | undefined> | T | undefined, every = 300): Promise<T> {
@@ -468,12 +473,13 @@ async function main(): Promise<number> {
   const step = async (name: string, body: () => Promise<string>) => {
     // `--rows work` alone: the base rows (but the pairing) aren't run.
     if (!runBase && (TWO_MAC_STEPS as readonly string[]).includes(name)) return;
+    if (onlyArg !== undefined && (TWO_MAC_WORK_STEPS as readonly string[]).includes(name) && !onlyArg.split("|").some((o) => name.includes(o))) return;
     try {
       const detail = await body();
       // A row that met a limit of the product says so first (`FINDING: …`): a result, never softened into a pass.
       if (detail.startsWith("FINDING: ")) record(name, "FINDING", detail.slice("FINDING: ".length));
       else record(name, "PASS", detail);
-    } catch (e) { record(name, e instanceof Failed ? "FAIL" : "BLOCKED", (e as Error).message); }
+    } catch (e) { record(name, e instanceof Skipped ? "SKIP" : e instanceof Failed ? "FAIL" : "BLOCKED", (e as Error).message); }
   };
   await helper.request("fs.write", { rel: "project/notes.md", text: `${BETA_NOTE}\n` });
   const betaReal = String((await helper.request("fs.realpath", { rel: "project" })).path);
@@ -584,15 +590,18 @@ async function main(): Promise<number> {
   if (runWork) await workRows();
   void tb;
   const expected = (runBase ? TWO_MAC_STEPS.length : 1) + (runWork ? TWO_MAC_WORK_STEPS.length : 0);
-  return rows.every((r) => r.status === "PASS" || r.status === "SKIP" || r.status === "FINDING") && rows.length === expected ? 0 : 1;
+  return rows.every((r) => r.status === "PASS" || r.status === "SKIP" || r.status === "FINDING") && (rows.length === expected || onlyArg !== undefined) ? 0 : 1;
 
   // ── the work rows (`--rows work`): real work across the two computers, through the bot's own tools ──────────────
   async function workRows(): Promise<void> {
     await bothAt(DEFAULT_LEVEL);
     await mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
+    const cardLog: string[] = [];
     /** Every card of these rows answered yes, as MOSS signs it (the holder's cards for Beta), or as the app's frame does. */
     const yes = async (card: Card) => {
-      try { await pressAsMoss(card, "approve"); } catch (e) {
+      const c0 = Date.now();
+      try { await pressAsMoss(card, "approve"); cardLog.push(`${card.kind} as MOSS (${Date.now() - c0} ms)`); } catch (e) {
+        cardLog.push(`${card.kind} as the app's frame`);
         say(`a ${card.kind} card${namesBeta(card) ? " naming Beta" : ""} wasn't taken as MOSS's yes (${(e as Error).message.slice(0, 200)}); options ${card.options.map((o) => `${o.kind}${o.remember ? `/${o.remember}` : ""}`).join(",")}; answered once as the app's frame`);
         // Once, never an "always" answer that later calls would reuse.
         const option = card.options.find((x) => x.kind === "approve" && x.remember === undefined);
@@ -605,7 +614,7 @@ async function main(): Promise<number> {
       }
     };
     const no = async (card: Card) => { try { await pressAsMoss(card, "deny"); } catch { /* a card with no deny: left to expire */ } };
-    type Out = { tool: string; input: Record<string, unknown>; text: string; isError: boolean; length: number; tail: string; callTs: number; resTs: number };
+    type Out = { tool: string; input: Record<string, unknown>; text: string; isError: boolean; length: number; tail: string; callTs: number; resTs: number; images: { mediaType: string; bytes: number; sha256: string }[] };
     /** One model round of these calls (`ACCEPTANCE-CALLS`), each result on its own call, with its times from the session. */
     const roundOn = async (calls: { tool: string; input: Record<string, unknown> }[], bound = 240_000, answer = yes, session = bot) => {
       // MOSS's window in front, said again before each round: a card goes to the island when MOSS's presence is stale,
@@ -624,10 +633,14 @@ async function main(): Promise<number> {
         const full = typeof resEv?.output === "string" ? resEv.output : undefined;
         const toolsSeen = fake!.requests.slice(asked).at(0)?.tools ?? [];
         const absent = callEv === undefined && r === undefined && !toolsSeen.some((t) => toolNamed(t, call.tool)) ? `(no call made: the bot's tools have no ${call.tool}; it has ${toolsSeen.join(",")})` : undefined;
+        // No result at all: what the fake model was asked and answered in the turn, and the turn's own events, said.
+        const none = full === undefined && r === undefined && absent === undefined
+          ? `(no result: the fake model answered ${fake!.requests.slice(asked).map((q) => `${q.answered}${q.toolUse === undefined ? "" : ` ${q.toolUse}`}${q.refused === undefined ? "" : ` (refused: ${q.refused.slice(0, 160)})`}${q.torn === undefined ? "" : ` (torn: ${q.torn})`}`).join("; ") || "nothing"}; the turn's events ${[...new Set(events.map((e) => String(e.type)))].join(",")}${events.filter((e) => /fail|error/i.test(String(e.type))).map((e) => ` ${JSON.stringify(e).slice(0, 240)}`).join("")})`
+          : undefined;
         return {
-          ...call, text: full ?? r?.text ?? absent ?? "", isError: resEv?.isError === true || r?.isError === true,
+          ...call, text: full ?? r?.text ?? absent ?? none ?? "", isError: resEv?.isError === true || r?.isError === true || none !== undefined,
           length: full?.length ?? r?.length ?? 0, tail: full === undefined ? (r?.tail ?? "") : full.slice(-400),
-          callTs: Number(callEv?.ts ?? NaN), resTs: Number(resEv?.ts ?? NaN),
+          callTs: Number(callEv?.ts ?? NaN), resTs: Number(resEv?.ts ?? NaN), images: r?.images ?? [],
         };
       });
       return { wall, out };
@@ -664,13 +677,83 @@ async function main(): Promise<number> {
     await step(WORK_BINARY_STEP, async () => {
       const bytes = randomBytes(300 * 1024);
       writeFileSync(join(alphaUser, "work", "bin.dat"), bytes);
+      // A binary file on Beta, read from Alpha: the holder refuses it before decoding and names the way that copies it.
+      await bash("Beta", "head -c 307200 /dev/urandom > bin-b.dat && echo made");
+      const there = await one("Read", { file_path: "home/Beta/work/bin-b.dat" });
+      const want = "home/Beta/work/bin-b.dat is not a text file (307200 bytes). To copy it to another computer use Bash: cp home/Beta/work/bin-b.dat home/<Computer>/…";
+      if (!there.isError || !there.text.includes(want)) fail(`a Read of a binary file on Beta: ${there.isError ? "an error" : "returned"} "${short(there.text, 200)}"`);
+      // Alpha's own file, read by the runtime's own Read here (not a tree call) and written to Beta through Write: what
+      // the bot is handed and what lands on Beta.
       const read = await one("Read", { file_path: "home/Alpha/work/bin.dat" });
-      if (read.isError) return `FINDING: Read of a binary file is refused: "${short(read.text)}" (packages/core/src/tree/tools.ts Read, encoding utf8)`;
       const w = await one("Write", { file_path: "home/Beta/work/bin-rw.dat", content: unnumbered(read.text) });
-      const a = await sha("Alpha", "bin.dat"), b = await sha("Beta", "bin-rw.dat");
       const size = await bash("Beta", "wc -c < bin-rw.dat");
-      if (a !== b) return `FINDING: a binary file doesn't survive Read then Write: ${bytes.length} bytes in; Read gave ${read.length} characters ("${short(read.text, 60)}"); the Write ${w.isError ? "failed" : "said"} "${short(w.text, 120)}"; on Beta "${short(size.text, 60)}" bytes, sha ${a.slice(0, 12)} vs ${b.slice(0, 12)}; Read decodes as UTF-8 and returns numbered lines cut at 2,000 characters (packages/core/src/tree/tools.ts:181 \`encoding: "utf8"\`, :79-80 READ_LIMIT/LINE_MAX, :338 numbered); Bash's cp across computers is the way (next row)`;
-      return `byte for byte (sha ${a.slice(0, 12)})`;
+      const local = `Alpha's own Read (the runtime's, no text check) gave ${read.isError ? "an error" : `${read.length} characters`} ("${short(read.text, 40)}"); its Write to Beta ${w.isError ? "failed" : "said"} "${short(w.text, 400)}"; on Beta: "${short(size.text, 60)}"`;
+      return `refused on Beta's side: "${short(there.text, 200)}". ${local}`;
+    });
+
+    // Pictures made here: a PNG drawn by this script, and a JPEG and a GIF from it by `sips` (a command-line tool, no window).
+    const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+    const pictures = () => {
+      const dir = join(alphaUser, "work");
+      if (!existsSync(join(dir, "pic.png"))) {
+        writeFileSync(join(dir, "pic.png"), makePng(64, 48, (x, y) => [x * 4, y * 5, (x + y) * 2]));
+        for (const [fmt, name] of [["jpeg", "pic.jpg"], ["gif", "pic.gif"]] as const) {
+          const made = spawnSync("/usr/bin/sips", ["-s", "format", fmt, join(dir, "pic.png"), "--out", join(dir, name)], { encoding: "utf8", timeout: 60_000 });
+          if (made.status !== 0) fail(`sips couldn't make ${name}`);
+        }
+      }
+      return Object.fromEntries(["pic.png", "pic.jpg", "pic.gif"].map((n) => [n, sha256(readFileSync(join(dir, n)))])) as Record<string, string>;
+    };
+    const imageSaid = (o: Out, want?: string) => o.images.length === 0
+      ? `no image (${o.isError ? "error" : "text"} "${short(o.text, 220)}")`
+      : o.images.map((im) => `an image ${im.mediaType} ${im.bytes} bytes${want === undefined ? "" : im.sha256 === want ? ", equal to the file by sha-256" : ", NOT the file's bytes (sha differs)"}`).join(" + ");
+
+    await step(WORK_IMAGE_STEP, async () => {
+      const sums = pictures();
+      const here: string[] = [];
+      for (const n of ["pic.png", "pic.jpg", "pic.gif"]) here.push(`${n} on Alpha: ${imageSaid(await one("Read", { file_path: `home/Alpha/work/${n}` }), sums[n])}`);
+      for (const n of ["pic.png", "pic.jpg"]) await one("Bash", { command: `cp home/Alpha/work/${n} home/Beta/work/${n}`, description: "a picture to Beta" });
+      const there: string[] = [];
+      const remoteImages: boolean[] = [];
+      for (const n of ["pic.png", "pic.jpg"]) {
+        const r = await one("Read", { file_path: `home/Beta/work/${n}` });
+        remoteImages.push(r.images.length > 0);
+        await one("Bash", { command: `cp home/Beta/work/${n} home/Alpha/work/back-${n}`, description: "the picture back here" });
+        const back = await one("Read", { file_path: `home/Alpha/work/back-${n}` });
+        there.push(`${n} on Beta: ${imageSaid(r, sums[n])}; after cp to Alpha: ${imageSaid(back, sums[n])}`);
+      }
+      const localOk = here.every((h) => !h.includes(": no image ("));
+      const remoteImage = remoteImages.every((x) => x);
+      const detail = `${here.join("; ")}. ${there.join(". ")}`;
+      if (!localOk) fail(`a local Read didn't give an image: ${detail}`);
+      if (!remoteImage) return `FINDING: a Read of a picture on another computer doesn't give the picture (packages/core/src/tree/tools.ts Read; the hand-off answers with text only, runtime-sdk/turn-loop/driver.ts #treeHandOff): ${detail}`;
+      return detail;
+    });
+
+    await step(WORK_IMAGE_BIG_STEP, async () => {
+      // 1500 x 1500 of noise, stored: about 6.75 MB, past the 3.75 MiB an image may be when handed to a model.
+      const big = makePng(1500, 1500, () => [Math.floor(Math.random() * 256), Math.floor(Math.random() * 256), Math.floor(Math.random() * 256)]);
+      writeFileSync(join(alphaUser, "work", "big.png"), big);
+      const here = await one("Read", { file_path: "home/Alpha/work/big.png" });
+      await one("Bash", { command: "cp home/Alpha/work/big.png home/Beta/work/big.png", description: "a big picture to Beta" });
+      const there = await one("Read", { file_path: "home/Beta/work/big.png" });
+      return `a ${big.length}-byte PNG: on Alpha ${imageSaid(here, sha256(big))}; on Beta ${imageSaid(there, sha256(big))}`;
+    });
+
+    await step(WORK_KINDS_STEP, async () => {
+      const pdf = minimalPdf("two-Mac PDF");
+      writeFileSync(join(alphaUser, "work", "doc.pdf"), pdf);
+      writeFileSync(join(alphaUser, "work", "data.zip"), Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), randomBytes(2048)]));
+      for (const n of ["doc.pdf", "data.zip"]) await one("Bash", { command: `cp home/Alpha/work/${n} home/Beta/work/${n}`, description: "to Beta" });
+      const said: string[] = [];
+      for (const n of ["doc.pdf", "data.zip"]) {
+        const a = await one("Read", { file_path: `home/Alpha/work/${n}` });
+        const b = await one("Read", { file_path: `home/Beta/work/${n}` });
+        said.push(`${n}: on Alpha ${a.isError ? "an error" : "text"} "${short(a.text, 160)}"; from Beta ${b.isError ? "an error" : "text"} "${short(b.text, 200)}"`);
+      }
+      const zipBeta = said[1]!.split("from Beta")[1] ?? "";
+      if (!/not a text file \(\d+ bytes\)\. To copy it to another computer use Bash: cp/.test(zipBeta)) fail(`a zip on Beta: ${said[1]}`);
+      return said.join("; ");
     });
 
     await step(WORK_COPY_STEP, async () => {
@@ -695,6 +778,34 @@ async function main(): Promise<number> {
       return detail;
     });
 
+    await step(WORK_WRITE_MAX_STEP, async () => {
+      // 16 MiB and one byte (tree/holder.ts TREE_IO_MAX), made by the fake model (ACCEPTANCE-REPEAT), not carried by the
+      // user's message.
+      const t0 = Date.now();
+      // Each in a bot of its own: its conversation carries the big call from then on (the next request carries it to the
+      // model again), which no other row should.
+      const sizes: string[] = [];
+      let over: Out | undefined;
+      for (const n of [15 * 1024 * 1024, 16 * 1024 * 1024 + 1]) {
+        const big = (await c.request<{ bot: { id: string; mainSession?: string } }>("bot.create", { name: `Big ${n}`, model: "anthropic/claude-sonnet-5-5" }, 60_000)).bot;
+        const bigSession = big.mainSession ?? await until("the big bot's conversation", 60_000, async () =>
+          (await c.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {}).catch(() => undefined))?.bots.find((x) => x.id === big.id)?.mainSession);
+        const w = (await roundOn([{ tool: "Write", input: { file_path: `home/Beta/work/max-${n}.txt`, content: `ACCEPTANCE-REPEAT:${n}:a` } }], 300_000, yes, bigSession)).out[0]!;
+        const landed = (await helper!.request("fs.exists", { rel: `work/max-${n}.txt` })).exists === true;
+        sizes.push(`${n} bytes: ${w.isError ? "refused" : "written"} "${short(w.text, 160)}", on Beta's disk ${landed}`);
+        if (n > 16 * 1024 * 1024) over = w;
+      }
+      const took = Date.now() - t0;
+      await online(30_000).catch(() => undefined);
+      const stillOnline = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).then((g) => g.computer.online === true || g.computer.state === "online", () => false);
+      if (over === undefined || !over.isError) fail(`a Write past 16 MiB wasn't refused: ${sizes.join("; ")}`);
+      const detail = `${sizes.join("; ")} (${took} ms in all); Beta online afterwards: ${stillOnline}`;
+      if (/offline/i.test(over!.text) && stillOnline) {
+        return `FINDING: a Write past what one link frame carries is told "Beta is offline" though Beta is online: the request is past the link's 16 MiB frame (packages/core/src/links/frames.ts:7 MAX_FRAME, :10), and the tree reads the link's failure as offline (packages/core/src/tree/remote.ts:36 offlineAs); the holder's own 16 MiB check (tree/service.ts:195) is never reached. ${detail}`;
+      }
+      return detail;
+    });
+
     await step(WORK_NAME_STEP, async () => {
       const name = "naïve café ✓ two words.txt";
       const w = await one("Write", { file_path: `home/Beta/work/${name}`, content: "named\n" });
@@ -715,13 +826,9 @@ async function main(): Promise<number> {
     await step(WORK_FIND_STEP, async () => {
       const g = await one("Glob", { pattern: "*.txt", path: "home/Beta/work" });
       const gr = await one("Grep", { pattern: "SEVEN", path: "home/Beta/work" });
-      const ls = await one("LS", { path: "home/Beta/work" });
-      if (ls.text.startsWith("(no call made") && g.text.includes("a2b.txt") && gr.text.includes("a2b.txt")) {
-        return `FINDING: Glob and Grep work on Beta, but a bot can't call LS: it's in TREE_TOOLS (packages/core/src/tree/tools.ts:28, handled at :224) but not among the tools the model is given ${short(ls.text, 300)}`;
-      }
-      const wrong = [g.text.includes("a2b.txt") ? "" : `Glob: ${short(g.text, 120)}`, gr.text.includes("a2b.txt") ? "" : `Grep: ${short(gr.text, 120)}`, ls.text.includes("a2b.txt") ? "" : `LS: ${short(ls.text, 120)}`].filter((x) => x !== "");
+      const wrong = [g.text.includes("a2b.txt") ? "" : `Glob: ${short(g.text, 120)}`, gr.text.includes("a2b.txt") ? "" : `Grep: ${short(gr.text, 120)}`].filter((x) => x !== "");
       if (wrong.length > 0) fail(wrong.join("; "));
-      return `Glob found a2b.txt among ${(g.text.match(/\.txt/g) ?? []).length} .txt names, Grep found SEVEN in it, LS listed it`;
+      return `Glob found a2b.txt among ${(g.text.match(/\.txt/g) ?? []).length} .txt names, Grep found SEVEN in it (LS is no tool: tree/tools.ts TREE_TOOLS)`;
     });
 
     await step(WORK_PIPELINE_STEP, async () => {
@@ -768,23 +875,43 @@ async function main(): Promise<number> {
     });
 
     await step(WORK_TWO_STEP, async () => {
-      const second = await c.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Alpha", root: "home/Alpha/work", model: "anthropic/claude-sonnet-5-5" }, 60_000).then((x) => x.session, (e: Error) => fail(`a second session on Alpha couldn't start: ${e.message}`));
+      // A second bot on Alpha, on the same fake model, in its own conversation.
+      const made = await c.request<{ bot: { id: string; mainSession?: string } }>("bot.create", { name: "Second", model: "anthropic/claude-sonnet-5-5" }, 60_000);
+      const second = made.bot.mainSession ?? await until("the second bot's conversation", 60_000, async () =>
+        (await c.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {}).catch(() => undefined))?.bots.find((x) => x.id === made.bot.id)?.mainSession);
       const cmd = (tag: string) => `cd home/Beta/work && for i in 1 2 3 4 5; do echo ${tag}-$i; sleep 1; done`;
+      // The pair at the default level (each command asks: a card on Alpha, Beta checks the answer), then at fully
+      // automatic (no card), to tell the card's path from the command's own.
+      const pair = async (level: string) => {
+        if (level !== DEFAULT_LEVEL) await bothAt(level);
+        cardLog.splice(0);
+        const t0 = Date.now();
+        const [a, b] = await Promise.all([
+          roundOn([{ tool: "Bash", input: { command: cmd("AAA"), description: "a" } }], 240_000, yes, bot).then((x) => ({ ...x, at: Date.now() - t0 })),
+          roundOn([{ tool: "Bash", input: { command: cmd("BBB"), description: "b" } }], 240_000, yes, second).then((x) => ({ ...x, at: Date.now() - t0 })),
+        ]).finally(async () => { if (level !== DEFAULT_LEVEL) await bothAt(DEFAULT_LEVEL); });
+        const ta = a.out[0]!, tb2 = b.out[0]!;
+        const clean = /AAA-5/.test(ta.text) && /BBB-5/.test(tb2.text) && !/BBB/.test(ta.text) && !/AAA/.test(tb2.text);
+        if (!clean) fail(`at ${level}, outputs: ${made.bot.id} "${short(tb2.text, 160)}"; alpha "${short(ta.text, 160)}"`);
+        // Together when each ran while the other did: both took about 5 s, and the two together well under 10 s.
+        const both = Math.max(ta.resTs, tb2.resTs) - Math.min(ta.callTs, tb2.callTs);
+        const together = Number.isFinite(both) ? both < 8_000 : Math.max(a.at, b.at) < 8_000;
+        const rel = (x: number) => (Number.isFinite(x) ? `${x - Math.min(ta.callTs, tb2.callTs)} ms` : "?");
+        return { together, said: `at ${level}: ${together ? "together" : "one after the other"} (alpha's call at ${rel(ta.callTs)}, result at ${rel(ta.resTs)}; ${made.bot.id}'s call at ${rel(tb2.callTs)}, result at ${rel(tb2.resTs)}; cards: ${cardLog.splice(0).join(", ") || "none"})` };
+      };
+      const asked = await pair(DEFAULT_LEVEL);
+      const auto = await pair("automatic");
+      const detail = `two bots (alpha and ${made.bot.id}) each ran a 5 s command on Beta at once, each output its own (AAA-1..5, BBB-1..5); ${asked.said}; ${auto.said}`;
+      return asked.together && auto.together ? detail : `FINDING: two bots' commands on Beta ran one after the other${auto.together ? " at the default level, where each command is granted its folder's write (packages/core/src/computers/fenced-executor.ts:139-149 and :186-187: a peer's run granted its folder's write goes one at a time per folder, by design); at fully automatic (here no reviewer, so no folder grant: tree/service.ts:347-352) together" : ""}: ${detail}`;
+    });
+
+    await step(WORK_CODER_STEP, async () => {
+      const coder = await c.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Alpha", root: "home/Alpha/work", model: "anthropic/claude-sonnet-5-5" }, 60_000).then((x) => x.session, (e: Error) => fail(`a coding session on Alpha couldn't start: ${e.message}`));
       const t0 = Date.now();
-      const [a, b] = await Promise.all([
-        roundOn([{ tool: "Bash", input: { command: cmd("AAA"), description: "a" } }], 240_000, yes, bot).then((x) => ({ ...x, at: Date.now() - t0 })),
-        roundOn([{ tool: "Bash", input: { command: cmd("BBB"), description: "b" } }], 240_000, yes, second).then((x) => ({ ...x, at: Date.now() - t0 })),
-      ]);
-      const ta = a.out[0]!.text, tb2 = b.out[0]!.text;
-      // The only second session this run can start on Alpha is a coding session (agent.start); if its Bash doesn't take
-      // the tree's paths, that is what the product does today, said as such.
-      if (/AAA-5/.test(ta) && /cd: home\/Beta\/work: No such file/.test(tb2)) {
-        return `FINDING: a second session on Alpha (a MOSS Code session, agent.start) runs Bash on Alpha only: \`cd home/Beta/work\` fails there ("${short(tb2, 120)}"); the bot's own call ran on Beta (AAA-1..5). Two sessions on Beta at once weren't reached`;
-      }
-      const clean = /AAA-5/.test(ta) && /BBB-5/.test(tb2) && !/BBB/.test(ta) && !/AAA/.test(tb2.replace(/cd home[^\n]*/, ""));
-      if (!clean) fail(`outputs: A "${short(ta, 120)}"; B "${short(tb2, 120)}"`);
-      const together = Math.max(a.at, b.at) < a.at + b.at - 2_000;
-      return `both finished (${a.at} ms and ${b.at} ms from the start, ${together ? "together" : "one after the other"}); each output its own (AAA-1..5, BBB-1..5)`;
+      const r = (await roundOn([{ tool: "Bash", input: { command: "cd home/Beta/work && echo reached", description: "coder" } }], 120_000, yes, coder)).out[0]!;
+      const took = Date.now() - t0;
+      if (/(^|\n)reached/.test(r.text) || !/No such file|not found|refused|isn't|can't/i.test(r.text)) fail(`a coding agent's Bash with cd home/Beta/work: "${short(r.text, 200)}"`);
+      return `by design a coding agent's Bash runs on its own computer: \`cd home/Beta/work\` there is a clean error in ${took} ms (whole turn): "${short(r.text, 160)}"`;
     });
 
     await step(WORK_OUTSIDE_STEP, async () => {
@@ -810,6 +937,42 @@ async function main(): Promise<number> {
       const took = Date.now() - t0;
       if (took > 30_000 || !/tty-exit=/.test(r.text)) fail(`took ${took} ms: "${short(r.text, 160)}"`);
       return `returned in ${took} ms (whole turn): "${short(r.text, 140)}"`;
+    });
+
+    await step(WORK_LEVEL_STEP, async () => {
+      // At the default level (both computers at it since the rows began): each write in the computer's shared folder, the
+      // cards it raised (each answered yes, once), what the bot was told, and whether it landed. Facts, not a fix.
+      const fact = async (label: string, go: (answer: (card: Card) => Promise<void>) => Promise<Out>, landed: () => boolean | Promise<boolean>) => {
+        const shown: string[] = [];
+        const r = await go(async (card) => { shown.push(`${card.kind}${namesBeta(card) ? " naming Beta" : ""}`); await yes(card); });
+        const on = await landed();
+        return { label, cards: shown, isError: r.isError, text: short(r.text, 200), on };
+      };
+      const onAlpha = (name: string) => () => existsSync(join(alphaUser, "work", name));
+      const onBeta = (name: string) => async () => (await helper!.request("fs.exists", { rel: `work/${name}` })).exists === true;
+      const facts = [
+        await fact("Write in home/Alpha/work", (ans) => one("Write", { file_path: "home/Alpha/work/lvl-write.txt", content: "w\n" }, undefined, ans), onAlpha("lvl-write.txt")),
+        await fact("Edit in home/Alpha/work", (ans) => one("Edit", { file_path: "home/Alpha/work/lvl-write.txt", old_string: "w", new_string: "edited" }, undefined, ans), () => { try { return readFileSync(join(alphaUser, "work", "lvl-write.txt"), "utf8").includes("edited"); } catch { return false; } }),
+        await fact("a command's write in home/Alpha/work", (ans) => bash("Alpha", "echo x > lvl-bash.txt && echo wrote", {}, ans), onAlpha("lvl-bash.txt")),
+        await fact("a command's write in home/Beta/work, from Alpha", (ans) => bash("Beta", "echo x > lvl-bash.txt && echo wrote", {}, ans), onBeta("lvl-bash.txt")),
+        await fact("a command in home/Alpha/work/sub writing its parent home/Alpha/work", (ans) => bash("Alpha", "mkdir -p sub && cd sub && echo x > ../lvl-up.txt && echo wrote", {}, ans), onAlpha("lvl-up.txt")),
+        await fact("a command in home/Beta/work/sub writing its parent home/Beta/work, from Alpha", (ans) => bash("Beta", "mkdir -p sub && cd sub && echo x > ../lvl-up.txt && echo wrote", {}, ans), onBeta("lvl-up.txt")),
+        await fact("a command started in home/Alpha/work/sub writing home/Alpha/work", (ans) => one("Bash", { command: "cd home/Alpha/work/sub && echo x > ../lvl-up2.txt && echo wrote", description: "up" }, undefined, ans), onAlpha("lvl-up2.txt")),
+        await fact("a command started in home/Beta/work/sub writing home/Beta/work, from Alpha", (ans) => one("Bash", { command: "cd home/Beta/work/sub && echo x > ../lvl-up2.txt && echo wrote", description: "up" }, undefined, ans), onBeta("lvl-up2.txt")),
+      ];
+      const said = facts.map((f) => `${f.label}: ${f.cards.length > 0 ? `card ${f.cards.join(",")} (answered yes)` : "no card"}, ${f.on ? "written" : "NOT written"}, the bot told${f.isError ? " (an error)" : ""} "${f.text}"`).join("; ");
+      const asym = [[facts[2]!, facts[3]!], [facts[4]!, facts[5]!], [facts[6]!, facts[7]!]].find(([al, be]) => !al!.on && al!.cards.length === 0 && be!.on);
+      if (asym !== undefined) {
+        return `FINDING: at ${DEFAULT_LEVEL} "${asym[0]!.label}" is refused by the sandbox with no card (the bot's shell sandbox is drawn at the turn's start without the user's home below accept-edits, packages/core/src/fence/sandbox-settings.ts:220-222, plus the session's own folders), while "${asym[1]!.label}" is judged on Beta, with a card, and writes there (packages/core/src/fence/peer-floor.ts:166, the call's folder). ${said}`;
+      }
+      return said;
+    });
+
+    await step(WORK_REVERSE_STEP, async () => {
+      // Beta's engine has no model in this harness: the fake provider listens on this Mac's loopback only, and Beta's home
+      // has no model plugin built in. Giving it one means a new -R forward for the fake's port and a settings write on the
+      // peer: a change to what runs on the peer, which goes to the reviewer first. So this row is skipped and says why.
+      throw new Skipped("not driven: Beta's engine has no model here (the fake provider is on Alpha's loopback and Beta's home has no model plugin); driving a bot on Beta needs a forward for the fake and a model plugin on the peer, a peer-side change for the reviewer first");
     });
 
     // ── rounds: several calls in one model round, across both computers ──
@@ -873,6 +1036,25 @@ async function main(): Promise<number> {
       const rule = sawNew ? "in order: the Read saw the Write (a write isn't run together with the round's other calls)" : sawOld ? "the Read ran before or beside the Write and saw the old text" : `neither (${short(rd.text, 80)})`;
       if (w.isError || !sawNew) return `FINDING: ${rule}; Write ${w.isError ? `refused: ${short(w.text, 80)}` : "ok"}`;
       return rule;
+    });
+
+    await step(WORK_ROUND_PICTURES_STEP, async () => {
+      const sums = pictures();
+      await one("Bash", { command: "cp home/Alpha/work/pic.png home/Beta/work/round-pic.png", description: "a picture to Beta" }).catch(() => undefined);
+      const calls = [
+        { tool: "Read", input: { file_path: "home/Alpha/work/r1.txt" } },
+        { tool: "Read", input: { file_path: "home/Alpha/work/pic.png" } },
+        { tool: "Read", input: { file_path: "home/Beta/work/r1.txt" } },
+        { tool: "Read", input: { file_path: "home/Beta/work/round-pic.png" } },
+      ];
+      const { out, wall } = await roundOn(calls);
+      const kinds = out.map((o) => `${String(o.input.file_path)}: ${o.images.length > 0 ? imageSaid(o, sums["pic.png"]) : `${o.isError ? "error" : "text"} "${short(o.text, 140)}"`}`);
+      const textsRight = out[0]!.text.includes("on Alpha") && out[2]!.text.includes("on Beta");
+      const alphaPic = out[1]!.images.length === 1 && out[1]!.images[0]!.sha256 === sums["pic.png"];
+      if (!textsRight || !alphaPic) fail(`the round's results: ${kinds.join("; ")}`);
+      const betaPic = out[3]!.images.length === 1;
+      const detail = `one round of four Reads (${wall} ms): ${kinds.join("; ")}`;
+      return betaPic ? detail : `FINDING: in one round the text files on both computers and the picture on Alpha come back right, each on its own call, but the picture on Beta isn't a picture (tree/tools.ts Read; driver.ts #treeHandOff answers text only): ${detail}`;
     });
 
     await step(WORK_ROUND_LOST_STEP, async () => {
@@ -994,3 +1176,51 @@ try {
   say(`stopped: ${(e as Error).message}`);
 }
 await finish(code);
+
+/** A PNG of `w` x `h` RGB pixels, stored (no compression filter beyond deflate). */
+function makePng(w: number, h: number, px: (x: number, y: number) => number[]): Buffer {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = px(x, y);
+      const o = y * (w * 3 + 1) + 1 + x * 3;
+      raw[o] = r! & 0xff; raw[o + 1] = g! & 0xff; raw[o + 2] = b! & 0xff;
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+function crc32(b: Buffer): number {
+  let c = ~0;
+  for (const byte of b) {
+    c ^= byte;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
+}
+
+/** A one-page PDF with one line of text. */
+function minimalPdf(text: string): Buffer {
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${`BT /F1 12 Tf 20 50 Td (${text}) Tj ET`.length} >>\nstream\nBT /F1 12 Tf 20 50 Td (${text}) Tj ET\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const offs: number[] = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
