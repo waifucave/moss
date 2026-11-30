@@ -138,6 +138,8 @@ describe("the line a failed command gets when it names another computer's path",
     expect(bashFailed("done")).toBe(false);
     // Only the runtime's trailer: a line the command printed itself never counts (the review's nit).
     expect(bashFailed("[exit 1]\nok\n[exit 0]\n[sandbox]")).toBe(false);
+    // The runtime's sandbox notes after its status line (a denial) don't hide it.
+    expect(bashFailed("rsync: change_dir failed\n[exit 3]\n[sandbox: sandboxed]\nSandbox: rsync(12) deny(1) file-write-create /x")).toBe(true);
     expect(bashFailed("cat: x: No such file\nExit code 1")).toBe(false);
     // Another computer's result: from its status, never its text.
     expect(treeBashFailed({ stdout: "[exit 1]", stderr: "", code: 0 })).toBe(false);
