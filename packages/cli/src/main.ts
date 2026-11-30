@@ -2834,6 +2834,13 @@ if (import.meta.main) {
     // `moss-core sandbox setup|remove|status`: Windows Bash under the fence (lane C, C-M2 part 2).
     // Lane M's per-user NSIS installer runs `setup` via runas at install; the app's Set up Bash
     // action runs the same command. Exit codes: 0 done, 2 not elevated, 3 launcher hash mismatch.
+    // Linux has no setup (its sandbox is bubblewrap, a package dependency): `status` runs one command through the fence and says
+    // whether it ran or why not (lane MQ, mq-15; packages/cli/src/linux-sandbox-check.ts).
+    if (process.platform === "linux") {
+      const { runLinuxSandboxStatus, SANDBOX_STATUS_USAGE } = await import("./linux-sandbox-check");
+      if (sub !== undefined && sub !== "status") { console.error(SANDBOX_STATUS_USAGE); process.exit(2); }
+      process.exit(await runLinuxSandboxStatus(process.argv.slice(sub === undefined ? 3 : 4)));
+    }
     await runSandboxCommand(sub, process.argv.slice(4));
     process.exit(process.exitCode ?? 0);
     break;

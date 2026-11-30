@@ -38,8 +38,8 @@ On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, 
 What that means in practice:
 
 - The profile is Ubuntu's own `bwrap-userns-restrict`, under MOSS's names. Everything bubblewrap starts is moved into a second profile that allows files, network and user namespaces but denies capabilities, however deep.
-- MOSS installs it only where no other profile for bubblewrap exists. From Ubuntu 25.04 Ubuntu ships its own, and a release upgrade that brings it makes MOSS's packages remove theirs, so two never apply to one program (that leaves bubblewrap with no profile at all, and broken for every program).
-- A program inside the sandbox can still create a user namespace of its own, but can't use capabilities in it: a second bubblewrap, or a browser that builds its own sandbox from a user namespace, may refuse to start there (Chromium and Playwright were not tried; a second bubblewrap was refused).
+- MOSS installs it only where the restriction is on (that setting reads 1) and no other profile for bubblewrap exists, and removes it when either stops being true. From Ubuntu 25.04 Ubuntu ships its own: a release upgrade that brings it makes MOSS's packages remove theirs, so two never apply to one program (that would leave bubblewrap with no profile at all, and broken for every program). During an upgrade to Ubuntu 25.04 or later, sandboxed apps may fail until the upgrade finishes.
+- A program inside the sandbox can still create a user namespace of its own, but can't use capabilities in it. A second bubblewrap is refused there, and so is anything else that builds a sandbox of its own from a user namespace: a browser started inside a bot's command needs `--no-sandbox` under this restriction, as on Ubuntu 25.04 and later. MOSS does not loosen the profile for it. (In MOSS's own checks a second bubblewrap was refused; no browser was run to completion.)
 - The deb and the rpm install it. The AppImage has no install step and can't: on Ubuntu 24.04 and later, a bot's commands are refused until you add the profile yourself, or install the .deb.
 
 To add it by hand (for the AppImage), save the text below as `moss-bwrap`. It does what the package's does: it lets bubblewrap make a user namespace and moves everything bubblewrap starts into a profile with no capabilities. Then run `sudo install -m 0644 moss-bwrap /etc/apparmor.d/moss-bwrap && sudo apparmor_parser -r /etc/apparmor.d/moss-bwrap`. To undo it, run `sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap`. Restart MOSS afterwards, since it remembers a failed check.
@@ -48,8 +48,8 @@ To add it by hand (for the AppImage), save the text below as `moss-bwrap`. It do
 # MOSS: lets the bubblewrap (/usr/bin/bwrap) MOSS's sandbox for bots runs make its user namespace where Ubuntu restricts them, in
 # the restricted form Ubuntu ships itself from 25.04 (its bwrap-userns-restrict, apparmor 5.0.2, rewritten for abi 4.0 and under our
 # names): bwrap may set the namespace up; what it starts is stacked into moss-unpriv-bwrap, which has no capabilities.
-# Written by the moss and moss-code packages (after-install.sh), removed with the last; removed by the packages too when another
-# profile for bwrap appears. To remove it by hand: sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap
+# Written by the moss and moss-code packages (after-install.sh) only where the restriction is on and no other profile for bwrap
+# exists, removed with the last package; the packages remove it too when another profile for bwrap appears or the restriction is off. To remove it by hand: sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap
 abi <abi/4.0>,
 
 include <tunables/global>
