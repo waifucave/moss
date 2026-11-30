@@ -1126,11 +1126,13 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       for (const [label, command] of [["wmi", wmi], ["schtasks", sch]] as const) {
         const started = await call(bgTools.PowerShell!, { command, run_in_background: true });
         const id = /win_bg_[0-9a-f]{8}/.exec(started.text)![0];
-        await Bun.sleep(15_000);
-        const out = (await answerWindowsTask(CALLER.sessionId, "TaskOutput", { task_id: id }))?.text ?? "";
+        // PowerShell starts slowly in the sandbox (run 46523818481: nothing printed after 15 s): wait for the command's own words.
+        let out = "";
+        for (let i = 0; i < 150 && !(label === "wmi" ? /wmi-return=/ : /schtasks-run=/).test(out); i++) { await Bun.sleep(1_000); out = (await answerWindowsTask(CALLER.sessionId, "TaskOutput", { task_id: id }))?.text ?? ""; }
+        out = out.slice(out.lastIndexOf("srt-win:") >= 0 ? out.lastIndexOf("srt-win:") : 0);
         const pid = /wmi-pid=(\d+)/.exec(out)?.[1];
         if (label === "schtasks") console.log(`[e2e] (the scheduled task has no pid here; ping.exe processes are listed after)`);
-        console.log(`[e2e] child via ${label}: command printed ${JSON.stringify(out.slice(0, 200))}`);
+        console.log(`[e2e] child via ${label}: command printed ${JSON.stringify(out.slice(-500))}`);
         if (pid !== undefined && pid !== "") pids.push(pid);
         await stopWindowsBackground(CALLER.sessionId, id);
         await Bun.sleep(5_000);
