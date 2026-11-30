@@ -18,10 +18,11 @@
 // temp-only one can't write its parent, and one granted a folder elsewhere can't reach it).
 import { createHash } from "node:crypto";
 import { chmodSync, lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import type { Caller, Os } from "@waifucave/moss-protocol";
 import { fenceContextFor, ownFoldersOf } from "../contracts/fence";
 import { mkdirNoLinks } from "../fence/fenced-process";
+import { pathWithin } from "../fence/fold";
 import { peerFolderDenies, peerFolderFor, type PeerFloorOptions, type PeerWriteFolder } from "../fence/peer-floor";
 import type { EndProblems, FencedRunResult, FencedSpawner } from "../fence/spawn";
 import type { ToolExecutor, ToolRunContext } from "../tree/service";
@@ -170,10 +171,11 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
   };
   const floor = o.peerFloor === undefined ? undefined : { ...o.peerFloor, userHome: realOr(o.peerFloor.userHome), mossHome: realOr(o.peerFloor.mossHome) };
   /** The folder a peer's run may write, with its denies; or why not now. macOS (Seatbelt holds the denies by pattern
-   *  as each path opens) and Linux (the agent runtime's own sandbox holds them, as for a local bot: the peer spawner's
-   *  `peerFolderSpawnerLinux`); on Windows no folder, whatever the service said. */
+   *  as each path opens), Linux (the agent runtime's own sandbox holds them, as for a local bot: the peer spawner's
+   *  `peerFolderSpawnerLinux`) and Windows (the fence stamps what exists and the peer spawner checks the folder by
+   *  identity before and after the run, `peerFolderSpawnerWindows`, which says itself when the folder can't be given). */
   const prepare = (folder: string): { folder: PeerWriteFolder } | { why: string } => {
-    const held = (os: Os | undefined) => os === "macos" || os === "linux";
+    const held = (os: Os | undefined) => os === "macos" || os === "linux" || os === "windows";
     if (floor === undefined || !held(floor.os) || !held(o.os) || floor.os !== o.os) return { why: `this computer gives another computer's commands no folder, so it ran without access to ${folder}` };
     let real: string;
     try { real = realpathSync.native(folder); } catch { real = ""; }
@@ -240,8 +242,9 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       // holder's notice), and the asking bot's result is marked: its plain line first, an error, the exit code kept.
       // Only what is in the folder: the call's own temp root is removed after it anyway.
       // A root that isn't a path ("(the sweep)": the sweep failed) checked nothing, so it counts.
-      const inFolder = (x: string) => wants !== undefined && overlaps(x, realOr(wants)) && x.length >= realOr(wants).length;
-      const p = r.endProblems === undefined ? undefined : { unswept: r.endProblems.unswept.filter((u) => inFolder(u.root) || !u.root.startsWith("/")), notMoved: r.endProblems.notMoved.filter((n) => inFolder(n.path)) };
+      const inFolder = (x: string) => wants !== undefined && pathWithin(x, realOr(wants), o.os);
+      const isPath = (x: string) => (o.os === "windows" ? win32.isAbsolute(x) : x.startsWith("/"));
+      const p = r.endProblems === undefined ? undefined : { unswept: r.endProblems.unswept.filter((u) => inFolder(u.root) || !isPath(u.root)), notMoved: r.endProblems.notMoved.filter((n) => inFolder(n.path)) };
       const notClean = ctx.as.kind === "peer" && wants !== undefined && p !== undefined && (p.unswept.length > 0 || p.notMoved.length > 0);
       if (notClean) tellHolder(ctx.as, wants!, p!);
       const stderr = notClean ? `${PEER_END_NOT_CLEAN}\n${r.stderr}` : r.stderr;

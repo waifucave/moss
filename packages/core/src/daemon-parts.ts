@@ -31,6 +31,7 @@ import type { AgentDefView, Caller } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
 import { peerFolderSpawnerLinux } from "./fence/peer-folder-linux";
+import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
 import { hostPathFolders } from "./agents/bot-child";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
@@ -398,6 +399,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // hands over its spawner (`input.spawner`; none, no executor). The fence, MCP and askUser/answers are not here: the node options below carry what the daemon passes. A test's own node options win.
       // A stopped daemon's peer folders (fenced-executor.ts), gone before any peer call runs here.
       if (input.spawner !== false) sweepPeerFolders(fence.temp, input.mossHome);
+      // A Windows holder's peer folders (lane PW, fence/peer-folder-windows-spawner.ts): the grants a crash left are taken
+      // back before any peer call (each call waits for it), the rest at the engine's stop.
+      const winPeer = input.spawner !== false && input.peerSpawner === undefined && hostOs() === "windows"
+        ? windowsPeerFolders({ fence, userHome: input.userHome, mossHome: input.mossHome, log: (line) => log(line) }) : undefined;
+      if (winPeer !== undefined) { void winPeer.start(); closers.push(() => winPeer.stop()); }
       const own = nodeParts({
         computer: () => node?.registry.self().name ?? nodeLinks.self.name,
         // The broker below, bound late: it needs the node's own registry for each computer's level.
@@ -413,6 +419,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           // local bot's Bash gets (fence/peer-folder-linux.ts); a temp-only call, and every call elsewhere, under the fence.
           peerSpawner: input.peerSpawner ?? ((root: string, folder?: PeerWriteFolder) => {
             const peer = peerFence(fence, root, { userHome: input.userHome, mossHome: input.mossHome, os: hostOs() }, folder);
+            if (folder !== undefined && winPeer !== undefined) return winPeer.spawner(root, folder);
             return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer });
           }),
           // Step 3b: the folder a peer's command runs in, judged as a bot's grant here (its PATH read at each call).

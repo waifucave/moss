@@ -596,6 +596,12 @@ export function parseProfileExclusions(stdout: string): string[] {
  *  denies. */
 interface PlanInFlight { readonly caller: string; readonly opens: readonly string[]; readonly denyRead: readonly string[] }
 const plansInFlight = new Set<PlanInFlight>();
+/** The folders the commands in flight open, every spawner of this process (a Windows peer folder's forget waits while one
+ *  names its root: peer-roots-windows.ts). */
+export function openedInFlight(): string[] { return [...plansInFlight].flatMap((p) => [...p.opens]); }
+/** Told each time a command's write roots are granted, with its caller (a Windows peer folder's record: a peer-only root
+ *  a local session grants too is never forgotten). */
+export const rootGrantListeners = new Set<(roots: readonly string[], caller: Caller) => void>();
 /** Rule 3c: every write root this process has granted, by its folded path. A root is PERSISTENT (`acl grant
  *  --persistent`): its group entry, read included, stays after the command and the daemon, so a later command of
  *  another caller whose plan denies a folder above it stamps that root by name (`strayRoots`). */
@@ -666,7 +672,13 @@ function grantsInTurn<T>(f: () => Promise<T>): Promise<T> {
 }
 
 /** The Windows leg of the fenced spawner. */
-export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bots?: () => readonly string[]; grantAhead?: boolean }): FencedSpawner {
+export function winFencedSpawner(o: {
+  fence: MossFence; deps: WinFencedDeps; bots?: () => readonly string[]; grantAhead?: boolean;
+  /** A Windows peer folder (peer-folder-windows.ts): the caller walks this root itself, before the run (`stamped`, the held
+   *  entries it recorded by identity, is what rule 4 stamps there) and after it (by identity, not by path), so rule 4's
+   *  walk and rule 7's belts skip it. */
+  identityChecked?: { readonly root: string; readonly stamped: readonly string[] };
+}): FencedSpawner {
   const { fence, deps } = o;
   const refuse = (reason: string): FencedRunResult => ({ kind: "refused", reason: `a fenced process can't be started here: ${reason}` });
   /** Rule 1's first half: the pinned launcher and this owner's install. */
@@ -1026,22 +1038,27 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
           mark("grant");
           if (grant.code !== 0) return refuse(`srt-win acl grant exited ${grant.code}: ${(grant.stderr || grant.stdout).trim().slice(0, 400)}`);
           for (const x of roots) grantedRoots.set(fold(x), x);
+          for (const l of rootGrantListeners) { try { l(roots, r.who.caller); } catch { /* a listener never fails the command */ } }
           // Rule 4: what exists of the fenced set, stamped for this command; past a root's walk budget, the folders it
           // didn't read are denied whole (`existingDeniesOf`). And rule 3c's stray roots, by name.
           const readWalk = existingDeniesOf(plan.denyRead);
           const denyRead = await perExecReadDenies(uniq([...readWalk.paths, ...stray.filter((x) => existsSync(x))]));
-          const writeWalk = existingDeniesOf(plan.denyWrite);
+          // A root its caller checks by identity (`identityChecked`) is stamped with exactly what the caller recorded.
+          const checked = o.identityChecked;
+          const byCaller = (p: string) => checked !== undefined && winUnder(p, checked.root);
+          const beltRoots = roots.filter((x) => !(checked !== undefined && fold(x) === fold(checked.root)));
+          const writeWalk = existingDeniesOf(plan.denyWrite.filter((d) => !byCaller(d.split(/[*?[]/)[0]!.replace(/[\\/]+$/, ""))));
           // Only a write deny at or under a write root is stamped: nothing outside the roots is writable with the
           // write-restricted token (rule 3), and each stamp on a folder is a DACL write Windows carries down its whole
           // tree, then takes back after the command (tens of seconds on a big one).
-          const denyWrite = writeWalk.paths.filter((d) => roots.some((x) => winUnder(d, x)));
+          const denyWrite = [...writeWalk.paths.filter((d) => roots.some((x) => winUnder(d, x)) && !byCaller(d)), ...(checked?.stamped ?? [])];
           mark("denies");
           // Rule 4's belt: a fenced path that doesn't exist yet but could be made inside a write root (a PowerShell
           // profile under Documents when the home's folders are written) can't carry a deny; if the command makes it,
           // it is moved aside after the run, as on Linux (`quarantineWin`).
           const missingFenced = new Map<string, boolean>();
           for (const d of plan.denyWrite) {
-            if (GLOB.test(d) || !roots.some((x) => winUnder(d, x) && fold(d) !== fold(x))) continue;
+            if (GLOB.test(d) || !beltRoots.some((x) => winUnder(d, x) && fold(d) !== fold(x))) continue;
             let there = false;
             try { lstatSync(d); there = true; } catch { /* missing */ }
             if (!there && missingFenced.size < 2_000) missingFenced.set(d, false);
@@ -1076,7 +1093,7 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
           // The paths about to carry this account's per-exec denies, kept until its launcher ends on its own.
           await writeJournal(lease.principal, [...denyRead, ...denyWrite]);
           // Rule 7's snapshot: the git places under the roots as they are now.
-          const places = gitPlaces(roots);
+          const places = gitPlaces(beltRoots);
           const configBefore = snapshotFiles(places.configs);
           const hooksBefore = hookFiles(places.hooks);
           mark("snapshot");
@@ -1166,10 +1183,10 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
             const refused = explainLauncherCwd(ran.code, ran.stderr);
             if (refused !== null) result = { ...result, stderr: `${refused}\n` };
           }
-          const after = gitPlaces(roots);
+          const after = gitPlaces(beltRoots);
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
           const notes = [readNote === null ? null : `moss: ${readNote}\n`, revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
-            quarantinePatternMatches(plan.denyWrite, roots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
+            quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
           mark("belt");
           return notes.length === 0 ? result : { ...result, stderr: result.stderr + notes.join("") };
         } finally {
