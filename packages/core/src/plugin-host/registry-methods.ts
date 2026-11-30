@@ -33,7 +33,7 @@ import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
 import { installWrapped } from "../registry/wrap";
-import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
+import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
 import { REDACTED } from "../computer-use/browser/page-runtime/redact";
 import type { CardOpener } from "../devices/rpc";
@@ -199,6 +199,9 @@ export async function completePendingRemovals(o: RemovalDeps): Promise<string[]>
       const pluginsDir = resolve(join(o.home, "plugins"));
       const folder = resolve(r.folder);
       if (!folder.startsWith(pluginsDir + sep) || !existsSync(folder)) return undefined;
+      // A mark with no binding to an install can't tell this install from a reinstall of the same version: it is left in place, never grounds for a
+      // removal at start. The Plugins page still says "partly removed", and the person's own Remove (the on-demand path, an explicit act on what they see) finishes it.
+      if (!removingMarkIsBound(o.home, id)) return undefined;
       // A mark for another tree or another folder than the install now is dropped by this check: the plugin was installed again since.
       return hasRemovingMark(o.home, id, r) ? r : undefined;
     };

@@ -110,6 +110,12 @@ export function hasRemovingMark(home: string, id: string, record?: { treeHash?: 
   return true;
 }
 
+/** Whether the mark for `id` records the install it was made for. A mark from an earlier build, or one made when the folder could not be read, does not:
+ *  it can only be matched by its hashes, which a reinstall of the same version shares, so nothing finishes it automatically. */
+export function removingMarkIsBound(home: string, id: string): boolean {
+  return readMark(home, id)?.install !== undefined;
+}
+
 /** An install is landing under `id` and a removal of an earlier one under it stopped part-way (its mark is still here, and
  *  the registry holds no record: a plugin the registry holds can't be installed over). The old removal's leftovers (its keys,
  *  settings, synced store and secret files) are cleared first, from the mark, with its data kept aside, so the new install

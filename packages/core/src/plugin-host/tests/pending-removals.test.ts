@@ -215,3 +215,35 @@ describe("the start's completion beside a person's own steps", () => {
     }
   });
 });
+
+describe("a mark with no binding to an install (written by an earlier build)", () => {
+  /** The mark as an earlier build wrote it: the record's hashes and no install. */
+  function unbind(w: ReturnType<typeof world>) {
+    const file = join(w.home, "plugin-data", ".removing", `${ID}.json`);
+    const m = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    delete m["install"];
+    writeFileSync(file, JSON.stringify(m));
+  }
+
+  test("a record with the same hashes is not removed at start, the mark stays and the page still says partly removed", async () => {
+    const w = world();
+    await stopPartWay(w);
+    unbind(w);
+    const deleted: string[] = [];
+    const secrets = ({ list: async () => [{ ref: "r1" }], delete: async (r: string) => { deleted.push(r); return true; } }) as never;
+    expect(await completePendingRemovals({ opened: w.opened, host: {}, home: w.home, secrets })).toEqual([]);
+    expect(existsSync(w.folder)).toBe(true);
+    expect(deleted).toEqual([]);
+    expect(pendingRemovals(w.home)).toEqual([ID]);
+    expect([...partlyRemovedIds(w.home, [...w.records.values()] as never)]).toEqual([ID]);
+  });
+
+  test("a person's own Remove still finishes it", async () => {
+    const w = world();
+    await stopPartWay(w);
+    unbind(w);
+    await forgetRemovedPlugin({ home: w.home, secrets: working, record: { id: ID, source: "local", ...OLD } as never, children: [], folder: w.folder, now: () => 2 });
+    expect(existsSync(w.folder)).toBe(false);
+    expect(pendingRemovals(w.home)).toEqual([]);
+  });
+});

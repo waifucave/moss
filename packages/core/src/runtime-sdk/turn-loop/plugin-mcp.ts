@@ -799,6 +799,8 @@ export class PluginMcp {
     });
     clearTimeout(timer);
     for (const off of offs) off();
+    // A cancelled turn does not wait for the relisting.
+    if (signal?.aborted) return;
     // A plugin that came up has its servers listed again at once (`#relistPlugin`): that listing, inside what is left of the bound.
     const listing = first.map(({ key }) => this.#inflight.get(key)).filter((p): p is Promise<void> => p !== undefined);
     if (listing.length > 0 && Date.now() < end) {
