@@ -24,7 +24,7 @@
 // runtime's ancestor fence denies creating, removing or renaming the kept folder itself (its entry, not its insides:
 // #356's review); and no `.git/hooks` (nor `<name>.git/hooks`) anywhere under a write root, as the macOS profile has.
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
@@ -137,7 +137,9 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
   };
 
   // The named fenced items, by name whether they are there or not.
-  const named = [...BOT_READ_DENIED.filter((segs) => !segs.some(isPattern)).map((segs) => p.join(home, ...segs)), p.join(home, "run")];
+  // `run/` whole (read and write); the engine's folder of picture and PDF copies (lane XC) whole too: a session's own
+  // copies are left out of the read deny for that session's runtime alone (`withOwnRemoteReads`, the driver).
+  const named = [...BOT_READ_DENIED.filter((segs) => !segs.some(isPattern)).map((segs) => p.join(home, ...segs)), p.join(home, "run"), p.join(home, REMOTE_READS)];
 
   /** The policy's denies plus the named items; the home's own deny written out; a deny holding a kept folder written
    *  out the same way; one strictly inside a kept folder kept as it is (a deny wins). */
@@ -518,7 +520,10 @@ export function rootCovered(root: string, denies: readonly string[], os: Os): bo
   return denies.some((d) => (d.includes("*") ? denyRegex(pathKey(d, os), os).test(pathKey(root, os)) : isInsideOrSame(root, d, os)));
 }
 
-/** The folder in `run/` that holds each session's copies of other computers' pictures and PDFs (lane XC). */
+/** The folder in the MOSS home that holds each session's copies of other computers' pictures and PDFs (lane XC):
+ *  outside `run/`, which stays read-denied whole (the coordinator's ruling A on f0ff170e0's block: on Linux a pattern
+ *  deny is expanded at a command's start, so `run/` written as patterns would let a running command read what `run/`
+ *  gains later, plugin secrets among it). */
 export const REMOTE_READS = "remote-reads";
 
 /** The name of one session's folder of copies, from the engine's own session id: the id itself when it is lower-case
@@ -529,31 +534,68 @@ export function remoteReadsName(session: string): string {
   return `h-${createHash("sha256").update(session).digest("hex").slice(0, 40)}`;
 }
 
-/** `<MOSS home>/run/remote-reads/<session>`: the one folder of copies for a session's Reads of other computers'
- *  pictures and PDFs. The engine alone makes it (0700) and empties it; no bot command can write anywhere in `run/`. */
-export function remoteReadsFolder(mossHome: string, session: string, os: Os): string {
-  return (os === "windows" ? win32 : posix).join(mossHome, "run", REMOTE_READS, remoteReadsName(session));
+/** `<MOSS home>/remote-reads`: every session's folder of copies. Read- and write-denied whole to every command and
+ *  file tool of every runner at every level (`sandboxSettingsOf`'s named denies); only the engine writes in it. */
+export function remoteReadsRoot(mossHome: string, os: Os): string {
+  return (os === "windows" ? win32 : posix).join(mossHome, REMOTE_READS);
 }
 
-/** The read deny with one session's own copies folder left out (the coordinator's ruling: never an allow on top of a
- *  deny, which the runtime doesn't honour, but the folder left out of it). The whole `run/` entry becomes: every name in
- *  `run/` but `remote-reads`, and every name in `run/remote-reads/` but this session's, each as the pattern form
- *  (`patternsOtherThan`), so a name made later (a token, another session's folder) is denied too. Names fold in any case
- *  where the disk does (macOS, Windows). Writes are untouched: `run/` stays write-denied whole. */
+/** `<MOSS home>/remote-reads/<session>`: the one folder of copies for a session's Reads of other computers' pictures and
+ *  PDFs. The engine alone makes it (0700) and empties it. */
+export function remoteReadsFolder(mossHome: string, session: string, os: Os): string {
+  return (os === "windows" ? win32 : posix).join(remoteReadsRoot(mossHome, os), remoteReadsName(session));
+}
+
+/** The read deny with one session's own folder of copies left out (never an allow on top of a deny, which the runtime
+ *  doesn't honour: the runtime's file tools and its shell read the one list, `ctx.sandboxSettings`). The whole
+ *  `remote-reads/` entry becomes every name in it but this session's, in the pattern form (`patternsOtherThan`), names
+ *  folding in any case where the disk does (macOS, Windows). `run/` and every other deny are untouched; writes too.
+ *
+ *  What this leaves: macOS's Seatbelt matches the patterns live; Linux's runtime expands them into the paths there at a
+ *  command's start, so a command already running when another session's folder is made can read that folder's copies
+ *  (a picture or a PDF the other session read from another computer, never a secret: the secrets stay in `run/`, denied
+ *  whole) until it ends; the next command can't. The session's own shell reads its own copies too (one list for the
+ *  file tools and the shell). */
 export function withOwnRemoteReads(denyRead: readonly string[], mossHome: string, own: string | undefined, os: Os): string[] {
   if (own === undefined) return [...denyRead];
   const p = os === "windows" ? win32 : posix;
-  const run = p.join(mossHome, "run");
-  const reads = p.join(run, REMOTE_READS);
-  if (pathKey(p.dirname(own), os) !== pathKey(reads, os)) return [...denyRead];
-  const session = p.basename(own);
+  const root = remoteReadsRoot(mossHome, os);
+  if (pathKey(p.dirname(own), os) !== pathKey(root, os)) return [...denyRead];
   const same = (a: string, b: string) => pathKey(a, os) === pathKey(b, os);
-  if (!denyRead.some((d) => same(d, run))) return [...denyRead];
+  if (!denyRead.some((d) => same(d, root))) return [...denyRead];
   // Folding as the disk does: a name in another case is the same folder there.
   const platform: NodeJS.Platform = os === "linux" ? "linux" : "darwin";
-  return [
-    ...denyRead.filter((d) => !same(d, run)),
-    ...patternsOtherThan(run, [REMOTE_READS], platform),
-    ...patternsOtherThan(reads, [session], platform),
-  ];
+  return [...denyRead.filter((d) => !same(d, root)), ...patternsOtherThan(root, [p.basename(own)], platform)];
+}
+
+/** At the engine's start: every session's folder of copies emptied and removed, as at a session's end (what a crash
+ *  left). File by file by its exact path (a file or a link unlinked, never followed), then each folder with a plain
+ *  rmdir; never a recursive remove. A folder holding anything else stays, and is logged; a link where a folder should
+ *  be is unlinked itself. `remote-reads/` itself stays. */
+export function sweepRemoteReads(mossHome: string, os: Os, log: (line: string) => void): void {
+  const root = remoteReadsRoot(mossHome, os);
+  const p = os === "windows" ? win32 : posix;
+  try {
+    const st = lstatSync(root);
+    if (!st.isDirectory() || st.isSymbolicLink()) { log(`the folder of copies ${root} isn't a plain folder: left as it is`); return; }
+  } catch { return; }
+  let sessions: string[];
+  try { sessions = readdirSync(root); } catch { return; }
+  for (const s of sessions) {
+    const dir = p.join(root, s);
+    try {
+      const st = lstatSync(dir);
+      if (st.isSymbolicLink() || st.isFile()) { unlinkSync(dir); continue; }
+      if (!st.isDirectory()) { log(`left in the folder of copies: ${dir} (not a file, link or folder)`); continue; }
+      for (const n of readdirSync(dir)) {
+        const f = p.join(dir, n);
+        const fst = lstatSync(f);
+        if (fst.isFile() || fst.isSymbolicLink()) unlinkSync(f);
+        else log(`left in the folder of copies: ${f} (not a file or link)`);
+      }
+      rmdirSync(dir);
+    } catch (err) {
+      log(`the folder of copies ${dir} stays: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 }

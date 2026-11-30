@@ -5,7 +5,7 @@ import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./regist
 import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledManifest } from "./bundled-plugins-dir";
 import { buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
-import { botSandboxSettings, runLaterByName } from "./fence/sandbox-settings";
+import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
 import { botPaths } from "./bots/paths";
 import { botShellWriteRoots, grantsCover } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
@@ -4299,6 +4299,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (opts.pluginsOpenDelayMs !== undefined && opts.pluginsOpenDelayMs > 0) await new Promise((r) => setTimeout(r, opts.pluginsOpenDelayMs));
     // No plugin server runs yet: no secret file of a run before is left (`${secretFile:…}`, a crash's included).
     new PluginSecretFiles(mossHome).sweep();
+    // No session runs yet: the copies a run before left of other computers' pictures and PDFs go, file by file (lane XC).
+    sweepRemoteReads(mossHome, hostOs(), (line) => console.error(`[remote-reads] ${line}`));
     const opened = await openPluginRegistry({
       mossHome, os: hostOs(), secrets: contractSecrets, ...(bundled !== undefined ? { bundledDirs: [bundled.dir] } : {}),
       broker: pluginsBroker,
