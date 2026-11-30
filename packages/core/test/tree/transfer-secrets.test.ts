@@ -43,7 +43,9 @@ describe.skipIf(process.platform === "win32")("transfers and this computer's sec
     for (const command of commands) {
       const r = await studio.node.tools.run("Bash", { command }, { ...ctx, callId: `c${++n}` });
       expect([command, r.isError]).toEqual([command, true]);
-      expect(String(r.output)).toMatch(/a place no bot reads/);
+      // Linux names are case-sensitive: there .SSH is another folder, which isn't there.
+      const other = process.platform === "linux" && command.includes(".SSH");
+      expect([command, String(r.output)]).toEqual([command, expect.stringMatching(other ? /No such file or directory/ : /a place no bot reads/)]);
     }
     for (const f of ["a", "b", "c", "d", "e", "f"]) expect([f, existsSync(join(laptop.home, f))]).toEqual([f, false]);
     expect(existsSync(join(studio.home, ".ssh", "id_probe"))).toBe(true);
