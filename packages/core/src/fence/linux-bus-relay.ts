@@ -6,9 +6,10 @@
 //
 // Usage (inside bwrap): `<bun> linux-bus-relay.ts <fd from the engine> <fd to the engine> <command> [args...]`
 import { closeSync, writeSync } from "node:fs";
+import { RELAY_ARG } from "./linux-fence-args";
 import { dataFrames, encodeFrame, FrameReader, FrameType } from "./bus-frames";
 
-const [, , inArg, outArg, ...command] = process.argv;
+const [inArg, outArg, ...command] = process.argv.slice(process.argv[2] === RELAY_ARG ? 3 : 2);
 const inFd = Number(inArg);
 const outFd = Number(outArg);
 if (!Number.isInteger(inFd) || !Number.isInteger(outFd) || command.length === 0) {

@@ -653,17 +653,17 @@ jobs:
           # the docs, not the .deb (this is a package install); then put back.
           core=/opt/moss-code/resources/daemon/moss-core
           export MOSS_HOME="$(mktemp -d)"
-          echo "installed-core: with the profile:"; "$core" sandbox status 'echo bot-command-ran; id -un' | tee "$RUNNER_TEMP/core-with.txt"
-          grep -q '^sandbox: ran' "$RUNNER_TEMP/core-with.txt" || { echo "::error::the installed engine refused under the profile"; status=1; }
-          grep -q '^sandbox: ran (exit 0): bot-command-ran' "$RUNNER_TEMP/core-with.txt" || echo "::warning::FINDING: the compiled engine passed the sandbox probe but did not run the command: it launches linux-sandbox-shim.ts as process.execPath <bunfs path>, and the shim is not a compile:core entrypoint, so the binary printed its help"
+          # Under the restricted profile, every row asserts on the command's OWN output (never on exit 0 alone: before mq-16 the compiled binary
+          # printed its help for the shim's path and "ran" nothing), including a granted dummy credential through the engine's own relay.
+          sudo apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-tools
+          echo "installed-core: with the profile:"; bash scripts/release/installed-core-sandbox-check.sh "$core" --with-broker || status=1
 
           sudo apparmor_parser --remove /etc/apparmor.d/moss-bwrap && sudo mv /etc/apparmor.d/moss-bwrap "$RUNNER_TEMP/moss-bwrap.saved"
           echo "installed-core: without the profile:"; "$core" sandbox status | tee "$RUNNER_TEMP/core-without.txt" || true
           grep -q "^sandbox: refused: a fenced process can't be started here: Your bots' commands can't run here: Ubuntu restricts the user namespaces MOSS's sandbox needs (kernel.apparmor_restrict_unprivileged_userns), and no AppArmor profile allows them for bubblewrap. What to do about it: https://moss.waifucave.com/docs/security/" "$RUNNER_TEMP/core-without.txt" || { echo "::error::the installed engine's refusal is not the cause and the docs"; status=1; }
           ! grep -q '\.deb' "$RUNNER_TEMP/core-without.txt" || { echo "::error::a package install's refusal names the .deb"; status=1; }
           sudo install -m 0644 "$RUNNER_TEMP/moss-bwrap.saved" /etc/apparmor.d/moss-bwrap && sudo apparmor_parser --replace /etc/apparmor.d/moss-bwrap
-          echo "installed-core: with the profile put back:"; "$core" sandbox status 'echo bot-command-ran' | tee "$RUNNER_TEMP/core-back.txt"
-          grep -q '^sandbox: ran' "$RUNNER_TEMP/core-back.txt" || { echo "::error::the installed engine refused once the profile was put back"; status=1; }
+          echo "installed-core: with the profile put back:"; bash scripts/release/installed-core-sandbox-check.sh "$core" || status=1
           unset MOSS_HOME
           # The release-upgrade case, through dpkg's own trigger (the debs watch /etc/apparmor.d): Ubuntu's profile for bwrap arrives and
           # ours must go, or bwrap breaks for the whole machine; and back, and MOSS installed over Ubuntu's.
@@ -748,6 +748,9 @@ jobs:
           sudo apt-get install -y -qq "$RUNNER_TEMP"/debs/moss-code_*_amd64.deb "$RUNNER_TEMP"/debs/moss_*_amd64.deb
           status=0
           bun scripts/release/stock-sandbox-check.ts || status=$?
+          # The installed, compiled engine under Ubuntu's own profile: the command's own output, never exit 0 alone, and a granted dummy credential.
+          sudo apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-tools
+          echo "installed-core (26.04):"; bash scripts/release/installed-core-sandbox-check.sh /opt/moss-code/resources/daemon/moss-core --with-broker || status=1
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the end"; exit 1; }
           sudo apt-get remove -y -qq moss moss-code
           exit $status

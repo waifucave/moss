@@ -9,6 +9,9 @@
 
 /** The compiled fd receiver Worker's entry (the channel's `COMPILED_FD_RECEIVER_WORKER_ENTRY`). */
 export const PROBED_WORKER_ENTRY = "./fd-receiver-worker.ts";
+/** Every compiled Worker entry the probe may load: the fd receiver's, and the Linux fence shim's supervisor thread (core's
+ *  `COMPILED_SUPERVISOR_WORKER_ENTRY`; its top level only sets a message handler, so it loads on every OS). */
+export const PROBED_WORKER_ENTRIES: readonly string[] = [PROBED_WORKER_ENTRY, "./linux-supervisor-worker.ts"];
 
 export async function runWorkerEntryProbe(entry: string = PROBED_WORKER_ENTRY, settleMs = 1_500): Promise<{ ok: boolean; entry: string; error?: string }> {
   return await new Promise((resolve) => {

@@ -17,6 +17,7 @@ import { fenceContextFor } from "../contracts/fence";
 import type { MossFence } from "./fence";
 import { pathWithin } from "./fold";
 import { bwrapPlan, heldFolderNote } from "./linux-bwrap";
+import { inCompiledBinary, RELAY_ARG, SHIM_ARG } from "./linux-fence-args";
 import { usernsRefusal } from "./linux-userns-hint";
 import { unixSocketFilter } from "./seccomp";
 import { BROKER_LIMITS, type CredentialPolicy, type SecretBackend, serveSandboxBus, sessionBusSecrets, unixBusPath } from "./linux-secret-broker";
@@ -293,27 +294,52 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           // The credential broker (docs/linux-credential-broker.md): only when the run carries grants and the engine
           // has a session bus. The sandbox's mounts and filters are the same either way; the command then starts
           // under the bus relay, which reaches the engine through two pipes (the child's fds 4 and 5).
-          const relay = join(import.meta.dir, "linux-bus-relay.ts");
-          const broker = (r.credentials?.grants.length ?? 0) > 0 && relayReachable(relay, o.fence.mossHome) ? openBroker(r.credentials!) : null;
+          // Source: `bun <file>.ts`. Compiled: this binary again with an internal first argument (`linux-fence-args.ts`), which
+          // `packages/cli/src/main.ts` routes; a source path under `/$bunfs` is read by the binary as a plain argument (it printed its help).
+          const compiled = inCompiledBinary();
+          const shimCommand = compiled ? [process.execPath, SHIM_ARG] : [process.execPath, join(import.meta.dir, "linux-sandbox-shim.ts")];
+          const relayCommand = compiled ? [process.execPath, RELAY_ARG] : [process.execPath, join(import.meta.dir, "linux-bus-relay.ts")];
+          const wantsBroker = (r.credentials?.grants.length ?? 0) > 0;
+          // A run with credential grants is never run without them: when the relay can't be started the run is refused, loudly.
+          if (wantsBroker && !relayReachable(relayCommand, o.fence.mossHome)) {
+            return { kind: "refused", reason: "a fenced process can't be started here: this run has credentials granted to it, and the bus relay that delivers them can't be started from this install (fail closed)" };
+          }
+          const broker = wantsBroker ? openBroker(r.credentials!) : null;
           const inner = ["/bin/sh", "-c", r.command];
           if (broker !== null) shimEnv.MOSS_SANDBOX_EXTRA_FDS = "4,5";
+          // The shim's proof that it, and not something that read its name as an argument, started (`reportReady`): a pipe end only the
+          // shim holds, and a nonce it writes there before the command runs. Without it the run's output is never trusted.
+          const ready = linuxPipe();
+          if (ready === null) return { kind: "refused", reason: "a fenced process can't be started here: the start-up check's pipe can't be made (fail closed)" };
+          const nonce = crypto.randomUUID();
+          const extraFds = broker === null ? [fd] : [fd, broker.childIn, broker.childOut];
+          shimEnv.MOSS_SHIM_READY = `${3 + extraFds.length}:${nonce}`;
+          extraFds.push(ready[1]);
           let result: FencedRunResult;
           try {
             result = await runCommand({ ...r, env: shimEnv }, {
               shell: "sh",
               // A broker run starts the relay as the sandbox's pid 1 (`--as-pid-1`): bwrap's own init, which would hold
               // the relay's pipe ends as an ordinary dumpable process the command can open through /proc, isn't there.
-              argv: [process.execPath, join(import.meta.dir, "linux-sandbox-shim.ts"), bwrap, ...(broker === null ? [] : ["--as-pid-1"]), ...plan.args,
-                ...(broker === null ? inner : [process.execPath, relay, "4", "5", ...inner])],
-              extraFds: broker === null ? [fd] : [fd, broker.childIn, broker.childOut],
+              argv: [...shimCommand, bwrap, ...(broker === null ? [] : ["--as-pid-1"]), ...plan.args,
+                ...(broker === null ? inner : [...relayCommand, "4", "5", ...inner])],
+              extraFds,
             });
           } finally {
             await broker?.end();
+            closeFd(ready[1]);
           }
+          const reported = readReady(ready[0]);
+          closeFd(ready[0]);
           if (result.kind === "refused") return result;
           // The supervisor's marker, and the bus relay's (`RELAY_CLOSED_MARKER`: it couldn't make itself undumpable).
           if (result.kind === "exited" && result.code === 127 && result.stderr.includes("(closed)")) {
             return { kind: "refused", reason: `a fenced process can't be started here: ${result.stderr.trim().slice(0, 200)}` };
+          }
+          // The command's output is trusted only when the shim reported it started: a binary that printed its help for the shim's path, or
+          // any other program in its place, never writes the nonce.
+          if (result.kind === "exited" && reported !== nonce) {
+            return { kind: "refused", reason: "a fenced process can't be started here: the sandbox's start-up program did not report that it started, so the command's output is not trusted (fail closed)" };
           }
           // Repos made during the run weren't on disk at snapshot time: watch their configs as newly appeared.
           for (const p of watchedConfigFiles(o.fence.home, r.cwd)) if (!configBefore.has(p)) configBefore.set(p, null);
@@ -340,9 +366,11 @@ const BWRAP = "/usr/bin/bwrap";
 /** Whether the bus relay can start inside the sandbox: the engine's executable and the relay's file are real files
  *  outside the MOSS home (whose view hides everything else), never inside a compiled binary's own file system. When
  *  not, the run gets no broker and behaves as before. */
-function relayReachable(relay: string, mossHome: string): boolean {
+/** @internal exported for its test: whether the bus relay can be started from this install (a run with grants is refused when not). */
+export function relayReachable(relay: readonly string[], mossHome: string): boolean {
   const inHome = (p: string) => p === mossHome || p.startsWith(`${mossHome}/`);
-  for (const p of [process.execPath, relay]) {
+  // The engine's binary, and (from source) the relay's file; the compiled relay is the same binary.
+  for (const p of [process.execPath, ...relay.slice(1).filter((x) => x.endsWith(".ts"))]) {
     if (p.startsWith("/$bunfs")) return false;
     try {
       const real = realpathSync(p);
@@ -350,6 +378,15 @@ function relayReachable(relay: string, mossHome: string): boolean {
     } catch { return false; }
   }
   return true;
+}
+
+/** What the shim wrote on the start-up pipe (read once, after the run, with the engine's own write end already closed). */
+function readReady(readFd: number): string | null {
+  try {
+    const buf = Buffer.alloc(80);
+    const n = readSync(readFd, buf, 0, buf.length, null);
+    return n > 0 ? buf.subarray(0, n).toString("utf8").trim() : null;
+  } catch { return null; }
 }
 
 /** The credential broker's pipes and its server for one run (Linux), or null when there is no session bus to read the
