@@ -4173,6 +4173,15 @@ async function computersRun(): Promise<void> {
       // As a person pairs today (in the apps): Alpha's app begins, Beta's joins with the QR, the engine raises its own add
       // card on each side with the four words, and each is answered as the app's sealed frame answers it. The terminals
       // only listen: the same four words on both.
+      // Both engines' computer nodes are up first: an engine reaches its links, then its bot side, then its computer node (its
+      // log says so), and a pairing begun before Beta's node is up is cancelled with no card on Beta. The engine's own line is the
+      // signal, never a sleep.
+      for (const [who, e, proc] of [["Alpha", alpha.log, alpha.proc], ["Beta", beta!.log, beta!.proc]] as const) {
+        await until(`${who}'s engine reporting its computer node up`, 120_000, () => {
+          if (!alive(proc)) fail(`${who}'s engine exited before its computer node came up: ${lastLines(e)}`);
+          try { return readFileSync(e, "utf8").includes("[parts] the computer node, the browser and the agents are up") ? true : undefined; } catch { return undefined; }
+        });
+      }
       const begun = await c.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
       await betaApp.request<{ pairingId: string }>("device.pair.join", { code: begun.qr });
       const wa = await until("Alpha's terminal hearing the four words", 60_000, () => ta.words[0]);
