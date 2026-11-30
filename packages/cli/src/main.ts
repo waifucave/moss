@@ -2496,6 +2496,24 @@ if (import.meta.main) {
     const { bridgeMain } = await import("./bridge-entry");
     await bridgeMain();
   }
+  // The Linux fence's own programs in the COMPILED binary (`fence/linux-fence-args.ts`): the engine starts `<moss-core> __linux-sandbox-shim
+  // <bwrap> ...` and `<moss-core> __linux-bus-relay <in> <out> <command...>` (from source it names their .ts files). Each runs and exits.
+  // POSITIONAL, like the workers here. What they do is run bubblewrap (or the relay) as the user who started them, which any local
+  // program can do without them. A first argument that names no command exits 2 below, never 0.
+  if (process.argv[2] === "__linux-sandbox-shim") {
+    await import("../../core/src/fence/linux-sandbox-shim"); // runs the shim and exits with its status
+    await new Promise(() => {});
+  }
+  if (process.argv[2] === "__linux-bus-relay") {
+    await import("../../core/src/fence/linux-bus-relay");
+    await new Promise(() => {});
+  }
+  // Claude Code's hooks: it starts `<moss-core> hook-shim --timeout <ms> -- <command> [args...]` (`hookShimCommand()`); without this a
+  // compiled binary printed its help and the hook "passed".
+  if (process.argv[2] === "hook-shim") {
+    const { hookShimMain } = await import("../../core/src/agents/claude-code/hook-shim");
+    process.exit(await hookShimMain(process.argv.slice(3)));
+  }
   // K-M3b: MOSS's coding agent for an outside ACP client (Zed and others), which starts `<moss-core> code-agent`
   // as its agent server: a relay of ACP lines between its stdio and the daemon's endpoint. POSITIONAL, like `bridge`.
   if (process.argv[2] === "code-agent") {
@@ -2653,8 +2671,9 @@ if (import.meta.main) {
   }
   // Lane M: a compiled Worker entry resolves in this binary, on every OS (scripts/build-daemon.ts runs it).
   if (process.argv[2] === "__worker-entry-probe") {
-    const { runWorkerEntryProbe } = await import("./worker-entry-probe");
-    const result = await runWorkerEntryProbe();
+    const { runWorkerEntryProbe, PROBED_WORKER_ENTRIES, PROBED_WORKER_ENTRY } = await import("./worker-entry-probe");
+    const wanted = process.argv[3]; // one of the named entries, else the fd receiver's
+    const result = await runWorkerEntryProbe(wanted !== undefined && PROBED_WORKER_ENTRIES.includes(wanted) ? wanted : PROBED_WORKER_ENTRY);
     process.stdout.write(`${JSON.stringify(result)}\n`);
     process.exit(result.ok ? 0 : 1);
   }
@@ -4679,7 +4698,11 @@ if (import.meta.main) {
     process.exit(code);
   }
   default:
-    console.log(`moss ${CORE_VERSION} — commands:
+    // Bare `moss` on a non-TTY (and `help`, `--auto`, `--plan`) prints the usage and succeeds; any other first word is not a command: the usage goes to
+    // stderr and the exit is 2, so a script (or a program that started this binary by a path that is not a command) never reads help as success.
+    const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
+    if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
+    (unknown ? console.error : console.log)(`moss ${CORE_VERSION} — commands:
   daemon run | daemon start | daemon stop | daemon check-server --image <path> [--json] | autostart enable|disable [--stop]|stop|remove|start|status [--json] [--app <path>] (daemon install|uninstall|status are aliases) | supervise
   ping | sessions | status | quota | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
   steer <sessionId> <text> | interrupt <sessionId> | compact <sessionId>
@@ -4708,5 +4731,6 @@ if (import.meta.main) {
   migrate --cowork-schema --rollback [--home <dir>] [--yes]  roll back unused Cowork tables to v7; keep the SDK layout
   migrate-project [dir] [--yes]                   convert one project's legacy instructions file / project dir to MOSS.md/.moss
   -p "<prompt>" [--auto|--plan] [--trust|--no-trust] [--model <providerId>/<modelId>]   headless agent turn (asks for tool approval unless --auto/--plan; --model picks this one session's model; \`moss model\` lists them)`);
+    if (unknown) process.exit(2);
   }
 }

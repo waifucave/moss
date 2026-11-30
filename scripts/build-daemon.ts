@@ -336,16 +336,18 @@ export function embeddedHostBundlesLine(binary: string, testBuild = false): stri
 }
 
 /** `__worker-entry-probe` (no home, Keychain or daemon) on a built core: a compiled Worker entry
- *  (`./fd-receiver-worker.ts`, named as `./embedded-worker.ts` is) loads inside the binary, on every OS. Throws when not. */
+ *  (`./fd-receiver-worker.ts` and `./linux-supervisor-worker.ts`, named as `./embedded-worker.ts` is) load inside the binary, on every OS. Throws when not. */
 export function workerEntryLine(binary: string, testBuild = false): string {
   const home = mkdtempSync(join(tmpdir(), "moss-build-daemon-worker-"));
   try {
-    const r = spawnSync(binary, ["__worker-entry-probe"], { env: probeEnv(home, testBuild), encoding: "utf8", timeout: 60_000 });
-    const out = (r.stdout ?? "").trim().split("\n").at(-1) ?? "";
-    let ok = false;
-    try { ok = (JSON.parse(out) as { ok?: unknown }).ok === true; } catch { ok = false; }
-    if (r.status !== 0 || !ok) throw new Error(`${binary} __worker-entry-probe: exit ${r.status ?? r.signal}, printed ${JSON.stringify(out.slice(0, 300))}${r.stderr ? ` (stderr: ${r.stderr.trim().slice(0, 600)})` : ""}: a compiled Worker entry doesn't resolve (is compile:core's \`--root src\` still there?)`);
-    return "Worker entries resolve (the worker-entry probe loaded ./fd-receiver-worker.ts)";
+    for (const entry of ["./fd-receiver-worker.ts", "./linux-supervisor-worker.ts"]) {
+      const r = spawnSync(binary, ["__worker-entry-probe", entry], { env: probeEnv(home, testBuild), encoding: "utf8", timeout: 60_000 });
+      const out = (r.stdout ?? "").trim().split("\n").at(-1) ?? "";
+      let ok = false;
+      try { ok = (JSON.parse(out) as { ok?: unknown }).ok === true; } catch { ok = false; }
+      if (r.status !== 0 || !ok) throw new Error(`${binary} __worker-entry-probe ${entry}: exit ${r.status ?? r.signal}, printed ${JSON.stringify(out.slice(0, 300))}${r.stderr ? ` (stderr: ${r.stderr.trim().slice(0, 600)})` : ""}: a compiled Worker entry doesn't resolve (is compile:core's \`--root src\` still there?)`);
+    }
+    return "Worker entries resolve (the worker-entry probe loaded ./fd-receiver-worker.ts and ./linux-supervisor-worker.ts)";
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

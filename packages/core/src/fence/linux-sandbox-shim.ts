@@ -9,6 +9,8 @@
 // the fenced process maps that to a refusal. A command that prints the marker and exits 127 only refuses itself.
 // Usage: `shim <bwrap> <bwrap args...>`, with the supervised folders as JSON in `MOSS_SUPERVISED_FILES` and
 // bwrap's seccomp filter on fd 3.
+import { closeSync, writeSync } from "node:fs";
+import { COMPILED_SUPERVISOR_WORKER_ENTRY, inCompiledBinary, SHIM_ARG } from "./linux-fence-args";
 import { openSupervisorLib, supervise, supervisorSelfRefusal } from "./linux-supervisor";
 import { SupervisorState, type SupervisorRequest } from "./linux-supervisor-worker";
 
@@ -16,8 +18,22 @@ import { SupervisorState, type SupervisorRequest } from "./linux-supervisor-work
 export const SUPERVISOR_CLOSED_MARKER = "moss: no user-notification supervisor here (closed)";
 const CLOSED_CODE = 127;
 
+const shimArgs = (): string[] => process.argv.slice(process.argv[2] === SHIM_ARG ? 3 : 2);
+
+/** The engine's proof that THIS program started (the engine passes one pipe end and `MOSS_SHIM_READY=<fd>:<nonce>`): the nonce, written
+ *  once the filter is installed and before the command runs, then the end is closed. The command never holds that end (it is not in
+ *  the fds handed to bwrap), so nothing it prints can stand in for it. A binary that read this program's path as an argument and printed
+ *  its help never writes it, and the engine refuses the run. */
+function reportReady(spec: string | undefined): void {
+  const m = /^(\d+):([0-9a-f-]{16,})$/.exec(spec ?? "");
+  if (m === null) return;
+  const fd = Number(m[1]);
+  try { writeSync(fd, `${m[2]}\n`); } catch { /* the engine sees no nonce and refuses */ }
+  try { closeSync(fd); } catch { /* gone */ }
+}
+
 async function main(): Promise<number> {
-  const [, , bwrap, ...args] = process.argv;
+  const [bwrap, ...args] = shimArgs();
   if (bwrap === undefined) {
     console.error("moss: the sandbox shim needs bwrap's path and arguments");
     return 127;
@@ -35,7 +51,7 @@ async function main(): Promise<number> {
   // and fd 3 bwrap's seccomp filter: this thread never touches a trapped call, so spawning it is safe.
   let worker: Worker | null = null;
   try {
-    worker = new Worker(new URL("./linux-supervisor-worker.ts", import.meta.url).href);
+    worker = new Worker(inCompiledBinary() ? COMPILED_SUPERVISOR_WORKER_ENTRY : new URL("./linux-supervisor-worker.ts", import.meta.url).href);
   } catch {
     worker = null;
   }
@@ -47,6 +63,8 @@ async function main(): Promise<number> {
   const env = { ...process.env } as Record<string, string>;
   const extraFds = (env.MOSS_SANDBOX_EXTRA_FDS ?? "").split(",").filter((s) => /^\d+$/.test(s)).map(Number).filter((n) => n > 3);
   delete env.MOSS_SANDBOX_EXTRA_FDS;
+  const readySpec = env.MOSS_SHIM_READY; // the command's environment never carries it
+  delete env.MOSS_SHIM_READY;
   const req: SupervisorRequest = { argv: [bwrap, ...args], env, seccompFd: 3, extraFds, shared };
   worker.postMessage(req);
   // Wait for the worker to install (or give up): it signals before spawning anything that could trap.
@@ -58,6 +76,7 @@ async function main(): Promise<number> {
     return closed(state === SupervisorState.Waiting ? "the 10 s install wait ran out" : "the filter install was refused");
   }
   const listener = Atomics.load(flag, 2);
+  reportReady(readySpec);
   try {
     await supervise(lib, listener, unsafe, () => Atomics.load(flag, 0) === SupervisorState.Done);
   } finally {
