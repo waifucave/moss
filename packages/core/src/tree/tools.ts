@@ -340,8 +340,11 @@ export class TreeTools {
       if (ctx.here === undefined || local === undefined) return { output: `${verb}: this computer can't judge a read here for this call`, isError: true, computer, cwd };
       const leaving = pathsUnder(local.holder.realPathOf(d.from, as));
       if (leaving === undefined) return { output: `${verb}: ${d.from} holds more than ${TRANSFER_WALK_MAX} entries; move or copy its folders one by one`, isError: true, computer, cwd };
-      await ctx.here.judge({ effect: "read", paths: leaving, top: false });
-      if (d.move) await ctx.here.judge({ effect: "delete", paths: leaving, top: true });
+      // A FIFO, a socket or a device: never opened (opening a FIFO blocks), never judged as a file; the transfer's own
+      // walk refuses it too.
+      if ("special" in leaving) return { output: `${verb}: ${leaving.special} isn't a file, folder or link (nothing was sent)`, isError: true, computer, cwd };
+      await ctx.here.judge({ effect: "read", paths: leaving.paths, top: false });
+      if (d.move) await ctx.here.judge({ effect: "delete", paths: leaving.paths, top: true });
     }
     // This computer's secret places (keys, cloud credentials, sign-ins): never read or changed by a bot's transfer, as
     // its own shell and file tools can't (the sandbox's secret reads, the file fence); the holder judges only a peer.
@@ -385,22 +388,27 @@ export class TreeTools {
 /** The most entries a transfer's source here is judged by, path by path. */
 export const TRANSFER_WALK_MAX = 100_000;
 
-/** `root` and everything under it, links not followed (a link is one entry, as it travels); undefined past
- *  `TRANSFER_WALK_MAX`. A root that isn't there is itself. */
-function pathsUnder(root: string): string[] | undefined {
+/** `root` and everything under it, links not followed (a link is one entry, as it travels), by lstat only (nothing is
+ *  opened); undefined past `TRANSFER_WALK_MAX`; the first FIFO, socket or device as `special`. A root that isn't there
+ *  is itself. */
+function pathsUnder(root: string): { paths: string[] } | { special: string } | undefined {
   const out: string[] = [];
+  let special: string | undefined;
   const visit = (p: string): boolean => {
     if (out.length >= TRANSFER_WALK_MAX) return false;
     out.push(p);
     let st;
     try { st = lstatSync(p); } catch { return true; }
+    if (!st.isDirectory() && !st.isFile() && !st.isSymbolicLink()) { special = p; return false; }
     if (!st.isDirectory()) return true;
     let names: string[] = [];
     try { names = readdirSync(p); } catch { return true; }
     for (const n of names.sort()) if (!visit(join(p, n))) return false;
     return true;
   };
-  return visit(root) ? out : undefined;
+  const whole = visit(root);
+  if (special !== undefined) return { special };
+  return whole ? { paths: out } : undefined;
 }
 
 /** A path's real path, or the path when it isn't there. */

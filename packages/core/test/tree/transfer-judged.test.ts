@@ -353,3 +353,38 @@ describe("one product caller makes a HereJudge", () => {
     expect(found.sort()).toEqual(["runtime-sdk/turn-loop/driver.ts", "tree/here-judge.ts"]);
   });
 });
+
+describe("special files in a transfer's source (the review's item 2)", () => {
+  posixOnly("a FIFO, alone or inside a folder, is refused before anything is opened or sent", async () => {
+    const { studio, laptop } = await two("automatic");
+    const j = judgeOn(studio, "automatic");
+    const docs = join(studio.home, "Documents");
+    mkdirSync(join(docs, "withpipe"), { recursive: true });
+    writeFileSync(join(docs, "withpipe", "a.txt"), "a");
+    for (const p of [join(docs, "pipe"), join(docs, "withpipe", "pipe")]) expect(Bun.spawnSync(["mkfifo", p]).exitCode).toBe(0);
+    const within = <T>(ms: number, p: Promise<T>) => Promise.race([p, Bun.sleep(ms).then(() => { throw new Error(`blocked past ${ms} ms`); })]);
+    let n = 0;
+    for (const command of ["cp home/Studio/Documents/pipe home/Laptop1/pipe", "mv home/Studio/Documents/pipe home/Laptop1/pipe", "cp -r home/Studio/Documents/withpipe home/Laptop1/withpipe", "mv home/Studio/Documents/withpipe home/Laptop1/withpipe"]) {
+      const r = await within(10_000, j.run(command, `f${n++}`));
+      expect([command, r.isError, String(r.output)]).toEqual([command, true, expect.stringContaining("isn't a file, folder or link")]);
+    }
+    expect(existsSync(join(laptop.home, "pipe")) || existsSync(join(laptop.home, "withpipe"))).toBe(false);
+    expect(existsSync(join(docs, "withpipe", "a.txt"))).toBe(true);
+  }, 60_000);
+});
+
+describe("a move out of this computer: the level read again before each removal (the review's item 3)", () => {
+  posixOnly("lowered to read-only once the command was judged: what arrived stays there, the source stays here, and the result says so", async () => {
+    const { studio, laptop } = await two("automatic");
+    const j = judgeOn(studio, "automatic");
+    const src = join(studio.home, "Documents", "batch");
+    mkdirSync(src, { recursive: true });
+    for (let k = 0; k < 4; k++) writeFileSync(join(src, `f${k}.txt`), `${k}`);
+    const r = await j.run("mv home/Studio/Documents/batch home/Laptop1/batch", "r1", () => { j.level.now = "read-only"; });
+    expect([r.isError, JSON.stringify(r.output)]).toEqual([true, expect.stringContaining("the source stays here")]);
+    for (let k = 0; k < 4; k++) {
+      expect(existsSync(join(src, `f${k}.txt`))).toBe(true);
+      expect(existsSync(join(laptop.home, "batch", `f${k}.txt`))).toBe(true);
+    }
+  }, 60_000);
+});

@@ -416,14 +416,14 @@ export class TerminalRouter {
     if (!where) throw new ContractError("not_found", `no computer ${p.computer}`);
     if (!where.online) throw new ContractError("computer_offline", `${where.computer} is offline`, { computer: where.computer });
     const cwd = p.cwd ?? `home/${where.computer}`;
+    // A terminal is the person's own shell, outside every sandbox (lane XC's C, the review's last items): a session
+    // (a bot's or an agent's conversation) opens none, on any computer. No product door opens one as a session.
+    if (as.kind === "session") throw new ContractError("refused", "a terminal is the person's own shell; a session opens none");
     if (where.computer === this.#o.self()) {
       if (as.kind !== "user" && as.kind !== "core" && this.#o.local.level() === "read-only") {
         throw new ContractError("refused", `${where.computer} is read-only; it opens no terminal for a plugin`);
       }
-      // A session's open (a bot's terminal, opened with its own rights on its connection): the folder is only where the
-      // user's shell starts, and what reaches the shell is the user's own key presses (above). Its folder is judged by
-      // the fence as that session's, as before (`approved`: no file of it is read or written here; lane XC's C).
-      const real = await this.#o.local.holder.realFolder(cwd, as.kind === "session" ? { as, approved: true } : { as });
+      const real = await this.#o.local.holder.realFolder(cwd, { as });
       const terminalId = this.#o.local.terminals.open(real, p, { device: null, session: p.session }, (o) => this.#emit(o));
       return { terminalId };
     }
@@ -440,9 +440,11 @@ export class TerminalRouter {
     }
   }
 
-  async write(terminalId: string, data: string, opts: { paste?: boolean } = {}): Promise<void> {
+  /** `as`: who writes; a session never does (a terminal takes the person's key presses and pastes alone). */
+  async write(terminalId: string, data: string, opts: { paste?: boolean; as?: Caller } = {}): Promise<void> {
+    if (opts.as?.kind === "session") throw new ContractError("refused", "a session writes into no terminal; it takes the person's own key presses and pastes");
     const r = this.#remote.get(terminalId);
-    if (!r) return this.#o.local.terminals.write(terminalId, data, opts);
+    if (!r) return this.#o.local.terminals.write(terminalId, data, opts.paste === true ? { paste: true } : {});
     await this.#request(r, "terminal.write", { terminalId, data, ...(opts.paste ? { paste: true } : {}), ...(r.session ? { session: r.session } : {}) });
   }
 
