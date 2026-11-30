@@ -11,7 +11,7 @@ describe("what no command and no path may name", () => {
     for (const bad of [
       "ls /Applications/MOSS.app", "cat ~/.moss/settings.json", "rm -rf $HOME/.moss", `ls /Users/x/.${OLD_PRODUCT}/`, "du -sh .moss",
       `ls /tmp/${oldApp}`, "ls ~/Library/LaunchAgents", "launchctl list", "security find-generic-password -s x", "ls ~/Library/Keychains",
-      "killall moss-core", "pkill -f moss", "osascript -e 'beep'", "open -a Safari", "open '/tmp/x.html'", "sudo true",
+      "killall moss-link", "pkill -f moss", "osascript -e 'beep'", "open -a Safari", "open '/tmp/x.html'", "sudo true",
       "echo com.waifucave.moss.core", `echo com.waifucave.${OLD_PRODUCT}.core`,
     ]) expect([bad, forbiddenProblem(bad) !== undefined]).toEqual([bad, true]);
   });

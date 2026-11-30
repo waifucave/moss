@@ -245,7 +245,7 @@ async function main(): Promise<number> {
     }
     peerBin = join(local, "moss-xc-peer");
     say("compiling the peer helper for this Mac's CPU (bun build --compile scripts/xc/peer.ts)");
-    const r = spawnSync(process.execPath, ["build", "--compile", join(import.meta.dir, "peer.ts"), "--outfile", peerBin], { cwd: REPO, stdio: "inherit" });
+    const r = spawnSync(process.execPath, ["build", "--compile", "--no-macros", join(import.meta.dir, "peer.ts"), "--outfile", peerBin], { cwd: REPO, stdio: "inherit" });
     if (r.status !== 0) fail("the peer helper's compile failed");
   }
   if (!existsSync(linkBin)) fail(`no link sidecar at ${linkBin}: build it with --build (AC power) or pass --link-bin`);
