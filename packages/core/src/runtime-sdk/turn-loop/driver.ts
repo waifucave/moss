@@ -70,7 +70,7 @@ import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { TreeRouter, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
-import { mintHereJudge, type HereJudgeOp } from "../../tree/here-judge";
+import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
@@ -895,12 +895,11 @@ export class BotSessionDriver implements SessionDriver {
             session: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }),
             callId, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), signal, level,
             // This computer's judgement for what the call does on this disk (lane XC's C), made here, never sent.
-            ...(this.#d.tree?.judgeHere === undefined ? {} : {
-              here: mintHereJudge(
-                typeof (input.tool_input as { command?: unknown } | null)?.command === "string" ? (input.tool_input as { command: string }).command : JSON.stringify(input.tool_input ?? null),
-                this.#d.tree.judgeHere(ctx, () => this.#origin, signal),
-              ),
-            }),
+            ...((here) => (here === undefined ? {} : { here }))(this.#hereFor(
+              ctx, () => this.#origin,
+              typeof (input.tool_input as { command?: unknown } | null)?.command === "string" ? (input.tool_input as { command: string }).command : JSON.stringify(input.tool_input ?? null),
+              signal,
+            )),
             ...(this.#origin === undefined ? {} : { origin: this.#origin }),
             ...(this.#d.epoch === undefined ? {} : { epoch: this.#d.epoch() }),
             // After the user's answer on the holder's card, before the call goes with it: the pause and the lease again.
@@ -1180,6 +1179,7 @@ export class BotSessionDriver implements SessionDriver {
         for (const t of server.tools) if (t.title !== undefined) titles.set(`mcp__${server.server}__${t.name}`, t.title);
         mcpServers[server.server] = routedMcpServer({
           server, runner: this.#d.mcp.runner, session: ctx.sessionId, as: ctx.caller, callIds: this.#callIdSource, displays,
+          here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
           apps: this.#appsFor(ctx, origin, server, apps),
           ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
         });
@@ -1258,6 +1258,13 @@ export class BotSessionDriver implements SessionDriver {
     return inc;
   }
 
+  /** This computer's judgement for what one call does on its disk (lane XC's C), for a call of `ctx`'s: the ONE place a
+   *  `HereJudge` is made (a test pins it). Undefined without a judge: then nothing of the call touches this disk. */
+  #hereFor(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, command: string, signal?: AbortSignal): HereJudge | undefined {
+    const judge = this.#d.tree?.judgeHere;
+    return judge === undefined ? undefined : mintHereJudge(command, judge(ctx, origin, signal));
+  }
+
   /** MCP Apps: for one plugin server of this session, what happens when a call of its succeeds: a tool that names a page is
    *  bound (the site: this server's doors only, a page's call asking this session's own gate, hooks and approval). */
   #appsFor(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, server: BotMcpServer, apps: ToolApps): { put: (callId: string, call: { tool: string; input: Record<string, unknown>; result: { content: unknown[]; isError?: boolean } }) => void; drop: (callId: string) => void } | undefined {
@@ -1271,6 +1278,7 @@ export class BotSessionDriver implements SessionDriver {
       postTool: (raw, id, signal) => this.#postTool(raw, id, signal),
       dropCallId: (name, id) => this.#dropCallId(name, id),
       canUse: (pageCtx) => this.#gatedCanUseTool(this.#d.canUseTool(pageCtx, origin)),
+      here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
     };
     return {
       drop: (callId) => apps.drop(callId),

@@ -20,7 +20,8 @@
 // * Mirror installs a local server on the other computers, each copy running on its own computer: `mcp.mirror` to
 //   each, which installs only with the user's answer for that computer's own card.
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
-import { extname } from "node:path";
+import { join as joinPath } from "node:path";
+import type { HereJudge } from "../tree/here-judge";
 import { z } from "zod";
 import { FencingToken, Level, SessionId, SignedCardAnswer, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
@@ -113,32 +114,56 @@ export function parseMcpToolName(name: string): { server: string; tool: string }
   return m ? { server: m[1]!, tool: m[2]! } : null;
 }
 
-const IMAGE_EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/svg+xml": ".svg" };
+/** The extension a saved file gets, from its declared MIME type alone (the review's should-fix 1): never from a name
+ *  the tool or the model chose. Anything else is `.bin`. */
+export const SAVED_FILE_EXT: Readonly<Record<string, string>> = {
+  "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/svg+xml": ".svg",
+  "application/pdf": ".pdf", "text/plain": ".txt", "text/markdown": ".md", "text/csv": ".csv", "application/json": ".json",
+  "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/ogg": ".ogg", "video/mp4": ".mp4",
+};
 
-/** A plain file name for a call's file. */
-function fileName(callId: string, i: number, c: McpContent): string {
-  const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "_").slice(0, 120);
-  const prefix = `${safe(callId)}-${i}`;
-  if (c.type === "image") return `${prefix}${IMAGE_EXT[(c as { mimeType: string }).mimeType] ?? ".bin"}`;
-  const uri = (c as { resource: { uri: string } }).resource.uri;
+/** A plain file name for a call's file: `<call id>-<n>[-<the resource's name>]<extension>`, each part from a safe set
+ *  (letters, digits, `_` and `-`: no separator, no dot, so no leading dot and no extension of its own), bounded, and
+ *  the extension by the declared MIME type only. */
+export function savedFileName(callId: string, i: number, c: McpContent): string {
+  const safe = (s: string, n: number) => s.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, n);
+  const prefix = `${safe(callId, 80)}-${i}`;
+  const mime = c.type === "image" ? (c as { mimeType?: unknown }).mimeType : (c as { resource: { mimeType?: unknown } }).resource.mimeType;
+  const ext = typeof mime === "string" ? SAVED_FILE_EXT[mime.toLowerCase().split(";")[0]!.trim()] ?? ".bin" : ".bin";
+  if (c.type === "image") return `${prefix}${ext}`;
+  const uri = String((c as { resource: { uri?: unknown } }).resource.uri ?? "");
   let base = "";
   try {
     base = decodeURIComponent(new URL(uri).pathname.split("/").pop() ?? "");
   } catch {
     base = uri.split(/[\\/]/).pop() ?? "";
   }
-  base = safe(base);
-  return base && extname(base) ? `${prefix}-${base}` : `${prefix}${base ? `-${base}` : ""}.bin`;
+  // The name without whatever extension it says: the MIME type gives the one it gets.
+  const dot = base.lastIndexOf(".");
+  base = safe(dot > 0 ? base.slice(0, dot) : base, 60);
+  return `${prefix}${base ? `-${base}` : ""}${ext}`;
 }
 
 /** Writes a result's files into `folder` (a tree folder on this computer) and puts their tree paths in the result
- *  instead. The writes are part of the call that was approved, so they aren't judged again; the fence still applies. */
-export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller): Promise<McpResult> {
+ *  instead. A session's (lane XC's C, the review's should-fix 1): the folder and every file are judged first as that
+ *  bot's own Write of each (`here`, one judgement for the call, its one card), then written under that judgement; with
+ *  no judgement nothing is written. Anyone else's are part of the call that was approved; the fence still applies. */
+export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge): Promise<McpResult> {
   const out: McpContent[] = [];
   let i = 0;
+  const files = (result.content ?? []).filter((c) => c.type === "image" || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
+    && ((c as { resource: { blob?: unknown; text?: unknown } }).resource.blob !== undefined || (c as { resource: { blob?: unknown; text?: unknown } }).resource.text !== undefined)));
   // The folder is named only when there is a file to save (a session's scratch folder may have no folder-tree name,
   // a MOSS home outside the user's home): a result of text alone never needs it.
   let folder: string | undefined;
+  if (as.kind === "session" && files.length > 0) {
+    if (here === undefined) throw new ContractError("refused", "this computer can't judge where this call's files would be saved, so none was saved");
+    folder = typeof folderOf === "string" ? folderOf : folderOf();
+    const realFolder = holder.realPathOf(folder.replace(/\/+$/, ""), as);
+    const reals = [realFolder, ...files.map((c, k) => joinPath(realFolder, savedFileName(callId, k, c)))];
+    await here.judge({ effect: "write", paths: reals, top: true });
+  }
+  const call = as.kind === "session" ? { as, ...(here === undefined ? {} : { here }) } : { as, approved: true };
   for (const c of result.content ?? []) {
     const file = c.type === "image" ? { data: (c as { data: string }).data, base64: true }
       : c.type === "resource" && (c as { resource: { blob?: string; text?: string } }).resource
@@ -149,8 +174,8 @@ export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf
       continue;
     }
     folder ??= typeof folderOf === "string" ? folderOf : folderOf();
-    const path = `${folder.replace(/\/+$/, "")}/${fileName(callId, i++, c)}`;
-    await holder.write(path, file.base64 ? { encoding: "base64", data: file.data } : { encoding: "utf8", text: file.data }, { as, approved: true });
+    const path = `${folder.replace(/\/+$/, "")}/${savedFileName(callId, i++, c)}`;
+    await holder.write(path, file.base64 ? { encoding: "base64", data: file.data } : { encoding: "utf8", text: file.data }, call);
     out.push({ type: "text", text: `Saved ${c.type === "image" ? "an image" : "a file"} to ${path}` });
   }
   return { ...result, content: out };
@@ -188,6 +213,8 @@ export interface McpCallContext {
   /** What started the session's turn, for a card shown here (`AskContext`). */
   origin?: TurnOrigin;
   signal?: AbortSignal;
+  /** In-process only: this computer's judgement of where a session's call saves its files here (`here-judge.ts`). */
+  here?: HereJudge;
 }
 
 /** Where each MCP call runs, and where its files land. */
@@ -236,7 +263,7 @@ export class McpRouter {
     if (!c.online) throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     if (c.name === self) {
       const result = await this.#o.call({ server, tool, input, as: ctx.as, session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}) });
-      return { result: await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(ctx.session), ctx.callId, ctx.as), computer: c.name };
+      return { result: await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(ctx.session), ctx.callId, ctx.as, ctx.here), computer: c.name };
     }
     // Another computer: `tool.run`, at this computer's level for it; it saves the files on its own disk.
     const device = this.#o.deviceOf(c.name);
