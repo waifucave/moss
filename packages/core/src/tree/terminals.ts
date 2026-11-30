@@ -501,7 +501,10 @@ export class TerminalRouter {
       if (as.kind !== "user" && as.kind !== "core" && this.#o.local.level() === "read-only") {
         throw new ContractError("refused", `${where.computer} is read-only; it opens no terminal for a plugin`);
       }
-      const real = await this.#o.local.holder.realFolder(cwd, { as });
+      // A session's open (a bot's terminal, opened with its own rights on its connection): the folder is only where the
+      // user's shell starts, and what reaches the shell is the user's own key presses (above). Its folder is judged by
+      // the fence as that session's, as before (`approved`: no file of it is read or written here; lane XC's C).
+      const real = await this.#o.local.holder.realFolder(cwd, as.kind === "session" ? { as, approved: true } : { as });
       const terminalId = this.#o.local.terminals.open(real, p, { device: null, session: p.session }, (o) => this.#emit(o));
       return { terminalId };
     }
