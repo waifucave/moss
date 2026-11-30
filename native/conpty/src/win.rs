@@ -136,6 +136,7 @@ extern "system" {
     fn GetProcAddress(hModule: HANDLE, lpProcName: *const u8) -> *const c_void;
     fn SetConsoleCP(wCodePageID: u32) -> BOOL;
     fn SetConsoleOutputCP(wCodePageID: u32) -> BOOL;
+    fn SetConsoleCtrlHandler(HandlerRoutine: Option<unsafe extern "system" fn(u32) -> BOOL>, Add: BOOL) -> BOOL;
     fn GetLastError() -> u32;
 }
 
@@ -299,7 +300,21 @@ pub fn run() -> i32 {
     }
 }
 
+/// The helper's own Ctrl-C and Ctrl-Break, from whatever console it was started on: taken and ignored. Only the
+/// shell's console delivers them to the shell.
+unsafe extern "system" fn swallow_ctrl(_event: u32) -> BOOL {
+    1
+}
+
 fn terminal(r: Run) -> i32 {
+    // Ctrl-C reaches a process only when it doesn't ignore it, and that setting is inherited: a helper started in a new
+    // process group (as a spawner may start it) would pass the ignore on to the shell, so 0x03 typed into the console
+    // would never interrupt anything. The helper restores normal Ctrl-C processing, which the shell inherits, and
+    // keeps its own Ctrl-C off with a handler of its own (a handler is not inherited).
+    unsafe {
+        SetConsoleCtrlHandler(None, 0);
+        SetConsoleCtrlHandler(Some(swallow_ctrl), 1);
+    }
     let Some(api) = load_conpty() else {
         return refuse("this Windows has no pseudo-console (ConPTY needs Windows 10 version 1809 or later)");
     };
