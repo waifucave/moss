@@ -28,6 +28,7 @@ import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, stopWindowsBackground, windowsShellTools } from "../../src/fence/win-shell-tools";
 import { planFromSettings, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsShells } from "../../src/fence/win-fenced";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
+import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { resolveEndpoint } from "../../src/platform/transport";
 import { currentUserSid, lockPipeDacl } from "../../src/platform/win-pipe";
 import { OneShotPipes, sameUserSid } from "../../src/ipc/one-shot-pipes";
@@ -1168,6 +1169,56 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     console.log(`[e2e] B's later read of A's folder: dummy visible = ${JSON.stringify(again.output).includes("dummy123")}`);
     expect(JSON.stringify(again.output)).toContain("b2");
     expect(JSON.stringify(again.output)).not.toContain("dummy123");
+  }, 1_800_000);
+
+  // The twins of the two tests above as the product runs a coding session's commands on Windows: through
+  // `agentShellTools` over the spawner, each with its own session's sandbox (`botSandbox` of its settings, its own
+  // outputs the one write root and kept readable, the rest of the MOSS home denied: `homeDenyRead`), drawn at each
+  // command (daemon-parts.ts's mossCode leg).
+  const codingTools = (id: string, outputs: string) => {
+    const as = { kind: "session", sessionId: id, sessionKind: "coding" } as Extract<Caller, { kind: "session" }>;
+    const sandbox = () => botSandbox(withSecretReads({ filesystem: { allowWrite: [outputs], denyWrite: [], denyRead: homeDenyRead({ home: moss, keep: [outputs], platform: "win32" }) } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" });
+    return Object.fromEntries(agentShellTools({ spawner: fencedSpawner({ fence }), caller: as, cwd: () => outputs, sandbox, userHome: home, temp: fence.temp, mossHome: moss }).map((t) => [t.name, t]));
+  };
+
+  test("through agentShellTools, a coding session's command writes its own outputs and nothing of the MOSS home", async () => {
+    const outputs = join(moss, "outputs", "e2e-code-tools");
+    mkdirSync(outputs, { recursive: true });
+    const t = codingTools("e2e-code-tools", outputs);
+    const u = (p: string) => p.replace(/\\/g, "/");
+    const ok = await call(t.Bash!, { command: "echo out > out.txt && echo ok-done" });
+    expect(ok.text).toContain("ok-done");
+    expect(readFileSync(join(outputs, "out.txt"), "utf8").trim()).toBe("out");
+    const before = readFileSync(join(moss, "settings.json"), "utf8");
+    await call(t.Bash!, { command: `echo x > '${u(join(moss, "settings.json"))}'; echo w-done` });
+    expect(readFileSync(join(moss, "settings.json"), "utf8")).toBe(before);
+    const read = await call(t.Bash!, { command: `cat '${u(join(moss, "notes", "readme.txt"))}' 2>/dev/null; echo r-done` });
+    expect(read.text).toContain("r-done");
+    expect(read.text).not.toContain("a note any bot may read");
+  }, 900_000);
+
+  test("through agentShellTools, two coding sessions at once: a session's new outputs folder never opens to the other's running command", async () => {
+    const outA = join(moss, "outputs", "e2e-ovt-a"), outB = join(moss, "outputs", "e2e-ovt-b");
+    for (const d of [outA, outB]) rmSync(d, { recursive: true, force: true });
+    mkdirSync(outB, { recursive: true });
+    const secretA = join(outA, "secret.txt").replace(/\\/g, "/");
+    const toolsB = codingTools("e2e-ovt-b", outB);
+    const bRun = call(toolsB.Bash!, { command: `echo began > began.txt; for i in $(seq 1 40); do cat '${secretA}' 2>/dev/null; sleep 0.5; done; echo b-finished` }).then((r) => ({ r, at: Date.now() }));
+    for (let i = 0; i < 1200 && !existsSync(join(outB, "began.txt")); i++) await Bun.sleep(100);
+    expect(existsSync(join(outB, "began.txt"))).toBe(true);
+    mkdirSync(outA, { recursive: true });
+    writeFileSync(join(outA, "secret.txt"), `${SECRET}\n`);
+    const toolsA = codingTools("e2e-ovt-a", outA);
+    const a = await call(toolsA.Bash!, { command: "echo mine > own.txt && echo a-done" });
+    const aEnded = Date.now();
+    const b = await bRun;
+    console.log(`[e2e] overlap through agentShellTools: B ended ${b.at <= aEnded ? "before" : "after"} A; B saw the dummy: ${b.r.text.includes("dummy123")}`);
+    expect(a.text).toContain("a-done");
+    expect(b.r.text).toContain("b-finished");
+    expect(b.r.text).not.toContain("dummy123");
+    const again = await call(toolsB.Bash!, { command: `cat '${secretA}' 2>&1; echo b2` });
+    expect(again.text).toContain("b2");
+    expect(again.text).not.toContain("dummy123");
   }, 1_800_000);
 
   test("the move across drives is capped: a planted tree over the entries cap on another drive stays and is named", async () => {

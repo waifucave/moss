@@ -189,6 +189,9 @@ export class CoreTree implements Tree {
     }
     if (!this.#o.transfer) throw new ContractError("invalid", "this tree has no direct path between computers");
     const r = await this.#o.transfer({ from, to, move, source: src, destination: dst, call });
+    if (r.stopped !== undefined) {
+      throw new ContractError("refused", `${to} has the files, but ${r.stopped}`, { kept: r.kept });
+    }
     if (r.kept > 0) {
       throw new ContractError("conflict", `${to} has the files; ${r.kept} of them changed at ${from} while they moved, so they stay there too`, { kept: r.kept });
     }

@@ -986,8 +986,8 @@ export class LocalHolder implements Holder {
   /** A session's read here: its bot check's read refusals for each real path (the secret places, the fence, the
    *  privacy-guarded folders), as its own Read of the path meets them. */
   async #sessionRead(call: HolderCall, reals: readonly string[]): Promise<void> {
-    // `approved`: in-process only, a call this computer already took for the session (an MCP call's files, its
-    // terminal's starting folder); the fence still judges it.
+    // `approved`: in-process only, a call this computer already took for the session (an MCP call's files saved in its
+    // own scratch folder); the fence still judges it.
     if (call.as.kind !== "session" || call.approved === true) return;
     if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's read here wasn't judged by this computer");
     await call.here.judge({ effect: "read", paths: reals, top: false });
