@@ -4592,10 +4592,43 @@ async function computersRun(): Promise<void> {
       const flags = (x: string) => (/D:([A-Z]*)/.exec(x)?.[1] ?? "").replace(/AI/g, "");
       const asAtStart = () => { const now = aclOf(project); return entries(now) === entries(aclBefore) && flags(now) === flags(aclBefore); };
       if (asAtStart()) fail("Beta's folder carried no grant while Beta ran (the folder rows didn't grant it)");
+      // ── a crash (the security reviewer's proof 6b): Beta's engine killed while a command from Alpha runs in the folder
+      // (on Windows a kill is TerminateProcess: no closer runs, the grant stays recorded); started again, the recorded grant
+      // is taken back before any command. A killed launcher's own per-exec DENY entries may stay (lane WA's journal heals
+      // them at that account's next lease): the check is that no ALLOW entry remains beyond the start's.
+      const added = (kind: "A" | "D") => { const b = new Set(aclBefore.match(/\([^)]*\)/g) ?? []); return (aclOf(project).match(/\([^)]*\)/g) ?? []).filter((x) => !b.has(x) && x.startsWith(`(${kind};`)); };
+      const going = folderCall("cd home/Beta/project && echo started > crash-marker.txt && sleep 60 && echo late");
+      await until("the long command running in Beta's folder", 120_000, () => (existsSync(join(project, "crash-marker.txt")) ? true : undefined));
+      if (added("A").length === 0 || record() < 1) fail(`the long command's folder carried no grant or no record while it ran (record ${record()})`);
+      betaProc.kill("SIGKILL");
+      await until("Beta's engine gone after the kill", 30_000, () => (alive(betaProc) ? undefined : true));
+      const standing = added("A").length;
+      await going.catch(() => undefined);
+      const t0 = Date.now();
+      betaProc = await startBeta();
+      // Nothing is sent to Beta until the grant is gone.
+      await until("the next start's forget after the crash", 180_000, () => (added("A").length === 0 && record() === 0 ? true : undefined))
+        .catch((e: unknown) => fail(`${why(e)}: allows still added ${added("A").join("") || "none"}; record ${record()}`));
+      const tookMs = Date.now() - t0;
+      const logText = beta === undefined ? "" : readFileSync(beta.log, "utf8");
+      const forgotLine = logText.split(/\r?\n/).find((l) => l.includes("[peer-folder] the grant another computer's commands had on") && l.toLowerCase().includes(project.toLowerCase()));
+      if (forgotLine === undefined) fail("Beta's restarted engine logged no forget of the folder's grant");
+      const leftDenies = added("D");
+      const crash = `crash: Beta killed mid-command with ${standing} allow entr${standing === 1 ? "y" : "ies"} standing on the folder; restarted, the grant was taken back ${Math.round(tookMs / 1000)} s after the start, before any call ("${forgotLine!.trim().slice(0, 160)}"), the record empty${leftDenies.length > 0 ? `; the killed launcher's deny entries left for lane WA's heal: ${leftDenies.join("")}` : ""}`;
+      // The graceful half needs a grant again: a command from Alpha writes the folder once more, with Beta back.
+      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION)).client;
+      opened.push(betaApp);
+      await until("Beta online on Alpha again after the crash", 120_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      });
+      await folderCall("cd home/Beta/project && echo again > after-crash.txt");
+      if (!existsSync(join(project, "after-crash.txt"))) fail("after the crash, a command from Alpha didn't write the folder again");
+      if (added("A").length === 0) fail("after the crash, the folder carried no grant while the next command ran");
       // A graceful stop: Beta's own app quits it (pair.quit), so the engine's closers run (a kill would skip them).
       await betaApp.request("pair.quit", { handOver: false }).catch(() => undefined);
       await until("Beta's engine to stop on its own", 60_000, () => (alive(betaProc) ? undefined : true));
-      if (asAtStart() && record() === 0) return "forgotten by Beta's engine as it stopped: the folder's access entries and protection are what they were before the first call (no entry for the sandbox group, a root's capability SID or a pool account left), and the record is empty";
+      if (added("A").length === 0 && record() === 0) return `${crash}. Stop: forgotten by Beta's engine as it stopped: no allow entry beyond the start's (none for the sandbox group, a root's capability SID or a pool account), the record empty${added("D").length > 0 ? `; deny entries left: ${added("D").join("")}` : ""}`;
       // What differs, entry by entry (SDDL), when a check fails: what the folder carries that it didn't, and the reverse.
       const diff = () => {
         const aces = (x: string) => new Set(x.match(/\([^)]*\)/g) ?? []);
@@ -4605,12 +4638,12 @@ async function computersRun(): Promise<void> {
       const afterStop = diff();
       // The stop's budget may cut the forget short: the next start takes back what is recorded before any command.
       const left = record();
-      if (left === 0) fail(`Beta's stop took the grant back (its record is empty) but the folder's access list isn't what it was: ${afterStop}`);
+      if (left === 0) fail(`Beta's stop took the grant back (its record is empty) but an allow entry is still on the folder: ${afterStop}`);
       betaProc = await startBeta();
-      await until("the next start's forget", 120_000, () => (asAtStart() && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)}: ${diff()}`));
+      await until("the next start's forget", 120_000, () => (added("A").length === 0 && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)}: ${diff()}`));
       betaProc.kill("SIGTERM");
       await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
-      return `not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: the access entries and protection are what they were before the first call`;
+      return `${crash}. Stop: not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: no allow entry beyond the start's`;
     });
     await step(COMPUTERS_OFFLINE_STEP, async () => {
       betaProc.kill("SIGTERM");

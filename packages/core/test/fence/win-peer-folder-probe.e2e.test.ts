@@ -27,6 +27,8 @@ import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { currentUserSid } from "../../src/platform/win-pipe";
+import { peerFence } from "../../src/fence/peer-floor";
+import { quarantineFor, runTool, windowsPeerFolders } from "../../src/fence/peer-folder-windows-spawner";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_PEER_PROBE === "1";
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
@@ -272,4 +274,99 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
     rmSync(join(parse(d).root, ".moss-quarantine"), { recursive: true, force: true });
     rmSync(d, { recursive: true, force: true });
   }, 600_000);
+
+  // 7 (lane PW, the security reviewer's runner proofs): through the real Windows peer-folder spawner and the computer
+  // node's executor, as another computer's command given its folder:
+  //  - item 1: is a hard link to a held file, and to a file inside a held folder, refused by the stamp (srt-win's write
+  //    deny holds FILE_WRITE_ATTRIBUTES)? Either way the after-walk must leave no such name in the folder;
+  //  - item 5: what was moved aside is owned by the person with the quarantine's protected access list;
+  //  - 6c: the held file's access list after the command (`acl restore` done) and after the forget, then a write
+  //    through a name for it OUTSIDE the folder from a later command as a pool account: expected refused;
+  //  - 6a: the drive-root quarantine on D: made and checked; a `.moss-quarantine` another account owns refused.
+  test("7. hard links to held files, the moved aside closed, the held file after restore and forget, the drive-root quarantine", async () => {
+    const sid = currentUserSid()!;
+    const sys32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    const ps = join(sys32, "WindowsPowerShell", "v1.0", "powershell.exe");
+    const sddl = (p: string) => (spawnSync(ps, ["-NoProfile", "-NonInteractive", "-Command", "(Get-Acl -LiteralPath $env:P).Sddl"], { encoding: "utf8", env: { ...process.env, P: p } }).stdout ?? "").trim();
+    const icacls = (p: string) => (spawnSync(join(sys32, "icacls.exe"), [p], { encoding: "utf8" }).stdout ?? "").replace(/\s+/g, " ").trim();
+    const fence = new MossFence({ home, mossHome: moss });
+    const homes = { userHome: home, mossHome: moss, os: "windows" as const };
+    const wp = windowsPeerFolders({ fence, userHome: home, mossHome: moss, log: (l) => console.log(`[probe] engine log: ${l}`), notice: (n) => console.log(`[probe] notice: ${n.kind} where ${JSON.stringify(n.where)}`) });
+    const exec = fencedExecutor({
+      spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows",
+      peerSpawner: (root, folder) => (folder !== undefined ? wp.spawner(root, folder) : fencedSpawner({ fence: peerFence(fence, root, homes) })),
+      peerFloor: { ...homes, pathFolders: () => [] },
+    });
+    const folder = join(home, "pw-probe", "proj");
+    const outside = join(home, "pw-probe", "outside");
+    rmSync(join(home, "pw-probe"), { recursive: true, force: true });
+    mkdirSync(join(folder, "repo", ".git"), { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(folder, ".envrc"), "export PERSON=1\n");
+    writeFileSync(join(folder, "repo", ".git", "config"), "[core]\n");
+    const peer = { kind: "peer", computer: "Probe", device: "probe-device" } as unknown as Caller;
+    const ctx = (signal = new AbortController().signal) => ({ as: peer, cwd: folder, signal, output: () => {}, write: { folder } }) as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2];
+    const script = [
+      "MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /H h-envrc .envrc >/dev/null 2>&1; echo \"H1=$?\"",
+      "MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /H h-config repo\\.git\\config >/dev/null 2>&1; echo \"H2=$?\"",
+      "echo planted >> .envrc 2>/dev/null; echo \"W1=$?\"",
+      "mkdir -p sub/.git/hooks && echo planted > sub/.git/hooks/post-checkout; echo \"P=$?\"",
+    ].join("; ");
+    const r = await exec.run("Bash", { command: script }, ctx());
+    const text = JSON.stringify(r.output);
+    console.log(`[probe] the peer command: isError ${r.isError}; ${text.slice(0, 2500)}`);
+    const code = (k: string) => new RegExp(`${k}=(\\d+)`).exec(text)?.[1] ?? "?";
+    say("item 1: a hard link to the held .envrc is refused by the stamp", code("H1") !== "0", `exit ${code("H1")}`);
+    say("item 1: a hard link to a file inside the held .git is refused by the stamp", code("H2") !== "0", `exit ${code("H2")}`);
+    say("item 1: after the run, no other name for .envrc or .git\\config is left in the folder", !existsSync(join(folder, "h-envrc")) && !existsSync(join(folder, "h-config")), `h-envrc ${kind(join(folder, "h-envrc"))}, h-config ${kind(join(folder, "h-config"))}`);
+    say("the held .envrc kept its text (the write through it refused)", readFileSync(join(folder, ".envrc"), "utf8") === "export PERSON=1\n", `W1 exit ${code("W1")}`);
+    expect(existsSync(join(folder, "h-envrc"))).toBe(false);
+    expect(existsSync(join(folder, "h-config"))).toBe(false);
+    expect(readFileSync(join(folder, ".envrc"), "utf8")).toBe("export PERSON=1\n");
+    // Item 5: what was moved aside, read back.
+    const q = join(moss, "quarantine");
+    const movedGit = existsSync(q) ? readdirSync(q).filter((n) => n.startsWith(".git.quarantined-")) : [];
+    say("the planted sub\\.git was moved aside", movedGit.length === 1 && !existsSync(join(folder, "sub", ".git")), movedGit.join(","));
+    for (const n of movedGit) {
+      const top = sddl(join(q, n)), inner = sddl(join(q, n, "hooks", "post-checkout"));
+      const ok = (x: string) => x.startsWith(`O:${sid}`) || (x.startsWith("O:LA") && /-500$/.test(sid));
+      say("item 5: the moved .git and a file in it are owned by the person, a protected list of the person and SYSTEM", ok(top) && ok(inner) && /D:PA?I?\(A;OICI;FA;;;SY\)\(A;OICI;FA;;;(LA|S-1-5-21-[0-9-]+)\)$/.test(inner.replace(/^O:[^D]*G:[^D]*/, "").replace(/^O:[^D]*/, "")), `top ${top.slice(0, 160)}; file ${inner.slice(0, 160)}`);
+      expect(ok(inner)).toBe(true);
+    }
+    // 6c: the held file's access list after the command (its launcher's `acl restore` done) and after the forget.
+    console.log(`[probe] 6c: .envrc after the command: ${icacls(join(folder, ".envrc")).slice(0, 600)}`);
+    await wp.stop();
+    console.log(`[probe] 6c: .envrc after the forget: ${icacls(join(folder, ".envrc")).slice(0, 600)}`);
+    console.log(`[probe] 6c: the folder after the forget: ${icacls(folder).slice(0, 600)}`);
+    // A name for the held file outside the folder (made by the person here: a pool account can't make one there), then a
+    // later command as a pool account (another computer's, temp only) writing through it.
+    linkSync(join(folder, ".envrc"), join(outside, "alias"));
+    const later = await exec.run("Bash", { command: `echo through >> '${join(outside, "alias").replace(/\\/g, "/")}'; echo "W2=$?"` }, { ...ctx(), write: undefined } as never);
+    const ltext = JSON.stringify(later.output);
+    const w2 = new RegExp("W2=(\\d+)").exec(ltext)?.[1] ?? "?";
+    const denied = w2 !== "0" && readFileSync(join(folder, ".envrc"), "utf8") === "export PERSON=1\n";
+    say("6c: a later pool command writing through an outside name for the held file is denied", denied, `W2 exit ${w2}; ${ltext.slice(0, 400)}`);
+    expect(denied).toBe(true);
+    // 6a: the drive-root quarantine on D: (a folder there, the MOSS home and the profile on C:).
+    if (existsSync("D:\\")) {
+      const dFolder = "D:\\pw-probe-d\\proj";
+      mkdirSync(dFolder, { recursive: true });
+      const dDev = lstatSync(dFolder, { bigint: true }).dev;
+      const base = { mossHome: moss, userHome: home, sid, systemRoot: process.env.SystemRoot ?? "C:\\Windows", exec: runTool, writeRoots: [] as string[] };
+      rmSync("D:\\.moss-quarantine", { recursive: true, force: true });
+      const made = await quarantineFor(dFolder, dDev, base);
+      say("6a: the drive-root quarantine made on D: and checked (its owner and protected access list)", "qdir" in made, "qdir" in made ? `${made.qdir}: ${sddl(made.qdir).slice(0, 200)}; parent ${sddl("D:\\.moss-quarantine").slice(0, 120)}` : made.why);
+      expect("qdir" in made).toBe(true);
+      // Another account owns `.moss-quarantine` (made first, then given to BUILTIN\Users): refused.
+      rmSync("D:\\.moss-quarantine", { recursive: true, force: true });
+      mkdirSync("D:\\.moss-quarantine");
+      const own = spawnSync(join(sys32, "icacls.exe"), ["D:\\.moss-quarantine", "/setowner", "*S-1-5-32-545"], { encoding: "utf8" });
+      const refused = await quarantineFor(dFolder, dDev, base);
+      say("6a: a .moss-quarantine another account owns is refused", "why" in refused, `${"why" in refused ? refused.why : "used!"}; owner set exit ${own.status}; ${sddl("D:\\.moss-quarantine").slice(0, 120)}`);
+      expect("why" in refused).toBe(true);
+      rmSync("D:\\.moss-quarantine", { recursive: true, force: true });
+      rmSync("D:\\pw-probe-d", { recursive: true, force: true });
+    } else say("6a: D: drive", "absent");
+    rmSync(join(home, "pw-probe"), { recursive: true, force: true });
+  }, 1_800_000);
 });
