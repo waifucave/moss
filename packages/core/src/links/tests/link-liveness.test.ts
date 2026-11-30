@@ -6,6 +6,7 @@ import { makeLinkCluster } from "../testing";
 import { isContractError } from "../../contracts/common";
 import { LEGACY_IDLE_TIMEOUT_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "../timings";
 import { recordFor } from "../testing";
+import { offlineAs } from "../../tree/remote";
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -27,9 +28,9 @@ async function pair() {
 }
 
 describe("a silent link", () => {
-  test("the timings are the measured ones: a probe every 2 s, silence over 6 s is offline", () => {
+  test("the timings are the measured ones: a probe every 2 s, silence over 10 s is offline", () => {
     expect(LINK_KEEPALIVE_MS).toBe(2_000);
-    expect(LINK_IDLE_TIMEOUT_MS).toBe(6_000);
+    expect(LINK_IDLE_TIMEOUT_MS).toBe(10_000);
   });
 
   test("reads as offline within the bound once the path goes silent without a close", async () => {
@@ -37,7 +38,7 @@ describe("a silent link", () => {
     c.net.mute(a.key.publicKey, b.key.publicKey);
     let at: number | undefined;
     const start = clock.monotonic();
-    for (let t = 0; t < 12_000 && at === undefined; t += 250) {
+    for (let t = 0; t < 16_000 && at === undefined; t += 250) {
       await advanceAndSettle(clock, 250);
       if (!link.view().up) at = clock.monotonic() - start;
     }
@@ -46,10 +47,10 @@ describe("a silent link", () => {
     expect(at!).toBeLessThanOrEqual(LINK_IDLE_TIMEOUT_MS + LINK_KEEPALIVE_MS);
   });
 
-  test("is not declared offline when the peer stalls for 3 s, and answers after", async () => {
+  test("is not declared offline when the peer stalls for 8 s, and answers after", async () => {
     const { clock, c, a, b, link } = await pair();
     c.net.mute(a.key.publicKey, b.key.publicKey);
-    await advanceAndSettle(clock, 3_000, 250);
+    await advanceAndSettle(clock, 8_000, 250);
     expect(link.view().up).toBe(true);
     c.net.unmute(a.key.publicKey, b.key.publicKey);
     await advanceAndSettle(clock, 4_000, 250);
@@ -126,11 +127,11 @@ describe("a call in flight on a busy peer", () => {
     expect(c.net.dials.length).toBe(dialsBefore);
   });
 
-  test("a peer stalled for 5 s (under the 6 s bound) answers the call afterwards: nothing was lost", async () => {
+  test("a peer stalled for 8 s (under the 10 s bound) answers the call afterwards: nothing was lost", async () => {
     const { clock, c, a, b, link } = await slowPair(1_000);
     const call = link.request<string>("slow", null);
     c.net.mute(a.key.publicKey, b.key.publicKey);
-    await advanceAndSettle(clock, 5_000, 250);
+    await advanceAndSettle(clock, 8_000, 250);
     expect(link.view().up).toBe(true);
     c.net.unmute(a.key.publicKey, b.key.publicKey);
     let result: string | undefined;
@@ -139,7 +140,7 @@ describe("a call in flight on a busy peer", () => {
     expect(result).toBe("done");
   });
 
-  test("a peer stalled for 7 s (over the bound): the call fails offline at about 6 s, is NOT retried, and a new call works once the link is back", async () => {
+  test("a peer stalled for 12 s (over the bound): the call fails as lost in flight at about 10 s, is NOT retried, and a new call works once the link is back", async () => {
     const { clock, c, a, b, link } = await slowPair(1_000);
     const call = link.request<string>("slow", null);
     const failure = call.then(() => undefined, (e: unknown) => e);
@@ -147,15 +148,50 @@ describe("a call in flight on a busy peer", () => {
     let failedAt: number | undefined;
     const t0 = clock.monotonic();
     void failure.then(() => { failedAt = clock.monotonic() - t0; });
-    await advanceAndSettle(clock, 7_000, 250);
+    await advanceAndSettle(clock, 12_000, 250);
     const e = await failure;
     expect(isContractError(e) && e.code === "offline").toBe(true);
+    expect(isContractError(e) && (e.detail as { lostInFlight?: boolean } | undefined)?.lostInFlight).toBe(true);
+    // What the bot is told, through the tree layer: not "offline" (which reads as not run).
+    const told = offlineAs("Beta", e);
+    expect(isContractError(told) && told.code).toBe("computer_offline");
+    expect((told as Error).message).toBe("the link to Beta was lost while the command ran; it may have run there; check before running it again");
     expect(failedAt).toBeGreaterThanOrEqual(LINK_IDLE_TIMEOUT_MS - 1);
     expect(failedAt).toBeLessThanOrEqual(LINK_IDLE_TIMEOUT_MS + LINK_KEEPALIVE_MS);
-    // A 7 s wait would have answered it: the stall ends at 7 s, but the call was already failed at about 6 s. The caller's
+    // The stall lasts 12 s but the call was already failed at about 10 s. The caller's
     // next call goes through once the link has dialled again.
     c.net.unmute(a.key.publicKey, b.key.publicKey);
     await advanceAndSettle(clock, 3_000, 250);
     await expect(link.request<string>("who", null)).resolves.toBe("b");
+  });
+});
+
+describe("this engine's own stall", () => {
+  test("a local loop stalled for 12 s while the peer keeps sending does not close a healthy link", async () => {
+    const { clock, c, a, b, link } = await pair();
+    // The peer's bytes wait unread (the stalled loop has not run its I/O), and 12 s pass with no timer firing.
+    c.net.mute(a.key.publicKey, b.key.publicKey);
+    // The peer keeps sending through the stall (its probes, here a call of its own): held, unread by A until its loop runs again.
+    const fromPeer = (await b.transport.connect(a.id)).request<string>("who", null);
+    clock.stall(12_000);
+    // The overdue liveness checks run first, as timers do on a runtime that runs them before pending I/O.
+    await advanceAndSettle(clock, 1, 1);
+    expect(link.view().up).toBe(true);
+    // Then the I/O has its turn: the peer's held bytes are read, and the link was never closed.
+    c.net.unmute(a.key.publicKey, b.key.publicKey);
+    await advanceAndSettle(clock, 3_000, 250);
+    expect(link.view().up).toBe(true);
+    expect(await fromPeer).toBe("a");
+    expect(await link.request<string>("who", null)).toBe("b");
+  });
+
+  test("a peer that really is silent is still noticed once this engine's checks run on time", async () => {
+    const { clock, c, a, b, link } = await pair();
+    c.net.mute(a.key.publicKey, b.key.publicKey);
+    clock.stall(12_000);
+    await advanceAndSettle(clock, 1, 1);
+    expect(link.view().up).toBe(true); // the late check waited
+    await advanceAndSettle(clock, 12_000, 250); // never unmuted: silence
+    expect(link.view().up).toBe(false);
   });
 });

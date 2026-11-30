@@ -9,15 +9,19 @@
 // every 5 s), and the transport's backstop was 20 s. Reconnecting after a real drop takes about 0.7 s once the path
 // is back, and that doesn't depend on these.
 //
-// Why 2 s and 6 s:
-//  * Silence is measured from ANY bytes heard, not from a probe, so a link carrying a large frame (one is up to
-//    16 MiB, `frames.ts`) is never silent while it moves: each chunk resets the clock, and QUIC's acknowledgements
-//    of it count at the QUIC layer.
-//  * A peer stalled for 2 to 3 s (a GC pause, a loaded machine) misses at most one probe: the worst silence is one
-//    probe interval plus the stall, 2 + 3 = 5 s, under the 6 s timeout. The idle timeout is therefore three probe
-//    intervals, and the sidecar holds it to at least two whatever it is told.
-//  * Detection lands between 6 s and about 7 s (the check runs every half probe interval).
-// A longer stall than about 4 s reads as offline and the link dials again, which is the same as a real drop.
+// Why 2 s and 10 s:
+//  * Silence is measured from ANY bytes of the peer ENGINE, not from a probe, so a link carrying a large frame (one is up to
+//    16 MiB, `frames.ts`) is never silent while it moves: each chunk resets the clock. QUIC's own acknowledgements count only
+//    for iroh's idle timer, not for this check, which hears the peer engine's bytes alone. So the bound also catches a
+//    stalled peer ENGINE (its loop blocked, its process stopped) while the path itself is healthy, by design.
+//  * A peer stalled for a few seconds (a GC pause, a loaded machine) misses probes: the worst silence is one probe interval
+//    plus the stall. With 10 s a stall of about 8 s is survived (2 s probe + 8 s stall); with 6 s one of more than about
+//    4 s failed a bot's call that would have succeeded. The idle timeout is five probe intervals.
+//  * Detection lands between 10 s and about 11 s (the check runs every half probe interval), against 16 s today.
+//  * This engine's own stall does not read as the peer's silence: a check that runs more than one probe interval late
+//    makes no decision (`Session.tick`), so the bytes that arrived meanwhile are read first.
+// A longer stall than about 8 s reads as offline and the link dials again, which is the same as a real drop; a call that
+// was in flight then is told the link was lost, never that the computer was offline (it may have run).
 //
 // Phones, browsers and relays keep the LEGACY pair below, exactly as before: only a direct link between two computers
 // takes the short one (`Session.liveness` in transport.ts decides, at each check, from the peer's kind and the path).
@@ -26,7 +30,7 @@
 export const LINK_KEEPALIVE_MS = 2_000;
 
 /** How long such a link may hear nothing before it is closed and reads offline. */
-export const LINK_IDLE_TIMEOUT_MS = 6_000;
+export const LINK_IDLE_TIMEOUT_MS = 10_000;
 
 /** The pair every other link keeps, exactly as before: a phone's, a browser's, and any link a relay carries. A phone on a
  *  mobile network stalls for more than 4 s as a matter of course, and a relay adds delay by nature; neither has been

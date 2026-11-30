@@ -511,10 +511,10 @@ describe.skipIf(!built || process.platform === "win32")("a silent sidecar (the t
     const { link, stop } = await twoLinks({});
     stop();
     const t0 = Date.now();
-    await waitFor(() => !link.view().up, 14_000);
+    await waitFor(() => !link.view().up, 20_000);
     const took = Date.now() - t0;
-    expect(took).toBeGreaterThan(3_000);
-    expect(took).toBeLessThan(10_000); // 6 s, plus the check's half interval, plus a loaded runner
+    expect(took).toBeGreaterThan(6_000);
+    expect(took).toBeLessThan(15_000); // 10 s, plus the check's half interval... plus a loaded runner
   }, 40_000);
 
   test("a peer stalled for 3 s keeps its link, and answers after", async () => {
@@ -530,7 +530,7 @@ describe.skipIf(!built || process.platform === "win32")("a silent sidecar (the t
   test("the link comes back by itself once the peer runs again after a real drop", async () => {
     const { link, stop, cont } = await twoLinks({});
     stop();
-    await waitFor(() => !link.view().up, 14_000);
+    await waitFor(() => !link.view().up, 20_000);
     const t0 = Date.now();
     cont();
     await waitFor(() => link.view().up, 25_000);
