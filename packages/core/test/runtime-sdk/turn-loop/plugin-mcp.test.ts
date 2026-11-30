@@ -9,7 +9,7 @@ import { Listeners } from "../../../src/contracts/common";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../../src/contracts/plugin-registry";
 import { ContractError } from "../../../src/contracts/common";
-import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { runtimeReservedServerNames } from "../../../src/runtime-sdk/turn-loop/driver";
 
 const temps: string[] = [];
@@ -1184,3 +1184,84 @@ test("MCP Apps: a tool's `_meta.ui` is kept, an app-only tool is never offered t
     mcp.close();
   }
 });
+
+// A plugin the host reports as STARTING, whose first listing failed on the way up: a turn at the engine's start waits a
+// bounded moment (MCP_STARTING_PLUGIN_WAIT_MS) for its tools, and goes ahead without them if it doesn't come.
+function startingHost(fake: ReturnType<typeof fakeHost>, state: { value: "idle" | "starting" | "running" }) {
+  const watchers = new Listeners<{ pluginId: string; state: string; crashes: number }>();
+  const host = {
+    ...fake.host,
+    status: (pluginId: string) => ({ pluginId, state: state.value, crashes: 0 }),
+    watch: (fn: (s: { pluginId: string; state: string; crashes: number }) => void) => watchers.add(fn),
+  };
+  return { host: host as never, emit: () => watchers.emit({ pluginId: "moss/web", state: state.value, crashes: 0 }) };
+}
+
+test("a first turn waits for a starting plugin to register its tools when they come inside the bound, and sees them", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  let up = false;
+  fake.gate((_p, server) => (server === "web" && !up ? Promise.reject(new Error("the plugin is still starting")) : undefined));
+  const state = { value: "starting" as "idle" | "starting" | "running" };
+  const h = startingHost(fake, state);
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: h.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 1_000 });
+  try {
+    await mcp.refresh();
+    expect(names(mcp)).toEqual([]);
+    const t0 = Date.now();
+    const waited = mcp.settled(5_000);
+    setTimeout(() => { up = true; state.value = "running"; h.emit(); }, 150);
+    await waited;
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(100);
+    expect(took).toBeLessThan(MCP_STARTING_PLUGIN_WAIT_MS);
+    // The turn's open reads the listing right after the wait: the tools are in it.
+    await mcp.settled(5_000);
+    expect(names(mcp).length).toBeGreaterThan(0);
+    expect(lines.filter((l) => l.includes("went ahead without its tools"))).toEqual([]);
+  } finally {
+    mcp.close();
+  }
+}, 15_000);
+
+test("a first turn goes ahead at the bound when a starting plugin never registers, logging it once", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? Promise.reject(new Error("the plugin is still starting")) : undefined));
+  const state = { value: "starting" as "idle" | "starting" | "running" };
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: startingHost(fake, state).host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 1_000 });
+  try {
+    await mcp.refresh();
+    const t0 = Date.now();
+    await mcp.settled(10_000);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(MCP_STARTING_PLUGIN_WAIT_MS - 50);
+    expect(took).toBeLessThan(MCP_STARTING_PLUGIN_WAIT_MS + 1_000);
+    expect(names(mcp)).toEqual([]);
+    await mcp.settled(10_000);
+    expect(lines.filter((l) => l.includes("moss/web: still starting"))).toHaveLength(1);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+test("no plugin starting, no added delay: an idle, running or failed-but-not-starting plugin holds no turn", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? Promise.reject(new Error("failed")) : undefined));
+  const state = { value: "idle" as "idle" | "starting" | "running" };
+  const mcp = new PluginMcp({ registry, host: startingHost(fake, state).host, self: () => "Studio", log: () => {}, listTimeoutMs: 1_000 });
+  try {
+    await mcp.refresh();
+    for (const v of ["idle", "running"] as const) {
+      state.value = v;
+      const t0 = Date.now();
+      await mcp.settled(5_000);
+      expect(Date.now() - t0).toBeLessThan(50);
+    }
+  } finally {
+    mcp.close();
+  }
+}, 15_000);

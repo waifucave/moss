@@ -315,6 +315,13 @@ function isLocal(entry: HostServerEntry): boolean {
 /** How long a bot's turn waits, at its start, for the first listing of a server just installed or enabled. */
 export const MCP_FIRST_LISTING_WAIT_MS = 5_000;
 
+/** How long a turn waits, at its start, for a plugin the host reports as still STARTING to list its tools, when nothing
+ *  of it is being listed yet (its last listing failed on the way up, or its servers came with it): a couple of seconds,
+ *  then the turn goes ahead without them (logged once per plugin) and the session is opened again with the tools when
+ *  they arrive. This is a bound on the starting-plugin wait alone; the first-listing wait above keeps its own. No
+ *  plugin starting, no wait. */
+export const MCP_STARTING_PLUGIN_WAIT_MS = 2_000;
+
 /** The plugins' `host` MCP servers for bots: listed, placed and called through the plugin host. */
 /** The most characters of resource body `readUi` passes on (twice the page and result bound, for a base64 blob). */
 const READ_UI_MAX = 2_000_000;
@@ -342,6 +349,8 @@ export class PluginMcp {
   /** The bundled tool names refused for a clash, as last logged. */
   #clashSaid = "";
   #closed = false;
+  /** Plugins whose slow start a turn has been told about in the log (`#startingSettled`): once each. */
+  readonly #startingSaid = new Set<string>();
   readonly #off: Unsubscribe;
   /** Told when what the servers list changed (a listing published, a server dropped or stopped): `watchListing`. */
   readonly #listingWatchers = new Listeners<void>();
@@ -739,6 +748,7 @@ export class PluginMcp {
    *  or enabled), so a turn that starts right after it sees its tools. A server whose last listing failed isn't
    *  waited for. */
   async settled(timeoutMs: number): Promise<void> {
+    await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS));
     // A server that failed is not waited for (one that never answers would hold every turn), except while the user's own setting or
     // key is starting it: it failed because that was not set (`waits for the user to set …`), they have just set it, and a turn
     // sent now is theirs, offered its tools (`relist`).
@@ -748,6 +758,48 @@ export class PluginMcp {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([Promise.all(pending), new Promise<void>((r) => { timer = setTimeout(r, timeoutMs); })]);
     clearTimeout(timer);
+  }
+
+  /** Servers this computer serves that hold no listing, whose plugin the host says is starting (`HostedState`). */
+  #unlistedStarting(): { key: string; pluginId: string }[] {
+    const out: { key: string; pluginId: string }[] = [];
+    for (const [key, c] of this.#want) {
+      if (this.#listed.has(key)) continue;
+      let state: string | undefined;
+      try { state = this.#o.host.status?.(c.pluginId)?.state; } catch { state = undefined; }
+      if (state === "starting") out.push({ key, pluginId: c.pluginId });
+    }
+    return out;
+  }
+
+  /** Waits, at most `boundMs`, while a plugin the host reports as starting has a server without a listing, ending as
+   *  soon as each is listed or its plugin is no longer starting. At the bound it goes ahead and says so, once per
+   *  plugin (`#startingSaid`). Returns at once when no plugin is starting. */
+  async #startingSettled(boundMs: number): Promise<void> {
+    const first = this.#unlistedStarting();
+    if (this.#closed || first.length === 0) return;
+    const end = Date.now() + boundMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let offs: Unsubscribe[] = [];
+    await new Promise<void>((resolve) => {
+      const check = () => { if (this.#closed || this.#unlistedStarting().length === 0) resolve(); };
+      offs = [this.#listingWatchers.add(check), ...(this.#o.host.watch === undefined ? [] : [this.#o.host.watch(check)])];
+      timer = setTimeout(resolve, boundMs);
+    });
+    clearTimeout(timer);
+    for (const off of offs) off();
+    // A plugin that came up has its servers listed again at once (`#relistPlugin`): that listing, inside what is left of the bound.
+    const listing = first.map(({ key }) => this.#inflight.get(key)).filter((p): p is Promise<void> => p !== undefined);
+    if (listing.length > 0 && Date.now() < end) {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.all(listing), new Promise<void>((r) => { t = setTimeout(r, end - Date.now()); })]);
+      clearTimeout(t);
+    }
+    for (const { pluginId } of this.#unlistedStarting()) {
+      if (this.#startingSaid.has(pluginId)) continue;
+      this.#startingSaid.add(pluginId);
+      this.#o.log?.(`plugin MCP ${pluginId}: still starting after ${boundMs} ms; a turn went ahead without its tools, and the session opens again with them once they are listed`);
+    }
   }
 
   /** The bundled tools by name, each with its server's key, and the names two or more bundled servers give (refused
