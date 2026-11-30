@@ -92,6 +92,9 @@ describe("the line a failed command gets when it names another computer's path",
     expect(elsewhereHint("cat home/Alpha/a", "Alpha", names)).toBeUndefined();
     expect(elsewhereHint("cat home/Alpha/a", "Beta", names)).toContain("home/Alpha/a is on Alpha; this command ran on Beta.");
     expect(elsewhereHint("cat myhome/Beta/a", "Alpha", names)).toBeUndefined();
+    // A cp or mv between computers says its own errors.
+    expect(elsewhereHint("cp home/Beta/a home/Alpha/in/", "Beta", names)).toBeUndefined();
+    expect(elsewhereHint("cd home/Alpha/w && cp a.txt home/Beta/", "Alpha", names)).toBeUndefined();
     // Failed or not, as each runner says it.
     expect(bashFailed("(no stdout)\n[stderr]\ncat: x: No such file\n[exit 1]\n[sandbox]")).toBe(true);
     expect(bashFailed("hi\n[exit 0]\n[sandbox]")).toBe(false);
