@@ -26,6 +26,7 @@ import { deviceIdFor, type DeviceChange, type DeviceRecord } from "../contracts/
 import { LINK_PRIORITIES, type Link, type LinkPriority, type LinkRequestOptions, type LinkStream, type LinkTransport } from "../contracts/link-transport";
 import { decode, encode } from "./codec";
 import { FrameReader, frame } from "./frames";
+import { LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "./timings";
 import {
   ALPN_LINK, CLOSE_PROTOCOL, LIVE_STREAM_WINDOW, STREAM_WINDOW, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, type DialTarget,
   type PathInfo, RESET_ABORTED, RESET_CONN_LOST, RESET_NOT_FOUND, WIRE_PRIORITY, type WireConn, type WireEndpoint,
@@ -87,8 +88,8 @@ export interface LinkTransportOptions {
 const DEFAULTS = {
   dialTimeoutMs: 5_000,
   failFastMs: 2_000,
-  keepaliveMs: 5_000,
-  idleTimeoutMs: 20_000,
+  keepaliveMs: LINK_KEEPALIVE_MS,
+  idleTimeoutMs: LINK_IDLE_TIMEOUT_MS,
   helloTimeoutMs: 5_000,
   retireGraceMs: 5_000,
   redialBackoffMs: [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000] as readonly number[],
