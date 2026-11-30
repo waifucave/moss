@@ -287,6 +287,10 @@ function splitPattern(pattern: string): { root: string; rest: string } | undefin
  *  such path is named (an unknown name, or `here` itself). The command text only: a bot may print such a string, or
  *  have a real folder of that name, so this never refuses, and is said only after a failure. */
 export function elsewhereHint(command: string, here: string, names: readonly string[]): string | undefined {
+  // A cp or mv between computers is the direct path, not a command run on one of them: its own errors say it all.
+  const cd = LEADING_CD.exec(command);
+  const rest = cd ? (cd[6] ?? "").trim() : command;
+  if (rest !== "" && transferParse(rest, cd ? (cd[2] ?? cd[3] ?? cd[4]!) : "\0") !== null) return undefined;
   const token = /(?:^|[\s'"=:(<>|;&`])(home\/([^/\s'"`;&|<>()]+)(?:\/[^\s'"`;&|<>()]*)?)/g;
   for (let m = token.exec(command); m !== null; m = token.exec(command)) {
     const name = names.find((n) => n.toLowerCase() === m![2]!.toLowerCase());
