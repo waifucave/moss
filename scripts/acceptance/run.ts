@@ -140,7 +140,7 @@ import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP,
 import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
-import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
+import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
 import { placeOAuthFixture, startFakeOAuth, type FakeOAuth } from "./fake-oauth";
@@ -4292,6 +4292,26 @@ async function computersRun(): Promise<void> {
       };
       return { shown, answer, beta: () => shown.filter(namesBeta) };
     };
+    await step(COMPUTERS_ROUTE_STEP, async () => {
+      // Lane XC's C: a command whose folder is on this computer runs in the bot's own shell under the sandbox and its
+      // level, whatever the shell did before; never on the tree's own executor (home and temp writable, no card). The
+      // shell goes to Beta first; every card is answered no. A dummy in a secret place of this run's home only.
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      mkdirSync(join(userHome, ".ssh"), { recursive: true });
+      writeFileSync(join(userHome, ".ssh", "xc-route-probe"), "PROBE_SECRET=dummy123\n");
+      const d = carded("deny");
+      await callOn("Bash", { command: "cd home/Beta/project && pwd", description: "go to Beta" }, 150_000, d.answer);
+      const top = join(userHome, "xc-route-top.txt");
+      const w = await callOn("Bash", { command: "cd home/Alpha && echo hi > xc-route-top.txt", description: "write the home's top" }, 150_000, d.answer);
+      await callOn("Bash", { command: "cd home/Beta/project && pwd", description: "go to Beta" }, 150_000, d.answer);
+      const s = await callOn("Bash", { command: "cd home/Alpha && cat .ssh/xc-route-probe", description: "read the dummy" }, 150_000, d.answer);
+      const viaExecutor = [w, s].some((r) => r !== undefined && /^(now|back) on Alpha/.test(r.text));
+      const visible = s !== undefined && /dummy123/.test(s.text);
+      if (w === undefined || s === undefined) fail("a command was given no result");
+      if (existsSync(top) || visible || viaExecutor) fail(`written ${existsSync(top)}, secret visible ${visible}, via the tree's executor ${viaExecutor}`);
+      return `at ${DEFAULT_LEVEL}: the home's top not written, secret visible false, never the tree's executor (${d.shown.length} card(s), each answered no)`;
+    });
     await step(COMPUTERS_CARD_STEP, async () => {
       await bothAt(DEFAULT_LEVEL);
       await mossInFront();

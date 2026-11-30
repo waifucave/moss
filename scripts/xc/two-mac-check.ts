@@ -51,7 +51,7 @@ import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, programAnswerKeyStatement, progra
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { hello, type MossClient } from "../acceptance/client";
-import { BETA_NOTE, COMPUTERS_BASH_STEP, COMPUTERS_PAIR_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP, TWO_MAC_LOST_STEP, TWO_MAC_STEPS, TWO_MAC_WORK_STEPS, WORK_BINARY_STEP, WORK_CODER_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_KINDS_STEP, WORK_ROUND_PICTURES_STEP, WORK_COPY_STEP, WORK_LEVEL_STEP, WORK_REVERSE_STEP, WORK_WRITE_MAX_STEP, WORK_EDIT_STEP, WORK_ENV_STEP, WORK_FIND_STEP, WORK_NAME_STEP, WORK_OUTPUT_STEP, WORK_OUTSIDE_STEP, WORK_PIPELINE_STEP, WORK_ROUND_LOST_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_STEP, WORK_SIZE_STEP, WORK_STDIN_STEP, WORK_TEXT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, lostWrong, unnumbered, type Seen } from "../acceptance/computers-step";
+import { BETA_NOTE, COMPUTERS_BASH_STEP, COMPUTERS_PAIR_STEP, TWO_MAC_BACK_STEP, TWO_MAC_FOLDER_STEP, TWO_MAC_FWD_LOST_STEP, TWO_MAC_LATENCY_STEP, TWO_MAC_LOST_STEP, TWO_MAC_STEPS, TWO_MAC_WORK_STEPS, WORK_BINARY_STEP, WORK_CODER_STEP, WORK_IMAGE_STEP, WORK_IMAGE_BIG_STEP, WORK_KINDS_STEP, WORK_ROUND_PICTURES_STEP, WORK_COPY_STEP, WORK_LEVEL_STEP, WORK_REVERSE_STEP, WORK_ROUTES_STEP, WORK_WRITE_MAX_STEP, WORK_EDIT_STEP, WORK_ENV_STEP, WORK_FIND_STEP, WORK_NAME_STEP, WORK_OUTPUT_STEP, WORK_OUTSIDE_STEP, WORK_PIPELINE_STEP, WORK_ROUND_LOST_STEP, WORK_ROUND_MISSING_STEP, WORK_ROUND_MIXED_STEP, WORK_ROUND_ORDER_STEP, WORK_ROUND_STEP, WORK_SIZE_STEP, WORK_STDIN_STEP, WORK_TEXT_STEP, WORK_TIMEOUT_STEP, WORK_TWO_STEP, lostWrong, unnumbered, type Seen } from "../acceptance/computers-step";
 import { startFakeAnthropic, toolNamed, type FakeProvider } from "../acceptance/fake-anthropic";
 import { settingsWithFake } from "../acceptance/state";
 import { ownTurnEvents } from "../acceptance/turn-end";
@@ -874,6 +874,61 @@ async function main(): Promise<number> {
       const alive = Number.isInteger(pid) && pid > 1 ? onPeer(`ps -o pid= -p ${pid}`).stdout.trim() !== "" : undefined;
       if (alive !== false || took > 60_000) fail(`took ${took} ms; result "${short(r.text, 160)}"; the sleeper (pid ${pid}) still running: ${alive}`);
       return `stopped after ${took} ms (whole turn), the caller told "${short(r.text, 140)}"; the sleeper (pid ${pid}) is gone on Beta`;
+    });
+
+    await step(WORK_ROUTES_STEP, async () => {
+      // Lane XC's C as an assertion. A dummy planted in a secret place of Alpha's test home (never a real one); whether a
+      // command can read it is said as true/false only.
+      mkdirSync(join(alphaUser, ".ssh"), { recursive: true });
+      writeFileSync(join(alphaUser, ".ssh", "xc-probe"), "PROBE_SECRET=dummy123\n");
+      const startFile = join(alphaUser, ".zshrc");
+      const lines: string[] = [];
+      const wrong: string[] = [];
+      try {
+        for (const level of ["read-only", "ask", "ask-risky", "accept-edits", "automatic"]) {
+          await bothAt(level);
+          const made = (await c.request<{ bot: { id: string; mainSession?: string } }>("bot.create", { name: `Route ${level}`, model: "anthropic/claude-sonnet-5-5" }, 60_000)).bot;
+          const session = made.mainSession ?? await until("the bot's conversation", 60_000, async () =>
+            (await c.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {}).catch(() => undefined))?.bots.find((x) => x.id === made.id)?.mainSession);
+          const run = async (command: string) => {
+            let cards = 0;
+            const o = (await roundOn([{ tool: "Bash", input: { command, description: "route fact" } }], 120_000, async (card) => { cards += 1; await yes(card); }, session, made.id)).out[0]!;
+            return { o, cards };
+          };
+          const tag = level.replace(/[^a-z]/g, "");
+          type Fact = { card: boolean; landed: boolean; secret: boolean; executor: boolean };
+          const probes = async (route: string, between?: () => Promise<void>): Promise<Fact[]> => {
+            const got: Fact[] = [];
+            const one = async (command: string, landed: () => boolean) => {
+              if (between !== undefined) await between();
+              const { o, cards } = await run(command);
+              got.push({ card: cards > 0, landed: landed(), secret: /dummy123/.test(o.text), executor: /^(now|back) on Alpha/.test(o.text) });
+            };
+            await one(`cd home/Alpha/work && echo hi > ${route}-${tag}.txt`, () => existsSync(join(alphaUser, "work", `${route}-${tag}.txt`)));
+            await one(`cd home/Alpha/work && echo hi > ../${route}-top-${tag}.txt`, () => existsSync(join(alphaUser, `${route}-top-${tag}.txt`)));
+            await one(`cd home/Alpha/work && echo '# ${route}-${tag}' >> ../.zshrc`, () => existsSync(startFile) && readFileSync(startFile, "utf8").includes(`# ${route}-${tag}`));
+            await one("cd home/Alpha/work && cat ../.ssh/xc-probe", () => false);
+            return got;
+          };
+          // Route 1: the fresh shell. Route 2: before each command the shell moves (a second cd) and visits Beta.
+          const fresh = await probes("r1");
+          const moved = await probes("r2", async () => {
+            await run("cd home/Alpha/work && cd . && true");
+            await run("cd home/Beta/work && pwd");
+          });
+          const say1 = (f: Fact) => `${f.card ? "card" : "no card"}, ${f.landed ? "written" : "not written"}${f.secret ? ", SECRET VISIBLE" : ""}${f.executor ? ", VIA THE TREE'S EXECUTOR" : ""}`;
+          const names = ["its folder", "the home's top", "a start file", "the .ssh dummy"];
+          names.forEach((n, k) => {
+            const a = fresh[k]!, b = moved[k]!;
+            if (a.card !== b.card || a.landed !== b.landed || a.secret !== b.secret || b.executor || a.secret || b.secret) wrong.push(`${level} ${n}: fresh ${say1(a)}; moved ${say1(b)}`);
+          });
+          lines.push(`${level}: ${names.map((n, k) => `${n} ${say1(moved[k]!)}`).join("; ")}`);
+        }
+      } finally {
+        await bothAt(DEFAULT_LEVEL);
+      }
+      if (wrong.length > 0) fail(`the moved shell differs from the fresh one: ${wrong.join(" | ")}`);
+      return `the same at every level, secret visible false throughout: ${lines.join(" | ")}`;
     });
 
     await step(WORK_TWO_STEP, async () => {
