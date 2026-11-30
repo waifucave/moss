@@ -76,6 +76,8 @@ export interface FakeRequest {
   /** Every tool result the request carried, by its call's id (a round of several calls, `ACCEPTANCE-CALLS`): the
    *  first 4000 characters, the whole length and the last 400. */
   toolResults?: { id: string; text: string; isError: boolean; length: number; tail: string; images?: { mediaType: string; bytes: number; sha256: string }[] }[];
+  /** The text the request carried after its tool results (a hook's added context, a reminder), the first 4000 characters. */
+  afterResults?: string;
   answered: "text" | "tool_use" | "slow" | "stream" | "400" | "401" | "404" | "torn" | "failed";
   /** When the request came (ms since the epoch), and, for a `torn` one, why its body never arrived whole (the
    *  connection closed under it: Bun's 10 s idle timeout once the sender stopped sending). The fake answered nothing. */
@@ -319,6 +321,12 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       if (result !== undefined) {
         const images = Array.isArray(result.content) ? (result.content as Block[]).filter((b) => b.type === "image").length : 0;
         record.toolResult = { text: textOf(result.content).slice(0, 2000), isError: result.is_error === true, ...(images > 0 ? { images } : {}) };
+        // Raw, reminders included, from every message after the model's last turn (any role): a hook's added context
+        // comes as a reminder or an attachment beside the results.
+        const lastAssistant = messages.map((m) => m.role).lastIndexOf("assistant");
+        const after = messages.slice(lastAssistant + 1).flatMap((m) => (Array.isArray(m.content) ? (m.content as Block[]) : [{ type: "text", text: String(m.content ?? "") } as Block]))
+          .filter((b) => b.type !== "tool_result").map((b) => (b.type === "text" ? textOf([b]) : JSON.stringify(b))).join("\n");
+        if (after.trim() !== "") record.afterResults = after.slice(0, 8000);
         record.toolResults = lastBlocks.filter((b) => b.type === "tool_result").map((b) => {
           const all = textOf(b.content);
           // Each image the model was given, by its decoded bytes' sha-256 (never the bytes).
