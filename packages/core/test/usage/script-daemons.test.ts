@@ -43,6 +43,7 @@ const CARRIES_INERT = /\bUSAGE_INERT_ENV\b|\bUSAGE_INERT\b|\busage\s*:\s*\{[^}]*
  *  spawn shape the call scan below does not know is still caught. */
 const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
   "scripts/dev-daemon.ts": "the developer's own dev daemon — real, on purpose",
+  "scripts/release/internal-entries-check.ts": "starts a compiled moss-core's internal entries once each (scripts/internal-entries.ts), in a throwaway home, never a daemon",
   "scripts/release/installed-core-sandbox-check.sh": "runs the installed moss-core's `sandbox status` (one fenced command in a throwaway home, then it exits), never a daemon",
   "scripts/acceptance/ui-steps.ts": "the window steps over DevTools; names the app's `moss-core://app/` page URL (for a screenshot), starts no daemon",
   "scripts/acceptance/setup-step.ts": "the setup unit's rows over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
