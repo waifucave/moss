@@ -679,7 +679,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: native/link -> target
+          workspaces: |
+            native/link -> target
+            native/conpty -> target
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -716,6 +718,16 @@ jobs:
         run: |
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-*.tar.gz)"
+
+      # Windows: the terminal's pseudo-console helper (native/conpty) sits beside the engine in both apps, as the link sidecar does.
+      - name: moss-conpty.exe is beside the engine in both apps (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          for d in apps/desktop/out/dist/win-unpacked/resources/daemon apps/moss/out/dist/win-unpacked/resources/daemon; do
+            ls -l "$d"
+            test -f "$d/moss-conpty.exe" || { echo "::error::no moss-conpty.exe in $d"; exit 1; }
+          done
 
       # The folder holds exactly the artifact table's files for this system: both apps' installers and update files, and the
       # engine's (the build checked it at its end; this is the log's proof, and the same check the release workflow runs).
@@ -796,6 +808,33 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: packages/core
         run: bun test --timeout 60000 test/secrets test/fence/secrets-file-fence.test.ts
+
+      # The terminal's pseudo-console on Windows (native/conpty, moss-conpty): the helper's own tests (its frames and arguments),
+      # its build, and the engine's terminals over it for real (test/tree/conpty-windows.test.ts: a console, colours, sizes,
+      # Ctrl-C, UTF-8, the exit code, the tree ended by pid, and the fallback to pipes). Required: a missing build fails.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        if: runner.os == 'Windows'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.os == 'Windows'
+        with:
+          workspaces: native/conpty -> target
+
+      - name: moss-conpty's tests and build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cargo test --locked --manifest-path native/conpty/Cargo.toml
+          cargo build --release --locked --manifest-path native/conpty/Cargo.toml
+
+      - name: The terminal on a pseudo-console, through the engine's terminals (Windows)
+        if: runner.os == 'Windows'
+        working-directory: packages/core
+        env:
+          MOSS_CONPTY_BIN: ${{ github.workspace }}/native/conpty/target/release/moss-conpty.exe
+          MOSS_CONPTY_REQUIRE_BINARY: "1"
+        run: bun test --timeout 120000 test/tree/conpty-windows.test.ts
 
   tree-windows:
     name: tree · ${{ matrix.runner }}

@@ -36,7 +36,7 @@ describe("the binaries beside the core", () => {
     for (const s of engineSidecars("darwin")) expect(s.identifier.dev).toBe(`${s.identifier.dist}.dev`);
     // Windows and Linux ship the plugin Bun and the link sidecar, not the holder.
     expect(engineSidecars("linux").map((s) => s.file)).toEqual(["moss-plugin-bun", "moss-link"]);
-    expect(engineSidecars("win32").map((s) => s.file)).toEqual(["moss-plugin-bun.exe", "moss-link.exe"]);
+    expect(engineSidecars("win32").map((s) => s.file)).toEqual(["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"]);
   });
 
   test("each has its own identifiers, none of them the core's", () => {

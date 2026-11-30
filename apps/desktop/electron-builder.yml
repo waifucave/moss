@@ -50,6 +50,7 @@ extraResources:
       - moss-core.exe
       - moss-link
       - moss-link.exe
+      - moss-conpty.exe
       - moss-plugin-bun
       - moss-plugin-bun.exe
       - moss-process-holder

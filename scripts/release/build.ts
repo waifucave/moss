@@ -21,8 +21,8 @@
 // It runs on the OS it builds for (macOS on Apple silicon, Windows x64):
 //   1. builds the app (apps/desktop's `build`); stages the bundled plugins (the committed files under plugins/) in
 //      apps/desktop/out/plugins and measures them; builds the daemon (scripts/build-daemon.ts) with that manifest
-//      compiled in, and moss-link (cargo)
-//   2. stages the daemon, the sidecar, plugin Bun and (macOS) the process holder in apps/desktop/out/daemon/, where
+//      compiled in, and moss-link (cargo); on Windows also moss-conpty, the terminal's pseudo-console helper (cargo)
+//   2. stages the daemon, the sidecar, plugin Bun, (macOS) the process holder and (Windows) moss-conpty in apps/desktop/out/daemon/, where
 //      electron-builder.yml's extraResources picks them up
 //   3. with --sign on macOS, signs the staged binaries with the Developer ID (hardened runtime, timestamp, each its own
 //      identifier and entitlements: lib.ts's RESOURCE_BINARIES), then the package gate (scripts/bundled-binaries.ts:
@@ -36,7 +36,7 @@
 //      its identifier and team, the daemon's and the sidecar's
 //      entitlements, the seal, Gatekeeper's verdict, the staple) and the dmg (its signature, its staple, Gatekeeper
 //      on opening it); on Windows, the Authenticode signatures of the installer, MOSS Code.exe, moss-core.exe,
-//      moss-link.exe and moss-plugin-bun.exe, by the publisher
+//      moss-link.exe, moss-plugin-bun.exe and moss-conpty.exe, by the publisher
 //   6. copies the daemon out of the app (signed with it, on a signed build) as moss-core-<version>-<target>, with its
 //      update file for each channel served (lib.ts's `writeCoreAssets`), for a server's daemon to update itself from;
 //      plugin Bun beside it likewise; and the app's resources/plugins packed as moss-plugins-<version>-<target>.tar.gz
@@ -89,7 +89,7 @@ import { BUNDLED_MANIFEST_FILE, type BundledManifest } from "../../packages/core
 import { MOSS_APP_IDENTIFIER as MOSS_APP_IDENTIFIERS, MOSS_PROGRAM_IDENTIFIERS, appRequirement } from "../../packages/core/src/bundled-identities";
 import { hostRequirement } from "../../packages/core/src/host/world";
 import { CODE_APP, HOST_HELPER, HOST_HELPER_STASH, MOSS_APP as MOSS_BOTS_APP, MOSS_TEST_BUILD_ARTIFACT_ARGS, hostTreeProblems, mossFeedFile, mossInstallers, mossServedCopies, mossTestBuildArtifacts, moveMossOutputs, oneVersionProblems, samePayloadProblems, type ReleaseApp } from "./two-apps";
-import { LINK_BUILD, LINK_OUTPUT, linkBuildEnv } from "../build-packages";
+import { CONPTY_BUILD, CONPTY_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv } from "../build-packages";
 import { bundledBinaryProblems, bundledFiles } from "../bundled-binaries";
 import { sealProblems } from "../seal-bun-doors";
 import { runNameScan } from "./name-scan";
@@ -515,6 +515,7 @@ function verifyWin(outDir: string, version: string, publisher: string, mossUnpac
     ["moss-core.exe", join(unpacked, "resources", "daemon", "moss-core.exe")],
     ["moss-link.exe", join(unpacked, "resources", "daemon", "moss-link.exe")],
     ["moss-plugin-bun.exe", join(unpacked, "resources", "daemon", "moss-plugin-bun.exe")],
+    ["moss-conpty.exe", join(unpacked, "resources", "daemon", "moss-conpty.exe")],
   ] as const;
   return files.flatMap(([name, path]) => authenticodeProblems(name, run(authenticodeCommand(path), outDir).out, publisher));
 }
@@ -571,6 +572,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     console.log(`release/build: the bundled plugins: plugins/ at HEAD built for ${target} into apps/desktop/${STAGED_PLUGINS.split("\\").join("/")}, measured into out/${BUNDLED_MANIFEST_FILE}`);
     console.log(`release/build: the daemon: bun scripts/build-daemon.ts --target ${target} --plugins-manifest apps/desktop/out/${BUNDLED_MANIFEST_FILE}${testFlag}`);
     console.log(`release/build: the link sidecar: ${LINK_BUILD.join(" ")}`);
+    if (a.os === "win") console.log(`release/build: the terminal's pseudo-console helper: ${CONPTY_BUILD.join(" ")}`);
     if (a.sign && a.os === "mac") console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignArgs("out/plugins/<file>", "<MOSS_MAC_IDENTITY>", nativeIdentifier("<file>")).join(" ")}`);
     if (a.sign && a.os === "mac") for (const b of RESOURCE_BINARIES) console.log(`release/build: sign ${b.file}: ${codesignArgs(`out/daemon/${b.file}`, "<MOSS_MAC_IDENTITY>", b.identifier, b.entitlements, { restrict: b.restrict }).join(" ")}`);
     if (a.signDev) console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignDevArgs("out/plugins/<file>", dev!.hash, nativeIdentifier("<file>"), MOSS_TEAM_ID).join(" ").replace(dev!.hash, "<SHA-1>")}`);
@@ -637,6 +639,11 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       mkdirSync(staged, { recursive: true });
       copyFileSync(join(root, ...daemonOutput(target).split("/")), join(staged, `moss-core${exe}`));
       copyFileSync(join(root, ...`${LINK_OUTPUT}${exe}`.split("/")), join(staged, `moss-link${exe}`));
+      // Windows: the terminal's pseudo-console helper, beside the engine as the link sidecar is (tree/conpty.ts finds it there).
+      if (a.os === "win") {
+        must("the terminal's pseudo-console helper", CONPTY_BUILD, root, linkBuildEnv(process.env, root));
+        copyFileSync(join(root, ...CONPTY_OUTPUT.split("/")), join(staged, "moss-conpty.exe"));
+      }
       const built = dirname(join(root, ...daemonOutput(target).split("/")));
       for (const f of bundledFiles(target)) if (existsSync(join(built, f))) copyFileSync(join(built, f), join(staged, f));
       for (const f of readdirSync(staged)) chmodSync(join(staged, f), 0o755);
