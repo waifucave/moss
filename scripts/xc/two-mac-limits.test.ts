@@ -2,15 +2,17 @@
 // path may never name, the ssh and scp argv (BatchMode always), the peer root, the link's address, the look's parse and
 // stops, the pid check before a kill, and the redaction of log lines.
 import { describe, expect, test } from "bun:test";
-import { forbiddenProblem, forwardSpec, hostProblem, insideRoot, linkBindProblem, listenAddrs, listenerProblem, LOOK_COMMAND, lookStops, modeLine, parseFirewall, parseKeychainList, parseLook, peerCleanupPlan, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv } from "./two-mac-limits";
+import { OLD_PRODUCT, forbiddenProblem, forwardSpec, hostProblem, insideRoot, linkBindProblem, listenAddrs, listenerProblem, LOOK_COMMAND, lookStops, modeLine, parseFirewall, parseKeychainList, parseLook, peerCleanupPlan, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv, StopGate } from "./two-mac-limits";
 
 describe("what no command and no path may name", () => {
-  test("an installed app, a MOSS or Clover home, a launch agent, the login keychain, a kill by name, the screen, root", () => {
+  test("an installed app, a MOSS or old-product home, a launch agent, the login keychain, a kill by name, the screen, root", () => {
+    // The old product's name only through the one old-name helper (OLD_PRODUCT), never spelled here.
+    const oldApp = `${OLD_PRODUCT[0]!.toUpperCase()}${OLD_PRODUCT.slice(1)}.app`;
     for (const bad of [
-      "ls /Applications/MOSS.app", "cat ~/.moss/settings.json", "rm -rf $HOME/.moss", "ls /Users/x/.clover/", "du -sh .moss",
-      "ls ~/Library/LaunchAgents", "launchctl list", "security find-generic-password -s x", "ls ~/Library/Keychains",
+      "ls /Applications/MOSS.app", "cat ~/.moss/settings.json", "rm -rf $HOME/.moss", `ls /Users/x/.${OLD_PRODUCT}/`, "du -sh .moss",
+      `ls /tmp/${oldApp}`, "ls ~/Library/LaunchAgents", "launchctl list", "security find-generic-password -s x", "ls ~/Library/Keychains",
       "killall moss-core", "pkill -f moss", "osascript -e 'beep'", "open -a Safari", "open '/tmp/x.html'", "sudo true",
-      "echo com.waifucave.moss.core", "echo com.waifucave.clover.core",
+      "echo com.waifucave.moss.core", `echo com.waifucave.${OLD_PRODUCT}.core`,
     ]) expect([bad, forbiddenProblem(bad) !== undefined]).toEqual([bad, true]);
   });
   test("the check's own commands pass", () => {
@@ -149,6 +151,21 @@ test("the mkdir failed (the root was there already): the cleanup removes nothing
   expect(peerCleanupPlan({ madeRoot: false, root: "/Users/s/moss-xc-test", pids: [4242, 4343] })).toEqual({ removeRoot: undefined, pids: [] });
   expect(peerCleanupPlan({ madeRoot: true, root: undefined, pids: [4242] })).toEqual({ removeRoot: undefined, pids: [] });
   expect(peerCleanupPlan({ madeRoot: true, root: "/Users/s/moss-xc-test", pids: [4242, undefined, 1, 0] })).toEqual({ removeRoot: "/Users/s/moss-xc-test", pids: [4242] });
+});
+
+test("stopped before the mkdir: no mkdir is sent, nor anything made after it", () => {
+  const sent: string[] = [];
+  const onPeer = (cmd: string) => { sent.push(cmd); return { code: 0 }; };
+  const gate = new StopGate();
+  // Not stopped: the mkdir goes.
+  expect(gate.beforeMaking("the peer root's mkdir", () => onPeer("mkdir -m 700 '/Users/s/moss-xc-test'")).code).toBe(0);
+  expect(sent).toEqual(["mkdir -m 700 '/Users/s/moss-xc-test'"]);
+  // A SIGTERM or SIGHUP (gate.stop) before the next run's mkdir: it throws, and nothing is sent.
+  const next = new StopGate();
+  next.stop();
+  expect(() => next.beforeMaking("the peer root's mkdir", () => onPeer("mkdir -m 700 '/Users/s/moss-xc-test'"))).toThrow("stopped before the peer root's mkdir");
+  expect(() => next.beforeMaking("the peer's helper", () => onPeer("helper"))).toThrow();
+  expect(sent).toEqual(["mkdir -m 700 '/Users/s/moss-xc-test'"]);
 });
 
 test("the keychain search list, as security prints it", () => {

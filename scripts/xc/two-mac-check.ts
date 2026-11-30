@@ -28,11 +28,17 @@
 // --build compiles the helper (`bun build --compile`, about a minute of CPU) and, when it is missing, the link sidecar
 // (`cargo build --release` in native/link, several minutes): on AC power only.
 //
-// The hard limits (two-mac-limits.ts), on both Macs, in code: no installed MOSS or Clover, ~/.moss, ~/.clover,
-// /Applications, launch agent or login keychain is ever named in a command or a path; ssh and scp run with BatchMode=yes
-// only; no process is ever ended by name; a link binds loopback or one Tailscale address; the run stops before starting
-// anything when either Mac's firewall is on (an unsigned listener would raise a dialog); tokens travel only inside the
-// helper's channel and every log line is redacted.
+// The hard limits (two-mac-limits.ts), on both Macs, in code: no installed MOSS (or the old product), ~/.moss, the old
+// product's home, /Applications, launch agent or login keychain is ever named in a command or a path; ssh and scp run
+// with BatchMode=yes only; no process is ever ended by name; a link binds loopback (or, with --direct, one Tailscale
+// address, refused while either firewall is on); tokens travel only inside the helper's channel and every log line is
+// redacted.
+//
+// Known limits:
+//  - this Mac's keychain search list is put back with `security list-keychains -d user -s <the list read before the
+//    run>`, so a change the person makes to that list while the run is going is undone with it;
+//  - the saved list's file in the run's temp folder is not read again after a crash of this script: a crash between
+//    making the keychain file and the cleanup leaves its search-list entry until the person removes it.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign, type KeyObject } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -49,7 +55,7 @@ import { startFakeAnthropic, type FakeProvider } from "../acceptance/fake-anthro
 import { settingsWithFake } from "../acceptance/state";
 import { ownTurnEvents } from "../acceptance/turn-end";
 import { coreEndpoint } from "../acceptance/win";
-import { LOOK_COMMAND, PEER_ROOT_NAME, forbiddenProblem, forwardSpec, insideRoot, linkBindProblem, listenAddrs, listenerProblem, lookStops, modeLine, parseKeychainList, parseLook, peerCleanupPlan, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv, type LinkMode, type Look } from "./two-mac-limits";
+import { LOOK_COMMAND, PEER_ROOT_NAME, forbiddenProblem, forwardSpec, insideRoot, linkBindProblem, listenAddrs, listenerProblem, lookStops, modeLine, parseKeychainList, parseLook, peerCleanupPlan, peerRootFor, pidIsOurs, redact, scpArgv, shq, sshArgv, sshControlArgv, sshMasterArgv, sshMuxArgv, StopGate, type LinkMode, type Look } from "./two-mac-limits";
 import { entry, exit, type Shim } from "./udp-over-tcp";
 
 const REPO = join(import.meta.dir, "..", "..");
@@ -200,6 +206,8 @@ let savedSearchList: string[] | undefined;
 const runId = randomBytes(16).toString("hex");
 /** Whether this run's own `mkdir` made the peer root: nothing on the peer is removed or signalled otherwise. */
 let madeRoot = false;
+/** A stop that came while the run was still starting things: nothing more is made after it (two-mac-limits.ts StopGate). */
+const gate = new StopGate();
 /** The default mode's forwards, this Mac's shims on them, and the ssh control connection that holds them. */
 let fwd: { L: string; R: string; here: () => Promise<Shim[]> } | undefined;
 let shimsHere: Shim[] = [];
@@ -249,7 +257,7 @@ async function main(): Promise<number> {
   peerRoot = (rootOf as { root: string }).root;
   // The root is this run's only once its own `mkdir` made it (never one already there: another run's, or a folder of
   // the person's own); then this run's id goes in it, which the helper and every remove check before acting.
-  if (onPeer(`mkdir -m 700 ${shq(peerRoot)}`).code !== 0) fail(`couldn't make ${peerRoot} on the peer (one is there already: another run's, or not ours; it is left as it is)`);
+  if (gate.beforeMaking("the peer root's mkdir", () => onPeer(`mkdir -m 700 ${shq(peerRoot!)}`)).code !== 0) fail(`couldn't make ${peerRoot} on the peer (one is there already: another run's, or not ours; it is left as it is)`);
   madeRoot = true;
   if (onPeer(`echo ${runId} > ${shq(`${peerRoot}/run-id`)}`).code !== 0) fail(`couldn't write this run's id in ${peerRoot}`);
   copyToPeer(linkBin, `${peerRoot}/moss-link`, peerRoot);
@@ -296,7 +304,7 @@ async function main(): Promise<number> {
       ? (peerBin !== undefined ? [`${peerRoot}/moss-xc-peer`, ...helperBase] : [process.execPath, join(import.meta.dir, "peer.ts"), ...helperBase])
       : sshArgv(peer!, [`${peerRoot}/moss-xc-peer`, ...helperBase].map(shq).join(" "));
   }
-  const proc = spawn(helperArgv[0]!, helperArgv.slice(1), { stdio: ["pipe", "pipe", "pipe"] });
+  const proc = gate.beforeMaking("the peer's helper", () => spawn(helperArgv[0]!, helperArgv.slice(1), { stdio: ["pipe", "pipe", "pipe"] }));
   helper = new Helper(proc, local);
   const ready = await Promise.race([helper.ready, sleep(30_000).then(() => fail("the peer's helper never said it was ready"))]);
   helperPid = ready.pid;
@@ -330,6 +338,7 @@ async function main(): Promise<number> {
   if (built.status !== 0) fail(`the bundled plugins' build failed: ${(built.stderr ?? "").trim().split("\n").pop()?.slice(0, 200)}`);
   const alphaLog = join(local, "alpha.log");
   const fd = Bun.file(alphaLog).writer();
+  gate.beforeMaking("Alpha's engine", () => undefined);
   alphaProc = spawn(process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
     cwd: REPO, stdio: ["ignore", "pipe", "pipe"],
     env: {
@@ -651,7 +660,7 @@ const finish = (exitCode: number, why?: string): Promise<never> => finishing ??=
   const failed = cleanedOnItsOwn === false || searchListBack === false;
   process.exit(failed ? 1 : exitCode);
 })();
-for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { void finish(sig === "SIGINT" ? 130 : 143, `${sig}`); });
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { gate.stop(); void finish(sig === "SIGINT" ? 130 : 143, `${sig}`); });
 try {
   code = await main();
 } catch (e) {

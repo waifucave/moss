@@ -4,8 +4,9 @@
 // two-mac-limits.test.ts proves them with no Mac but this one and no network.
 //
 // The limits (the controller's brief for lane XC, 2026-11-30):
-//  - never read, list, signal or write an installed MOSS or Clover, ~/.moss, ~/.clover, /Applications, a launch agent,
-//    or the login keychain (`forbiddenProblem`, on every remote command and every helper path);
+//  - never read, list, signal or write an installed MOSS (or the old product it was renamed from), ~/.moss or the old
+//    product's home, /Applications, a launch agent, or the login keychain (`forbiddenProblem`, on every remote command
+//    and every helper path). The old product's name comes from the one old-name helper (packages/core/src/old-names.ts).
 //  - never kill a process by name: only a pid the check itself started, checked against its command (`pidIsOurs`);
 //  - ssh and scp with BatchMode=yes only, so nothing ever asks for a password (`sshArgv`, `scpArgv`);
 //  - a link bound to loopback or a Tailscale address only, never to every interface (`linkBindProblem`); by default
@@ -13,16 +14,22 @@
 //  - everything on the peer inside ~/moss-xc-test, removed by that literal path (`peerRootFor`, `insideRoot`);
 //  - no secret in an argv or a log line (`redact`): tokens travel only inside the helper's channel.
 
+import { OLD_PROJECT_DIR } from "../../packages/core/src/old-names";
+
 /** The one folder the check uses on the peer, in the peer user's home. */
 export const PEER_ROOT_NAME = "moss-xc-test";
+
+/** The old product's name (its home was `~/.<name>`), from the one old-name helper. */
+export const OLD_PRODUCT = OLD_PROJECT_DIR.slice(1);
+const OLD_APP = `${OLD_PRODUCT[0]!.toUpperCase()}${OLD_PRODUCT.slice(1)}`;
 
 /** What no remote command and no helper path may name, with why. */
 const FORBIDDEN: readonly { re: RegExp; why: string }[] = [
   { re: /\/Applications(\/|\b|$)/, why: "an installed app" },
   { re: /(^|[\s/"'=:])\.moss(\/|$|[\s"';])/, why: "a MOSS home (~/.moss)" },
-  { re: /(^|[\s/"'=:])\.clover(\/|$|[\s"';])/, why: "a Clover home (~/.clover)" },
-  { re: /MOSS\.app|MOSS Code\.app|Clover\.app/i, why: "an installed MOSS or Clover" },
-  { re: /com\.waifucave\.(moss|clover)\.core(?!\.test\.)/, why: "a real MOSS or Clover keychain service" },
+  { re: new RegExp(`(^|[\\s/"'=:])\\.${OLD_PRODUCT}(\\/|$|[\\s"';])`), why: "the old product's home" },
+  { re: new RegExp(`MOSS\\.app|MOSS Code\\.app|${OLD_APP}\\.app`, "i"), why: "an installed MOSS or the old product" },
+  { re: new RegExp(`com\\.waifucave\\.(moss|${OLD_PRODUCT})\\.core(?!\\.test\\.)`), why: "a real MOSS or old-product keychain service" },
   { re: /LaunchAgents|LaunchDaemons|\blaunchctl\b/, why: "a launch agent" },
   { re: /Library\/Keychains|login\.keychain|\bsecurity\s+(find|dump|unlock|default|login|list)/, why: "the login keychain" },
   { re: /\b(killall|pkill)\b/, why: "a process kill by name" },
@@ -234,6 +241,19 @@ export function listenerProblem(addrs: readonly string[]): string | undefined {
 export function peerCleanupPlan(s: { madeRoot: boolean; root: string | undefined; pids: readonly (number | undefined)[] }): { removeRoot: string | undefined; pids: number[] } {
   if (!s.madeRoot || s.root === undefined) return { removeRoot: undefined, pids: [] };
   return { removeRoot: s.root, pids: s.pids.filter((p): p is number => p !== undefined && Number.isInteger(p) && p > 1) };
+}
+
+/** A stop asked for (SIGTERM, SIGHUP, SIGINT) while the run is still starting things: each step that makes something on
+ *  either Mac (the peer root's mkdir, the helper, Alpha's engine) goes through `beforeMaking`, which refuses it once a
+ *  stop came, so a cleanup that already ran never finds something made after it. */
+export class StopGate {
+  stopped = false;
+  stop(): void { this.stopped = true; }
+  /** `make()` unless a stop came first; then throws, and `make` is never called. */
+  beforeMaking<T>(what: string, make: () => T): T {
+    if (this.stopped) throw new Error(`stopped before ${what}: it was not done`);
+    return make();
+  }
 }
 
 /** The keychain search list as `security list-keychains -d user` prints it: one quoted path a line. */
