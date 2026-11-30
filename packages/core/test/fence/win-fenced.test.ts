@@ -12,7 +12,8 @@ import {
   type WinFencedDeps,
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
-import { linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { parseInstallMarker } from "../../src/fence/win-sandbox";
+import { aceNaming, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -941,7 +942,11 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     const remake = () => { remades++; for (const n of ["1", "2"]) m.files[`moss-sb-aaaaaa-${n}.gen`] = `${remades}${n}`.padEnd(32, "a"); };
     const spawnerFor = (launcher: string) => {
       const exec = m.deps.exec;
-      const deps: WinFencedDeps = { ...m.deps, launcher, exec: async (argv, x) => {
+      const deps: WinFencedDeps = { ...m.deps, launcher, sddlOf: (path) => {
+        reads.push(path);
+        const on = o.denyOn === "all" || (Array.isArray(o.denyOn) && o.denyOn.some((d) => path.endsWith(d)));
+        return `O:BAD:P(A;OICI;FA;;;BA)(A;;0x1200a9;;;S-1-5-21-1001)${on ? "(D;OICI;FA;;;S-1-5-21-1001)" : ""}`;
+      }, exec: async (argv, x) => {
         // Both by full path in System32 (never a bare name a planted file could answer to).
         if (argv[0] === "C:\\Windows\\System32\\icacls.exe" && argv[2] === "/save") {
           // The folder's DACL as SDDL in a UTF-16 file, as icacls writes it.
@@ -949,11 +954,6 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
           const sddl = `D:P(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;SY)${wide ? "(A;OICI;FA;;;BU)" : ""}`;
           writeFileSync(argv[3]!, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${argv[1]}\r\n${sddl}\r\n`, "utf16le")]));
           return { code: 0, stdout: "", stderr: "" };
-        }
-        if (argv[0] === "C:\\Windows\\System32\\icacls.exe" && argv.length === 2) {
-          reads.push(argv[1]!);
-          const on = o.denyOn === "all" || (Array.isArray(o.denyOn) && o.denyOn.some((d) => argv[1]!.endsWith(d)));
-          return { code: 0, stdout: `${argv[1]} BUILTIN\\Administrators:(OI)(CI)(F)\r\n${on ? `       HOST\\moss-sb-aaaaaa-1:(OI)(CI)(N)\r\n` : ""}       HOST\\moss-sb-aaaaaa-1:(R)\r\n\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n`, stderr: "" };
         }
         if (argv[0] === "C:\\Windows\\System32\\icacls.exe") { if (argv.includes("/remove:d")) { removes.push([...argv]); o.onRemove?.(argv); } else acls.push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
         if (argv[0] === "C:\\Windows\\System32\\schtasks.exe") return { code: 0, stdout: '"HOST","\\MOSS reset","N/A","Ready","Interactive/Background","11/30/2026 3:00:00 PM","0"\r\n', stderr: "" };
@@ -1128,6 +1128,37 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1"]); // the proof, then the command: not left out
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
+  test("aceNaming: the SID's explicit denies are read from the SDDL itself, whatever the display language", () => {
+    const sid = "S-1-5-21-1001";
+    // 1. No words at all: an explicit deny is found, an inherited one (ID) and allows are not denies.
+    const a = aceNaming(`O:BAD:PAI(D;OICI;FA;;;${sid})(D;OICIID;FA;;;${sid})(A;OICI;FA;;;${sid})(D;;FA;;;S-1-5-21-2002)`, sid);
+    expect(a.map((x) => x.explicitDeny)).toEqual([true, false, false]);
+    // 2. An allow entry that carries only the DELETE right (a `(D)` in icacls's words) is not a deny; a deny of it is.
+    const b = aceNaming(`O:BAD:P(A;;SD;;;${sid})(D;;SD;;;${sid})`, sid);
+    expect(b.map((x) => x.explicitDeny)).toEqual([false, true]);
+    // 3. The trustee is the SID exactly: a longer SID with the same prefix, or one that contains it, is another account.
+    expect(aceNaming(`O:BAD:P(D;OICI;FA;;;${sid}2)(D;OICI;FA;;;X${sid})(D;OICI;FA;;;S-1-5-21-10)`, sid)).toEqual([]);
+    expect(aceNaming(`O:BAD:P(D;OICI;FA;;;s-1-5-21-1001)`, sid).map((x) => x.explicitDeny)).toEqual([true]);
+    expect(aceNaming("", sid)).toEqual([]);
+  });
+  test.skipIf(process.platform === "win32")("healPoolAccount needs the lease: a released one, or one for another account, is refused before anything is read or removed", async () => {
+    const h = healing({ denyOn: "all" });
+    const files = poolStateFiles(h.m.deps.leasesDir, "moss-sb-aaaaaa-1");
+    h.remake();
+    const marker = parseInstallMarker(h.m.deps.readFile("x/S-1-5-21-1.json"))!;
+    const got = await leasePoolAccount(h.m.deps, h.m.deps.leases(), marker, "S-1-5-21-1");
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    const heal = (proof: typeof got.proof) => healPoolAccount({ deps: { ...h.m.deps, sddlOf: (p) => { h.reads.push(p); return "O:BAD:P(D;OICI;FA;;;S-1-5-21-1001)"; } }, fence: h.m.fence },
+      proof, "S-1-5-21-1001", [], async () => null, { cause: "refusal", leasedAt: Date.now(), cwd: h.m.fence.mossHome });
+    expect(got.proof.heldNow()).toBe(true);
+    got.release();
+    expect(got.proof.heldNow()).toBe(false);
+    expect(await heal(got.proof)).toBe("its lease isn't held");
+    expect(h.reads).toHaveLength(0);
+    expect(files.lock.length).toBeGreaterThan(0);
+    rmSync(h.dir, { recursive: true, force: true });
+  });
   test("startupGuarded: a Startup folder is one by its folded spelling and its real path too (trailing dot, 8.3 name, stream suffix, extended prefix)", () => {
     const o = { win32: true, long: (p: string) => p.replace(/STARTM~1/i, "Start Menu") };
     const base = "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows";
