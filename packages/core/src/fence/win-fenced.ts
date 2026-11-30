@@ -693,7 +693,7 @@ export function winFencedSpawner(o: {
   /** A Windows peer folder (peer-folder-windows.ts): the caller walks this root itself, before the run (`stamped`, the held
    *  entries it recorded by identity, is what rule 4 stamps there) and after it (by identity, not by path), so rule 4's
    *  walk and rule 7's belts skip it. */
-  identityChecked?: { readonly root: string; readonly stamped: readonly string[] };
+  identityChecked?: { readonly root: string; readonly stamped: readonly string[]; readonly verify?: () => string | undefined };
 }): FencedSpawner {
   const { fence, deps } = o;
   const refuse = (reason: string): FencedRunResult => ({ kind: "refused", reason: `a fenced process can't be started here: ${reason}` });
@@ -1050,6 +1050,8 @@ export function winFencedSpawner(o: {
             r.signal?.addEventListener("abort", onAbort, { once: true });
           });
         }
+        /** The account a Windows peer folder's held places were stamped for before the launch (`identityChecked.verify`). */
+        let stampedFirst: string | null = null;
         try {
           mark("grant");
           if (grant.code !== 0) return refuse(`srt-win acl grant exited ${grant.code}: ${(grant.stderr || grant.stdout).trim().slice(0, 400)}`);
@@ -1105,6 +1107,23 @@ export function winFencedSpawner(o: {
           }
           const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead, denyWrite, env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid });
           if ("refused" in built) return refuse(built.refused);
+          // A Windows peer folder (`identityChecked.verify`): its held places stamped for this command's account FIRST, then
+          // every identity its caller recorded read again, and only then the launch. A rename racing the stamps (a local
+          // command writing the same folder between the record and here) can then never leave the person's entry unstamped
+          // and a decoy stamped: the command is refused instead. The stamp is held by this process, not the launcher (an `acl
+          // restore` in the `finally` below lets it go, and srt-win's recovery does if this process dies); the journal below
+          // still names these paths, as the launcher stamps them per exec too (they are in `denyWrite`).
+          const checkedFirst = o.identityChecked;
+          if (checkedFirst?.verify !== undefined && checkedFirst.stamped.length > 0) {
+            const sid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
+            if (sid === null) return refuse("the sandbox account's SID isn't recorded, so the folder's held places can't be stamped before the command");
+            stampedFirst = sid;
+            const st = await deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", sid],
+              { stdin: JSON.stringify({ denyRead: [], denyWrite: [...checkedFirst.stamped] }), timeoutMs: 120_000 });
+            if (st.code !== 0) return refuse(`the held places in ${checkedFirst.root} couldn't be stamped before the command (srt-win acl stamp exited ${st.code})`);
+            const changed = checkedFirst.verify();
+            if (changed !== undefined) return refuse(`${changed}, so it didn't run; try it again`);
+          }
           // The paths about to carry this account's per-exec denies, kept until its launcher ends on its own.
           await writeJournal(lease.principal, [...denyRead, ...denyWrite]);
           // Rule 7's snapshot: the git places under the roots as they are now.
@@ -1164,7 +1183,7 @@ export function winFencedSpawner(o: {
           const ran = await runCommand({ ...r, env: minimalChildEnv() }, { shell: runShell, argv })
             .finally(() => { if (fenceWatch !== null) clearInterval(fenceWatch); });
           // What was stamped late is this process's hold for this account: let go now the command has ended.
-          if (stampedLate && memberSid !== null) {
+          if (stampedLate && memberSid !== null && stampedFirst === null) {
             await deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", memberSid], { timeoutMs: 120_000 });
           }
           // The launcher ended on its own, so it took its per-exec denies off. A command ended from outside (a stop, a time limit) had its
@@ -1205,6 +1224,8 @@ export function winFencedSpawner(o: {
           mark("belt");
           return notes.length === 0 ? result : { ...result, stderr: result.stderr + notes.join("") };
         } finally {
+          // What was stamped before the launch (and anything stamped late with it): this process's hold for this account.
+          if (stampedFirst !== null) await deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", stampedFirst], { timeoutMs: 120_000 });
           // The per-session claims end with the last command of this process (`heldGrants`); the persistent roots stay
           // (only a token carrying a root's capability SID writes there, and only a command whose sandbox names it).
           await grantsInTurn(async () => {

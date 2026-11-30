@@ -84,6 +84,8 @@ export class PeerRoots {
   #timer: ReturnType<typeof setInterval> | undefined;
   #started: Promise<void> | undefined;
   #stopped = false;
+  /** The folders put on the unchecked list in this engine run: they hold even when the record can't be written (or read). */
+  readonly #unchecked = new Map<string, UncheckedRecord>();
 
   constructor(o: PeerRootsOptions) {
     this.#o = o;
@@ -130,24 +132,42 @@ export class PeerRoots {
   uncheckedWhy(folder: string): string | undefined {
     const s = this.#read();
     if (s === null) return `the record of the folders MOSS couldn't check (${this.#file}) can't be read`;
-    const hit = s.unchecked.find((u) => pathWithin(folder, u.path, "windows") || pathWithin(u.path, folder, "windows"));
-    return hit === undefined ? undefined : `a command from another computer left more in ${hit.path} than MOSS could check (${hit.why}); the person here has to look at it first`;
+    const hit = [...this.#unchecked.values(), ...s.unchecked].find((u) => pathWithin(folder, u.path, "windows") || pathWithin(u.path, folder, "windows"));
+    return hit === undefined ? undefined : `a command from another computer left more in ${hit.path} than MOSS could check (${hit.why}); the person here has to look at it first, then clear it with \`moss device folders clear\``;
   }
 
-  /** Puts `folder` on the unchecked list (with the first reason). */
+  /** Puts `folder` on the unchecked list (with the first reason): in this engine run at once, and in the record. A record
+   *  that can't be read is never overwritten (that would drop the folders on it and the roots still to forget); a write
+   *  that fails leaves the folder held for this engine run, and says so in the log. */
   markUnchecked(folder: string, why: string): void {
-    const s = this.#read() ?? { version: 1 as const, roots: [], unchecked: [] };
+    const rec: UncheckedRecord = { path: folder, why: why.slice(0, 300), at: this.#now() };
+    if (![...this.#unchecked.values()].some((u) => same(u.path, folder))) this.#unchecked.set(fold(folder), rec);
+    const s = this.#read();
+    if (s === null) { this.#o.log?.(`[peer-folder] ${folder} is unchecked for this engine run only: ${this.#file} can't be read, and is left as it is`); return; }
     if (s.unchecked.some((u) => same(u.path, folder))) return;
-    s.unchecked.push({ path: folder, why: why.slice(0, 300), at: this.#now() });
-    if (!this.#write(s)) this.#o.log?.(`[peer-folder] ${folder} couldn't be put on the unchecked list (${this.#file} can't be written)`);
+    s.unchecked.push(rec);
+    if (!this.#write(s)) this.#o.log?.(`[peer-folder] ${folder} is unchecked for this engine run only: ${this.#file} can't be written`);
+  }
+
+  /** The unchecked folders, the record's and this engine run's (`moss computer folders`); null when the record can't be read. */
+  unchecked(): readonly UncheckedRecord[] | null {
+    const s = this.#read();
+    if (s === null) return null;
+    const out = [...s.unchecked];
+    for (const u of this.#unchecked.values()) if (!out.some((x) => same(x.path, u.path))) out.push(u);
+    return out;
   }
 
   /** The person has looked: `folder` leaves the unchecked list. */
   clearUnchecked(folder: string): boolean {
     const s = this.#read();
     if (s === null) return false;
+    const had = s.unchecked.some((u) => same(u.path, folder)) || this.#unchecked.has(fold(folder));
+    if (!had) return false;
     s.unchecked = s.unchecked.filter((u) => !same(u.path, folder));
-    return this.#write(s);
+    if (!this.#write(s)) return false;
+    this.#unchecked.delete(fold(folder));
+    return true;
   }
 
   /** Before the grant of a peer's call to `folder`: its record, made at its first call (`wasRoot` from srt-win's own list
