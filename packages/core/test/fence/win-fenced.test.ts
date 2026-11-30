@@ -929,11 +929,13 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     return launcher;
   };
   const launchesOf = (dir: string): string[] => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n"); } catch { return []; } };
-  const healing = (o: { tasklist?: string; tasklistFor?: number } = {}) => {
+  // `denyOn`: the paths whose `icacls` listing shows an explicit deny for the first account ("all": every path asked about); none by default.
+  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[] } = {}) => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws-heal-"));
     const removes: string[][] = [];
     const acls: string[][] = [];
+    const reads: string[] = [];
     let listings = 0;
     let remades = 0;
     const remake = () => { remades++; for (const n of ["1", "2"]) m.files[`moss-sb-aaaaaa-${n}.gen`] = `${remades}${n}`.padEnd(32, "a"); };
@@ -941,17 +943,23 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       const exec = m.deps.exec;
       const deps: WinFencedDeps = { ...m.deps, launcher, exec: async (argv, x) => {
         // Both by full path in System32 (never a bare name a planted file could answer to).
+        if (argv[0] === "C:\\Windows\\System32\\icacls.exe" && argv.length === 2) {
+          reads.push(argv[1]!);
+          const on = o.denyOn === "all" || (Array.isArray(o.denyOn) && o.denyOn.some((d) => argv[1]!.endsWith(d)));
+          return { code: 0, stdout: `${argv[1]} BUILTIN\\Administrators:(OI)(CI)(F)\r\n${on ? `       HOST\\moss-sb-aaaaaa-1:(OI)(CI)(N)\r\n` : ""}       HOST\\moss-sb-aaaaaa-1:(R)\r\n\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n`, stderr: "" };
+        }
         if (argv[0] === "C:\\Windows\\System32\\icacls.exe") { (argv.includes("/remove:d") ? removes : acls).push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
+        if (argv[0] === "C:\\Windows\\System32\\schtasks.exe") return { code: 0, stdout: '"HOST","\\MOSS reset","N/A","Ready","Interactive/Background","11/30/2026 3:00:00 PM","0"\r\n', stderr: "" };
         if (argv[0] === "C:\\Windows\\System32\\tasklist.exe") { listings++; return { code: 0, stdout: o.tasklist !== undefined && (o.tasklistFor === undefined || listings <= o.tasklistFor) ? o.tasklist : "", stderr: "" }; }
         return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, x);
       } };
       return winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
     };
     const journal = (n: string) => join(poolJournalDir(m.fence.home), `moss-sb-aaaaaa-${n}.json`);
-    return { m, dir, removes, acls, listings: () => listings, remake, spawnerFor, journal };
+    return { m, dir, removes, acls, reads, listings: () => listings, remake, spawnerFor, journal };
   };
   test.skipIf(process.platform === "win32")("a command stopped under a whole-home deny leaves its account unable to enter its folder: the next lease finds it can't be healed, so the command runs on another account and that account stays out of the pool", async () => {
-    const h = healing();
+    const h = healing({ denyOn: "all" });
     // Launch 1 (stopped): hangs. 2: the heal's proof launch, refused on entering its folder (the deny stays). After: starts.
     const s = h.spawnerFor(scriptedLauncher(h.dir, ["hang", "27"]));
     const stopped = new AbortController();
@@ -971,7 +979,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   test.skipIf(process.platform === "win32")("a command refused with exit 27 with nothing journaled (an engine restarted since): its account is healed on the spot, the command runs once more on another account, and the healed one is back in the pool", async () => {
-    const h = healing();
+    const h = healing({ denyOn: "all" });
     // Launch 1: refused with 27. 2: the proof launch after the heal (it starts). 3: the command again, on the other account. 4: later.
     const s = h.spawnerFor(scriptedLauncher(h.dir, ["27", "ok", "ok", "ok"]));
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
@@ -984,6 +992,39 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(h.removes.some((a) => a.includes("*S-1-5-21-1002"))).toBe(false);
     expect(existsSync(h.journal("1"))).toBe(false);
     rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  const diagnosticsOf = async (f: () => Promise<void>): Promise<string[]> => {
+    const lines: string[] = [];
+    const was = console.error;
+    console.error = (...a: unknown[]) => { lines.push(a.join(" ")); };
+    try { await f(); } finally { console.error = was; }
+    return lines.filter((l) => l.includes("refusal diagnostic"));
+  };
+  test.skipIf(process.platform === "win32")("EVIDENCE-GATED: a proven refusal with NO explicit deny for the account anywhere it looks touches no access list; it logs one diagnostic saying the cause is unknown, and the account (which starts) goes on", async () => {
+    const h = healing(); // every listing shows only the allow entries
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["27", "ok", "ok"]));
+    const said = await diagnosticsOf(async () => { expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 }); });
+    expect(h.removes).toHaveLength(0);
+    expect(h.reads.length).toBeGreaterThan(0);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("refused with NO leftover deny: cause unknown");
+    expect(said[0]).toContain("moss-sb-aaaaaa-1");
+    expect(said[0]).toContain("reset task status Ready");
+    expect(said[0]!.length).toBeLessThan(2_600);
+    expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1", "2"]); // refused, proof, retried elsewhere
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("EVIDENCE-GATED: a deny found on one path takes off exactly that path's denies and says so; the other paths read are left alone", async () => {
+    const h2 = healing({ denyOn: [".moss"] }); // the MOSS home only (its folder is `<home>/.moss`)
+    const s = h2.spawnerFor(scriptedLauncher(h2.dir, ["27", "ok", "ok"]));
+    const said = await diagnosticsOf(async () => { expect(await s.run({ ...runOf(h2.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 }); });
+    const sid1 = h2.removes.filter((a) => a.includes("*S-1-5-21-1001"));
+    expect(sid1).toHaveLength(1);
+    expect(sid1[0]![1]).toBe(h2.m.fence.mossHome);
+    expect(sid1[0]!.slice(2)).toEqual(["/remove:d", "*S-1-5-21-1001", "/L"]);
+    expect(h2.reads.length).toBeGreaterThan(1); // it read more than it touched
+    expect(said[0]).toContain("refused with a leftover deny, removed, healed");
+    rmSync(h2.dir, { recursive: true, force: true });
   }, 60_000);
   test.skipIf(process.platform === "win32")("a folder that really can't be entered: every account's refusal is healed and retried within the pool, and the launcher's refusal stands, with nobody left out", async () => {
     const h = healing();
@@ -1008,7 +1049,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
   test.skipIf(process.platform === "win32")("a heal never targets a Startup folder or anything in one (setup's standing deny stays), nor a path whose parent was swapped for a link", async () => {
-    const h = healing();
+    const h = healing({ denyOn: "all" });
     const moss = h.m.fence.mossHome;
     const startup = join(h.m.home, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
     mkdirSync(join(startup, "sub"), { recursive: true });

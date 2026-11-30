@@ -26,7 +26,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { BotSessionContext } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
-import { healRemoveArgs, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsShells } from "../../src/fence/win-fenced";
+import { healPoolAccount, healRemoveArgs, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { resolveEndpoint } from "../../src/platform/transport";
@@ -117,6 +117,10 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       wake: async (w) => { wakes.push(w); },
     }).map((t) => [t.name, t]));
   });
+  // A shell on a spawner of its own: its leftOut set (accounts a failed heal left out) starts empty and is dropped with it.
+  const freshBash = () => Object.fromEntries(windowsShellTools({
+    spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => scratch, sandbox: sandboxFor, userHome: home, temp: fence.temp, mossHome: moss,
+  }).map((t) => [t.name, t])).Bash!;
   afterAll(() => { for (const d of [moss, join(home, "ws-e2e-plain"), join(home, "ws-escape-dir")]) rmSync(d, { recursive: true, force: true }); });
 
   test("a sidecar the grant can't exclude by name is still never read; a secret folder made after the daemon started too", async () => {
@@ -937,10 +941,10 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
   }, 600_000);
 
   test("a stopped command whose sandbox denies a folder ABOVE the scratch root leaves nothing behind: plain commands on every account still run in the scratch folder", async () => {
-    // The stopped command's launcher is killed with its job, so it never takes its per-exec denies off: a deny on the MOSS home (a coding
-    // session's) can keep its pool account out of every folder under it (the launcher's cwd_unusable). srt-win has no reset for one account,
-    // so the engine runs the refused command on another account and leaves that one out of the pool. The pool has four accounts: six plain
-    // commands in a row reach each of them, the poisoned one included, and every one must run.
+    // The stopped command's launcher is killed with its job, so it never takes its per-exec denies off. Whether that is ever what keeps
+    // an account out of its folder (the launcher's cwd_unusable) is NOT established: seen together in probes 1 and 4, not reproduced by
+    // planting. The engine runs a refused command on another account and READS the refused one (healing it only when it finds a deny).
+    // Six plain commands in a row reach each of the four accounts, the stopped one included, and every one must run.
     const outside = join(home, "ws-stop-above");
     rmSync(outside, { recursive: true, force: true });
     mkdirSync(outside, { recursive: true });
@@ -971,58 +975,59 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
   }, 600_000);
 
-  test("the fault a killed launcher leaves, planted on purpose (a deny for a pool account on the MOSS home, no srt-win record): the command runs, and the account is healed and runs again", async () => {
-    // What the intermittent fault leaves: the account's own `Deny FullControl (OI)(CI)` on a folder above its scratch folder. The launcher
-    // is refused entering the scratch folder (cwd_unusable) as the account; that account is healed on the spot (its explicit denies taken
-    // off the MOSS home, then a launch in its scratch folder proves it) and the command runs once more on another account.
+  test("the heal's mechanics on a real runner: a deny planted for an idle pool account on the MOSS home and on its cwd is READ into the diagnostic, taken off, the standing Startup deny is untouched, and the account launches again; a command's own exit 27 runs once", async () => {
+    // What is known, and not: a leftover per-account deny was seen together with the launcher's `cwd_unusable` in probes 1 and 4, but
+    // planting the same deny does NOT make the launcher refuse on a runner (run 46458889010: 14 commands, none refused), so this test
+    // proves the heal's mechanics directly, through the function the refusal path calls (`healPoolAccount`), not through a refusal.
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
-    // Not the installed sandbox user (`SandboxUserSid`): srt-win's session grant on the scratch folder is written for that SID and rewrites
-    // that SID's entries on it, which would take a planted deny off at once (run 46421510139: 14 commands, none refused).
-    const installed = /SandboxUserSid\s+REG_SZ\s+(S-1-[0-9-]+)/i.exec(Bun.spawnSync(["reg", "query", "HKLM\\SOFTWARE\\sandbox-runtime", "/v", "SandboxUserSid"], { stdout: "pipe", stderr: "pipe" }).stdout.toString())?.[1] ?? "";
-    const named = ps(`$u = Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' -and $_.SID.Value -ne '${installed}' } | Select-Object -First 1; "$($u.Name)|$($u.SID.Value)"`).split("|");
+    const named = ps("$u = Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' } | Select-Object -First 1; \"$($u.Name)|$($u.SID.Value)\"").split("|");
     const [account, sid] = [named[0]!, named[1]!];
     expect(sid).toMatch(/^S-1-5-21-/);
-    // The explicit DENY entries the account has on the MOSS home, read back from icacls (one line per entry, `<name>:(DENY)(OI)(CI)(...)`).
-    const deniedOn = (d: string): string => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().split(/\r?\n/)
-      .filter((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && (l.includes("(DENY)") || l.includes("(N)")) && !l.includes("(I)")).join("\n");
-    // The command's folder is a child of its own (srt-win's session grant rewrites the scratch folder's list on every launch, which took a
-    // plant on the scratch folder itself off again: run 46432285657, 14 commands, none refused). The launcher's cwd is that child.
+    const entriesOn = (d: string): string[] => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().split(/\r?\n/)
+      .filter((l) => l.toLowerCase().includes(`\\${account.toLowerCase()}:`) && !l.includes("(I)")).map((l) => l.replace(/^.*?(?=[^\\\s]*:\()/, "").trim());
+    const denyOn = (d: string): string[] => entriesOn(d).filter((e) => e.includes("(N)") || e.includes("(DENY)"));
     const child = join(scratch, `moss-planted-${process.pid}`);
     rmSync(child, { recursive: true, force: true });
     mkdirSync(child, { recursive: true });
-    const denies = (): string => [moss, child].map(deniedOn).join("");
-    const plantedBash = Object.fromEntries(windowsShellTools({
-      spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => child, sandbox: sandboxFor, userHome: home, temp: fence.temp, mossHome: moss,
-    }).map((t) => [t.name, t])).Bash!;
-    // The entries a per-exec stamp writes (srt-win acl.rs): FILE_ALL, inheritable, on each denied folder (the MOSS home, and the scratch folder
-    // itself, which is what the launcher can't enter: the one that bit in run 141509852232); FILE_DELETE_CHILD, inheritable, on the parent.
-    const here: string[] = [];
+    // The standing denies setup wrote for the account (a Startup folder): whatever is there must be there after, unchanged.
+    const startup = join(home, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+    const standingBefore = existsSync(startup) ? entriesOn(startup) : [];
+    console.log(`[e2e] heal mechanics: ${account}; standing entries on its Startup folder before: ${JSON.stringify(standingBefore)}`);
+    const deps = windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const lines: string[] = [];
+    const was = console.error;
     try {
       for (const d of [moss, child]) expect(Bun.spawnSync(["icacls", d, "/deny", `*${sid}:(OI)(CI)(F)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
-      expect(Bun.spawnSync(["icacls", home, "/deny", `*${sid}:(OI)(CI)(DC)`], { stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
-      expect(denies(), `icacls says: ${Bun.spawnSync(["icacls", child], { stdout: "pipe" }).stdout.toString().slice(0, 600)}`).not.toBe("");
-      // The pool has four accounts: commands in a row reach each of them; every one must run, the planted one included, and it must be
-      // healed (its deny gone) once a command has run on it again.
-      for (let i = 0; i < 14 && deniedOn(child) !== ""; i++) {
-        const r = await call(plantedBash, { command: "echo plain-ok" });
-        here.push(r.text.trim().slice(0, 160));
-        console.log(`[e2e] planted test, command ${i + 1}: the account's deny on the child: ${JSON.stringify(deniedOn(child))}; on the MOSS home: ${JSON.stringify(deniedOn(moss))}`);
-      }
+      expect(denyOn(moss).length, `icacls: ${Bun.spawnSync(["icacls", moss], { stdout: "pipe" }).stdout.toString().slice(0, 500)}`).toBeGreaterThan(0);
+      expect(denyOn(child).length).toBeGreaterThan(0);
+      console.error = (...a: unknown[]) => { lines.push(a.join(" ")); };
+      const why = await healPoolAccount({ deps, fence }, account, sid, [], async () => null, { cause: "refusal", leasedAt: Date.now() - 1_000, cwd: child });
+      console.error = was;
+      console.log(`[e2e] heal mechanics: result ${JSON.stringify(why)}; the diagnostic: ${lines.join(" | ").slice(0, 1800)}`);
+      expect(why).toBeNull();
+      const diag = lines.filter((l) => l.includes("refusal diagnostic"));
+      expect(diag).toHaveLength(1);
+      expect(diag[0]).toContain("refused with a leftover deny, removed, healed");
+      expect(diag[0]).toContain(account);
+      expect(diag[0]).toContain("(N)"); // the planted entry is listed
+      expect(denyOn(moss)).toEqual([]);
+      expect(denyOn(child)).toEqual([]);
+      expect(existsSync(startup) ? entriesOn(startup) : []).toEqual(standingBefore);
     } finally {
-      for (const d of [moss, child, home]) Bun.spawnSync(["icacls", d, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
+      console.error = was;
+      for (const d of [moss, child]) Bun.spawnSync(["icacls", d, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
     }
-    console.log(`[e2e] after a planted deny for ${sid}: ${JSON.stringify(here)}`);
-    for (const t of here) expect(t).toContain("plain-ok");
-    expect(here.length).toBeLessThan(14); // healed before the loop ran out: its deny was taken off
-    // Runs on every account again.
-    for (let i = 0; i < 5; i++) expect((await call(plantedBash, { command: "echo plain-ok" })).text).toContain("plain-ok");
+    // The pool goes on: every account (this one too) launches.
+    const bash = freshBash();
+    for (let i = 0; i < 5; i++) expect((await call(bash, { command: "echo plain-ok" })).text).toContain("plain-ok");
     // A command that RAN and exited 27 by itself is its own result: returned as it is, not read as the launcher's refusal, not run again.
-    const own = await call(plantedBash, { command: "echo ran-once >> exit27.log; exit 27" });
+    const own = await call(bash, { command: "echo ran-once >> exit27.log; exit 27" });
     expect(own.text).toContain("27");
     expect(own.text).not.toContain("can't enter");
-    expect(readFileSync(join(child, "exit27.log"), "utf8").trim().split(/\r?\n/)).toEqual(["ran-once"]);
+    expect(readFileSync(join(scratch, "exit27.log"), "utf8").trim().split(/\r?\n/)).toEqual(["ran-once"]);
+    rmSync(join(scratch, "exit27.log"), { force: true });
     rmSync(child, { recursive: true, force: true });
-  }, 900_000);
+  }, 600_000);
 
   test("what the heal rests on, asserted where it runs: a pool account's command can't create anything in the user's Temp or the journal's folder; a junction is a link to lstat; icacls /L on a junction leaves the target's deny", async () => {
     const fwd = (x: string) => x.replace(/\\/g, "/");
