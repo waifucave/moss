@@ -1,0 +1,48 @@
+# TEMPORARY (lane MQ, mq-15 round 3): what this bubblewrap allows with --cap-add, and what a root probe reads inside bwrap under each
+# profile state. Deleted before the lane merges.
+name: mq15 probe
+on:
+  push:
+    branches: [lane/mq-15-stock-ubuntu-sandbox]
+    paths: [.github/workflows/mq15-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: probe ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Probes
+        run: |
+          set +e +o pipefail
+          command -v bwrap >/dev/null || sudo apt-get install -y -qq bubblewrap >/dev/null
+          lsb_release -ds; bwrap --version; sysctl kernel.apparmor_restrict_unprivileged_userns
+          F=scripts/release/fixtures/ubuntu-26.04-bwrap-userns-restrict
+          T="$RUNNER_TEMP/p"; mkdir -p "$T"
+          sed 's#abi/5.0#abi/4.0#' "$F" > "$T/ubuntu4"
+          sed -e 's#abi/5.0#abi/4.0#' -e 's#profile bwrap #profile moss-bwrap #' -e 's#unpriv_bwrap#moss-unpriv-bwrap#g' -e 's#&bwrap//#\&moss-bwrap//#' -e 's#local/bwrap-userns-restrict#local/moss-bwrap#' "$F" > "$T/ours"
+          # Ubuntu's, attached through a variable (the shape the community apparmor.d project is said to use).
+          { echo '@{exec_path} = /usr/bin/bwrap'; sed -e 's#abi/5.0#abi/4.0#' -e 's#profile bwrap /usr/bin/bwrap #profile bwrap-var @{exec_path} #' -e 's#&bwrap//#\&bwrap-var//#' -e 's#profile unpriv_bwrap#profile unpriv-var#' -e 's#&unpriv_bwrap#\&unpriv-var#g' "$F"; } > "$T/varattach"
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' > "$T/unconf"
+          label() { sudo /usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc sh -c 'cat /proc/self/attr/apparmor/current 2>/dev/null || cat /proc/self/attr/current'; echo "  [label exit $?]"; }
+          capadd() { bwrap --unshare-user --uid 0 --cap-add CAP_SYS_ADMIN --cap-add CAP_NET_ADMIN --unshare-net --ro-bind / / --dev /dev --proc /proc --tmpfs /mnt sh -c 'mkdir -p /mnt/x; mount -t tmpfs none /mnt/x; echo mount-exit=$?; ip link set lo down; echo ip-exit=$?; grep CapEff /proc/self/status' 2>&1 | head -8; }
+          load() { sudo install -m 0644 "$T/$1" "/etc/apparmor.d/$2"; sudo apparmor_parser --replace "/etc/apparmor.d/$2"; echo "load $1 exit $?"; }
+          unload() { sudo apparmor_parser --remove "/etc/apparmor.d/$1"; sudo rm -f "/etc/apparmor.d/$1"; }
+          ls /proc/self/attr/ /proc/self/attr/apparmor 2>&1 | tr '\n' ' '; echo
+          if ! sudo aa-status 2>/dev/null | grep -qx '   bwrap'; then
+            echo "=== A. nothing attaches"; label; echo "--- --cap-add, stock:"; capadd
+            echo "=== B. unconfined shape (the old profile)"; load unconf moss-bwrap; label; echo "--- --cap-add, unconfined:"; capadd; sudo dmesg | grep -E 'capable' | tail -4; unload moss-bwrap
+            echo "=== C. ours"; load ours moss-bwrap; label; echo "--- --cap-add, ours:"; capadd; echo "--- kernel log:"; sudo dmesg | grep -E 'DENIED.*capable' | tail -6
+            echo "=== D. ours + Ubuntu's both"; load ubuntu4 bwrap-userns-restrict; label; unload moss-bwrap
+            echo "=== E. Ubuntu's alone"; label; unload bwrap-userns-restrict
+            echo "=== F. variable-attached alone"; load varattach bwrap-var; label; echo "regex sees it: $(grep -cE '^[[:space:]]*(profile[[:space:]]+("[^"]*"|[^[:space:]]+)[[:space:]]+)?"?[^[:space:]#"]*bwrap"?[[:space:]]*(flags=\([^)]*\))?[[:space:]]*\{?[[:space:]]*$' /etc/apparmor.d/bwrap-var)"; unload bwrap-var
+            echo "=== G. nothing again"; label
+          else
+            echo "=== Ubuntu's own profile is there (26.04)"; label; echo "--- --cap-add, Ubuntu's:"; capadd; sudo dmesg | grep -E 'DENIED.*capable' | tail -6
+          fi
