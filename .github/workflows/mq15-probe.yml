@@ -59,6 +59,9 @@ jobs:
           plain() { bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid sh -c 'echo plain-ok; grep CapEff /proc/self/status' 2>&1 | head -3; }
           nested() { bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid sh -c 'unshare -U true && echo nested-unshare-ok || echo nested-unshare-refused' 2>&1 | head -3
                      bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user true 2>&1 | head -3; echo "nested-bwrap-exit: ${PIPESTATUS[0]}"; }
+          neg() { bwrap --unshare-user --uid 0 --cap-add ALL --ro-bind / / --dev /dev --proc /proc --tmpfs /mnt --unshare-net sh -c 'mount -t tmpfs none /mnt && echo mount-allowed || echo mount-denied; ip link set lo mtu 1400 && echo netadmin-allowed || echo netadmin-denied' 2>&1 | head -6; }
+          common() { bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid --tmpfs /tmp sh -c 'for c in "git --version" "node --version" "npm --version" "python3 --version" "bun --version" "curl --version"; do $c >/dev/null 2>&1 && echo "ok: $c" || echo "FAILED: $c"; done' 2>&1 | head -8; }
+          chrome() { for flags in "" "--no-sandbox"; do bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid --tmpfs /tmp --tmpfs /run sh -c "google-chrome --headless=new --disable-gpu $flags --dump-dom about:blank 2>&1 | tail -3"; echo "chrome [$flags] done"; done 2>&1 | head -14; }
           echo "=== 0. stock, no profile"; plain
           echo "=== 1. parse (no kernel load), as an ordinary tool run by root"
           sudo apparmor_parser --skip-kernel-load "$T/ours"; echo "ours parse exit: $?"
@@ -70,6 +73,9 @@ jobs:
           echo "--- plain:"; plain
           echo "--- capabilities inside, unconfined shape:"; caps
           echo "--- nested, unconfined shape:"; nested
+          echo "--- capability USE, unconfined shape:"; neg
+          echo "--- common commands, unconfined shape:"; common
+          echo "--- chrome, unconfined shape:"; chrome
           sudo apparmor_parser --remove /etc/apparmor.d/moss-bwrap; sudo rm -f /etc/apparmor.d/moss-bwrap
           echo "=== 3. ours, the stacked shape, from /etc/apparmor.d"
           sudo install -m 0644 "$T/ours" /etc/apparmor.d/moss-bwrap
@@ -78,6 +84,9 @@ jobs:
           echo "--- plain:"; plain
           echo "--- capabilities inside, ours:"; caps
           echo "--- nested, ours:"; nested
+          echo "--- capability USE, ours:"; neg
+          echo "--- common commands, ours:"; common
+          echo "--- chrome, ours:"; chrome
           echo "--- a few things a bot's command does inside:"
           bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net --unshare-pid --bind "$RUNNER_TEMP" "$RUNNER_TEMP" sh -c 'id; ls / >/dev/null && echo ls-ok; echo hi > '"$RUNNER_TEMP"'/w.txt && echo write-ok; curl -s -m 3 -o /dev/null https://example.com && echo net-ok || echo net-none; chown 0:0 /tmp 2>&1 | head -1; ping -c1 127.0.0.1 2>&1 | head -1' 2>&1 | head -12
           echo "=== 4. THE UPGRADE: Ubuntu's profile appears beside ours (names bwrap, unpriv_bwrap)"
