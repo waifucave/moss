@@ -45,7 +45,7 @@ import { confirmApi } from "./api/confirm";
 import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
 import { noUserHome, outsideApi, outsideReadFolders } from "./api/outside";
-import { pointChanges, pointsApi } from "./api/points";
+import { pointChanges, pointsApi, type CoreLineEntry } from "./api/points";
 import { createApiRouter, handlerOf, type ApiHandlers } from "./api/router";
 import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings";
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
@@ -140,6 +140,8 @@ export function pluginSecretsOf(store: Pick<SecretStore, "get">): PluginSecrets 
 }
 
 export interface StartPluginHostOptions {
+  /** Entries the core answers itself, each for the one reader it names (the engine's notice on the island's `island.line`). */
+  coreEntries?: readonly CoreLineEntry[];
   /** The MOSS home: `plugin-data/`, `settings/plugins/`, `settings/plugin-stores/`, `logs/plugins/`, `run/`. */
   home: string;
   computer: string;
@@ -528,6 +530,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   // A point's entries changed as its declaring tree sees them: that tree's own layers hear the point's name
   // (`plugin_point_changed`), and their `points.watch` reads the entries again.
+  // An entry the core fills in itself changes: its reader's component is told as it is for a plugin's own entries.
+  const offCoreEntries = (o.coreEntries ?? []).map((c) => c.watch(() => o.emit?.({ type: "plugin_point_changed", pluginId: c.reader, point: c.point })));
   const offPointEvents = pointChanges({ registry: o.registry, assetUrl: o.assetUrl ?? defaultAssetUrl }, (pluginId, point) => o.emit?.({ type: "plugin_point_changed", pluginId, point }), STORE_CHANGED_MS);
   const areas = o.areas !== undefined ? areasParts({ home: o.home, ...o.areas }) : undefined;
   // `logs.*`: a plugin's own tree's log files, as `pluginLog` writes them.
@@ -576,7 +580,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (r === undefined || !r.enabled || !RUNNING_STATES.has(r.state)) pointMessages.endPlugin(c.id);
   });
   const handlers: ApiHandlers[] = [
-    pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams }),
+    pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
     storageApi(new SyncedStores(fileSyncedStores(o.home), { changed: storeChanged })),
     settingsApi(settings),
     commandsApi(o.registry, host),
@@ -894,6 +898,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       offArm();
       offSettingsEvents();
       offPointEvents();
+      for (const off of offCoreEntries) off();
       offHost();
       offTurnsRegistry();
       offTurnsHost();

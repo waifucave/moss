@@ -124,8 +124,18 @@ export class EngineNoticeStore {
     }
   }
 
+  readonly #watchers = new Set<() => void>();
+
+  /** Hears every change (an add, a seen, a dismiss): the island's line wakes on it. Returns the way to stop. */
+  watch(listener: () => void): () => void {
+    this.#watchers.add(listener);
+    return () => { this.#watchers.delete(listener); };
+  }
+
   #tell(notices: EngineNotice[], gone: boolean): void {
-    if (this.#emit === undefined || notices.length === 0) return;
+    if (notices.length === 0) return;
+    for (const w of this.#watchers) { try { w(); } catch { /* a listener never fails a source */ } }
+    if (this.#emit === undefined) return;
     try { this.#emit({ notices, gone }); } catch { /* a listener never fails a source */ }
   }
 
