@@ -4559,11 +4559,17 @@ async function computersRun(): Promise<void> {
     await step(COMPUTERS_FOLDER_FORGET_STEP, async () => {
       if (!win) return "macOS and Linux keep no grant after a command: nothing to forget";
       const record = () => { try { return (JSON.parse(readFileSync(join(betaHome, "run", "peer-roots.json"), "utf8")) as { roots: unknown[] }).roots.length; } catch { return -1; } };
-      if (aclOf(project) === aclBefore) fail("Beta's folder carried no grant while Beta ran (the folder rows didn't grant it)");
+      // The grant taken back means: the same entries as at the start (none naming the sandbox group, a root's capability
+      // SID or a pool account beyond those), and the same protection; the DACL's auto-inherited flag (`AI`), which any
+      // ACL write sets with no entry behind it, is not compared (run 46465246516: `D:` before, `D:AI` after, no entry apart).
+      const entries = (x: string) => [...(x.match(/\([^)]*\)/g) ?? [])].sort().join("");
+      const flags = (x: string) => (/D:([A-Z]*)/.exec(x)?.[1] ?? "").replace(/AI/g, "");
+      const asAtStart = () => { const now = aclOf(project); return entries(now) === entries(aclBefore) && flags(now) === flags(aclBefore); };
+      if (asAtStart()) fail("Beta's folder carried no grant while Beta ran (the folder rows didn't grant it)");
       // A graceful stop: Beta's own app quits it (pair.quit), so the engine's closers run (a kill would skip them).
       await betaApp.request("pair.quit", { handOver: false }).catch(() => undefined);
       await until("Beta's engine to stop on its own", 60_000, () => (alive(betaProc) ? undefined : true));
-      if (aclOf(project) === aclBefore && record() === 0) return "forgotten by Beta's engine as it stopped: the folder's access list is what it was before the first call, and the record is empty";
+      if (asAtStart() && record() === 0) return "forgotten by Beta's engine as it stopped: the folder's access entries and protection are what they were before the first call (no entry for the sandbox group, a root's capability SID or a pool account left), and the record is empty";
       // What differs, entry by entry (SDDL), when a check fails: what the folder carries that it didn't, and the reverse.
       const diff = () => {
         const aces = (x: string) => new Set(x.match(/\([^)]*\)/g) ?? []);
@@ -4575,10 +4581,10 @@ async function computersRun(): Promise<void> {
       const left = record();
       if (left === 0) fail(`Beta's stop took the grant back (its record is empty) but the folder's access list isn't what it was: ${afterStop}`);
       betaProc = await startBeta();
-      await until("the next start's forget", 120_000, () => (aclOf(project) === aclBefore && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)}: ${diff()}`));
+      await until("the next start's forget", 120_000, () => (asAtStart() && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)}: ${diff()}`));
       betaProc.kill("SIGTERM");
       await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
-      return `not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: the access list is what it was before the first call`;
+      return `not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: the access entries and protection are what they were before the first call`;
     });
     await step(COMPUTERS_OFFLINE_STEP, async () => {
       betaProc.kill("SIGTERM");

@@ -21,7 +21,7 @@ export const COMPUTERS_MOVE_STEP = "computers: mv of a small folder from Alpha t
 export const COMPUTERS_FOLDER_STEP = "computers: at the default levels a command from Alpha that writes its folder on Beta raises one card on Alpha naming Beta; after the yes the file is on Beta's disk (the one rule on macOS, Linux and Windows)";
 export const COMPUTERS_FOLDER_HELD_STEP = "computers: a held name the command from Alpha writes in Beta's folder (a new .git with a hook, an .envrc) is refused or moved aside, as Beta's own rule says, never left there";
 export const COMPUTERS_FOLDER_LINK_STEP = "computers: a junction the command from Alpha plants in Beta's folder is not followed: nothing written where it points, the junction itself moved aside (Windows)";
-export const COMPUTERS_FOLDER_FORGET_STEP = "computers: after Beta's engine stops, the folder Alpha's command was given is forgotten: its access list on Beta is what it was before the first call (Windows)";
+export const COMPUTERS_FOLDER_FORGET_STEP = "computers: after Beta's engine stops, the folder Alpha's command was given is forgotten: its access entries on Beta are what they were before the first call (Windows)";
 export const COMPUTERS_OFFLINE_STEP = "computers: with Beta's engine stopped, a read on Beta says \"computer offline\" within the bound";
 
 export const COMPUTERS_STEPS = [
