@@ -28,3 +28,20 @@ export function explainLauncherCwd(code: number, stderr: string): string | null 
   }
   return null;
 }
+
+/** Proof that the launcher itself refused to start the command (`cwd_unusable`, exit 27), and the command never ran. srt-win passes a
+ *  command's OWN exit code through, so 27 alone proves nothing: a command that ran and returned 27 must never be run again. What is
+ *  required beside the code: nothing on stdout (the refusal is made before the child exists) and, as the LAST non-empty line of
+ *  stderr, the launcher's JSON `{"code":"cwd_unusable",...}`. A command could forge both (print nothing, end its stderr with that line,
+ *  exit 27), and the only thing that buys it is one more run of itself on another account; the launcher reporting "never started" out
+ *  of band (a status file only the launcher writes) would remove even that, and needs a new launcher build and its digests re-pinned. */
+export function launcherNeverStarted(code: number, stdout: string, stderr: string): boolean {
+  if (code !== LAUNCHER_EXIT_CWD_UNUSABLE || stdout !== "") return false;
+  const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+  const last = lines[lines.length - 1];
+  if (last === undefined || !last.startsWith("{") || !last.endsWith("}")) return false;
+  try { return (JSON.parse(last) as { code?: unknown }).code === "cwd_unusable"; } catch { return false; }
+}
+
+/** A line of the launcher's `cwd_unusable` refusal, to keep out of a streamed log when the command is about to run again elsewhere. */
+export const CWD_UNUSABLE_LINE = /^\s*\{"code":"cwd_unusable".*\}\s*$/;

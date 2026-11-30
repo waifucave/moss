@@ -1,7 +1,7 @@
 // The Windows leg of the fenced spawner, its pure half and its refusals, on every OS (lane WS). The real launches run
 // in win-fenced.e2e.test.ts on windows-latest.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
@@ -920,7 +920,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   // or "ok". Every launch's arguments are appended to `args`, one line each.
   const scriptedLauncher = (dir: string, plan: readonly string[]): string => {
     const launcher = join(dir, "srt.sh");
-    const cases = plan.map((what, k) => `if [ $n = ${k + 1} ]; then ${what === "hang" ? "/bin/sleep 30; exit 0" : what === "27"
+    const cases = plan.map((what, k) => `if [ $n = ${k + 1} ]; then ${what === "hang" ? "/bin/sleep 30; exit 0" : what === "own27" ? "echo ran-and-said-27; exit 27" : what === "bare27" ? "exit 27" : what === "27"
       ? `echo '{"code":"cwd_unusable","cwd":"x","hresult":-2147024629,"exists":true,"driveType":3,"message":"m"}' >&2; exit 27` : "exit 0"}; fi`).join("\n");
     writeFileSync(launcher, `#!/bin/sh\nn=0; [ -f "${dir}/n" ] && read n < "${dir}/n"; n=$((n+1)); echo $n > "${dir}/n"\nprintf '%s %s\\n' "$n" "$*" >> "${dir}/args"\n${cases}\nexit 0\n`);
     chmodSync(launcher, 0o755);
@@ -936,8 +936,9 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     const spawnerFor = (launcher: string) => {
       const exec = m.deps.exec;
       const deps: WinFencedDeps = { ...m.deps, launcher, exec: async (argv, x) => {
-        if (argv[0] === "icacls") { removes.push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
-        if (argv[0] === "tasklist") return { code: 0, stdout: o.tasklist ?? "", stderr: "" };
+        // Both by full path in System32 (never a bare name a planted file could answer to).
+        if (argv[0] === "C:\\Windows\\System32\\icacls.exe") { removes.push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
+        if (argv[0] === "C:\\Windows\\System32\\tasklist.exe") return { code: 0, stdout: o.tasklist ?? "", stderr: "" };
         return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, x);
       } };
       return winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
@@ -975,7 +976,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1", "2", "1"]); // refused, proof, retried elsewhere, back on the healed one
     const sidRemoves = h.removes.filter((a) => a.includes("*S-1-5-21-1001"));
     expect(sidRemoves.length).toBeGreaterThan(0);
-    expect(sidRemoves.every((a) => a[2] === "/remove:d" && a.length === 4)).toBe(true); // argv, never a shell string
+    expect(sidRemoves.every((a) => a[2] === "/remove:d" && a[4] === "/L" && a.length === 5)).toBe(true); // argv, never a shell string; a link at the target isn't followed
     expect(h.removes.some((a) => a.includes("*S-1-5-21-1002"))).toBe(false);
     expect(existsSync(h.journal("1"))).toBe(false);
     rmSync(h.dir, { recursive: true, force: true });
@@ -991,6 +992,36 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 }); // both are still in the pool
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
+  test.skipIf(process.platform === "win32")("a command that RAN and exited 27 by itself is its own result: returned once, no heal, no retry (also with nothing on stdout and no launcher line)", async () => {
+    const h = healing();
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["own27", "bare27"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 27 });
+    h.remake();
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 27 });
+    expect(launchesOf(h.dir)).toHaveLength(2); // each ran once
+    expect(h.removes).toHaveLength(0);
+    expect(existsSync(h.journal("1"))).toBe(false);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a heal never targets a Startup folder or anything in one (setup's standing deny stays), nor a path whose parent was swapped for a link", async () => {
+    const h = healing();
+    const moss = h.m.fence.mossHome;
+    const startup = join(h.m.home, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+    mkdirSync(join(startup, "sub"), { recursive: true });
+    const real = join(h.m.home, "real-folder");
+    mkdirSync(join(real, "inner"), { recursive: true });
+    const linked = join(h.m.home, "swapped");
+    symlinkSync(real, linked);
+    mkdirSync(join(moss, "run", "win-denies"), { recursive: true });
+    writeFileSync(h.journal("1"), JSON.stringify({ paths: [join(startup, "sub"), startup, join(linked, "inner"), linked] }));
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok", "ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    const touched = h.removes.filter((a) => a.includes("*S-1-5-21-1001")).map((a) => a[1]!);
+    expect(touched.some((x) => x.includes("Startup"))).toBe(false);
+    expect(touched.some((x) => x === linked || x.startsWith(linked + "/"))).toBe(false);
+    expect(touched).toContain(h.m.fence.home); // an ordinary parent is still done
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
   test.skipIf(process.platform === "win32")("a heal is refused while the account is leased: the command runs on the other account and nothing is removed", async () => {
     const h = healing();
     mkdirSync(join(h.m.fence.mossHome, "run", "win-denies"), { recursive: true });

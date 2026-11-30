@@ -467,9 +467,21 @@ export function minimalChildEnv(env: NodeJS.ProcessEnv = process.env): Record<st
   return out;
 }
 
+/** The last folders of every Startup path (the user's own, every user's): setup denies each pool principal these (`icaclsDenyArgs`, a
+ *  STANDING deny that stays between commands), so nothing that takes a principal's denies off (the heal in win-fenced.ts) may touch one. */
+export const STARTUP_SEGMENTS = ["Start Menu", "Programs", "Startup"] as const;
+
+/** Whether a path is a Startup folder or lies inside one, by its names (case folded, either separator). */
+export function isStartupPath(path: string): boolean {
+  const names = path.split(/[\\/]+/).filter((n) => n !== "").map((n) => n.toLowerCase());
+  const tail = STARTUP_SEGMENTS.map((n) => n.toLowerCase());
+  for (let i = 0; i + tail.length <= names.length; i++) if (tail.every((n, k) => names[i + k] === n)) return true;
+  return false;
+}
+
 /** The three Startup folders the fence denies the principal: its own, the real user's and all users'. */
 export function startupFolders(o: { profileRoot: string; realUserProfile: string; commonStartup: string }): readonly string[] {
-  const under = (root: string) => win32.join(root, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+  const under = (root: string) => win32.join(root, "AppData", "Roaming", "Microsoft", "Windows", ...STARTUP_SEGMENTS);
   return [under(o.profileRoot), under(o.realUserProfile), o.commonStartup];
 }
 
