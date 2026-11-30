@@ -564,7 +564,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       let early: TerminalOutput[] | undefined = [];
       let earlyBytes = 0;
       const handle = (o: TerminalOutput) => {
-        emit?.({ type: "terminal_output", pluginId: ctx.pluginId, terminalId: o.terminalId, data: o.data, ...(o.exited !== undefined ? { exited: o.exited } : {}) });
+        emit?.({ type: "terminal_output", pluginId: ctx.pluginId, terminalId: o.terminalId, data: o.data, ...(o.exited !== undefined ? { exited: o.exited } : {}), ...(o.pipes ? { pipes: true } : {}) });
         if (o.exited !== undefined) {
           entry.stop?.();
           terminals.delete(o.terminalId);
@@ -613,10 +613,12 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     "terminal.onData": (ctx, args) => {
       const id = stringArg(args, 0, "the terminal");
       own(ctx, id);
-      const listener = listenerArg<string>(args, 1) as unknown as (data: string, exited?: { code: number | null }) => void;
+      const listener = listenerArg<string>(args, 1) as unknown as (data: string, exited?: { code: number | null }, pipes?: boolean) => void;
       const terms = node().terminals;
       return watch(ctx, () => terms.onOutput((o) => {
-        if (o.terminalId === id) listener(o.data, o.exited);
+        if (o.terminalId !== id) return;
+        if (o.pipes) listener(o.data, o.exited, true);
+        else listener(o.data, o.exited);
       }));
     },
     "terminal.resize": async (ctx, args) => {

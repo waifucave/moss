@@ -820,8 +820,9 @@ export interface TerminalApi {
   /** In a folder of the tree on that computer (its home folder by default); `session` shows it in that panel. */
   open(opts: { computer: string; cwd?: string; session?: string; cols: number; rows: number }): Promise<{ terminalId: string }>;
   input(terminalId: string, event: TerminalInputEvent): Promise<void>;
-  /** Output as it comes, and `exited` once the shell ends. */
-  onData(terminalId: string, fn: (data: string, exited?: { code: number | null }) => void): Unsubscribe;
+  /** Output as it comes, and `exited` once the shell ends. `pipes` is true once, with no data, when the shell runs on pipes
+   *  instead of a console (Windows without its pseudo-console helper): no colours or full-screen programs there. */
+  onData(terminalId: string, fn: (data: string, exited?: { code: number | null }, pipes?: boolean) => void): Unsubscribe;
   resize(terminalId: string, cols: number, rows: number): Promise<void>;
   close(terminalId: string): Promise<void>;
 }

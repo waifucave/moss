@@ -27,11 +27,13 @@
 //   * the sidecars: only the names `engineSidecars` lists, each a regular file whose real path is the same folder as the
 //     engine's own (a link out of the bundle, or to another name, names nothing), each checked on its staged bytes against
 //     its own identifier's requirement on macOS. Nothing in the bundle's folder that the list doesn't name is placed.
+//     A sidecar the list marks optional (Windows' moss-conpty.exe) is placed when the bundle has it and skipped when it hasn't:
+//     a bundle without it is still a whole engine (its terminal runs on pipes), and an installed one is left as it is.
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { compareReleases, type AppInstallRecord } from "@waifucave/moss-protocol";
-import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID, engineSidecars } from "../bundled-identities";
+import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID, engineSidecars, isOptionalSidecar } from "../bundled-identities";
 import { TEST_KEYCHAIN_ENV } from "../auth/test-isolation";
 import type { MossProfile } from "../profile";
 import type { EngineCopy } from "../contracts/release-home";
@@ -131,7 +133,9 @@ function resolveSource(src: EngineSource): { binary: string; tree: string | unde
   };
   const binary = inside(src.binary);
   if (!lstatSync(binary).isFile()) throw new Error(`${src.binary} is not a file`);
-  const sidecars = (src.sidecars ?? []).map((p) => {
+  // An optional sidecar (the Windows terminal's pseudo-console helper; its name is Windows' alone) missing from the bundle
+  // is skipped, never a refusal.
+  const sidecars = (src.sidecars ?? []).filter((p) => existsSync(p) || !isOptionalSidecar(basename(p), "win32")).map((p) => {
     const file = basename(p);
     if (!existsSync(p)) throw new Error(`${file} is missing from the bundle: the engine would run without it`);
     const real = inside(p);
@@ -294,6 +298,7 @@ export function installedSetProblem(home: string, policy: CopyPolicy): string | 
   for (const f of files) {
     let plain = false;
     try { const st = lstatSync(f.path); plain = st.isFile() && !st.isSymbolicLink(); } catch { /* missing */ }
+    if (!plain && !existsSync(f.path) && isOptionalSidecar(f.name, policy.platform)) continue;
     if (!plain) return `${f.name} is missing from ${dirname(f.path)}`;
     if (policy.platform === "darwin" && !check(f.path, f.requirement)) return `${f.name}'s code signature isn't MOSS's`;
   }

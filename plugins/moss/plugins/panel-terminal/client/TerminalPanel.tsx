@@ -107,6 +107,7 @@ export function TerminalPanel({ tabs, active, chunks, onInput, onPaste, onEvent,
           <span className="cl-term__cursor" aria-hidden="true" />
         )}
       </pre>
+      {tab?.pipes && <p className="cl-term__hint">{S.noConsole}</p>}
       <p className="cl-term__hint" id={hintId}>
         {S.leaveHint}
       </p>

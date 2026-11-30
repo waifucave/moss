@@ -57,14 +57,21 @@ export const CONPTY_IDENTIFIER = { dist: "com.waifucave.moss.core.conpty", dev: 
  *  under (dist, dev): the set the engine copy places beside the engine (`update/engine-copy.ts`) and the set
  *  `scripts/try/verify.sh` holds a build's `Resources/daemon/` to. The process holder is macOS's alone, the terminal's
  *  pseudo-console helper Windows'. `.exe` names on Windows. A file that is in the bundle and not here is a file the copy would not place: the verify check says so. */
-export function engineSidecars(platform: NodeJS.Platform = process.platform): { file: string; identifier: { readonly dist: string; readonly dev: string } }[] {
+export function engineSidecars(platform: NodeJS.Platform = process.platform): { file: string; identifier: { readonly dist: string; readonly dev: string }; optional?: true }[] {
   const exe = platform === "win32" ? ".exe" : "";
   return [
     { file: `${PLUGIN_BUN_FILE}${exe}`, identifier: PLUGIN_BUN_IDENTIFIER },
     { file: `${LINK_FILE}${exe}`, identifier: LINK_IDENTIFIER },
     ...(platform === "darwin" ? [{ file: PROCESS_HOLDER_FILE, identifier: PROCESS_HOLDER_IDENTIFIER }] : []),
-    ...(platform === "win32" ? [{ file: `${CONPTY_FILE}.exe`, identifier: CONPTY_IDENTIFIER }] : []),
+    // OPTIONAL: carried when the bundle has it, never a reason to refuse one without it (a bundle built before it existed, a
+    // quick install, a dev build). The terminal runs its shell on pipes without it.
+    ...(platform === "win32" ? [{ file: `${CONPTY_FILE}.exe`, identifier: CONPTY_IDENTIFIER, optional: true as const }] : []),
   ];
+}
+
+/** Whether `file` is a sidecar an engine copy carries when present and does without when absent (`engineSidecars`' `optional`). */
+export function isOptionalSidecar(file: string, platform: NodeJS.Platform = process.platform): boolean {
+  return engineSidecars(platform).some((s) => s.file === file && s.optional === true);
 }
 
 /** The designated requirement a shipped plugin Bun must satisfy on macOS: Apple's anchor, MOSS's team, its own

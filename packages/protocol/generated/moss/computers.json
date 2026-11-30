@@ -11915,7 +11915,7 @@
       }
     },
     "terminal_output": {
-      "doc": "A terminal's output; `exited` once its shell ends.",
+      "doc": "A terminal's output; `exited` once its shell ends; `pipes` once when its shell runs on pipes instead of a console (Windows without its pseudo-console helper), for the panel to say so.",
       "owner": "J",
       "scope": "core",
       "roles": [
@@ -11967,6 +11967,10 @@
             "required": [
               "code"
             ]
+          },
+          "pipes": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

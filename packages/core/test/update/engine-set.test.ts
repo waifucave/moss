@@ -80,6 +80,36 @@ describe("the set a copy places", () => {
   });
 });
 
+describe("an optional sidecar (Windows' moss-conpty.exe)", () => {
+  test("a Windows bundle without the helper is still placed whole, and the installed set is intact", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "a", "win32", ["moss-conpty.exe"]), { release: "1.0.0" }, "win32");
+    expect(existsSync(join(home, "bin", "daemon", "moss-conpty.exe"))).toBe(false);
+    expect(read(join(home, "bin", "daemon", "moss-link.exe"))).toContain(" a");
+    expect(installedSetProblem(home, { platform: "win32", profile: "dist", developerId: true, records: () => [] })).toBeUndefined();
+    expect(readEngineMarker(home)).toMatchObject({ release: "1.0.0" });
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("an upgrade from a bundle without it to one with it ends with the helper beside the engine", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "old", "win32", ["moss-conpty.exe"]), { release: "1.0.0" }, "win32");
+    place(home, bundle("1.1.0", "new", "win32"), { release: "1.1.0" }, "win32");
+    expect(tagsOf(home, "win32")).toEqual(Array(engineSidecars("win32").length + 2).fill("new"));
+    expect(read(join(home, "bin", "daemon", "moss-conpty.exe"))).toContain(" new");
+    expect(readEngineMarker(home)).toMatchObject({ release: "1.1.0" });
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("the required sidecars stay required on Windows", () => {
+    const home = homeOf();
+    expect(() => place(home, bundle("1.0.0", "a", "win32", ["moss-link.exe"]), { release: "1.0.0" }, "win32")).toThrow("moss-link.exe is missing from the bundle");
+    place(home, bundle("1.0.0", "a", "win32", ["moss-conpty.exe"]), { release: "1.0.0" }, "win32");
+    rmSync(join(home, "bin", "daemon", "moss-link.exe"));
+    expect(installedSetProblem(home, { platform: "win32", profile: "dist", developerId: true, records: () => [] })).toContain("moss-link.exe is missing");
+  });
+});
+
 describe("a copy that can't be placed whole leaves the old set running", () => {
   const before = (home: string, platform: NodeJS.Platform = "linux") => ({ set: setOf(home, platform), marker: readEngineMarker(home) });
 
