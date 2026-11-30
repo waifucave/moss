@@ -238,7 +238,8 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
   held entries the start record holds, and rule 7's path-based belts skip the folder.
 - **The probe's answers** (runs 46396271755 and 46421176301): identity, links and the known-folder table as §2 assumes. The
   write deny does NOT refuse a hard link to a held file (`mklink /H h-held .envrc` succeeds), so §2.3's third check is
-  needed: a held file whose link count grew has its other names looked for in the folder and moved aside. A pool account
+  needed, and is widened (an addition to §2.3 for the controller): a held file whose link count grew has its other names,
+  held or not, looked for in the folder and moved aside. A pool account
   can also make file and folder symbolic links (the runner has Developer Mode), so every link kind is handled alike.
 - **Where it differs:**
   - The chain (§2.3, 1) is checked by the walk itself rather than per record: every folder is read with its identity, a

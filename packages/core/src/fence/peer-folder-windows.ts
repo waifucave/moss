@@ -105,6 +105,7 @@ export function heldMatcher(folder: string, denyWrite: readonly string[]): HeldM
     const star = rest.indexOf("**");
     const deep = star >= 0;
     const tail = deep ? rest.slice(rest.lastIndexOf("**") + 1) : rest;
+    if (!under(prefixPath, folder) && !under(folder, prefixPath)) continue; // a pattern for another place
     if (tail.length === 0) return { why: `a deny pattern (${p}) holds every name, so ${folder} can't be checked` };
     const segs = tail.map(segRe);
     if (under(prefixPath, folder)) {
@@ -112,7 +113,6 @@ export function heldMatcher(folder: string, denyWrite: readonly string[]): HeldM
       pats.push({ lead: [], inside: prefix.slice(folderNames.length), deep, segs });
       continue;
     }
-    if (!under(folder, prefixPath)) continue; // a pattern for another place
     const lead = folderNames.slice(prefix.length);
     if (deep) {
       // Names before `**` that the folder's own names can't satisfy exactly are dropped: held wider, from the base.
@@ -348,8 +348,9 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
       if (isMatch) { matches.push({ path: p, names: n, id, kind: st.kind, nlink: st.nlink }); continue; } // moved or checked whole below
       if (st.kind !== "folder") continue;
       if (st.dev !== s.dev) { unchecked.push(`${p} is on another volume`); continue; }
-      // The start's folders held whole are checked by their identity, never walked.
-      if (s.whole.has(fold(p)) && s.held.get(fold(p))?.id === id) continue;
+      // A held folder (a match, or one held whole past the start's budget) is checked by its identity, never walked: the
+      // stamp holds it whole. Moved by a rename above it, it is the person's own, said as moved, and still not walked.
+      if (s.heldIds.has(id)) { const was = s.heldIds.get(id)!; if (fold(was) !== fold(p) && said.length < 50) said.push(`moss: ${was} was moved to ${p} by the command`); continue; }
       if (s.known.has(id)) {
         // One of the person's folders, renamed by the command (§3): checked as known, never moved aside, and said once
         // at the top of what moved (its parent is where it was).
@@ -360,15 +361,16 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
       else newQ.push({ dir: p, names: n, id });
     }
   };
+  let kh = 0, nh = 0;
   for (;;) {
-    if (knownQ.length > 0) {
-      if (knownLeft <= 0) { knownOver = true; knownQ.length = 0; continue; }
-      const q = knownQ.shift()!;
+    if (kh < knownQ.length) {
+      if (knownLeft <= 0) { knownOver = true; kh = knownQ.length; continue; }
+      const q = knownQ[kh++]!;
       read(q.dir, q.names, true, q.id);
       continue;
     }
-    if (newQ.length > 0) {
-      const q = newQ.shift()!;
+    if (nh < newQ.length) {
+      const q = newQ[nh++]!;
       if (newLeft <= 0) { unreadNew.push({ dir: q.dir, id: q.id }); continue; }
       read(q.dir, q.names, false, q.id);
       continue;
