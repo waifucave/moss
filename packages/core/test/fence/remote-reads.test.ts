@@ -7,7 +7,7 @@
 //   whole life, so what `run/` gains later is never seen: tree-pictures.e2e.test.ts proves it live on macOS and Linux);
 // - the folder's name is the engine's own session id (or its hash), one per id on a disk that folds letter case.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { LEVELS, type Os } from "@waifucave/moss-protocol";
@@ -108,6 +108,11 @@ describe("the start-up sweep (should-fix 2)", () => {
       symlinkSync(outside, root);
       sweepRemoteReads(moss, "linux", (l) => lines.push(l));
       expect(readdirSync(outside)).toEqual(["keep.txt"]);
+      // Not there at the engine's start: made, 0700, so the whole-folder deny has a folder to hide from the start.
+      rmSync(root);
+      sweepRemoteReads(moss, "linux", (l) => lines.push(l));
+      expect(lstatSync(root).isDirectory()).toBe(true);
+      if (process.platform !== "win32") expect(lstatSync(root).mode & 0o777).toBe(0o700);
     } finally {
       rmSync(moss, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });

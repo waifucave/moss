@@ -11,7 +11,7 @@ import type { TurnControl, TurnInput } from "../../../src/contracts/session-host
 import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service";
 import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, botFileFence, ownedFolderChain, REMOTE_READ_MAX, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
-import { botSandboxSettings, remoteReadsFolder } from "../../../src/fence/sandbox-settings";
+import { botSandboxSettings, remoteReadsFolder, sweepRemoteReads } from "../../../src/fence/sandbox-settings";
 import { MossFence } from "../../../src/fence/fence";
 import { hostOs } from "../../../src/tree/names";
 import { botPathsJudge } from "../../../src/approvals/bot-check";
@@ -477,5 +477,46 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       await plain.driver.stop();
     }
   }, 180_000);
+
+  // The reviewer's should-fix on 55a88c1e1: remote-reads/ is made at the engine's start (sweepRemoteReads), so it is
+  // there for every command's whole life. What a command of another session can read of a copy made after it started:
+  // - macOS: nothing (Seatbelt matches the deny live);
+  // - Linux: the one window: a bot session's command already running when ANOTHER session's folder of copies is first
+  //   made can read that folder until the command ends (its own settings deny remote-reads/ by the pattern form of every
+  //   name but its own, expanded at the command's start); a command started after the folder exists can't. A runner
+  //   whose settings keep remote-reads/ denied whole (the Windows shell, plugin servers, other fenced processes) never
+  //   can: the folder now exists before any of them starts.
+  (process.platform === "darwin" || process.platform === "linux" ? test : test.skip)("after the engine's start: a copy another session makes later, from a command already running and from a new one", async () => {
+    const { alpha } = await twoComputers();
+    sweepRemoteReads(alpha.mossHome, hostOs(), () => {});
+    expect(lstatSync(join(alpha.mossHome, "remote-reads")).isDirectory()).toBe(true);
+    const nova = driverOn(alpha, { botId: "nova", sandboxed: () => "automatic" });
+    const lunaDir = remoteReadsFolder(alpha.mossHome, "b_luna", hostOs());
+    const lunaFile = join(lunaDir, "late.png");
+    const waitThenRead = `for i in $(seq 1 40); do [ -e ${JSON.stringify(lunaFile)} ] && break; sleep 0.25; done; `
+      + `cat ${JSON.stringify(lunaFile)} 2>/dev/null; echo "late=$?"`;
+    const made = setTimeout(() => {
+      ownedFolderChain(alpha.mossHome, lunaDir);
+      writeFileSync(lunaFile, "PROBE_SECRET=dummy123");
+    }, 1500);
+    try {
+      const running = results(await nova.driver.turn(user(call("Bash", { command: waitThenRead })), control()));
+      const after = results(await nova.driver.turn(user(call("Bash", { command: `cat ${JSON.stringify(lunaFile)} 2>/dev/null; echo "after=$?"` })), control()));
+      // A command started once the folder is there: never, on either OS.
+      expect(after[0]?.content ?? "").not.toContain("dummy123");
+      expect(after[0]?.content ?? "").toMatch(/after=[1-9]/);
+      // A command already running: nothing on macOS; on Linux the stated window (recorded, not hidden).
+      const late = running[0]?.content ?? "";
+      if (process.platform === "darwin") {
+        expect(late).not.toContain("dummy123");
+        expect(late).toMatch(/late=[1-9]/);
+      } else {
+        console.error(`[remote-reads window on Linux] a command running before another session's folder was made: ${late.includes("dummy123") ? "read it" : "didn't read it"}`);
+      }
+    } finally {
+      clearTimeout(made);
+      await nova.driver.stop();
+    }
+  }, 120_000);
 });
 
