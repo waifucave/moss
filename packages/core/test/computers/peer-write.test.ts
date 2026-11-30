@@ -60,13 +60,20 @@ const decide = (w: ReturnType<typeof world>, os: Os, by: PeerPassBy, level: Leve
   peerFolderFor({ holder: "Beta", folder: extra.folder ?? w.project, by, level, readOnly: extra.readOnly ?? false, ...(extra.verdict ? { verdict: extra.verdict } : {}) }, floorOf(w, os));
 
 describe("which folder a peer's command gets (peerFolderFor: the local rule, mirrored)", () => {
-  posixTest("the person's yes: the folder on macOS and Linux (lane XC: the runtime's sandbox holds it there); never on Windows", () => {
+  posixTest("the person's yes: the folder on macOS, Linux and Windows (lane XC, lane PW: Linux's rule, Windows by identity)", () => {
     const w = world();
     expect(decide(w, "macos", "answer", "ask")).toEqual({ folder: w.project });
     expect(decide(w, "macos", "answer", "ask-risky")).toEqual({ folder: w.project });
     expect(decide(w, "linux", "answer", "ask")).toEqual({ folder: w.project });
     expect(decide(w, "linux", "answer", "ask-risky")).toEqual({ folder: w.project });
-    expect(decide(w, "windows", "answer", "ask")).toEqual({ why: expect.stringContaining("Windows") });
+    // Windows judges Windows paths: a folder in the home's ordinary folders is given on the yes; a POSIX spelling isn't a
+    // Windows folder's real path, and is refused.
+    const win = { userHome: "C:\\Users\\me", mossHome: "C:\\Users\\me\\.moss", os: "windows" as const, pathFolders: [] };
+    const asWin = (folder: string) => peerFolderFor({ holder: "Beta", folder, by: "answer", level: "ask", readOnly: false }, win);
+    expect(asWin("C:\\Users\\me\\Projects\\app")).toEqual({ folder: "C:\\Users\\me\\Projects\\app" });
+    expect(asWin("C:\\Users\\me\\AppData\\Roaming\\x")).toEqual({ why: expect.stringContaining("sensitive") });
+    expect(asWin("C:\\Users\\me\\Projects\\app\\.git")).toEqual({ why: expect.stringContaining("never writes there") });
+    expect(decide(w, "windows", "answer", "ask")).toEqual({ why: expect.stringContaining("real path") });
   });
 
   posixTest("the reviewer's safe at ask for risky actions: the card for the folder on macOS (the peer's RequestAccess)", () => {
@@ -202,18 +209,12 @@ describe("the denies inside the folder: the local bot sandbox's own", () => {
     for (const p of ["/x/.gitignore", "/x/agit2/y", "/x/digit"]) expect([p, re.test(p)]).toEqual([p, false]);
   });
 
-  test("Windows: no folder for a peer's command, whatever let it through; the executor refuses one there too", async () => {
+  test("Windows: the executor hands the service's folder to the peer spawner, with the folder's denies (lane PW)", async () => {
     const w = world();
-    for (const os of ["windows"] as const) {
-      for (const [by, level, verdict] of [["answer", "ask"], ["answer", "accept-edits"], ["reviewer", "accept-edits"], ["reviewer", "ask-risky"], ["level", "automatic", "safe"]] as const) {
-        const d = decide(w, os, by, level, verdict === undefined ? {} : { verdict });
-        expect([os, by, level, "why" in d]).toEqual([os, by, level, true]);
-      }
-    }
     // Linux follows macOS's rule now (lane XC): the person's yes gives the folder (judged on POSIX paths, so not on a
     // Windows runner, whose temp paths aren't one).
     if (hostOs() !== "windows") expect(decide(w, "linux", "answer", "ask")).toEqual({ folder: w.project });
-    // A service that handed a folder anyway on a Windows holder: the executor's own gate gives none, with the reason.
+    // A Windows holder (lane PW): the folder goes to the peer spawner (peer-folder-windows-spawner.ts), which checks it.
     let given: unknown = "unset";
     const e = fencedExecutor({
       spawner: { run: async () => ({ kind: "exit", code: 0, stdout: "", stderr: "" }) } as unknown as Parameters<typeof fencedExecutor>[0]["spawner"],
@@ -222,8 +223,9 @@ describe("the denies inside the folder: the local bot sandbox's own", () => {
       peerFloor: { userHome: w.home, mossHome: w.moss, os: "windows", pathFolders: () => [] },
     });
     const r = await e.run("Bash", { command: "make" }, { as: PEER, session: "s", callId: "c", cwd: w.project, treeCwd: "x", signal: new AbortController().signal, output: () => {}, write: { folder: w.project } });
-    expect(given).toBeUndefined();
-    expect((r.output as { note?: string }).note).toContain("no folder");
+    expect((given as { path?: string } | undefined)?.path).toBe(w.project);
+    expect((given as { denyWrite: string[] }).denyWrite.length).toBeGreaterThan(0);
+    expect((r.output as { note?: string }).note ?? "").not.toContain("no folder");
   });
 
   test("peerFence with a folder: two write roots, the folder's denies after the fence's own", () => {
@@ -335,9 +337,10 @@ describe("on the tree service: the read-only rule, the card for the folder, auto
   });
 
   // Lane XC: a Linux holder follows macOS's rule now (its folder runs under the agent runtime's own sandbox,
-  // fence/peer-folder-linux.ts); a Windows holder stays temp-only, and says so.
+  // fence/peer-folder-linux.ts); a Windows holder too (lane PW), judged on Windows paths (here POSIX ones: refused by
+  // their spelling, with the reason).
   for (const os of ["linux", "windows"] as const) {
-    test(`a ${os} holder at fully automatic, no reviewer to judge: a writing command runs temp-only, and ${os === "linux" ? "macOS's" : "the Windows"} reason reaches the asking bot's result text`, async () => {
+    test(`a ${os} holder at fully automatic, no reviewer to judge: a writing command runs temp-only, and the reason reaches the asking bot's result text`, async () => {
       if (process.platform === "win32") return;
       const { run, project } = await pair({
         level: "automatic",
@@ -357,7 +360,7 @@ describe("on the tree service: the read-only rule, the card for the folder, auto
         expect(text).toContain(`Beta's reviewer couldn't judge this command, so it ran without access to ${project}`);
         expect(text).not.toContain("On Linux");
       } else {
-        expect(text).toContain(`Beta runs another computer's commands only in their own temp folder on Windows for now, so it ran without access to ${project}`);
+        expect(text).toContain(`so it ran without access to ${project}`);
       }
     });
   }
