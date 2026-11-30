@@ -557,3 +557,56 @@ describe("a bot's question (AskUserQuestion)", () => {
     expect(await engine.stop("nobody")).toMatchObject({ ok: false });
   });
 });
+
+describe("the engine's notices", () => {
+  const note = (id: string, over: Record<string, unknown> = {}) => ({ id, kind: "k", text: `sentence ${id}`, first: 1, at: 100, count: 1, seen: false, ...over });
+
+  test("the list at connect, then notice_changed: added, changed, seen, and removed (gone); the view is newest first with the unseen count", async () => {
+    const asked: string[] = [];
+    const client = { request: async (method: string, params?: unknown) => {
+      asked.push(method + (method === "events.subscribe" ? `:${((params as { areas: string[] }).areas).join(",")}` : ""));
+      if (method === "notices.list") return { notices: [note("n-1", { at: 100, where: { computer: "Studio", folder: "/w" } }), note("n-2", { at: 200, seen: true })], unseen: 1 };
+      throw new Error("not served");
+    } };
+    const engine = new MossEngine(new SealedFrames("moss"));
+    engine.setConnection("connected");
+    await engine.attach(client as never);
+    expect(asked.find((a) => a.startsWith("events.subscribe"))).toContain("app");
+    expect(engine.view().notices).toEqual({
+      unseen: 1,
+      items: [
+        { id: "n-2", text: "sentence n-2", at: 200, count: 1, seen: true },
+        { id: "n-1", text: "sentence n-1", where: "Studio · /w", at: 100, count: 1, seen: false },
+      ],
+    });
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-1", { at: 300, count: 2, seen: false }), note("n-3", { at: 250 })] });
+    expect(engine.view().notices!.items.map((n) => n.id)).toEqual(["n-1", "n-3", "n-2"]);
+    expect(engine.view().notices).toMatchObject({ unseen: 2 });
+    expect(engine.view().notices!.items[0]).toMatchObject({ count: 2 });
+    engine.notification("core.event", { type: "notice_changed", ts: 2, gone: true, notices: [note("n-1"), note("n-3")] });
+    expect(engine.view().notices).toEqual({ unseen: 0, items: [{ id: "n-2", text: "sentence n-2", at: 200, count: 1, seen: true }] });
+    engine.notification("core.event", { type: "notice_changed", ts: 3, gone: true, notices: [note("n-2")] });
+    expect(engine.view().notices).toBeUndefined();
+    // Something that isn't a notice is ignored.
+    engine.notification("core.event", { type: "notice_changed", ts: 4, gone: false, notices: [{ id: 5 }, { id: "x" }, null] });
+    expect(engine.view().notices).toBeUndefined();
+  });
+
+  test("seen and dismiss ask the engine with or without an id; an engine that doesn't serve them is a plain false", async () => {
+    const sent: { method: string; params: unknown }[] = [];
+    const engine = new MossEngine(new SealedFrames("moss"));
+    engine.setConnection("connected");
+    await engine.attach({ request: async (method: string, params?: unknown) => { sent.push({ method, params }); if (method.startsWith("notices.") && method !== "notices.list") return { changed: 1 }; throw new Error("x"); } } as never);
+    sent.length = 0;
+    expect(await engine.noticesSeen()).toBe(true);
+    expect(await engine.noticesSeen("n-1")).toBe(true);
+    expect(await engine.noticesDismiss()).toBe(true);
+    expect(await engine.noticesDismiss("n-2")).toBe(true);
+    expect(sent).toEqual([
+      { method: "notices.seen", params: {} }, { method: "notices.seen", params: { id: "n-1" } },
+      { method: "notices.dismiss", params: {} }, { method: "notices.dismiss", params: { id: "n-2" } },
+    ]);
+    const lone = new MossEngine(new SealedFrames("moss"));
+    expect(await lone.noticesSeen()).toBe(false);
+  });
+});

@@ -41,6 +41,18 @@ export interface CardRow {
   place: "conversation" | "strip";
 }
 
+/** One of the engine's notices (`notices.list`), as the window's list shows it: the sentence, where it is about as one plain
+ *  line, when it was last said and how often. The sentence is drawn as text, never as markup. */
+export interface NoticeRow {
+  id: string;
+  text: string;
+  /** The computer, folder and bot it is about, joined in one line; absent when it names none. */
+  where?: string;
+  at: number;
+  count: number;
+  seen: boolean;
+}
+
 export interface MossView {
   connection: { kind: ConnectionKind; reason?: string };
   pieces: Partial<Record<Piece, PieceState>>;
@@ -61,6 +73,9 @@ export interface MossView {
    *  its list again when this moves). Absent until the person starts a pairing, and until a device changes. */
   pairing?: PairingRow;
   devicesRev?: number;
+  /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
+   *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
+  notices?: { unseen: number; items: NoticeRow[] };
 }
 
 /** The relay this computer's device links use (`device.relay.get`): n0's public relays by default, none, or the person's own server. */
@@ -416,6 +431,9 @@ export interface MossBridge {
    *  press); the engine's why on a refusal. */
   relay(): Promise<RelayRow | { waiting: true }>;
   setRelay(choice: RelayRow): Promise<{ ok: true; relay: RelayRow } | { ok: false; why: string }>;
+  /** The engine's notices: one seen or dismissed, or every one when `id` is left out. `false` when the engine didn't take it. */
+  noticesSeen(id?: string): Promise<boolean>;
+  noticesDismiss(id?: string): Promise<boolean>;
 }
 
 /** A mood in words, said beside every face (the kit's README: "a mood is shown by motion alone"). */

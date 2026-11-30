@@ -20,7 +20,7 @@ import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { QuestionLog } from "./questions";
 import type {
-  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SettingsView, SetupRow, ConversationPage, Message, MossView, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SettingsView, SetupRow, ConversationPage, Message, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 export interface EngineClient {
@@ -28,7 +28,7 @@ export interface EngineClient {
 }
 
 /** The areas whose events MOSS follows. */
-export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices"] as const;
+export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "app"] as const;
 
 /** Whether an error is the engine's "not served yet" (a method with no handler). */
 export function notServed(err: unknown): boolean {
@@ -166,6 +166,8 @@ export class MossEngine {
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
   private pairingNow: { id: string; row: PairingRow } | undefined;
   private devicesRev = 0;
+  /** The engine's notices for the person (`notices.list`, then `notice_changed`), by id. */
+  private notices = new Map<string, NoticeRow>();
   /** The voice plugin's talk command, from the plugins' declarations (voice.ts `talkCommandOf`). */
   private talk: TalkCommand = { why: "Talking waits for the engine's voice plugin list." };
 
@@ -200,7 +202,13 @@ export class MossEngine {
     const talk = "command" in this.talk ? { ready: true as const } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
-    return { connection: this.connection, pieces: { ...this.pieces }, bots, cards, talk, ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, bots, cards, talk, ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+  }
+
+  /** The notices newest first, with how many are unseen. */
+  private noticeView(): { unseen: number; items: NoticeRow[] } {
+    const items = [...this.notices.values()].sort((a, b) => b.at - a.at);
+    return { unseen: items.filter((n) => !n.seen).length, items };
   }
 
   /** How many pending cards MOSS knows that the router hasn't placed yet (anywhere): the smoke run waits for none. */
@@ -322,8 +330,39 @@ export class MossEngine {
     this.removedBots.clear();
     this.resolvedCards.clear();
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
-    await Promise.all([this.loadBots(), this.loadSummaries(), this.loadActivity(), this.loadCards(), this.loadTalk(), this.loadHost(), this.loadSetup()]);
+    await Promise.all([this.loadBots(), this.loadSummaries(), this.loadActivity(), this.loadCards(), this.loadTalk(), this.loadHost(), this.loadSetup(), this.loadNotices()]);
     this.changed();
+  }
+
+  /** The engine's notices at connect (a change before the subscription would be missed); none from an older engine. */
+  private async loadNotices(): Promise<void> {
+    const client = this.client;
+    const r = await client?.request<{ notices?: unknown }>("notices.list", {}, 10_000).catch(() => undefined);
+    if (r === undefined || client !== this.client) return;
+    this.notices = new Map();
+    for (const n of Array.isArray(r.notices) ? r.notices : []) this.noticeHeard(n, false);
+  }
+
+  /** One notice as the engine sent it, kept (or, `gone`, let go) as the window's row: the sentence and where as plain text. */
+  private noticeHeard(raw: unknown, gone: boolean): void {
+    const n = (raw ?? {}) as { id?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; bot?: unknown }; at?: unknown; count?: unknown; seen?: unknown };
+    if (typeof n.id !== "string") return;
+    if (gone) { this.notices.delete(n.id); return; }
+    if (typeof n.text !== "string" || typeof n.at !== "number") return;
+    const where = [n.where?.computer, n.where?.folder, n.where?.bot].filter((x): x is string => typeof x === "string" && x !== "").join(" · ");
+    this.notices.set(n.id, { id: n.id, text: n.text, ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, seen: n.seen === true });
+  }
+
+  /** Marks one notice seen, or every one (`id` left out): the person's click in the window. */
+  async noticesSeen(id?: string): Promise<boolean> {
+    const r = await this.act("notices.seen", id === undefined ? {} : { id }, "Marking a notice seen");
+    return r.ok;
+  }
+
+  /** Removes one notice, or every one: the person's click in the window. */
+  async noticesDismiss(id?: string): Promise<boolean> {
+    const r = await this.act("notices.dismiss", id === undefined ? {} : { id }, "Dismissing a notice");
+    return r.ok;
   }
 
   /** The talk command the microphone runs now, or why there is none. */
@@ -456,6 +495,11 @@ export class MossEngine {
       case "device_removed":
         this.devicesRev++;
         break;
+      case "notice_changed": {
+        const list = Array.isArray(e.notices) ? e.notices : [];
+        for (const n of list) this.noticeHeard(n, e.gone === true);
+        break;
+      }
       case "host_changed":
         this.hostHeard(e);
         return;

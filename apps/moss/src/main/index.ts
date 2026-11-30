@@ -786,6 +786,9 @@ function wireBridge(): void {
     const code = str(a.code, 4_096);
     return pairingPress(w) ?? (code === undefined ? { ok: false as const, why: "No code." } : engine.pairJoin(code));
   });
+  // The engine's notices: marking one seen or dismissing it is the person's own click in the window.
+  handle("moss:notices-seen", (_w, a) => engine.noticesSeen(str(a.id, 64)));
+  handle("moss:notices-dismiss", (_w, a) => engine.noticesDismiss(str(a.id, 64)));
   handle("moss:relay", () => engine.relay());
   handle("moss:set-relay", (w, a) => {
     const c = (a.choice !== null && typeof a.choice === "object" ? a.choice : {}) as { mode?: unknown; url?: unknown };

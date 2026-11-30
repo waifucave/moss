@@ -28,6 +28,7 @@ function view(over: Partial<MossView> = {}): MossView {
   };
 }
 
+let noticeCalls: string[] = [];
 let retried: string[] = [];
 let answered: { bot: string; callId: string; answers: Record<string, string>; notes?: Record<string, string>; skipped?: true }[] = [];
 let answerWhy: string | undefined;
@@ -56,6 +57,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     skipQuestion: async (bot, callId) => { answered.push({ bot, callId, answers: {}, skipped: true }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     answer: async (bot, callId, answers, notes) => { answered.push({ bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     stop: async (bot) => { stopped.push(bot); return { ok: true }; }, openLink: async (url) => { opened.push(url); return true; },
+    noticesSeen: async (id) => { noticeCalls.push(`seen:${id ?? "*"}`); return true; }, noticesDismiss: async (id) => { noticeCalls.push(`dismiss:${id ?? "*"}`); return true; },
   };
 }
 
@@ -605,6 +607,61 @@ describe("the setup guide (2026-11-20)", () => {
     expect(r.container.querySelector("[data-setup-step=done]")?.textContent).toContain("A · OpenAI answers Juniper's first message");
     await act(async () => { (r.container.querySelector("[data-setup=start]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 80)); });
     expect(r.container.querySelector("[data-setup-step]")).toBeNull();
+    r.unmount();
+  });
+});
+
+describe("the engine's notices in the window", () => {
+  const now = Date.now();
+  const notices = (over: Partial<NonNullable<MossView["notices"]>> = {}): MossView["notices"] => ({
+    unseen: 2,
+    items: [
+      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
+      { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
+    ],
+    ...over,
+  });
+
+  test("none: no row at all", async () => {
+    const r = await draw(view(), { waiting: true });
+    expect(r.container.querySelector("[data-notices]")).toBeNull();
+    r.unmount();
+  });
+
+  test("unseen ones show a small count on a quiet row; the list is closed until it is pressed", async () => {
+    noticeCalls = [];
+    const r = await draw(view({ notices: notices() }), { waiting: true });
+    expect(r.container.querySelector("[data-notices-count]")?.textContent).toBe("2");
+    expect(r.container.querySelector("[data-notices-list]")).toBeNull();
+    expect(noticeCalls).toEqual([]);
+    r.unmount();
+  });
+
+  test("pressing the row opens the short list (sentence, where, repeats and time as text) and counts what is there as seen", async () => {
+    noticeCalls = [];
+    const r = await draw(view({ notices: notices() }), { waiting: true });
+    await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    const items = [...r.container.querySelectorAll("[data-notice-id]")];
+    expect(items.map((i) => i.getAttribute("data-notice-id"))).toEqual(["n-2", "n-1"]);
+    expect(items[0]!.querySelector(".notices__text")!.textContent).toContain("A command from Studio");
+    expect(items[0]!.querySelector(".notices__meta")!.textContent).toContain("Studio · /work/app · said 3 times");
+    // Whatever a sentence holds is text: no element, no script.
+    expect(r.container.querySelectorAll("[data-notices-list] img, [data-notices-list] b, [data-notices-list] script").length).toBe(0);
+    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+    expect(noticeCalls).toEqual(["seen:*"]);
+    r.unmount();
+  });
+
+  test("a dismiss button removes one, Dismiss all removes every one, Escape closes the list", async () => {
+    noticeCalls = [];
+    const r = await draw(view({ notices: notices({ unseen: 0 }) }), { waiting: true });
+    await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(noticeCalls).toEqual([]); // nothing unseen: opening asks for nothing
+    await act(async () => { (r.container.querySelector("[data-notice-id=n-1] [data-notice-dismiss]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    await act(async () => { (r.container.querySelector("[data-notices-dismiss-all]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(noticeCalls).toEqual(["dismiss:n-1", "dismiss:*"]);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await new Promise((res) => setTimeout(res, 10)); });
+    expect(r.container.querySelector("[data-notices-list]")).toBeNull();
     r.unmount();
   });
 });

@@ -109,6 +109,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     skipSetup: () => ipcRenderer.invoke("moss:skip-setup"),
     relay: () => ipcRenderer.invoke("moss:relay"),
     setRelay: (choice) => ipcRenderer.invoke("moss:set-relay", { choice }),
+    noticesSeen: (id) => ipcRenderer.invoke("moss:notices-seen", id === undefined ? {} : { id }),
+    noticesDismiss: (id) => ipcRenderer.invoke("moss:notices-dismiss", id === undefined ? {} : { id }),
   };
   contextBridge.exposeInMainWorld("moss", bridge);
 } else if (where === "moss-sealed:" && location.host === "card") {
