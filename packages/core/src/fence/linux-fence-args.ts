@@ -10,7 +10,7 @@ export const SHIM_ARG = "__linux-sandbox-shim";
 /** `<moss-core> __linux-bus-relay <fd in> <fd out> <command...>`. */
 export const RELAY_ARG = "__linux-bus-relay";
 /** The supervisor thread's entry inside the compiled binary: a PLAIN relative name (a `new URL(..., import.meta.url).href` hangs silently
- *  there, as `cowork/native/fd-channel.ts` documents); the `compile:core` entrypoint `src/linux-supervisor-worker.ts`. */
+ *  there, WS-23 spike #1); the `compile:core` entrypoint `src/linux-supervisor-worker.ts`. */
 export const COMPILED_SUPERVISOR_WORKER_ENTRY = "./linux-supervisor-worker.ts";
 /** Whether this code runs from a compiled binary's `$bunfs`. */
 export const inCompiledBinary = (): boolean => import.meta.url.includes("$bunfs") || (typeof Bun !== "undefined" && typeof Bun.main === "string" && Bun.main.includes("$bunfs"));

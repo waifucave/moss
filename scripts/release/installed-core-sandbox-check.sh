@@ -39,10 +39,11 @@ if [ "$broker" = 1 ]; then
   out="$(bash "$(dirname "$0")/../with-private-secret-service.sh" bash -c '
     core="$1"; dummy="$2"
     printf %s "$dummy" | secret-tool store --label=moss-ci-dummy service moss-ci-dummy || { echo store-failed; exit 0; }
-    echo "granted:   $("$core" sandbox status --grant service=moss-ci-dummy "secret-tool lookup service moss-ci-dummy")"
-    echo "ungranted: $("$core" sandbox status "secret-tool lookup service moss-ci-dummy")"
+    echo "with-grant> $("$core" sandbox status --grant service=moss-ci-dummy "secret-tool lookup service moss-ci-dummy")"
+    echo "no-grant> $("$core" sandbox status "secret-tool lookup service moss-ci-dummy")"
   ' x "$core" "$dummy" 2>&1)"
-  granted="$(printf '%s\n' "$out" | grep '^granted:')"; ungranted="$(printf '%s\n' "$out" | grep '^ungranted:')"
+  # (the keyring daemon's own stderr can share a line with the marker, so the markers are found anywhere on a line)
+  granted="$(printf '%s\n' "$out" | grep -o 'with-grant> .*')"; ungranted="$(printf '%s\n' "$out" | grep -o 'no-grant> .*')"
   case "$granted" in *"$dummy"*) row ok "a granted credential reaches the command through the installed engine's relay";; *) row FAIL "a granted credential reaches the command" "$out";; esac
   case "$ungranted" in *"$dummy"*) row FAIL "an ungranted run must not get it" "$ungranted";; *) row ok "(control) the same command without the grant does not get it";; esac
 fi
