@@ -1,0 +1,307 @@
+// The Windows peer folder's walks (lane PW, docs/windows-peer-folder.md §2, §3, §3b), on an in-memory Windows file system:
+// every fail-closed branch of the start record and the after-walk, and the move aside.
+import { describe, expect, test } from "bun:test";
+import { checkAfter, heldMatcher, moveAside, peerEndOf, recordStart, type HeldMatcher, type StartRecord } from "../../src/fence/peer-folder-windows";
+import { FakeWinFs } from "./win-fake-fs";
+
+const ROOT = "C:\\Users\\me\\proj";
+const Q = "C:\\Users\\me\\.moss\\quarantine";
+const DENIES = [`${ROOT}\\**\\*.[gG][iI][tT]`, `${ROOT}\\**\\.[eE][nN][vV][rR][cC]`, `${ROOT}\\**\\.[vV][sS][cC][oO][dD][eE]`, `${ROOT}\\**\\.[cC][aA][rR][gG][oO]\\[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]`, "C:\\Users\\me\\.ssh"];
+
+function world(): FakeWinFs {
+  return new FakeWinFs()
+    .mkdirp(Q)
+    .file(`${ROOT}\\README.md`)
+    .file(`${ROOT}\\.envrc`)
+    .file(`${ROOT}\\repo\\.git\\HEAD`)
+    .file(`${ROOT}\\repo\\.git\\hooks\\pre-commit.sample`)
+    .file(`${ROOT}\\repo\\src\\main.ts`)
+    .file(`${ROOT}\\docs\\guide.md`)
+    .mkdirp("C:\\Users\\me\\elsewhere\\repo2\\.git");
+}
+const matcher = (): HeldMatcher => { const m = heldMatcher(ROOT, DENIES); if ("why" in m) throw new Error(m.why); return m; };
+const start = (fs: FakeWinFs, lim = {}): StartRecord => { const s = recordStart(ROOT, matcher(), fs, lim); if ("why" in s) throw new Error(s.why); return s; };
+const after = (s: StartRecord, fs: FakeWinFs, lim = {}) => checkAfter(s, { qdir: Q, fs, ...lim });
+
+describe("the held patterns", () => {
+  test("a pattern below the folder, one from above it, a two-name tail, and a literal held inside", () => {
+    const m = matcher();
+    expect(m.matches(["repo", ".git"])).toBe(true);
+    expect(m.matches(["repo", ".GIT"])).toBe(true);
+    expect(m.matches(["bare.git"])).toBe(true);
+    expect(m.matches([".gitignore"])).toBe(false);
+    expect(m.matches(["a", ".cargo", "credentials"])).toBe(true);
+    expect(m.matches(["a", "credentials"])).toBe(false);
+    const above = heldMatcher(ROOT, ["C:\\Users\\me\\**\\.[hH][uU][sS][kK][yY]", `${ROOT}\\keep.txt`]);
+    if ("why" in above) throw new Error(above.why);
+    expect(above.matches(["x", ".husky"])).toBe(true);
+    expect(above.matches(["keep.txt"])).toBe(true);
+  });
+
+  test("a pattern that would hold the folder itself: no folder", () => {
+    expect(heldMatcher("C:\\Users\\me\\x.git", ["C:\\Users\\me\\**\\*.[gG][iI][tT]"])).toEqual({ why: expect.stringContaining("itself") });
+    expect(heldMatcher(ROOT, [ROOT])).toEqual({ why: expect.stringContaining("itself") });
+  });
+});
+
+describe("the start record (§2.2)", () => {
+  test("records the held entries (what the fence stamps), the links, and every folder it read", () => {
+    const fs = world().link(`${ROOT}\\out`, "C:\\Users\\me\\elsewhere");
+    const s = start(fs);
+    expect([...s.stamped].sort()).toEqual([`${ROOT}\\.envrc`, `${ROOT}\\repo\\.git`].sort());
+    expect(s.links.size).toBe(1);
+    expect([...s.known.values()]).toEqual(expect.arrayContaining([ROOT, `${ROOT}\\repo`, `${ROOT}\\repo\\src`, `${ROOT}\\docs`]));
+    // A held folder is listed but never walked (the stamp holds it whole), nor a link.
+    expect([...s.known.values()].filter((p) => p.includes(".git\\") || p.endsWith("\\out"))).toEqual([]);
+  });
+
+  test("the walk can't finish (a folder can't be read): no folder", () => {
+    const fs = world();
+    fs.unlistable.add(`${ROOT}\\docs`.toLowerCase());
+    expect(recordStart(ROOT, matcher(), fs)).toEqual({ why: expect.stringContaining("can't be read") });
+  });
+
+  test("an entry that changes while it is walked: no folder", () => {
+    const fs = world();
+    fs.unstatable.add(`${ROOT}\\repo\\.git`.toLowerCase());
+    expect(recordStart(ROOT, matcher(), fs)).toEqual({ why: expect.stringContaining("changed") });
+  });
+
+  test("a folder on another volume inside it: no folder", () => {
+    const fs = world().mkdirp(`${ROOT}\\mounted`, 99n);
+    expect(recordStart(ROOT, matcher(), fs)).toEqual({ why: expect.stringContaining("another volume") });
+  });
+
+  test("the folder itself a link or gone: no folder", () => {
+    const fs = new FakeWinFs().link(ROOT, "C:\\Users\\me\\elsewhere");
+    expect(recordStart(ROOT, matcher(), fs)).toEqual({ why: expect.stringContaining("isn't a plain folder") });
+  });
+
+  test("past the budget, the folders not read are held whole, each by its identity; the root itself unread: no folder", () => {
+    const fs = world();
+    for (let i = 0; i < 6; i++) fs.file(`${ROOT}\\docs\\d${i}\\x.md`);
+    const s = start(fs, { budget: 8 });
+    expect(s.whole.size).toBeGreaterThan(0);
+    for (const w of s.whole) expect(s.held.get(w)?.kind).toBe("folder");
+    expect(recordStart(ROOT, matcher(), fs, { budget: 0 })).toEqual({ why: expect.stringContaining("more than MOSS can check") });
+  });
+
+  test("more records than the cap: no folder", () => {
+    const fs = world();
+    for (let i = 0; i < 5; i++) fs.file(`${ROOT}\\p${i}\\.envrc`);
+    expect(recordStart(ROOT, matcher(), fs, { recordCap: 4 })).toEqual({ why: expect.stringContaining("at most 4") });
+  });
+});
+
+describe("the after-walk (§2.3, §3)", () => {
+  test("a clean run: nothing moved, nothing said", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.file(`${ROOT}\\new.txt`).mkdirp(`${ROOT}\\build\\out`);
+    expect(after(s, fs)).toEqual({ moved: [], notMoved: [], unchecked: [], said: [] });
+  });
+
+  test("the swap: ren repo repo-old && mkdir repo\\.git\\hooks: the planted .git goes, the person's is said as moved and kept", () => {
+    const fs = world();
+    const s = start(fs);
+    const real = fs.idOf(`${ROOT}\\repo\\.git`);
+    fs.rename(`${ROOT}\\repo`, `${ROOT}\\repo-old`);
+    fs.file(`${ROOT}\\repo\\.git\\hooks\\pre-commit`);
+    const a = after(s, fs);
+    expect(a.moved.map((m) => m.path)).toEqual([`${ROOT}\\repo\\.git`]);
+    expect(fs.exists(`${ROOT}\\repo\\.git`)).toBe(false);
+    expect(fs.idOf(`${ROOT}\\repo-old\\.git`)).toBe(real);
+    expect(a.said).toEqual(expect.arrayContaining([`moss: ${ROOT}\\repo\\.git was moved to ${ROOT}\\repo-old\\.git by the command`, `moss: ${ROOT}\\repo was moved to ${ROOT}\\repo-old by the command`]));
+    expect(a.unchecked).toEqual([]);
+  });
+
+  test("the junction swap: the junction itself is moved aside, never what it points to", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.rename(`${ROOT}\\repo`, `${ROOT}\\repo-old`);
+    fs.link(`${ROOT}\\repo`, "C:\\Users\\me\\elsewhere\\repo2");
+    const a = after(s, fs);
+    expect(a.moved.map((m) => [m.path, m.why])).toEqual([[`${ROOT}\\repo`, "a link the command made"]]);
+    expect(fs.exists("C:\\Users\\me\\elsewhere\\repo2\\.git")).toBe(true);
+    expect(a.said).toContain(`moss: ${ROOT}\\repo\\.git was moved to ${ROOT}\\repo-old\\.git by the command`);
+  });
+
+  test("a junction planted where a folder was, whose move fails: the held original is never judged through it", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.rename(`${ROOT}\\repo`, `${ROOT}\\repo-old`);
+    fs.link(`${ROOT}\\repo`, `${ROOT}\\repo-old`);
+    fs.failRename.set(`${ROOT}\\repo`.toLowerCase(), "EPERM");
+    const a = after(s, fs);
+    // Through the junction `repo\.git` would read as the person's .git: it is never taken for a hard link and moved.
+    expect(fs.exists(`${ROOT}\\repo-old\\.git`)).toBe(true);
+    expect(a.notMoved.map((n) => n.path)).toEqual([`${ROOT}\\repo`]);
+    expect(a.unchecked).toEqual(expect.arrayContaining([expect.stringContaining("couldn't be moved aside")]));
+  });
+
+  test("a held path with another identity: moved aside as replaced while held, said as a fence fault", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.remove(`${ROOT}\\.envrc`).file(`${ROOT}\\.envrc`);
+    const a = after(s, fs);
+    expect(a.moved.map((m) => [m.path, m.why])).toEqual([[`${ROOT}\\.envrc`, "replaced while held"]]);
+    expect(a.said.join("\n")).toContain("fence fault");
+  });
+
+  test("a hard link to a held file at a held name: the new name goes, the file stays", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.mkdirp(`${ROOT}\\sub`).hardlink(`${ROOT}\\sub\\.envrc`, `${ROOT}\\.envrc`);
+    const a = after(s, fs);
+    expect(a.moved.map((m) => [m.path, m.why])).toEqual([[`${ROOT}\\sub\\.envrc`, `a hard link to ${ROOT}\\.envrc`]]);
+    expect(fs.exists(`${ROOT}\\.envrc`)).toBe(true);
+  });
+
+  test("a hard link to a held file at an ordinary name (the probe: the deny doesn't refuse it): found by its link count, moved aside", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.hardlink(`${ROOT}\\docs\\h-held`, `${ROOT}\\.envrc`);
+    const a = after(s, fs);
+    expect(a.moved.map((m) => m.path)).toEqual([`${ROOT}\\docs\\h-held`]);
+    expect(fs.exists(`${ROOT}\\.envrc`)).toBe(true);
+  });
+
+  test("a hard link at a held name to a file from outside: a new match, moved aside", () => {
+    const fs = world().file("C:\\Users\\me\\outside.txt");
+    const s = start(fs);
+    fs.hardlink(`${ROOT}\\docs\\.envrc`, "C:\\Users\\me\\outside.txt");
+    expect(after(s, fs).moved.map((m) => [m.path, m.why])).toEqual([[`${ROOT}\\docs\\.envrc`, "a held name the command made"]]);
+  });
+
+  test("new matches go shallowest first: a planted folder goes whole", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.file(`${ROOT}\\docs\\.vscode\\tasks.json`).file(`${ROOT}\\docs\\.vscode\\x\\.envrc`).file(`${ROOT}\\new\\.cargo\\credentials`);
+    const a = after(s, fs);
+    expect(a.moved.map((m) => m.path).sort()).toEqual([`${ROOT}\\docs\\.vscode`, `${ROOT}\\new\\.cargo\\credentials`].sort());
+  });
+
+  test("a known folder renamed (ren docs docs2) past a small budget: said as moved, left in place, contents kept", () => {
+    const fs = world();
+    for (let i = 0; i < 6; i++) fs.file(`${ROOT}\\docs\\f${i}.md`);
+    const s = start(fs);
+    fs.rename(`${ROOT}\\docs`, `${ROOT}\\docs2`);
+    const a = after(s, fs, { budget: 1 });
+    expect(a.moved).toEqual([]);
+    expect(a.said).toContain(`moss: ${ROOT}\\docs was moved to ${ROOT}\\docs2 by the command`);
+    expect(fs.exists(`${ROOT}\\docs2\\f5.md`)).toBe(true);
+  });
+
+  test("more than the budget in new folders: the unread new folder goes whole, its planted hook with it", () => {
+    const fs = world();
+    const s = start(fs);
+    for (let i = 0; i < 10; i++) fs.file(`${ROOT}\\gen\\a${i}.txt`);
+    fs.file(`${ROOT}\\gen\\deep\\.git\\hooks\\post-checkout`);
+    const a = after(s, fs, { budget: 3 });
+    expect(a.moved.map((m) => m.path)).toEqual([`${ROOT}\\gen\\deep`]);
+    expect(fs.exists(`${ROOT}\\gen\\deep`)).toBe(false);
+    expect(a.unchecked).toEqual([]);
+  });
+
+  test("past the known folders' ceiling: the person's folders stay, and the folder goes on the unchecked list", () => {
+    const fs = world();
+    const s = start(fs);
+    for (let i = 0; i < 10; i++) fs.file(`${ROOT}\\docs\\n${i}.md`);
+    const a = after(s, fs, { knownCeiling: 5 });
+    expect(a.moved).toEqual([]);
+    expect(fs.exists(`${ROOT}\\docs\\guide.md`)).toBe(true);
+    expect(a.unchecked).toEqual([expect.stringContaining("holds more than MOSS checks")]);
+  });
+
+  test("a new folder closed to the person goes whole; a known folder that can't be read leaves it unchecked", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.file(`${ROOT}\\closed\\.git\\config`);
+    fs.unlistable.add(`${ROOT}\\closed`.toLowerCase());
+    fs.unlistable.add(`${ROOT}\\docs`.toLowerCase());
+    const a = after(s, fs);
+    expect(a.moved.map((m) => m.path)).toEqual([`${ROOT}\\closed`]);
+    expect(a.unchecked).toEqual([expect.stringContaining("docs couldn't be read")]);
+  });
+
+  test("an entry whose identity can't be read after the run: unchecked", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.file(`${ROOT}\\x\\.envrc`);
+    fs.unstatable.add(`${ROOT}\\x\\.envrc`.toLowerCase());
+    expect(after(s, fs).unchecked).toEqual([expect.stringContaining("changed")]);
+  });
+
+  test("the folder itself moved or replaced: unchecked, nothing moved", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.rename(ROOT, "C:\\Users\\me\\gone");
+    fs.mkdirp(ROOT);
+    expect(after(s, fs)).toEqual({ moved: [], notMoved: [], unchecked: [expect.stringContaining("itself was moved")], said: [] });
+  });
+
+  test("a held entry moved into the call's temp folder is moved to the quarantine, never left to be deleted with it", () => {
+    const fs = world();
+    const s = start(fs);
+    const temp = "C:\\Users\\me\\AppData\\Local\\Temp\\moss-peer-x\\peer-1";
+    fs.mkdirp(temp);
+    const id = fs.idOf(`${ROOT}\\repo\\.git`);
+    fs.rename(`${ROOT}\\repo`, `${temp}\\repo`);
+    const a = checkAfter(s, { qdir: Q, fs, tempRoot: temp });
+    expect(a.moved.map((m) => m.path)).toEqual([`${temp}\\repo\\.git`]);
+    expect(fs.idOf(a.moved[0]!.to)).toBe(id);
+  });
+
+  test("a held entry that is simply gone is said", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.remove(`${ROOT}\\repo`);
+    expect(after(s, fs).said).toContain(`moss: ${ROOT}\\repo\\.git is no longer in ${ROOT} after the command`);
+  });
+
+  test("a folder held whole at the start, replaced: unchecked", () => {
+    const fs = world();
+    for (let i = 0; i < 6; i++) fs.file(`${ROOT}\\docs\\d${i}\\x.md`);
+    const s = start(fs, { budget: 8 });
+    const w = [...s.whole][0]!;
+    const path = s.held.get(w)!.path;
+    fs.remove(path).mkdirp(path);
+    const a = after(s, fs);
+    expect(a.unchecked.join("\n") + a.moved.map((m) => m.path).join("\n")).toContain(path);
+  });
+});
+
+describe("the move aside (§3b)", () => {
+  test("one rename into the quarantine, the identity kept", () => {
+    const fs = world();
+    const id = fs.idOf(`${ROOT}\\README.md`);
+    const r = moveAside(`${ROOT}\\README.md`, id, { root: ROOT, qdir: Q, fs });
+    expect("to" in r && fs.idOf(r.to)).toBe(id);
+  });
+  test("never through a link on the way, never when it changed, never across volumes, never over a name in the quarantine", () => {
+    const fs = world().link(`${ROOT}\\via`, `${ROOT}\\docs`);
+    expect(moveAside(`${ROOT}\\via\\guide.md`, fs.idOf(`${ROOT}\\docs\\guide.md`), { root: ROOT, qdir: Q, fs })).toEqual({ why: expect.stringContaining("a link") });
+    expect(moveAside(`${ROOT}\\README.md`, "7:1", { root: ROOT, qdir: Q, fs })).toEqual({ why: "it changed after the check" });
+    fs.failRename.set(`${ROOT}\\README.md`.toLowerCase(), "EXDEV");
+    expect(moveAside(`${ROOT}\\README.md`, fs.idOf(`${ROOT}\\README.md`), { root: ROOT, qdir: Q, fs })).toEqual({ why: "the quarantine is on another volume" });
+    const gone = world().remove(Q);
+    expect(moveAside(`${ROOT}\\README.md`, gone.idOf(`${ROOT}\\README.md`), { root: ROOT, qdir: Q, fs: gone })).toEqual({ why: expect.stringContaining("isn't a plain folder") });
+  });
+  test("the pool account's own planted folder and a name collision in the quarantine", () => {
+    const fs = world().file(`${ROOT}\\.vscode\\tasks.json`);
+    const r1 = moveAside(`${ROOT}\\.vscode`, fs.idOf(`${ROOT}\\.vscode`), { root: ROOT, qdir: Q, fs });
+    fs.file(`${ROOT}\\.vscode\\tasks.json`);
+    const r2 = moveAside(`${ROOT}\\.vscode`, fs.idOf(`${ROOT}\\.vscode`), { root: ROOT, qdir: Q, fs });
+    expect("to" in r1 && "to" in r2 && r1.to !== r2.to).toBe(true);
+  });
+});
+
+describe("what the bot reads", () => {
+  test("moved, said and left lines in the note; the unchecked folder and what wasn't moved as end problems", () => {
+    const e = peerEndOf(ROOT, { moved: [{ path: "a", why: "w", to: "q" }], notMoved: [{ path: "b", why: "x" }], unchecked: ["c"], said: ["moss: d"] });
+    expect(e.note).toContain("a (w) was moved aside into q");
+    expect(e.note).toContain("couldn't fully check");
+    expect(e.endProblems).toEqual({ unswept: [{ root: ROOT, why: "c" }], notMoved: [{ path: "b", why: "x" }] });
+    expect(peerEndOf(ROOT, { moved: [], notMoved: [], unchecked: [], said: [] })).toEqual({});
+  });
+});

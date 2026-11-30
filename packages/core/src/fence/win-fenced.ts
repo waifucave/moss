@@ -647,6 +647,22 @@ export function grantsConflict(x: PlanInFlight, y: PlanInFlight): boolean {
   return opens(x, y) || opens(y, x);
 }
 
+/** Rules 4 and 7 around a root its caller checks by identity (`identityChecked`, a Windows peer folder): the write deny
+ *  patterns rule 4 still walks (none whose fixed part lies in that root), which of their matches it keeps (none in that
+ *  root), what is stamped there instead (the caller's record), and the roots rule 7's path-based belts still cover. */
+export function checkedRootSplit(denyWrite: readonly string[], roots: readonly string[], checked?: { readonly root: string; readonly stamped: readonly string[] }): {
+  walk: string[]; keep: (path: string) => boolean; stamped: readonly string[]; beltRoots: string[];
+} {
+  if (checked === undefined) return { walk: [...denyWrite], keep: () => true, stamped: [], beltRoots: [...roots] };
+  const byCaller = (p: string) => winUnder(p, checked.root);
+  return {
+    walk: denyWrite.filter((d) => !byCaller(d.split(/[*?[]/)[0]!.replace(/[\\/]+$/, ""))),
+    keep: (p) => !byCaller(p),
+    stamped: checked.stamped,
+    beltRoots: roots.filter((x) => fold(x) !== fold(checked.root)),
+  };
+}
+
 /** The session grants this process holds (`acl grant --holder-pid <this pid>`), counted across every spawner in it
  *  (the daemon has more than one: the bot shell's and the computer node's). srt-win's `acl revoke --holder-pid`
  *  releases ALL of a holder's grants and its holds on the kept roots, so a command that ended revoking while another
@@ -1044,14 +1060,13 @@ export function winFencedSpawner(o: {
           const readWalk = existingDeniesOf(plan.denyRead);
           const denyRead = await perExecReadDenies(uniq([...readWalk.paths, ...stray.filter((x) => existsSync(x))]));
           // A root its caller checks by identity (`identityChecked`) is stamped with exactly what the caller recorded.
-          const checked = o.identityChecked;
-          const byCaller = (p: string) => checked !== undefined && winUnder(p, checked.root);
-          const beltRoots = roots.filter((x) => !(checked !== undefined && fold(x) === fold(checked.root)));
-          const writeWalk = existingDeniesOf(plan.denyWrite.filter((d) => !byCaller(d.split(/[*?[]/)[0]!.replace(/[\\/]+$/, ""))));
+          const split = checkedRootSplit(plan.denyWrite, roots, o.identityChecked);
+          const beltRoots = split.beltRoots;
+          const writeWalk = existingDeniesOf(split.walk);
           // Only a write deny at or under a write root is stamped: nothing outside the roots is writable with the
           // write-restricted token (rule 3), and each stamp on a folder is a DACL write Windows carries down its whole
           // tree, then takes back after the command (tens of seconds on a big one).
-          const denyWrite = [...writeWalk.paths.filter((d) => roots.some((x) => winUnder(d, x)) && !byCaller(d)), ...(checked?.stamped ?? [])];
+          const denyWrite = [...writeWalk.paths.filter((d) => roots.some((x) => winUnder(d, x)) && split.keep(d)), ...split.stamped];
           mark("denies");
           // Rule 4's belt: a fenced path that doesn't exist yet but could be made inside a write root (a PowerShell
           // profile under Documents when the home's folders are written) can't carry a deny; if the command makes it,
