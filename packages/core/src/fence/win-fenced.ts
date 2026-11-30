@@ -777,16 +777,35 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
     if (!ok) rootsSeeded.delete(deps.launcher);
     return ok;
   };
+  // Accounts that ran a command ended from outside, the one whose refusal (27) a retry decides, and the accounts left out.
+  const dirtyAccounts = new Set<string>();
+  const suspects = new Map<FencedRun, string>();
+  const leftOut = new Set<string>();
   return {
     get available() { return !("why" in install()); },
     // Rule 8b's count: every command of this process from its exclusions' check to its end, so a fresh grant waits
     // until none is between that check and its own session grant.
     run: async (r: FencedRun): Promise<FencedRunResult> => {
-      try { return await runOne(r); } finally { if (counted.delete(r)) commandsActive--; }
+      const avoid = new Set<string>();
+      for (;;) {
+        let res: FencedRunResult;
+        try { res = await runOne(r, avoid); } finally { if (counted.delete(r)) commandsActive--; }
+        const suspect = suspects.get(r);
+        suspects.delete(r);
+        if (suspect !== undefined) { avoid.add(suspect); continue; }
+        // The retry started: the avoided account really can't enter its folder, so it is out for this engine run.
+        if (avoid.size > 0 && res.kind === "exited" && res.code !== 27) {
+          for (const p of avoid) {
+            leftOut.add(p);
+            console.error(`[win-fence] ${p} left out of the pool: it couldn't enter its folder after a stopped command, and another account could`);
+          }
+        }
+        return res;
+      }
     },
   };
 
-  async function runOne(r: FencedRun): Promise<FencedRunResult> {
+  async function runOne(r: FencedRun, avoid: ReadonlySet<string>): Promise<FencedRunResult> {
     {
       if (r.signal?.aborted) return { kind: "refused", reason: "cancelled before it started" };
       const got = install();
@@ -808,7 +827,11 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
       const mark = (name: string) => { const now = Date.now(); phases.push(`${name} ${now - at} ms`); at = now; };
       // Rule 5: an approved escape runs only as the escape account (the network but the metadata address), every other
       // command only as a pool account (no network); an install without the escape account refuses the escape.
-      const members = got.marker.members.filter((m) => (m.network === true) === (r.network === true));
+      const kind = got.marker.members.filter((m) => (m.network === true) === (r.network === true));
+      const open = kind.filter((m) => !leftOut.has(m.principal));
+      // An account a retry avoids is skipped unless it is the only one left.
+      const members = open.filter((m) => !avoid.has(m.principal)).length > 0 ? open.filter((m) => !avoid.has(m.principal)) : open;
+      if (members.length === 0 && kind.length > 0) return refuse("every sandbox account was left out after a stopped command left it unable to enter its folder; restart MOSS");
       if (members.length === 0) return refuse(r.network === true ? "the escape account isn't set up; run `moss-core sandbox setup` again" : setupBashRefusal(null));
       // The command's folder must be there: the launcher starts in it (the process's own cwd), so a missing one makes the spawn itself
       // fail with an ENOENT that reads as a missing launcher. Said plainly here; a folder that exists but the sandbox account
@@ -822,15 +845,6 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
       const lease = await leaseFresh(leases, { ...got.marker, members }, deps.ownerSid!);
       mark("lease");
       if (!lease.ok) return refuse(lease.reason);
-      // Before this command's first stamp: whatever an earlier command of this process stamped on this account and never took off
-      // (its launcher killed, crashed or cut off before it ended) is let go. The account is ours alone now, so the release (this
-      // process's holds for it) is idempotent and takes nothing from a command that is running; a deny left naming a folder would
-      // keep the account out of everything under it (a launch refused with a working-folder error).
-      {
-        const leased = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
-        if (leased !== null) await deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", leased], { timeoutMs: 120_000 });
-        mark("clear");
-      }
       let runHome: string | null = null;
       let flight: PlanInFlight | null = null;
       try {
@@ -1002,13 +1016,17 @@ export function winFencedSpawner(o: { fence: MossFence; deps: WinFencedDeps; bot
           })();
           const ran = await runCommand({ ...r, env: minimalChildEnv() }, { shell: runShell, argv })
             .finally(() => { if (fenceWatch !== null) clearInterval(fenceWatch); });
-          // What was stamped late is this process's hold for this account: let go now the command has ended. So is what the command's
-          // own launch stamped when the command was ENDED from outside (a stop, a time limit): the launcher was killed with its job,
-          // so it never took its per-exec denies off, and a deny that names a folder (a coding session's whole MOSS home) would keep
-          // that account from entering any folder under it for every later command until the daemon ended (the hold is this process's).
-          if ((stampedLate || ran.kind === "timeout") && memberSid !== null) {
+          // What was stamped late is this process's hold for this account: let go now the command has ended.
+          if (stampedLate && memberSid !== null) {
             await deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", memberSid], { timeoutMs: 120_000 });
           }
+          // A command ended from outside (a stop, a time limit) had its launcher killed with its job, which never took its per-exec
+          // denies off; on some runs one of them (a whole-account deny on a folder above the scratch folder) stays and the account
+          // then can't enter any folder under it (the launcher's `cwd_unusable`, exit 27). srt-win has no reset for one account, so the
+          // account is marked: if its next command is refused that way, the command runs again on another account, and if that one
+          // starts, this account is left out of the pool for this engine run (one log line).
+          if (ran.kind === "timeout") dirtyAccounts.add(lease.principal);
+          else if (ran.kind === "exited" && ran.code === 27 && dirtyAccounts.delete(lease.principal)) suspects.set(r, lease.principal);
           mark("exec");
           if (ran.kind === "refused") return ran;
           let result = ran;
