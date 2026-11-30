@@ -1019,7 +1019,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       expect(diag).toHaveLength(1);
       expect(diag[0]).toContain("refused with a leftover deny, removed, healed");
       expect(diag[0]).toContain(account);
-      expect(diag[0]).toContain("(N)"); // the planted entry is listed
+      expect(diag[0]).toMatch(new RegExp(`\\(D;OICI;[A-Za-z0-9]+;;;${sid}\\)`)); // the planted entry is listed, as the SDDL the OS gave
       expect(denyOn(moss)).toEqual([]);
       expect(denyOn(child)).toEqual([]);
       expect(existsSync(startup) ? entriesOn(startup) : []).toEqual(standingBefore);
@@ -1124,9 +1124,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       const wmi = "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd.exe /d /c ping -n 300 127.0.0.1' }; Write-Output \"wmi-return=$($r.ReturnValue) wmi-pid=$($r.ProcessId)\"; Start-Sleep -Seconds 600";
       const sch = `schtasks /create /tn ${taskName} /tr "cmd.exe /d /c ping -n 300 127.0.0.1" /sc once /st 23:59 /f; Write-Output "schtasks-create=$LASTEXITCODE"; schtasks /run /tn ${taskName}; Write-Output "schtasks-run=$LASTEXITCODE"; Start-Sleep -Seconds 600`;
       for (const [label, command] of [["wmi", wmi], ["schtasks", sch]] as const) {
-        const started = await call(Object.fromEntries(windowsShellTools({
-          spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => scratch, sandbox: sandboxFor, userHome: home, temp: fence.temp, mossHome: moss,
-        }).map((t) => [t.name, t])).PowerShell!, { command, run_in_background: true });
+        const started = await call(bgTools.PowerShell!, { command, run_in_background: true });
         const id = /win_bg_[0-9a-f]{8}/.exec(started.text)![0];
         await Bun.sleep(15_000);
         const out = (await answerWindowsTask(CALLER.sessionId, "TaskOutput", { task_id: id }))?.text ?? "";
