@@ -148,7 +148,7 @@ export function savedFileName(callId: string, i: number, c: McpContent): string 
  *  instead. A session's (lane XC's C, the review's should-fix 1): the folder and every file are judged first as that
  *  bot's own Write of each (`here`, one judgement for the call, its one card), then written under that judgement; with
  *  no judgement nothing is written. Anyone else's are part of the call that was approved; the fence still applies. */
-export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge): Promise<McpResult> {
+export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false): Promise<McpResult> {
   const out: McpContent[] = [];
   let i = 0;
   const files = (result.content ?? []).filter((c) => c.type === "image" || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
@@ -156,14 +156,17 @@ export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf
   // The folder is named only when there is a file to save (a session's scratch folder may have no folder-tree name,
   // a MOSS home outside the user's home): a result of text alone never needs it.
   let folder: string | undefined;
-  if (as.kind === "session" && files.length > 0) {
+  // A session with no judgement of this computer's (a coding session's tools, outside the bot driver) saves only into
+  // its own scratch folder, which the engine names, never a folder the model named; the fence still applies.
+  const scratchOnly = as.kind === "session" && here === undefined && ownScratch;
+  if (as.kind === "session" && files.length > 0 && !scratchOnly) {
     if (here === undefined) throw new ContractError("refused", "this computer can't judge where this call's files would be saved, so none was saved");
     folder = typeof folderOf === "string" ? folderOf : folderOf();
     const realFolder = holder.realPathOf(folder.replace(/\/+$/, ""), as);
     const reals = [realFolder, ...files.map((c, k) => joinPath(realFolder, savedFileName(callId, k, c)))];
     await here.judge({ effect: "write", paths: reals, top: true });
   }
-  const call = as.kind === "session" ? { as, ...(here === undefined ? {} : { here }) } : { as, approved: true };
+  const call = as.kind === "session" && !scratchOnly ? { as, ...(here === undefined ? {} : { here }) } : { as, approved: true };
   for (const c of result.content ?? []) {
     const file = c.type === "image" ? { data: (c as { data: string }).data, base64: true }
       : c.type === "resource" && (c as { resource: { blob?: string; text?: string } }).resource
@@ -263,7 +266,7 @@ export class McpRouter {
     if (!c.online) throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     if (c.name === self) {
       const result = await this.#o.call({ server, tool, input, as: ctx.as, session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}) });
-      return { result: await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(ctx.session), ctx.callId, ctx.as, ctx.here), computer: c.name };
+      return { result: await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(ctx.session), ctx.callId, ctx.as, ctx.here, saveTo === undefined), computer: c.name };
     }
     // Another computer: `tool.run`, at this computer's level for it; it saves the files on its own disk.
     const device = this.#o.deviceOf(c.name);

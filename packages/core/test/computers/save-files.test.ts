@@ -35,3 +35,13 @@ test("a session's files with no judgement of this computer's: none saved", async
   await expect(saveFiles(holder, files, "home/Studio/designs", "call_5", as)).rejects.toThrow("none was saved");
   expect(written).toEqual([]);
 });
+
+test("a session with no judgement (a coding session's tools) saves into its own scratch folder only, never a named one", async () => {
+  const written: string[] = [];
+  const holder = { write: async (path: string, _d: unknown, call: { approved?: boolean }) => { written.push(`${path} ${call.approved === true}`); }, realPathOf: (p: string) => `/real/${p}` } as never;
+  const files: McpResult = { content: [{ type: "image", data: "AAAA", mimeType: "image/png" }] };
+  await saveFiles(holder, files, "home/Studio/.moss/scratch/s_code", "call_6", as, undefined, true);
+  expect(written).toEqual(["home/Studio/.moss/scratch/s_code/call_6-0.png true"]);
+  await expect(saveFiles(holder, files, "home/Studio/Documents", "call_7", as, undefined, false)).rejects.toThrow("none was saved");
+  expect(written).toHaveLength(1);
+});
