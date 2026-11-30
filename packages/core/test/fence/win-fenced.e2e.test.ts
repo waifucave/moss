@@ -961,7 +961,10 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // is refused entering the scratch folder (cwd_unusable) as the account; that account is healed on the spot (its explicit denies taken
     // off the MOSS home, then a launch in its scratch folder proves it) and the command runs once more on another account.
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
-    const named = ps("$u = Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' } | Select-Object -First 1; \"$($u.Name)|$($u.SID.Value)\"").split("|");
+    // Not the installed sandbox user (`SandboxUserSid`): srt-win's session grant on the scratch folder is written for that SID and rewrites
+    // that SID's entries on it, which would take a planted deny off at once (run 46421510139: 14 commands, none refused).
+    const installed = /SandboxUserSid\s+REG_SZ\s+(S-1-[0-9-]+)/i.exec(Bun.spawnSync(["reg", "query", "HKLM\\SOFTWARE\\sandbox-runtime", "/v", "SandboxUserSid"], { stdout: "pipe", stderr: "pipe" }).stdout.toString())?.[1] ?? "";
+    const named = ps(`$u = Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' -and $_.Name -notlike '*-e' -and $_.SID.Value -ne '${installed}' } | Select-Object -First 1; "$($u.Name)|$($u.SID.Value)"`).split("|");
     const [account, sid] = [named[0]!, named[1]!];
     expect(sid).toMatch(/^S-1-5-21-/);
     // The explicit DENY entries the account has on the MOSS home, read back from icacls (one line per entry, `<name>:(DENY)(OI)(CI)(...)`).
@@ -999,7 +1002,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
 
   test("what the heal rests on, asserted where it runs: a pool account's command can't create anything in the user's Temp or the journal's folder; a junction is a link to lstat; icacls /L on a junction leaves the target's deny", async () => {
     const fwd = (x: string) => x.replace(/\\/g, "/");
-    const run = (cmd: string) => Bun.spawnSync(["cmd", "/d", "/c", cmd], { stdout: "pipe", stderr: "pipe" });
+    const run = (args: string[]) => Bun.spawnSync(["cmd", "/d", "/c", ...args], { stdout: "pipe", stderr: "pipe" });
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
     // (a) The journal's folder is made by a command's first launch; then a pool account's own commands try to write in it and in Temp itself.
     expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok");
@@ -1026,7 +1029,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     mkdirSync(join(world, "target", "inner"), { recursive: true });
     mkdirSync(join(world, "plain", "inner"), { recursive: true });
     const junction = join(world, "swapped");
-    expect(run(`mklink /J "${junction}" "${join(world, "target")}"`).exitCode).toBe(0);
+    const made = run(["mklink", "/J", junction, join(world, "target")]);
+    expect(made.exitCode, `mklink said: ${made.stdout.toString()} ${made.stderr.toString()}`).toBe(0);
     try {
       expect(lstatSync(junction).isSymbolicLink()).toBe(true);
       expect(linkFreeUnder(junction, [world])).toBe(false);
@@ -1047,7 +1051,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       expect(denyOn(target), "icacls /remove:d /L on the junction took the target's deny off").toBe(true);
       Bun.spawnSync(["icacls", target, "/remove:d", `*${sid}`], { stdout: "pipe", stderr: "pipe" });
     } finally {
-      run(`rmdir "${junction}"`);
+      run(["rmdir", junction]);
       rmSync(world, { recursive: true, force: true });
     }
   }, 300_000);
