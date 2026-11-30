@@ -718,6 +718,47 @@ test("a plugin the host stopped on purpose (being removed) while it was listed: 
   }
 }, 15_000);
 
+test("a plugin removed while a relisting is in flight: the host closes its channel BEFORE it marks it stopped; no 'worker went' line, no failure line, no second listing", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
+  temps.push(folder);
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host", tools: { WebSearch: "preload", WebFetch: "preload" } })], { "moss/web": folder }, {}, { "moss/web": { granted: ["network:mcp.exa.ai", "network:public"] } });
+  let state: { state: string; reason?: string } = { state: "running" };
+  const watchers = new Set<(s: unknown) => void>();
+  let opens = 0;
+  const host = {
+    async openMcp(): Promise<McpChannel> {
+      opens++;
+      let closed = false;
+      const out = new Listeners<Record<string, unknown>>();
+      // The removal, in the host's order: the channel closes under the listing, the state still says running, and a moment later it says stopped.
+      let said = false;
+      setTimeout(() => { closed = true; }, 30);
+      return {
+        send() {}, onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn), close() { closed = true; },
+        // The listing sees the closed channel; the host marks the plugin stopped only a moment after that.
+        get closed() {
+          if (closed && !said) {
+            said = true;
+            setTimeout(() => { state = { state: "stopped", reason: "being removed" }; for (const w of watchers) w({ pluginId: "moss/web", crashes: 0, ...state }); }, 20);
+          }
+          return closed;
+        },
+      };
+    },
+    status: () => ({ pluginId: "moss/web", crashes: 0, ...state }) as never,
+    watch: (fn: (s: never) => void) => { watchers.add(fn as never); return () => { watchers.delete(fn as never); }; },
+  };
+  const logs: string[] = [];
+  const mcp = new PluginMcp({ registry, host: host as never, self: () => "Studio", log: (l) => logs.push(l) });
+  try {
+    await mcp.refresh();
+    expect(opens).toBe(1);
+    expect(logs.filter((l) => l.includes("worker went") || l.includes("listing again") || l.includes("couldn't be listed"))).toEqual([]);
+  } finally {
+    mcp.close();
+  }
+}, 15_000);
+
 test("the daemon stopping while a plugin's server is being listed (beginShutdown, then the host closes its channels): the listing ends quietly, no 'worker went' line, no second open", async () => {
   const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
   temps.push(folder);

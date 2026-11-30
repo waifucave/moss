@@ -320,6 +320,8 @@ export const MCP_FIRST_LISTING_WAIT_MS = 5_000;
  *  then the turn goes ahead without them (logged once per plugin) and the session is opened again with the tools when
  *  they arrive. This is a bound on the starting-plugin wait alone; the first-listing wait above keeps its own. No
  *  plugin starting, no wait. */
+/** How long a listing that failed with "closed" waits for the host to say why (a stop, a crash) before it reads the state. */
+const HOST_STATE_WAIT_MS = 250;
 export const MCP_STARTING_PLUGIN_WAIT_MS = 2_000;
 
 /** The plugins' `host` MCP servers for bots: listed, placed and called through the plugin host. */
@@ -668,6 +670,20 @@ export class PluginMcp {
     try { return this.#o.host.status?.(pluginId)?.state === "stopped"; } catch { return false; }
   }
 
+  /** Gives the host the instant it needs to say what happened to a plugin whose channel just closed: until its state changes (a stop
+   *  marks "stopped", a crash "restarting") or `HOST_STATE_WAIT_MS` passes. */
+  async #hostStateSettled(pluginId: string): Promise<void> {
+    const state = (): string | undefined => { try { return this.#o.host.status?.(pluginId)?.state; } catch { return undefined; } };
+    const before = state();
+    if (before === "stopped" || this.#o.host.watch === undefined) return;
+    await new Promise<void>((resolve) => {
+      let off: Unsubscribe | undefined;
+      const timer = setTimeout(done, HOST_STATE_WAIT_MS);
+      function done() { clearTimeout(timer); off?.(); resolve(); }
+      off = this.#o.host.watch!((s) => { if (s.pluginId === pluginId && s.state !== before) done(); });
+    });
+  }
+
   /** What the host says of a plugin that isn't running (`restarting: the worker failed: …`), for a log line. */
   #why(pluginId: string): string {
     try {
@@ -700,9 +716,18 @@ export class PluginMcp {
             if ((err as { code?: unknown } | null)?.code !== "closed" || this.#closed || this.#want.get(key) === undefined) throw err;
             // Stopped on purpose (being removed, switched off): nothing crashed, the server isn't wanted any more or its
             // last listing stands, so the listing ends quietly instead of retrying against a worker that won't come back.
-            if (this.#stoppedOnPurpose(c.pluginId)) return;
+            // The host closes a plugin's channels BEFORE it marks the plugin stopped, so a listing that fails with "closed" can
+            // see the plugin still "running" for an instant: the host's state is given that instant before it is read.
+            await this.#hostStateSettled(c.pluginId);
+            if (this.#stoppedOnPurpose(c.pluginId) || this.#closed || this.#want.get(key) === undefined) return;
             this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its plugin's worker went during the listing${this.#why(c.pluginId)}; listing again`);
-            listed = await this.#list(key, c);
+            try {
+              listed = await this.#list(key, c);
+            } catch (again) {
+              // Removed or switched off while the second listing ran: not a failure either.
+              if (this.#stoppedOnPurpose(c.pluginId)) return;
+              throw again;
+            }
           }
           if (this.#closed || this.#want.get(key) === undefined) return;
           const names = listed.tools.map((t) => t.name).join(", ");
