@@ -134,7 +134,8 @@ reach, because it needs something that isn't in a test run.
   - Windows (lane PW, `docs/windows-peer-folder.md` §7): built (Linux's rule checked by identity, the grant forgotten when
     idle, at the stop or at the next start), proven by unit tests and the `computers` unit's folder rows on the Windows job;
     the person learns of an unchecked folder from the holder's notice in the apps (`peer-folder-unchecked`,
-    `peer-folder-not-moved`); a restart of the engine takes the grant back. Owed: a way for the person to clear the unchecked list.
+    `peer-folder-not-moved`) and clears it from their terminal (`moss device folders clear <folder>`); a restart of the
+    engine takes the grant back. Owed: clearing it from the apps.
 - **A bot committing on another computer.** Every `.git` is denied whole to a peer's command, as to a local bot's
   sandboxed one; a commit is the outside-the-sandbox card on the bot's own computer only. A peer's form of that card
   (on the holder, run as the person there) is not built. One backlog item for both.

@@ -14,6 +14,11 @@
 //   moss device main set <name>      makes a computer the main one (`main.set`), after a y/N question: this computer at once
 //                                     (the person's own terminal), another computer on its own sealed card there. The way
 //                                     back after a main computer restarts with its peer off (lane XC 5c)
+//   moss device folders              the folders here (Windows) another computer's command left more in than MOSS could
+//                                     check (`computer.peerFolders`): no command from another computer gets them again
+//                                     until the person has looked
+//   moss device folders clear <folder>  one of them, looked at, leaves that list (`computer.peerFolders.clear`), after a
+//                                     y/N question
 //   moss device key reset <program>  a program here whose answer key was lost may register a new one
 //                                     (`device.programKey.reset`): its card, or a 10-minute window where nothing else
 //                                     of the person's could answer that card
@@ -40,7 +45,7 @@ export interface DeviceIo {
 
 export interface CliRun { code: number; output: string }
 
-export const DEVICE_USAGE = "usage: moss device pair [--join] | list | revoke <name> | main [set <name>] | key reset <moss|code|host>";
+export const DEVICE_USAGE = "usage: moss device pair [--join] | list | revoke <name> | main [set <name>] | folders [clear <folder>] | key reset <moss|code|host>";
 
 type PairingEvent = { pairingId?: string; step?: string; words?: string[]; peerName?: string; reason?: string };
 type PairingView = { pairingId: string; code?: string; qr?: string; words?: string[] };
@@ -82,6 +87,21 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
       return { code: 0, output: `removed ${plain(d.name)}` };
     }
     if (sub === "main") return await main(rest, conn, io);
+    if (sub === "folders") {
+      // Lane PW: the folders here another computer's command left unchecked (a Windows holder's list), and clearing one.
+      if (rest.length === 0) {
+        const r = await conn.request<{ unchecked: { path: string; why: string; at: number }[]; readable: boolean }>("computer.peerFolders", {});
+        if (!r.readable) return { code: 1, output: "MOSS can't read its list of these folders: no command from another computer gets any folder here until it can" };
+        if (r.unchecked.length === 0) return { code: 0, output: "no folder here is waiting for you to look at it" };
+        return { code: 0, output: r.unchecked.map((u) => `${plain(u.path, 300)}\n  ${plain(u.why, 300)}`).join("\n") };
+      }
+      if (rest[0] !== "clear" || rest.length !== 2) return { code: 2, output: DEVICE_USAGE };
+      const folder = rest[1]!;
+      const answer = io.ask === undefined ? undefined : await io.ask(`Have you looked at ${plain(folder, 300)}? Commands from your other computers may write it again. [y/N] `);
+      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "not cleared" };
+      const r = await conn.request<{ cleared: boolean }>("computer.peerFolders.clear", { path: folder });
+      return r.cleared ? { code: 0, output: `${plain(folder, 300)} is cleared: commands from your other computers may write it again` } : { code: 1, output: `${plain(folder, 300)} isn't on the list (see \`moss device folders\`)` };
+    }
     if (sub === "pair") return await pair(rest, conn, io);
     if (sub === "key") {
       // `moss device key reset <program>` (lane XC, xc-6b): a program here whose answer key was lost (reinstalled, its

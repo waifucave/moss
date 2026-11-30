@@ -3547,7 +3547,7 @@ if (import.meta.main) {
       process.exit(run.code);
     };
     const args = process.argv.slice(3);
-    if (args.length === 0 || !["pair", "list", "revoke", "main", "key"].includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
+    if (args.length === 0 || !["pair", "list", "revoke", "main", "folders", "key"].includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
     if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this computer: start it, then try again" });
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
     if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });

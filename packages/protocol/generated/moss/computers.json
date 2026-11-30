@@ -1611,6 +1611,96 @@
         ]
       }
     },
+    "computer.peerFolders": {
+      "doc": "The folders here that other computers' commands get no access to until the person has looked (Windows).",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "cli"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "unchecked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "path",
+                "why",
+                "at"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "readable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unchecked",
+          "readable"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "computer.peerFolders.clear": {
+      "doc": "From the person's terminal: a folder they have looked at leaves the unchecked list (other computers' commands may write it again).",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "cli"
+      ],
+      "userOnly": true,
+      "change": "sensitive",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cleared": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cleared"
+        ],
+        "additionalProperties": false
+      }
+    },
     "hold.list": {
       "doc": "A computer's holds and its user-working mark.",
       "owner": "J",

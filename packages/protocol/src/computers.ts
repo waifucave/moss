@@ -177,6 +177,20 @@ export const COMPUTERS_METHODS = {
     params: z.object({ name: ComputerName, to: ComputerName }), result: ChangeResult,
     doc: "Renames a computer in the tree; the old name stays as an alias.",
   }),
+  /** A Windows holder's folders that another computer's command left more in than MOSS could check (lane PW, the
+   *  unchecked list in `<mossHome>/run/peer-roots.json`): no later peer call gets one until the person clears it, from
+   *  their own terminal on this computer (`moss device folders`). Never a remote's or a peer's: this computer's own record. */
+  computerPeerFolders: defineMethod({
+    name: "computer.peerFolders", owner: "J", roles: ["cli"], userOnly: true,
+    params: Empty,
+    result: z.object({ unchecked: z.array(z.object({ path: z.string(), why: z.string(), at: Timestamp })), readable: z.boolean() }),
+    doc: "The folders here that other computers' commands get no access to until the person has looked (Windows).",
+  }),
+  computerPeerFoldersClear: defineMethod({
+    name: "computer.peerFolders.clear", owner: "J", roles: ["cli"], userOnly: true, change: "sensitive",
+    params: z.object({ path: z.string().min(1).max(4096) }), result: z.object({ cleared: z.boolean() }),
+    doc: "From the person's terminal: a folder they have looked at leaves the unchecked list (other computers' commands may write it again).",
+  }),
   holdList: defineMethod({
     name: "hold.list", owner: "J", roles: ["app", "layer"], capability: "computers.control",
     params: z.object({ computer: ComputerName }), result: z.object({ holds: z.array(HoldView), userWorking: z.boolean() }),

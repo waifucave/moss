@@ -15,6 +15,8 @@ import { MethodError, handler, requireUser, type MethodContext, type MethodHandl
 
 export interface ComputerMethodsDeps {
   registry: Pick<ComputerRegistry, "list" | "get" | "setLevel" | "rename" | "holds" | "userWorking">;
+  /** A Windows holder's unchecked peer folders (peer-roots-windows.ts); elsewhere none. */
+  peerFolders?: { unchecked(): readonly { path: string; why: string; at: number }[] | null; clearUnchecked(path: string): boolean };
 }
 
 /** The user in their own terminal (§5.1): a raise there needs no card. */
@@ -32,6 +34,17 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
     [M.computerList.name]: handler(M.computerList, () => ({ computers: registry.list() })),
 
     [M.computerGet.name]: handler(M.computerGet, (p) => ({ computer: must(p.name) })),
+
+    // Lane PW: the person's own terminal only (the server checks the role and `userOnly`; this checks the terminal again).
+    [M.computerPeerFolders.name]: handler(M.computerPeerFolders, (_p, ctx) => {
+      if (!inTerminal(ctx)) throw new MethodError(ERR.UNAUTHORIZED, "only the person's own terminal on this computer lists these folders");
+      const list = deps.peerFolders === undefined ? [] : deps.peerFolders.unchecked();
+      return { unchecked: (list ?? []).map((u) => ({ path: u.path, why: u.why, at: u.at })), readable: list !== null };
+    }),
+    [M.computerPeerFoldersClear.name]: handler(M.computerPeerFoldersClear, (p, ctx) => {
+      if (!inTerminal(ctx)) throw new MethodError(ERR.UNAUTHORIZED, "only the person's own terminal on this computer clears these folders");
+      return { cleared: deps.peerFolders?.clearUnchecked(p.path) ?? false };
+    }),
 
     [M.computerSetLevel.name]: handler(M.computerSetLevel, async (p, ctx): Promise<ChangeResult> => {
       requireUser(ctx, "change a computer's level");
