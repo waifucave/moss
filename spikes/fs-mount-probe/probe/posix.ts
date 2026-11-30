@@ -268,7 +268,9 @@ async function macos(): Promise<void> {
     const s = await nfsUp(NFS_SAFE, tmnt, 0, "runner");
     fact("mac.tcc.mount", brief(s.mount));
     fact("mac.tcc.freshBinaryRead", brief(await sh(`${BIN}/fsread ${tmnt}/stat.txt`, { timeoutMs: 20_000 })));
+    const sa = await nfsUp(NFS_SAFE);
     fact("mac.tcc.freshBinaryReadAsActor", brief(await sh(`${BIN}/fsread ${q(MNT)}/stat.txt`, { as: "actor", timeoutMs: 20_000 })));
+    await nfsDown(sa);
     fact("mac.tcc.log", brief(await sh(`log show --last 5m --style compact --predicate 'process == "tccd"' 2>/dev/null | grep -i -E "networkvolume|SystemPolicyNetwork|fsread" | tail -20`, { as: "root", timeoutMs: 60_000 }), 2500));
     fact("mac.tcc.systemDb", brief(await sh(`sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access where service like '%Volume%'" 2>&1 | head -20`, { as: "root", timeoutMs: 20_000 }), 1500));
     fact("mac.tcc.userDb", brief(await sh(`sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access where service like '%Volume%'" 2>&1 | head -20`, { timeoutMs: 20_000 }), 1500));
@@ -440,18 +442,19 @@ async function linux(): Promise<void> {
     const inside = (cmd: string) => `nsenter -t ${pid} -U -m --preserve-credentials -- /bin/bash -c ${q(cmd)}`;
     const looks: [string, As, string][] = [
       ["insideReads", "actor", inside(`cat ${MNT}/stat.txt; ls ${MNT} | head -3`)],
-      ["insideMountLine", "actor", inside(`grep fsprobe /proc/self/mountinfo`)],
+      ["insideMountLine", "actor", inside(`grep fuse.fsprobe /proc/self/mountinfo`)],
       ["outsideSameUserByPath", "actor", `ls -la ${q(MNT)}`],
-      ["outsideSameUserMountinfo", "actor", "grep -c fsprobe /proc/self/mountinfo"],
-      ["outsideSameUserProcMounts", "actor", "grep -c fsprobe /proc/mounts"],
-      ["outsideSameUserServerMountinfo", "actor", `grep fsprobe /proc/${pid}/mountinfo`],
+      ["outsideSameUserMountinfo", "actor", "grep -c fuse.fsprobe /proc/self/mountinfo"],
+      ["outsideSameUserProcMounts", "actor", "grep -c fuse.fsprobe /proc/mounts"],
+      ["outsideSameUserServerMountinfo", "actor", `grep fuse.fsprobe /proc/${pid}/mountinfo`],
       ["outsideSameUserViaProcRoot", "actor", `ls /proc/${pid}/root${MNT} 2>&1 | head -3`],
       ["otherUserViaProcRoot", "runner", `ls /proc/${pid}/root${MNT} 2>&1 | head -3`],
       ["rootViaProcRoot", "root", `ls /proc/${pid}/root${MNT} 2>&1 | head -3`],
-      ["outsideDf", "actor", "df -k | grep -c fsprobe"],
+      ["outsideDf", "actor", "df -k 2>&1 | grep -c -F /home/fsprobe/"],
     ];
     for (const [name, as, cmd] of looks) fact(`linux.userns.visibility.${name}`, brief(await sh(cmd, { as, timeoutMs: 20_000 })));
     fact("linux.userns.bwrapCarriesMount", brief(await sh(inside(`${BWRAP_ARGS(SCRATCH)} /bin/sh -c 'cat ${MNT}/stat.txt && echo bw > ${MNT}/bw.txt && echo wrote'`) + ` ; cat ${q(FAR)}/bw.txt`, { as: "actor", timeoutMs: 30_000 }), 600));
+    fact("linux.userns.bwrapWriteDiag", brief(await sh(inside(`id; ls -ln ${MNT} | head -3; touch ${MNT}/plain.txt && echo plain-ok; ${BWRAP_ARGS(SCRATCH)} /bin/sh -c 'id; touch ${MNT}/inbw.txt && echo bw-ok'; bwrap --die-with-parent --unshare-pid --unshare-net --cap-drop ALL --ro-bind / / --dev /dev --proc /proc --bind ${SCRATCH} ${SCRATCH} -- /bin/sh -c 'touch ${MNT}/nouserns.txt && echo nouserns-ok'`), { as: "actor", timeoutMs: 30_000 }), 900));
     fact("linux.userns.bwrapExecNoexec", brief(await sh(inside(`printf '#!/bin/sh\\necho ran\\n' > ${MNT}/x.sh; chmod +x ${MNT}/x.sh; ${BWRAP_ARGS(SCRATCH)} ${MNT}/x.sh`), { as: "actor", timeoutMs: 30_000 })));
     fact("linux.userns.walkerDescends", brief(await sh(inside(`echo all=$(find ${SCRATCH} | wc -l) xdev=$(find ${SCRATCH} -xdev | wc -l)`), { as: "actor", timeoutMs: 60_000 })));
     // Freeze the server: who hangs, inside and outside the namespace.
@@ -466,7 +469,7 @@ async function linux(): Promise<void> {
         { as: "actor", name: "outsideViaProcRoot", cmd: `ls /proc/${pid}/root${MNT}` },
       ],
       recover: [
-        { as: "actor", name: "nsGoneAfterServerKilled", cmd: `ps -o pid,stat,comm --ppid ${pid} 2>&1; grep -l fsprobe /proc/[0-9]*/mountinfo 2>/dev/null | head -5; echo end` },
+        { as: "actor", name: "nsGoneAfterServerKilled", cmd: `ps -o pid,stat,comm --ppid ${pid} 2>&1; grep -l fuse.fsprobe /proc/[0-9]*/mountinfo 2>/dev/null | head -5; echo end` },
       ],
     });
   });
@@ -490,7 +493,7 @@ async function linux(): Promise<void> {
       ["sameUserByPath", "actor", `ls ${q(MNT2)} | head -3`],
       ["otherUserByPath", "runner", `ls ${q(MNT2)} 2>&1 | head -3`],
       ["rootByPath", "root", `ls ${q(MNT2)} 2>&1 | head -3`],
-      ["otherUserProcMounts", "runner", `grep fsprobe /proc/mounts`],
+      ["otherUserProcMounts", "runner", `grep fuse.fsprobe /proc/mounts`],
       ["bwrapSeesIt", "actor", `${BWRAP_ARGS(SCRATCH)} /bin/sh -c 'cat ${MNT2}/stat.txt && echo bw2 > ${MNT2}/bw2.txt && echo wrote'; cat ${q(FAR)}/bw2.txt`],
       ["walkerDescends", "actor", `echo all=$(find ${q(SCRATCH)} 2>/dev/null | wc -l) xdev=$(find ${q(SCRATCH)} -xdev | wc -l)`],
       ["fusectlAbortFile", "actor", "ls -l /sys/fs/fuse/connections/*/abort 2>&1 | head -3"],
@@ -531,16 +534,16 @@ async function linux(): Promise<void> {
       recover: [],
     });
     // Kill a blocked reader, and take the mount away while the server is frozen.
-    const s2 = await up();
-    await sh(`kill -STOP ${s2.a.pid}`, { as: "root" });
+    const s2 = await up(30_000);
     const r = bg(`cat ${q(MNT2)}/fresh3/r.bin | wc -c`, "actor");
     await sleep(3000);
+    await sh(`kill -STOP ${s2.a.pid}`, { as: "root" });
     const readers = (await sh(`pgrep -u ${ACTOR} -x cat`)).out.trim().split("\n").filter(Boolean);
     const t = performance.now();
     await sh(`kill -9 ${readers.join(" ")}`, { as: "root" });
     await sleep(1000);
     fact("linux.host.killBlockedReader", { readers, killedPids: readers, stillThere: (await sh(`ps -o pid,stat,wchan:30,comm -p ${readers.join(",") || 1}`)).out.trim(), ms: Math.round(performance.now() - t), pipeline: r.done ?? "running" });
-    fact("linux.host.lazyUnmountWhileFrozen", brief(await sh(`fusermount3 -u -z ${q(MNT2)}; grep -c fsprobe /proc/self/mountinfo`, { as: "actor", timeoutMs: 20_000 })));
+    fact("linux.host.lazyUnmountWhileFrozen", brief(await sh(`fusermount3 -u -z ${q(MNT2)}; grep -c fuse.fsprobe /proc/self/mountinfo`, { as: "actor", timeoutMs: 20_000 })));
     fact("linux.host.dfAfterLazyUnmount", brief(await sh("df -k | wc -l", { as: "actor", timeoutMs: 5000 })));
     await sh(`kill -CONT ${s2.a.pid}; sleep 1; kill -9 ${s2.a.pid}`, { as: "root" });
     // Kill the server under a read in flight.
@@ -549,7 +552,7 @@ async function linux(): Promise<void> {
     await sleep(3000);
     await sh(`kill -9 ${s3.a.pid}`, { as: "root" });
     const d = await rd.wait(10_000);
-    fact("linux.host.killServer", { reader: d ?? "still blocked after 10 s", newOp: brief(await sh(`stat ${q(MNT2)}/stat.txt`, { as: "actor", timeoutMs: 5000 })), left: brief(await sh(`grep fsprobe /proc/self/mountinfo`, { as: "actor" })), cleanup: brief(await sh(`fusermount3 -u ${q(MNT2)} && echo unmounted`, { as: "actor", timeoutMs: 10_000 })) });
+    fact("linux.host.killServer", { reader: d ?? "still blocked after 10 s", newOp: brief(await sh(`stat ${q(MNT2)}/stat.txt`, { as: "actor", timeoutMs: 5000 })), left: brief(await sh(`grep fuse.fsprobe /proc/self/mountinfo`, { as: "actor" })), cleanup: brief(await sh(`fusermount3 -u ${q(MNT2)} && echo unmounted`, { as: "actor", timeoutMs: 10_000 })) });
   });
 }
 

@@ -124,7 +124,7 @@ Section 'win.projfs.storage' {
   Fact 'win.projfs.listing' (Run "(Get-ChildItem '$root').Name -join ','")
   $steps = [ordered]@{
     read1MiBMiddle = "`$f=[IO.File]::OpenRead('$root\big200'); [void]`$f.Seek(100MB,'Begin'); `$b=New-Object byte[] (1MB); `$n=`$f.Read(`$b,0,`$b.Length); `$f.Close(); `$n"
-    read200MB = "(Get-FileHash '$root\big200').Hash.Substring(0,8)"
+    read200MB = "`$f=[IO.File]::OpenRead('$root\big200'); `$b=New-Object byte[] (4MB); `$t=0; while((`$n=`$f.Read(`$b,0,`$b.Length)) -gt 0){`$t+=`$n}; `$f.Close(); `$t"
     grep2000 = "(findstr /s /m needle '$root\small\*.txt' | Measure-Object).Count"
     write200MB = "`$b=New-Object byte[] (200MB); [IO.File]::WriteAllBytes('$root\w200', `$b); (Get-Item '$root\w200').Length; Test-Path '$far\w200'"
   }
@@ -145,7 +145,7 @@ Section 'win.projfs.storage' {
   Fact 'win.projfs.remoteChange' @{ readBefore = (Run "Get-Content '$root\co.txt'"); listedOnly = (Run "Get-Content '$root\co2.txt'") }
   # The provider gone (its computer offline): what is still readable.
   StopProvider $p
-  Fact 'win.projfs.providerStopped' @{ hydrated = (Run "(Get-FileHash '$root\big200').Hash.Substring(0,8)"); placeholderOnly = (Run "Get-Content '$root\fresh\r.bin' -TotalCount 1 | Out-Null; 'read'"); listing = (Run "(Get-ChildItem '$root').Count"); localDeltaMB = (MB ($base - (FreeC))) }
+  Fact 'win.projfs.providerStopped' @{ hydrated = (Run "`$f=[IO.File]::OpenRead('$root\big200'); `$b=New-Object byte[] (4MB); `$t=0; while((`$n=`$f.Read(`$b,0,`$b.Length)) -gt 0){`$t+=`$n}; `$f.Close(); `$t"); placeholderOnly = (Run "Get-Content '$root\fresh\r.bin' -TotalCount 1 | Out-Null; 'read'"); listing = (Run "(Get-ChildItem '$root').Count"); localDeltaMB = (MB ($base - (FreeC))) }
   # The only way a change reaches a hydrated file: the provider asks ProjFS to refresh it.
   Fact 'win.projfs.update' (Brief (& $pf update $root $far 'co.txt') 300)
   $p = StartProvider

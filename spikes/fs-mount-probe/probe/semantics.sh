@@ -18,8 +18,8 @@ try mkdir          sh -c 'mkdir -p d1/d2/d3 && ls -d d1/d2/d3'
 try rmdir_nonempty sh -c 'touch d1/f && rmdir d1'
 try delete         sh -c 'rm -r d1 excl.txt && ls'
 try spaces_unicode sh -c 'printf u > "a file é 日本.txt" && ls && ls "$0" | grep -c "日本"' "$B/sem"
-try stat_size_mode sh -c 'printf 12345 > s.txt && chmod 640 s.txt && touch -t 202001020304 s.txt && (stat -f "%z %Lp %Sm" s.txt 2>/dev/null || stat -c "%s %a %y" s.txt)'
-try stat_on_far    sh -c '(stat -f "%z %Lp" "$0" 2>/dev/null || stat -c "%s %a" "$0")' "$B/sem/s.txt"
+try stat_size_mode sh -c 'printf 12345 > s.txt && chmod 640 s.txt && touch -t 202001020304 s.txt && (stat -c "%s %a %y" s.txt 2>/dev/null || stat -f "%z %Lp %Sm" s.txt)'
+try stat_on_far    sh -c '(stat -c "%s %a" "$0" 2>/dev/null || stat -f "%z %Lp" "$0")' "$B/sem/s.txt"
 # A 300 KB binary, through and back.
 head -c 307200 /dev/urandom > /tmp/fsprobe-bin.$$ 2>/dev/null
 try binary_300k    sh -c 'cp "$0" bin.dat && cmp "$0" bin.dat && cmp "$0" "$1" && echo same' /tmp/fsprobe-bin.$$ "$B/sem/bin.dat"
