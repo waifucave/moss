@@ -630,6 +630,21 @@ jobs:
           test ! -e /usr/bin/moss
           test ! -e /etc/apparmor.d/moss-app
 
+      # The bot sandbox on a STOCK Ubuntu (lane MQ, mq-15): this job never lifts `kernel.apparmor_restrict_unprivileged_userns` (every
+      # other Linux job does, for Chromium's and bubblewrap's sake), so the debs are proven under the settings a person's Ubuntu has. The
+      # sysctl must be 1 before the install and still 1 after; as the runner's own (ordinary) user the engine's fence runs a command,
+      # writes its folder, can't write outside it and refuses a held name (scripts/release/stock-sandbox-check.ts).
+      - name: The bot sandbox on stock Ubuntu (the restriction stays on)
+        run: |
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the start"; exit 1; }
+          version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
+          sudo apt-get install -y -qq "./apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb" "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
+          status=0
+          bun scripts/release/stock-sandbox-check.ts || status=$?
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the end"; exit 1; }
+          sudo apt-get remove -y -qq moss moss-code
+          exit $status
+
       # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time.
       - name: Install both rpms in Fedora, check them, and remove them one at a time
         run: |
