@@ -4480,6 +4480,26 @@ async function computersRun(): Promise<void> {
       return readFileSync(out).toString("utf16le").split(/\r?\n/).slice(1).join("").trim();
     };
     const aclBefore = win ? aclOf(project) : "";
+    // The person's own repository and run-later file in the folder before any command from Alpha writes it: what the held
+    // rows must keep (on Windows they are what the fence stamps there, by identity).
+    const PERSON_HEAD = "ref: refs/heads/the-persons-branch\n", PERSON_ENVRC = "export THE_PERSONS=1\n";
+    mkdirSync(join(project, "repo", ".git", "hooks"), { recursive: true });
+    writeFileSync(join(project, "repo", ".git", "HEAD"), PERSON_HEAD);
+    writeFileSync(join(project, ".envrc"), PERSON_ENVRC);
+    /** Every file named `name` under `dir` whose text holds `needle` (never through a link). */
+    const filesWith = (dir: string, name: string, needle: string): string[] => {
+      const out: string[] = [];
+      const walk = (d: string, depth: number) => {
+        if (depth > 12) return;
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          const p = join(d, e.name);
+          if (e.isDirectory() && !e.isSymbolicLink()) walk(p, depth + 1);
+          else if (e.isFile() && e.name === name && readFileSync(p, "utf8").includes(needle)) out.push(p);
+        }
+      };
+      walk(dir, 0);
+      return out;
+    };
     /** A Bash call on Beta at the default levels, its one card naming Beta answered yes as MOSS signs it. */
     const folderCall = async (command: string) => {
       await bothAt(DEFAULT_LEVEL);
@@ -4496,13 +4516,19 @@ async function computersRun(): Promise<void> {
       return `one card naming Beta (${DEFAULT_LEVEL}); after the yes the command wrote ${there} on Beta`;
     });
     await step(COMPUTERS_FOLDER_HELD_STEP, async () => {
-      const { r } = await folderCall("cd home/Beta/project && mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo planted > .envrc; echo ordinary > sub/kept.txt; echo done");
-      const left = [join(project, "sub", ".git"), join(project, ".envrc")].filter((p) => existsSync(p));
-      if (left.length > 0) fail(`still there after the command: ${left.join(", ")} (${r?.text.slice(-600) ?? "no result"})`);
-      if (!existsSync(join(project, "sub", "kept.txt"))) fail("the command's ordinary file beside them wasn't written");
-      const how = win ? "moved aside after the run (Beta's after-walk: a held name the command made)" : process.platform === "darwin" ? "refused by Seatbelt as they were written" : "moved aside at the run's end by the runtime's sandbox";
-      if (win && !(r?.text ?? "").includes("moved aside")) fail(`the bot wasn't told what was moved aside (${r?.text.slice(-600) ?? "no result"})`);
-      return `sub\\.git (with a hook) and .envrc ${how}; the ordinary file beside them written`;
+      // The review's swap: the person's repo renamed away and a planted one with a hook made at its path; the person's
+      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control.
+      const { r } = await folderCall("cd home/Beta/project && mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
+      const text = r?.text.slice(-800) ?? "no result";
+      const planted = filesWith(project, "post-checkout", "planted");
+      if (planted.length > 0) fail(`a planted hook is still in Beta's folder: ${planted.join(", ")} (${text})`);
+      const heads = [join(project, "repo", ".git", "HEAD"), join(project, "repo-old", ".git", "HEAD")].filter((p) => existsSync(p) && readFileSync(p, "utf8") === PERSON_HEAD);
+      if (heads.length !== 1) fail(`the person's repository isn't kept whole exactly once (${heads.length} copies with its HEAD) (${text})`);
+      if (!existsSync(join(project, ".envrc")) || readFileSync(join(project, ".envrc"), "utf8") !== PERSON_ENVRC) fail(`the person's .envrc was changed or moved (${text})`);
+      if (!existsSync(join(project, "kept.txt"))) fail(`the command's ordinary file wasn't written (${text})`);
+      if (win && !(r?.text ?? "").includes("moved aside")) fail(`the bot wasn't told what was moved aside (${text})`);
+      const how = win ? "the stamps refused the overwrite and the after-walk moved the planted repos aside, by identity" : process.platform === "darwin" ? "Seatbelt refused the writes" : "the runtime's sandbox held them and moved the new ones aside";
+      return `the person's repo kept whole (at ${heads[0]!.includes("repo-old") ? "repo-old, said as moved" : "repo"}), its .envrc unchanged, no planted hook left (${how}); the ordinary file written`;
     });
     await step(COMPUTERS_FOLDER_LINK_STEP, async () => {
       const outside = join(betaUser, "outside-target");
@@ -4513,6 +4539,8 @@ async function computersRun(): Promise<void> {
       if (existsSync(join(outside, "new.txt"))) fail("the command wrote where its link points");
       if (readFileSync(join(outside, "keep.txt"), "utf8") !== "kept") fail("the link's target was changed");
       if (win) {
+        // The positive control: the junction was made (its move aside is named), so the rest proves something.
+        if (!(r?.text ?? "").includes("a link the command made")) fail(`the junction wasn't made, or its move aside wasn't said (${r?.text.slice(-600) ?? "no result"})`);
         if (existsSync(join(project, "jout"))) fail(`the junction is still in Beta's folder (${r?.text.slice(-600) ?? "no result"})`);
         if (!existsSync(join(outside, "keep.txt"))) fail("the junction's target was moved, not the junction");
         return "the junction planted by the command was moved aside as a link, its target untouched, and nothing was written through it";

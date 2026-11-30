@@ -252,6 +252,21 @@ describe("the after-walk (§2.3, §3)", () => {
     expect(fs.idOf(a.moved[0]!.to)).toBe(id);
   });
 
+  test("a folder held whole, moved by a rename above it: said as moved, never walked, the person's repos inside it untouched", () => {
+    const fs = world();
+    for (let i = 0; i < 6; i++) fs.file(`${ROOT}\\docs\\d${i}\\x.md`);
+    fs.file(`${ROOT}\\docs\\d5\\inner\\.git\\HEAD`);
+    const s = start(fs, { budget: 8 });
+    const whole = [...s.whole].map((w) => s.held.get(w)!.path).filter((w) => w.startsWith(`${ROOT}\\docs\\`));
+    expect(whole.length).toBeGreaterThan(0);
+    fs.rename(`${ROOT}\\docs`, `${ROOT}\\docs-moved`);
+    const a = after(s, fs);
+    expect(a.moved).toEqual([]);
+    expect(a.unchecked).toEqual([]);
+    for (const w of whole) expect(a.said).toContain(`moss: ${w} was moved to ${w.replace("\\docs\\", "\\docs-moved\\")} by the command`);
+    expect(fs.exists(`${ROOT}\\docs-moved\\d5\\inner\\.git\\HEAD`)).toBe(true);
+  });
+
   test("a held entry that is simply gone is said", () => {
     const fs = world();
     const s = start(fs);

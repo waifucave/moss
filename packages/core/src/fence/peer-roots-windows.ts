@@ -186,11 +186,13 @@ export class PeerRoots {
   roots(): readonly PeerRootRecord[] { return this.#read()?.roots ?? []; }
 
   /** Forgets one peer-only root now (in its folder's queue), unless a command in flight opens it. */
-  async forget(path: string): Promise<boolean> {
+  async forget(path: string, o: { idleBefore?: number } = {}): Promise<boolean> {
     return this.withFolder(path, async () => {
       const s = this.#read();
       const rec = s?.roots.find((r) => same(r.path, path));
       if (s === null || rec === undefined) return false;
+      // An idle forget looks at the last call again in the folder's queue: a call that ran meanwhile keeps it.
+      if (o.idleBefore !== undefined && !rec.wasRoot && rec.last > o.idleBefore) return false;
       if (rec.wasRoot) { s.roots = s.roots.filter((r) => r !== rec); this.#write(s); return true; }
       if ((this.#o.inFlight?.() ?? []).some((p) => pathWithin(p, path, "windows") || pathWithin(path, p, "windows"))) return false;
       const r = await this.#o.exec([this.#o.launcher, "acl", "forget", "--json", path], { timeoutMs: 600_000 });
@@ -209,7 +211,7 @@ export class PeerRoots {
   async tick(all = false): Promise<void> {
     const idle = this.#o.idleMs ?? PEER_ROOT_IDLE_MS;
     const at = this.#now();
-    for (const r of this.roots()) if (r.wasRoot || all || at - r.last >= idle) await this.forget(r.path);
+    for (const r of this.roots()) if (r.wasRoot || all || at - r.last >= idle) await this.forget(r.path, all ? {} : { idleBefore: at - idle });
   }
 
   /** At the engine's start, before any peer call: a root recorded by an engine that stopped without its forgets (a
