@@ -12,6 +12,9 @@
 //   takes the tree's direct path instead (the owner's item 89): the files go holder to holder.
 // * A computer that is off answers `computer_offline` at once.
 import { fenceParam, type ActFence } from "./fencing";
+import { existsSync, realpathSync } from "node:fs";
+import { secretReadPlaces } from "../contracts/fence";
+import { pathWithin } from "../fence/fold";
 import type { Caller, Level, SessionKind, SignedCardAnswer } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
@@ -270,18 +273,11 @@ export class TreeTools {
     const timeoutMs = num(i.timeout);
     const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }) };
     const output = ctx.onOutput ?? (() => {});
+    // A command in this computer's folders is never run here for a session: it runs in the session's own shell, under
+    // the runtime's sandbox and the approval check (tree/route.ts routes it there). The node's executor serves only
+    // another computer's judged calls (tree/service.ts); reaching it here would skip the level and the secret places.
     if (loc.computer === this.#o.directory.self()) {
-      const local = this.#o.local;
-      if (!local) throw new ContractError("refused", "this computer has no executor for Bash on the folder tree");
-      const real = await local.holder.realFolder(cwd, { as });
-      const abort = new AbortController();
-      const off = ctx.signal ? onAbort(ctx.signal, () => abort.abort()) : () => {};
-      try {
-        const r = await local.executor.run("Bash", input, { as, session: ctx.session, callId: ctx.callId, cwd: real, treeCwd: cwd, signal: abort.signal, output });
-        return { ...r, computer: loc.computer, cwd };
-      } finally {
-        off();
-      }
+      throw new ContractError("refused", `a command in this computer's folders (${cwd}) runs in the session's own shell, not through the folder tree; run it again`);
     }
     // Another computer: `tool.run` over the link, at the calling computer's level for it.
     const device = this.#o.deviceOf(loc.computer);
@@ -322,6 +318,25 @@ export class TreeTools {
       ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
     };
     const verb = d.move ? "mv" : "cp";
+    // This computer's secret places (keys, cloud credentials, sign-ins): never read or changed by a bot's transfer, as
+    // its own shell and file tools can't (the sandbox's secret reads, the file fence); the holder judges only a peer.
+    const local = this.#o.local;
+    if (local !== undefined) {
+      const places = secretReadPlaces(local.holder.os, local.holder.home).map((p) => p.path);
+      for (const end of [d.from, d.to]) {
+        if (tree.computersFor([end])[0] !== this.#o.directory.self()) continue;
+        // A path the holder can't name throws its own refusal here: never a skipped check.
+        const real = local.holder.realPathOf(end, as);
+        // Through any link on the way, as the holder's read would follow it (a path not there yet: as written).
+        const resolved = realOr(real);
+        const os = local.holder.os;
+        const inside = places.find((p) => pathWithin(real, p, os) || pathWithin(resolved, p, os) || pathWithin(resolved, realOr(p), os));
+        if (inside !== undefined) return { output: `${verb}: ${end} is in a place no bot reads or changes on this computer (${inside})`, isError: true, computer, cwd };
+        // A source folder that holds one (`cp -r home/<This> …`) would carry it away whole.
+        const holds = end === d.from ? places.find((p) => existsSync(p) && (pathWithin(p, real, os) || pathWithin(realOr(p), resolved, os))) : undefined;
+        if (holds !== undefined) return { output: `${verb}: ${end} holds a place no bot reads on this computer (${holds}); copy the folders inside it you need instead`, isError: true, computer, cwd };
+      }
+    }
     const src = await tree.stat(d.from, opts);
     if (!src) return { output: `${verb}: ${d.from}: No such file or directory`, isError: true, computer, cwd };
     if (!d.move && src.type === "dir" && !d.recursive) return { output: `cp: ${d.from} is a directory (not copied)`, isError: true, computer, cwd };
@@ -334,6 +349,11 @@ export class TreeTools {
     else await tree.copy(d.from, to, opts);
     return { output: "", isError: false, computer, cwd };
   }
+}
+
+/** A path's real path, or the path when it isn't there. */
+function realOr(p: string): string {
+  try { return realpathSync.native(p); } catch { return p; }
 }
 
 function str(v: unknown, name: string, allowEmpty = false): string {

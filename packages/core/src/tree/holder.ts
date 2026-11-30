@@ -222,6 +222,11 @@ export class LocalHolder implements Holder {
   }
 
   /** This computer's name in the tree. */
+  /** The home folder `home/<name>/` is. */
+  get home(): string {
+    return this.#o.home;
+  }
+
   get name(): string {
     return this.#o.name();
   }

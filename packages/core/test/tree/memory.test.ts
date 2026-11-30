@@ -68,8 +68,9 @@ describe("home/memory", () => {
     const ctx = { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: "c1", cwd: "home/memory" };
     expect((await studio.node.tools.run("Write", { file_path: "notes/today.md", content: "tea\n" }, ctx)).isError).toBe(false);
     expect((await studio.node.tools.run("Read", { file_path: "notes/today.md" }, ctx)).output).toBe("     1\ttea");
+    // Lane XC's C: a command in this computer's folders runs in the session's own shell, never through the tree.
     const bash = await studio.node.tools.run("Bash", { command: process.platform === "win32" ? "type MEMORY.md" : "cat MEMORY.md" }, { ...ctx, callId: "c2" });
-    expect(JSON.stringify(bash.output)).toContain("# Alpha");
+    expect([bash.isError, JSON.stringify(bash.output).includes("runs in the session's own shell")]).toEqual([true, true]);
     await t.move("home/memory/notes/today.md", "home/memory/notes/yesterday.md", { as: ALPHA });
     await t.remove("home/memory/notes/yesterday.md", { as: ALPHA });
     // Lane H's sync was told of each change, by the path in the memory folder.
