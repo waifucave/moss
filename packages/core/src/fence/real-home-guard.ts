@@ -1,12 +1,12 @@
+// NOTE for whoever comes next: under Bun, `os.userInfo().homedir` and `os.homedir()` BOTH follow `$HOME`; the account's real home comes only from the password database.
 // A test process never makes a folder or a file in the account's REAL home (lane MQ, mq-17): the places the fence makes first (holder folders, login-start folders
 // and empty files) are paths under the home, and a unit test that draws a sandbox against `os.homedir()` would otherwise make them in the developer's own home
 // (the owner's `~/.oh-my-zsh` and `iTerm2/Scripts`, born by a compiled entry run with the real HOME). The account's home is the password database's
 // (the password database's, never `$HOME`, which a test may point at a throwaway): a throwaway home is never refused.
 // "A test process" is one that loaded the UNIT-test preload (`MOSS_UNIT_TEST_PRELOAD`, set by test/preload.ts for exactly this). An acceptance daemon carries the keychain
 // and home markers too, but it must behave like the product and is not the owner's-Mac hazard (it refuses to start without a throwaway home).
-import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
-import { userInfo } from "node:os";
+import { accountHome } from "../startup-guard";
 
 /** Test seam: the account's home, instead of the password database's. */
 let accountHomeOverride: string | undefined;
@@ -15,7 +15,7 @@ let cached: string[] | undefined;
 
 /** The account's home from the PASSWORD DATABASE, never from `$HOME` and never from `os.userInfo()`: Bun's `os.userInfo().homedir` (and `os.homedir()`) follow `$HOME`
  *  (measured: `HOME=/tmp/x bun -e 'os.userInfo().homedir'` prints `/tmp/x`), so a process whose `$HOME` is a throwaway (an acceptance daemon's peer home) would take
- *  that throwaway for the account's home and refuse its own. Linux reads `/etc/passwd` by uid; macOS asks `dscl` once. Unknown means no guard. */
+ *  that throwaway for the account's home and refuse its own. macOS: `accountHome()` (`getpwuid` through FFI, startup-guard.ts). Linux: `/etc/passwd` by uid, enough for a test-only guard; an account that lives in a directory service is unknown, and unknown means no guard. */
 function accountHomes(): string[] {
   if (cached !== undefined) return cached;
   let h: string | undefined = accountHomeOverride;
@@ -28,9 +28,7 @@ function accountHomes(): string[] {
           if (f[2] === String(uid)) { h = f[5]; break; }
         }
       } else if (process.platform === "darwin") {
-        const r = spawnSync("/usr/bin/dscl", [".", "-read", `/Users/${userInfo().username}`, "NFSHomeDirectory"], { encoding: "utf8", timeout: 5000 });
-        const m = /NFSHomeDirectory:\s*(\S.*)$/m.exec(r.stdout ?? "");
-        if (m !== null) h = m[1]!.trim();
+        h = accountHome(); // getpwuid(getuid())->pw_dir through FFI (startup-guard.ts, the keychain guard's own)
       }
     } catch { h = undefined; }
   }
