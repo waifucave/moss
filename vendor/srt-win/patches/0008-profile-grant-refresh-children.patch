@@ -19,7 +19,9 @@ exclusion is a container, and what is in it is looked at the same way). Only all
 no recorded path is touched, nothing is removed, a reparse point or cloud placeholder is skipped as in a full run,
 and an object owned by anyone but the calling user, Administrators or SYSTEM is skipped (read from the handle that
 is then stamped). With `--only PATH` (repeatable) only those paths and what is beneath them are looked
-at: MOSS names the folders it saw appear, so a folder of its own state made meanwhile is never granted by a refresh. A directory granted whole is checked against the recorded exclusions as a session read grant is,
+at: MOSS names the folders it saw appear, so a folder of its own state made meanwhile is never granted by a refresh.
+With `--skip PATH` (repeatable) nothing at or beneath that path is looked at, named or not (MOSS passes its own
+home); a skipped path that cannot be resolved fails the run, and one that is the profile itself is refused. A directory granted whole is checked against the recorded exclusions as a session read grant is,
 a container or file against being at or inside one. The new paths are recorded before the first entry, as a full
 run records them, so `profile forget` removes them. It runs under the profile lock (a session grant meanwhile
 waits, exit 25) and while sessions run (no exit 24): it adds no exclusion, so no session's check changes. A
@@ -27,10 +29,10 @@ recorded container whose object was removed and made again is named, and nothing
 `stamp` takes an optional owner list; a full run passes none and is unchanged.
 
 diff --git a/src/cli.rs b/src/cli.rs
-index 40ba00e..cce860d 100644
+index 40ba00e..2eb3dd3 100644
 --- a/src/cli.rs
 +++ b/src/cli.rs
-@@ -486,6 +486,26 @@ enum ProfileCmd {
+@@ -486,6 +486,31 @@ enum ProfileCmd {
          /// `--exclude`: drop them all).
          #[arg(long)]
          replace_excludes: bool,
@@ -54,10 +56,15 @@ index 40ba00e..cce860d 100644
 +        /// beneath them (repeatable; the new objects the caller saw).
 +        #[arg(long = "only", value_name = "PATH", requires = "refresh_children")]
 +        only: Vec<String>,
++        /// With `--refresh-children`: nothing at or beneath this path is
++        /// looked at, named or not (repeatable; the caller's own state). A
++        /// path that cannot be resolved fails the run.
++        #[arg(long = "skip", value_name = "PATH", requires = "refresh_children")]
++        skip: Vec<String>,
          /// Print the result as one JSON object on stdout:
          /// `{profile, list_version, complete, containers, granted,
          /// files, denied, placeholders, writes, unchanged, removed,
-@@ -2584,6 +2604,74 @@ fn run(cli: Cli, args: &[OsString]) -> anyhow::Result<()> {
+@@ -2584,6 +2609,75 @@ fn run(cli: Cli, args: &[OsString]) -> anyhow::Result<()> {
          }
  
          // ─── profile ───────────────────────────────────────────────
@@ -68,6 +75,7 @@ index 40ba00e..cce860d 100644
 +                ProfileCmd::Grant {
 +                    refresh_children: true,
 +                    only,
++                    skip,
 +                    json,
 +                    #[cfg(feature = "test-hooks")]
 +                    test_profile,
@@ -97,7 +105,7 @@ index 40ba00e..cce860d 100644
 +            // allows, so a running session or command does not stop it.
 +            let r = state_db::with_profile_lock(|db| {
 +                state_db::mark_profile_operation()?;
-+                profile::refresh_children(&profile::Store::of(db.conn()), &ids, &layout, &only)
++                profile::refresh_children(&profile::Store::of(db.conn()), &ids, &layout, &only, &skip)
 +            })?;
 +            for i in &r.skipped {
 +                eprintln!("srt-win: profile grant: skipped '{}': {}", i.path, i.reason);
@@ -132,16 +140,17 @@ index 40ba00e..cce860d 100644
          Cmd::Profile {
              sub:
                  ProfileCmd::Grant {
-@@ -2591,6 +2679,8 @@ fn run(cli: Cli, args: &[OsString]) -> anyhow::Result<()> {
+@@ -2591,6 +2685,9 @@ fn run(cli: Cli, args: &[OsString]) -> anyhow::Result<()> {
                      replace_excludes,
                      json,
                      quiet,
 +                    refresh_children: false,
 +                    only: _,
++                    skip: _,
                      #[cfg(feature = "test-hooks")]
                      test_profile,
                  },
-@@ -3968,6 +4058,24 @@ mod tests {
+@@ -3968,6 +4065,29 @@ mod tests {
                  }
              })
          ));
@@ -158,6 +167,11 @@ index 40ba00e..cce860d 100644
 +        ));
 +        assert!(parse(&["srt-win", "profile", "grant", "--refresh-children", "--exclude", ".x"]).is_err());
 +        assert!(parse(&["srt-win", "profile", "grant", "--only", r"C:\x"]).is_err());
++        assert!(parse(&["srt-win", "profile", "grant", "--skip", r"C:\x"]).is_err());
++        match parse(&["srt-win", "profile", "grant", "--refresh-children", "--skip", r"C:\m"]) {
++            Ok(Cmd::Profile { sub: ProfileCmd::Grant { skip, .. } }) => assert_eq!(skip, [r"C:\m"]),
++            _ => panic!("wrong subcommand"),
++        }
 +        match parse(&["srt-win", "profile", "grant", "--refresh-children", "--only", r"C:\a", "--only", r"C:\b"]) {
 +            Ok(Cmd::Profile { sub: ProfileCmd::Grant { only, .. } }) => assert_eq!(only, [r"C:\a", r"C:\b"]),
 +            _ => panic!("wrong subcommand"),
@@ -167,7 +181,7 @@ index 40ba00e..cce860d 100644
              "srt-win",
              "acl",
 diff --git a/src/profile.rs b/src/profile.rs
-index cbe0761..363d5ef 100644
+index cbe0761..de535e7 100644
 --- a/src/profile.rs
 +++ b/src/profile.rs
 @@ -1569,7 +1569,17 @@ enum Stamped {
@@ -220,7 +234,7 @@ index cbe0761..363d5ef 100644
              Ok(Stamped::Skipped(why)) => {
                  report.skipped.push(Item {
                      path: path.clone(),
-@@ -2217,6 +2233,332 @@ pub fn grant(
+@@ -2217,6 +2233,356 @@ pub fn grant(
      Ok(report)
  }
  
@@ -340,12 +354,15 @@ index cbe0761..363d5ef 100644
 +/// `only` non-empty, an object is looked at only when it is one of those
 +/// paths or lies beneath one: the caller names what it saw appear, so
 +/// nothing else new (a folder of the caller's own state, which its
-+/// running commands were never to read) is granted by this run.
++/// running commands were never to read) is granted by this run. Nothing
++/// at or beneath a `skip` path is looked at, named or not: the caller's
++/// own state, kept out by srt-win itself and not only by what it names.
 +pub fn refresh_children(
 +    store: &Store<'_>,
 +    ids: &Ids,
 +    layout: &Layout,
 +    only: &[String],
++    skip: &[String],
 +) -> Result<Refreshed> {
 +    let started = std::time::Instant::now();
 +    let writes_before = acl::write_counts();
@@ -418,6 +435,27 @@ index cbe0761..363d5ef 100644
 +    // Parents first, as the plan lists them.
 +    // The named paths beneath the profile, as components: one that is
 +    // not beneath it, or cannot be resolved, names nothing.
++    let beneath = |paths: &[String]| -> Result<Vec<Vec<String>>> {
++        let mut out = Vec::new();
++        for p in paths {
++            match path_id::canonicalize_path(p) {
++                Ok((c, _)) => {
++                    if let Ok(rel) = plan::rel_components(profile, &c) {
++                        out.push(rel.iter().map(|c| plan::norm_component(c)).collect());
++                    }
++                }
++                Err(e) => bail!("the --skip path '{p}' cannot be resolved ({e:?}); nothing was refreshed"),
++            }
++        }
++        Ok(out)
++    };
++    let at_or_beneath = |set: &[Vec<String>], rel: &[String]| {
++        set.iter().any(|n| {
++            n.len() <= rel.len() && n.iter().zip(rel).all(|(a, b)| *a == plan::norm_component(b))
++        })
++    };
++    // A named path that cannot be resolved names nothing; a skipped one
++    // that cannot be resolved stops the run (nothing is left unskipped).
 +    let named: Vec<Vec<String>> = only
 +        .iter()
 +        .filter_map(|p| path_id::canonicalize_path(p).ok())
@@ -425,12 +463,12 @@ index cbe0761..363d5ef 100644
 +        .filter(|rel| !rel.is_empty())
 +        .map(|rel| rel.iter().map(|c| plan::norm_component(c)).collect())
 +        .collect();
++    let skipped = beneath(skip)?;
++    if skipped.iter().any(|s| s.is_empty()) {
++        bail!("a --skip path is the profile itself: nothing would be refreshed");
++    }
 +    let wanted = |rel: &[String]| {
-+        only.is_empty()
-+            || named.iter().any(|n| {
-+                n.len() <= rel.len()
-+                    && n.iter().zip(rel).all(|(a, b)| *a == plan::norm_component(b))
-+            })
++        (only.is_empty() || at_or_beneath(&named, rel)) && !at_or_beneath(&skipped, rel)
 +    };
 +    let fresh: Vec<(String, &Node)> = nodes
 +        .iter()
@@ -553,7 +591,7 @@ index cbe0761..363d5ef 100644
  // ─── Forget ─────────────────────────────────────────────────────────
  
  /// Outcome of [`forget`], and the `--json` output of `profile forget`.
-@@ -3884,4 +4226,205 @@ mod tests {
+@@ -3884,4 +4250,217 @@ mod tests {
          std::fs::remove_dir(prof.join(r"Documents\inner-link")).ok();
          std::fs::remove_dir_all(&base).ok();
      }
@@ -611,7 +649,7 @@ index cbe0761..363d5ef 100644
 +        };
 +
 +        // No grant recorded: nothing to refresh, and nothing is written.
-+        assert!(refresh_children(&store, &ids, &layout, &[]).is_err());
++        assert!(refresh_children(&store, &ids, &layout, &[], &[]).is_err());
 +        assert!(group_aces(&prof.join("Documents")).is_empty());
 +
 +        let report = grant(&store, &ids, &layout, &[], false, false).unwrap();
@@ -656,15 +694,27 @@ index cbe0761..363d5ef 100644
 +        grant_other(&prof.join("Documents"));
 +
 +        // Named: only what is at or beneath a named path is looked at.
-+        let named = refresh_children(&store, &ids, &layout, &[prof.join("newfile.txt").to_str().unwrap().to_owned()]).unwrap();
++        let named = refresh_children(&store, &ids, &layout, &[prof.join("newfile.txt").to_str().unwrap().to_owned()], &[]).unwrap();
 +        assert_eq!((named.containers, named.granted, named.files), (0, 0, 0), "{named:?}");
 +        assert!(group_aces(&prof.join("newtool")).is_empty());
-+        let r = refresh_children(&store, &ids, &layout, &[]).unwrap();
++        // Skipped: nothing at or beneath a skipped path, named or not, and
++        // a skipped path that cannot be resolved stops the run.
++        let skip = |p: &std::path::Path| vec![p.to_str().unwrap().to_owned()];
++        let s = refresh_children(&store, &ids, &layout, &skip(&prof.join("newtool")), &skip(&prof.join("newtool"))).unwrap();
++        assert_eq!((s.containers, s.granted, s.files), (0, 0, 0), "{s:?}");
++        let s = refresh_children(&store, &ids, &layout, &[], &skip(&prof.join("AppData"))).unwrap();
++        // newtool and .cargo\registry whole, .cargo a container; `theirs` or
++        // `cloudy` only where the test could not make them what they stand for.
++        let whole = 2 + usize::from(!theirs) + usize::from(!cloudy);
++        assert_eq!((s.containers, s.granted, s.files), (1, whole, 0), "{s:?}");
++        assert!(group_aces(&prof.join(r"AppData\Roaming\newapp")).is_empty(), "{s:?}");
++        assert!(!recorded(r"AppData\Roaming\newapp"));
++        assert!(refresh_children(&store, &ids, &layout, &[], &skip(&prof.join("no-such-folder"))).is_err());
++        assert!(refresh_children(&store, &ids, &layout, &[], &skip(&prof)).is_err());
++        let r = refresh_children(&store, &ids, &layout, &[], &[]).unwrap();
 +        assert!(r.not_granted.is_empty(), "{r:?}");
-+        // newtool, Roaming\newapp, .cargo\registry; and `theirs` or `cloudy`
-+        // only where the test could not make them what they stand for.
-+        let whole = 3 + usize::from(!theirs) + usize::from(!cloudy);
-+        assert_eq!((r.containers, r.granted, r.files), (1, whole, 0), "{r:?}");
++        // What the skipped run left: Roaming\newapp alone.
++        assert_eq!((r.containers, r.granted, r.files), (0, 1, 0), "{r:?}");
 +        // A new folder at the top, and one in a container below it: whole.
 +        assert_eq!(group_aces(&prof.join("newtool")), [(true, false, 0x3, RX)]);
 +        assert!(
@@ -724,7 +774,7 @@ index cbe0761..363d5ef 100644
 +        assert_eq!(status_json(&key, Ok(layout.clone()), false)["state"], "current");
 +
 +        // Nothing new: nothing written.
-+        let again = refresh_children(&store, &ids, &layout, &[]).unwrap();
++        let again = refresh_children(&store, &ids, &layout, &[], &[]).unwrap();
 +        assert_eq!(
 +            (again.containers, again.granted, again.files, again.tree_walks, again.local_writes),
 +            (0, 0, 0, 0, 0),
@@ -735,7 +785,7 @@ index cbe0761..363d5ef 100644
 +        // new in it is granted, and it is named for the next full run.
 +        std::fs::remove_dir_all(prof.join(".cargo")).unwrap();
 +        write(&prof, r".cargo\git\y");
-+        let r = refresh_children(&store, &ids, &layout, &[]).unwrap();
++        let r = refresh_children(&store, &ids, &layout, &[], &[]).unwrap();
 +        assert_eq!(r.replaced, [at(".cargo")], "{r:?}");
 +        assert!(group_aces(&prof.join(r".cargo\git")).is_empty());
 +        assert!(!recorded(r".cargo\git"));
