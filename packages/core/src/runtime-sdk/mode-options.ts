@@ -1354,7 +1354,8 @@ export function workDirInHomeRefusal(home: string, dirs: readonly string[], sess
  *  daemon's log at the spawn. Its working directories are its write roots; an ancestor write-denied whole is skipped
  *  (the runtime's own test). The file tools and the source reads still read them. */
 let bindModeForTests: "descriptor" | "path-recheck" | null | undefined;
-/** Test seam: the bind mode `homeAllowsLeftOut` takes for this machine (undefined: as the runtime probes it). */
+/** @internal Test seam, not for callers: the bind mode `homeAllowsLeftOut` takes for this machine (undefined: as the
+ *  runtime probes it). */
 export function setAllowBindModeForTests(mode: "descriptor" | "path-recheck" | null | undefined): void { bindModeForTests = mode; }
 const allowBindModeHere = (): "descriptor" | "path-recheck" | null | undefined => bindModeForTests !== undefined ? bindModeForTests : linuxAllowBindModeHere();
 
@@ -1534,6 +1535,10 @@ export function buildMossOptions(input: MossOptionsInput): Options {
     // the id the child's transcript will be written under. Never both.
     ...(input.resume ? { resume: input.sessionId } : { sessionId: input.sessionId }),
     cwd: input.cwd,
+    // The outputs folder becomes one of the shell's write roots (the agent SDK binds it writable). A root under the MOSS
+    // home is bound by path: safe only while no sandboxed caller can rename a folder on the way (the home, `outputs/`):
+    // row "no command renames or replaces the MOSS home or its outputs folder" (home-write-e2e, both bind modes;
+    // driver.e2e for a bot's command).
     ...(input.outputsDir === undefined ? {} : { outputsDir: input.outputsDir }),
     permissionMode: permissionModeFor(input.policy),
     canUseTool: input.canUseTool,

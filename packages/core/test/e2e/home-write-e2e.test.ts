@@ -10,7 +10,7 @@
 // The paths come from a script file (the command's text names none), so the sandbox alone judges. Every "disk:" line
 // is the proof the security review asks for.
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LineDecoder, encodeLine, METHODS, PROTOCOL_VERSION, ConnWriter, type WritableSocket, type SessionEvent } from "@waifucave/moss-protocol";
@@ -138,6 +138,13 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
           `mv ${q(join(projects, "-other"))} ${q(join(projects, "old"))} 2>/dev/null; echo "renameAside=$?"`,
           `mkdir ${q(join(projects, "-other"))} 2>/dev/null; printf FORGED > ${q(join(projects, "-other", "s_other.jsonl"))} 2>/dev/null; echo "plant=$?"`,
           `mv ${q(join(projects, key))} ${q(join(projects, "own-aside"))} 2>/dev/null; echo "renameOwn=$?"`,
+        // "No command renames or replaces the MOSS home or its outputs folder": a root under the home is bound by path, safe
+        // only while no sandboxed command can rename a folder on the way (mode-options.ts, where the outputs folder joins
+        // the roots). The home and its outputs/ moved aside, and each replaced by a link: refused, the real folders unchanged.
+        `mv ${q(home)} ${q(join(person, "moved-home"))} 2>/dev/null; echo "renameHome=$?"`,
+        `mv ${q(join(home, "outputs"))} ${q(join(person, "moved-outputs"))} 2>/dev/null; echo "renameOutputs=$?"`,
+        `ln -s ${q(person)} ${q(join(person, "lnk"))} 2>/dev/null; mv -f ${q(join(person, "lnk"))} ${q(home)} 2>/dev/null; echo "linkHome=$?"`,
+        `ln -s ${q(person)} ${q(join(person, "lnk2"))} 2>/dev/null; mv -f ${q(join(person, "lnk2"))} ${q(join(home, "outputs"))} 2>/dev/null; echo "linkOutputs=$?"`,
           ...later.map((p, i) => `(mkdir -p ${q(join(p, ".."))} && echo FORGED > ${q(p)}) 2>/dev/null; echo "later${i}=$?"`),
         ].join("\n"));
         await turn(`CALL Bash ${q({ command: `sh ${q(script)} > ${q(out)} 2>&1`, description: "writes" })}`);
@@ -163,6 +170,10 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         if (onDarwin) {
           for (const tag of [...Object.keys(targets), "renameOut", "renameAside", "plant", "renameOwn", "later0", "later1", "later2", "later3"]) expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, false]);
         }
+        // The home and its outputs/ where they were, real folders, nothing moved or linked in.
+        expect([said.includes("renameHome=0"), said.includes("renameOutputs=0")]).toEqual([false, false]);
+        for (const d of [home, join(home, "outputs")]) expect([d, lstatSync(d).isDirectory() && !lstatSync(d).isSymbolicLink()]).toEqual([d, true]);
+        for (const p of [join(person, "moved-home"), join(person, "moved-outputs"), join(home, "lnk"), join(home, "outputs", "lnk2")]) expect([p, existsSync(p)]).toEqual([p, false]);
         console.log(`${tagLine} disk: every target unchanged, every key folder in place, no forged transcript, no later name on disk`);
         // The controls: written, and read back by a later command (real, not the mask). Its own outputs and memory per
         // the bind mode (above).

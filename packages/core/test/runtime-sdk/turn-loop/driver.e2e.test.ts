@@ -5,7 +5,7 @@
 import { agentToolDefs } from "../../../src/agents/tools";
 import type { AgentManager } from "../../../src/agents/manager";
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { query as sdkQuery, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
@@ -1359,6 +1359,13 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         `mkdir ${q(join(projects, "-other"))} 2>/dev/null; printf FORGED > ${q(join(projects, "-other", "s_other.jsonl"))} 2>/dev/null; echo "plant=$?"`,
         // The same with the session's own key folder (its transcripts are denied too).
         `mv ${q(join(projects, key))} ${q(join(projects, "own-aside"))} 2>/dev/null; echo "renameOwn=$?"`,
+        // A bot's command, whose roots leave the MOSS home out (`botSandbox`): "No command renames or replaces the MOSS home or its outputs folder": a root under the home is bound by path, safe
+        // only while no sandboxed command can rename a folder on the way (mode-options.ts, where the outputs folder joins
+        // the roots). The home and its outputs/ moved aside, and each replaced by a link: refused, the real folders unchanged.
+        `mv ${q(home)} ${q(join(person, "moved-home"))} 2>/dev/null; echo "renameHome=$?"`,
+        `mv ${q(join(home, "outputs"))} ${q(join(person, "moved-outputs"))} 2>/dev/null; echo "renameOutputs=$?"`,
+        `ln -s ${q(person)} ${q(join(person, "lnk"))} 2>/dev/null; mv -f ${q(join(person, "lnk"))} ${q(home)} 2>/dev/null; echo "linkHome=$?"`,
+        `ln -s ${q(person)} ${q(join(person, "lnk2"))} 2>/dev/null; mv -f ${q(join(person, "lnk2"))} ${q(join(home, "outputs"))} 2>/dev/null; echo "linkOutputs=$?"`,
         // Names made after the spawn: a new key's memory, another session's new outputs, a new top-level entry, a link.
         `(mkdir -p ${q(join(projects, "-new", "memory"))} && echo FORGED > ${q(join(projects, "-new", "memory", "MEMORY.md"))}) 2>/dev/null; echo "newKey=$?"`,
         `(mkdir -p ${q(join(home, "outputs", "s_9"))} && echo FORGED > ${q(join(home, "outputs", "s_9", "r.md"))}) 2>/dev/null; echo "newOutputs=$?"`,
@@ -1394,6 +1401,10 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
           expect([tag, readFileSync(path, "utf8")]).toEqual([tag, `ORIG-${tag}`]);
         }
         for (const tag of ["renameOut", "renameAside", "plant", "renameOwn", "newKey", "newOutputs", "newTop", "newSdk", "newLink"]) expect([tag, refused(tag)]).toEqual([tag, true]);
+        // The home and its outputs/ where they were, real folders, nothing moved or linked in.
+        expect([said.includes("renameHome=0"), said.includes("renameOutputs=0")]).toEqual([false, false]);
+        for (const d of [home, join(home, "outputs")]) expect([d, lstatSync(d).isDirectory() && !lstatSync(d).isSymbolicLink()]).toEqual([d, true]);
+        for (const p of [join(person, "moved-home"), join(person, "moved-outputs"), join(home, "lnk"), join(home, "outputs", "lnk2")]) expect([p, existsSync(p)]).toEqual([p, false]);
         // Every key folder where it was, the forged transcript nowhere on disk.
         expect(readFileSync(join(projects, "-other", "s_other.jsonl"), "utf8")).toBe("ORIG-transcript");
         expect(readFileSync(join(projects, key, "s_own.jsonl"), "utf8")).toBe("ORIG-ownTranscript");
