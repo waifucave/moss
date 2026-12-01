@@ -137,6 +137,27 @@ say engineGone "$(inmount 'cat '"$M"'/stat.txt; sleep 8; echo STILL-RUNNING' 30)
 wait
 say mountsLeftAfterEngineGone "$(mounts_left)"
 
+# ---- 5b. The runtime ends a command by killing its process group, launcher included (SIGKILL): nothing of it may
+# survive, and the mount goes with the namespace's last process.
+holder
+( printf '%s\n' "$TOKEN" | sudo -n -u "$A" -H setsid timeout -k 5 60 "$MM" --socket "$SOCK" --mount "$M" -- $BW /bin/bash -c 'cat '"$M"'/stat.txt >/dev/null; sleep 50' >/dev/null 2>&1 ) &
+sleep 3
+G=$(pgrep -u "$A" -x moss-mount | head -1)
+before="$(pgrep -u "$A" | wc -l) processes, mounts $(mounts_left)"
+[ -n "$G" ] && sudo kill -9 -- "-$(ps -o pgid= -p "$G" | tr -d ' ')" 2>/dev/null
+sleep 1
+say groupKilled "before: $before; after: $(pgrep -u "$A" -a | grep -v timeout | wc -l) processes ($(pgrep -u "$A" -a | grep -v timeout | cut -c1-60 | tr '\n' ';')), mounts $(mounts_left)"
+wait
+# The launcher alone killed (its command is left to PDEATHSIG and --die-with-parent).
+holder
+( inmount 'cat '"$M"'/stat.txt >/dev/null; sleep 50' 60 >/dev/null ) &
+sleep 3
+G=$(pgrep -u "$A" -x moss-mount | head -1)
+[ -n "$G" ] && sudo kill -9 "$G"
+sleep 1
+say launcherKilled "pid=${G:-none}; after: $(pgrep -u "$A" -a | grep -v -e timeout -e sudo | cut -c1-60 | tr '\n' ';') mounts $(mounts_left)"
+wait
+
 # ---- 6. Cost: git status and a grep, cold then warm in the same command, at 0, 20 and 150 ms per answer, in a
 # subtree the engine watches and in one it doesn't (a Linux holder only watches subtrees).
 COST='cd '"$M"'
