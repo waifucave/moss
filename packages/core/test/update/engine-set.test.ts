@@ -101,6 +101,58 @@ describe("an optional sidecar (Windows' moss-conpty.exe)", () => {
     expect(leftovers(home)).toEqual([]);
   });
 
+  test("an installed helper the new bundle doesn't carry is removed: that exact file only, in the engine's own folder", () => {
+    const home = homeOf();
+    const daemon = join(home, "bin", "daemon");
+    place(home, bundle("1.0.0", "old", "win32"), { release: "1.0.0" }, "win32");
+    expect(existsSync(join(daemon, "moss-conpty.exe"))).toBe(true);
+    writeFileSync(join(daemon, "moss-conpty.exe.keep"), "mine");
+    writeFileSync(join(daemon, "moss-other.exe"), "mine");
+    place(home, bundle("1.1.0", "new", "win32", ["moss-conpty.exe"]), { release: "1.1.0" }, "win32");
+    expect(existsSync(join(daemon, "moss-conpty.exe"))).toBe(false);
+    expect(read(join(daemon, "moss-conpty.exe.keep"))).toBe("mine");
+    expect(read(join(daemon, "moss-other.exe"))).toBe("mine");
+    expect(read(join(daemon, "moss-link.exe"))).toContain(" new");
+    expect(installedSetProblem(home, { platform: "win32", profile: "dist", developerId: true, records: () => [] })).toBeUndefined();
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("a helper that is a link, not a regular file, is left alone", () => {
+    const home = homeOf();
+    const daemon = join(home, "bin", "daemon");
+    place(home, bundle("1.0.0", "old", "win32", ["moss-conpty.exe"]), { release: "1.0.0" }, "win32");
+    const outside = join(root, `outside${n++}`);
+    writeFileSync(outside, "not the engine's");
+    symlinkSync(outside, join(daemon, "moss-conpty.exe"));
+    place(home, bundle("1.1.0", "new", "win32", ["moss-conpty.exe"]), { release: "1.1.0" }, "win32");
+    expect(lstatSync(join(daemon, "moss-conpty.exe")).isSymbolicLink()).toBe(true);
+    expect(read(outside)).toBe("not the engine's");
+  });
+
+  test("a removal that is followed by a failed swap is put back", () => {
+    const home = homeOf();
+    const daemon = join(home, "bin", "daemon");
+    place(home, bundle("1.0.0", "old", "win32"), { release: "1.0.0" }, "win32");
+    const next = bundle("1.1.0", "new", "win32", ["moss-conpty.exe"]);
+    const marker = join(home, "bin", "engine.json");
+    // The marker is the last write: a directory in its place fails it after the sidecars are swapped.
+    rmSync(marker, { force: true });
+    mkdirSync(marker, { recursive: true });
+    mkdirSync(join(marker, "x"));
+    expect(() => place(home, next, { release: "1.1.0" }, "win32")).toThrow();
+    expect(read(join(daemon, "moss-conpty.exe"))).toContain(" old");
+  });
+
+  test("a sidecar that is optional only on Windows is a refusal on another OS when missing (the platform is the copy's own)", () => {
+    const home = homeOf();
+    const dir = bundle("1.0.0", "a", "linux");
+    const src = locateEngineIn(dir, "linux")!;
+    const missing = join(dirname(src.binary), "moss-conpty.exe");
+    rmSync(missing, { force: true });
+    expect(() => placeEngine(home, { ...src, sidecars: [...src.sidecars, missing], root: dir }, { release: "1.0.0", from: dir }, "linux")).toThrow("moss-conpty.exe is missing from the bundle");
+    placeEngine(home, { ...src, sidecars: [...src.sidecars, missing], root: dir }, { release: "1.0.0", from: dir }, "win32");
+  });
+
   test("the required sidecars stay required on Windows", () => {
     const home = homeOf();
     expect(() => place(home, bundle("1.0.0", "a", "win32", ["moss-link.exe"]), { release: "1.0.0" }, "win32")).toThrow("moss-link.exe is missing from the bundle");

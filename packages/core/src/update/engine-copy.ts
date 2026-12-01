@@ -124,7 +124,7 @@ export interface EngineSource { binary: string; tree?: string; root?: string; si
 /** The source's files as real paths, refused unless each is what it says: a regular file whose real path is inside `root` (when
  *  given), and, for a sidecar, in the engine's own folder under its own name. A link out of the bundle, or to another file,
  *  names nothing. Throws, naming the file, before anything is copied. */
-function resolveSource(src: EngineSource): { binary: string; tree: string | undefined; sidecars: { file: string; from: string }[] } {
+function resolveSource(src: EngineSource, platform: NodeJS.Platform = process.platform): { binary: string; tree: string | undefined; sidecars: { file: string; from: string }[] } {
   const root = src.root === undefined ? undefined : realpathSync(src.root);
   const inside = (p: string): string => {
     const real = realpathSync(p);
@@ -134,8 +134,8 @@ function resolveSource(src: EngineSource): { binary: string; tree: string | unde
   const binary = inside(src.binary);
   if (!lstatSync(binary).isFile()) throw new Error(`${src.binary} is not a file`);
   // An optional sidecar (the Windows terminal's pseudo-console helper; its name is Windows' alone) missing from the bundle
-  // is skipped, never a refusal.
-  const sidecars = (src.sidecars ?? []).filter((p) => existsSync(p) || !isOptionalSidecar(basename(p), "win32")).map((p) => {
+  // is skipped, never a refusal. Whether a name is optional is asked for the platform the copy is for.
+  const sidecars = (src.sidecars ?? []).filter((p) => existsSync(p) || !isOptionalSidecar(basename(p), platform)).map((p) => {
     const file = basename(p);
     if (!existsSync(p)) throw new Error(`${file} is missing from the bundle: the engine would run without it`);
     const real = inside(p);
@@ -154,15 +154,20 @@ function resolveSource(src: EngineSource): { binary: string; tree: string | unde
  *  paths are inside `root` (a link out of the bundle names nothing) and a sidecar must sit beside the engine. Throws on any
  *  failure, leaving the old set as it was (a failed rename is undone) or restorable from `.old`. */
 export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, platform: NodeJS.Platform = process.platform, verifyStaged?: (staged: string) => void, verifySidecar?: (staged: string, file: string) => void): void {
-  const from = resolveSource(src);
+  const from = resolveSource(src, platform);
   const bin = engineBinaryPath(home, platform);
   const plugins = engineTreePath(home);
   const sidecars = from.sidecars.map((s) => ({ ...s, dest: join(dirname(bin), s.file) }));
   mkdirSync(dirname(bin), { recursive: true });
   const staged = [bin, ...sidecars.map((s) => s.dest), plugins];
+  // An optional sidecar an earlier copy installed that this bundle doesn't carry: named exactly (the known optional names of
+  // this OS, in the engine's own folder), never found by a pattern, and only a regular file (a link planted there is left).
+  const carried = new Set(sidecars.map((s) => s.file));
+  const stale = engineSidecars(platform).filter((x) => x.optional === true && !carried.has(x.file)).map((x) => join(dirname(bin), x.file));
   const clear = (suffix: string): void => { for (const d of staged) rmSync(`${d}${suffix}`, { recursive: true, force: true }); };
   clear(".new");
   clear(".old");
+  for (const d of stale) rmSync(`${d}.old`, { recursive: true, force: true });
   try {
     cpSync(from.binary, `${bin}.new`);
     chmodSync(`${bin}.new`, 0o755);
@@ -186,6 +191,13 @@ export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, p
       if (hadOld) renameSync(dest, `${dest}.old`);
       done.push({ dest, hadOld });
       renameSync(`${dest}.new`, dest);
+    }
+    for (const dest of stale) {
+      let isFile = false;
+      try { isFile = lstatSync(dest).isFile(); } catch { /* not there: nothing to remove */ }
+      if (!isFile) continue;
+      renameSync(dest, `${dest}.old`);
+      done.push({ dest, hadOld: true });
     }
     writeEngineMarker(home, copy);
   } catch (err) {
@@ -342,7 +354,7 @@ export function verifyBundleEngine(home: string, bundlePath: string, release: st
   rmSync(scratch, { recursive: true, force: true });
   mkdirSync(scratch, { recursive: true });
   try {
-    const from = resolveSource({ binary: src.binary, sidecars: src.sidecars, root: bundlePath });
+    const from = resolveSource({ binary: src.binary, sidecars: src.sidecars, root: bundlePath }, policy.platform);
     const staged = join(scratch, engineBinaryName(policy.platform));
     cpSync(from.binary, staged);
     chmodSync(staged, 0o755);
