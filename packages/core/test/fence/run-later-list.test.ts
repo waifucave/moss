@@ -219,6 +219,18 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
     for (const c of created) expect([c, predicted.includes(c)]).toEqual([c, true]); // nothing outside the limit
     if (here === "macos") for (const [, rel] of rowsFor(here)) if (rel.split("/").length === 1) expect([rel, created.includes(rel)]).toEqual([rel, false]); // directly in the home: refused by path
   }, 600_000);
+
+  test("a TYPICAL home (.config, .local, .local/share, .cargo, Library/Application Support and Preferences present; no tool folders): which added names can still be created", async () => {
+    const w = world((home) => {
+      const dirs = [".config", ".local", join(".local", "share"), ".cargo", ...(here === "macos" ? [join("Library", "Application Support"), join("Library", "Preferences")] : [])];
+      for (const d of dirs) mkdirSync(join(home, d), { recursive: true });
+    });
+    if (!w.spawner.available) return;
+    const wrote = wroteList(await w.run(plantScript(w.home)));
+    const created = wrote.filter((x) => x !== "ordinary").sort();
+    console.log(`HELD-NEW-NAME-TYPICAL ${here}: of ${rowsFor(here).length} added names, ${created.length} could be CREATED in a typical home: ${JSON.stringify(created)}`);
+    expect(wrote).toContain("ordinary");
+  }, 600_000);
 });
 
 describe.skipIf(!mac && !linuxBwrap)(`${here}: what a command gets back when it writes into a held PATH folder`, () => {
