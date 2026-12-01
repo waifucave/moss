@@ -70,6 +70,7 @@ import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFla
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
 import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
+import { noNetworkHint } from "./network-hint";
 import { TreeRouter, bashFailed, elsewhereHint, treeBashFailed, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
@@ -1296,7 +1297,10 @@ export class BotSessionDriver implements SessionDriver {
     // goes on in a new runtime turn.
     const stop = this.#continueWith !== undefined ? { continue: false, stopReason: "MOSS continues this turn under a changed sandbox." } : {};
     // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
-    const hint = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response) ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined;
+    const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
+    // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
+    const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true) : undefined].filter((l): l is string => l !== undefined);
+    const hint = lines.length > 0 ? lines.join("\n") : undefined;
     if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
     if (result === input.tool_response) return stop;
     // A picture's result is its image block alone (the runtime's Read hands the model no text with it): replacing the
@@ -1327,7 +1331,9 @@ export class BotSessionDriver implements SessionDriver {
         // model is told which file the copy stood for.
         const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
         if (copy === undefined) {
-          const hint = input.tool_name === "Bash" ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined;
+          const said = (raw as { error?: unknown }).error;
+          const lines = input.tool_name === "Bash" ? [this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true) : undefined].filter((l): l is string => l !== undefined) : [];
+          const hint = lines.length > 0 ? lines.join("\n") : undefined;
           return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
         }
         await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
