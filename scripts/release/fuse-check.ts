@@ -2,89 +2,147 @@
 // EnableNodeCliInspectArguments are OFF in the shipped binary (electron-builder.yml `electronFuses`), and an app (or the host, which is the same
 // executable started with --moss-program=host) no longer runs code it is handed through the environment or the command line. Two proofs per
 // executable:
-//   1. the fuse wire in the file (read here: the sentinel, a version byte, a length byte, one state byte per fuse, '0' off, '1' on, 'r' removed);
-//   2. the behaviour (Linux and Windows): `ELECTRON_RUN_AS_NODE=1 <exe> -e <code>` and `NODE_OPTIONS=--require <file> <exe>` run no code (a marker
-//      the code would write is absent after the app has run ten seconds, then killed). On macOS the app is not started: its wire is read from
-//      the Electron Framework inside it, and a dmg's copy is not launched from here.
+//   1. the fuse wire in the file (read here: the sentinel, which must appear exactly once, a version byte, a length byte, one state byte per
+//      fuse, '0' off, '1' on, 'r' removed; anything else, a short wire or a missing file is a "no");
+//   2. the behaviour (Linux and Windows): `ELECTRON_RUN_AS_NODE=1 <exe> -e <code>`, `NODE_OPTIONS=--require <file> <exe>` and `<exe> --inspect=0` run
+//      no code and print no debugger address. A check can pass for the wrong reason (an app that exits at once writes no marker either), so:
+//      the same marker scripts are first run under plain Bun (they DO write), each app child must still be ALIVE three seconds after it was
+//      launched (one that was not is "not checked", which is a "no"), the checks run one after another, each with its own home, user data and
+//      temp folders, and the hosts are started the way they really are (`--moss-program=host --moss-headless`). Every process the check
+//      started, helpers included, is ended (a tree kill; the count is printed). On macOS the app is not started: its wire is read from the
+//      Electron Framework inside it (a helper bundle's own), and a dmg's copy is not launched from here.
 // Prints one line per executable and exits 1 on any "no".
 //   bun scripts/release/fuse-check.ts <label> <executable-or-.app>...
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { killTree } from "../acceptance/win";
 
 const SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
 const NAMES = ["RunAsNode", "EnableCookieEncryption", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments", "EnableEmbeddedAsarIntegrityValidation", "OnlyLoadAppFromAsar", "LoadBrowserProcessSpecificV8Snapshot", "GrantFileProtocolExtraPrivileges"] as const;
 const MUST_BE_OFF = ["RunAsNode", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments"] as const;
+const ALIVE_AFTER_MS = 3_000;
+const WATCH_MS = 8_000;
 
-/** The fuse states of a binary: name → "on" | "off" | "removed"; null when there is no wire in it. */
-export function readFuses(file: Buffer): Record<string, string> | null {
+/** The fuse states of a binary: name → "on" | "off" | "removed"; `{ error }` when there is no usable wire in it (none, more than one, a wrong version, no length). */
+export function readFuses(file: Buffer): { fuses: Record<string, string> } | { error: string } {
   const at = file.indexOf(SENTINEL);
-  if (at < 0) return null;
+  if (at < 0) return { error: "no fuse wire in the binary" };
+  if (file.lastIndexOf(SENTINEL) !== at) return { error: "the fuse sentinel appears more than once" };
   const version = file[at + SENTINEL.length], length = file[at + SENTINEL.length + 1];
-  if (version !== 1 || length === undefined) return null;
-  const out: Record<string, string> = {};
+  if (version !== 1) return { error: `the fuse wire's version is ${version}, not 1` };
+  if (length === undefined || length < 1) return { error: "the fuse wire has no length" };
+  const fuses: Record<string, string> = {};
   for (let i = 0; i < length && i < NAMES.length; i++) {
     const b = file[at + SENTINEL.length + 2 + i];
-    out[NAMES[i]!] = b === 0x30 ? "off" : b === 0x31 ? "on" : b === 0x72 ? "removed" : `unknown(${b})`;
+    fuses[NAMES[i]!] = b === 0x30 ? "off" : b === 0x31 ? "on" : b === 0x72 ? "removed" : `unknown(${b})`;
   }
-  return out;
+  return { fuses };
 }
 
-/** The file that holds the wire: the executable itself, or on macOS the Electron Framework inside the .app. */
+/** The file that holds the wire: the executable itself, or on macOS the Electron Framework inside the .app (the helper bundle has its own). */
 function wireFile(target: string): string {
   if (target.endsWith(".app")) return join(target, "Contents", "Frameworks", "Electron Framework.framework", "Versions", "A", "Electron Framework");
   return target;
 }
 
-async function ranCode(exe: string, env: Record<string, string>, args: string[], marker: string, home: string): Promise<boolean> {
-  const child = Bun.spawn([exe, ...args, "--no-sandbox", "--use-mock-keychain"], {
-    env: { ...process.env, ...env, MOSS_HOME: join(home, "moss"), ...(process.platform === "linux" ? { HOME: home } : {}) }, stdout: "ignore", stderr: "ignore", stdin: "ignore",
-  });
-  for (let i = 0; i < 100 && !existsSync(marker) && child.exitCode === null; i++) await Bun.sleep(100);
-  const ran = existsSync(marker);
-  try { child.kill(); } catch { /* gone */ }
-  await Promise.race([child.exited, Bun.sleep(5_000)]);
-  return ran;
+const isHost = (target: string): boolean => /^moss-host(\.exe)?$/.test(basename(target)) || basename(target) === "MOSS Host.app";
+
+/** The process ids under `pid` (macOS and Linux). */
+function descendants(pid: number): number[] {
+  const out = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).stdout ?? "";
+  const kids = new Map<number, number[]>();
+  for (const l of out.split("\n")) {
+    const m = /^\s*(\d+)\s+(\d+)\s*$/.exec(l);
+    if (m) kids.set(Number(m[2]), [...(kids.get(Number(m[2])) ?? []), Number(m[1])]);
+  }
+  const all: number[] = [];
+  const walk = (p: number): void => { for (const k of kids.get(p) ?? []) { all.push(k); walk(k); } };
+  walk(pid);
+  return all;
 }
 
-/** `<exe> --inspect=0`: with the inspect fuse off the flag is ignored, and no debugger address is printed (stderr, for ten seconds). */
-async function printedDebugger(exe: string, home: string): Promise<boolean> {
-  const child = Bun.spawn([exe, "--inspect=0", "--no-sandbox", "--use-mock-keychain"], {
-    env: { ...process.env, MOSS_HOME: join(home, "moss"), ...(process.platform === "linux" ? { HOME: home } : {}) }, stdout: "pipe", stderr: "pipe", stdin: "ignore",
-  });
-  let text = "";
-  const read = async (s: ReadableStream<Uint8Array>): Promise<void> => { try { for await (const c of s) text += new TextDecoder().decode(c); } catch { /* closed */ } };
-  void read(child.stderr); void read(child.stdout);
-  for (let i = 0; i < 100 && !/Debugger listening|ws:\/\/127\.0\.0\.1/.test(text) && child.exitCode === null; i++) await Bun.sleep(100);
-  const printed = /Debugger listening|ws:\/\/127\.0\.0\.1/.test(text);
+type Child = ReturnType<typeof Bun.spawn>;
+
+/** Ends the child and everything under it; says how many were still there. Windows: `taskkill /T /F`. Elsewhere a signal, five seconds, then a hard one. */
+async function endTree(child: Child): Promise<number> {
+  let left = 0;
+  if (process.platform === "win32") { killTree(child.pid); await Promise.race([child.exited, Bun.sleep(5_000)]); return -1; }
+  const under = descendants(child.pid);
   try { child.kill(); } catch { /* gone */ }
   await Promise.race([child.exited, Bun.sleep(5_000)]);
-  return printed;
+  for (const p of [child.pid, ...under]) {
+    try { process.kill(p, 0); left++; process.kill(p, "SIGKILL"); } catch { /* gone */ }
+  }
+  return left;
+}
+
+interface Launch { home: string; env: Record<string, string>; args: string[]; marker?: string; watchText?: RegExp }
+interface Outcome { alive: boolean; hit: boolean; left: number }
+
+/** Starts `exe`, requires it alive `ALIVE_AFTER_MS` after the launch, then watches up to `WATCH_MS` for the marker (or the text), and ends the tree. */
+async function launch(exe: string, o: Launch): Promise<Outcome> {
+  mkdirSync(join(o.home, "temp"), { recursive: true });
+  const own = { MOSS_HOME: join(o.home, "moss"), TMPDIR: join(o.home, "temp"), TEMP: join(o.home, "temp"), TMP: join(o.home, "temp"),
+    ...(process.platform === "win32" ? { APPDATA: join(o.home, "appdata"), LOCALAPPDATA: join(o.home, "localappdata"), USERPROFILE: o.home } : { HOME: o.home, XDG_CONFIG_HOME: join(o.home, "config") }) };
+  const child = Bun.spawn([exe, ...o.args, "--no-sandbox", "--use-mock-keychain"], {
+    env: { ...process.env, ...own, ...o.env }, stdout: o.watchText ? "pipe" : "ignore", stderr: o.watchText ? "pipe" : "ignore", stdin: "ignore",
+  });
+  let text = "";
+  const drain = async (s: ReadableStream<Uint8Array> | undefined): Promise<void> => { if (!s) return; try { for await (const c of s) text += new TextDecoder().decode(c); } catch { /* closed */ } };
+  if (o.watchText) { void drain(child.stdout as ReadableStream<Uint8Array>); void drain(child.stderr as ReadableStream<Uint8Array>); }
+  const hit = (): boolean => (o.marker !== undefined && existsSync(o.marker)) || (o.watchText !== undefined && o.watchText.test(text));
+  await Bun.sleep(ALIVE_AFTER_MS);
+  const alive = child.exitCode === null;
+  for (let i = 0; i < (WATCH_MS - ALIVE_AFTER_MS) / 100 && !hit() && child.exitCode === null; i++) await Bun.sleep(100);
+  const result = { alive, hit: hit() };
+  return { ...result, left: await endTree(child) };
+}
+
+/** The positive control: the marker scripts, run under plain Bun, do write their markers (so an absent marker under the app means something). */
+function controlWrites(home: string): string | null {
+  const m = join(home, "control.txt");
+  const script = join(home, "control.js");
+  writeFileSync(script, `require("fs").writeFileSync(${JSON.stringify(m)}, "ran");\n`);
+  const r = spawnSync(process.execPath, [script], { stdio: "ignore", env: { ...process.env, BUN_BE_BUN: "1" } });
+  if (r.status !== 0 || !existsSync(m)) return "the control (the same marker script under plain Bun) did not write its marker";
+  rmSync(m, { force: true });
+  const e = spawnSync(process.execPath, ["-e", `require("fs").writeFileSync(${JSON.stringify(m)}, "ran")`], { stdio: "ignore" });
+  if (e.status !== 0 || !existsSync(m)) return "the control (`-e` under plain Bun) did not write its marker";
+  return null;
 }
 
 export async function fuseLine(label: string, target: string): Promise<{ ok: boolean; line: string }> {
   const file = wireFile(target);
-  if (!existsSync(file)) return { ok: false, line: `${label}: ${target}: no file to read (${file})` };
-  const fuses = readFuses(readFileSync(file));
-  if (fuses === null) return { ok: false, line: `${label}: ${target}: no fuse wire in the binary` };
+  if (!existsSync(file)) return { ok: false, line: `${label}: ${target}: no (no file to read: ${file})` };
+  const read = readFuses(readFileSync(file));
+  if ("error" in read) return { ok: false, line: `${label}: ${target}: no (${read.error})` };
+  const fuses = read.fuses;
   const on = MUST_BE_OFF.filter((n) => fuses[n] !== "off");
   const wire = `RunAsNode ${fuses.RunAsNode}, NodeOptions ${fuses.EnableNodeOptionsEnvironmentVariable}, CliInspect ${fuses.EnableNodeCliInspectArguments}, OnlyLoadAppFromAsar ${fuses.OnlyLoadAppFromAsar}`;
   if (on.length > 0) return { ok: false, line: `${label}: ${target}: no (${on.join(", ")} not off; ${wire})` };
   if (process.platform !== "linux" && process.platform !== "win32") return { ok: true, line: `${label}: ${target}: yes (${wire}; not started on this system)` };
-  const home = mkdtempSync(join(tmpdir(), "moss-fuse-check-"));
+  const root = mkdtempSync(join(tmpdir(), "moss-fuse-check-"));
   try {
-    const m1 = join(home, "ran-as-node.txt"), m2 = join(home, "ran-node-options.txt"), pre = join(home, "pre.js");
+    const bad = controlWrites(root);
+    if (bad !== null) return { ok: false, line: `${label}: ${target}: no (not checked: ${bad})` };
+    const base = isHost(target) ? ["--moss-program=host", "--moss-headless"] : [];
+    const m1 = join(root, "ran-as-node.txt"), m2 = join(root, "ran-node-options.txt"), pre = join(root, "pre.js");
     writeFileSync(pre, `require("fs").writeFileSync(${JSON.stringify(m2)}, "ran");\n`);
-    const [a, b, c] = await Promise.all([
-      ranCode(target, { ELECTRON_RUN_AS_NODE: "1" }, ["-e", `require("fs").writeFileSync(${JSON.stringify(m1)}, "ran")`], m1, join(home, "a")),
-      ranCode(target, { NODE_OPTIONS: `--require ${pre.replace(/\\/g, "/")}` }, [], m2, join(home, "b")),
-      printedDebugger(target, join(home, "c")),
-    ]);
-    const bad = [a ? "ELECTRON_RUN_AS_NODE=1 -e ran code" : "", b ? "NODE_OPTIONS=--require ran code" : "", c ? "--inspect=0 printed a debugger address" : ""].filter(Boolean);
-    return bad.length > 0 ? { ok: false, line: `${label}: ${target}: no (${bad.join("; ")})` } : { ok: true, line: `${label}: ${target}: yes (${wire}; ELECTRON_RUN_AS_NODE=1 -e and NODE_OPTIONS=--require ran no code, --inspect=0 printed no debugger address)` };
+    // One after another, each with its own folders: a single-instance lock or a shared user data folder must not make the second quit at once.
+    const a = await launch(target, { home: join(root, "a"), env: { ELECTRON_RUN_AS_NODE: "1" }, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(m1)}, "ran")`, ...base], marker: m1 });
+    const b = await launch(target, { home: join(root, "b"), env: { NODE_OPTIONS: `--require ${pre.replace(/\\/g, "/")}` }, args: base, marker: m2 });
+    const c = await launch(target, { home: join(root, "c"), env: {}, args: ["--inspect=0", ...base], watchText: /Debugger listening|ws:\/\/127\.0\.0\.1/ });
+    const notStayed = [a.alive ? "" : "ELECTRON_RUN_AS_NODE=1 launch", b.alive ? "" : "NODE_OPTIONS launch", c.alive ? "" : "--inspect=0 launch"].filter(Boolean);
+    if (notStayed.length > 0) return { ok: false, line: `${label}: ${target}: no (not checked: the app was not alive ${ALIVE_AFTER_MS / 1000} s after its ${notStayed.join(", ")}, so an absent marker proves nothing)` };
+    const ran = [a.hit ? "ELECTRON_RUN_AS_NODE=1 -e ran code" : "", b.hit ? "NODE_OPTIONS=--require ran code" : "", c.hit ? "--inspect=0 printed a debugger address" : ""].filter(Boolean);
+    if (ran.length > 0) return { ok: false, line: `${label}: ${target}: no (${ran.join("; ")})` };
+    const left = a.left + b.left + c.left;
+    return { ok: true, line: `${label}: ${target}: yes (${wire}; the control script writes; the app stayed up ${ALIVE_AFTER_MS / 1000} s on each launch and ELECTRON_RUN_AS_NODE=1 -e, NODE_OPTIONS=--require and --inspect=0 ran no code, printed no debugger address; ${left < 0 ? "process trees ended" : `${left} process(es) were still up and ended`})` };
   } finally {
-    await Bun.sleep(300);
-    try { rmSync(home, { recursive: true, force: true }); } catch { /* a locked image on Windows: left */ }
+    await Bun.sleep(500);
+    try { rmSync(root, { recursive: true, force: true }); } catch { /* a locked image on Windows: left */ }
   }
 }
 
