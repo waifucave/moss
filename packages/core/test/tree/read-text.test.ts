@@ -63,7 +63,7 @@ describe("Read on another computer", () => {
     writeFileSync(join(laptop.home, "latin.txt"), latin);
     const r = await studio.node.tools.run("Read", { file_path: "home/Laptop1/latin.txt" }, ctx);
     expect(r.isError).toBe(false);
-    expect(r.output).toBe("     1\tcaf\uFFFD \uFFFDber\n     2\tline two\n[not valid UTF-8: 2 bytes shown as U+FFFD; an Edit of this file is refused]");
+    expect(r.output).toBe("     1\tcaf\uFFFD \uFFFDber\n     2\tline two\n[2 bytes of latin.txt could not be shown as text]");
     const e = await studio.node.tools.run("Edit", { file_path: "home/Laptop1/latin.txt", old_string: "line two", new_string: "x" }, { ...ctx, callId: "c2" });
     expect((e.output as { message: string }).message).toBe("home/Laptop1/latin.txt isn't valid UTF-8 text (some of its bytes aren't UTF-8); an Edit would rewrite bytes it couldn't decode, so it is refused");
     expect(Buffer.compare(readFileSync(join(laptop.home, "latin.txt")), latin)).toBe(0);

@@ -316,19 +316,30 @@ export class TreeTools {
           // (the review's nit: no second read). A bigger file comes as the holder's text, and the count is the text's own
           // (an upper bound: the file's own U+FFFD counted too).
           const st = await tree.stat(path, opts);
-          let body: string, replaced: number;
+          let body: string;
+          let raw: Buffer | undefined;
           if (st && st.type === "file" && st.size <= READ_BYTES_DECODED_HERE) {
-            const raw = Buffer.from(base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })), "base64");
-            if (raw.includes(0)) notTextHere(notText(path, raw.length));
-            ({ text: body, replaced } = decodeCounting(raw));
+            raw = Buffer.from(base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })), "base64");
+            body = decodeCounting(raw).text;
           } else {
             body = text(await tree.readPart(path, { ...opts, encoding: "utf8" }).catch(notTextHere));
-            replaced = body.split("\uFFFD").length - 1;
           }
           const shown = numbered(body, path, num(i.offset), num(i.limit));
-          if (shown.isError) replaced = 0;
-          const note = replaced > 0 ? `\n[not valid UTF-8: ${replaced} byte${replaced === 1 ? "" : "s"} shown as U+FFFD; an Edit of this file is refused]` : "";
-          return { output: shown.text + note, isError: shown.isError, computer: where(path) };
+          if (shown.isError) return { output: shown.text, isError: true, computer: where(path) };
+          // As the runtime's own Read (agent SDK 0.0.93) judges a file of this computer's: on the bytes of the lines
+          // shown, a NUL byte refuses the file in its words; bytes not valid UTF-8 are shown decoded leniently, and one
+          // closing line in its words counts them (only within the text shown).
+          let unshown = 0;
+          if (raw !== undefined) {
+            const [from, to] = lineByteRange(raw, shown.start - 1, shown.end);
+            if (raw.subarray(from, to).includes(0)) notTextHere(notText(path, raw.length));
+            unshown = invalidBytesShown(raw, from, shown.start - 1, shown.end, body.split("\n"));
+          } else {
+            // The holder's text (a file past what one message carries as bytes): the shown text's own U+FFFD, an upper bound.
+            for (const ch of shown.text) if (ch === "\uFFFD") unshown++;
+          }
+          const note = unshown > 0 ? `\n[${unshown} byte${unshown === 1 ? "" : "s"} of ${path.slice(path.lastIndexOf("/") + 1)} could not be shown as text]` : "";
+          return { output: shown.text + note, isError: false, computer: where(path) };
         }
         case "Write": {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
@@ -686,16 +697,16 @@ function text(d: TreeData): string {
  *  has says so on its last line, in the runtime's own Read's words (agent runtime `read.ts`, `readPlainText`): the
  *  2,000-line window and the character limit alike; a line past 2,000 characters is cut and that is said too. An
  *  explicit `limit` whose lines pass the character limit is refused, as there. */
-function numbered(body: string, path: string, offset?: number, limit?: number): { text: string; isError: boolean } {
+function numbered(body: string, path: string, offset?: number, limit?: number): { text: string; isError: boolean; start: number; end: number } {
   const lines = body.split("\n");
   if (lines.at(-1) === "") lines.pop();
   const total = lines.length;
   const name = path.slice(path.lastIndexOf("/") + 1);
   const start = Math.max(1, offset ?? 1);
   // Just past the last line is an empty read, as the runtime's own Read gives it; further is an error in its words.
-  if (start === total + 1) return { text: "", isError: false };
+  if (start === total + 1) return { text: "", isError: false, start, end: start - 1 };
   if (start > total + 1) {
-    return { text: `Error: offset ${start} is beyond ${name}'s ${total} line${total === 1 ? "" : "s"}`, isError: true };
+    return { text: `Error: offset ${start} is beyond ${name}'s ${total} line${total === 1 ? "" : "s"}`, isError: true, start, end: start - 1 };
   }
   const end = Math.min(total, start - 1 + (limit ?? READ_LIMIT));
   const out: string[] = [];
@@ -706,7 +717,7 @@ function numbered(body: string, path: string, offset?: number, limit?: number): 
     const row = `${String(n).padStart(6)}\t${long ? `${line.slice(0, LINE_MAX)}…[line truncated]` : line}`;
     if (size + row.length + 1 > READ_CHARS_MAX) {
       if (limit !== undefined) {
-        return { text: `Error: the requested range (offset ${start}, limit ${limit}) is more than ${READ_CHARS_MAX} characters, exceeding the ${READ_CHARS_MAX}-character limit per read -- reduce limit and retry`, isError: true };
+        return { text: `Error: the requested range (offset ${start}, limit ${limit}) is more than ${READ_CHARS_MAX} characters, exceeding the ${READ_CHARS_MAX}-character limit per read -- reduce limit and retry`, isError: true, start, end: start - 1 };
       }
       shownEnd = n - 1;
       break;
@@ -720,7 +731,7 @@ function numbered(body: string, path: string, offset?: number, limit?: number): 
     text += `\n\n[PARTIAL: showing lines ${start}-${shownEnd} of ${total} total lines in ${name}. Call again with offset=${shownEnd + 1} to continue.]`;
   }
   if (cutLine) text += `\n[one or more lines exceeded ${LINE_MAX} characters and were truncated]`;
-  return { text, isError: false };
+  return { text, isError: false, start, end: shownEnd };
 }
 
 /** The extensions the runtime's own Read shows as something other than text (agent runtime `read.ts`: `IMAGE_MIME`,
@@ -752,4 +763,66 @@ function safeWhere(where: (p: string) => string, i: Record<string, unknown>, ctx
     }
   }
   return "";
+}
+
+/** The byte range of lines [startLine, endLine) (0-based) in `raw`, cut at "\n" as the text is (agent runtime 0.0.93
+ *  read.ts `lineByteRange`: 0x0A is never inside a longer UTF-8 sequence). */
+function lineByteRange(raw: Uint8Array, startLine: number, endLine: number): [number, number] {
+  let pos = 0;
+  for (let line = 0; line < startLine && pos < raw.length; line++) {
+    const nl = raw.indexOf(0x0a, pos);
+    pos = nl === -1 ? raw.length : nl + 1;
+  }
+  const from = pos;
+  for (let line = startLine; line < endLine; line++) {
+    const nl = raw.indexOf(0x0a, pos);
+    if (nl === -1) return [from, raw.length];
+    if (line === endLine - 1) return [from, nl];
+    pos = nl + 1;
+  }
+  return [from, from];
+}
+
+/** How many bytes of the lines shown are not valid UTF-8, each ill-formed sequence counting the bytes the decoder drops
+ *  for it ("maximal subpart"), within what is shown of each line (its first `LINE_MAX` characters), as the runtime's
+ *  own Read counts them (0.0.93 read.ts `invalidUtf8BytesWithin`). */
+function invalidBytesShown(raw: Uint8Array, from: number, startLine: number, endLine: number, lines: readonly string[]): number {
+  let total = 0;
+  let pos = from;
+  for (let k = startLine; k < endLine; k++) {
+    const nl = raw.indexOf(0x0a, pos);
+    const lineEnd = nl === -1 ? raw.length : nl;
+    const line = lines[k] ?? "";
+    const shownUnits = Math.min(line.length, LINE_MAX);
+    if (line.slice(0, shownUnits).includes("\uFFFD")) total += invalidUtf8BytesWithin(raw.subarray(pos, lineEnd), shownUnits);
+    pos = lineEnd + 1;
+  }
+  return total;
+}
+
+function invalidUtf8BytesWithin(bytes: Uint8Array, shownUnits: number): number {
+  let bad = 0;
+  let i = 0;
+  let unit = 0;
+  while (i < bytes.length && unit < shownUnits) {
+    const b = bytes[i]!;
+    if (b < 0x80) { i++; unit++; continue; }
+    let need = 0;
+    let lo = 0x80;
+    let hi = 0xbf;
+    if (b >= 0xc2 && b <= 0xdf) need = 1;
+    else if (b >= 0xe0 && b <= 0xef) { need = 2; if (b === 0xe0) lo = 0xa0; else if (b === 0xed) hi = 0x9f; }
+    else if (b >= 0xf0 && b <= 0xf4) { need = 3; if (b === 0xf0) lo = 0x90; else if (b === 0xf4) hi = 0x8f; }
+    else { bad++; i++; unit++; continue; }
+    let k = 1;
+    for (; k <= need; k++) {
+      const c = bytes[i + k];
+      if (c === undefined || c < lo || c > hi) break;
+      lo = 0x80;
+      hi = 0xbf;
+    }
+    if (k > need) { i += need + 1; unit += need === 3 ? 2 : 1; }
+    else { bad += k; i += k; unit++; }
+  }
+  return bad;
 }
