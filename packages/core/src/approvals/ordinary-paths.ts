@@ -126,7 +126,7 @@ export function heldFolderOfAny(paths: readonly string[] | undefined, o: Paramet
 /** The tool homes the person's environment names on macOS and Linux (and from the engine's own on Windows when the
  *  registry is unread): `TOOL_HOME_VARS` as `toolHomeFolders` has them, and RUSTUP_HOME or `~/.rustup`, each an
  *  existing folder, never the home itself or a volume's root. */
-export function envToolHomes(os: Os, home: string, env: Record<string, string | undefined>, vars: readonly string[], exists: (p: string) => boolean = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } }): string[] {
+export function envToolHomes(os: Os, home: string, env: Readonly<Record<string, string | undefined>>, vars: readonly string[], exists: (p: string) => boolean = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } }): string[] {
   const p = os === "windows" ? win32 : posix;
   const out: string[] = [];
   const add = (v: string | undefined) => {

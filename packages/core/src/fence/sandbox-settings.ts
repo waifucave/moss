@@ -290,7 +290,7 @@ export function heldNames(): string[] {
 
 /** The fixed folders a shell finds commands in besides the user's PATH (the fence's own list of where a planted
  *  program runs: Homebrew's, `/usr/local`, and the user's `bin` folders). Under the user's home, relative. */
-export const FIXED_PATH_FOLDERS: readonly string[] = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"];
+const FIXED_PATH_FOLDERS: readonly string[] = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"];
 /** The one list lives in contracts/fence.ts (`HOME_PATH_FOLDERS`), shared with the fence's run-later list. */
 const FIXED_HOME_PATH_FOLDERS = HOME_PATH_FOLDERS;
 

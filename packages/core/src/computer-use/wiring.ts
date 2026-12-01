@@ -8,6 +8,8 @@
 import { PanelOpenTabParams, type NewSessionEvent, type SessionEvent } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../agent/approvals";
 import { sessionTmpDir, sessionTmpDirPath } from "../agent/session-tmp";
+import { homedir } from "node:os";
+import { heldDenies, personHeldFolders } from "../approvals/held-folders";
 import { mintPanelTab } from "../panel/open-tab";
 import { foldPanelTabs } from "../panel/store";
 import { sandboxConfigFor } from "../runtime-sdk/mode-options";
@@ -365,7 +367,10 @@ export function createComputerUseRuntime(deps: ComputerUseRuntimeDeps): Computer
     uploadRoots: (sessionId, cwd) => ({ tmpDir: sessionTmpDir(sessionId), denyRead: sandboxConfigFor(deps.home, cwd).filesystem?.denyRead ?? [] }),
     downloadRoots: (sessionId, cwd) => {
       const sandbox = sandboxConfigFor(deps.home, cwd).filesystem;
-      return { tmpDir: sessionTmpDirPath(sessionId), denyWrite: sandbox?.denyWrite ?? [], denyRead: sandbox?.denyRead ?? [] };
+      // The person's PATH folders and tool homes too (lane PW): a download has no card, so one into them is refused.
+      const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+      const held = heldDenies(personHeldFolders(os, homedir()), os, homedir(), cwd ? [cwd] : []);
+      return { tmpDir: sessionTmpDirPath(sessionId), denyWrite: [...(sandbox?.denyWrite ?? []), ...held], denyRead: sandbox?.denyRead ?? [] };
     },
     screenshotMaxDim: () => computerUseScreenshotMaxDimFrom(settings()),
     // A real install only: a copy in the Trash, a cache (Playwright's Chrome for Testing), a translocated or temp copy
