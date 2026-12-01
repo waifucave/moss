@@ -2549,7 +2549,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       const missing = pool === wanted ? 0 : wanted.filter((w) => !pool.some((m) => m.principal === w.principal)).length;
       const members: { principal: string; ready: boolean; reason: string | null }[] = [];
       // Every member looked at at the same time (each child is capped at 30 s): serial, seven accounts took over two minutes on a slow runner.
-      const checks = pool.map(async (slot): Promise<{ member: { principal: string; ready: boolean; reason: string | null }; user: unknown }> => {
+      const checks = pool.map((slot) => async (): Promise<{ member: { principal: string; ready: boolean; reason: string | null }; user: unknown }> => {
         const ust = await runS([...userStatusArgs(launcher, slot.principal)]);
         if (ust.code !== 0) {
           return { member: { principal: slot.principal, ready: false, reason: `user status failed (exit ${ust.code})` }, user: null };
@@ -2571,7 +2571,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         let owned: boolean | null = null;
         if (base.user?.exists === true) {
           const desc = await runS([...getDescriptionArgs(slot.principal)]);
-          owned = desc.code === 0 && descriptionMatches(desc.out, ownerSid);
+          owned = desc.code === 0 ? descriptionMatches(desc.out, ownerSid) : null; // a query that failed or timed out is not "another user's"
         }
         // The profile check (brief item 7): resolved by SID; a temporary one fails closed. None is ready (the reset
         // deletes it after each command; the next logon makes a fresh one).
@@ -2585,13 +2585,17 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         if (base.ready) {
           if (owned === false) {
             verdict = { ...base, ready: false, reason: `${slot.principal} belongs to another user; set it up again`, exit: SANDBOX_EXIT.FAILED };
+          } else if (owned === null) {
+            verdict = { ...base, ready: false, reason: `${slot.principal}'s owner couldn't be checked (its description couldn't be read); try again`, exit: SANDBOX_EXIT.FAILED };
           } else {
             verdict = parseSrtStatus(merged, { launcher, arch, profile, profileChecked: true });
           }
         }
         return { member: { principal: slot.principal, ready: verdict.ready, reason: verdict.reason }, user };
       });
-      const checked = await Promise.all(checks);
+      // Three at a time: seven PowerShell starts at once outran the 30 s cap of each child on a slow runner.
+      const checked: Awaited<ReturnType<(typeof checks)[number]>>[] = [];
+      for (let i = 0; i < checks.length; i += 3) checked.push(...(await Promise.all(checks.slice(i, i + 3).map((f) => f()))));
       for (const c of checked) members.push(c.member);
       const firstUser: unknown = checked[0]?.user ?? null;
       // The COM block (win-dcom.ts) is part of "set up": the launch list carries the sandbox group's deny first, no policy value overrides it,
