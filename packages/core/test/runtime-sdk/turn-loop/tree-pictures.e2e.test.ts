@@ -428,7 +428,8 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
     // The command waits for the files to be there (as the test's own view says), then tries to read them.
     const command = `for i in $(seq 1 40); do [ -e ${JSON.stringify(join(run, "late-ready"))} ] && break; sleep 0.25; done; `
       + `cat ${JSON.stringify(join(secretDir, "token"))} 2>/dev/null; echo "secret=$?"; cat ${JSON.stringify(late)} 2>/dev/null; echo "late=$?"; `
-      + `ls ${JSON.stringify(run)} >/dev/null 2>&1; echo "list=$?"`;
+      // Listing run/: refused on macOS; on Linux an empty folder mounted over it, so nothing listed.
+      + `echo "listed=$(ls -A ${JSON.stringify(run)} 2>/dev/null | wc -l | tr -d ' ')"`;
     // Made a second after the command started (its turn's first call is this one).
     const made = setTimeout(() => {
       mkdirSync(secretDir, { recursive: true, mode: 0o700 });
@@ -447,7 +448,7 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       expect(out).not.toContain("dummy123");
       expect(out).toMatch(/secret=[1-9]/);
       expect(out).toMatch(/late=[1-9]/);
-      expect(out).toMatch(/list=[1-9]/);
+      expect(out).toMatch(/listed=0\b/);
     } finally {
       clearTimeout(made);
       await luna.driver.stop();
