@@ -30,7 +30,7 @@ import { win32 } from "node:path";
 import { foldedSpelling, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { pathWithin } from "./fold";
 import type { EndProblems } from "./spawn";
-import { fileNames } from "./win-close";
+import { fileNames, finalPathOf } from "./win-close";
 
 /** One entry as lstat reads it on Windows, never following a link (a junction and a symbolic link both read as `link`). */
 export interface WinEntry { readonly dev: bigint; readonly ino: bigint; readonly nlink: bigint; readonly kind: "file" | "folder" | "link" | "other" }
@@ -44,6 +44,9 @@ export interface WinFs {
   mkdir(path: string): void;
   /** Every name of a file on its volume, full paths; undefined when they can't be read (the after-walk then fails closed). */
   names?(path: string): readonly string[] | undefined;
+  /** A folder's path as the volume names it (links, 8.3 spellings and `\\?\` resolved; `GetFinalPathNameByHandleW`), or
+   *  undefined when it can't be read. */
+  finalPath?(path: string): string | undefined;
 }
 
 const kindOf = (s: { isSymbolicLink(): boolean; isDirectory(): boolean; isFile(): boolean }): WinEntry["kind"] =>
@@ -59,6 +62,7 @@ export const REAL_WIN_FS: WinFs = {
   rename: (a, b) => renameSync(a, b),
   mkdir: (p) => mkdirSync(p),
   names: (p) => (process.platform === "win32" ? fileNames(p) : undefined),
+  finalPath: (p) => (process.platform === "win32" ? finalPathOf(p) : undefined),
 };
 
 /** The key an identity is compared by. */
@@ -179,9 +183,18 @@ export interface StartRecord {
   readonly known: ReadonlyMap<string, string>;
   /** What the fence stamps in the folder for the run (`identityChecked.stamped`): the held entries' paths. */
   readonly stamped: readonly string[];
+  /** The root as the volume names it (`WinFs.finalPath`): a file's other names come back in this spelling. */
+  readonly final?: string;
 }
 
-export interface WalkLimits { budget?: number; knownCeiling?: number; recordCap?: number; wholeLimit?: number; moveCap?: number }
+/** The after-walk's time budget: past it the walk stops and the folder goes on the unchecked list (the security
+ *  reviewer's item 3: the uncounted kinds, held names by the thousand, have no count cap). Two minutes, the default time a
+ *  command gets (`BASH_DEFAULT_TIMEOUT_MS`): a peer's command can hold its folder's queue at most one more default
+ *  command's time after it ends, while the walk and the moves of an ordinary command (seconds, measured on the runner)
+ *  stay far inside it. */
+export const AFTER_TIME_BUDGET_MS = 120_000;
+
+export interface WalkLimits { budget?: number; knownCeiling?: number; recordCap?: number; wholeLimit?: number; moveCap?: number; timeBudgetMs?: number }
 
 /** The start's walk of `folder` (§2.2), or why the call gets no folder. */
 export function recordStart(folder: string, held: HeldMatcher, fs: WinFs = REAL_WIN_FS, lim: WalkLimits = {}): StartRecord | { why: string } {
@@ -256,7 +269,8 @@ export function recordStart(folder: string, held: HeldMatcher, fs: WinFs = REAL_
   }
   const records = heldMap.size + chain.size + links.size;
   if (records > cap) return { why: `${folder} has more held places than MOSS can record before a command (${records}, at most ${cap})` };
-  return { root: folder, rootId: idOf(top), dev: top.dev, held: heldMap, matcher: held, heldIds, whole, chain, links, files, known, stamped: [...heldMap.values()].map((h) => h.path) };
+  const final = fs.finalPath?.(folder);
+  return { root: folder, rootId: idOf(top), dev: top.dev, held: heldMap, matcher: held, heldIds, whole, chain, links, files, known, stamped: [...heldMap.values()].map((h) => h.path), ...(final === undefined ? {} : { final }) };
 }
 
 /** After the held entries are stamped and before the command starts (win-fenced.ts `identityChecked.verify`): every held
@@ -332,6 +346,8 @@ export interface AfterOptions extends WalkLimits {
   /** What is moved aside is closed to every other account (its owner and access list made the person's,
    *  win-close.ts), or why it couldn't be; the folder then goes on the unchecked list. */
   readonly close?: (path: string) => string | undefined;
+  /** The clock the time budget is read on (tests). */
+  readonly now?: () => number;
 }
 
 /** The after-walk of a peer's folder against its start record. */
@@ -344,6 +360,17 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   const movedPaths: string[] = [];
   const tried = new Set<string>();
   let movesLeft = o.moveCap ?? MOVE_CAP;
+  const now = o.now ?? Date.now;
+  const deadline = now() + (o.timeBudgetMs ?? AFTER_TIME_BUDGET_MS);
+  let timedOut = false;
+  /** Past the time budget: said once (the folder goes on the unchecked list), and everything after it stops. */
+  const late = (): boolean => {
+    if (timedOut) return true;
+    if (now() < deadline) return false;
+    timedOut = true;
+    unchecked.push(`the check after the command took longer than ${Math.round((o.timeBudgetMs ?? AFTER_TIME_BUDGET_MS) / 1000)} s: MOSS stopped checking ${s.root}`);
+    return true;
+  };
   const closed = (to: string): void => {
     const bad = o.close?.(to);
     if (bad !== undefined) unchecked.push(`${to}, moved aside, couldn't be closed to other accounts: ${bad}`);
@@ -353,6 +380,7 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
    *  first, so a flood of bulk entries can't spend the cap before them (the Windows reviewer's item 1). */
   const aside = (path: string, id: string, why: string, bulk = false): void => {
     if (tried.has(fold(path)) || movedPaths.some((m) => under(path, m))) return;
+    if (late()) return;
     tried.add(fold(path));
     if (bulk && movesLeft-- <= 0) {
       if (movesLeft === -1) unchecked.push(`more than ${o.moveCap ?? MOVE_CAP} entries to move aside: MOSS stopped moving them`);
@@ -445,6 +473,7 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   };
   let kh = 0, nh = 0;
   for (;;) {
+    if (late()) break;
     if (kh < knownQ.length) {
       if (knownLeft <= 0) { knownOver = true; kh = knownQ.length; continue; }
       const q = knownQ[kh++]!;
@@ -481,13 +510,13 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   // 3. A held file whose link count grew: its other names in the folder (any name, held or not) are moved aside.
   // By identity: wherever the held file is now (at its path, or where the walk saw it), its link count against the record.
   const grew: { id: string; path: string; at: string; links: bigint }[] = [];
-  for (const h of s.held.values()) {
+  if (!late()) for (const h of s.held.values()) {
     if (h.kind !== "file") continue;
     const at = seenIds.get(h.id) ?? h.path;
     const now = lstatClean(at);
     if (now !== undefined && idOf(now) === h.id && now.nlink > h.nlink) grew.push({ id: h.id, path: h.path, at, links: now.nlink });
   }
-  if (grew.length > 0) {
+  if (grew.length > 0 && !late()) {
     const want = new Map(grew.map((g) => [g.id, g.at] as const));
     const found = aliasesOf(s.root, want, fs, o.budget ?? WALK_BUDGET);
     // Names in the call's temp folder go with it (removed after the call): they count as found.
@@ -504,8 +533,10 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   // folder, which goes after the call), or names that can't all be read, in bulk. Names all inside the folder and
   // unheld (a package store in the tree, a tool's own links) stay.
   const bulkLinked: { path: string; id: string; why: string }[] = [];
+  const tempFinal = o.tempRoot === undefined ? undefined : fs.finalPath?.(o.tempRoot);
   for (const l of linked) {
-    const v = judgeLinked(l.path, s, fs, o.tempRoot);
+    if (late()) break;
+    const v = judgeLinked(l.path, s, fs, [o.tempRoot, tempFinal].filter((x): x is string => x !== undefined));
     if (v === undefined) continue;
     if (v.held) aside(l.path, l.id, v.why); else bulkLinked.push({ ...l, why: v.why });
   }
@@ -517,6 +548,7 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   // Held entries the folder no longer has: moved out (into the call's temp folder, which is removed after it: moved to
   // the quarantine there, never deleted), or gone.
   for (const h of s.held.values()) {
+    if (late()) break;
     if (seenIds.has(h.id)) continue;
     const at = lstatClean(h.path);
     if (at !== undefined && idOf(at) === h.id) continue; // in a folder held whole, or unchanged and not listed
@@ -537,22 +569,41 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   return { moved, notMoved, unchecked, said };
 }
 
-/** A new name of a multi-name file: why it is moved aside (`held`: one of its other names is held or in a held folder), or
- *  undefined when every other name is inside the folder and unheld (or in the call's temp folder). Fails closed: names that
- *  can't be read, fewer than its link count, or not including this one, move it. */
-export function judgeLinked(p: string, s: Pick<StartRecord, "root" | "held" | "matcher">, fs: WinFs, tempRoot?: string): { why: string; held: boolean } | undefined {
+/** A new name of a multi-name file: why it is moved aside (`held`: the file is held, or one of its other names is held or
+ *  in a held folder: moved first, uncounted), or undefined when every other name is inside the folder and unheld (or in
+ *  the call's temp folder). By IDENTITY first (the security reviewer's item 1): a held file, or another name whose folder
+ *  on the way is a held one (`.git` renamed to `g2` during the run), counts whatever the spelling. Names come back as the
+ *  volume names them, so they are compared with the root's final path too (a root granted through a junction, an 8.3
+ *  spelling or `\\?\`). Fails closed: names that can't be read, fewer than its link count, or not including this one,
+ *  move it. */
+export function judgeLinked(p: string, s: Pick<StartRecord, "root" | "held" | "matcher" | "heldIds" | "final">, fs: WinFs, temps: readonly string[] = []): { why: string; held: boolean } | undefined {
   const st = fs.lstat(p);
+  if (st !== undefined && s.heldIds.has(idOf(st))) return { why: `a hard link to ${s.heldIds.get(idOf(st))}, a held file`, held: true };
   const names = fs.names?.(p);
   if (st === undefined || names === undefined) return { why: "a file the command gave another name (a hard link) whose names MOSS couldn't read", held: false };
-  if (BigInt(names.length) < st.nlink || !names.some((n) => fold(n) === fold(p))) return { why: "a file the command gave another name (a hard link) whose names MOSS couldn't all read", held: false };
+  const roots = [s.root, ...(s.final === undefined || fold(s.final) === fold(s.root) ? [] : [s.final])];
+  const relOf = (n: string): string[] | undefined => {
+    for (const r of roots) if (under(n, r)) return win32.relative(r, n).split("\\").filter((x) => x !== "");
+    return undefined;
+  };
+  const self = relOf(p) ?? [];
+  if (BigInt(names.length) < st.nlink || !names.some((n) => { const r = relOf(n); return r !== undefined && r.join("\\").toLowerCase() === self.join("\\").toLowerCase(); })) {
+    return { why: "a file the command gave another name (a hard link) whose names MOSS couldn't all read", held: false };
+  }
   let outside: string | undefined;
   for (const n of names) {
-    if (fold(n) === fold(p)) continue;
-    if (!under(n, s.root)) { if (tempRoot === undefined || !under(n, tempRoot)) outside ??= n; continue; }
-    const segs = win32.relative(s.root, n).split("\\").filter((x) => x !== "");
+    const segs = relOf(n);
+    if (segs === undefined) { if (!temps.some((t) => under(n, t))) outside ??= n; continue; }
+    if (segs.join("\\").toLowerCase() === self.join("\\").toLowerCase()) continue;
     for (let i = 1; i <= segs.length; i++) {
+      // Checked under the granted root's spelling, never through a link on the way (the walk's own rule).
       const at = win32.join(s.root, ...segs.slice(0, i));
       if (s.held.has(fold(at)) || s.matcher.matches(segs.slice(0, i))) return { why: `a hard link to ${n}, a held name`, held: true };
+      if (i < segs.length) {
+        const f = fs.lstat(at);
+        if (f === undefined || f.kind !== "folder") return { why: `a hard link to ${n}, whose folder on the way ${at} isn't a plain folder`, held: false };
+        if (s.heldIds.has(idOf(f))) return { why: `a hard link to ${n}, in ${s.heldIds.get(idOf(f))} (held, now at ${at})`, held: true };
+      }
     }
   }
   return outside === undefined ? undefined : { why: `a hard link to ${outside}, outside the folder`, held: false };

@@ -29,6 +29,7 @@ import { fencedExecutor, fencedPath } from "../../src/computers/fenced-executor"
 import { currentUserSid } from "../../src/platform/win-pipe";
 import { peerFence } from "../../src/fence/peer-floor";
 import { quarantineFor, runTool, windowsPeerFolders } from "../../src/fence/peer-folder-windows-spawner";
+import { checkAfter, heldMatcher, recordStart } from "../../src/fence/peer-folder-windows";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_PEER_PROBE === "1";
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
@@ -393,6 +394,31 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
       const made = await quarantineFor(dFolder, dDev, base);
       say("6a: the drive-root quarantine made on D: and checked (its owner and protected access list)", "qdir" in made, "qdir" in made ? `${made.qdir}: ${sddl(made.qdir).slice(0, 200)}; parent ${sddl("D:\\.moss-quarantine").slice(0, 120)}` : made.why);
       expect("qdir" in made).toBe(true);
+      // The security reviewer's item 2: the base the engine made is protected (nothing inherited from D:\, whose
+      // Authenticated Users may change any folder made there), and while the quarantine is held for a walk neither level
+      // can be renamed, by any account (a sharing refusal: this one is the runner's administrator, who has every right),
+      // while a move INTO it still works; let go, the same rename goes through.
+      if ("qdir" in made) {
+        const qb = "D:\\.moss-quarantine";
+        const bs = sddl(qb);
+        say("item 2: the base the engine made has a protected access list, nothing inherited", /D:PA?I?\(/.test(bs) && !/;[A-Z]*ID;/.test(bs), bs.slice(0, 300));
+        expect(/D:PA?I?\(/.test(bs) && !/;[A-Z]*ID;/.test(bs)).toBe(true);
+        const h = made.hold!();
+        expect(typeof h).toBe("function");
+        const tryRename = (a: string, b: string): string => { try { renameSync(a, b); renameSync(b, a); return "renamed"; } catch (e) { return (e as NodeJS.ErrnoException).code ?? "error"; } };
+        const baseHeld = tryRename(qb, `${qb}-moved`);
+        const qHeld = tryRename(made.qdir, `${made.qdir}-moved`);
+        writeFileSync(join(dFolder, "to-move.txt"), "x\n");
+        let movedIn = "moved";
+        try { renameSync(join(dFolder, "to-move.txt"), join(made.qdir, "to-move.txt")); } catch (e) { movedIn = (e as NodeJS.ErrnoException).code ?? "error"; }
+        (h as () => void)();
+        const baseFree = tryRename(qb, `${qb}-moved`);
+        say("item 2: held for a walk, a rename of the base is refused", baseHeld !== "renamed", baseHeld);
+        say("item 2: held for a walk, a rename of the <SID> folder is refused", qHeld !== "renamed", qHeld);
+        say("item 2: held, a move into the quarantine still works", movedIn === "moved", movedIn);
+        say("item 2: let go, the same rename of the base goes through (the hold was the refusal)", baseFree === "renamed", baseFree);
+        expect([baseHeld !== "renamed", qHeld !== "renamed", movedIn, baseFree]).toEqual([true, true, "moved", "renamed"]);
+      }
       // Another account owns `.moss-quarantine` (made first, then given to BUILTIN\Users): refused.
       rmSync("D:\\.moss-quarantine", { recursive: true, force: true });
       mkdirSync("D:\\.moss-quarantine");
@@ -400,9 +426,91 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
       const refused = await quarantineFor(dFolder, dDev, base);
       say("6a: a .moss-quarantine another account owns is refused", "why" in refused, `${"why" in refused ? refused.why : "used!"}; owner set exit ${own.status}; ${sddl("D:\\.moss-quarantine").slice(0, 120)}`);
       expect("why" in refused).toBe(true);
-      rmSync("D:\\.moss-quarantine", { recursive: true, force: true });
-      rmSync("D:\\pw-probe-d", { recursive: true, force: true });
+      for (const d of ["D:\\.moss-quarantine", "D:\\.moss-quarantine-moved", "D:\\pw-probe-d"]) rmSync(d, { recursive: true, force: true });
     } else say("6a: D: drive", "absent");
     rmSync(join(home, "pw-probe"), { recursive: true, force: true });
   }, 1_800_000);
+  // 8. The security reviewer's item 1 on a real volume: a folder granted through a junction (and by its 8.3 spelling when
+  //    the volume keeps them): a file's other names come back as the volume names them; a new name for a file in the
+  //    held .git is held (moved first, uncounted: `moveCap: 0`), one in the tree stays.
+  test("8. hard links judged against the root's final path: through a junction, and by an 8.3 spelling", () => {
+    const top = join(home, "pw-jx");
+    rmSync(top, { recursive: true, force: true });
+    const real = join(top, "real", "proj");
+    mkdirSync(join(real, "repo", ".git"), { recursive: true });
+    mkdirSync(join(real, "src"), { recursive: true });
+    writeFileSync(join(real, "repo", ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(real, "src", "a.ts"), "export {};\n");
+    mkdirSync(join(top, "q"));
+    symlinkSync(join(top, "real"), join(top, "jl"), "junction");
+    const tryRoot = (label: string, root: string) => {
+      const m = heldMatcher(root, [`${root}\\**\\*.[gG][iI][tT]`]);
+      if ("why" in m) throw new Error(m.why);
+      const st = recordStart(root, m);
+      if ("why" in st) throw new Error(st.why);
+      linkSync(join(real, "repo", ".git", "HEAD"), join(real, `x-head-${label}`));
+      linkSync(join(real, "src", "a.ts"), join(real, "src", `b-${label}.ts`));
+      const a = checkAfter(st, { qdir: join(top, "q"), moveCap: 0 });
+      const movedHead = a.moved.find((x) => x.path.toLowerCase().endsWith(`x-head-${label}`));
+      say(`item 1 (${label}): the root's final path`, st.final ?? "unread", root);
+      say(`item 1 (${label}): a new name for a file in the held .git is moved first, uncounted`, movedHead !== undefined && !existsSync(join(real, `x-head-${label}`)), movedHead?.why ?? JSON.stringify(a));
+      say(`item 1 (${label}): a new name in the tree stays`, existsSync(join(real, "src", `b-${label}.ts`)) && a.unchecked.length === 0, `unchecked ${a.unchecked.join("; ") || "none"}`);
+      expect(st.final?.toLowerCase()).toBe(real.toLowerCase());
+      expect(movedHead?.why).toContain("a held name");
+      expect(existsSync(join(real, "src", `b-${label}.ts`))).toBe(true);
+      expect(a.unchecked).toEqual([]);
+    };
+    tryRoot("junction", join(top, "jl", "proj"));
+    // The 8.3 spelling, when the volume keeps short names (cmd's %~s).
+    const short = (spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe"), ["/d", "/c", `for %I in ("${real}") do @echo %~sI`], { encoding: "utf8" }).stdout ?? "").trim();
+    if (short !== "" && short.toLowerCase() !== real.toLowerCase() && existsSync(short)) tryRoot("8.3", short);
+    else say("item 1 (8.3): this volume keeps no short name for the folder", short || "none");
+    rmSync(top, { recursive: true, force: true });
+  }, 600_000);
+
+  // 9. MEASURED (the security reviewer's item 5): taking a peer folder's root grant back and granting it again, per call,
+  //    for 1,000, 10,000 and 100,000 files. Each size: a first call (grant), a second (granted already), the forget, a
+  //    third (granted again). The grant's cost is the third less the second; the forget's is its own time.
+  test("9. the cost of revoking and re-granting a peer folder's root grant per call", async () => {
+    const fence = new MossFence({ home, mossHome: moss });
+    const homes = { userHome: home, mossHome: moss, os: "windows" as const };
+    const wp = windowsPeerFolders({ fence, userHome: home, mossHome: moss, log: () => {} });
+    const exec = fencedExecutor({
+      spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows",
+      peerSpawner: (root, folder) => (folder !== undefined ? wp.spawner(root, folder) : fencedSpawner({ fence: peerFence(fence, root, homes) })),
+      peerFloor: { ...homes, pathFolders: () => [] },
+    });
+    const peer = { kind: "peer", device: "probe-device" } as unknown as Caller;
+    const base = join(home, "pw-measure");
+    rmSync(base, { recursive: true, force: true });
+    for (const n of [1_000, 10_000, 100_000]) {
+      const folder = join(base, `n${n}`);
+      const t0 = Date.now();
+      for (let d = 0; d < n / 1000; d++) {
+        const dir = join(folder, `d${d}`);
+        mkdirSync(dir, { recursive: true });
+        for (let i = 0; i < 1000; i++) writeFileSync(join(dir, `f${i}.txt`), "x");
+      }
+      const made = Date.now() - t0;
+      const call = async () => {
+        const t = Date.now();
+        const r = await exec.run("Bash", { command: "echo ok", timeoutMs: 600_000 }, { as: peer, cwd: folder, signal: new AbortController().signal, output: () => {}, write: { folder } } as never);
+        return { ms: Date.now() - t, ok: JSON.stringify(r.output).includes("ok"), note: JSON.stringify(r.output).slice(0, 200) };
+      };
+      const first = await call();
+      const again = await call();
+      const f0 = Date.now();
+      const forgot = await wp.roots.forget(folder);
+      const forgetMs = Date.now() - f0;
+      const regrant = await call();
+      const unchecked = (wp.roots.unchecked() ?? []).length;
+      say(`item 5: ${n} files: first call (grant) ${first.ms} ms; second (granted) ${again.ms} ms; forget ${forgetMs} ms (${forgot ? "taken back" : "NOT taken back"}); third (granted again) ${regrant.ms} ms; so the grant about ${regrant.ms - again.ms} ms and revoke plus re-grant about ${forgetMs + regrant.ms - again.ms} ms per call`,
+        first.ok && again.ok && regrant.ok && unchecked === 0, `files made in ${made} ms; ${first.ok ? "" : first.note}${unchecked ? `; ${unchecked} unchecked` : ""}`);
+      expect(first.ok && again.ok && regrant.ok).toBe(true);
+      await wp.roots.forget(folder);
+      rmSync(folder, { recursive: true, force: true });
+    }
+    await wp.stop();
+    rmSync(base, { recursive: true, force: true });
+  }, 3_000_000);
 });

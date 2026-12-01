@@ -204,13 +204,15 @@ describe("the quarantine's place (§3b)", () => {
     const fs2 = new FakeWinFs().mkdirp("D:\\moss-home", 9n).mkdirp("D:\\Users\\me", 9n).mkdirp("C:\\work\\proj");
     const got = await quarantineFor("C:\\work\\proj", 7n, { ...base, mossHome: "D:\\moss-home", userHome: "D:\\Users\\me", fs: fs2, exec: exec(SDDL_OK, calls) });
     expect(got).toMatchObject({ qdir: `C:\\.moss-quarantine\\${SID}` });
-    expect(calls.slice(0, 2)).toEqual([
+    expect(calls.slice(0, 3)).toEqual([
+      // The base the engine made: protected, nothing inherited from the drive's root (the security reviewer's item 2).
+      ["C:\\Windows\\System32\\icacls.exe", "C:\\.moss-quarantine", "/inheritance:r", "/grant:r", `*${SID}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-11:(RX,AD)"],
       ["C:\\Windows\\System32\\icacls.exe", `C:\\.moss-quarantine\\${SID}`, "/inheritance:r", "/grant:r", `*${SID}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"],
       ["C:\\Windows\\System32\\icacls.exe", `C:\\.moss-quarantine\\${SID}`, "/setowner", `*${SID}`],
     ]);
     // The paths reach PowerShell in its environment, never in its code.
-    expect(calls[2]!.join(" ")).toContain("$env:MOSS_QUARANTINE_BASE");
-    expect(calls[2]!.at(-1)).toContain(`C:\\\\.moss-quarantine\\\\${SID}`);
+    expect(calls[3]!.join(" ")).toContain("$env:MOSS_QUARANTINE_BASE");
+    expect(calls[3]!.at(-1)).toContain(`C:\\\\.moss-quarantine\\\\${SID}`);
   });
 
   test("a drive-root .moss-quarantine another user owns, a <SID> folder not ours, a link, a write root at the volume's root, a mounted volume: none", async () => {
@@ -223,6 +225,28 @@ describe("the quarantine's place (§3b)", () => {
     expect(await quarantineFor("C:\\Users\\me\\proj", 7n, { ...other, writeRoots: ["C:\\"], fs: fs(), exec: exec("", []) })).toEqual({ why: expect.stringContaining("root of C:") });
     expect(await quarantineFor("C:\\Users\\me\\proj", 8n, { ...other, fs: fs(), exec: exec("", []) })).toEqual({ why: expect.stringContaining("mounted") });
     expect(ownerTrusted("O:SYD:", SID) && ownerTrusted("O:BAD:", SID) && ownerTrusted(`O:${SID}D:`, SID) && !ownerTrusted("O:WDD:", SID)).toBe(true);
+  });
+
+  test("the drive-root quarantine is held open for the walk: both levels, checked again once held; one swapped before the hold, or not holdable, is refused", async () => {
+    const fs = new FakeWinFs().mkdirp("D:\\moss-home", 9n).mkdirp("C:\\Users\\me\\proj");
+    const holds: string[][] = [];
+    let released = 0;
+    const holdOpen = (paths: readonly string[]) => { holds.push([...paths]); return () => { released++; }; };
+    const q = await quarantineFor("C:\\Users\\me\\proj", 7n, { ...base, mossHome: "D:\\moss-home", fs, exec: exec(SDDL_OK, []), holdOpen });
+    if ("why" in q) throw new Error(q.why);
+    const r = q.hold!();
+    expect(typeof r).toBe("function");
+    expect(holds).toEqual([["C:\\.moss-quarantine", `C:\\.moss-quarantine\\${SID}`]]);
+    (r as () => void)();
+    expect(released).toBe(1);
+    // Swapped in the instant before the hold: the check after the hold sees it, the handles are let go.
+    fs.rename("C:\\.moss-quarantine", "C:\\old-q");
+    fs.mkdirp(`C:\\.moss-quarantine\\${SID}`);
+    expect(q.hold!()).toEqual({ why: expect.stringContaining("changed") });
+    expect(released).toBe(2);
+    const q2 = await quarantineFor("C:\\Users\\me\\proj", 7n, { ...base, mossHome: "D:\\moss-home", fs, exec: exec(SDDL_OK, []), holdOpen: () => undefined });
+    if ("why" in q2) throw new Error(q2.why);
+    expect(q2.hold!()).toEqual({ why: expect.stringContaining("couldn't be held open") });
   });
 
   test("a quarantine swapped after its check (a junction, or another folder at its path): the rename right after is refused", async () => {
@@ -303,7 +327,9 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
     expect(JSON.stringify(anon.notices)).not.toContain("dev_0123456789abcdef");
     // Plain words on who can open what was moved: the person and the system (win-close.ts `closedSddl`), within the
     // notice's 400 characters.
-    expect(PEER_FOLDER_MOVED_TEXT).toContain("Only you and the system can open them there");
+    expect(PEER_FOLDER_MOVED_TEXT).toContain("which only you and the system can open");
+    // The security reviewer's item 4: moving back blindly can run code.
+    expect(PEER_FOLDER_MOVED_TEXT).toContain("They can run code when you use the folder (git hooks, editor tasks, direnv): move back only what you recognise and have looked at.");
     expect(PEER_FOLDER_MOVED_TEXT.length).toBeLessThanOrEqual(400);
   });
 
