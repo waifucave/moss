@@ -11,7 +11,8 @@
 // bwrap's seccomp filter on fd 3.
 import { closeSync, writeSync } from "node:fs";
 import { COMPILED_SUPERVISOR_WORKER_ENTRY, inCompiledBinary, SHIM_ARG } from "./linux-fence-args";
-import { buildHeldIndex, openSupervisorLib, supervise, supervisorSelfRefusal } from "./linux-supervisor";
+import { buildHeldIndex, openSupervisorLib, refusedSockets, supervise, supervisorSelfRefusal } from "./linux-supervisor";
+import { unixSocketNoteText } from "./unix-socket-note";
 import { SupervisorState, type SupervisorRequest } from "./linux-supervisor-worker";
 
 /** The shim's closed marker (stderr) and exit code: the fenced process refuses the run on both together. */
@@ -32,7 +33,57 @@ function reportReady(spec: string | undefined): void {
   try { closeSync(fd); } catch { /* gone */ }
 }
 
+/** INNER mode (`--inner`): this program runs INSIDE the agent runtime's bubblewrap, as `shim --inner --roots <json> [--ready-fd N] -- <command…>`. The
+ *  runtime's own seccomp filter (the supervised form: stream and seqpacket Unix sockets pass, datagrams don't) is already on; this program
+ *  decides `bind` and `connect` by the resolved path (only inside `--roots`), runs the command under that and exits with its code.
+ *  Fail closed: where the supervisor can't start it exits 125 with one line on stderr and writes no ready byte, so the runtime reports "the
+ *  sandbox could not start" and the command never ran. It is not dumpable (the command, in the same uid and a new pid namespace, can't read
+ *  its memory) and the command's refused sockets are told on stderr at the end, with the path. */
+async function inner(args: string[]): Promise<number> {
+  const stop = args.indexOf("--");
+  const flags = stop < 0 ? args : args.slice(0, stop);
+  const command = stop < 0 ? [] : args.slice(stop + 1);
+  const flag = (name: string): string | undefined => { const i = flags.indexOf(name); return i >= 0 ? flags[i + 1] : undefined; };
+  const failed = (why: string): number => { console.error(`moss: the sandbox's socket supervisor could not start (${why}); nothing ran`); return 125; };
+  if (command.length === 0) return failed("no command");
+  let roots: string[] = [];
+  try { const v = JSON.parse(flag("--roots") ?? "[]") as unknown; roots = Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.startsWith("/")) : []; } catch { return failed("bad roots"); }
+  if (roots.length === 0) return failed("no folder for the command's sockets");
+  const lib = openSupervisorLib();
+  if (lib === null) return failed("no ffi or libc");
+  const refusal = supervisorSelfRefusal();
+  if (refusal !== null) return failed(`the supervisor ${refusal}`);
+  lib.prctl(4 /* PR_SET_DUMPABLE */, 0, 0, 0, 0);
+  let worker: Worker | null = null;
+  try { worker = new Worker(inCompiledBinary() ? COMPILED_SUPERVISOR_WORKER_ENTRY : new URL("./linux-supervisor-worker.ts", import.meta.url).href); } catch { worker = null; }
+  if (worker === null) return failed("no worker thread");
+  const shared = new SharedArrayBuffer(16);
+  const state = new Int32Array(shared);
+  const env = { ...process.env } as Record<string, string>;
+  const req: SupervisorRequest = { argv: command, env, seccompFd: -1, shared, sockets: true, socketsOnly: true };
+  worker.postMessage(req);
+  const started = Date.now();
+  while (Atomics.load(state, 0) === SupervisorState.Waiting && Date.now() - started < 10_000) await Bun.sleep(10);
+  const s = Atomics.load(state, 0);
+  if (s === SupervisorState.Unsupported || s === SupervisorState.Waiting) {
+    try { worker.terminate(); } catch { /* gone */ }
+    return failed(s === SupervisorState.Waiting ? "the 10 s install wait ran out" : "the filter install was refused");
+  }
+  const listener = Atomics.load(state, 2);
+  const readyFd = flag("--ready-fd");
+  if (readyFd !== undefined && /^\d+$/.test(readyFd)) { try { writeSync(Number(readyFd), "x"); } catch { /* the runtime sees no byte and refuses */ } try { closeSync(Number(readyFd)); } catch { /* gone */ } }
+  try {
+    await supervise(lib, listener, [], () => Atomics.load(state, 0) === SupervisorState.Done, null, roots, -1);
+  } finally {
+    try { worker.terminate(); } catch { /* gone */ }
+  }
+  const code = Atomics.load(state, 1);
+  if (code !== 0) { const note = unixSocketNoteText(refusedSockets(), roots); if (note !== null) process.stderr.write(note); }
+  return code;
+}
+
 async function main(): Promise<number> {
+  if (shimArgs()[0] === "--inner") return await inner(shimArgs().slice(1));
   const [bwrap, ...args] = shimArgs();
   if (bwrap === undefined) {
     console.error("moss: the sandbox shim needs bwrap's path and arguments");
