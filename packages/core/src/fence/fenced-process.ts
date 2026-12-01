@@ -14,6 +14,7 @@ import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, 
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { recordPutAway, sizeOf } from "./quarantine-log.js";
 import type { Os } from "@waifucave/moss-protocol";
 import { autoRunPaths, fenceContextFor } from "../contracts/fence";
 import { missingAncestorDenies, missingFolderSentence, runLaterExtras } from "./run-later";
@@ -572,11 +573,15 @@ export function quarantinePlanted(before: Map<string, boolean>, mossHome: string
     // MOSS home's own, which no runner may write. A rename of the name itself, never what a link points at; a tree is never copied across file systems.
     const rel = home !== undefined && p.startsWith(`${home}/`) ? p.slice(home.length + 1) : basename(p);
     const q = join(mossHome, "quarantine", stamp, rel);
+    const putHome = home !== undefined && p.startsWith(`${home}/`) ? home : dirname(p);
+    const putType = st.isSymbolicLink() ? "link" : st.isDirectory() ? "folder" : st.isFile() ? "file" : "other";
+    const putBytes = st.isSymbolicLink() ? 0 : sizeOf(p); // counted before the move: the kept copy is locked
+    const note = (kind: "quarantine" | "in-place", kept: string): string => recordPutAway(mossHome, { at: now().toISOString(), home: putHome, original: p, kept, kind, type: putType, mode: st.mode & 0o7777, bytes: putBytes });
     try {
       mkdirSync(dirname(q), { recursive: true, mode: 0o700 });
       renameSync(p, q);
       if (!st.isSymbolicLink()) { try { chmodSync(q, 0); } catch { /* moved aside is enough */ } }
-      where.push(`${p} -> ${q}`);
+      where.push(`${p} -> ${q} (id ${note("quarantine", q)})`);
       continue;
     } catch { /* another file system (EXDEV) or no room: renamed in place instead, below */ }
     // In place, to an inert name beside it: a profile, a `*.fish` or a hook under this name is never run.
@@ -585,10 +590,10 @@ export function quarantinePlanted(before: Map<string, boolean>, mossHome: string
     try {
       renameSync(p, inert);
       if (!st.isSymbolicLink()) { try { chmodSync(inert, 0); } catch { /* inert by its name */ } }
-      where.push(`${p} -> ${inert} (in place: the quarantine is on another disk)`);
+      where.push(`${p} -> ${inert} (in place: the quarantine is on another disk; id ${note("in-place", inert)})`);
     } catch { /* stays: the fence still judges every tool call that reaches it */ }
   }
-  return where.length === 0 ? null : `moss: the run made a protected start-up place and it was moved aside: ${where.join("; ")}. If you made this yourself (an installer, a login), move it back.\n`;
+  return where.length === 0 ? null : `moss: the run made a protected start-up place and it was moved aside: ${where.join("; ")}. If you made this yourself (an installer, a login), put it back: in your own terminal, \`moss-core quarantine restore <id>\` (\`moss-core doctor\` lists what was put away). Nothing is removed on its own.\n`;
 }
 
 /** Whether every folder holding `path` is a plain folder, without following links. */

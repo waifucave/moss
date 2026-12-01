@@ -367,6 +367,7 @@ export { pinnedSecretsBackend, TEST_KEYCHAIN_ENV } from "./auth/login-keychain";
 export { MossFence } from "./fence/fence";
 export { runLaterNotes } from "./fence/run-later";
 export { probeSandboxMode } from "./fence/linux-supervisor";
+export { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, QUARANTINE_USAGE } from "./fence/quarantine-log";
 export { fencedSpawner, type FencedProcessOptions } from "./fence/fenced-process";
 export { hookSpawner, FENCED_SPAWN_NOT_YET, RUN_AS_USER, type DescendantEnd, type FencedRun, type FencedRunResult, type FencedSpawner } from "./fence/spawn";
 export { appRequirement, MOSS_APP_IDENTIFIER, DEVELOPER_ID_CLAUSES } from "./bundled-identities";

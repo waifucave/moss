@@ -2787,6 +2787,26 @@ if (import.meta.main) {
     }));
     break;
   }
+  case "quarantine": {
+    // `moss-core quarantine list|restore <id>|empty --days <n> [--dry-run]`: the PERSON's commands over what the engine put away from their home. A terminal only: no RPC, no tool, never offered
+    // to a session or a bot. Nothing is ever emptied on its own, on a timer or at a start.
+    const { quarantineDoctorLines, restorePutAway, emptyPutAways, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
+    const home = resolveMossHome();
+    const rest = process.argv.slice(4);
+    if (sub !== "list" && process.stdin.isTTY !== true) { console.error("moss-core quarantine restore and empty are for you to run in your own terminal."); process.exit(2); }
+    if (sub === "list") { for (const l of quarantineDoctorLines(home)) console.log(l); process.exit(0); }
+    if (sub === "restore" && rest.length === 1) { const r = restorePutAway(home, rest[0]!); (r.ok ? console.log : console.error)(r.line); process.exit(r.ok ? 0 : 1); }
+    if (sub === "empty") {
+      const i = rest.indexOf("--days"); const days = i === -1 ? NaN : Number(rest[i + 1]);
+      if (!Number.isFinite(days) || days < 0) { console.error(QUARANTINE_USAGE); process.exit(2); }
+      const r = emptyPutAways(home, days, new Date(), rest.includes("--dry-run"));
+      for (const l of r.lines) console.log(l);
+      console.log(`${r.removed.length} ${rest.includes("--dry-run") ? "would be removed" : "removed"}, ${r.kept.length} kept`);
+      process.exit(0);
+    }
+    console.error(QUARANTINE_USAGE); process.exit(2);
+    break;
+  }
   case "autostart": {
     // `moss-core autostart enable|disable|remove|start|status` — login start on this OS (spec §3.1).
     // Lane M's install hooks run `enable` and `disable`, the app runs `status --json` and `start`;
@@ -3194,6 +3214,7 @@ if (import.meta.main) {
           const m = probeSandboxMode();
           console.log(`${AQUA}fence:${RESET} sandbox mode: ${m.mode === "names" ? "names (nothing is made in your home; the supervisor holds every protected name)" : "placeholders (the older mode: empty folders and files are made first)"}: ${m.why}`);
         }
+        { const { quarantineDoctorLines } = await import("@waifucave/moss-core"); for (const l of quarantineDoctorLines(home)) console.log(`${AQUA}fence:${RESET} ${l}`); }
         for (const note of runLaterNotes(os, userInfo().homedir)) console.log(`${AQUA}fence:${RESET} ${note}: what was found stays held, the rest is not looked for`);
       } catch { /* the diagnostic never fails on this */ }
     };
