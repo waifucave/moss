@@ -1,0 +1,412 @@
+// THE MOUNT MANAGER (lane XC's engine slice 1; protocol `mount.ts`): where another computer's files are a live folder
+// in a bot's shell, `<scratch>/home/<Computer>/…`, and when that folder lives.
+//
+// KEYED BY SCRATCH, NOT BY SESSION. A bot's scratch folder is the bot's (`bots/paths.ts`: `<home>/scratch/<bot>/`), so
+// its main session and a side thread running at once share `<scratch>/home/<Computer>`. A mount is therefore one per
+// (scratch folder, other computer), holds the set of sessions that use it, and ends when the last of them goes. (The
+// coordinator's ruling on misfit 7.) Grants stay per session (the holder checks the session): the request side attaches
+// the live grant that covers a path and stamps its session.
+//
+// TWO LIFETIMES, by how this computer mounts (`MountSupport.scope`):
+//   * "session" (macOS's NFS helper, Windows' WinFsp): the engine starts one mount per place and holds it; it is live
+//     from the helper's ready to its end, and listed in `LiveMounts` for that whole time, through `ending` until the
+//     kernel mount is really gone (so no engine walker meets a dead mount), and removed in that same step.
+//   * "command" (Linux: FUSE in the command's own namespace, made by the launcher the runtime runs in front of
+//     bubblewrap): nothing is mounted on the host. The point is made and listed (the file tools route a path under it,
+//     the engine's walkers stop there: walking it would only meet an empty local folder), and each command mounts
+//     in its own namespace. A launcher that exits 125 before its ready byte (`commandFailed`) makes the place
+//     unavailable: nothing of the command ran.
+//
+// "NO LIVE FOLDER HERE" IS A NORMAL STATE, of two kinds:
+//   * none on this computer at all (no helper for this OS yet, bubblewrap not where the launcher accepts it:
+//     `MountSupport.none`, read before every command): the prompt is keyed on `canMount`, so it never spoke of a live
+//     folder and says only `cp` and `mv` carry files; nothing is made or told.
+//   * none for one computer (the launcher failed, the helper couldn't start or its mount ended, the point is in the
+//     way, below): the bot is told ONCE per session and computer, in a plain line (`notes`), and nothing retries on
+//     its own: an unavailable place is tried again only after something changes (the computer comes back, is paired
+//     again; `computersChanged`), at the next command.
+//
+// THE POINT IS IN A FOLDER THE BOT WRITES (its scratch). The engine makes `home` and `home/<Computer>` itself, one
+// component at a time with `lstat` and `mkdir`, never through a link: a link, a non-folder, a folder not the person's
+// own, a variant spelling (a `Home` the bot made on a disk that folds case), or a folder that already holds the bot's
+// own files makes the place unavailable, with the folder to move or empty named. The engine never deletes, empties or
+// moves anything there. What the kernel then mounts on is the helper's (lane FS: no link followed at the last
+// component, and `verify` below reads back where it landed before the place counts as live).
+import { lstatSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import type { Os } from "@waifucave/moss-protocol";
+import { pathKey } from "../fence/fold";
+import type { LiveMounts } from "../fence/live-mounts";
+
+/** How this computer can have a live folder now, or why it can't. Read at each use (a helper installed later counts). */
+export type MountSupport = { scope: "session" | "command" } | { none: string };
+
+/** A session-scoped mount the engine holds (macOS, Windows). */
+export interface MountHandle {
+  /** Settles once the mount is gone without being asked to end (the helper exited, its link was lost), with why. */
+  readonly gone: Promise<string>;
+  /** Ends it; settles once the kernel mount is really gone. */
+  end(reason: string): Promise<void>;
+}
+
+/** Starts a session-scoped mount at `point` (Form B: the listening channel; slice 2). Throws with a plain reason when
+ *  it can't be had. */
+export interface MountStarter {
+  start(o: { computer: string; point: string; sessions: readonly string[] }): Promise<MountHandle>;
+}
+
+/** The file system calls the point is made with (tests fake them). */
+export interface PointFs {
+  lstat(path: string): { isDirectory(): boolean; isSymbolicLink(): boolean; uid: number };
+  mkdir(path: string, mode: number): void;
+  readdir(path: string): string[];
+  realpath(path: string): string;
+}
+
+const REAL_FS: PointFs = {
+  lstat: (p) => lstatSync(p),
+  mkdir: (p, mode) => mkdirSync(p, { mode }),
+  readdir: (p) => readdirSync(p),
+  realpath: (p) => realpathSync.native(p),
+};
+
+export interface OtherComputer {
+  /** As the folder tree names it (`home/<name>/`). */
+  name: string;
+  online: boolean;
+}
+
+export interface MountManagerOptions {
+  os: Os;
+  support: () => MountSupport;
+  /** The other paired computers (never this one), read at each use. */
+  others: () => readonly OtherComputer[];
+  live: LiveMounts;
+  /** For "session" scope. Without one, a "session" scope has no live folder. */
+  starter?: MountStarter;
+  /** After a session-scoped start: whether the mount really landed at `point` (lane FS; macOS reads statfs's
+   *  `f_mntonname`). False: the mount is ended and the place is unavailable. */
+  verify?: (point: string) => boolean;
+  fs?: PointFs;
+  /** The person's uid (POSIX), which `home` and the point must be owned by; undefined on Windows. */
+  uid?: number;
+  log?: (line: string) => void;
+}
+
+/** One place's state, for one other computer. */
+export type PlaceState =
+  | { kind: "starting" }
+  | { kind: "live"; point: string }
+  | { kind: "ending"; point: string }
+  | { kind: "unavailable"; why: string };
+
+interface Entry {
+  state: PlaceState;
+  /** The in-flight start, shared by the place's sessions. */
+  starting?: Promise<void>;
+  handle?: MountHandle;
+  /** A change of this computer's (online, pairing) since it became unavailable: tried again at the next command. */
+  retry?: boolean;
+}
+
+interface Place {
+  scratch: string;
+  sessions: Set<string>;
+  computers: Map<string, Entry>;
+}
+
+/** The name the tree gives no computer: `home/memory` is a bot's memory. */
+const MEMORY = "memory";
+
+/** Why `name` can't be one folder in `home/`, or undefined when it can. */
+export function unsafeSegment(name: string, os: Os): string | undefined {
+  if (name === "" || name.length > 128) return "its name is empty or too long";
+  if (/[\u0000-\u001f\u007f-\u009f/\\]/.test(name)) return "its name has a slash or a control character";
+  if (name === "." || name === ".." || name.trim() !== name) return "its name isn't one plain folder name";
+  if (name.toLowerCase() === MEMORY) return "home/memory is a bot's memory";
+  if (os === "windows" && (/[<>:"|?*]/.test(name) || /[. ]$/.test(name) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i.test(name))) return "its name isn't a folder name on Windows";
+  return undefined;
+}
+
+/** The line a bot is told once when a computer's live folder can't be had (the brief's words). */
+export function unavailableLine(computer: string, why: string): string {
+  return `The live folder for ${computer} could not be made here (${why}); \`cd home/${computer}/…\` to run a command there, and the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths) still work.`;
+}
+
+export class MountManager {
+  readonly #o: MountManagerOptions;
+  readonly #fs: PointFs;
+  /** By the scratch folder's path key. */
+  readonly #places = new Map<string, Place>();
+  /** The scratch key each session uses. */
+  readonly #sessionPlace = new Map<string, string>();
+  /** `session\0computer` lines already told. */
+  readonly #told = new Set<string>();
+
+  constructor(o: MountManagerOptions) {
+    this.#o = o;
+    this.#fs = o.fs ?? REAL_FS;
+  }
+
+  /** Whether this computer can have a live folder at all (the prompt is keyed on this, never on one computer's state:
+   *  a changed prompt reopens the runtime). */
+  canMount(): boolean {
+    const s = this.#o.support();
+    return "scope" in s && (s.scope === "command" || this.#o.starter !== undefined);
+  }
+
+  /** A session uses `scratch` from now on (its bot's, or its own for a session with no bot). */
+  attach(session: string, scratch: string): void {
+    const key = pathKey(scratch, this.#o.os);
+    const was = this.#sessionPlace.get(session);
+    if (was === key) return;
+    if (was !== undefined) void this.detach(session);
+    let place = this.#places.get(key);
+    if (place === undefined) {
+      place = { scratch, sessions: new Set(), computers: new Map() };
+      this.#places.set(key, place);
+    }
+    place.sessions.add(session);
+    this.#sessionPlace.set(session, key);
+  }
+
+  /** The session ended: when it was the last of its scratch folder's, every mount there ends. */
+  async detach(session: string): Promise<void> {
+    const key = this.#sessionPlace.get(session);
+    this.#sessionPlace.delete(session);
+    for (const t of [...this.#told]) if (t.startsWith(`${session}\0`)) this.#told.delete(t);
+    if (key === undefined) return;
+    const place = this.#places.get(key);
+    if (place === undefined) return;
+    place.sessions.delete(session);
+    if (place.sessions.size > 0) return;
+    this.#places.delete(key);
+    await Promise.all([...place.computers.keys()].map((c) => this.#end(place, c, "the session ended")));
+  }
+
+  /** Before a command of `session`: every online other computer's place made (and, for "session" scope, mounted).
+   *  Returns the live points (for "command" scope, where the command's launcher mounts). Never throws: what can't be
+   *  had is unavailable, and told by `notes`. */
+  async prepare(session: string): Promise<{ computer: string; point: string }[]> {
+    const key = this.#sessionPlace.get(session);
+    const place = key === undefined ? undefined : this.#places.get(key);
+    if (place === undefined) return [];
+    const support = this.#o.support();
+    // No live folder on this computer at all (no helper for this OS yet, bubblewrap not where the launcher accepts it):
+    // a normal state, and the prompt already says so (`canMount`: only `cp` and `mv` carry files); nothing is made,
+    // kept or told, and the next command reads the support again (a helper installed later counts).
+    if (!("scope" in support) || (support.scope === "session" && this.#o.starter === undefined)) return [];
+    const others = this.#o.others();
+    // Two computers whose names fold to one folder on this disk: neither gets one (which would be whose is a guess).
+    const byFold = new Map<string, number>();
+    for (const c of others) byFold.set(this.#fold(c.name), (byFold.get(this.#fold(c.name)) ?? 0) + 1);
+    await Promise.all(others.map(async (c) => {
+      if (!c.online) return;
+      const e = place.computers.get(c.name);
+      if (e !== undefined && e.state.kind === "live") {
+        // Checked again before every command: the bot may have renamed `home` or put a link where a folder was since
+        // (a command mounts anew on Linux; on macOS the mount would have moved with its folder, out of `LiveMounts`).
+        const moved = this.#moved(place.scratch, c.name, e.state.point, "scope" in support ? support.scope : "command");
+        if (moved === undefined) return;
+        await this.#end(place, c.name, moved);
+        place.computers.set(c.name, { state: { kind: "unavailable", why: moved } });
+        return;
+      }
+      if (e !== undefined) {
+        if (e.state.kind === "unavailable" && e.retry) place.computers.delete(c.name);
+        else return e.starting;
+      }
+      const why = unsafeSegment(c.name, this.#o.os) ?? ((byFold.get(this.#fold(c.name)) ?? 0) > 1 ? "another computer's name is the same folder on this disk" : undefined);
+      if (why !== undefined) { place.computers.set(c.name, { state: { kind: "unavailable", why } }); return; }
+      const entry: Entry = { state: { kind: "starting" } };
+      place.computers.set(c.name, entry);
+      entry.starting = this.#start(place, c.name, entry, "scope" in support ? support.scope : "command").finally(() => { entry.starting = undefined; });
+      await entry.starting;
+    }));
+    const out: { computer: string; point: string }[] = [];
+    for (const [computer, e] of place.computers) if (e.state.kind === "live") out.push({ computer, point: e.state.point });
+    return out;
+  }
+
+  /** "command" scope: a command's launcher for `computer` exited before its ready byte (nothing of the command ran). */
+  commandFailed(session: string, computer: string, reason: string): void {
+    const place = this.#placeOf(session);
+    const e = place?.computers.get(computer);
+    if (place === undefined || e === undefined || e.state.kind !== "live") return;
+    this.#o.live.remove(e.state.point);
+    e.state = { kind: "unavailable", why: reason.trim() === "" ? "the mount launcher could not start" : reason.trim().slice(0, 300) };
+  }
+
+  /** The paired computers or their online state changed: a mount of a computer gone or off ends; an unavailable one is
+   *  tried again at the next command. */
+  async computersChanged(): Promise<void> {
+    const now = new Map(this.#o.others().map((c) => [c.name, c.online]));
+    const ends: Promise<void>[] = [];
+    for (const place of this.#places.values()) {
+      for (const [computer, e] of place.computers) {
+        const online = now.get(computer);
+        if (online === undefined || !online) {
+          if (e.state.kind === "unavailable") place.computers.delete(computer);
+          else ends.push(this.#end(place, computer, online === undefined ? `${computer} was unpaired` : `${computer} is off`));
+        } else if (e.state.kind === "unavailable") e.retry = true;
+      }
+    }
+    await Promise.all(ends);
+  }
+
+  /** Every mount ends (this computer stops being main; the engine stops). */
+  async endAll(reason: string): Promise<void> {
+    await Promise.all([...this.#places.values()].flatMap((p) => [...p.computers.keys()].map((c) => this.#end(p, c, reason))));
+  }
+
+  /** The lines `session` hasn't been told yet: one per computer whose live folder can't be had. */
+  notes(session: string): string[] {
+    const place = this.#placeOf(session);
+    if (place === undefined) return [];
+    const out: string[] = [];
+    for (const [computer, e] of place.computers) {
+      if (e.state.kind !== "unavailable") continue;
+      const k = `${session}\0${computer}`;
+      if (this.#told.has(k)) continue;
+      this.#told.add(k);
+      out.push(unavailableLine(computer, e.state.why));
+    }
+    return out;
+  }
+
+  /** Each other computer's state for `session` (tests; the request side). */
+  state(session: string): Map<string, PlaceState> {
+    const place = this.#placeOf(session);
+    return new Map([...(place?.computers ?? new Map<string, Entry>())].map(([c, e]) => [c, e.state]));
+  }
+
+  /** The sessions using `point`'s place, earliest first (a read is stamped as the first). */
+  sessionsAt(point: string): string[] {
+    for (const place of this.#places.values()) {
+      for (const e of place.computers.values()) {
+        if ((e.state.kind === "live" || e.state.kind === "ending") && pathKey(e.state.point, this.#o.os) === pathKey(point, this.#o.os)) return [...place.sessions];
+      }
+    }
+    return [];
+  }
+
+  #placeOf(session: string): Place | undefined {
+    const key = this.#sessionPlace.get(session);
+    return key === undefined ? undefined : this.#places.get(key);
+  }
+
+  #fold(name: string): string {
+    return this.#o.os === "linux" ? name : name.toLowerCase();
+  }
+
+  async #start(place: Place, computer: string, entry: Entry, scope: "session" | "command"): Promise<void> {
+    const made = this.#point(place.scratch, computer);
+    if ("why" in made) { entry.state = { kind: "unavailable", why: made.why }; return; }
+    const point = made.point;
+    if (scope === "command") {
+      entry.state = { kind: "live", point };
+      this.#o.live.add({ point, computer, session: [...place.sessions][0] ?? "" });
+      return;
+    }
+    let handle: MountHandle;
+    try {
+      handle = await this.#o.starter!.start({ computer, point, sessions: [...place.sessions] });
+    } catch (err) {
+      entry.state = { kind: "unavailable", why: err instanceof Error && err.message !== "" ? err.message.slice(0, 300) : "the mount helper could not start" };
+      return;
+    }
+    // Detached or ended while it started: the new mount goes at once.
+    if (place.computers.get(computer) !== entry || !this.#places.has(pathKey(place.scratch, this.#o.os)) || entry.state.kind !== "starting") {
+      await handle.end("ended while it started").catch(() => {});
+      return;
+    }
+    if (this.#o.verify !== undefined && !this.#o.verify(point)) {
+      await handle.end("it didn't land at its folder").catch(() => {});
+      entry.state = { kind: "unavailable", why: "the mount didn't land at its folder" };
+      return;
+    }
+    entry.handle = handle;
+    entry.state = { kind: "live", point };
+    this.#o.live.add({ point, computer, session: [...place.sessions][0] ?? "" });
+    void handle.gone.then((why) => {
+      if (entry.state.kind !== "live" || place.computers.get(computer) !== entry) return;
+      this.#o.live.remove(point);
+      entry.handle = undefined;
+      entry.state = { kind: "unavailable", why: `the live folder ended: ${why}` };
+      this.#o.log?.(`mount: ${computer} at ${point} ended by itself: ${why}`);
+    });
+  }
+
+  async #end(place: Place, computer: string, reason: string): Promise<void> {
+    const e = place.computers.get(computer);
+    if (e === undefined) return;
+    if (e.state.kind === "starting") {
+      // The start sees the change and ends what it made.
+      e.state = { kind: "unavailable", why: reason };
+      place.computers.delete(computer);
+      return;
+    }
+    if (e.state.kind !== "live") { place.computers.delete(computer); return; }
+    const point = e.state.point;
+    const handle = e.handle;
+    e.state = { kind: "ending", point };
+    try {
+      if (handle !== undefined) await handle.end(reason);
+    } catch (err) {
+      this.#o.log?.(`mount: ending ${computer} at ${point}: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      // Removed in the same step as the mount's end: the engine's walkers never meet a dead mount listed as live, nor
+      // a live one unlisted.
+      this.#o.live.remove(point);
+      if (place.computers.get(computer) === e) place.computers.delete(computer);
+    }
+  }
+
+  /** Why a live place's point is no longer where it was made (a part renamed, a link put in), or undefined. A
+   *  session-scoped one must still be the mount (`verify`); a command-scoped one is checked as when it was made, minus
+   *  emptiness (a command's own namespace may be mounting it right now, which the host doesn't see anyway). */
+  #moved(scratch: string, computer: string, point: string, scope: "session" | "command"): string | undefined {
+    const again = this.#point(scratch, computer, false);
+    if ("why" in again) return again.why;
+    if (again.point !== point) return `home/${computer} in your scratch folder moved`;
+    if (scope === "session" && this.#o.verify !== undefined && !this.#o.verify(point)) return `the live folder for ${computer} is no longer at home/${computer} in your scratch folder`;
+    return undefined;
+  }
+
+  /** `<scratch>/home/<computer>` made, or why it can't be. Never through a link, never over the bot's files. */
+  #point(scratch: string, computer: string, emptyPoint = true): { point: string } | { why: string } {
+    const fs = this.#fs;
+    let base: string;
+    try {
+      const st = fs.lstat(scratch);
+      if (st.isSymbolicLink() || !st.isDirectory()) return { why: "the scratch folder isn't a plain folder" };
+      base = fs.realpath(scratch);
+    } catch {
+      return { why: "the scratch folder isn't there" };
+    }
+    const home = join(base, "home");
+    const point = join(home, computer);
+    for (const [path, shown, mustBeEmpty] of [[home, "home/ in your scratch folder", false], [point, `home/${computer} in your scratch folder`, emptyPoint]] as const) {
+      let st: ReturnType<PointFs["lstat"]> | undefined;
+      try { st = fs.lstat(path); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") return { why: `${shown} can't be read` }; }
+      if (st === undefined) {
+        try { fs.mkdir(path, 0o700); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") return { why: `${shown} couldn't be made` }; }
+        try { st = fs.lstat(path); } catch { return { why: `${shown} couldn't be made` }; }
+      }
+      if (st.isSymbolicLink()) return { why: `${shown} is a link; remove it and the live folder comes back` };
+      if (!st.isDirectory()) return { why: `${shown} isn't a folder; move it away and the live folder comes back` };
+      if (this.#o.uid !== undefined && st.uid !== this.#o.uid) return { why: `${shown} isn't the person's own folder` };
+      // The disk's own spelling must be the one asked for: on a disk that folds case, a `Home` or `studio` the bot
+      // made would otherwise stand in for it.
+      let real: string;
+      try { real = fs.realpath(path); } catch { return { why: `${shown} can't be read` }; }
+      if (real !== path) return { why: `${shown} is spelt differently on disk (${real.slice(base.length + 1)}); rename or move it and the live folder comes back` };
+      if (mustBeEmpty) {
+        let names: string[];
+        try { names = fs.readdir(path); } catch { return { why: `${shown} can't be read` }; }
+        if (names.length > 0) return { why: `${shown} holds files of yours; move them out of it (or empty it) and the live folder comes back` };
+      }
+    }
+    return { point };
+  }
+}

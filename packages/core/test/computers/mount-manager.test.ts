@@ -1,0 +1,321 @@
+// The mount manager (src/mount/manager.ts, lane XC's engine slice 1): where another computer's files are a live folder
+// in a bot's shell, `<scratch>/home/<Computer>`, keyed by scratch folder, and what the bot is told when none can be
+// had. No mount is made here: a fake starter stands for the helper, and "command" scope only makes and lists points.
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Os } from "@waifucave/moss-protocol";
+import { LiveMounts } from "../../src/fence/live-mounts";
+import { MountManager, unsafeSegment, type MountHandle, type MountManagerOptions, type MountSupport, type OtherComputer, type PointFs } from "../../src/mount/manager";
+
+const dirs: string[] = [];
+afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+
+const POSIX = process.platform !== "win32";
+const os: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
+
+function scratchDir(): string {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), "mount-manager-")));
+  dirs.push(d);
+  const s = join(d, "scratch", "ada");
+  mkdirSync(s, { recursive: true });
+  return s;
+}
+
+/** A session-scoped mount that only records: `gone` settles when the test says, `end` when the test lets it. */
+class FakeHandle implements MountHandle {
+  ended: string[] = [];
+  #gone!: (why: string) => void;
+  readonly gone = new Promise<string>((r) => { this.#gone = r; });
+  release: () => void = () => {};
+  hold = false;
+  die(why: string): void { this.#gone(why); }
+  end(reason: string): Promise<void> {
+    this.ended.push(reason);
+    if (!this.hold) return Promise.resolve();
+    return new Promise((r) => { this.release = r; });
+  }
+}
+
+function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: MountManagerOptions["starter"]; verify?: (p: string) => boolean; os?: Os; fs?: PointFs } = {}) {
+  const live = new LiveMounts();
+  const others = o.others ?? [{ name: "Studio", online: true }];
+  const m = new MountManager({
+    os: o.os ?? os, live, support: () => o.support ?? { scope: "command" }, others: () => others,
+    ...(o.starter ? { starter: o.starter } : {}), ...(o.verify ? { verify: o.verify } : {}), ...(o.fs ? { fs: o.fs } : {}),
+    ...(POSIX ? { uid: process.getuid!() } : {}),
+  });
+  return { m, live, others };
+}
+
+describe("the mount manager: the point", () => {
+  test("command scope: home/<Computer> made 0700 in the scratch folder, listed live; an offline computer gets none", async () => {
+    const scratch = scratchDir();
+    const { m, live } = make({ others: [{ name: "Studio", online: true }, { name: "Laptop", online: false }] });
+    m.attach("s1", scratch);
+    const points = await m.prepare("s1");
+    expect(points).toEqual([{ computer: "Studio", point: join(scratch, "home", "Studio") }]);
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+    expect(existsSync(join(scratch, "home", "Laptop"))).toBe(false);
+    if (POSIX) {
+      expect(statSync(join(scratch, "home")).mode & 0o777).toBe(0o700);
+      expect(statSync(join(scratch, "home", "Studio")).mode & 0o777).toBe(0o700);
+    }
+    expect(m.notes("s1")).toEqual([]);
+    expect(m.canMount()).toBe(true);
+  });
+
+  test("a link planted at home/ is never followed: unavailable, nothing made where it points", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const elsewhere = join(scratch, "..", "elsewhere");
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, join(scratch, "home"));
+    const { m, live } = make();
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(readdirSync(elsewhere)).toEqual([]);
+    expect(live.points()).toEqual([]);
+    expect(lstatSync(join(scratch, "home")).isSymbolicLink()).toBe(true); // left as it is
+    const [line] = m.notes("s1");
+    expect(line).toContain("The live folder for Studio could not be made here");
+    expect(line).toContain("home/ in your scratch folder is a link");
+    expect(line).toContain("`cd home/Studio/…`");
+  });
+
+  test("a link or a file at home/<Computer>: unavailable, left as it is", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    mkdirSync(join(scratch, "home"));
+    symlinkSync(join(scratch, ".."), join(scratch, "home", "Studio"));
+    writeFileSync(join(scratch, "home", "Laptop"), "mine");
+    const { m } = make({ others: [{ name: "Studio", online: true }, { name: "Laptop", online: true }] });
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    const notes = m.notes("s1").join("\n");
+    expect(notes).toContain("home/Studio in your scratch folder is a link");
+    expect(notes).toContain("home/Laptop in your scratch folder isn't a folder");
+    expect(lstatSync(join(scratch, "home", "Studio")).isSymbolicLink()).toBe(true);
+  });
+
+  test("a point that holds the bot's own files: unavailable, naming the folder to move or empty; nothing removed", async () => {
+    const scratch = scratchDir();
+    mkdirSync(join(scratch, "home", "Studio"), { recursive: true });
+    writeFileSync(join(scratch, "home", "Studio", "notes.txt"), "mine");
+    const { m } = make();
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(m.notes("s1")[0]).toContain("home/Studio in your scratch folder holds files of yours; move them out of it (or empty it)");
+    expect(readdirSync(join(scratch, "home", "Studio"))).toEqual(["notes.txt"]);
+  });
+
+  test("a variant spelling on a disk that folds case (`Home`) doesn't stand in for home/", async () => {
+    const scratch = scratchDir();
+    // The disk's answer faked: realpath gives the case the bot made.
+    const real: PointFs = {
+      lstat: (p) => lstatSync(p), mkdir: (p, mode) => mkdirSync(p, { mode }), readdir: (p) => readdirSync(p),
+      realpath: (p) => { const r = realpathSync.native(p); return r === join(scratch, "home") ? join(scratch, "Home") : r; },
+    };
+    const { m } = make({ fs: real });
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(m.notes("s1")[0]).toContain("is spelt differently on disk (Home)");
+  });
+
+  test("home/ renamed and a link put in its place after the point was made: the next command finds it, the place ends", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const { m, live } = make();
+    m.attach("s1", scratch);
+    expect((await m.prepare("s1")).length).toBe(1);
+    renameSync(join(scratch, "home"), join(scratch, "home2"));
+    symlinkSync(join(scratch, "home2"), join(scratch, "home"));
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(live.points()).toEqual([]);
+    expect(m.notes("s1")[0]).toContain("home/ in your scratch folder is a link");
+  });
+
+  test("a point that doesn't exist yet is made at the command, even when home/ was removed meanwhile", async () => {
+    const scratch = scratchDir();
+    const { m, others } = make();
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    rmSync(join(scratch, "home"), { recursive: true });
+    // Made again, the same way, before the next command; a computer paired later gets its point then too.
+    others.push({ name: "Laptop", online: true });
+    expect((await m.prepare("s1")).map((p) => p.computer).sort()).toEqual(["Laptop", "Studio"]);
+    expect(existsSync(join(scratch, "home", "Studio"))).toBe(true);
+    expect(existsSync(join(scratch, "home", "Laptop"))).toBe(true);
+  });
+
+  test("names: one plain folder, never memory, never two computers on one folded folder", async () => {
+    expect(unsafeSegment("Studio", "linux")).toBeUndefined();
+    expect(unsafeSegment("memory", "linux")).toContain("memory");
+    expect(unsafeSegment("MEMORY", "macos")).toContain("memory");
+    expect(unsafeSegment("a/b", "linux")).toBeDefined();
+    expect(unsafeSegment("..", "linux")).toBeDefined();
+    expect(unsafeSegment("a\nb", "linux")).toBeDefined();
+    expect(unsafeSegment("CON", "windows")).toBeDefined();
+    expect(unsafeSegment("a.", "windows")).toBeDefined();
+    const scratch = scratchDir();
+    const { m } = make({ os: "macos", others: [{ name: "Studio", online: true }, { name: "studio", online: true }] });
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(m.notes("s1").every((l) => l.includes("another computer's name is the same folder"))).toBe(true);
+  });
+});
+
+describe("the mount manager: no live folder here", () => {
+  test("none on this computer at all: nothing made, nothing told (the prompt said only cp and mv); a helper later counts", async () => {
+    const scratch = scratchDir();
+    let support: MountSupport = { none: "no mount helper for Linux on this computer yet" };
+    const live = new LiveMounts();
+    const m = new MountManager({ os, live, support: () => support, others: () => [{ name: "Studio", online: true }] });
+    m.attach("s1", scratch);
+    expect(m.canMount()).toBe(false);
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(m.notes("s1")).toEqual([]);
+    expect(existsSync(join(scratch, "home"))).toBe(false);
+    support = { scope: "command" };
+    expect((await m.prepare("s1")).length).toBe(1);
+  });
+
+  test("none for one computer: told once per session and computer, never retried on its own", async () => {
+    const scratch = scratchDir();
+    const { m } = make({ starter: { start: async () => { throw new Error("the helper exited at once"); } }, support: { scope: "session" } });
+    m.attach("s1", scratch);
+    m.attach("s2", scratch);
+    await m.prepare("s1");
+    expect(m.notes("s1")).toEqual(["The live folder for Studio could not be made here (the helper exited at once); `cd home/Studio/…` to run a command there, and the copy commands (`cp`, `mv` between home/<Computer>/ paths) still work."]);
+    await m.prepare("s1");
+    expect(m.notes("s1")).toEqual([]);
+    expect(m.notes("s2").length).toBe(1); // the bot's other session is told too
+  });
+
+  test("a launcher that failed before its ready byte: unavailable and unlisted; tried again once the computer changes", async () => {
+    const scratch = scratchDir();
+    const { m, live, others } = make();
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    m.commandFailed("s1", "Studio", "bubblewrap isn't where the launcher accepts it");
+    expect(live.points()).toEqual([]);
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(m.notes("s1")[0]).toContain("(bubblewrap isn't where the launcher accepts it)");
+    others[0]!.online = false;
+    await m.computersChanged();
+    others[0]!.online = true;
+    await m.computersChanged();
+    expect((await m.prepare("s1")).length).toBe(1);
+  });
+
+  test("session scope without a starter is none at all; a starter that throws: unavailable with its reason", async () => {
+    const scratch = scratchDir();
+    const a = make({ support: { scope: "session" } });
+    a.m.attach("s1", scratch);
+    expect(await a.m.prepare("s1")).toEqual([]);
+    expect(a.m.canMount()).toBe(false);
+    expect(a.m.notes("s1")).toEqual([]);
+    const b = make({ support: { scope: "session" }, starter: { start: async () => { throw new Error("the helper exited at once"); } } });
+    b.m.attach("s9", scratchDir());
+    await b.m.prepare("s9");
+    expect(b.m.notes("s9")[0]).toContain("(the helper exited at once)");
+  });
+});
+
+describe("the mount manager: a session-scoped mount's life", () => {
+  test("one mount per scratch folder: shared by the bot's sessions, started once, ended with the last", async () => {
+    const scratch = scratchDir();
+    const handles: FakeHandle[] = [];
+    let starts = 0;
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => { starts++; await Bun.sleep(5); const h = new FakeHandle(); handles.push(h); return h; } } });
+    m.attach("main", scratch);
+    m.attach("side", scratch);
+    await Promise.all([m.prepare("main"), m.prepare("side")]);
+    expect(starts).toBe(1);
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
+    expect(m.sessionsAt(join(scratch, "home", "Studio"))).toEqual(["main", "side"]);
+    await m.detach("main");
+    expect(handles[0]!.ended).toEqual([]);
+    await m.detach("side");
+    expect(handles[0]!.ended).toEqual(["the session ended"]);
+    expect(live.points()).toEqual([]);
+  });
+
+  test("listed through its end, unlisted in the same step as the kernel mount goes", async () => {
+    const scratch = scratchDir();
+    const h = new FakeHandle();
+    h.hold = true;
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => h } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    const ending = m.detach("s1");
+    await Bun.sleep(1);
+    expect(live.points()).toEqual([join(scratch, "home", "Studio")]); // still mounted: still a stop for every walker
+    h.release();
+    await ending;
+    expect(live.points()).toEqual([]);
+  });
+
+  test("a mount that ends by itself: unlisted, told once, not restarted until something changes", async () => {
+    const scratch = scratchDir();
+    let n = 0;
+    const hs: FakeHandle[] = [];
+    const { m, live, others } = make({ support: { scope: "session" }, starter: { start: async () => { n++; const h = new FakeHandle(); hs.push(h); return h; } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    hs[0]!.die("the link was lost");
+    await Bun.sleep(1);
+    expect(live.points()).toEqual([]);
+    await m.prepare("s1");
+    expect(n).toBe(1);
+    expect(m.notes("s1")).toEqual([expect.stringContaining("the live folder ended: the link was lost")]);
+    others[0]!.online = false; await m.computersChanged();
+    others[0]!.online = true; await m.computersChanged();
+    await m.prepare("s1");
+    expect(n).toBe(2);
+  });
+
+  test("a computer that goes off or is unpaired, and main moving: the mount ends", async () => {
+    const scratch = scratchDir();
+    const hs: FakeHandle[] = [];
+    const { m, live, others } = make({ support: { scope: "session" }, others: [{ name: "Studio", online: true }, { name: "Laptop", online: true }], starter: { start: async () => { const h = new FakeHandle(); hs.push(h); return h; } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    expect(live.points().length).toBe(2);
+    others[0]!.online = false;
+    others.splice(1, 1);
+    await m.computersChanged();
+    expect(hs.map((h) => h.ended[0]).sort()).toEqual(["Laptop was unpaired", "Studio is off"]);
+    expect(live.points()).toEqual([]);
+    others[0]!.online = true;
+    await m.computersChanged();
+    await m.prepare("s1");
+    await m.endAll("this computer is no longer main");
+    expect(hs[2]!.ended).toEqual(["this computer is no longer main"]);
+    expect(live.points()).toEqual([]);
+  });
+
+  test("a mount that didn't land at its folder is ended, never listed", async () => {
+    const h = new FakeHandle();
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => h }, verify: () => false });
+    m.attach("s1", scratchDir());
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(h.ended).toEqual(["it didn't land at its folder"]);
+    expect(live.points()).toEqual([]);
+  });
+
+  test("the session ends while its mount starts: the new mount ends at once, never listed", async () => {
+    let let_go!: () => void;
+    const h = new FakeHandle();
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: () => new Promise((r) => { let_go = () => r(h); }) } });
+    m.attach("s1", scratchDir());
+    const p = m.prepare("s1");
+    await Bun.sleep(1);
+    await m.detach("s1");
+    let_go();
+    await p;
+    expect(h.ended).toEqual(["ended while it started"]);
+    expect(live.points()).toEqual([]);
+  });
+});

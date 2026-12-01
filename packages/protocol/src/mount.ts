@@ -9,7 +9,9 @@
 // grant settled before the command (`writable` and the holder's own check); the helper never decides.
 //
 // TRANSPORT. NDJSON JSON-RPC 2.0 (this package's `jsonrpc`/`ndjson`), on a channel the engine makes for ONE mount:
-//   * macOS and Linux: a Unix socket at `<MOSS_HOME>/run/mounts/<mountId>.sock`, its folder 0700, the socket 0600.
+//   * Linux: one end of a socketpair the engine has already connected, handed down to the launcher (Form A below); no
+//     socket is listened on.
+//   * macOS: a Unix socket at `<MOSS_HOME>/run/mounts/<mountId>.sock`, its folder 0700, the socket 0600 (Form B).
 //   * Windows: a named pipe `\\.\pipe\moss-mount-<mountId>` whose DACL names only the engine's and the pool account's
 //     SIDs.
 // The helper connects; the engine never connects to a helper. Requests go helper → engine; the engine sends only the
@@ -45,7 +47,8 @@
 //
 // DEADLINES (a silent link must become an error, never a frozen mount: lane FS's probe, S6):
 //   * The engine answers every request within `MOUNT_DEADLINE.engineMs` of reading it. A holder call still running then
-//     is cancelled and answered `ETIMEDOUT`. A computer that is off answers `EIO` at once (`computer_offline` is never
+//     is abandoned: the engine answers `ETIMEDOUT` and drops the late result; the call may still complete on the
+//     holder (as the helper never retries, below). A computer that is off answers `EIO` at once (`computer_offline` is never
 //     a hang).
 //   * The helper answers the KERNEL within `MOUNT_DEADLINE.helperMs` of the kernel's request, with `EIO` when the
 //     engine hasn't answered by then (or the channel broke). Every kernel-side timeout must exceed it: on macOS the NFS
