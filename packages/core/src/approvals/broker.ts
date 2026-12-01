@@ -66,6 +66,11 @@ export interface MossApprovalRequest extends ApprovalRequest {
   /** Never contained, whatever its paths (the link race's interim: a write inside the shell's folders while one of its
    *  background commands runs): the reviewer, then a card. A `.git` or PATH folder stays a card. */
   notContained?: boolean;
+  /** A bot's file tool's write (an edit) with a path outside the folders its shell may write at its level (`shellRoots`,
+   *  set by `botApprovalCheck` only where the session is at accept edits): there the level's blanket "edits run" doesn't
+   *  reach it, and it asks on a small card (one path, no input JSON), no reviewer first; a saved "always" for that file
+   *  still answers it, as at ask for risky actions. */
+  outsideWriteRoots?: boolean;
   /** With `pathsUnresolved`: an agent's move or delete whose input names files its listing doesn't read
    *  (`namesUnlistedPaths`), so its card says that instead. */
   pathsUnlisted?: boolean;
@@ -86,6 +91,7 @@ export function botDisplayName(name: Text | undefined, id: string, lang = "en"):
 /** The card's reason for a request whose paths are unresolved, from MOSS's own table. */
 export const UNRESOLVED_PATHS_REASON = "These paths weren't checked on the computer that runs this session, so this asks every time.";
 /** The card's reason for an agent's request that names files its listing doesn't show. */
+export const OUTSIDE_WRITE_ROOTS_REASON = "This file is outside the folders its commands may write to at \"Accept edits\" (your Documents-style folders and its own). Allow this one change?";
 export const UNLISTED_PATHS_REASON = "The agent's request names files MOSS couldn't list, so this asks every time. Check its input.";
 
 /** A saved rule in memory: the raw key only for a rule saved in this run, which `rules()` lists; one read back from
@@ -388,6 +394,9 @@ export class MossApprovalBroker implements ApprovalBroker {
       const rule = this.#rules.find((r) => r.keyHash === hash && r.bot === req.bot && r.computers.length > 0 && req.computers.every((c) => r.computers.includes(c)));
       if (rule) return { allowed: true, by: "rule" };
     }
+    // At accept edits a bot's file tool writes freely only where its shell does (the owner's ruling, 2026-12-01): a path
+    // outside the shell's write roots asks on a card, with no reviewer first (a saved rule above still answers it).
+    if (level === "accept-edits" && req.effect === "edit" && (req as MossApprovalRequest).outsideWriteRoots === true) return undefined;
     const verdict = levelDecision(level, req.effect, req.ownTarget, this.#contained(req, paths)); // rule 5
     if (verdict === "allow") return { allowed: true, by: "level", level };
     if (verdict === "deny") return { allowed: false, by: "level", level };
@@ -421,7 +430,12 @@ export class MossApprovalBroker implements ApprovalBroker {
       fields: {
         ...(this.#unresolved(req)
           ? { ...withoutRule(req.fields), reason: { type: "text" as const, text: (req as MossApprovalRequest).pathsUnlisted === true ? UNLISTED_PATHS_REASON : UNRESOLVED_PATHS_REASON } }
-          : (() => { const h = this.#held(req); return h === undefined ? withoutRule(req.fields) : { ...withoutRule(req.fields), reason: { type: "text" as const, text: heldReason(h) } }; })()),
+          : (() => {
+            const h = this.#held(req);
+            if (h !== undefined) return { ...withoutRule(req.fields), reason: { type: "text" as const, text: heldReason(h) } };
+            if (this.#outsideRoots(req)) { const { detail: _json, ...small } = withoutRule(req.fields); return { ...small, reason: { type: "text" as const, text: OUTSIDE_WRITE_ROOTS_REASON } }; }
+            return withoutRule(req.fields);
+          })()),
         // A headline that names the bot: written here, from the bot side's name, never from the requester.
         ...((req as MossApprovalRequest).headlineByBot === undefined ? {} : { what: { type: "code" as const, code: this.#headlineOf(req as MossApprovalRequest) } }),
         // The reach of an "always" on this card, from the same key, bot and computers `#saveRule` would store and the match in
@@ -453,6 +467,12 @@ export class MossApprovalBroker implements ApprovalBroker {
       this.#listeners.emit({ type: "requested", card: structuredClone(card), ...(req.aboutDevice === undefined ? {} : { aboutDevice: req.aboutDevice }) });
       if (signal?.aborted) this.#settle(p, "cancelled", { allowed: false, by: "cancelled", cardId: card.id });
     });
+  }
+
+  /** Whether the card is the accept-edits "outside the shell's folders" one (`outsideWriteRoots`, at the request's level). */
+  #outsideRoots(req: ApprovalRequest): boolean {
+    if ((req as MossApprovalRequest).outsideWriteRoots !== true || req.effect !== "edit") return false;
+    return (req.level ?? strictestLevel(req.computers.map((c) => this.#levels(c))) ?? DEFAULT_LEVEL) === "accept-edits";
   }
 
   /** Whether a request's paths weren't resolved where its session runs. */
