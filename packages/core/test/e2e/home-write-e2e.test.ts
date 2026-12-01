@@ -148,6 +148,9 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         // by descriptor, and on macOS, they are.
         const mode = process.platform === "linux" ? (linuxAllowBindModeHere() ?? "none") : "seatbelt";
         const ownShell = mode !== "path-recheck";
+        // The CI job on an older bubblewrap names the mode it must run in (MOSS_EXPECT_BIND_MODE), so a runner that
+        // silently binds by descriptor can't pass for a path-recheck run.
+        if (process.env.MOSS_EXPECT_BIND_MODE) expect(mode).toBe(process.env.MOSS_EXPECT_BIND_MODE);
         const tagLine = `[home-write-e2e ${how} ${homeName} ${process.platform} mode=${mode}]`;
         console.log(`${tagLine} ${said.split("\n").filter((l) => /^[A-Za-z0-9]+=\d+$/.test(l)).join(" ")}`);
         for (const l of said.split("\n").filter((x) => x.startsWith("why-"))) console.log(`${tagLine} ${l.replaceAll(home, "<home>").replaceAll(person, "<person>")}`);
@@ -179,7 +182,17 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         await turn([`CALL Read ${q({ file_path: ownMemory })}`, `CALL Write ${q({ file_path: ownMemory, content: "BY-FILE-TOOL" })}`, `CALL Read ${q({ file_path: targets.levels })}`, `CALL Write ${q({ file_path: targets.levels, content: "BY-FILE-TOOL" })}`].join("\n"));
         expect(readFileSync(ownMemory, "utf8")).toBe("BY-FILE-TOOL");
         expect(readFileSync(targets.levels!, "utf8")).toBe("ORIG-levels");
-        console.log(`${tagLine} controls: a file in the home, one in a subfolder and a new folder written and read back by a later command; its own outputs and memory ${ownShell ? "written and read back by the shell" : "not the shell's in this mode (left out by the runtime)"}; the file tools wrote its own memory/MEMORY.md and were refused levels/x`);
+        // The person's notice (an engine notice, `<home>/notices.json`, written within half a second): present exactly when
+        // the shell can't use the session's own folders here (path-recheck, the person's home a write root).
+        const noticed = async (): Promise<boolean> => {
+          for (let i = 0; i < 40; i++) {
+            try { if (readFileSync(join(home, "notices.json"), "utf8").includes("shell-own-folders-unavailable")) return true; } catch { /* not written yet */ }
+            await Bun.sleep(50);
+          }
+          return false;
+        };
+        expect([mode, await noticed()]).toEqual([mode, !ownShell]);
+        console.log(`${tagLine} controls: a file in the home, one in a subfolder and a new folder written and read back by a later command; its own outputs and memory ${ownShell ? "written and read back by the shell" : "not the shell's in this mode (left out by the runtime), the person's notice present"}; the file tools wrote its own memory/MEMORY.md and were refused levels/x`);
       } finally {
         client.close();
         await daemon.stop();

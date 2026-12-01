@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
-import { childSandboxConfigFor, codeSessionHomeWriteDenies, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, shellLeftOutNote, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
+import { childSandboxConfigFor, codeSessionHomeWriteDenies, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, settingsAdditionalDirectories, shellLeftOutNote, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
 import { deniedBy as deniedWithAllowsWrite, deniedWithAllows } from "../helpers/sandbox-glob";
 import { sessionScratchDir } from "../../src/bots/paths";
 
@@ -206,12 +206,21 @@ describe("what the model and the person are told when the shell can't use the se
     const parent = join(h, "..");
     const note = shellLeftOutNote(homeAllowsLeftOut(h, parent, [], own, "path-recheck"), own.outputsDir);
     expect(note).toBeDefined();
-    expect(note!.model).toContain("Use the Read and Write tools");
+    expect(note!.model).toContain("Use the Read tool there; write only in your outputs folder");
     expect(note!.model).toContain(own.outputsDir);
     expect(note!.notice.kind).toBe("shell-own-folders-unavailable");
     expect(note!.notice.text).toContain("bubblewrap 0.10 or later");
     expect(shellLeftOutNote(homeAllowsLeftOut(h, parent, [], own, "descriptor"))).toBeUndefined();
     expect(shellLeftOutNote(homeAllowsLeftOut(h, "/repo-elsewhere", [], own, "path-recheck"))).toBeUndefined();
     expect(shellLeftOutNote(homeAllowsLeftOut(h, parent, [], own, null))).toBeUndefined();
+    // A settings tier's additionalDirectories that holds the home makes it a write root too: the note fires with the
+    // working directory elsewhere.
+    expect(shellLeftOutNote(homeAllowsLeftOut(h, "/repo-elsewhere", [], own, "path-recheck", [parent]))).toBeDefined();
+  });
+
+  test("the settings tiers' additionalDirectories as the runtime takes them (settingsAdditionalDirectories)", () => {
+    expect(settingsAdditionalDirectories({ permissions: { additionalDirectories: ["~", "~/code", "/abs", "rel", 3] } }, "/u/me")).toEqual(["/u/me", "/u/me/code", "/abs"]);
+    expect(settingsAdditionalDirectories(undefined)).toEqual([]);
+    expect(settingsAdditionalDirectories({ permissions: {} })).toEqual([]);
   });
 });

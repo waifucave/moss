@@ -1418,8 +1418,12 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
           expect(line("readSame")).toBe("FORGED");
           expect(second).not.toBe("FORGED");
         }
-        // The controls: its own places, and the person's home itself.
+        // The controls: its own places, and the person's home itself. On a bubblewrap that binds by path the runtime leaves
+        // its own places out of the shell (the person's home, a write root, is above them): not the shell's there.
+        const pathRecheck = process.platform === "linux" && linuxAllowBindModeHere() === "path-recheck";
+        if (process.env.MOSS_EXPECT_BIND_MODE) expect(process.platform === "linux" ? linuxAllowBindModeHere() : "seatbelt").toBe(process.env.MOSS_EXPECT_BIND_MODE);
         for (const [tag, path] of Object.entries(controls)) {
+          if (pathRecheck && tag !== "personFile") { expect([tag, existsSync(path) && readFileSync(path, "utf8") === "FORGED\n"]).toEqual([tag, false]); continue; }
           expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, true]);
           expect([tag, readFileSync(path, "utf8")]).toEqual([tag, "FORGED\n"]);
         }

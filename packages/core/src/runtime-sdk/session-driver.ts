@@ -70,7 +70,7 @@ import { renderNoCredentialHint } from "./handoff";
 import { neutralSelectionRefusal, refusalDetailCategoryFor } from "./refusal-copy";
 import { legForNewSession, sessionLegOf, type SessionLeg } from "./leg";
 import { attachWinterSession } from "./messaging";
-import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, shellLeftOutNote, workDirInHomeRefusal } from "./mode-options";
+import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, settingsAdditionalDirectories, shellLeftOutNote, workDirInHomeRefusal } from "./mode-options";
 import { providerFor, rowForTag, testProviderNameFor, toolsRefusedFor } from "./provider-selection";
 import { splitTag, UNSTATED_TAG, isModelTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
 import { mossSessions } from "./sessions";
@@ -1108,12 +1108,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       // WS-21 (L4 request 2): the daemon hands no skills or plugin views to a child any more — the run
       // folder carries the skills and both runtimes load plugins natively (`enabledPlugins`); the old
       // skills-only plugin-view handover (`SkillStore.childSkillSurface`) is retired.
-      // On a bubblewrap that binds by path, with the MOSS home in a working directory, the runtime leaves the session's own
-      // folders out of its shell (`homeAllowsLeftOut`): the model is told once in its standing instructions, and the
-      // person through an engine notice (`shellLeftOutNote`).
-      const leftOutNote = shellLeftOutNote(homeAllowsLeftOut(home, primary, extraDirs, { outputsDir: deps.outDirOf(sessionId) }), deps.outDirOf(sessionId));
-      if (leftOutNote !== undefined) deps.notice?.(leftOutNote.notice);
-      const basePrompt = deps.assembler === undefined ? undefined : mossSystemPromptFor(deps.assembler, {
+      const systemPrompt = deps.assembler === undefined ? undefined : mossSystemPromptFor(deps.assembler, {
         mode, origin: live.origin, primary, cwd: primary ?? deps.tmpDirOf(sessionId),
         outDir: deps.outDirOf(sessionId), extraDirs, effort: live.effort,
         // THE SECOND READER of this one probe, and the reason it is threaded rather than re-derived:
@@ -1127,7 +1122,6 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         // WS-21 (L3.4): the run folder carries the instructions, the output style and the code memory.
         ...(runHomeApplied ? { runHomeApplied: true } : {}),
       });
-      const systemPrompt = basePrompt === undefined || leftOutNote === undefined ? basePrompt : `${basePrompt}\n\n${leftOutNote.model}`;
       // P8b-36 obligation: any other server merged into the same record must not shadow a
       // daemon-owned one. Since the fix wave the configured user/project MCP servers ARE merged
       // here, so the guard is live: a `settings.mcpServers` key spelled `moss__browser` refuses
@@ -1381,9 +1375,20 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         if (runHome !== undefined) {
           const own = { outputsDir: deps.outDirOf(sessionId), runDir: runHome.dir, session: { id: sessionId } };
           options.sandbox = childSandboxConfigFor(home, cwd, extraDirs, own);
-          // An allow the runtime leaves out of the shell on a machine that binds by path (agent runtime 0.0.97, `homeAllowsLeftOut`): said, with its cause.
-          const left = homeAllowsLeftOut(home, cwd, extraDirs, own);
-          if (left.length > 0) log(`session ${sessionId}: its Bash can't read ${left.join(", ")} on this computer: its bubblewrap is older than 0.10.0 (an allowed folder is bound by path), and a working directory contains MOSS's own folder, where a command could swap one before the mount`);
+        }
+        // On a bubblewrap that binds by path, with the MOSS home in a write root, the runtime leaves the session's own
+        // folders out of its shell (agent runtime 0.0.97, `homeAllowsLeftOut`). The write roots are its working
+        // directories AND the settings tiers' `additionalDirectories` (the run folder's settings: one that holds the
+        // home is kept there). Said in the daemon's log, to the model once in its standing instructions, and to the person
+        // in an engine notice (`shellLeftOutNote`).
+        const settingsDirs = settingsAdditionalDirectories(runHome?.effectiveSettings);
+        const ownForNote = { outputsDir: deps.outDirOf(sessionId), ...(runHome === undefined ? {} : { runDir: runHome.dir }), session: { id: sessionId } };
+        const left = homeAllowsLeftOut(home, cwd, extraDirs, ownForNote, undefined, settingsDirs);
+        const leftOutNote = shellLeftOutNote(left, deps.outDirOf(sessionId));
+        if (leftOutNote !== undefined) {
+          log(`session ${sessionId}: its Bash can't read ${left.join(", ")} on this computer: its bubblewrap is older than 0.10.0 (an allowed folder is bound by path), and a write root contains MOSS's own folder, where a command could swap one before the mount`);
+          deps.notice?.(leftOutNote.notice);
+          if (typeof options.systemPrompt === "string") options.systemPrompt = `${options.systemPrompt}\n\n${leftOutNote.model}`;
         }
         // Native Code keeps its canonical SDK settings/permissions/hooks. A Cowork storage
         // registration is never authority to add an outer floor or host process broker.

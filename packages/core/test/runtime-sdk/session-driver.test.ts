@@ -19,7 +19,8 @@ import { setRunHomeSupportForTests } from "../../src/runtime-sdk/run-home-suppor
 import { recordedRunHomes } from "../helpers/run-homes";
 import { toolsGatedNoneRow } from "../helpers/tools-refused-catalog-row";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { setAllowBindModeForTests } from "../../src/runtime-sdk/mode-options";
 import type { Options, Query } from "@waifucave/clover-agent-sdk";
 import * as moss from "@waifucave/clover-agent-sdk";
 import { createInMemoryRuntimeDirectoryStore, createRuntimeSdkHost, RunHomeError } from "../../src/runtime-sdk/host";
@@ -764,6 +765,25 @@ describe("WS-23 live-gate fix: Console sessions select on the Console bearer, an
 // the stored cwd first and refuses typed (`session_cwd_unavailable`), naming the path, before any child
 // — and never falls back to another directory.
 // ════════════════════════════════════════════════════════════════════════════════════════════════
+describe("on a bubblewrap that binds by path, a session whose write root holds the MOSS home: the model and the person are told", () => {
+  test("its working directory holds the home: the paragraph in its system prompt, one engine notice; by descriptor: neither", async () => {
+    for (const mode of ["path-recheck", "descriptor"] as const) {
+      const notices: { kind: string }[] = [];
+      const t = table({ assembler: { assemble: () => "BASE PROMPT" }, notice: (n: { kind: string; text: string }) => { notices.push(n); } } as unknown as Partial<MossLegDeps>);
+      setAllowBindModeForTests(mode);
+      try {
+        const cwd = dirname(t.home); // holds the MOSS home
+        const session = await t.drivers.create(t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd }));
+        const prompt = String(t.q().options.systemPrompt ?? "");
+        expect([mode, prompt.startsWith("BASE PROMPT")]).toEqual([mode, true]);
+        expect([mode, prompt.includes("Use the Read tool there; write only in your outputs folder")]).toEqual([mode, mode === "path-recheck"]);
+        expect([mode, notices.map((n) => n.kind)]).toEqual([mode, mode === "path-recheck" ? ["shell-own-folders-unavailable"] : []]);
+        await session.end();
+      } finally { setAllowBindModeForTests(undefined); t.close(); }
+    }
+  });
+});
+
 describe("a session whose working directory is gone refuses typed, before any child (session_cwd_unavailable)", () => {
   const freshDir = (): string => realpathSync(mkdtempSync(join(tmpdir(), "moss-cwd-gone-")));
 

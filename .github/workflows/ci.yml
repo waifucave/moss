@@ -1471,6 +1471,47 @@ jobs:
       - name: Core · test
         run: scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --shard ${{ matrix.shard }}/3 --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10 ${{ matrix.shard == 1 && '--check-known-failures' || '' }}
 
+  # A coding session started in the person's home on a bubblewrap OLDER than 0.10.0 (stock Ubuntu 22.04's), where the
+  # runtime binds an allowed folder by path and leaves out of the shell every one with a writable folder above it
+  # (`path-recheck`): the home rows run for real in that mode (MOSS_EXPECT_BIND_MODE makes a runner that binds by
+  # descriptor fail instead of passing for one). The job's first line is the bubblewrap version it measured.
+  core-linux-old-bwrap:
+    name: core · linux · bubblewrap before 0.10 (path-recheck)
+    needs: changes
+    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      GIT_AUTHOR_NAME: MOSS CI
+      GIT_AUTHOR_EMAIL: ci@moss.invalid
+      GIT_COMMITTER_NAME: MOSS CI
+      GIT_COMMITTER_EMAIL: ci@moss.invalid
+      MOSS_EXPECT_BIND_MODE: path-recheck
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: The stock bubblewrap, measured
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap
+          v="$(/usr/bin/bwrap --version | awk '{print $2}')"
+          echo "bubblewrap on $(. /etc/os-release && echo "$PRETTY_NAME"): $v"
+          # Older than 0.10.0, or this job proves nothing.
+          [ "$(printf '%s\n0.10.0\n' "$v" | sort -V | head -1)" = "$v" ] && [ "$v" != "0.10.0" ] || { echo "::error::bubblewrap $v is not older than 0.10.0"; exit 1; }
+          /usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net /bin/true && echo "it starts a sandbox here"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Core · the home rows in path-recheck
+        working-directory: packages/core
+        run: bun test --timeout 60000 test/e2e/home-write-e2e.test.ts test/runtime-sdk/turn-loop/driver.e2e.test.ts test/runtime-sdk/code-session-home-deny.test.ts -t "person's home|shell can't use|bind mode"
+
   # The repo scripts' tests (`scripts/**/*.test.ts`) on Linux: the layout's conventions, the build, dev and release
   # tools' pure halves, the held scripts, the limiter, the rename's codemod. The few that need macOS are named
   # `*.darwin.test.ts` and run in the macos job (scripts/platform-tests.ts picks each side's files).

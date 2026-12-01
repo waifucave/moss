@@ -1,7 +1,7 @@
 import { homedir, tmpdir } from "node:os";
 import { readdirSync, realpathSync } from "node:fs";
 import { sessionScratchDir } from "../bots/paths";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pluginLoadFoldersOf } from "./plugin-load-folders";
 import { agentConfigPaths, pluginLoadDenies } from "../contracts/fence";
 import { autoRunEntriesNow, runLaterExtras } from "../fence/run-later";
@@ -1353,10 +1353,16 @@ export function workDirInHomeRefusal(home: string, dirs: readonly string[], sess
  *  mounted; the runtime names it per command, `allowReadLeftOut`): the folders its Bash can't read here, said to the
  *  daemon's log at the spawn. Its working directories are its write roots; an ancestor write-denied whole is skipped
  *  (the runtime's own test). The file tools and the source reads still read them. */
-export function homeAllowsLeftOut(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}, mode: "descriptor" | "path-recheck" | null | undefined = linuxAllowBindModeHere()): string[] {
+let bindModeForTests: "descriptor" | "path-recheck" | null | undefined;
+/** Test seam: the bind mode `homeAllowsLeftOut` takes for this machine (undefined: as the runtime probes it). */
+export function setAllowBindModeForTests(mode: "descriptor" | "path-recheck" | null | undefined): void { bindModeForTests = mode; }
+const allowBindModeHere = (): "descriptor" | "path-recheck" | null | undefined => bindModeForTests !== undefined ? bindModeForTests : linuxAllowBindModeHere();
+
+export function homeAllowsLeftOut(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}, mode: "descriptor" | "path-recheck" | null | undefined = allowBindModeHere(), moreRoots: readonly string[] = []): string[] {
   if (mode !== "path-recheck") return [];
   const all = codeSessionHomeDenyRead(home, cwd, extraDirs, own).allowRead;
-  const roots = [...(cwd ? [cwd] : []), ...extraDirs].map((r) => resolve(r));
+  // Its write roots: its working directories, and any the settings add (`moreRoots`: the tiers' `additionalDirectories`).
+  const roots = [...(cwd ? [cwd] : []), ...extraDirs, ...moreRoots].map((r) => resolve(r));
   const denied = (childSandboxConfigFor(home, cwd, extraDirs, own).filesystem?.denyWrite ?? []).filter((d) => !/[*?[]/.test(d)).map((d) => resolve(d));
   const writable = (p: string) => roots.some((r) => p === r || strictlyInside(p, r)) && !denied.some((d) => p === d || strictlyInside(p, d));
   return all.filter((a) => {
@@ -1367,6 +1373,17 @@ export function homeAllowsLeftOut(home: string, cwd?: string | null, extraDirs: 
   });
 }
 
+/** The settings tiers' `permissions.additionalDirectories` as the runtime takes them (a run folder's effective settings):
+ *  absolute paths, `~` and `~/…` the user's home. */
+export function settingsAdditionalDirectories(settings: Record<string, unknown> | undefined, userHome: string = homedir()): string[] {
+  const perms = settings?.["permissions"];
+  const dirs = perms !== null && typeof perms === "object" ? (perms as { additionalDirectories?: unknown }).additionalDirectories : undefined;
+  if (!Array.isArray(dirs)) return [];
+  return dirs.filter((d): d is string => typeof d === "string" && d.length > 0)
+    .map((d) => (d === "~" ? userHome : d.startsWith("~/") ? join(userHome, d.slice(2)) : d))
+    .filter((d) => isAbsolute(d));
+}
+
 /** What the model and the person are told when the runtime leaves a coding session's own folders out of its shell
  *  (`homeAllowsLeftOut` non-empty: a bubblewrap that binds by path, the MOSS home in a working directory): the model
  *  once, in its standing instructions; the person in one engine notice (the same notice said again is the same one).
@@ -1374,7 +1391,7 @@ export function homeAllowsLeftOut(home: string, cwd?: string | null, extraDirs: 
 export function shellLeftOutNote(leftOut: readonly string[], outputsDir?: string): { model: string; notice: { kind: string; text: string } } | undefined {
   if (leftOut.length === 0) return undefined;
   return {
-    model: `# The shell on this computer\nThis computer's sandbox (bubblewrap older than 0.10) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read and Write tools for files there${outputsDir === undefined ? "" : `, including your outputs folder ${outputsDir}`}.`,
+    model: `# The shell on this computer\nThis computer's sandbox (bubblewrap older than 0.10) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read tool there; write only in your outputs folder${outputsDir === undefined ? "" : ` (${outputsDir})`} and your memory, with the Write tool.`,
     notice: {
       kind: "shell-own-folders-unavailable",
       text: "On this computer a session started in your home folder can't use its own folders from the shell: start it in a project folder, or install bubblewrap 0.10 or later.",
