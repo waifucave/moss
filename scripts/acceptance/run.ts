@@ -4604,6 +4604,8 @@ async function computersRun(): Promise<void> {
       // The graceful half needs a grant again: a command from Alpha writes the folder once more, with Beta back.
       betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION)).client;
       opened.push(betaApp);
+      // Beta's own terminal too (`bothAt` sets Beta's level through it): the old connection died with the engine.
+      tb = await terminal(betaHome);
       await until("Beta online on Alpha again after the crash", 120_000, async () => {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;

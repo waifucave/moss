@@ -402,7 +402,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // A Windows holder's peer folders (lane PW, fence/peer-folder-windows-spawner.ts): the grants a crash left are taken
       // back before any peer call (each call waits for it), the rest at the engine's stop.
       const winPeer = input.spawner !== false && input.peerSpawner === undefined && hostOs() === "windows"
-        ? windowsPeerFolders({ fence, userHome: input.userHome, mossHome: input.mossHome, log: (line) => log(line),
+        ? windowsPeerFolders({ fence, userHome: input.userHome, mossHome: input.mossHome, log: (line) => log(line), computerName: (device) => node?.registry.byDevice(device)?.name,
           ...(input.notices === undefined ? {} : { notice: (x: { kind: string; text: string; where: { computer?: string; folder?: string; file?: string } }) => { input.notices?.add(x); } }) }) : undefined;
       if (winPeer !== undefined) { void winPeer.start(); closers.push(() => winPeer.stop()); }
       const own = nodeParts({
@@ -425,6 +425,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           }),
           // Step 3b: the folder a peer's command runs in, judged as a bot's grant here (its PATH read at each call).
           peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostPathFolders(hostOs()) },
+          // The calling computer's name for the holder's notice (the peer caller carries only its device).
+          computerName: (device: string) => node?.registry.byDevice(device)?.name,
         } }),
         answers: { devices: nodeLinks.devices, mossHome: input.mossHome, clock: input.clock },
         ...(input.canSign ? { canSign: input.canSign } : {}),

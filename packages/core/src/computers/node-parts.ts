@@ -135,7 +135,9 @@ export function nodeParts(o: {
     /** Another computer's command: the fenced process for its own write root (`peerFence`); none, refused. */
     peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
     /** What a peer's folder is judged against (step 3b); without it a peer's command writes only its temp folder. */
-    peerFloor?: PeerFloorOptions & { pathFolders: () => readonly string[] } };
+    peerFloor?: PeerFloorOptions & { pathFolders: () => readonly string[] };
+    /** The calling computer's name from its device, for the holder's notice (this computer's registry). */
+    computerName?: (device: string) => string | undefined };
   /** This computer's paired devices and its MOSS home: the node takes another computer's signed answers. */
   answers?: { devices: AnswerDevices; mossHome: string; clock: Pick<Clock, "now"> };
   /** Whether any of the person's devices can sign an answer to another computer's card (`brokerAsker`'s `canSign`). */
@@ -154,7 +156,7 @@ export function nodeParts(o: {
   return {
     ...(approvals && typeof approvals.get === "function" ? { askUser: brokerAsker({ broker: approvals, ...(o.canSign ? { canSign: o.canSign } : {}), ...(o.log ? { log: o.log } : {}) }) } : {}),
     ...(o.answers ? { answers: { devices: o.answers.devices, ledger: new FileAnswerLedger(usedAnswersPath(o.answers.mossHome), o.answers.clock), render: callCardRenderer(sha256) } } : {}),
-    ...(o.bash ? { executor: fencedExecutor({ spawner: o.bash.spawner, home: o.bash.home, ...(o.bash.temp === undefined ? {} : { temp: o.bash.temp }), ...(o.bash.mossHome === undefined ? {} : { mossHome: o.bash.mossHome }), ...(o.bash.peerSpawner === undefined ? {} : { peerSpawner: o.bash.peerSpawner }), ...(o.bash.peerFloor === undefined ? {} : { peerFloor: o.bash.peerFloor }), ...(holderNotice === undefined ? {} : { holderNotice }), ...(o.log === undefined ? {} : { log: o.log }), os: o.bash.os ?? hostOs() }) } : {}),
+    ...(o.bash ? { executor: fencedExecutor({ spawner: o.bash.spawner, home: o.bash.home, ...(o.bash.temp === undefined ? {} : { temp: o.bash.temp }), ...(o.bash.mossHome === undefined ? {} : { mossHome: o.bash.mossHome }), ...(o.bash.peerSpawner === undefined ? {} : { peerSpawner: o.bash.peerSpawner }), ...(o.bash.peerFloor === undefined ? {} : { peerFloor: o.bash.peerFloor }), ...(o.bash.computerName === undefined ? {} : { computerName: o.bash.computerName }), ...(holderNotice === undefined ? {} : { holderNotice }), ...(o.log === undefined ? {} : { log: o.log }), os: o.bash.os ?? hostOs() }) } : {}),
     terminals: approvals ? { confirmPaste: confirmPasteVia(approvals, o.computer) } : {},
     reviewer: peerReviewer(o.reviewer, o.log),
     // A broker (or a late-bound proxy for one) without `get` finds no card: a clean "no such card", not a TypeError.

@@ -240,7 +240,7 @@ describe("the quarantine's place (§3b)", () => {
 
 describe("the spawner (peer-folder-windows-spawner.ts)", () => {
   const ROOT = "C:\\Users\\me\\proj";
-  const PEER = { kind: "peer", computer: "Alpha" } as unknown as Caller;
+  const PEER = { kind: "peer", device: "d_alpha" } as unknown as Caller;
   function setup(o: { fsName?: string; plant?: (fs: FakeWinFs) => void; race?: (fs: FakeWinFs) => void; caller?: Caller } = {}) {
     const fs = new FakeWinFs().mkdirp("C:\\Users\\me\\.moss").file(`${ROOT}\\.envrc`).file(`${ROOT}\\repo\\.git\\HEAD`).file(`${ROOT}\\a.txt`);
     const home = mkdtempSync(join(tmpdir(), "pw-spawn-"));
@@ -268,6 +268,7 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
       quarantine: { mossHome: "C:\\Users\\me\\.moss", sid: SID, systemRoot: "C:\\Windows", exec: async () => ({ code: 0, stdout: "", stderr: "" }) },
       volume: () => ({ fs: o.fsName ?? "NTFS", serial: 7n }), spelling: { long: (p) => p },
       close: (p) => { closed.push(p); return undefined; }, notice: (n) => notices.push(n),
+      computerName: (d) => (d === "d_alpha" ? "Alpha" : undefined),
     });
     const run = () => sp.run({ command: "x", cwd: ROOT, env: {}, timeoutMs: 1000, who: { caller: o.caller ?? PEER } } as FencedRun);
     return { fs, roots, ran, run, closed, notices };

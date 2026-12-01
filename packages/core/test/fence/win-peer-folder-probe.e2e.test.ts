@@ -25,7 +25,7 @@ import { join, parse } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner } from "../../src/fence/fenced-process";
-import { fencedExecutor } from "../../src/computers/fenced-executor";
+import { fencedExecutor, fencedPath } from "../../src/computers/fenced-executor";
 import { currentUserSid } from "../../src/platform/win-pipe";
 import { peerFence } from "../../src/fence/peer-floor";
 import { quarantineFor, runTool, windowsPeerFolders } from "../../src/fence/peer-folder-windows-spawner";
@@ -102,14 +102,14 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
 
   test("3 and 4. what a pool account makes in its write root; the quarantine's same-volume move of its own files", async () => {
     const fence = new MossFence({ home, mossHome: moss });
-    const exec = fencedExecutor({ spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows" });
+    // The fence's own spawner, as a session's: the executor now takes only another computer's calls (lane XC's route fix).
+    const spawner = fencedSpawner({ fence });
     // A coding session's outputs folder is a write root its commands get, as a peer's folder will be.
     const folder = join(moss, "outputs", "e2e-probe");
     mkdirSync(join(folder, "tdir"), { recursive: true });
     mkdirSync(join(folder, "sub", ".git", "hooks"), { recursive: true });
     writeFileSync(join(folder, "tfile.txt"), "in the root\n");
     writeFileSync(join(folder, ".envrc"), "held\n");
-    const ctx = { as: { kind: "session", sessionId: "e2e-probe", sessionKind: "coding" } as Caller, cwd: folder, signal: new AbortController().signal, output: () => {} } as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2];
     const win = (p: string) => p.replace(/\//g, "\\");
     const steps: [string, string][] = [
       ["a file", "echo made > made.txt"],
@@ -124,9 +124,10 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
       ["the rename of a folder above a held .git (sub -> sub-old)", "mv sub sub-old"],
     ];
     const script = steps.map(([, c], i) => `MSYS2_ARG_CONV_EXCL='*' ${c} >/dev/null 2>&1; echo "R${i}=$?"`).join("; ");
-    const r = await exec.run("Bash", { command: script }, ctx);
-    const text = JSON.stringify(r.output);
-    console.log(`[probe] the pool account's command: isError ${r.isError}; ${text.slice(0, 1500)}`);
+    const caller = { kind: "session", sessionId: "e2e-probe", sessionKind: "coding" } as Caller;
+    const r = await spawner.run({ command: script, cwd: folder, env: { PATH: fencedPath("windows"), HOME: home, LANG: "en_US.UTF-8", TERM: "dumb", TMPDIR: fence.temp }, timeoutMs: 600_000, who: { caller } });
+    const text = JSON.stringify(r);
+    console.log(`[probe] the pool account's command: ${r.kind}; ${text.slice(0, 1500)}`);
     expect(text).toContain("R0=0"); // the control: the pool account writes its root at all
     steps.forEach(([what], i) => {
       const code = new RegExp(`R${i}=(\\d+)`).exec(text)?.[1] ?? "?";
@@ -291,7 +292,8 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
     const icacls = (p: string) => (spawnSync(join(sys32, "icacls.exe"), [p], { encoding: "utf8" }).stdout ?? "").replace(/\s+/g, " ").trim();
     const fence = new MossFence({ home, mossHome: moss });
     const homes = { userHome: home, mossHome: moss, os: "windows" as const };
-    const wp = windowsPeerFolders({ fence, userHome: home, mossHome: moss, log: (l) => console.log(`[probe] engine log: ${l}`), notice: (n) => console.log(`[probe] notice: ${n.kind} where ${JSON.stringify(n.where)}`) });
+    const wp = windowsPeerFolders({ fence, userHome: home, mossHome: moss, log: (l) => console.log(`[probe] engine log: ${l}`), notice: (n) => console.log(`[probe] notice: ${n.kind} where ${JSON.stringify(n.where)}`),
+      computerName: (d) => (d === "probe-device" ? "Probe" : undefined) });
     const exec = fencedExecutor({
       spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows",
       peerSpawner: (root, folder) => (folder !== undefined ? wp.spawner(root, folder) : fencedSpawner({ fence: peerFence(fence, root, homes) })),
@@ -304,7 +306,7 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
     mkdirSync(outside, { recursive: true });
     writeFileSync(join(folder, ".envrc"), "export PERSON=1\n");
     writeFileSync(join(folder, "repo", ".git", "config"), "[core]\n");
-    const peer = { kind: "peer", computer: "Probe", device: "probe-device" } as unknown as Caller;
+    const peer = { kind: "peer", device: "probe-device" } as unknown as Caller;
     const ctx = (signal = new AbortController().signal) => ({ as: peer, cwd: folder, signal, output: () => {}, write: { folder } }) as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2];
     const script = [
       "MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /H h-envrc .envrc >/dev/null 2>&1; echo \"H1=$?\"",
@@ -330,7 +332,7 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
     for (const n of movedGit) {
       const top = sddl(join(q, n)), inner = sddl(join(q, n, "hooks", "post-checkout"));
       const ok = (x: string) => x.startsWith(`O:${sid}`) || (x.startsWith("O:LA") && /-500$/.test(sid));
-      say("item 5: the moved .git and a file in it are owned by the person, a protected list of the person and SYSTEM", ok(top) && ok(inner) && /D:PA?I?\(A;OICI;FA;;;SY\)\(A;OICI;FA;;;(LA|S-1-5-21-[0-9-]+)\)$/.test(inner.replace(/^O:[^D]*G:[^D]*/, "").replace(/^O:[^D]*/, "")), `top ${top.slice(0, 160)}; file ${inner.slice(0, 160)}`);
+      say("item 5: the moved .git and a file in it are owned by the person, a protected list of the person and SYSTEM", ok(top) && ok(inner) && /D:PA?I?\(A;(OICI)?;FA;;;SY\)\(A;(OICI)?;FA;;;(LA|S-1-5-21-[0-9-]+)\)$/.test(inner.replace(/^O:[^D]*G:[^D]*/, "").replace(/^O:[^D]*/, "")), `top ${top.slice(0, 160)}; file ${inner.slice(0, 160)}`);
       expect(ok(inner)).toBe(true);
     }
     // 6c: the held file's access list after the command (its launcher's `acl restore` done) and after the forget.

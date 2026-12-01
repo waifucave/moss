@@ -23,7 +23,9 @@ import type { ToolRunContext } from "../../src/tree/service";
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const temp = (p: string) => { const d = realpathSync.native(mkdtempSync(join(tmpdir(), p))); temps.push(d); return d; };
-const PEER: Caller = { kind: "peer", device: "d_laptop", computer: "Laptop" } as Caller;
+const PEER: Caller = { kind: "peer", device: "d_laptop" } as Caller;
+/** This computer's registry, by device: the peer caller carries only its device. */
+const NAMES = (device: string) => (device === "d_laptop" ? "Laptop" : undefined);
 
 /** A home with a project holding a repository, the MOSS home and a temp folder. */
 function world() {
@@ -147,7 +149,7 @@ describe("the Linux folder spawner: the peer fence's policy, nothing widened", (
     const notices: string[] = [];
     const abouts: unknown[] = [];
     let t = 1_000_000;
-    const exec = fencedExecutor({ spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "linux", peerSpawner: () => spawner, peerFloor: { userHome: w.home, mossHome: w.moss, os: "linux", pathFolders: () => [] }, holderNotice: (x, about) => { notices.push(x); abouts.push(about); }, now: () => t });
+    const exec = fencedExecutor({ spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "linux", peerSpawner: () => spawner, peerFloor: { userHome: w.home, mossHome: w.moss, os: "linux", pathFolders: () => [] }, computerName: NAMES, holderNotice: (x, about) => { notices.push(x); abouts.push(about); }, now: () => t });
     const r = await exec.run("Bash", { command: "true" }, ctx(w.project, { folder: w.project }));
     // What the engine's notice keys on: the computer, the folder and which kind of problem.
     expect(abouts).toEqual([{ computer: "Laptop", folder: w.project, what: "unchecked" }]);
@@ -171,7 +173,7 @@ describe("the Linux folder spawner: the peer fence's policy, nothing widened", (
       const spawner: FencedSpawner = { available: true, run: async (): Promise<FencedRunResult> => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh", endProblems: problems }) };
       const notices: string[] = [];
       const abouts: { file?: string; computer: string }[] = [];
-      const exec = fencedExecutor({ spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "linux", peerSpawner: () => spawner, peerFloor: { userHome: w.home, mossHome: w.moss, os: "linux", pathFolders: () => [] }, holderNotice: (x, about) => { notices.push(x); abouts.push(about); } });
+      const exec = fencedExecutor({ spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "linux", peerSpawner: () => spawner, peerFloor: { userHome: w.home, mossHome: w.moss, os: "linux", pathFolders: () => [] }, computerName: NAMES, holderNotice: (x, about) => { notices.push(x); abouts.push(about); } });
       return exec.run("Bash", { command: "true" }, ctx(w.project, { folder: w.project })).then((r) => ({ r, notices, abouts }));
     };
     const a = await run({ unswept: [], notMoved: [{ path: odd, why: "EACCES" }] });

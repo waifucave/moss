@@ -56,6 +56,8 @@ export interface FencedExecutorOptions {
    *  left its folder not fully checked, or a path in it that couldn't be moved aside (`holderNoticeText`). At most one
    *  per folder per `HOLDER_NOTICE_WINDOW_MS`. */
   holderNotice?: (text: string, about: HolderNoticeAbout) => void;
+  /** The calling computer's name from its device (this computer's registry), for that notice; none, plain words. */
+  computerName?: (device: string) => string | undefined;
   /** The clock for that window (tests). */
   now?: () => number;
   /** The daemon's log (a peer call's temp folder that couldn't be removed). */
@@ -166,9 +168,10 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
     const last = noticed.get(folder);
     if (last !== undefined && at - last < HOLDER_NOTICE_WINDOW_MS) return;
     noticed.set(folder, at);
-    // Its name, or plain words: never a device id (the security reviewer's item 4).
-    const named = as.kind === "peer" ? (as as { computer?: string }).computer : undefined;
-    const computer = typeof named === "string" && named.trim() !== "" ? named : "another computer";
+    // Its name here (the peer caller carries only its device), or plain words: never a device id (the security reviewer's item 4).
+    let named: string | undefined;
+    if (as.kind === "peer") { try { named = o.computerName?.(as.device); } catch { named = undefined; } }
+    const computer = typeof named === "string" && named.trim() !== "" ? named.trim() : "another computer";
     try { o.holderNotice(holderNoticeText(p), { computer, folder, what: p.unswept.length > 0 ? "unchecked" : "not-moved", ...(p.unswept.length > 0 ? {} : { file: p.notMoved[0]!.path }) }); } catch { /* a notice never fails the call */ }
   };
   const floor = o.peerFloor === undefined ? undefined : { ...o.peerFloor, userHome: realOr(o.peerFloor.userHome), mossHome: realOr(o.peerFloor.mossHome) };
