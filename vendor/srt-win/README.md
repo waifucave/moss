@@ -28,6 +28,11 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   walks the whole tree below the parent (a target at a profile's top cost ~25 s a command);
   a write-denied target carries its own inheritable FILE_DELETE_CHILD deny instead, which
   the parent's inherited one gave it before (the write mask lacks that right).
+  `0006-no-placeholder-folders-in-the-profile.patch` stops `profile grant` from creating each
+  missing protected folder of its built-in list (`.aws`, `.ssh`, `.docker`, `.config\gh`…) empty in the
+  person's home: MOSS makes nothing in a person's home to protect a name. A protected path made later
+  is still unreadable (every folder on its way is a non-inheriting container) and no grant may sit
+  above it; placeholders an older launcher made stay recorded, so `profile forget` removes them.
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed
