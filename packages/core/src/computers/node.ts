@@ -53,6 +53,8 @@ export interface ComputerNodeOptions {
   answers?: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
   /** The bots this computer runs (lane D). */
   bots?: () => string[];
+  /** The holder's file-id key (`LocalHolderOptions.fileIdKey`), from the secret store. */
+  fileIdKey?: () => Promise<Uint8Array | undefined>;
   /** Which computer runs a bot, from lane D's registry (review S2). Left out, the computers' hellos say, and a bot
    *  two computers claim is refused. */
   botPlacement?: (bot: string) => string | undefined;
@@ -315,6 +317,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.memoryChanged ? { memoryChanged: o.memoryChanged } : {}),
     ...(o.fence ? { fence: o.fence } : {}),
     ...(o.answers ? { answers: o.answers } : {}),
+    ...(o.fileIdKey ? { fileIdKey: o.fileIdKey } : {}),
   });
   const mayCall = (device: string) => {
     const d = o.devices.get(device);

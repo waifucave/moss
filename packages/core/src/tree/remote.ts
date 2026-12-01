@@ -209,38 +209,39 @@ export class RemoteHolder implements Holder {
   }
 
   async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
-    await this.#call("tree.write", { ...viaPeer(call), path, data, createDirs: true, ...(call.executable === undefined ? {} : { executable: call.executable }) }, "files", askContextOf(call));
+    await this.#call("tree.write", { ...viaPeer(call), path, data, createDirs: true, ...(call.executable === undefined ? {} : { executable: call.executable }) }, "files", (call.noCard ? undefined : askContextOf(call)));
   }
 
-  // Tree 1.2, for a mount (`mount.ts`): a peer on 1.1 or older refuses these (`unsupported`, `peerTakesTreeCall`).
+  // Tree 1.2, for a mount (`mount.ts`): a peer on 1.1 or older is never sent these (`unsupported`, `peerTakesTreeCall`).
+  // A kernel waits on each, so none raises a card or waits for an answer (no ask context).
   async writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat> {
-    return (await this.#call<{ stat: FileStat }>("tree.writeAt", { ...viaPeer(call), path, offset, data }, "files", askContextOf(call))).stat;
+    return (await this.#call<{ stat: FileStat }>("tree.writeAt", { ...viaPeer(call), path, offset, data }, "files")).stat;
   }
 
   async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {
-    return (await this.#call<{ stat: FileStat }>("tree.create", { ...viaPeer(call), path, exclusive: call.exclusive, ...(call.executable === undefined ? {} : { executable: call.executable }) }, "control", askContextOf(call))).stat;
+    return (await this.#call<{ stat: FileStat }>("tree.create", { ...viaPeer(call), path, exclusive: call.exclusive, ...(call.executable === undefined ? {} : { executable: call.executable }) }, "control")).stat;
   }
 
   async setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat> {
     const extra: Record<string, unknown> = {};
     for (const k of ["size", "mtime", "atime", "executable"] as const) if (call[k] !== undefined) extra[k] = call[k];
-    return (await this.#call<{ stat: FileStat }>("tree.setattr", { ...viaPeer(call), path, ...extra }, "control", askContextOf(call))).stat;
+    return (await this.#call<{ stat: FileStat }>("tree.setattr", { ...viaPeer(call), path, ...extra }, "control")).stat;
   }
 
   async mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void> {
-    await this.#call("tree.mkdir", { ...viaPeer(call), path, ...(call.exact === true ? { exact: true } : {}) }, "control", askContextOf(call));
+    await this.#call("tree.mkdir", { ...viaPeer(call), path, ...(call.exact === true ? { exact: true } : {}) }, "control", (call.noCard ? undefined : askContextOf(call)));
   }
 
   async list(path: string, call: HolderCall): Promise<FileStat[]> {
     return (await this.#call<{ entries: FileStat[] }>("tree.list", { ...viaPeer(call), path })).entries;
   }
 
-  async remove(path: string, call: HolderCall & { recursive?: boolean }): Promise<void> {
-    await this.#call("tree.remove", { ...viaPeer(call), path, ...(call.recursive === undefined ? {} : { recursive: call.recursive }) }, "control", askContextOf(call));
+  async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
+    await this.#call("tree.remove", { ...viaPeer(call), path, ...(call.recursive === undefined ? {} : { recursive: call.recursive }), ...(call.kind === undefined ? {} : { kind: call.kind }) }, "control", (call.noCard ? undefined : askContextOf(call)));
   }
 
   async move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void> {
-    await this.#call("tree.move", { ...viaPeer(call), from, to, ...(call.replace === true ? { replace: true } : {}) }, "control", askContextOf(call));
+    await this.#call("tree.move", { ...viaPeer(call), from, to, ...(call.replace === true ? { replace: true } : {}) }, "control", (call.noCard ? undefined : askContextOf(call)));
   }
 
   async readlink(path: string, call: HolderCall): Promise<string> {
@@ -248,7 +249,7 @@ export class RemoteHolder implements Holder {
   }
 
   async symlink(path: string, target: string, call: HolderCall): Promise<void> {
-    await this.#call("tree.symlink", { ...viaPeer(call), path, target }, "control", askContextOf(call));
+    await this.#call("tree.symlink", { ...viaPeer(call), path, target }, "control", (call.noCard ? undefined : askContextOf(call)));
   }
 
   async glob(pattern: string, call: HolderCall & { cwd: string; limit?: number }): Promise<{ paths: string[]; truncated: boolean }> {

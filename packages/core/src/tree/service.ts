@@ -204,7 +204,7 @@ export class TreeService {
     });
     serve("tree.list", async (p, call) => ({ entries: await h.list(p.path, call) satisfies FileStat[] }));
     serve("tree.remove", async (p, call) => {
-      await h.remove(p.path, { ...call, ...(p.recursive === undefined ? {} : { recursive: p.recursive }) });
+      await h.remove(p.path, { ...call, ...(p.recursive === undefined ? {} : { recursive: p.recursive }), ...(p.kind === undefined ? {} : { kind: p.kind }) });
       return { ok: true };
     });
     serve("tree.move", async (p, call) => {

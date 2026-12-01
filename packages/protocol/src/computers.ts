@@ -113,7 +113,7 @@ const NoFollow = z.boolean().optional();
 /** The folder tree's protocol between computers, `major.minor`. A daemon names it in `peer.hello`'s `features` as
  *  `tree/<major>.<minor>` (`treeFeature`); a peer that names none speaks 1.0. 1.1 adds `noFollow`. 1.2 adds what a mount
  *  needs (`mount.ts`): `tree.writeAt`, `tree.create`, `tree.setattr`, `replace` on `tree.move`, `exact` on
- *  `tree.mkdir`, and `id` in `FileStat`. */
+ *  `tree.mkdir`, `kind` on `tree.remove`, and `id` in `FileStat`. */
 export const TREE_PROTOCOL = { major: 1, minor: 2 } as const;
 
 /** The `peer.hello` feature naming a tree protocol version. */
@@ -139,6 +139,7 @@ export function treeCallNeeds(method: string, params: unknown): { major: number;
   const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
   if (method === "tree.writeAt" || method === "tree.create" || method === "tree.setattr") return { major: 1, minor: 2 };
   if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
+  if (method === "tree.remove" && (p as { kind?: unknown } | null)?.kind !== undefined) return { major: 1, minor: 2 };
   const noFollow = (method === "tree.stat" || method === "tree.read") && p?.noFollow === true;
   return noFollow ? { major: 1, minor: 1 } : { major: 1, minor: 0 };
 }
@@ -239,8 +240,8 @@ export const COMPUTERS_METHODS = {
   }),
   treeRemove: defineMethod({
     name: "tree.remove", owner: "J", ...Files,
-    params: z.object({ ...ViaPeer, path: TreePath, recursive: z.boolean().optional() }), result: Ok,
-    doc: "Deletes a file or folder.",
+    params: z.object({ ...ViaPeer, path: TreePath, recursive: z.boolean().optional(), kind: z.enum(["file", "dir"]).optional() }), result: Ok,
+    doc: "Deletes a file or folder. `kind` (tree 1.2, a mount's unlink and rmdir): only that kind is removed; a file for `dir` is refused (ENOTDIR), a folder for `file` (EISDIR), judged on the holder.",
   }),
   treeMove: defineMethod({
     name: "tree.move", owner: "J", ...Files,

@@ -78,6 +78,9 @@ export interface HolderCall {
   /** In-process only, never sent: this computer's own bot check for a session's call (`here-judge.ts`). A session's call
    *  without one is refused at every operation (lane XC's C). */
   here?: HereJudge;
+  /** In-process only, never sent: a mount's request (`mount.ts`), which a kernel waits on: it never raises a card and
+   *  never waits for an answer; a refusal an answer would lift comes back as it is (the helper answers EACCES). */
+  noCard?: boolean;
 }
 
 /** The most one read returns, and the most one write carries: bigger files move in parts (`offset`, `length`). */
@@ -105,7 +108,8 @@ export interface Holder {
   /** `exact` (tree 1.2): only this folder, its parent existing; `conflict` when the name is taken. */
   mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void>;
   list(path: string, call: HolderCall): Promise<FileStat[]>;
-  remove(path: string, call: HolderCall & { recursive?: boolean }): Promise<void>;
+  /** `kind` (tree 1.2, a mount's unlink or rmdir): only that kind is removed (`invalid` with errno ENOTDIR or EISDIR). */
+  remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void>;
   /** Both paths on this holder. `replace` (tree 1.2): an existing `to` of the same kind is replaced (a folder only when
    *  empty), as POSIX rename does; without it an existing `to` is a `conflict`. */
   move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void>;
@@ -136,9 +140,10 @@ export interface LocalHolderOptions {
   mossHome?: string;
   /** This computer's level, which a peer's change is judged at. */
   level?: () => Level;
-  /** The secret a file's `id` is keyed by (`FileStat.id`, tree 1.2): kept by this computer so an id is stable across
-   *  restarts. Absent: a key of this process's own (ids stable while it runs). */
-  fileIdKey?: Uint8Array;
+  /** The secret a file's `id` is keyed by (`FileStat.id`, tree 1.2), from this computer's secret store so an id is
+   *  stable across restarts; undefined while the store is locked, and then no id is given (a mount needs one and
+   *  isn't served). Absent: a key of this process's own (tests; ids stable while it runs). */
+  fileIdKey?: Uint8Array | (() => Promise<Uint8Array | undefined>);
   /** What checks a peer's signed answer: the paired devices, this computer's ledger of used card ids, and its own
    *  card for a call. Without them no signed answer counts. */
   answers?: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
@@ -232,11 +237,15 @@ export class LocalHolder implements Holder {
   #botsRootReal: string | undefined;
   readonly #answers: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
   readonly watches: FolderWatches;
-  readonly #fileIdKey: Uint8Array;
+  #fileIdKey: Uint8Array | undefined;
+  readonly #fileIdKeyFrom: (() => Promise<Uint8Array | undefined>) | undefined;
+  #fileIdKeyTried = 0;
+  #fileIdKeyAsk: Promise<Uint8Array | undefined> | undefined;
 
   constructor(opts: LocalHolderOptions) {
     this.#o = opts;
-    this.#fileIdKey = opts.fileIdKey ?? randomBytes(32);
+    if (typeof opts.fileIdKey === "function") this.#fileIdKeyFrom = opts.fileIdKey;
+    else this.#fileIdKey = opts.fileIdKey ?? randomBytes(32);
     this.os = opts.os ?? hostOs();
     this.#answers = opts.answers ?? { devices: NO_DEVICES, ledger: NEVER, render: () => undefined };
     this.watches = opts.watches ?? new FolderWatches();
@@ -470,7 +479,22 @@ export class LocalHolder implements Holder {
     if (r.st?.isDirectory()) {
       if (call.size !== undefined || call.executable !== undefined) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
       if (call.mtime !== undefined || call.atime !== undefined) {
-        await fsp.utimes(r.real, secs(call.atime, r.st.atimeMs), secs(call.mtime, r.st.mtimeMs)).catch((e) => { throw diskError(e, path); });
+        if (this.os === "windows") {
+          // No handle to a folder from Node here: by path, refusing a reparse point (a link swapped in) at the last part.
+          if (isReparsePoint(r.real)) throw new ContractError("refused", `${path} is a link`, { errno: "ELOOP" });
+          await fsp.utimes(r.real, secs(call.atime, r.st.atimeMs), secs(call.mtime, r.st.mtimeMs)).catch((e) => { throw diskError(e, path); });
+        } else {
+          // By an opened handle that followed no link, checked to be the folder that was resolved and fenced.
+          let dh: fsp.FileHandle;
+          try { dh = await fsp.open(r.real, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0) | (FS.O_DIRECTORY ?? 0)); } catch (e) { throw diskError(e, path); }
+          try {
+            const opened = await dh.stat();
+            if (opened.dev !== r.st.dev || opened.ino !== r.st.ino) throw new ContractError("refused", `${path} changed while it was being opened`);
+            await dh.utimes(secs(call.atime, opened.atimeMs), secs(call.mtime, opened.mtimeMs));
+          } finally {
+            await dh.close();
+          }
+        }
       }
       this.changedAt(r.real);
       return this.#statOf(this.#treePath(path), r.real, await fsp.lstat(r.real));
@@ -546,14 +570,19 @@ export class LocalHolder implements Holder {
     return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
 
-  async remove(path: string, call: HolderCall & { recursive?: boolean }): Promise<void> {
+  async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
     this.#caller(call);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "delete", path: r.real }, call);
     await this.#sessionChange(call, "delete", [r.real]);
     if (r.real === r.root) throw new ContractError("invalid", `${path} is a whole area of the tree; it can't be removed`);
-    await this.#judge(call, treeCallBinding("tree.remove", call.recursive === undefined ? { path } : { path, recursive: call.recursive }), "delete");
+    await this.#judge(call, treeCallBinding("tree.remove", {
+      path, ...(call.recursive === undefined ? {} : { recursive: call.recursive }), ...(call.kind === undefined ? {} : { kind: call.kind }),
+    }), "delete");
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
+    if (call.kind === "dir" && !r.st?.isDirectory()) throw new ContractError("invalid", `${path} isn't a folder`, { errno: "ENOTDIR" });
+    if (call.kind === "file" && r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
+    if (call.kind !== undefined && call.recursive === true) throw new ContractError("invalid", `${path}: a removal of one kind isn't recursive`);
     // Anchored to each folder on the way where libc allows (`at.ts`, review minor 6).
     const at = this.#at();
     if (at) {
@@ -614,7 +643,9 @@ export class LocalHolder implements Holder {
       if (at) at.rename(src.root, this.#rel(src.root, src.real), dst.root, this.#rel(dst.root, dst.real), from);
       else await fsp.rename(src.real, dst.real);
     } catch (e) {
-      if ((e as { code?: string }).code === "invalid" && at) {
+      // Only another disk is copied over (a folder not empty, replaced, is the OS's refusal as it stands).
+      if (at && (e as { code?: string }).code === "invalid" && (e as { detail?: { errno?: string } }).detail?.errno === "EXDEV") {
+        if (dst.exists) throw e; // a replace across disks: refused (EXDEV), as rename(2) refuses it
         // Another disk: copied, then removed, as below.
         await fsp.cp(src.real, dst.real, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
         at.remove(src.root, this.#rel(src.root, src.real), { dir: src.st?.isDirectory() === true, recursive: true }, from);
@@ -622,6 +653,7 @@ export class LocalHolder implements Holder {
       }
       if (at) throw e;
       if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw diskError(e, from);
+      if (dst.exists) throw new ContractError("invalid", `${from} is on another disk than ${dst.real}`, { errno: "EXDEV" });
       await fsp.cp(src.real, dst.real, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
       await fsp.rm(src.real, { recursive: true, force: false });
     }
@@ -1318,6 +1350,22 @@ export class LocalHolder implements Holder {
     });
   }
 
+  /** The file-id key from the store, asked at most every 30 s while it gives none (a locked store). */
+  async #keyFromStore(): Promise<Uint8Array | undefined> {
+    if (this.#fileIdKeyFrom === undefined) return undefined;
+    // One ask at a time: the calls that come meanwhile (a listing's entries) wait for the same answer.
+    if (this.#fileIdKeyAsk !== undefined) return this.#fileIdKeyAsk;
+    const now = Date.now();
+    if (now - this.#fileIdKeyTried < 30_000) return undefined;
+    this.#fileIdKeyTried = now;
+    this.#fileIdKeyAsk = this.#fileIdKeyFrom().catch(() => undefined).then((k) => {
+      this.#fileIdKey = k;
+      this.#fileIdKeyAsk = undefined;
+      return k;
+    });
+    return this.#fileIdKeyAsk;
+  }
+
   #treePath(path: string): string {
     return path.replace(/\/+$/, "");
   }
@@ -1326,14 +1374,19 @@ export class LocalHolder implements Holder {
     const type = st.isFile() ? "file" : st.isDirectory() ? "dir" : st.isSymbolicLink() ? "symlink" : "other";
     let executable = false;
     if (type === "file") executable = this.os === "windows" ? await windowsExecutable(real, st.nlink > 1) : (st.mode & 0o111) !== 0;
-    return { path: treePath, type, size: type === "file" ? st.size : 0, modifiedAt: Math.max(0, Math.floor(st.mtimeMs)), executable, id: this.fileId(st) };
+    const out: FileStat = { path: treePath, type, size: type === "file" ? st.size : 0, modifiedAt: Math.max(0, Math.floor(st.mtimeMs)), executable };
+    const key = this.#fileIdKey ?? (await this.#keyFromStore());
+    if (key === undefined) return out;
+    // A number past 2^53 (NTFS file ids, some Linux file systems) loses bits in a plain stat: read it whole.
+    const whole = Number.isSafeInteger(st.ino) && st.ino < 2 ** 53 ? st : await fsp.lstat(real, { bigint: true }).catch(() => undefined);
+    return whole === undefined ? out : { ...out, id: fileIdOf(key, whole) };
   }
+}
 
-  /** A file's id (tree 1.2): this computer's secret over its device and inode, 63 bits, never 0. */
-  fileId(st: { dev: number | bigint; ino: number | bigint }): string {
-    const v = createHmac("sha256", this.#fileIdKey).update(`${st.dev}:${st.ino}`).digest().readBigUInt64BE(0) & 0x7fff_ffff_ffff_ffffn;
-    return (v === 0n ? 1n : v).toString();
-  }
+/** A file's id (tree 1.2): the holder's key over its device and inode, 63 bits, never 0; no raw inode number crosses. */
+export function fileIdOf(key: Uint8Array, st: { dev: number | bigint; ino: number | bigint }): string {
+  const v = createHmac("sha256", key).update(`${st.dev}:${st.ino}`).digest().readBigUInt64BE(0) & 0x7fff_ffff_ffff_ffffn;
+  return (v === 0n ? 1n : v).toString();
 }
 
 /** The refusal for a file that isn't text, said the same way wherever it is met. */
