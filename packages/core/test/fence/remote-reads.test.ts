@@ -57,14 +57,21 @@ describe("remote-reads: never written by a bot, read only by its own session; ru
         const after = withOwnRemoteReads(before, moss, own, os);
         // The deny list is unchanged: run/ and remote-reads/ each one plain deny, whole (never patterns: a late entry
         // stays out of a running command's sight). The one addition is the allow of this session's own folder.
-        expect(after.denyRead).toEqual([...before]);
         for (const list of [before, after.denyRead]) {
           expect(list.filter((d) => slash(d) === slash(run))).toHaveLength(1);
           expect(list.filter((d) => slash(d).startsWith(`${slash(run)}/`))).toEqual([]);
-          expect(list.filter((d) => slash(d) === slash(reads))).toHaveLength(1);
-          expect(list.filter((d) => slash(d).startsWith(`${slash(reads)}/`))).toEqual([]);
         }
-        expect(after.allowRead).toEqual([own]);
+        if (os === "windows") {
+          // Windows keeps the pattern form (its fence takes no allowRead): remote-reads/ written out as every name but
+          // this session's, no allow.
+          expect(after.allowRead).toEqual([]);
+          expect(after.denyRead.filter((d) => slash(d) === slash(reads))).toEqual([]);
+        } else {
+          expect(after.denyRead).toEqual([...before]);
+          expect(after.denyRead.filter((d) => slash(d) === slash(reads))).toHaveLength(1);
+          expect(after.denyRead.filter((d) => slash(d).startsWith(`${slash(reads)}/`))).toEqual([]);
+          expect(after.allowRead).toEqual([own]);
+        }
         for (const n of ["core.sock", "plugin-secrets/p/s/x", "agents", "erase-1", "headless.pid", "later.txt", "remote-reads/b_luna/a.png"]) {
           const x = p.join(run, n);
           expect([x, readDeniedWith(after, x, os)]).toEqual([x, true]);
@@ -73,9 +80,9 @@ describe("remote-reads: never written by a bot, read only by its own session; ru
         for (const x of [own, p.join(own, "0f3c.png")]) expect([x, readDeniedWith(after, x, os)]).toEqual([x, false]);
         // Another session's folder (made now or later, by any spelling the disk keeps apart), and remote-reads/ itself:
         // denied, whatever the name.
-        const others = ["b_nova", "b_lun", "b_luna2", "b_luna.x", "b_luna-1", "c_0123456789ab", "h-00", "_x", ".hidden", "-x", "x", "0", "☃snow", remoteReadsName("b_Luna")];
+        const others = ["b_nova", "b_lun", "b_luna2", "b_luna.x", "b_luna-1", "c_0123456789ab", "h-00", "_x", ".hidden", "-x", "x", "0", ...(os === "windows" ? [] : ["☃snow"]), remoteReadsName("b_Luna")];
         if (os === "linux") others.push("B_LUNA", "b_Luna");
-        expect([reads, readDeniedWith(after, reads, os)]).toEqual([reads, true]);
+        if (os !== "windows") expect([reads, readDeniedWith(after, reads, os)]).toEqual([reads, true]);
         for (const n of others) {
           for (const x of [p.join(reads, n), p.join(reads, n, "a.png")]) expect([x, readDeniedWith(after, x, os)]).toEqual([x, true]);
         }

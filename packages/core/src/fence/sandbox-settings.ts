@@ -31,6 +31,7 @@ import type { Level, Os } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, HOME_PATH_FOLDERS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
 import { gitRunLaterPlaces, pathClass } from "../approvals/ordinary-paths";
 import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";
+import { patternsOtherThan } from "../runtime-sdk/turn-loop/home-deny";
 import { pathKey, pathWithin } from "./fold";
 import { gitTemplateDir } from "./layout";
 import { diskSpelling } from "./canonical";
@@ -575,6 +576,12 @@ export function withOwnRemoteReads(denyRead: readonly string[], mossHome: string
   if (pathKey(p.dirname(own), os) !== pathKey(root, os)) return as;
   const same = (a: string, b: string) => pathKey(a, os) === pathKey(b, os);
   if (!denyRead.some((d) => same(d, root))) return as;
+  // Windows: MOSS's own Windows fence (`win-fenced.ts`) takes no `allowRead` (its only read exception is the write
+  // roots, `denyReadExcept`), so an allow there would leave a bot's Bash unable to read its own folder of copies. There
+  // the deny stays the old form: every name in remote-reads/ but this session's, as patterns (`patternsOtherThan`),
+  // names folding in any case, and no allow. (Its window, a folder another session makes while a command runs, is the
+  // Windows lanes'.)
+  if (os === "windows") return { denyRead: [...denyRead.filter((d) => !same(d, root)), ...patternsOtherThan(root, [p.basename(own)], "darwin")], allowRead: as.allowRead };
   return { denyRead: as.denyRead, allowRead: [...new Set([...as.allowRead, own])] };
 }
 

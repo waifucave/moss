@@ -138,6 +138,85 @@ export function homeWriteExcept(home: string, keep: readonly string[], platform:
   return [...new Set(out)];
 }
 
+const ALNUM = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+/** The letters a name may start its difference from the kept names with and still be matched by a pattern. */
+const PATTERN_ALPHABET = new Set([...ALNUM, ".", "-"]);
+
+/** Every name in `dir` but `names`, as patterns (Windows only now: `withOwnRemoteReads`; elsewhere a whole deny with an
+ *  allow does it): the complement of the kept names, one class per
+ *  letter of a kept name, and the names in it now that no pattern matches. */
+export function patternsOtherThan(dir: string, names: readonly string[], platform: NodeJS.Platform = process.platform): string[] {
+  const fold = platform === "darwin";
+  interface Trie { end: boolean; next: Map<string, Trie> }
+  const trie: Trie = { end: false, next: new Map() };
+  const key = (c: string) => (fold ? c.toLowerCase() : c);
+  for (const name of new Set(names)) {
+    if (name === "") continue;
+    let t = trie;
+    for (const c of name) {
+      let n = t.next.get(key(c));
+      if (n === undefined) t.next.set(key(c), (n = { end: false, next: new Map() }));
+      t = n;
+    }
+    t.end = true;
+  }
+  const base = escapeSandboxGlobPath(dir);
+  const out: string[] = [];
+  // Each prefix of a kept name: the names that leave the kept ones at the next letter, the prefix itself when it isn't
+  // kept, and, past a kept name no other one extends, every longer name.
+  const visit = (prefix: string, t: Trie): void => {
+    const spelled = `${base}/${escapeSandboxGlobPath(prefix)}`;
+    if (prefix !== "" && t.end && t.next.size === 0) {
+      out.push(`${spelled}?*`);
+      return;
+    }
+    const taken = new Set<string>();
+    for (const c of t.next.keys()) { taken.add(c); if (fold) { taken.add(c.toLowerCase()); taken.add(c.toUpperCase()); } }
+    const cls = classOf([...ALNUM].filter((c) => !taken.has(c)));
+    if (cls !== "") out.push(`${spelled}[${cls}]*`);
+    for (const c of [".", "-"]) if (!taken.has(c)) out.push(`${spelled}${c}*`);
+    if (prefix !== "" && !t.end) out.push(spelled);
+    for (const [c, n] of t.next) visit(prefix + c, n);
+  };
+  visit("", trie);
+  // The names here now that leave the kept ones at a letter outside the patterns' alphabet.
+  let present: string[] = [];
+  try { present = readdirSync(dir); } catch { /* not there yet: nothing to list */ }
+  for (const name of present) {
+    let t: Trie | undefined = trie;
+    let covered = true;
+    let kept = false;
+    for (const [i, c] of [...name].entries()) {
+      const n: Trie | undefined = t.next.get(key(c));
+      if (n !== undefined) { t = n; if (i === [...name].length - 1) kept = n.end; continue; }
+      covered = t.end && t.next.size === 0 ? true : PATTERN_ALPHABET.has(c);
+      break;
+    }
+    if (!kept && !covered) out.push(`${base}/${escapeSandboxGlobPath(name)}`);
+  }
+  return out;
+}
+
+/** A bracket class body for `letters` (all from `ALNUM`), as ranges whose ends are letters or digits. */
+function classOf(letters: readonly string[]): string {
+  const order = [...ALNUM];
+  const idx = new Set(letters.map((c) => order.indexOf(c)));
+  let out = "";
+  for (let i = 0; i < order.length; i++) {
+    if (!idx.has(i)) continue;
+    let j = i;
+    // A run stays inside one of digits, capitals, `_`, small letters, so each range is plain.
+    while (idx.has(j + 1) && group(order[j + 1]!) === group(order[i]!)) j++;
+    out += j > i + 1 ? `${order[i]}-${order[j]}` : order.slice(i, j + 1).join("");
+    i = j;
+  }
+  return out;
+}
+
+function group(c: string): number {
+  return /[0-9]/.test(c) ? 0 : /[A-Z]/.test(c) ? 1 : c === "_" ? 2 : 3;
+}
+
 export function strictlyInside(p: string, dir: string): boolean {
   const rel = relative(resolve(dir), resolve(p));
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
