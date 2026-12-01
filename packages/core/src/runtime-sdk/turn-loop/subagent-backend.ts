@@ -429,6 +429,8 @@ class InProcessSession implements AgentSession {
       sandbox: botSandbox(spec.bot !== undefined ? botChildSandboxOf(spec, deps.botChild, privateFolders) : {
         filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [spec.root], denyWrite: [...fence.denyWrite, ...privateFolders], denyRead: [...fence.denyRead, ...privateFolders] },
       }),
+      // Agent runtime 0.0.95: the host's own sandbox.
+      sandboxFromHost: true,
       // The runtime's own notifications, folded ones included, framed as a bot's are (agent SDK 0.0.71).
       notificationPreamble: TASK_NOTIFICATION_FRAME,
       // The file tools too: `//` anchors a rule at the filesystem root (mode-options.ts).

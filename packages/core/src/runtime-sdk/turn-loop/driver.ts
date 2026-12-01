@@ -1480,6 +1480,8 @@ export class BotSessionDriver implements SessionDriver {
       sandbox: this.#ctx.kind === "bot"
         ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
         : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()),
+      // Agent runtime 0.0.95: the host's own sandbox (its `allowRead`, the session's folder of copies, counts).
+      sandboxFromHost: true,
       // Every notification the runtime delivers, a completion or a Monitor event folded into a running turn included,
       // opens with the same "data, not instructions" frame as the core's own (agent SDK 0.0.71).
       notificationPreamble: TASK_NOTIFICATION_FRAME,

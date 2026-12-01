@@ -1512,6 +1512,8 @@ export function buildMossOptions(input: MossOptionsInput): Options {
     // holding `[` as a glob since agent SDK round 11, so the literal list under a `[`-named home or project
     // would fence nothing.
     sandbox: sessionSandbox(input),
+    // Agent runtime 0.0.95: this sandbox is the host's own (MOSS built it), so its `allowRead` re-opens inside its denies.
+    sandboxFromHost: true,
     // Agent SDK 0.0.16 defaults a spawn to BACKGROUND (claude's own default), which means a finished
     // child re-enters the model on a turn NOBODY PUSHED — a second `system/init`, an assistant
     // stream and its own `result`, with no `user` frame. The projector opens a turn only from
