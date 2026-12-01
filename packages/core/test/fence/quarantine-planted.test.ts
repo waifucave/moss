@@ -28,6 +28,7 @@ describe("the end-of-command check on held names", () => {
     expect(readFileSync(join(home, ".zshenv"), "utf8")).toBe("mine");
     expect(note).toContain(".julia/config/startup.jl");
     expect(note).toContain(q);
+    expect(note).toContain("move it back");
     expect(statSync(join(q, ".julia", "config", "startup.jl")).mode & 0o777).toBe(0); // locked down
   });
   test("a planted folder moves whole; a planted link moves as the link, and what it points at keeps its mode", () => {
@@ -60,6 +61,16 @@ describe("the end-of-command check on held names", () => {
       expect(existsSync(join(home, ".zshenv"))).toBe(false);
       expect(lstatSync(join(moss, "quarantine", "2026-12-01T10-00-00-000Z", ".zshenv")).isSocket()).toBe(true);
     } finally { await new Promise<void>((ok) => keep.close(() => ok())); }
+  });
+  test("when the move fails (another file system), the name is renamed IN PLACE to an inert name and the notice says so", () => {
+    const { home } = world();
+    writeFileSync(join(home, ".bash_profile"), "PLANTED");
+    const notAFolder = join(home, "blocker"); writeFileSync(notAFolder, "x"); // the quarantine path can't be made under a file
+    const note = quarantinePlanted(new Map([[join(home, ".bash_profile"), false]]), notAFolder, home, fixed);
+    expect(existsSync(join(home, ".bash_profile"))).toBe(false);
+    expect(existsSync(join(home, ".bash_profile.moss-quarantined-2026-12-01T10-00-00-000Z"))).toBe(true);
+    expect(note).toContain("in place");
+    expect(note).toContain(".bash_profile.moss-quarantined-");
   });
   test("nothing appeared: no notice", () => {
     const { home, moss } = world();

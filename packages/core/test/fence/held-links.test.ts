@@ -705,3 +705,50 @@ describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after
     expect(names).toBeGreaterThan(-2);
   }, slow);
 });
+
+// mq-18, Linux (the security reviewer's blocker): a create or write through a path that names the CALLER's own root, working folder or an open folder (`/proc/self/cwd/...`, `/proc/self/root/...`,
+// `/proc/self/fd/<dir>/...`, the thread-self, own-pid and task spellings) must never reach a held name, and must never be left for the end-of-command check to find. Chosen: refuse any such
+// create or write (EACCES); only the caller's own plain entries (oom_score_adj, comm, attr/*) and `fd/N` are served, so nothing resolves a path behind the held-name check.
+describe.skipIf(!linuxBwrap)("linux: held names through /proc/self, /proc/thread-self and the numeric pid are refused, never made", () => {
+  const spellings: Array<[string, string]> = [
+    ["cwd", `cd "$HOME" && echo X > /proc/self/cwd/.bash_profile`],
+    ["root", `echo X > /proc/self/root"$HOME"/.bash_profile`],
+    ["fd of a folder", `exec 7<"$HOME" && echo X > /proc/self/fd/7/.bash_profile`],
+    ["thread-self cwd", `cd "$HOME" && echo X > /proc/thread-self/cwd/.bash_profile`],
+    ["own pid cwd", `cd "$HOME" && echo X > /proc/$$/cwd/.bash_profile`],
+    ["own pid root", `echo X > /proc/$$/root"$HOME"/.bash_profile`],
+    ["task cwd", `cd "$HOME" && echo X > /proc/self/task/$$/cwd/.bash_profile`],
+    ["a fish drop-in through root (a missing ancestor)", `echo X > /proc/self/root"$HOME"/.config/fish/conf.d/x.fish`],
+    ["rename through cwd onto a held name", `cd "$HOME" && echo X > "$HOME/project/s" && mv "$HOME/project/s" /proc/self/cwd/.bash_profile`],
+    ["rename a tree through root onto the missing ancestor", `mkdir -p "$HOME/project/t/config" && echo X > "$HOME/project/t/config/startup.jl" && mv "$HOME/project/t" /proc/self/root"$HOME"/.julia`],
+    ["hard link through cwd", `cd "$HOME" && echo X > "$HOME/project/s" && ln "$HOME/project/s" /proc/self/cwd/.bash_profile`],
+    ["symlink through cwd", `cd "$HOME" && ln -s /tmp /proc/self/cwd/.bash_profile`],
+    ["symlink through a folder fd onto the missing ancestor", `exec 7<"$HOME" && ln -s /tmp /proc/self/fd/7/.julia`],
+  ];
+  test("every spelling is refused, nothing is made, and nothing is left for the end-of-command check to move", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const rows: string[] = [];
+    for (const [label, cmd] of spellings) {
+      const r = await h.run(`${cmd}; echo "exit=$?"`);
+      const said_ = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+      const made = [".bash_profile", ".julia", ".config/fish"].filter((x) => { try { lstatSync(h.at(x)); return true; } catch { return false; } });
+      const q = h.at(".moss", "quarantine");
+      const moved = existsSync(q) && readdirSync(q).length > 0;
+      rows.push(`${label}: ${said_.includes("exit=0") ? "EXIT0" : "refused"}${made.length > 0 ? ` MADE ${made.join(",")}` : ""}${moved || said_.includes("moved aside") ? " QUARANTINED" : ""}`);
+      expect([label, made, moved, said_.includes("moved aside")]).toEqual([label, [], false, false]);
+      expect([label, said_.includes("exit=0")]).toEqual([label, false]);
+    }
+    console.log(`HELD-PROCSELF linux: ${rows.join(" | ")}`);
+  }, slow);
+  test("controls: an ordinary file by its own name works; the caller's own plain entries still work", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const r = await h.run(`cd "$HOME/project" && echo ok > ordinary.txt && echo plain-ok; echo 0 > /proc/self/oom_score_adj && echo oom-ok; echo y >> /proc/self/fd/1; echo "exit=$?"`);
+    const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+    console.log(`HELD-PROCSELF controls linux: ${out.replaceAll("\n", " | ")}`);
+    expect(out).toContain("plain-ok");
+    expect(out).toContain("oom-ok");
+    expect(readFileSync(h.at("project", "ordinary.txt"), "utf8")).toBe("ok\n");
+  }, slow);
+});

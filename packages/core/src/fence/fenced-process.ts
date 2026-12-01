@@ -562,24 +562,33 @@ function existsNoFollow(path: string): boolean {
  *  each aside under the MOSS home (outside every runner view) and locks it down, without following links.
  *  Returns the report line, or null when nothing appeared. */
 export function quarantinePlanted(before: Map<string, boolean>, mossHome: string, home?: string, now: () => Date = () => new Date()): string | null {
-  const planted: string[] = [];
   const stamp = now().toISOString().replace(/[:.]/g, "-");
+  const where: string[] = [];
   for (const [p, wasThere] of before) {
     if (wasThere) continue;
     let st: ReturnType<typeof lstatSync>;
     try { st = lstatSync(p); } catch { continue; } // still missing
+    // `<MOSS home>/quarantine/<time>/<path relative to the home>`: never beside the original while it can be avoided (a renamed file in a PATH folder still runs); the folder is the
+    // MOSS home's own, which no runner may write. A rename of the name itself, never what a link points at; a tree is never copied across file systems.
+    const rel = home !== undefined && p.startsWith(`${home}/`) ? p.slice(home.length + 1) : basename(p);
+    const q = join(mossHome, "quarantine", stamp, rel);
     try {
-      // `<MOSS home>/quarantine/<time>/<path relative to the home>`: never beside the original (a renamed file in a PATH folder still runs, and what scans a launch-agent folder
-      // is not ours to promise); the folder is the MOSS home's own, which no runner may write.
-      const rel = home !== undefined && p.startsWith(`${home}/`) ? p.slice(home.length + 1) : basename(p);
-      const q = join(mossHome, "quarantine", stamp, rel);
       mkdirSync(dirname(q), { recursive: true, mode: 0o700 });
-      renameSync(p, q); // renames the name itself, never what a link points at
+      renameSync(p, q);
       if (!st.isSymbolicLink()) { try { chmodSync(q, 0); } catch { /* moved aside is enough */ } }
-      planted.push(p);
+      where.push(`${p} -> ${q}`);
+      continue;
+    } catch { /* another file system (EXDEV) or no room: renamed in place instead, below */ }
+    // In place, to an inert name beside it: a profile, a `*.fish` or a hook under this name is never run.
+    let inert = `${p}.moss-quarantined-${stamp}`;
+    for (let i = 1; existsSync(inert) || (() => { try { lstatSync(inert); return true; } catch { return false; } })(); i++) inert = `${p}.moss-quarantined-${stamp}-${i}`;
+    try {
+      renameSync(p, inert);
+      if (!st.isSymbolicLink()) { try { chmodSync(inert, 0); } catch { /* inert by its name */ } }
+      where.push(`${p} -> ${inert} (in place: the quarantine is on another disk)`);
     } catch { /* stays: the fence still judges every tool call that reaches it */ }
   }
-  return planted.length === 0 ? null : `moss: the run made ${planted.join(", ")}, a protected start-up place; moved to ${join(mossHome, "quarantine", stamp)}\n`;
+  return where.length === 0 ? null : `moss: the run made a protected start-up place and it was moved aside: ${where.join("; ")}. If you made this yourself (an installer, a login), move it back.\n`;
 }
 
 /** Whether every folder holding `path` is a plain folder, without following links. */

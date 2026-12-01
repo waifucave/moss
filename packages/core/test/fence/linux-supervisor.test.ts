@@ -383,6 +383,11 @@ describe("the supervisor's held names and magic paths (pure parts)", () => {
     expect(translateMagic("/proc/self/oom_score_adj", 77)).toEqual({ kind: "proc", path: "/proc/77/oom_score_adj" });
     expect(translateMagic("/proc/1/oom_score_adj", 77)).toEqual({ kind: "refuse" });
     expect(translateMagic("/proc/self/../1/oom_score_adj", 77)).toEqual({ kind: "refuse" });
+    // Everything under the caller's /proc entry that is not an allow-listed plain entry is refused: root, cwd, fd/N/..., task/*/root, map_files, exe, and every spelling of them.
+    for (const bad of ["/proc/self/cwd/.bash_profile", "/proc/self/root/home/me/.npmrc", "/proc/self/fd/5/.npmrc", "/proc/thread-self/cwd/x", "/proc/thread-self/root/x", "/proc/self/task/77/cwd/x",
+      "/proc/self/task/77/root/x", "/proc/self/map_files/1-2", "/proc/self/exe", "/proc/self/cwd", "/proc/self/", "/proc/self", "/proc/77/cwd/x", "/proc/self/fdinfo/3", "/proc/self/fd/5/../x"]) {
+      expect([bad, translateMagic(bad, 77)]).toEqual([bad, { kind: "refuse" }]);
+    }
     expect(translateMagic("/dev/null", 77)).toBeNull();
     expect(translateMagic("/tmp/x", 77)).toBeNull();
     expect(translateMagic("/proc/sys/kernel/x", 77)).toBeNull();
