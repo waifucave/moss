@@ -4407,11 +4407,11 @@ async function computersRun(): Promise<void> {
       if (card.change !== "answer-key-lost") fail(`Alpha's card is ${String(card.change)}, not the lost key's`);
       if (!JSON.stringify(card).includes(answerKeyWords(lostPub).join(" "))) fail("Alpha's card doesn't show the new key's four words");
       // MOSS Code's window in front (the card in its strip), its yes signed with MOSS Code's own key.
-      await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
       const option = card.options.find((x) => x.kind === "approve")!.id;
       const at = Date.now();
       const signature = sign(null, Buffer.from(cardAnswerSigningInput({ id: card.id, hash: card.hash, option, at })), codeKey).toString("base64");
       const answered = await until("MOSS Code's yes on Alpha's card", 30_000, async () => {
+        await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });  // again on every try: a report lives 10 s
         const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option, proof: { via: "device", device: alphaDevice, at, signature } });
         return r.accepted ? r : undefined;
       });
