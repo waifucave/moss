@@ -137,11 +137,15 @@ function loginStartFolderSet(home: string, mossHome: string, os: Os): Set<string
 
 /** `paths` without duplicates and without any inside one of `folders` (other than itself). */
 function withoutNested(paths: readonly string[], os: Os, folders: ReadonlySet<string>): string[] {
+  // By fold.ts's one comparison (lane WS8): a `/` spelling on Windows is inside too. Each key is made once and the ancestors of a path are looked up in a set
+  // (the list grew past the point where comparing every path with every folder cost milliseconds at each draw).
+  const folderKeys = new Set([...folders].map((f) => pathKey(f, os)));
   const out: string[] = [];
   for (const x of new Set(paths)) {
-    // By fold.ts's one comparison (lane WS8): a `/` spelling on Windows is inside too.
-    if ([...folders].some((f) => pathKey(f, os) !== pathKey(x, os) && pathWithin(x, f, os))) continue;
-    out.push(x);
+    const k = pathKey(x, os);
+    let nested = false;
+    for (let i = k.lastIndexOf("/"); i > 0 && !nested; i = k.lastIndexOf("/", i - 1)) nested = folderKeys.has(k.slice(0, i));
+    if (!nested) out.push(x);
   }
   return out;
 }

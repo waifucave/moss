@@ -113,7 +113,8 @@ describe("sandboxSettingsOf", () => {
     expect(writable(fs, `${MOSS}/outputs/s9999/r.md`)).toBe(false);
     expect(writable(fs, `${MOSS}/outputs/s1/r.md`)).toBe(true);
     // (A fixed part of it, the same at any number of sessions, is the other installs' read-denied places: `otherInstallReadDenied`.)
-    expect(JSON.stringify(fs).length).toBeLessThan(16_000);
+    // 16 KB before mq-17's audit; the run-later list grew by ~75 names (about 1.6 KB of denies), a fixed part like the others, never per session.
+    expect(JSON.stringify(fs).length).toBeLessThan(20_000);
     // And as a Seatbelt profile (what goes through sandbox-exec's argv, 1 MB at most): the same size as with 3 sessions.
     const small = buildMandatoryFloorProfile(floorOf(sandboxSettingsOf(policyFor(BOT), MOSS, { list, plain }).filesystem!)).length;
     const big = buildMandatoryFloorProfile(floorOf(fs)).length;
@@ -122,7 +123,7 @@ describe("sandboxSettingsOf", () => {
     expect(Math.abs(big - small)).toBeLessThan(200);
     // The same for a runner that isn't a bot: its reads deny outputs/ whole.
     const coding = sandboxSettingsOf(policyFor({ sessionId: "s1" }), MOSS, { list: (d) => many[d] ?? [], plain }).filesystem!;
-    expect(JSON.stringify(coding).length).toBeLessThan(16_000);
+    expect(JSON.stringify(coding).length).toBeLessThan(20_000);
     expect(coding.denyRead).toContain(`${MOSS}/outputs`);
   });
 
