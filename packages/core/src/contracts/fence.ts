@@ -998,6 +998,19 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
   ...[".pgpass", ".my.cnf"].map((path): SecretPlace => ({ path, cls: "a developer tool's sign-in" })),
   ...[".gradle/gradle.properties", ".m2/settings.xml", ".composer/auth.json", ".config/composer/auth.json"]
     .map((path): SecretPlace => ({ path, cls: "a package registry's token" })),
+  // The package managers' and tools' configs that can hold a registry's or feed's password, by each system's place (lane
+  // PW, the coordinator's list): Maven's master password, NuGet's user config, pip's config (the Mac's own place;
+  // `.pip` and `.config/pip` are CREDENTIAL_FILES), Terraform's CLI config.
+  ...[".m2/settings-security.xml", ".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config"]
+    .map((path): SecretPlace => ({ path, cls: "a package registry's token" })),
+  { path: ".terraformrc", cls: "cloud credentials" },
+  { path: "Library/Application Support/pip/pip.conf", cls: "a package registry's token", os: ["macos"] },
+  // Windows: the same tools' places in AppData and the profile (srt-win's own protected list holds some of them for a
+  // command; the file tools need them too, and NuGet's and pip's weren't anywhere).
+  ...["AppData/Roaming/NuGet/NuGet.Config", "AppData/Roaming/pip/pip.ini", "pip/pip.ini", "AppData/Roaming/Composer/auth.json"]
+    .map((path): SecretPlace => ({ path, cls: "a package registry's token", os: ["windows"] })),
+  ...["AppData/Roaming/gcloud", "AppData/Roaming/terraform.rc"].map((path): SecretPlace => ({ path, cls: "cloud credentials", os: ["windows"] })),
+  ...["AppData/Roaming/GitHub CLI", "AppData/Roaming/postgresql/pgpass.conf"].map((path): SecretPlace => ({ path, cls: "a developer tool's sign-in", os: ["windows"] })),
   { path: ".config/github-copilot", cls: "a developer tool's sign-in" },
   { path: ".password-store", cls: "a password manager's store" },
   // The coding agents' sign-ins (their tokens; their settings are `agentConfigPaths`, write-held).

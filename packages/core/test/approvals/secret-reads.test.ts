@@ -48,6 +48,27 @@ const SAMPLES: readonly { file: string; cls: string; os?: Os }[] = [
   { file: ".vault-token", cls: "cloud credentials" },
   { file: ".m2/settings.xml", cls: "a package registry's token" },
   { file: "Library/Messages/chat.db", cls: "the user's mail and messages", os: "macos" },
+  // The package managers' and tools' credential configs (lane PW, the coordinator's list), every system's place.
+  { file: ".m2/settings-security.xml", cls: "a package registry's token" },
+  { file: ".gradle/gradle.properties", cls: "a package registry's token" },
+  { file: ".nuget/NuGet/NuGet.Config", cls: "a package registry's token" },
+  { file: ".config/NuGet/NuGet.Config", cls: "a package registry's token" },
+  { file: ".config/pip/pip.conf", cls: "a package registry's token" },
+  { file: ".pip/pip.conf", cls: "a package registry's token" },
+  { file: ".composer/auth.json", cls: "a package registry's token" },
+  { file: ".gem/credentials", cls: "a package registry's token" },
+  { file: ".terraformrc", cls: "cloud credentials" },
+  { file: ".terraform.d/credentials.tfrc.json", cls: "cloud credentials" },
+  { file: ".boto", cls: "cloud credentials" },
+  { file: ".azure/msal_token_cache.json", cls: "cloud credentials" },
+  { file: ".config/gcloud/credentials.db", cls: "cloud credentials" },
+  { file: ".my.cnf", cls: "a developer tool's sign-in" },
+  { file: "Library/Application Support/pip/pip.conf", cls: "a package registry's token", os: "macos" },
+  { file: "AppData/Roaming/NuGet/NuGet.Config", cls: "a package registry's token", os: "windows" },
+  { file: "AppData/Roaming/pip/pip.ini", cls: "a package registry's token", os: "windows" },
+  { file: "AppData/Roaming/Composer/auth.json", cls: "a package registry's token", os: "windows" },
+  { file: "AppData/Roaming/GitHub CLI/hosts.yml", cls: "a developer tool's sign-in", os: "windows" },
+  { file: "AppData/Roaming/gcloud/credentials.db", cls: "cloud credentials", os: "windows" },
 ];
 const samples = SAMPLES.filter((s) => s.os === undefined || s.os === os);
 const CONTENT = "TOPSECRET-VALUE";
@@ -88,6 +109,22 @@ describe("the one list", () => {
     for (const keep of [".gitconfig", ".config/git/config", ".config/git"]) expect(SECRET_READ_PLACES.some((p) => p.path === keep)).toBe(false);
     expect(secretReadPlaces("macos", "/Users/u").some((p) => p.path === "/Users/u/Library/Keychains")).toBe(true);
     expect(secretReadPlaces("linux", "/home/u").some((p) => p.path.includes("Library"))).toBe(false);
+  });
+
+  test("the package managers' and tools' credential configs, each system's spellings (lane PW): Maven, Gradle, NuGet, pip, Composer, RubyGems, Docker, kube, Terraform, pgpass, MySQL, gh, boto, Azure, gcloud", () => {
+    const has = (o: Os, home: string, rel: string) => secretReadPlaces(o, home).some((p) => p.path === (o === "windows" ? `${home}\\${rel.replace(/\//g, "\\")}` : `${home}/${rel}`));
+    for (const [o, home] of [["macos", "/Users/u"], ["linux", "/home/u"], ["windows", "C:\\Users\\u"]] as const) {
+      for (const rel of [".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config",
+        ".pip/pip.conf", ".config/pip/pip.conf", ".composer/auth.json", ".gem/credentials", ".docker/config.json", ".kube", ".terraformrc",
+        ".terraform.d/credentials.tfrc.json", ".pgpass", ".my.cnf", ".config/gh", ".boto", ".azure", ".config/gcloud"]) expect([o, rel, has(o, home, rel)]).toEqual([o, rel, true]);
+    }
+    expect(has("macos", "/Users/u", "Library/Application Support/pip/pip.conf")).toBe(true);
+    for (const rel of ["AppData/Roaming/NuGet/NuGet.Config", "AppData/Roaming/pip/pip.ini", "pip/pip.ini", "AppData/Roaming/Composer/auth.json", "AppData/Roaming/GitHub CLI", "AppData/Roaming/gcloud", "AppData/Roaming/terraform.rc", "AppData/Roaming/postgresql/pgpass.conf"]) {
+      expect([rel, has("windows", "C:\\Users\\u", rel)]).toEqual([rel, true]);
+      expect(has("linux", "/home/u", rel)).toBe(false);
+    }
+    // Left readable on purpose: cargo's config (cargo needs it; a token there is the deprecated form).
+    expect(has("linux", "/home/u", ".cargo/config.toml")).toBe(false);
   });
 });
 

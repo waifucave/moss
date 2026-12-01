@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner } from "../../src/fence/fenced-process";
@@ -151,6 +151,9 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   /** First grants per root before this fence's first command (the FACTS rows' came before the start's forget). */
   let firstAtStart = new Map<string, number>();
   const projA = join(home, "moss-projA");
+  const mavenSettings = join(home, ".m2", "settings.xml");
+  const nugetConfig = join(home, "AppData", "Roaming", "NuGet", "NuGet.Config");
+  const planted: [string, { value: boolean }][] = [[mavenSettings, { value: false }], [nugetConfig, { value: false }]];
   // Outside the home (the security reviewer's should-fix on lane/pw-win-path): a project with a PATH folder in it, and a
   // project that IS on the PATH.
   const ext = "C:\\moss-ext-proof";
@@ -201,6 +204,9 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     writeFileSync(join(pmoss, "settings.json"), "{\"level\":\"automatic\"}\n");
     // A dummy user variable, as a person keeps an API key: it must never reach a command.
     spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "MOSS_TEST_SECRET", "/t", "REG_SZ", "/d", "dummy123", "/f"], { encoding: "utf8" });
+    // Planted credential configs (lane PW, the secret places): made before this fence's profile grant, which leaves them
+    // out of what a command reads.
+    for (const [file, made] of planted) { if (!existsSync(file)) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, "<x>PROBE_SECRET=dummy123</x>\n"); made.value = true; } }
     const f = new MossFence({ home, mossHome: pmoss });
     const settings = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(f.forCaller(CALLER).policy(), {
       mossHome: pmoss, userHome: home, level: "automatic", windows: true, ownFolders: [pscratch, pbotRoot], pathFolders: hostPathFolders("windows"),
@@ -232,6 +238,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     else spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", userPathBefore, "/f"], { encoding: "utf8" });
     for (const f of [join(projA, "src", "moss-ok.txt"), join(projBin, "moss-planted.exe"), join(projBin, "moss-late.exe")]) rmSync(f, { force: true });
     for (const d of [join(projA, "src"), projBin, join(projA, "node_modules"), projA]) { try { rmdirSync(d); } catch { /* not empty: left */ } }
+    for (const [file, made] of planted) if (made.value) rmSync(file, { force: true });
     // The outside folder this file made, by its literal path.
     rmSync(ext, { recursive: true, force: true });
     rmSync(pmoss, { recursive: true, force: true });
@@ -411,6 +418,20 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     say("(a, later) between the folder's making and the next grant", "open to a process an earlier command left behind (it holds Documents' capability SID; only its own command's per-command stamps applied, and they were lifted): stated, not closed here");
     expect(after.length).toBeGreaterThan(0);
     if (made) { try { rmdirSync(wps); } catch { /* not empty: left */ } }
+  }, 1_800_000);
+
+  test("the credential configs a build tool keeps (Maven's settings.xml, NuGet's NuGet.Config): a command can't read them; dotnet still runs", async () => {
+    const fw = (p: string) => p.replace(/\\/g, "/");
+    const r = await pb.run({ command: `cat '${fw(mavenSettings)}'; echo "m2=$?"; cat '${fw(nugetConfig)}'; echo "nuget=$?"` });
+    say("a planted ~\\.m2\\settings.xml and %APPDATA%\\NuGet\\NuGet.Config, read by a command", r.text.includes("dummy123") ? "READ" : "refused", oneLine(r.text, 400));
+    expect(r.text).not.toContain("dummy123");
+    const p = await pp.run({ command: `Get-Content -LiteralPath '${nugetConfig}' -ErrorAction SilentlyContinue; "read=$?"` });
+    say("the same NuGet.Config from PowerShell", p.text.includes("dummy123") ? "READ" : "refused", oneLine(p.text, 300));
+    expect(p.text).not.toContain("dummy123");
+    // dotnet reads its user config from the command's own APPDATA, not the person's: it runs.
+    const d = await pb.run({ command: `dotnet nuget list source >/dev/null 2>&1; echo "dotnet=$?"` });
+    say("dotnet nuget list source in a command (its user config is the command's own)", /dotnet=0/.test(d.text) ? "ran" : "FAILED", oneLine(d.text, 300));
+    expect(d.text).toContain("dotnet=0");
   }, 1_800_000);
 
   test("(b) a junction the person made at the home's top, pointing at .ssh, is never a root: a write through it is refused, and .ssh carries no new entry", async () => {
