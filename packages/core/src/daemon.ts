@@ -3749,7 +3749,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   function peerRunsBot(device: string, bot: string): boolean {
     const where = daemonParts?.bots?.bots.computerFor(bot);
     const named = daemonLinks?.links?.registry.get(device);
-    return where !== undefined && named !== undefined && named.revokedAt === undefined && (named.computer ?? named.name) === where;
+    // A computer running an engine only: a paired phone or browser that named itself like a computer never passes.
+    return where !== undefined && named !== undefined && named.revokedAt === undefined && named.runsCore === true && (named.computer ?? named.name) === where;
   }
   let daemonParts: DaemonParts | undefined;
   // Lane J (J-M2, on B's #376): the user's yes to a plugin's OK card here ticks its local MCP servers on this computer.

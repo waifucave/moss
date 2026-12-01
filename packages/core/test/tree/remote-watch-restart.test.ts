@@ -2,6 +2,7 @@
 // asked again at the link-up was turned away then ("still starting") and was never asked again: it heard nothing more
 // until the link next dropped. Its computer node's hello, once it is up, now asks again.
 import { afterEach, expect, test } from "bun:test";
+import { ContractError } from "../../src/contracts/common";
 import { SystemClock } from "../../src/clock/system-clock";
 import { makeLinkCluster } from "../../src/links/testing";
 import { RemoteHolder } from "../../src/tree/remote";
@@ -56,6 +57,38 @@ test("a watch turned away while the other computer was starting subscribes again
   (await laptop.transport.connect(studio.id)).notify("computer.hello", { name: "Laptop" });
   await new Promise((r) => setTimeout(r, 50));
   expect(asked).toBe(2);
+  offWatch();
+  holder.close();
+});
+
+test("a watch whose folder is gone after the other computer's restart ends: one last resync (its listing says why), and no hello asks again", async () => {
+  const c = await makeLinkCluster(["studio", "laptop"], { clock: new SystemClock() });
+  closers.push(() => c.close());
+  const studio = c.devices.get("studio")!;
+  const laptop = c.devices.get("laptop")!;
+  let asked = 0;
+  let offWatch = laptop.transport.handle("tree.watch", () => ({ watchId: `w${++asked}` }));
+  const holder = new RemoteHolder({ transport: studio.transport, device: laptop.id, computer: () => "Laptop" });
+  const events: TreeWatchEvent[] = [];
+  await holder.watch("home/Laptop/proj", { as: { kind: "user", client: "app" } }, (e) => events.push(e));
+  // Laptop restarts, and the folder is gone there: its holder turns the watch away for good.
+  offWatch();
+  offWatch = laptop.transport.handle("tree.watch", () => { asked++; throw new ContractError("not_found", "home/Laptop/proj doesn't exist"); });
+  (await laptop.transport.connect(studio.id)).notify("computer.hello", { name: "Laptop" });
+  await new Promise((r) => setTimeout(r, 50));
+  // Subscribed then: a hello asks nothing. Drop the subscription as a restart does (the link down and up).
+  expect(asked).toBe(1);
+  c.net.partition(studio.key.publicKey, laptop.key.publicKey);
+  await until(() => studio.transport.links().every((l) => !l.up), "the link down");
+  c.net.heal(studio.key.publicKey, laptop.key.publicKey);
+  for (let i = 0; i < 200; i++) {
+    if (await studio.transport.connect(laptop.id).then(() => true, () => false)) break;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  await until(() => asked === 2 && events.length === 1, "the refused subscription and its one resync");
+  for (let i = 0; i < 3; i++) (await laptop.transport.connect(studio.id)).notify("computer.hello", { name: "Laptop" });
+  await new Promise((r) => setTimeout(r, 80));
+  expect([asked, events.length]).toEqual([2, 1]);
   offWatch();
   holder.close();
 });
