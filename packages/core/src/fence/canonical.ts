@@ -11,7 +11,9 @@ const MAX_LINKS = 40;
 
 /** A path whose walk met more than `MAX_LINKS` links: the fence refuses it. */
 export class TooManyLinks extends Error {
-  constructor(path: string) { super(`more than ${MAX_LINKS} links on the way to ${path.slice(0, 200)}`); this.name = "TooManyLinks"; }
+  /** The links the walk met before it gave up (`linksOnTheWay` only), each by its own path: all of them are held under their own names. */
+  readonly hops: readonly string[];
+  constructor(path: string, hops: readonly string[] = []) { super(`more than ${MAX_LINKS} links on the way to ${path.slice(0, 200)}`); this.name = "TooManyLinks"; this.hops = hops; }
 }
 
 export function canonicalPath(input: string, platform: NodeJS.Platform = process.platform): string {
@@ -88,7 +90,7 @@ export function linksOnTheWay(input: string, platform: NodeJS.Platform = process
     let st: ReturnType<typeof lstatSync> | undefined;
     try { st = lstatSync(next); } catch { break; } // the rest isn't there: no link on it
     if (!st.isSymbolicLink()) { at = next; continue; }
-    if (++links > MAX_LINKS) throw new TooManyLinks(input);
+    if (++links > MAX_LINKS) throw new TooManyLinks(input, out);
     out.push(next);
     let target: string;
     try { target = readlinkSync(next); } catch { break; }

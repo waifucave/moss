@@ -11,20 +11,27 @@ import { loginStartPaths } from "../../src/fence/layout";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { bwrapArgs } from "../../src/fence/linux-bwrap";
 import { callerPlaces } from "../../src/fence/per-caller";
-import { literalPath, SOURCED_FILES_CAP, SOURCED_NAMES_CAP, sourcedFiles, sshIncludes } from "../../src/fence/run-later";
+import { linkHoldGlob } from "../../src/fence/sandbox-settings";
+import { literalPath, runLaterExtrasFrom, SOURCED_FILES_CAP, SOURCED_NAMES_CAP, sourcedFiles, sshIncludes, zshenvZdotdir } from "../../src/fence/run-later";
 import type { Os } from "@waifucave/moss-protocol";
+import { darwinDescribe, onDarwin } from "../helpers/darwin-only";
 
-const mac = process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec");
+const mac = onDarwin && existsSync("/usr/bin/sandbox-exec");
 const linuxBwrap = process.platform === "linux" && existsSync("/usr/bin/bwrap")
   && Bun.spawnSync(["/usr/bin/bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "/bin/true"]).exitCode === 0;
-const here: Os = process.platform === "darwin" ? "macos" : "linux";
+const here: Os = onDarwin ? "macos" : "linux";
 
 /** One row per added entry, as [os, path relative to the home, "file" | "dir"]; "both" = macOS and Linux. */
 const ROWS: [string, string, "file" | "dir"][] = [
   ["both", ".bash_aliases", "file"], ["both", ".cargo/env", "file"],
   ["both", ".oh-my-zsh", "dir"], ["both", ".tmux/plugins", "dir"], ["both", ".zinit", "dir"], ["both", ".zplug", "dir"], ["both", ".antigen", "dir"], ["both", ".zgen", "dir"],
-  ["both", ".config/starship.toml", "file"], ["both", ".config/direnv", "dir"], ["both", ".config/mise", "dir"], ["both", ".asdfrc", "file"], ["both", ".tool-versions", "file"], ["both", ".mise.toml", "file"],
-  ["both", ".jupyter", "dir"], ["both", ".psqlrc", "file"], ["both", ".mavenrc", "file"], ["both", ".screenrc", "file"], ["both", ".lessfilter", "file"], ["both", ".lesskey", "file"], ["both", ".mailcap", "file"],
+  ["both", ".config/starship.toml", "file"], ["both", ".config/direnv", "dir"], ["both", ".config/mise", "dir"], ["both", ".asdfrc", "file"], ["both", ".mise.toml", "file"],
+  ...["", "_notebook", "_server", "_lab", "_console", "_nbconvert", "_qtconsole"].flatMap((k) => ["py", "json"].map((e) => ["both", `.jupyter/jupyter${k}_config.${e}`, "file"] as [string, string, "file"])),
+  ["both", ".lldbinit", "file"], ["both", ".lldbinit-Xcode", "file"], ["both", ".gdbinit", "file"], ["both", ".config/gdb", "dir"], ["both", ".Rprofile", "file"], ["both", ".Renviron", "file"], ["both", ".julia/config/startup.jl", "file"],
+  ["both", ".wezterm.lua", "file"], ["both", ".config/wezterm", "dir"], ["both", ".config/kitty", "dir"], ["both", ".config/alacritty", "dir"], ["both", ".config/ghostty", "dir"],
+  ["macos", ".hammerspoon", "dir"], ["macos", ".config/karabiner", "dir"], ["macos", ".config/skhd", "dir"], ["macos", ".config/yabai", "dir"], ["macos", ".aerospace.toml", "file"], ["macos", ".config/aerospace", "dir"],
+  ["macos", "Library/Preferences/pnpm/rc", "file"],
+  ["both", ".psqlrc", "file"], ["both", ".mavenrc", "file"], ["both", ".screenrc", "file"], ["both", ".lessfilter", "file"], ["both", ".lesskey", "file"], ["both", ".mailcap", "file"],
   ["both", ".pdbrc", "file"], ["both", ".pdbrc.py", "file"], ["both", ".pylintrc", "file"], ["both", ".config/pylintrc", "file"], ["both", ".irbrc", "file"], ["both", ".pryrc", "file"],
   ["both", ".curlrc", "file"], ["both", ".wgetrc", "file"], ["both", ".forward", "file"], ["both", ".procmailrc", "file"], ["both", ".rhosts", "file"],
   ["both", ".config/emacs", "dir"], ["both", ".doom.d", "dir"], ["both", ".config/doom", "dir"], ["both", ".spacemacs", "file"], ["both", ".spacemacs.d", "dir"], ["both", ".config/vim", "dir"],
@@ -63,7 +70,38 @@ describe("the added run-later entries, one fixture row each", () => {
   test("the PATH folders are one list, in the run-later list too", () => {
     const listed = autoRunEntries("linux", "/U/me").map((e) => e.path);
     for (const rel of HOME_PATH_FOLDERS) expect(listed).toContain(`/U/me/${rel}`);
-    for (const rel of [".bun/bin", ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin", ".asdf/shims", ".local/share/mise/shims", ".krew/bin"]) expect(HOME_PATH_FOLDERS).toContain(rel);
+    for (const rel of [".bun/bin", ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin", ".krew/bin", ".yarn/bin", ".dotnet/tools", ".ghcup/bin", ".cabal/bin", ".config/composer/vendor/bin"]) expect(HOME_PATH_FOLDERS).toContain(rel);
+    // Not held (a bot's installs end in a reshim there / the store sits beside the binaries): the shims folders, `.tool-versions`, PNPM_HOME, the `.jupyter` folder.
+    for (const rel of [".asdf/shims", ".local/share/mise/shims", ".pyenv/shims", ".rbenv/shims", ".nodenv/shims", ".tool-versions", ".local/share/pnpm", ".jupyter"]) expect(listed).not.toContain(`/U/me/${rel}`);
+    expect(autoRunEntries("macos", "/U/me").map((e) => e.path)).not.toContain("/U/me/Library/pnpm");
+  });
+  test("what an earlier list already held covers the rest of the reviewer's names: IPython's startup files and readline's .inputrc", () => {
+    const held = autoRunEntries("linux", "/U/me");
+    const covered = (p: string) => held.some((e) => p === e.path || (!e.file && p.startsWith(`${e.path}/`)));
+    expect(covered("/U/me/.ipython/profile_default/startup/00-x.py")).toBe(true);
+    expect(covered("/U/me/.inputrc")).toBe(true);
+    expect(covered("/U/me/.jupyter/lab/workspaces/x.jupyterlab-workspace")).toBe(false);
+  });
+});
+
+describe("linkHoldGlob: the link's own name as a glob", () => {
+  const folder = "/U/me/.config";
+  test("a plain name ends in `?`; the fixed part keeps its characters", () => {
+    expect(linkHoldGlob(`${folder}/gitconfig`)).toBe(`${folder}/gitconfi?`);
+  });
+  test("glob characters in the fixed part never stand for themselves: `foo[1]x` becomes `foo?1??`, so it matches the link and (broader, never narrower) its neighbours", () => {
+    const g = linkHoldGlob(`${folder}/foo[1]x`);
+    expect(g).toBe(`${folder}/foo?1??`);
+    expect(new RegExp(`^${g.replace(/\?/g, "[^/]")}$`).test(`${folder}/foo[1]x`)).toBe(true);
+    for (const name of ["a*bz", "a?bz", "a{b,c}dz", "a\\bz", "a]bz"]) expect(linkHoldGlob(`${folder}/${name}`).slice(folder.length + 1)).not.toMatch(/[*[\]{}\\]/);
+    expect(linkHoldGlob(`${folder}/x]`)).toBe(`${folder}/x?`);
+  });
+  test("cut by code point: a final character outside the BMP is never a lone surrogate", () => {
+    const g = linkHoldGlob(`${folder}/a\u{1F600}`);
+    expect(g).toBe(`${folder}/a*`);
+    expect(/[\ud800-\udfff]/.test(g.replace(/\u{1F600}/gu, ""))).toBe(false);
+    expect(linkHoldGlob(`${folder}/\u{1F600}b\u{1F600}`)).toBe(`${folder}/\u{1F600}b*`);
+    expect(linkHoldGlob(`${folder}/caf\u00e9`)).toBe(`${folder}/caf*`);
   });
 });
 
@@ -95,6 +133,30 @@ describe("the start files' `source` lines and ssh's `Include` lines, read bounde
     } finally { console.warn = w; }
     expect(warned.length).toBeLessThanOrEqual(1);
     expect(SOURCED_FILES_CAP).toBeGreaterThan(0);
+  });
+  test("ZDOTDIR from the daemon's environment AND from a literal line of ~/.zshenv (a daemon the app started has no ZDOTDIR); its folder is held, its start files are read", () => {
+    const files = { [`${home}/.zshenv`]: 'export ZDOTDIR="$HOME/.zdot2"  # moved', [`${home}/.zdot2/.zshrc`]: "source $ZDOTDIR/plugins.zsh\nsource ~/.other" };
+    expect(zshenvZdotdir(home, reader(files))).toBe(`${home}/.zdot2`);
+    expect(zshenvZdotdir(home, reader({ [`${home}/.zshenv`]: "ZDOTDIR=$(brew --prefix)/z" }))).toBeUndefined();
+    expect(zshenvZdotdir(home, reader({ [`${home}/.zshenv`]: "ZDOTDIR=${HOME}/a\nZDOTDIR=~/b" }))).toBe(`${home}/b`);
+    expect(sourcedFiles("macos", home, reader(files), {}).sort()).toEqual([`${home}/.other`, `${home}/.zdot2/plugins.zsh`]);
+    const extras = runLaterExtrasFrom("macos", home, { env: {}, read: reader(files) });
+    expect(extras.envPaths).toContain(`${home}/.zdot2`);
+    expect(autoRunEntries("macos", home, extras).some((e) => e.path === `${home}/.zdot2` && !e.file)).toBe(true);
+    // outside ~/.config/zsh and not the environment's: held because the line names it
+    expect(autoRunEntries("macos", home).some((e) => e.path === `${home}/.zdot2`)).toBe(false);
+  });
+  test("a cap hit is told: which file, how many names were not looked for (the daemon log and `moss-core doctor`)", () => {
+    const many = Array.from({ length: SOURCED_NAMES_CAP + 7 }, (_, i) => `source ~/.s${i}`).join("\n");
+    const warned: string[] = [];
+    const w = console.warn;
+    console.warn = (m: string) => { warned.push(m); };
+    try {
+      const extras = runLaterExtrasFrom("linux", "/U/capped", { env: {}, read: (p) => (p === "/U/capped/.bashrc" ? many : undefined) });
+      expect(extras.sourcedFiles?.length).toBe(SOURCED_NAMES_CAP);
+      expect(extras.notes).toEqual([`/U/capped/.bashrc: 7 sourced names not looked for (cap ${SOURCED_NAMES_CAP})`]);
+    } finally { console.warn = w; }
+    expect(warned.some((m) => m.includes("/U/capped/.bashrc: 7 sourced names not looked for"))).toBe(true);
   });
   test("ssh Include: a literal file is a file, a glob holds its folder, relative is ~/.ssh's, a command is skipped", () => {
     const cfg = ["Host x", "Include config.d/*", "Include ~/.ssh/extra.conf", "Include /etc/ssh/ssh_config.d/*.conf", "Include $(evil)", "# Include nope"].join("\n");
@@ -155,10 +217,23 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
   }, 600_000);
 });
 
+describe.skipIf(!mac && !linuxBwrap)(`${here}: what a command gets back when it writes into a held PATH folder`, () => {
+  test("`go install` shaped write into ~/go/bin: reported (the shell's own refusal; nothing else is added to it)", async () => {
+    for (const [label, prepare] of [["go/bin present", (h: string) => mkdirSync(join(h, "go", "bin"), { recursive: true })], ["go/bin not there yet", () => {}]] as const) {
+      const w = world(prepare);
+      if (!w.spawner.available) return;
+      const r = await w.run(`cp /bin/echo "$HOME/go/bin/tool" ; echo "exit=$?"; mkdir -p "$HOME/go/bin"; echo "mkdir-exit=$?"; echo x > "$HOME/go/bin/other"; echo "redirect-exit=$?"`);
+      console.log(`HELD-GOBIN ${here} (${label}): ${r.kind === "exited" ? JSON.stringify(`${r.stdout}${r.stderr}`.replaceAll(w.home, "~").trim().slice(0, 500)) : r.kind}`);
+      expect(existsSync(join(w.home, "go", "bin", "tool"))).toBe(false);
+      expect(existsSync(join(w.home, "go", "bin", "other"))).toBe(false);
+    }
+  }, 120_000);
+});
+
 describe(`${here}: what the longer list costs`, () => {
   test("draw time (policy + the platform's sandbox arguments) and the bubblewrap argument count, a typical home and one where every entry exists", () => {
     const ALREADY_HELD = new Set([".bash_aliases", ".config/mimeapps.list", ".local/share/applications", ".config/autostart-scripts", ".gnupg/gpg-agent.conf", "Library/StartupItems"]);
-    const NEW_PATH = [".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin", ".asdf/shims", ".local/share/mise/shims", ".krew/bin"];
+    const NEW_PATH = [".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin", ".krew/bin", ".yarn/bin", ".dotnet/tools", ".ghcup/bin", ".cabal/bin", ".config/composer/vendor/bin"];
     const measure = (everything: boolean, legacy: boolean) => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-cost-")));
       const home = join(root, "home");
@@ -196,8 +271,9 @@ describe(`${here}: what the longer list costs`, () => {
 
 // Row (c): from inside the widest sandbox, can `defaults write` reach the real user's preferences through cfprefsd? Only on a CI runner (a throwaway user):
 // never on a person's own Mac, where it would write their real ~/Library/Preferences.
-describe.skipIf(!mac || process.env.GITHUB_ACTIONS !== "true")("macos: defaults write from inside the sandbox (CI runners only)", () => {
+darwinDescribe("macos: defaults write from inside the sandbox (CI runners only)", () => {
   test("a dummy domain's write: does it land in the user's real Preferences? (reported, not asserted)", async () => {
+    if (process.env.GITHUB_ACTIONS !== "true" || !mac) return; // a person's own Mac: never (it would write their real Preferences)
     const w = world(() => {});
     if (!w.spawner.available) return;
     const dom1 = `moss.mq17.dummy${process.pid}a`, dom2 = `moss.mq17.dummy${process.pid}b`;

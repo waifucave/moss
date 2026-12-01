@@ -10,13 +10,16 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MossFence } from "../../src/fence/fence";
+import { fenceContextFor } from "../../src/contracts/fence";
 import { fencedSpawner } from "../../src/fence/fenced-process";
+import { bwrapArgs } from "../../src/fence/linux-bwrap";
 import type { FencedRunResult } from "../../src/fence/spawn";
+import { darwinDescribe, onDarwin } from "../helpers/darwin-only";
 
-const mac = process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec");
+const mac = onDarwin && existsSync("/usr/bin/sandbox-exec");
 const linuxBwrap = process.platform === "linux" && existsSync("/usr/bin/bwrap")
   && Bun.spawnSync(["/usr/bin/bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "/bin/true"]).exitCode === 0;
-const here = process.platform === "darwin" ? "macos" : "linux";
+const here = onDarwin ? "macos" : "linux";
 const BOUND_MS = 60_000;
 
 /** A stow-style throwaway home: the dotfiles folder holds the real files, the home holds links to them. */
@@ -144,7 +147,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
 // The bot's shell (the agent runtime's sandbox, drawn from `botSandboxSettings`): its denies must hold each link of a stow chain under its own name, as
 // the code sessions' and the fence's own sandboxes do. The runtime's profile is modelled by the SDK's own floor-profile builder (as persistence.test.ts does):
 // plain denies resolved first, globs as they are.
-describe.skipIf(!mac)("macos: a bot's shell settings hold the links of a stow chain (the runtime's profile, modelled)", () => {
+darwinDescribe("macos: a bot's shell settings hold the links of a stow chain (the runtime's profile, modelled)", () => {
   test("a middle hop, a folder link and the link itself can't be removed or swapped; the targets can't be written; ordinary files still can", () => {
     const { buildMandatoryFloorProfile } = require("@waifucave/clover-agent-sdk") as typeof import("@waifucave/clover-agent-sdk");
     const { botSandboxSettings } = require("../../src/fence/sandbox-settings") as typeof import("../../src/fence/sandbox-settings");
@@ -174,5 +177,31 @@ describe.skipIf(!mac)("macos: a bot's shell settings hold the links of a stow ch
     // (The fixture's `viaLink/d` link to the dotfiles folder is a hop of `.profile`'s chain, held, so the runtime resolving that deny holds the whole
     // folder: stricter than needed, never looser. The ordinary file is written in the project.)
     expect(run('echo ok > "$1"', w.at("project", "notes.md"))).toBe(true);
+  });
+});
+
+describe("a link loop or a chain past the walk's bound (40 links): held under its own name and every hop it met", () => {
+  test("the fenced item keeps its own name and lists the hops as held links; a plain bwrap plan does not bind a link it can't resolve", () => {
+    const w = stowHome();
+    writeFileSync(w.at("dotfiles", "zshenv"), "orig\n");
+    mkdirSync(w.at("chain"), { recursive: true });
+    let next = w.at("dotfiles", "zshenv");
+    for (let i = 45; i >= 1; i--) { symlinkSync(next, w.at("chain", `l${i}`)); next = w.at("chain", `l${i}`); }
+    symlinkSync(next, w.at(".zshenv"));
+    const fence = new MossFence({ os: here, home: w.home, mossHome: w.at(".moss"), temp: w.at("tmp") });
+    const set = fence.fencedSet();
+    const item = set.find((i) => i.path === w.at(".zshenv"));
+    expect(item).toBeDefined();
+    expect(item!.links).toEqual(expect.arrayContaining([w.at(".zshenv"), w.at("chain", "l1"), w.at("chain", "l2")]));
+    expect((item!.links ?? []).length).toBe(40);
+    const loop = set.find((i) => i.path === w.at(".tmux.conf"));
+    expect(loop?.links).toEqual([w.at(".tmux.conf")]);
+    const policy = fence.policy(fenceContextFor({ kind: "session", sessionId: "c1", sessionKind: "coding" }));
+    expect(policy.holdLinks).toEqual(expect.arrayContaining([w.at("chain", "l39"), w.at(".tmux.conf")]));
+    const args = bwrapArgs({ policy, mossHome: w.at(".moss"), cwd: w.at("project"), uid: 1000 });
+    for (const l of [w.at(".tmux.conf"), w.at(".zshenv")]) {
+      const i = args.indexOf(l);
+      expect(i === -1 || args[i - 2] !== "--ro-bind" || args[i - 1] !== l).toBe(true);
+    }
   });
 });
