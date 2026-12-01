@@ -36,6 +36,7 @@
 //   `judge.ts`, R1): at `ask-risky` this computer's reviewer passes what isn't risky, and where the level asks, only the
 //   user's signed answer bound to exactly that call lets it through; the refusal carries this computer's card for the
 //   calling computer to show. Reads, lists, glob and grep are fenced but never asked about.
+import { createHmac, randomBytes } from "node:crypto";
 import { constants as FS, promises as fsp, realpathSync, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import {
@@ -94,11 +95,20 @@ export interface Holder {
   /** `noFollow`: as `stat`, and the opened file must be the path walked; one call, so nothing comes between. */
   read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }): Promise<TreeData>;
   write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void>;
-  mkdir(path: string, call: HolderCall): Promise<void>;
+  /** Tree 1.2, for a mount: bytes at an offset of an existing file (past the end: zeros in the gap), durable when it
+   *  returns; the file's stat after. */
+  writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat>;
+  /** Tree 1.2: an empty file in an existing folder; `exclusive`: `conflict` when the name is taken (O_EXCL). */
+  create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat>;
+  /** Tree 1.2: a file's size (truncate or extend with zeros), times (ms) and executable bit; a folder's times only. */
+  setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat>;
+  /** `exact` (tree 1.2): only this folder, its parent existing; `conflict` when the name is taken. */
+  mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void>;
   list(path: string, call: HolderCall): Promise<FileStat[]>;
   remove(path: string, call: HolderCall & { recursive?: boolean }): Promise<void>;
-  /** Both paths on this holder. */
-  move(from: string, to: string, call: HolderCall): Promise<void>;
+  /** Both paths on this holder. `replace` (tree 1.2): an existing `to` of the same kind is replaced (a folder only when
+   *  empty), as POSIX rename does; without it an existing `to` is a `conflict`. */
+  move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void>;
   readlink(path: string, call: HolderCall): Promise<string>;
   symlink(path: string, target: string, call: HolderCall): Promise<void>;
   glob(pattern: string, call: HolderCall & { cwd: string; limit?: number }): Promise<{ paths: string[]; truncated: boolean }>;
@@ -126,6 +136,9 @@ export interface LocalHolderOptions {
   mossHome?: string;
   /** This computer's level, which a peer's change is judged at. */
   level?: () => Level;
+  /** The secret a file's `id` is keyed by (`FileStat.id`, tree 1.2): kept by this computer so an id is stable across
+   *  restarts. Absent: a key of this process's own (ids stable while it runs). */
+  fileIdKey?: Uint8Array;
   /** What checks a peer's signed answer: the paired devices, this computer's ledger of used card ids, and its own
    *  card for a call. Without them no signed answer counts. */
   answers?: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
@@ -184,10 +197,11 @@ export function diskError(err: unknown, what: string): ContractError {
   const code = (err as NodeJS.ErrnoException | undefined)?.code;
   switch (code) {
     case "ENOENT": return new ContractError("not_found", `${what} doesn't exist`);
-    case "EEXIST": return new ContractError("conflict", `${what} already exists`);
-    case "ENOTEMPTY": return new ContractError("invalid", `${what} isn't empty`);
-    case "ENOTDIR": return new ContractError("invalid", `a part of ${what} isn't a folder`);
-    case "EISDIR": return new ContractError("invalid", `${what} is a folder`);
+    case "EEXIST": return new ContractError("conflict", `${what} already exists`, { errno: "EEXIST" });
+    // The errno travels in the detail for a mount, which answers the kernel with it (`mountErrnoOf`).
+    case "ENOTEMPTY": return new ContractError("invalid", `${what} isn't empty`, { errno: "ENOTEMPTY" });
+    case "ENOTDIR": return new ContractError("invalid", `a part of ${what} isn't a folder`, { errno: "ENOTDIR" });
+    case "EISDIR": return new ContractError("invalid", `${what} is a folder`, { errno: "EISDIR" });
     case "ELOOP": return new ContractError("refused", `${what} goes through a link that can't be followed`);
     case "EACCES": case "EPERM": return new ContractError("refused", `this computer refused ${what}`);
     case "ENAMETOOLONG": return new ContractError("invalid", `${what} is too long a path`);
@@ -218,9 +232,11 @@ export class LocalHolder implements Holder {
   #botsRootReal: string | undefined;
   readonly #answers: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
   readonly watches: FolderWatches;
+  readonly #fileIdKey: Uint8Array;
 
   constructor(opts: LocalHolderOptions) {
     this.#o = opts;
+    this.#fileIdKey = opts.fileIdKey ?? randomBytes(32);
     this.os = opts.os ?? hostOs();
     this.#answers = opts.answers ?? { devices: NO_DEVICES, ledger: NEVER, render: () => undefined };
     this.watches = opts.watches ?? new FolderWatches();
@@ -393,17 +409,111 @@ export class LocalHolder implements Holder {
     this.changedAt(r.real);
   }
 
-  async mkdir(path: string, call: HolderCall): Promise<void> {
+  async writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat> {
+    this.#caller(call);
+    const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
+    if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new ContractError("invalid", `${path}: not an offset`);
+    const r = await this.#resolve(path, call, { follow: true });
+    this.#fenced({ op: "write", path: r.real }, call);
+    await this.#sessionChange(call, "write", [r.real]);
+    if (!call.approved) await this.#judge(call, treeCallBinding("tree.writeAt", { path, offset, data }), "edit");
+    if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
+    if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
+    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path);
+    try {
+      let off = 0;
+      while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off, offset + off)).bytesWritten;
+      await fh.datasync();
+      const st = await fh.stat();
+      this.changedAt(r.real);
+      return this.#statOf(this.#treePath(path), r.real, st);
+    } finally {
+      await fh.close();
+    }
+  }
+
+  async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {
     this.#caller(call);
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
-    await this.#judge(call, { method: "tree.mkdir", params: { path } } as unknown as TreeChange, "edit");
+    if (!call.approved) {
+      await this.#judge(call, treeCallBinding("tree.create", call.executable === undefined ? { path, exclusive: call.exclusive } : { path, exclusive: call.exclusive, executable: call.executable }), "edit");
+    }
     if (r.exists) {
+      if (call.exclusive) throw new ContractError("conflict", `${path} already exists`, { errno: "EEXIST" });
+      if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
+    }
+    // Only in a folder that is there (as open(2) with O_CREAT): no folders made on the way.
+    const fh = await this.#openChecked(r, FS.O_WRONLY | FS.O_CREAT | (call.exclusive ? FS.O_EXCL : 0), call, "write", path);
+    try {
+      if (this.os !== "windows" && call.executable === true && !r.exists) await fh.chmod(0o755);
+      const st = await fh.stat();
+      this.changedAt(r.real);
+      return this.#statOf(this.#treePath(path), r.real, st);
+    } finally {
+      await fh.close();
+    }
+  }
+
+  async setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat> {
+    this.#caller(call);
+    const r = await this.#resolve(path, call, { follow: false });
+    this.#fenced({ op: "write", path: r.real }, call);
+    await this.#sessionChange(call, "write", [r.real]);
+    const params: Record<string, unknown> = { path };
+    for (const k of ["size", "mtime", "atime", "executable"] as const) if (call[k] !== undefined) params[k] = call[k];
+    if (!call.approved) await this.#judge(call, treeCallBinding("tree.setattr", params), "edit");
+    if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
+    const secs = (ms: number | undefined, fallback: number) => (ms ?? fallback) / 1000;
+    if (r.st?.isDirectory()) {
+      if (call.size !== undefined || call.executable !== undefined) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
+      if (call.mtime !== undefined || call.atime !== undefined) {
+        await fsp.utimes(r.real, secs(call.atime, r.st.atimeMs), secs(call.mtime, r.st.mtimeMs)).catch((e) => { throw diskError(e, path); });
+      }
+      this.changedAt(r.real);
+      return this.#statOf(this.#treePath(path), r.real, await fsp.lstat(r.real));
+    }
+    if (r.st?.isSymbolicLink()) throw new ContractError("refused", `${path} is a link; set its target's attributes`, { errno: "EPERM" });
+    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path);
+    try {
+      if (call.size !== undefined) await fh.truncate(call.size);
+      if (this.os !== "windows" && call.executable !== undefined) {
+        const mode = (await fh.stat()).mode & 0o7777;
+        const next = call.executable ? mode | ((mode & 0o444) >> 2) | 0o100 : mode & ~0o111;
+        if (next !== mode) await fh.chmod(next);
+      }
+      if (call.mtime !== undefined || call.atime !== undefined) {
+        const now = await fh.stat();
+        await fh.utimes(secs(call.atime, now.atimeMs), secs(call.mtime, now.mtimeMs));
+      }
+      if (call.size !== undefined) await fh.datasync();
+      const st = await fh.stat();
+      this.changedAt(r.real);
+      return this.#statOf(this.#treePath(path), r.real, st);
+    } finally {
+      await fh.close();
+    }
+  }
+
+  async mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void> {
+    this.#caller(call);
+    const r = await this.#resolve(path, call, { follow: false, create: true });
+    this.#fenced({ op: "write", path: r.real }, call);
+    await this.#sessionChange(call, "write", [r.real]);
+    await this.#judge(call, (call.exact ? { method: "tree.mkdir", params: { path, exact: true } } : { method: "tree.mkdir", params: { path } }) as unknown as TreeChange, "edit");
+    if (r.exists) {
+      if (call.exact) throw new ContractError("conflict", `${path} already exists`, { errno: "EEXIST" });
       if (r.st?.isDirectory()) return;
       throw new ContractError("conflict", `${path} is a file`);
     }
-    await this.#mkdirs(r.root, r.real, path);
+    if (call.exact) {
+      // Only this folder: its parent must be there (as mkdir(2)).
+      try { await fsp.mkdir(r.real); } catch (e) { throw diskError(e, path); }
+    } else {
+      await this.#mkdirs(r.root, r.real, path);
+    }
     this.changedAt(r.real);
   }
 
@@ -464,7 +574,7 @@ export class LocalHolder implements Holder {
     this.changedAt(r.real);
   }
 
-  async move(from: string, to: string, call: HolderCall): Promise<void> {
+  async move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void> {
     this.#caller(call);
     const src = await this.#resolve(from, call, { follow: false });
     const dst = await this.#resolve(to, call, { follow: false, create: true });
@@ -472,10 +582,19 @@ export class LocalHolder implements Holder {
     await this.#sessionChange(call, "delete", [src.real]);
     await this.#sessionChange(call, "write", [dst.real]);
     if (src.real === src.root) throw new ContractError("invalid", `${from} is a whole area of the tree; it can't be moved`);
-    await this.#judge(call, treeCallBinding("tree.move", { from, to }), "move");
+    await this.#judge(call, treeCallBinding("tree.move", call.replace === true ? { from, to, replace: true } : { from, to }), "move");
     if (!src.exists) throw new ContractError("not_found", `${from} doesn't exist`);
-    if (dst.exists && !(this.os !== "linux" && foldName(src.real, this.os) === foldName(dst.real, this.os))) {
-      throw new ContractError("conflict", `${to} already exists`);
+    const sameName = this.os !== "linux" && foldName(src.real, this.os) === foldName(dst.real, this.os);
+    if (dst.exists && !sameName) {
+      if (call.replace !== true) throw new ContractError("conflict", `${to} already exists`, { errno: "EEXIST" });
+      // POSIX rename's replace: the same kind only; a folder only when empty (the OS's own rename checks that too).
+      const srcDir = src.st?.isDirectory() === true, dstDir = dst.st?.isDirectory() === true;
+      if (srcDir && !dstDir) throw new ContractError("invalid", `${to} isn't a folder`, { errno: "ENOTDIR" });
+      if (!srcDir && dstDir) throw new ContractError("invalid", `${to} is a folder`, { errno: "EISDIR" });
+      // Replacing a file with other names (a hard link) would change what the other names show: refused as a write is.
+      if (!dstDir && dst.st !== undefined && dst.st.nlink > 1 && call.as.kind !== "user" && call.as.kind !== "core") {
+        throw new ContractError("refused", `${to} has other names (hard links)`, { errno: "EPERM" });
+      }
     }
     if (src.st?.isDirectory() && (dst.real === src.real || dst.real.startsWith(src.real + sep))) {
       throw new ContractError("invalid", `${to} is inside ${from}`);
@@ -1207,7 +1326,13 @@ export class LocalHolder implements Holder {
     const type = st.isFile() ? "file" : st.isDirectory() ? "dir" : st.isSymbolicLink() ? "symlink" : "other";
     let executable = false;
     if (type === "file") executable = this.os === "windows" ? await windowsExecutable(real, st.nlink > 1) : (st.mode & 0o111) !== 0;
-    return { path: treePath, type, size: type === "file" ? st.size : 0, modifiedAt: Math.max(0, Math.floor(st.mtimeMs)), executable };
+    return { path: treePath, type, size: type === "file" ? st.size : 0, modifiedAt: Math.max(0, Math.floor(st.mtimeMs)), executable, id: this.fileId(st) };
+  }
+
+  /** A file's id (tree 1.2): this computer's secret over its device and inode, 63 bits, never 0. */
+  fileId(st: { dev: number | bigint; ino: number | bigint }): string {
+    const v = createHmac("sha256", this.#fileIdKey).update(`${st.dev}:${st.ino}`).digest().readBigUInt64BE(0) & 0x7fff_ffff_ffff_ffffn;
+    return (v === 0n ? 1n : v).toString();
   }
 }
 
