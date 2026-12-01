@@ -7,7 +7,7 @@
 // peer, and a request in flight when the link drops fails the same way, never after a hang.
 import type { FileStat } from "@waifucave/moss-protocol";
 import { fenceParam, type ActFence } from "./fencing";
-import { ContractError, type Unsubscribe } from "../contracts/common";
+import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkPriority, LinkTransport } from "../contracts/link-transport";
 import type { TreeData } from "../contracts/tree";
 import type { Holder, HolderCall } from "./holder";
@@ -59,6 +59,9 @@ interface RemoteWatch {
   /** A subscription is being asked for now. */
   subscribing?: boolean;
 }
+
+/** A watch's subscription turned away with one of these waits and asks again; any other refusal ends the watch. */
+const WATCH_WAITS = ["busy", "computer_offline", "offline", "closed", "timeout"] as const;
 
 export class RemoteHolder implements Holder {
   readonly #transport: LinkTransport;
@@ -149,7 +152,18 @@ export class RemoteHolder implements Holder {
     if (w.closed || w.subscribing === true) return;
     w.subscribing = true;
     const done = () => { w.subscribing = false; if (!w.closed) w.fn({ type: "resync" }); };
-    void this.#subscribe(w).then(done, done);
+    void this.#subscribe(w).then(done, (e: unknown) => {
+      // Turned away for good (the folder is gone, or the holder refuses it now): the watch ends here, and its last
+      // resync has the watcher list the folder again, which says why (the events are `changed` and `resync` alone, the
+      // plugin API's too). Only a wait (still starting, offline) keeps it, to ask again at the next hello or link-up.
+      w.subscribing = false;
+      if (w.closed) return;
+      if (!WATCH_WAITS.some((code) => isContractError(e, code))) {
+        w.closed = true;
+        this.#watches.delete(w);
+      }
+      w.fn({ type: "resync" });
+    });
   }
 
   /** `ask`: a change's caller, for the card when the holder needs the user's answer; reads and watches never ask. */
