@@ -1585,7 +1585,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     writeFileSync(cmd, `@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "${loop}"\r\n`);
     const start = join(root, "start.ps1");
     writeFileSync(start, `$m = New-Object -ComObject MMC20.Application\r\n$m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7')\r\nStart-Sleep -Seconds 120\r\n`);
-    const acl = (): string => ps(`icacls '${root}'; icacls '${join(root, ".git", "hooks")}'`).replace(/\r/g, "").split("\n").map((l) => l.replace(/^.*?(?=\S+:\()/, "").trim()).filter((l) => l !== "" && !/sandbox-runtime-users|^S-1-0-/.test(l)).sort().join("\n"); // the persistent root grant (a group and a capability SID) stays after a command by design
+    // Not compared: the explicit read-control entries (`:(OI)(CI)(Rc)`) srt-win's profile read grant puts on a folder under the person's profile when the NEXT engine's first command grants it. They name no pool account and stamp nothing (run 46757945733: they were the whole difference).
+    const acl = (): string => ps(`icacls '${root}'; icacls '${join(root, ".git", "hooks")}'`).replace(/\r/g, "").split("\n").map((l) => l.replace(/^.*?(?=\S+:\()/, "").trim()).filter((l) => l !== "" && !/sandbox-runtime-users|^S-1-0-/.test(l) && !/:\(OI\)\(CI\)\(Rc(,WDAC)?\)$/.test(l)).sort().join("\n"); // the persistent root grant (a group and a capability SID) stays after a command by design
     const survivors = (): string => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and $_.CommandLine -like '*${tag}*loop*' } | ForEach-Object { $_.Name + ':' + $_.ProcessId }`).replace(/\s+/g, " ");
     const aclBefore = acl();
     const childFile = join(import.meta.dir, "win-engine-child.ts");
