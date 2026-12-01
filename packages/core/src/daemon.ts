@@ -5254,6 +5254,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(opts.links ?? {}),
     });
     daemonLinks = started;
+    // Until the parts are up, a paired computer's call to what they serve (the folder tree, terminals, holds, agents) is
+    // told this computer is still starting, never that it serves no such method.
+    started.links?.transport.startingUntil(partsBroker);
     console.error(`[parts] the links part is up (${started.links ? "with links" : "local-only"}); waiting for the plugin registry`);
     if (partsStopping) return void (await closeStarted());
     if (!started.links) {

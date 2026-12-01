@@ -67,6 +67,28 @@ describe("MossLinkTransport, the conformance cases", () => {
     expect(isContractError(await rejection(link.request("nope", {})), "not_found")).toBe(true);
   });
 
+  test("while this engine's parts start, a method no part serves yet answers a retryable 'still starting'; served methods answer; after, not_found again", async () => {
+    const c = await cluster(["a", "b"]);
+    let partsUp: (v?: unknown) => void = () => {};
+    c.t("b").startingUntil(new Promise((r) => { partsUp = r; }));
+    c.t("b").handle("peer.call", () => "served before the parts");
+    const link = await c.t("a").connect(c.id("b"));
+    // The folder tree's call, a terminal's, an agent's: "busy", saying the computer is starting, never "serves no" or a device id.
+    for (const method of ["tree.read", "terminal.open", "agent.turn", "computer.setLevel"]) {
+      const err = await rejection(link.request(method, {}));
+      expect([method, isContractError(err, "busy")]).toEqual([method, true]);
+      expect((err as Error).message).toContain("is still starting; try again in a moment");
+      expect((err as Error).message).not.toContain(c.id("b"));
+    }
+    expect(await link.request("peer.call", {})).toBe("served before the parts");
+    // The node mounts its doors as it comes up: served at once.
+    c.t("b").handle("tree.read", () => "the node's answer");
+    expect(await link.request("tree.read", {})).toBe("the node's answer");
+    partsUp();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(isContractError(await rejection(link.request("terminal.open", {})), "not_found")).toBe(true);
+  });
+
   test("a cut path fails fast: dialling, new requests and requests in flight all answer offline; it re-dials after a heal", async () => {
     const c = await cluster(["a", "b"]);
     c.t("b").handle("slow", () => new Promise(() => {}));
