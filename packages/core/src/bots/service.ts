@@ -465,7 +465,7 @@ export class BotService {
   peerScratchFor(device: string): string {
     const dir = peerScratchDir(this.#o.home, device);
     const tree = homeTreePath({ userHome: this.#o.userHome ?? homedir(), computer: this.#o.computer, dir });
-    if (tree === undefined) throw new ContractError("invalid", `the folder ${dir} isn't inside the user's home, so the folder tree can't name it`);
+    if (tree === undefined) throw new ContractError("invalid", "this computer can't save another computer's files here");
     mkdirSync(dir, { recursive: true });
     return tree;
   }
