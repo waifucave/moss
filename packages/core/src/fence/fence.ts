@@ -170,7 +170,15 @@ export class MossFence implements Fence {
    *  loop on the way (`TooManyLinks`) is held under its own name, never thrown out of every run (#392's review). */
   #held(path: string): { path: string; links?: string[] } {
     let canonical: string;
-    try { canonical = this.#canonical(path); } catch (e) { if (e instanceof TooManyLinks) return { path }; throw e; }
+    try { canonical = this.#canonical(path); } catch (e) {
+      if (!(e instanceof TooManyLinks)) throw e;
+      // Past the bound (a loop, or a chain built to tire the walk): held under its own name, and every hop the walk met held too (the closed answer:
+      // none can be removed or re-pointed to shorten the chain, and the folder of each is a naming folder on Linux), never thrown out of every run.
+      let hops: string[] = [];
+      try { this.#linksOf(path); } catch (e2) { if (e2 instanceof TooManyLinks) hops = [...e2.hops]; }
+      const links = [...new Set([...(this.os === "windows" ? [] : [path, ...hops]).filter((l) => inside(l, this.#home, this.os) && l !== this.#home)])];
+      return links.length === 0 ? { path } : { path, links };
+    }
     if (this.os === "windows") return { path: canonical };
     let links: string[];
     try { links = this.#linksOf(path).filter((l) => inside(l, this.#home, this.os) && l !== this.#home); } catch { return { path: canonical, links: [path] }; }

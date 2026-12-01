@@ -79,8 +79,15 @@ const realList = (dir: string): readonly string[] => {
  *  elsewhere: #392's review); only a glob's fixed folder is resolved, so the link is written as its folder and its own name with the last
  *  character a `?` (a sibling of the same length is held too: it fails closed). The same form the code sessions' `persistenceLinkHolds` use. */
 export function linkHoldGlob(link: string): string {
-  const name = posix.basename(link);
-  return posix.join(posix.dirname(link), `${name.slice(0, -1)}?`);
+  const chars = Array.from(posix.basename(link));
+  const last = chars.pop() ?? "";
+  // The fixed part is matched literally: a glob character in it (`foo[1]x`) would otherwise match other names and
+  // miss the link, so each one becomes `?` (one character: broader by that character, never narrower). The cut is by
+  // code point, never a lone surrogate; a final character that is more than one byte (or UTF-16 unit) is replaced by
+  // `*` instead of `?`, since a single `?` need not span it in every matcher: broader, and still holds the link.
+  const fixed = chars.map((c) => (/[*?[\]{}\\]/.test(c) ? "?" : c)).join("");
+  const wide = Buffer.byteLength(last) > 1 ? "*" : "?";
+  return posix.join(posix.dirname(link), `${fixed}${wide}`);
 }
 
 /** The policy as the runtime's sandbox settings: literal paths and the policy's globs, no allow inside any deny. */

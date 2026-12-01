@@ -3184,6 +3184,13 @@ if (import.meta.main) {
       // WS-21 (spec §8): the shared runtime home — Migration C, the settings split, quarantined roots,
       // untranslated rules, leftover approved-rules entries, the last run-folder sweep.
       for (const line of sdkHomeDoctorSection(home)) console.log(`${AQUA}${line}${RESET}`);
+      // The fence's look at the shell start files and `~/.ssh/config` is capped: when a cap was hit, which file and how many names were not looked for.
+      try {
+        const { runLaterNotes } = await import("@waifucave/moss-core");
+        const { userInfo } = await import("node:os");
+        const os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
+        for (const note of runLaterNotes(os, userInfo().homedir)) console.log(`${AQUA}fence:${RESET} ${note}: what was found stays held, the rest is not looked for`);
+      } catch { /* the diagnostic never fails on this */ }
     };
     // Winter Phase 10a (O7, P10a-2): IN-PROCESS like the two sections above — a plain filesystem
     // presence check (`anthropicConsoleProfileExists`'s own daemon-side equivalent, without

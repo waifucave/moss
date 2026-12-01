@@ -751,6 +751,8 @@ export interface RunLaterExtras {
   readonly sourcedFiles?: readonly string[];
   /** What `~/.ssh/config`'s `Include` lines name: a file, or the folder a glob (`config.d/*`) lives in. */
   readonly sshIncludes?: readonly RunLaterEntry[];
+  /** A cap on the start-file / ssh look was hit: which file, and how many names (or files) were not looked for. `moss-core doctor` prints these. */
+  readonly notes?: readonly string[];
   /** Windows: the Documents known folder, when OneDrive (or the user) moved it from `<home>\Documents`. */
   readonly documents?: string;
   /** The other installs' homes and the old app's data folders (`other-installs.ts`'s `otherInstallPlaces`): another
@@ -779,9 +781,10 @@ const CONFIG_RUN_LATER = [
 /** The folders under the user's home a shell finds commands in (a planted program runs by name): ONE list, owned here, used by the
  *  fence's run-later list below and by the settings path's PATH folders (`sandbox-settings.ts`). Relative to the home, `/` between names. */
 export const HOME_PATH_FOLDERS: readonly string[] = [
-  ".local/bin", "bin", ".cargo/bin", ".bun/bin", ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin",
-  // Version managers' shims: a command by name resolves here first.
-  ".asdf/shims", ".local/share/mise/shims", ".krew/bin",
+  ".local/bin", "bin", ".cargo/bin", ".bun/bin", ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin", ".krew/bin",
+  ".yarn/bin", ".dotnet/tools", ".ghcup/bin", ".cabal/bin", ".config/composer/vendor/bin",
+  // NOT the version managers' shims (asdf's, mise's, pyenv's, rbenv's, nodenv's): an install ends in a reshim there, which a bot's
+  // `asdf install` / `mise install` must be able to do, while the installs themselves stay open. NOT PNPM_HOME (its store sits beside its binaries).
 ];
 
 /** One entry of the list: a folder (everything inside it) or a single file. */
@@ -796,9 +799,15 @@ export function moreRunLater(os: Os, f: (...parts: string[]) => void, d: (...par
   // Plugin managers and frameworks whose whole tree a start file sources (NOT .nvm, .sdkman, .rvm, .asdf: a bot installs versions there).
   d(".oh-my-zsh"); d(".tmux", "plugins"); d(".zinit"); d(".zplug"); d(".antigen"); d(".zgen");
   // Prompts, environment managers, REPLs and tools that run a config's commands at their start.
-  f(".config", "starship.toml"); d(".config", "direnv"); d(".config", "mise"); f(".asdfrc"); f(".tool-versions"); f(".mise.toml");
-  d(".jupyter"); f(".psqlrc"); f(".mavenrc"); f(".screenrc"); f(".lessfilter"); f(".lesskey"); f(".mailcap");
+  f(".config", "starship.toml"); d(".config", "direnv"); d(".config", "mise"); f(".asdfrc"); f(".mise.toml");
+  // Jupyter's config files (Python run at each server start), not its folder: a bot's `jupyter lab` saves its workspaces and settings there.
+  for (const kind of ["", "_notebook", "_server", "_lab", "_console", "_nbconvert", "_qtconsole"]) for (const ext of ["py", "json"]) f(".jupyter", `jupyter${kind}_config.${ext}`);
+  f(".psqlrc"); f(".mavenrc"); f(".screenrc"); f(".lessfilter"); f(".lesskey"); f(".mailcap");
   f(".pdbrc"); f(".pdbrc.py"); f(".pylintrc"); f(".config", "pylintrc"); f(".irbrc"); f(".pryrc");
+  // Debuggers, R and Julia read a start file in the home at every start.
+  f(".lldbinit"); f(".lldbinit-Xcode"); f(".gdbinit"); d(".config", "gdb"); f(".Rprofile"); f(".Renviron"); f(".julia", "config", "startup.jl");
+  // Terminal emulators whose config is code (a `wezterm.lua`) or names a program to run.
+  f(".wezterm.lua"); for (const t of ["wezterm", "kitty", "alacritty", "ghostty"]) d(".config", t);
   f(".curlrc"); f(".wgetrc"); f(".forward"); f(".procmailrc"); f(".rhosts");
   // Editors: emacs and vim's other homes, and the user settings, tasks, keybindings and extensions of the editors that run code at their start.
   d(".config", "emacs"); d(".doom.d"); d(".config", "doom"); f(".spacemacs"); d(".spacemacs.d"); d(".config", "vim");
@@ -815,6 +824,9 @@ export function moreRunLater(os: Os, f: (...parts: string[]) => void, d: (...par
   f(".gnupg", "gpg-agent.conf"); f(".my.cnf");
   d(".ssh", "config.d");
   if (os === "macos") {
+    // Window-manager and key-remapper configs a login runs (Hammerspoon's is Lua).
+    d(".hammerspoon"); for (const t of ["karabiner", "skhd", "yabai", "aerospace"]) d(".config", t); f(".aerospace.toml");
+    f("Library", "Preferences", "pnpm", "rc");
     f("Library", "Preferences", "com.apple.Terminal.plist"); f("Library", "Preferences", "com.googlecode.iterm2.plist");
     d("Library", "Application Support", "iTerm2", "DynamicProfiles"); d("Library", "Application Support", "pip");
     for (const name of ["Input Methods", "QuickLook", "PreferencePanes", "Internet Plug-Ins", "Spotlight", "StartupItems"]) d("Library", name);

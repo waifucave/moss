@@ -36,7 +36,7 @@ export interface BwrapInput {
   /** The user's id, for `/run/user/<uid>`. */
   readonly uid: number;
   /** The disk, for tests. */
-  readonly fs?: { kind(path: string): "dir" | "file" | "other" | null; list(dir: string): string[] };
+  readonly fs?: { kind(path: string): "dir" | "file" | "other" | null; list(dir: string): string[]; link?(path: string): boolean };
   /** The fd (in the child) bwrap reads the seccomp filter from. */
   readonly seccompFd?: number;
   /** The runner's caller: its own folders are the only ways back into the MOSS home's view. */
@@ -54,6 +54,7 @@ const realFs = {
     try { const s = lstatSync(path); return s.isDirectory() ? "dir" : s.isFile() ? "file" : "other"; } catch { return null; }
   },
   list(dir: string): string[] { try { return readdirSync(dir); } catch { return []; } },
+  link(path: string): boolean { try { return lstatSync(path).isSymbolicLink(); } catch { return false; } },
 };
 
 const inside = (p: string, root: string) => p === root || p.startsWith(root.endsWith("/") ? root : `${root}/`);
@@ -140,7 +141,9 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
     a.push(ro ? "--ro-bind" : "--bind", m, m);
   }
   // Fenced items elsewhere (development folders): read-only where they are.
-  for (const d of [...fenced].sort()) if (fs.kind(d) !== null) a.push("--ro-bind", d, d);
+  // (A fenced name that is itself a link is a loop or a chain past the walk's bound, held under its own name: bwrap can't bind a
+  // link it can't resolve (ELOOP), and a bind of one that does resolve would be its target's; it is held by its folder, below.)
+  for (const d of [...fenced].sort()) if (fs.kind(d) !== null && fs.link?.(d) !== true) a.push("--ro-bind", d, d);
   // Read-denied items outside the home, hidden (an empty tmpfs, or /dev/null for a file).
   for (const r of [...policy.denyRead].sort()) {
     if (inside(r, mossHome)) continue;

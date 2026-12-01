@@ -105,11 +105,13 @@ const START_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".bash_profile
 /** Bounds on the look at the start files and `~/.ssh/config`: files read, and names taken. Past them what was found stays held and one line says so. */
 export const SOURCED_FILES_CAP = 12;
 export const SOURCED_NAMES_CAP = 200;
-let capLogged = false;
-const capNote = (what: string): void => {
-  if (capLogged) return;
-  capLogged = true;
-  console.warn(`moss fence: ${what} past its cap (${SOURCED_FILES_CAP} files, ${SOURCED_NAMES_CAP} names): what was found stays held, the rest is not looked for`);
+const capLogged = new Set<string>();
+/** A cap was hit: one line in the daemon log per file and kind (once per process), and the same words kept in the extras' `notes`, which `moss-core doctor` prints. */
+const capNote = (notes: string[] | undefined, text: string): void => {
+  notes?.push(text);
+  if (capLogged.has(text)) return;
+  capLogged.add(text);
+  console.warn(`moss fence: ${text}: what was found stays held, the rest is not looked for`);
 };
 
 /** A literal path out of a shell word: `~/x`, `$HOME/x`, `${HOME}/x`, `$ZDOTDIR/x`, `${ZDOTDIR}/x` (quotes taken off). No evaluation: any other `$`, a backtick,
@@ -128,43 +130,66 @@ export function literalPath(word: string, home: string, zdotdir: string | undefi
 
 /** The files the existing shell start files `source` (or `.`) by a literal path, one level deep, at the start of a line or after `&&`, `||`, `;` or `then`
  *  (`[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh`). Nothing is evaluated or globbed: a word `literalPath` can't take is skipped. */
-export function sourcedFiles(os: Os, home: string, read: (path: string) => string | undefined, env: Readonly<Record<string, string | undefined>>): string[] {
+export function sourcedFiles(os: Os, home: string, read: (path: string) => string | undefined, env: Readonly<Record<string, string | undefined>>, notes?: string[]): string[] {
   if (os === "windows") return [];
-  const zdotdir = env.ZDOTDIR && posix.isAbsolute(env.ZDOTDIR) ? posix.normalize(env.ZDOTDIR) : undefined;
-  const bases = [...new Set([home, ...(zdotdir === undefined ? [] : [zdotdir])])];
+  // `$ZDOTDIR` is this process's (a daemon started from a terminal) and also the literal one `~/.zshenv` sets (a daemon the app started has none).
+  const zdotdirs = [...new Set([env.ZDOTDIR && posix.isAbsolute(env.ZDOTDIR) ? posix.normalize(env.ZDOTDIR) : undefined, zshenvZdotdir(home, read)].filter((d): d is string => d !== undefined))];
+  const zdotdir = zdotdirs[0];
+  const bases = [...new Set([home, ...zdotdirs])];
   const out = new Set<string>();
-  let files = 0;
-  outer: for (const base of bases) {
+  let files = 0, unread = 0;
+  for (const base of bases) {
     for (const name of START_FILES) {
-      const text = read(posix.join(base, name));
+      const file = posix.join(base, name);
+      const text = read(file);
       if (text === undefined) continue;
-      if (++files > SOURCED_FILES_CAP) { capNote("the start files read"); break outer; }
+      if (++files > SOURCED_FILES_CAP) { unread++; continue; }
+      let skipped = 0;
       for (const raw of text.split(/\r?\n/)) {
         const line = raw.replace(/(^|\s)#.*$/, "");
         for (const m of line.matchAll(/(?:^|&&|\|\||;|\bthen\b)\s*(?:source|\.)\s+("[^"]*"|'[^']*'|[^\s;&|]+)/g)) {
           const path = literalPath(m[1]!, home, zdotdir);
           if (path === undefined || path === home) continue;
-          if (out.size >= SOURCED_NAMES_CAP) { capNote("the names a start file sources"); break outer; }
+          if (out.has(path)) continue;
+          if (out.size >= SOURCED_NAMES_CAP) { skipped++; continue; }
           out.add(path);
         }
       }
+      if (skipped > 0) capNote(notes, `${file}: ${skipped} sourced name${skipped === 1 ? "" : "s"} not looked for (cap ${SOURCED_NAMES_CAP})`);
     }
   }
+  if (unread > 0) capNote(notes, `${unread} start file${unread === 1 ? "" : "s"} not read (cap ${SOURCED_FILES_CAP})`);
   return [...out];
+}
+
+/** The folder a literal `export ZDOTDIR=…` / `ZDOTDIR=…` line of `~/.zshenv` names (the last one), under `literalPath`'s rules (`$HOME` and `~` only: no evaluation). The start files
+ *  in it are read by `sourcedFiles`, and the folder itself is held whole (`runLaterExtrasFrom`'s `envPaths`). */
+export function zshenvZdotdir(home: string, read: (path: string) => string | undefined): string | undefined {
+  const text = read(posix.join(home, ".zshenv"));
+  if (text === undefined) return undefined;
+  let found: string | undefined;
+  for (const raw of text.split(/\r?\n/)) {
+    const m = /^\s*(?:export\s+)?ZDOTDIR=("[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:;.*)?$/.exec(raw.replace(/(^|\s)#.*$/, ""));
+    if (!m) continue;
+    const path = literalPath(m[1]!, home, undefined);
+    if (path !== undefined && path !== home) found = path;
+  }
+  return found;
 }
 
 /** What `~/.ssh/config`'s `Include` lines name, bounded the same way: a literal file is held as a file; a glob (`config.d/*`) holds the folder it lives in; a relative
  *  path is `~/.ssh`'s. Nothing is evaluated: a word with `$` (but `~`, `$HOME`) or a command is skipped. */
-export function sshIncludes(os: Os, home: string, read: (path: string) => string | undefined): RunLaterEntry[] {
+export function sshIncludes(os: Os, home: string, read: (path: string) => string | undefined, notes?: string[]): RunLaterEntry[] {
   if (os === "windows") return [];
   const text = read(posix.join(home, ".ssh", "config"));
   if (text === undefined) return [];
   const out: RunLaterEntry[] = [];
+  let skipped = 0;
   for (const raw of text.split(/\r?\n/)) {
     const m = /^\s*Include\s+(.+?)\s*$/i.exec(raw.replace(/(^|\s)#.*$/, ""));
     if (!m) continue;
     for (const word of m[1]!.split(/\s+/)) {
-      if (out.length >= SOURCED_NAMES_CAP) { capNote("the ssh includes"); return out; }
+      if (out.length >= SOURCED_NAMES_CAP) { skipped++; continue; }
       const abs = word.startsWith("/") || word.startsWith("~") || word.startsWith("$") ? word : posix.join(home, ".ssh", word);
       const glob = /[*?[]/.test(abs);
       const path = literalPath(glob ? posix.dirname(abs) : abs, home, undefined);
@@ -172,6 +197,7 @@ export function sshIncludes(os: Os, home: string, read: (path: string) => string
       out.push({ path, file: !glob });
     }
   }
+  if (skipped > 0) capNote(notes, `${posix.join(home, ".ssh", "config")}: ${skipped} Include name${skipped === 1 ? "" : "s"} not looked for (cap ${SOURCED_NAMES_CAP})`);
   return out;
 }
 
@@ -195,10 +221,14 @@ export function runLaterExtrasFrom(os: Os, home: string, sources: RunLaterSource
   // The other installs' homes and the old app's data folders (ruling 9 of the one-time copy): read-only to every tool
   // runner, so no bot or plugin writes the old install's data or plants what it runs.
   const otherInstalls = otherInstallPlaces(os, home);
-  const sourced = sourcedFiles(os, home, sources.read, sources.env);
-  const ssh = sshIncludes(os, home, sources.read);
+  const notes: string[] = [];
+  const sourced = sourcedFiles(os, home, sources.read, sources.env, notes);
+  const ssh = sshIncludes(os, home, sources.read, notes);
+  // The folder `~/.zshenv` points `ZDOTDIR` at is held like the environment's: its start files run at every shell start.
+  const zshenvDir = os === "windows" ? undefined : zshenvZdotdir(home, sources.read);
+  if (zshenvDir !== undefined && !envPaths.includes(zshenvDir)) envPaths.push(zshenvDir);
   return { gitDirs, ...(includes.length > 0 ? { gitFiles: includes } : {}), envPaths, envFiles, ...(documents === undefined ? {} : { documents }), otherInstalls,
-    ...(sourced.length > 0 ? { sourcedFiles: sourced } : {}), ...(ssh.length > 0 ? { sshIncludes: ssh } : {}) };
+    ...(sourced.length > 0 ? { sourcedFiles: sourced } : {}), ...(ssh.length > 0 ? { sshIncludes: ssh } : {}), ...(notes.length > 0 ? { notes } : {}) };
 }
 
 /** Parses `reg query … /v Personal`'s output: the value after its type. */
@@ -254,6 +284,11 @@ interface CachedExtras {
 }
 
 const cache = new Map<string, CachedExtras>();
+/** The notes of this computer's run-later look (a cap hit while reading the start files or `~/.ssh/config`): which file and how many names were not looked for. `moss-core doctor` prints them. */
+export function runLaterNotes(os: Os, home: string): readonly string[] {
+  return runLaterExtras(os, home).notes ?? [];
+}
+
 /** The Windows Documents folder, read once per process (a registry query): only a sign-in moves it. */
 const documentsCache = new Map<string, string | undefined>();
 
