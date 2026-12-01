@@ -306,7 +306,16 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
     protected access list (the person, SYSTEM and Administrators in full; signed-in accounts list it and make their own
     `<SID>` folder, this folder only).
   - The after-walk has a time budget, `AFTER_TIME_BUDGET_MS` (two minutes, the default time a command gets): past it the
-    walk stops and the folder goes on the unchecked list, which blocks later calls from other computers and tells the
-    person. The uncounted kinds keep no count cap.
+    walk and the bulk moves stop and the folder goes on the unchecked list, which blocks later calls from other
+    computers and tells the person. What is held and was found before it (links at held names, the matches, other names
+    for held files, held entries moved out) is still moved, uncounted, under `HELD_TIME_BUDGET_MS` (ten minutes from the
+    walk's start; past it, said and unchecked): a planted hook left in place would run at the person's next commit.
+  - A folder marked unchecked has its grant taken back as soon as the call lets go of it (queued behind the call), not
+    at the idle forget: no other computer may use it, and one take-back costs less than one per call (measured: 6 to
+    28 s from 10,000 files; a take-back and re-grant per call is ruled out of the order).
+  - The order once lane WA's reap has merged (to be wired in `peerFolderSpawnerWindows` between the run and
+    `checkAfter`): the reap confirms no process of the pool member's account remains, THEN the after-walk; when it can't
+    confirm, the folder goes unchecked and the walk doesn't run; the folder is marked unchecked before the call lets go
+    of its queue (as now); the stamps are restored after the after-walk (as now).
   - The notice says what was moved can run code when the folder is used (git hooks, editor tasks, direnv): move back only
     what you recognise and have looked at.

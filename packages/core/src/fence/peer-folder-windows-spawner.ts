@@ -305,7 +305,12 @@ export function peerFolderSpawnerWindows(o: PeerFolderWindowsOptions): FencedSpa
           o.log?.(`[peer-folder] a command from ${computerOf(r.who.caller, o.computerName)} had ${after.moved.length} entr${after.moved.length === 1 ? "y" : "ies"} in ${folder} moved aside into ${ready.q.qdir}`);
         }
         if (after.unchecked.length > 0) {
+          // Marked before this call lets go of the folder's queue (the next call is refused at once), and the grant is
+          // taken back now, not at the idle forget (the security reviewer's order, point 2: a folder no other computer
+          // may use needs no grant, and one take-back is cheap next to one per call). It is queued behind this call
+          // (`forget` takes the folder's queue), so it runs as soon as this one ends.
           o.roots.markUnchecked(folder, after.unchecked[0]!);
+          void o.roots.forget(folder).catch(() => false);
           // The engine's log line; the person's notice in the apps comes from the same end problems through the executor's
           // `holderNotice` (daemon-parts.ts: `peer-folder-unchecked`, `peer-folder-not-moved`).
           o.log?.(`[peer-folder] a command from ${computerOf(r.who.caller, o.computerName)} left more in ${folder} than MOSS could check: ${after.unchecked.slice(0, 5).join("; ")}`);

@@ -270,7 +270,12 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
     const fs = new FakeWinFs().mkdirp("C:\\Users\\me\\.moss").file(`${ROOT}\\.envrc`).file(`${ROOT}\\repo\\.git\\HEAD`).file(`${ROOT}\\a.txt`);
     const home = mkdtempSync(join(tmpdir(), "pw-spawn-"));
     mkdirSync(join(home, "run"), { recursive: true });
-    const roots = new PeerRoots({ mossHome: home, launcher: LAUNCHER, exec: async () => ({ code: 0, stdout: status([]), stderr: "" }) });
+    const execs: string[][] = [];
+    const roots = new PeerRoots({ mossHome: home, launcher: LAUNCHER, exec: async (argv) => {
+      execs.push([...argv]);
+      if (argv[1] === "acl" && argv[2] === "forget") return { code: 0, stdout: JSON.stringify([{ path: argv[4], status: "removed" }]), stderr: "" };
+      return { code: 0, stdout: status([]), stderr: "" };
+    } });
     const closed: string[] = [];
     const notices: { kind: string; text: string; where: Record<string, string | undefined> }[] = [];
     const ran: { checked?: { root: string; stamped: readonly string[] }; verified?: string | undefined }[] = [];
@@ -297,7 +302,7 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
       ...(o.noticed ? { noticed: o.noticed } : {}), ...(o.now ? { now: o.now } : {}),
     });
     const run = () => sp.run({ command: "x", cwd: ROOT, env: {}, timeoutMs: 1000, who: { caller: o.caller ?? PEER } } as FencedRun);
-    return { fs, roots, ran, run, closed, notices };
+    return { fs, roots, ran, run, closed, notices, execs };
   }
 
   test("the fence stamps exactly the held entries recorded; a planted .git is moved aside after, and said in the note", async () => {
@@ -363,6 +368,10 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
     const r = await s.run();
     expect(r.kind === "exited" && r.endProblems?.unswept.length).toBeGreaterThan(0);
     expect(r.kind === "exited" && r.endProblems?.notMoved[0]?.path).toBe(`${ROOT}\\x\\.envrc`);
+    // The grant is taken back as soon as this call lets go of the folder (the security reviewer's order, point 2).
+    await s.roots.withFolder(ROOT, async () => {});
+    expect(s.execs.filter((c) => c[1] === "acl" && c[2] === "forget").map((c) => c[4])).toEqual([ROOT]);
+    expect(s.roots.roots()).toEqual([]);
     const again = await s.run();
     expect(s.ran.at(-1)).toEqual({});
     expect(again.kind === "exited" && again.note).toContain("has to look at it first");
