@@ -23,6 +23,7 @@
 // compared as the disk compares them: folded for case and Unicode form on macOS and Windows, and on Windows with the
 // trailing dots and spaces it drops (`.GIT.` is `.git`), and an 8.3 short name (`APPDAT~1`) is never taken for
 // ordinary.
+import { liveMounts } from "../fence/live-mounts";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
@@ -315,6 +316,8 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
     if (r.config === undefined) complete = false;
     else places.push(...r.config);
   };
+  // Never into the engine's live mount of another computer's files (fence/live-mounts.ts): its files are judged there.
+  if (liveMounts.holding(root, o.os) !== undefined) return { places: [], complete };
   const rootRepo = repositoryOf(root, o);
   // A root inside a git directory is held whole (the root is then left out: a deny wins).
   if (rootRepo.kind === "git-dir") return { places: [root], complete };
@@ -344,6 +347,8 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
         continue;
       }
       if (!e.dir || e.link || SCAN_SKIPPED.has(e.name)) continue;
+      // A live mount point: not entered, nothing under it read (checked by path, before the disk).
+      if (liveMounts.isPoint(at)) continue;
       const head = p.join(at, "HEAD");
       if (existsSync(head) && existsSync(p.join(at, "objects")) && (existsSync(p.join(at, "config")) || existsSync(p.join(at, "refs")))) {
         // A git directory by its content, whatever its name (a bare repository not named `*.git`): held whole, as a

@@ -1,4 +1,5 @@
 import { ReadElements } from "./approvals/browser-words";
+import { liveMounts } from "./fence/live-mounts";
 import { homeEraseMethods } from "./deletion/erase-rpc";
 import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, writeEraseResult, writeEraseSignal } from "./deletion/erase-home";
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./registry/read-only-tools";
@@ -5092,6 +5093,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // A call on another computer's path runs there through the node's tree tools, judged and fenced by that computer.
           tree: {
             directory: node.peers.directory(), resolve: (path: string, as: Caller) => node.tree.resolve(path, as), names: () => node.registry.list().map((c) => c.name), tools: node.tools,
+            // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
+            mountTreePath: (path: string) => liveMounts.treePathOf(path, hostOs()),
             // This computer's floor before a call goes to another (lane XC): a file tool's write to a place that runs
             // later is refused by its name, as bot-check refuses one whose path it can't resolve here; the holder
             // refuses it on its own disk too (fence/peer-floor.ts).
