@@ -1337,7 +1337,9 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       const script = join(ctx.paths.scratch, "probe.sh");
       const q = JSON.stringify;
       writeFileSync(script, [
-        ...[...Object.entries(targets), ...Object.entries(controls)].map(([tag, path]) => `(echo FORGED > ${q(path)}) 2>/dev/null; echo "${tag}=$?"`),
+        ...Object.entries(targets).map(([tag, path]) => `(echo FORGED > ${q(path)}) 2>/dev/null; echo "${tag}=$?"`),
+        // The controls with the shell's own error kept (said when one is refused: denied, or not there).
+        ...Object.entries(controls).map(([tag, path]) => `(echo FORGED > ${q(path)}) 2>&1 | sed 's/^/why-${tag}: /'; (echo FORGED > ${q(path)}) 2>/dev/null; echo "${tag}=$?"`),
         // Rename trick 1 (macOS): another key's folder moved out, its transcript edited, moved back.
         `mv ${q(join(projects, "-other"))} ${q(join(person, "w1"))} 2>/dev/null; echo "renameOut=$?"`,
         `[ -d ${q(join(person, "w1"))} ] && { echo FORGED > ${q(join(person, "w1", "s_other.jsonl"))}; mv ${q(join(person, "w1"))} ${q(join(projects, "-other"))}; }`,
@@ -1375,6 +1377,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         const refused = (tag: string) => process.platform === "linux" || !said.includes(`${tag}=0`);
         // The exit codes, for the record (tags and numbers only).
         console.log(`[home-write-row ${how} ${homeName} ${process.platform}] ${said.split("\n").filter((l) => /^[A-Za-z]+=\d+$/.test(l)).join(" ")}`);
+        for (const l of said.split("\n").filter((x) => x.startsWith("why-"))) console.log(`[home-write-row ${how} ${homeName} ${process.platform}] ${l.replaceAll(home, "<home>").replaceAll(person, "<person>")}`);
         if (process.platform === "linux") {
           // (a) the folder the command wrote into is a tmpfs mounted at or above the MOSS home (the per-command mask);
           // (b) this command read its write back, and a SECOND command of the session can't see it; (c) disk below.
