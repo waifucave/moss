@@ -874,8 +874,15 @@ export function winFencedSpawner(o: {
       const raw = readFileSync(out);
       const text = (raw[0] === 0xff && raw[1] === 0xfe ? raw.subarray(2).toString("utf16le") : raw.toString("utf8")).replace(/\0/g, "");
       const sddl = /D:[^\r\n]*/.exec(text)?.[0]?.trim();
-      if (sddl === undefined || !/^D:P(?:AI)?(?:\(A;[A-Z]*;[A-Z0-9]+;;;[^)]+\))+$/.test(sddl)) return false;
-      return [...sddl.matchAll(/\(A;[A-Z]*;[A-Z0-9]+;;;([^)]+)\)/g)].every((m) => m[1] === owner || m[1] === "SY" || m[1] === "S-1-5-18");
+      if (sddl === undefined || !/^D:P(?:AI)?\(/.test(sddl)) return false;
+      const entries = daclEntries(sddl);
+      if (entries === null || entries.length === 0) return false;
+      // Plain allow entries only, rights as letters (a right written in hex is refused on purpose: it is not one this ever writes), and
+      // each trustee the owner, SYSTEM or Administrators (who can take any folder anyway; the repair leaves such an entry alone).
+      return entries.every((e) => {
+        const m = /^A;[A-Z]*;[A-Z0-9]+;;;([^;)]+)$/.exec(e);
+        return m !== null && (m[1] === owner || m[1] === "SY" || m[1] === "S-1-5-18" || m[1] === "BA" || m[1] === "S-1-5-32-544");
+      });
     } catch { return false; } finally { try { rmSync(out, { force: true }); } catch { /* best effort */ } }
   };
   /** The journal's folder, made if it isn't there, and its DACL (and its parent's) required to be protected with the owner and SYSTEM
@@ -901,9 +908,14 @@ export function winFencedSpawner(o: {
   // Verified at the start of each command (a verdict under two seconds old is shared by commands that start together).
   let journalTrust = false;
   let journalCheckedAt = 0;
+  let journalNoted = false;
   const usableJournal = async (): Promise<boolean> => {
     if (journalTrust && Date.now() - journalCheckedAt < 2_000) return true;
     journalTrust = await verifyJournal();
+    if (!journalTrust && !journalNoted && deps.ownerSid !== null) {
+      journalNoted = true;
+      console.error("[win-fence] the deny journal is not used: its folder is missing, a link, unreadable, or its access list is not the owner, SYSTEM and Administrators alone");
+    }
     journalCheckedAt = Date.now();
     return journalTrust;
   };
@@ -1296,19 +1308,51 @@ export function winFencedSpawner(o: {
 
 /** The ACEs of an SDDL string whose trustee is exactly `sid` (never a longer SID with the same prefix), each with whether it is an explicit
  *  (flags without `ID`) DENY (`D` or `OD`; never an allow `A` that happens to carry the DELETE right). Reads the DACL part only. */
-export function aceNaming(sddl: string, sid: string): { text: string; explicitDeny: boolean }[] {
-  const dacl = /D:[A-Z]*((?:\([^)]*\))*)/.exec(sddl)?.[1] ?? "";
+export function aceNaming(sddl: string, sid: string): { text: string; explicitDeny: boolean }[] | null {
+  const entries = daclEntries(sddl);
+  if (entries === null) return null;
   const out: { text: string; explicitDeny: boolean }[] = [];
-  for (const m of dacl.matchAll(/\(([^)]*)\)/g)) {
-    const f = m[1]!.split(";");
+  for (const e of entries) {
+    const f = e.split(";");
     if ((f[5] ?? "").toUpperCase() !== sid.toUpperCase()) continue;
     const flags: string[] = (f[1] ?? "").toUpperCase().match(/../g) ?? [];
-    out.push({ text: `(${m[1]})`.slice(0, 80), explicitDeny: (f[0] === "D" || f[0] === "OD") && !flags.includes("ID") });
+    out.push({ text: `(${e})`.slice(0, 80), explicitDeny: (f[0] === "D" || f[0] === "OD") && !flags.includes("ID") });
+  }
+  return out;
+}
+
+/** The entries of an SDDL string's DACL (the text inside each top-level parenthesis pair), split by BALANCED parentheses: a callback
+ *  entry (`XA`/`XD`) carries a condition in parentheses of its own, and a quoted string in it may hold a parenthesis too. `[]` when
+ *  there is no DACL; null when the list does not parse whole (an unbalanced parenthesis, text between entries), which no caller
+ *  judges. The SACL (`S:`) is not read. */
+export function daclEntries(sddl: string): string[] | null {
+  const at = sddl.search(/D:(?=[A-Z]*(?:\(|S:|$))/);
+  if (at < 0) return [];
+  let i = at + 2;
+  while (i < sddl.length && /[A-Z]/.test(sddl[i]!) && !sddl.startsWith("S:", i)) i++;
+  const out: string[] = [];
+  while (i < sddl.length && !sddl.startsWith("S:", i)) {
+    if (sddl[i] !== "(") return null;
+    let depth = 0;
+    let quoted = false;
+    let j = i;
+    for (; j < sddl.length; j++) {
+      const c = sddl[j]!;
+      if (quoted) { if (c === '"') quoted = false; continue; }
+      if (c === '"') quoted = true;
+      else if (c === "(") depth++;
+      else if (c === ")" && --depth === 0) break;
+    }
+    if (depth !== 0 || j >= sddl.length) return null;
+    out.push(sddl.slice(i + 1, j));
+    i = j + 1;
   }
   return out;
 }
 
 declare const leaseBrand: unique symbol;
+/** The proofs `leasePoolAccount` issued and has not seen released: a brand is only compile time, so `healPoolAccount` also asks this. */
+const issuedProofs = new WeakSet<object>();
 /** Proof that a command holds an account's lease: only `leasePoolAccount` makes one. */
 export interface LeaseProof { readonly [leaseBrand]: true; readonly principal: string; heldNow(): boolean }
 
@@ -1339,6 +1383,7 @@ export interface LeaseProof { readonly [leaseBrand]: true; readonly principal: s
 export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fence: Pick<MossFence, "mossHome" | "home" | "temp"> }, lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
   o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string }): Promise<string | null> {
   const principal = lease.principal;
+  if (!issuedProofs.has(lease)) return "that is not a lease proof this engine issued";
   if (!lease.heldNow()) return "its lease isn't held";
   if (!/^S-1-5-21-[0-9-]+$/.test(sid)) return "its SID isn't one of a local account";
   const system32 = win32.join(deps.systemRoot, "System32");
@@ -1371,6 +1416,7 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
     const sddl = deps.sddlOf?.(x) ?? null;
     if (sddl === null) { unread++; continue; }
     const mine = aceNaming(sddl, sid);
+    if (mine === null) { unread++; continue; } // a list that doesn't parse whole is not judged
     if (mine.length > 0) found.push({ path: x, entries: mine.map((a) => a.text).slice(0, 6), denies: mine.filter((a) => a.explicitDeny).map((a) => a.text) });
   }
   const reset = await deps.exec([win32.join(system32, "schtasks.exe"), "/query", "/tn", resetTaskName(deps.ownerSid!), "/fo", "csv", "/v", "/nh"], { timeoutMs: 30_000 });
@@ -1428,7 +1474,8 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
           other.release();
           return false;
         } } as unknown as LeaseProof;
-        return { ok: true, principal: m.principal, release: () => { if (!released) { released = true; guard.release(); } }, proof };
+        issuedProofs.add(proof);
+        return { ok: true, principal: m.principal, release: () => { if (!released) { released = true; issuedProofs.delete(proof); guard.release(); } }, proof };
       }
       stale++;
       guard.release();

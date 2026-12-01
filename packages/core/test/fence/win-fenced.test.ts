@@ -13,7 +13,7 @@ import {
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
-import { aceNaming, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -931,7 +931,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   };
   const launchesOf = (dir: string): string[] => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n"); } catch { return []; } };
   // `denyOn`: the paths whose `icacls` listing shows an explicit deny for the first account ("all": every path asked about); none by default.
-  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied"; onRemove?: (argv: readonly string[]) => void } = {}) => {
+  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied" | "admins" | "conditional"; onRemove?: (argv: readonly string[]) => void } = {}) => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws-heal-"));
     const removes: string[][] = [];
@@ -951,7 +951,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
         if (argv[0] === "C:\\Windows\\System32\\icacls.exe" && argv[2] === "/save") {
           // The folder's DACL as SDDL in a UTF-16 file, as icacls writes it.
           const wide = o.acl === "wide" || (o.acl === "wide-until-applied" && acls.length === 0);
-          const sddl = `D:P(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;SY)${wide ? "(A;OICI;FA;;;BU)" : ""}`;
+          const sddl = `D:P(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;SY)${wide ? "(A;OICI;FA;;;BU)" : ""}${o.acl === "admins" ? "(A;OICI;FA;;;BA)" : ""}${o.acl === "conditional" ? "(XA;OICI;FA;;;WD;(@User.x==1))" : ""}`;
           writeFileSync(argv[3]!, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${argv[1]}\r\n${sddl}\r\n`, "utf16le")]));
           return { code: 0, stdout: "", stderr: "" };
         }
@@ -1131,15 +1131,27 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   test("aceNaming: the SID's explicit denies are read from the SDDL itself, whatever the display language", () => {
     const sid = "S-1-5-21-1001";
     // 1. No words at all: an explicit deny is found, an inherited one (ID) and allows are not denies.
-    const a = aceNaming(`O:BAD:PAI(D;OICI;FA;;;${sid})(D;OICIID;FA;;;${sid})(A;OICI;FA;;;${sid})(D;;FA;;;S-1-5-21-2002)`, sid);
+    const a = aceNaming(`O:BAD:PAI(D;OICI;FA;;;${sid})(D;OICIID;FA;;;${sid})(A;OICI;FA;;;${sid})(D;;FA;;;S-1-5-21-2002)`, sid)!;
     expect(a.map((x) => x.explicitDeny)).toEqual([true, false, false]);
     // 2. An allow entry that carries only the DELETE right (a `(D)` in icacls's words) is not a deny; a deny of it is.
-    const b = aceNaming(`O:BAD:P(A;;SD;;;${sid})(D;;SD;;;${sid})`, sid);
+    const b = aceNaming(`O:BAD:P(A;;SD;;;${sid})(D;;SD;;;${sid})`, sid)!;
     expect(b.map((x) => x.explicitDeny)).toEqual([false, true]);
     // 3. The trustee is the SID exactly: a longer SID with the same prefix, or one that contains it, is another account.
     expect(aceNaming(`O:BAD:P(D;OICI;FA;;;${sid}2)(D;OICI;FA;;;X${sid})(D;OICI;FA;;;S-1-5-21-10)`, sid)).toEqual([]);
-    expect(aceNaming(`O:BAD:P(D;OICI;FA;;;s-1-5-21-1001)`, sid).map((x) => x.explicitDeny)).toEqual([true]);
+    expect(aceNaming(`O:BAD:P(D;OICI;FA;;;s-1-5-21-1001)`, sid)!.map((x) => x.explicitDeny)).toEqual([true]);
     expect(aceNaming("", sid)).toEqual([]);
+  });
+  test("aceNaming splits by balanced parentheses: a conditional entry before and after a plain deny does not hide it; a list that does not parse whole is not judged", () => {
+    const sid = "S-1-5-21-1001";
+    const cond = '(XA;;FA;;;WD;(@User.Title=="a(b)" && (Member_of {SID(BA)})))';
+    const before = aceNaming(`O:BAD:P${cond}(D;OICI;FA;;;${sid})`, sid)!;
+    expect(before.map((x) => x.explicitDeny)).toEqual([true]);
+    const after = aceNaming(`O:BAD:P(D;OICI;FA;;;${sid})${cond}(A;;FA;;;${sid})S:(ML;;NW;;;LW)`, sid)!;
+    expect(after.map((x) => x.explicitDeny)).toEqual([true, false]);
+    expect(daclEntries(`O:BAD:P${cond}(A;;FA;;;BA)`)).toHaveLength(2);
+    expect(aceNaming(`O:BAD:P(D;OICI;FA;;;${sid}`, sid)).toBeNull();
+    expect(aceNaming(`O:BAD:P(D;OICI;FA;;;${sid})junk(A;;FA;;;BA)`, sid)).toBeNull();
+    expect(aceNaming(`O:BAD:P(XA;;FA;;;${sid};(@User.x==1)`, sid)).toBeNull();
   });
   test.skipIf(process.platform === "win32")("healPoolAccount needs the lease: a released one, or one for another account, is refused before anything is read or removed", async () => {
     const h = healing({ denyOn: "all" });
@@ -1154,7 +1166,9 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(got.proof.heldNow()).toBe(true);
     got.release();
     expect(got.proof.heldNow()).toBe(false);
-    expect(await heal(got.proof)).toBe("its lease isn't held");
+    expect(await heal(got.proof)).toBe("that is not a lease proof this engine issued"); // released: dropped from the issued set
+    // A forged object (the right shape, never issued) is refused too, even while the lock is held by another holder.
+    expect(await heal({ principal: "moss-sb-aaaaaa-1", heldNow: () => true } as unknown as typeof got.proof)).toBe("that is not a lease proof this engine issued");
     expect(h.reads).toHaveLength(0);
     expect(files.lock.length).toBeGreaterThan(0);
     rmSync(h.dir, { recursive: true, force: true });
@@ -1169,6 +1183,24 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(startupGuarded(`${base}\\Start Menu\\Programs`, o)).toBe(false);
     expect(startupGuarded("C:\\Users\\u\\Documents", o)).toBe(false);
   });
+  test.skipIf(process.platform === "win32")("the journal folder may carry an Administrators entry (BA); a conditional entry or a group beyond that means no journal, said once", async () => {
+    for (const [acl, journaled] of [["admins", true], ["conditional", false]] as const) {
+      const h = healing({ acl });
+      const logs: string[] = [];
+      const real = console.error;
+      console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+      try {
+        const s = h.spawnerFor(scriptedLauncher(h.dir, ["hang"]));
+        const stopped = new AbortController();
+        const watch = setInterval(() => { if (launchesOf(h.dir).length > 0) { clearInterval(watch); setTimeout(() => stopped.abort(), 200); } }, 20);
+        await s.run({ ...runOf(h.m.home), timeoutMs: 20_000, signal: stopped.signal });
+        clearInterval(watch);
+      } finally { console.error = real; }
+      expect(existsSync(h.journal("1")), acl).toBe(journaled);
+      expect(logs.filter((l) => l.includes("the deny journal is not used")).length, acl).toBe(journaled ? 0 : 1);
+      rmSync(h.dir, { recursive: true, force: true });
+    }
+  }, 60_000);
   test.skipIf(process.platform === "win32")("each target is judged again right before its own icacls call: a folder swapped for a junction in between is not followed", async () => {
     const swap = { done: false, home: "" };
     const h = healing({ denyOn: "all", onRemove: () => {
