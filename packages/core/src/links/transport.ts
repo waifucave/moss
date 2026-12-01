@@ -143,6 +143,9 @@ export class MossLinkTransport implements LinkTransport {
   readonly #offs: Unsubscribe[] = [];
   #tick: TimerHandle | undefined;
   #closed = false;
+  /** While this engine's parts (its computer node, the bots, the agents) are still coming up: a call to a method no
+   *  part serves yet is answered "still starting", retryable, never "serves no" (which reads as an older build). */
+  #starting = false;
   networkChanges = 0;
 
   constructor(opts: LinkTransportOptions) {
@@ -265,9 +268,22 @@ export class MossLinkTransport implements LinkTransport {
     this.#watchers.emit(view);
   }
 
+  /** The links answer before the engine's parts do (`startDaemonLinks` runs first): until `ready` settles, a call to a
+   *  method nothing serves yet is told this computer is still starting, a "busy" the caller can retry, instead of the
+   *  "serves no" an older build gets. */
+  startingUntil(ready: Promise<unknown>): void {
+    this.#starting = true;
+    const done = () => { this.#starting = false; };
+    void ready.then(done, done);
+  }
+
   /** @internal */
   async serve(method: string, params: unknown, from: string): Promise<unknown> {
     const fn = this.#handlers.get(method);
+    if (!fn && this.#starting) {
+      const me = this.#o.registry.get(this.self);
+      throw new ContractError("busy", `${me?.computer ?? me?.name ?? "the other computer"} is still starting; try again in a moment`, { reason: "starting" });
+    }
     if (!fn) throw new ContractError("not_found", `${this.self} serves no \`${method}\``);
     return fn(params, from);
   }
