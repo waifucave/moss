@@ -38,7 +38,7 @@ $rsw = [Diagnostics.Stopwatch]::StartNew()
 $removeStartedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $rp = Start-Process -FilePath $Core -ArgumentList @("sandbox", "remove") -NoNewWindow -PassThru -RedirectStandardOutput $rOut -RedirectStandardError $rErr
 $markerGone = $null; $accountGone = $null
-while (-not $rp.HasExited -and $rsw.Elapsed.TotalSeconds -lt 900) {
+while (-not $rp.HasExited -and $rsw.Elapsed.TotalSeconds -lt 1800) {
   if ($null -eq $markerGone -and -not (Test-Path -LiteralPath $Marker)) { $markerGone = $rsw.Elapsed.TotalSeconds }
   if ($null -eq $accountGone -and -not (Get-LocalUser -Name $first -ErrorAction SilentlyContinue)) { $accountGone = $rsw.Elapsed.TotalSeconds }
   Start-Sleep -Milliseconds 200
@@ -80,7 +80,7 @@ if (@("failed", "stopped") -notcontains $bg.status) { throw "the background comm
 if ("$($bg.log)" -notmatch "started" -or "$($bg.log)" -match "finished") { throw "the background command's log does not show it started and was cut short" }
 if ($bgAfter -gt ($accountGone + 30)) { throw "the background command ended only $bgAfter s after remove started, past its account's removal ($accountGone s)" }
 $r2 = [Diagnostics.Stopwatch]::StartNew()
-$code = Invoke-Limited "remove (round 2)" $Core @("sandbox", "remove") 900
+$code = Invoke-Limited "remove (round 2)" $Core @("sandbox", "remove") 1800
 $r2.Stop()
 Write-Output ("remove round 2: exit {0} in {1:N1} s" -f $code, $r2.Elapsed.TotalSeconds)
 if ($code -ne 0) { throw "remove round 2 exited $code" }

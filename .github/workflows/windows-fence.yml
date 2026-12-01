@@ -68,6 +68,8 @@ jobs:
         name: Build moss-core.exe
         run: bun scripts/build-daemon.ts --target windows-x64
 
+      # Each setup round installs every account one after the other (~2 minutes each: the account, its filters, the profile warm-up):
+      # 10.7 minutes for the 5 accounts of a pool of 4 (run on 17:31 to 17:42), about 15 for the 7 of a pool of 6.
       - name: sandbox setup, from the protected copy, twice
         timeout-minutes: 60
         run: scripts/ci/windows-fence/setup.ps1
@@ -92,7 +94,7 @@ jobs:
 
       - name: sandbox remove, twice, and nothing left
         if: ${{ !cancelled() }}
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: scripts/ci/windows-fence/remove.ps1
 
       # Lane WS7: srt-win's own tests of the ACL code the MOSS patches change (patch 0004's entry shapes, and an access

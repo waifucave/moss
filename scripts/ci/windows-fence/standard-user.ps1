@@ -103,7 +103,7 @@ $code = Invoke-AsUser "setup-unelevated" @("`"$ucore`" sandbox setup", "echo exi
 $text = Get-Content (Join-Path $ci "setup-unelevated.log") -Raw
 if ($text -notmatch "needs elevation" -or $text -notmatch "exit=2") { throw "an unelevated setup didn't refuse with exit 2 and the reason" }
 
-$code = Invoke-Limited "setup for $name, by the administrator" $ucore @("sandbox", "setup") 900
+$code = Invoke-Limited "setup for $name, by the administrator" $ucore @("sandbox", "setup") 1800
 if ($code -ne 0) { throw "setup for the standard user exited $code" }
 $homeAfterSetup = Home-Listing
 Write-Output "[nph] the home after setup: $homeAfterSetup"
@@ -169,7 +169,7 @@ if ($Pass -ne "interactive") {
 # The uninstaller's order: the user forgets its own grants, then the administrator removes the rest.
 $null = Invoke-AsUser "forget" @("`"$ucore`" sandbox forget", "echo exit=%ERRORLEVEL%", "`"$prot\srt-win.exe`" user status") 300
 $forgot = Get-Content (Join-Path $ci "forget.log") -Raw
-$removeCode = Invoke-Limited "remove for $name, by the administrator" $ucore @("sandbox", "remove") 900
+$removeCode = Invoke-Limited "remove for $name, by the administrator" $ucore @("sandbox", "remove") 1800
 $homeAfterRemove = Home-Listing
 Write-Output "[nph] the home after forget and remove: $homeAfterRemove"
 # What the suite itself wrote there (its own folders and dummies) is not the sandbox's: each name that differs is said.
