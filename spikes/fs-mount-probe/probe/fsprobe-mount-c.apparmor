@@ -1,0 +1,32 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# A confined entry for the mount launcher (lane FS probe): it may make its user + mount namespace, mount FUSE there,
+# serve it, and start only bubblewrap, which runs under bubblewrap's own profile (px). Placeholders are filled in by
+# linux-settle.sh.
+profile fsprobe-mount-c @BIN@/fused-c {
+  include <abstractions/base>
+
+  userns,
+  capability sys_admin,
+  capability setpcap,
+  mount fstype=fuse.fsprobe,
+  umount,
+
+  /dev/fuse rw,
+  @BIN@/fused-c rix,
+  @{PROC}/@{pid}/uid_map rw,
+  @{PROC}/@{pid}/gid_map rw,
+  @{PROC}/@{pid}/setgroups rw,
+  @{PROC}/** r,
+  /sys/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+
+  @FAR@/ r,
+  @FAR@/** rwlk,
+  @HOME@/.moss-sim/** rw,
+
+  /usr/bin/bwrap px,
+
+  network inet stream,
+  network inet6 stream,
+}

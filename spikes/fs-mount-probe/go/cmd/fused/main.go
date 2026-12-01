@@ -174,6 +174,7 @@ func main() {
 	nsmap := flag.String("nsmap", "self", "the namespace's one-id map: self (uid->same uid, CAP_SYS_ADMIN kept by an ambient capability for the mount only) or root (uid->0)")
 	owner := flag.Bool("owner", false, "report every node as owned by this process's own uid and gid")
 	debug := flag.Bool("debug", false, "log every kernel request and its answer to stderr")
+	statRoot := flag.Bool("statroot", false, "stat the mount root once mounted, before the command: the kernel's root inode starts with owner 0, which a self-mapped namespace can't name, until a GETATTR replaces it")
 	flag.Parse()
 	if *root == "" || *mnt == "" {
 		flag.Usage()
@@ -262,6 +263,11 @@ func main() {
 	fmt.Printf("{\"ctl\":%d,\"mnt\":%q,\"pid\":%d}\n", ctl.Addr().(*net.TCPAddr).Port, *mnt, os.Getpid())
 
 	if *ns {
+		if *statRoot {
+			if _, err := os.Stat(*mnt); err != nil {
+				fmt.Fprintf(os.Stderr, "fused: stat of the mount root: %v\n", err)
+			}
+		}
 		os.Exit(runInside(srv, flag.Args()))
 	}
 

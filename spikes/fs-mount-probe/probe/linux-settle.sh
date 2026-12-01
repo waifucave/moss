@@ -79,6 +79,26 @@ for map in self root; do
   say "diag.$map.runtimeFence" "$(asA "$F -nsmap $map -owner -- $RTBW bash -c '$DIAG'")"
 done
 
+# The fix for the self map: the launcher stats the mount root before the command, so the kernel's root inode takes the
+# owner the helper reports (the namespace's own ids) instead of the 0 it starts with.
+say fix.selfStatRoot.launcherOnly "$(asA "$F -owner -statroot -- bash -c '$DIAG'")"
+say fix.selfStatRoot.mossFence "$(asA "$F -owner -statroot -- $MOSSBW bash -c '$INSIDE'")"
+say fix.selfStatRoot.runtimeFence "$(asA "$F -owner -statroot -- $RTBW bash -c '$INSIDE'")"
+# What the launcher's unconfined-flag entry hands to what it starts directly (no bwrap between): a user namespace with
+# capabilities, which Ubuntu's restriction otherwise strips.
+say leak.directChildUserns "$(asA "$F -owner -statroot -- unshare -Ur grep CapEff /proc/self/status")"
+say leak.underBwrapUserns "$(asA "$F -owner -statroot -- $MOSSBW unshare -Ur grep CapEff /proc/self/status")"
+# A confined entry instead: the launcher may make its namespace and mount FUSE, and may start only bwrap, under bwrap's
+# own profile (px). Attached to a copy of the binary, so the unconfined entry above stays as it is.
+sudo cp "$BIN/fused" "$BIN/fused-c"
+sed -e "s#@BIN@#$BIN#g" -e "s#@FAR@#$FAR#g" -e "s#@HOME@#$H#g" "$REPO/spikes/fs-mount-probe/probe/fsprobe-mount-c.apparmor" | sudo tee /etc/apparmor.d/fsprobe-mount-c >/dev/null
+say confined.load "$(sudo apparmor_parser -r /etc/apparmor.d/fsprobe-mount-c 2>&1; echo rc=$?)"
+FC="$BIN/fused-c -ns -root $FAR -mnt $M"
+say confined.mossFence "$(asA "$FC -owner -statroot -- $MOSSBW bash -c '$INSIDE'")"
+say confined.runtimeFence "$(asA "$FC -owner -statroot -- $RTBW bash -c '$INSIDE'")"
+say confined.directChild "$(asA "$FC -owner -statroot -- /bin/echo ran")"
+say confined.denials "$(sudo journalctl -k --since '-3min' 2>/dev/null | grep 'apparmor="DENIED"' | grep fsprobe-mount-c | grep -o -E 'operation="[^"]*"|name="[^"]*"|requested_mask="[^"]*"|capname="[^"]*"' | paste -sd' ' | cut -c1-800)"
+
 # ---- Outside, while the command runs; and nothing left after it.
 sudo -n -u "$A" -H bash -c "$F -owner -- sleep 8" >/tmp/fsprobe-bg.txt 2>&1 &
 sleep 3
