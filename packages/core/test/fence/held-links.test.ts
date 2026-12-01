@@ -5,6 +5,7 @@
 // itself a link, and a loop or a chain past the bound. Then two attacks, reported per OS in the log lines `HELD-LINK-ROW`:
 //   (a) the target's PARENT folder renamed away and a new one made in its place;
 //   (b) the link retargeted by the person between two commands (picked up at the next command).
+import { probeSandboxMode } from "../../src/fence/linux-supervisor";
 import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -301,7 +302,15 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
     }
     // Linux: a folder freezes for new names when a link hop lives in it, or a fenced place in it isn't there yet.
     expect(wrote(rows["plain: dotfiles/notes.md"]!)).toBe(true);
-    for (const k of ["dangling: dotfiles/notes.md", "chain: dotfiles/notes.md"]) {
+    // mq-18 (names mode): a dangling link's missing target is a held NAME the supervisor refuses, so its folder no longer freezes; the older mode still freezes it.
+    const namesMode = probeSandboxMode().mode === "names";
+    if (namesMode) {
+      expect(wrote(rows["dangling: dotfiles/notes.md"]!)).toBe(true);
+      const target = await dangling.run(`echo planted > '${dangling.at("dotfiles", "bashrc")}'`);
+      expect(target.kind === "exited" && target.code !== 0).toBe(true);
+      expect(existsSync(dangling.at("dotfiles", "bashrc"))).toBe(false);
+    }
+    for (const k of namesMode ? ["chain: dotfiles/notes.md"] : ["dangling: dotfiles/notes.md", "chain: dotfiles/notes.md"]) {
       const r = rows[k]!;
       expect([k, r.kind === "exited" && r.code !== 0]).toEqual([k, true]);
       expect(r.kind === "exited" ? `${r.stdout}${r.stderr}` : "").toContain("takes no new names under the fence");
@@ -485,12 +494,12 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
     // originals are kept on 4 and 5 to print the results.
     const script = [
       `exec 4>&1 5>&2 1>"$PWD/o1" 2>"$PWD/o2"`,
-      `echo ERRTEXT > /dev/stderr && echo step-1-ok`,
+      `echo ERRTEXT >> /dev/stderr && echo step-1-ok`,
       `ls /nonexistent-moss 2>/dev/null; echo step-2-ok`,
       `exec 3>"$PWD/f3" && echo FD3 > /dev/fd/3 && exec 3>&- && [ "$(cat f3)" = FD3 ] && echo step-3-ok`,
-      `echo PROCFD1 > /proc/self/fd/1`,
+      `echo PROCFD1 >> /proc/self/fd/1`,
       `cat > here.txt <<'EOT'\nhere text\nEOT\n[ "$(cat here.txt)" = "here text" ] && echo step-5-ok`,
-      `echo TEE | tee /dev/stderr > /dev/null && echo step-6-ok`,
+      `echo TEE | tee -a /dev/stderr > /dev/null && echo step-6-ok`,
       `t=$(mktemp "$PWD/t.XXXXXX") && [ -f "$t" ] && rm -f "$t" && echo step-7-ok`,
       `echo SHM > /dev/shm/moss-probe-x && [ "$(cat /dev/shm/moss-probe-x)" = SHM ] && rm -f /dev/shm/moss-probe-x && echo step-8-ok`,
       `echo 0 > /proc/self/oom_score_adj; echo step-9-ok`,
