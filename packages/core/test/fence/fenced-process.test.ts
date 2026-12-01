@@ -548,7 +548,7 @@ describe("the Linux sandbox's mounts, as arguments", () => {
     expect(s).toContain("--bind /h/dotfiles/notes.md /h/dotfiles/notes.md");
     expect(s).toContain("--bind /h/dotfiles/sub /h/dotfiles/sub");
     expect(s).not.toContain("--bind /h/dotfiles/gitconfig");
-    expect(plan.held).toContainEqual({ folder: "/h/dotfiles", because: "/h/dotfiles/gitconfig" });
+    expect(plan.held).toContainEqual({ folder: "/h/dotfiles", because: "/h/dotfiles/gitconfig", link: true });
   });
 
   test("the folders above a held link are mount points: a deep ~/a/b/c/gitconfig can't have ~/a/b renamed (#392's review)", () => {
