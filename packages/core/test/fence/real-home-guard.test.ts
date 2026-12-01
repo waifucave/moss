@@ -20,6 +20,12 @@ describe("no maker creates anything in the account's real home under test", () =
     expect(realHomeRefusal(join(tmpdir(), "x"))).toBeUndefined();
     expect(realHomeRefusal(join(account, ".anything"), false)).toBeUndefined(); // not a test process
   });
+  test("a throwaway home INSIDE the account's home (a CI runner's work folder) is not refused: only the real home's own places are", () => {
+    const inside = join(account, "work", "_temp", "clv-acc-X", "beta-user");
+    expect(realHomeRefusal(join(inside, ".config"), true, [join(account, "work", "_temp")])).toBeUndefined();
+    expect(realHomeRefusal(join(account, ".config"), true, [join(account, "work", "_temp")])).toContain("real home");
+    expect(realHomeRefusal(join(inside, ".config"), true, [])).toContain("real home"); // no throwaway root named: refused
+  });
   test("makeHolderFolders, mkdirNoLinks and ensureEmptyFile make nothing there", () => {
     try {
       expect(makeHolderFolders([join(probe, "item")], [account])).toEqual([]);
