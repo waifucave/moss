@@ -2,7 +2,7 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.92";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.93";
 /**
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that
@@ -11,7 +11,10 @@ export const REQUIRED_WINTER_AGENT_SDK = "0.0.92";
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.92 (2026-11-28): on Linux a write root inside one whose walk can't finish stays writable when its own
+/** Bumped to 0.0.93 (2026-12-01): a round's concurrent calls start their PreToolUse hooks together (a call's hook can
+ *  fire for a call the round then drops, and hooks of different calls overlap), every MCP tools/call carries its call id
+ *  as `_meta["clover/toolUseId"]` (`servers.ts` takes it there), and Read refuses a file with a NUL byte as not text.
+ *  Earlier: bumped to 0.0.92 (2026-11-28): on Linux a write root inside one whose walk can't finish stays writable when its own
  *  walk covered it (the bot's project under a huge home folder), the roots a command couldn't write are said on every
  *  command (exit 0 too) in Bash's note outside the output cap, the end sweep covers a kept root inside a dropped swept
  *  folder, and a root bound back under a read-denied folder gets its denies mounted again after it.

@@ -249,7 +249,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // v0.0.90 v0.0.91 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.91 → 0.0.92 (Linux: an inner root kept writable, the not-writable line on every command, mounts re-applied):
     // `git diff v0.0.91 v0.0.92 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.92");
+    // 0.0.92 → 0.0.93 (a round's hooks start together, the call id in MCP _meta, Read's not-text refusal): `git diff
+    // v0.0.92 v0.0.93 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.93");
   });
 
 

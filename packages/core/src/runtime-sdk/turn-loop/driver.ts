@@ -58,7 +58,7 @@ import { modelProviderKey } from "../model-plugins";
 import { mossSessions } from "../sessions";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
-import { coreToolsServer, routedMcpServer, type BotMcpServer, type CallIds, type CoreToolDef, type McpRunner } from "./servers";
+import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
 import { embeddedSessionOptions, fillProvider } from "./embedded-session";
@@ -693,8 +693,6 @@ export class BotSessionDriver implements SessionDriver {
   readonly #promptHolds = new Set<{ release: AbortController; why?: "interrupt" | "closing" }>();
   /** The records a `message.out` hook holds back, in order. */
   #recordChain: Promise<void> = Promise.resolve();
-  /** The ids of the tool calls starting, by `mcp__<server>__<tool>`, oldest first (`CallIds`). */
-  readonly #callIds = new Map<string, string[]>();
 
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
     this.#ctx = ctx;
@@ -799,14 +797,6 @@ export class BotSessionDriver implements SessionDriver {
     return this.#ctx.mayAct() ? undefined : "Stopped: this computer no longer runs the bot.";
   }
 
-  /** A queued MCP call id the runtime won't use: its call was refused or failed before it reached the router. */
-  #dropCallId(name: string, id: string | undefined): void {
-    if (id === undefined || !name.startsWith("mcp__")) return;
-    const q = this.#callIds.get(name);
-    const i = q?.indexOf(id) ?? -1;
-    if (q !== undefined && i >= 0) q.splice(i, 1);
-  }
-
   /** The approval check, then the pause and the lease again (review B1): the switch may have come on, or the lease
    *  gone, while the card was open, and an allow given then must not run the call. */
   #gatedCanUseTool(inner: CanUseTool): CanUseTool {
@@ -836,13 +826,9 @@ export class BotSessionDriver implements SessionDriver {
         return { behavior: "deny", message: "This call names another computer's path and wasn't run there; try it again." };
       }
       const r = await inner(name, input, opts);
-      if (r === null || r.behavior !== "allow") {
-        this.#dropCallId(name, opts.toolUseID);
-        return r;
-      }
+      if (r === null || r.behavior !== "allow") return r;
       const stop = await this.#gate(opts.signal);
       if (stop === undefined) return r;
-      this.#dropCallId(name, opts.toolUseID);
       return { behavior: "deny", message: stop };
     };
   }
@@ -1169,13 +1155,6 @@ export class BotSessionDriver implements SessionDriver {
         },
       };
     }
-    // The call id the router gets, queued only for a call that goes on; a refusal after this drops it
-    // (`#gatedCanUseTool`, `PostToolUseFailure`), so the next call of the tool never takes a stale one (review S1).
-    if (name.startsWith("mcp__") && callId !== "") {
-      const q = this.#callIds.get(name) ?? [];
-      q.push(callId);
-      this.#callIds.set(name, q);
-    }
     const changed = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
     // Windows (lane WS9): a file tool's path in the disk's one spelling (`windowsFileToolInput`), so the runtime's
     // read-before-edit check keys a Read and the Edit of the same file alike, whatever spellings the model used. The very
@@ -1197,7 +1176,6 @@ export class BotSessionDriver implements SessionDriver {
   async #postTool(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
     const input = raw as ToolUseInput;
     const name = input.tool_name ?? "";
-    this.#dropCallId(name, input.tool_use_id ?? toolUseId);
     this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
     // A Read of another computer's picture or PDF, run on this computer's copy: the copy goes now, and the result names
     // the file the model asked for, never the copy (a picture's result is its image alone; the text is the PDF note).
@@ -1241,7 +1219,6 @@ export class BotSessionDriver implements SessionDriver {
     const failed: HookCallbackMatcher = {
       hooks: [async (raw, toolUseId) => {
         const input = raw as ToolUseInput;
-        this.#dropCallId(input.tool_name ?? "", input.tool_use_id ?? toolUseId);
         this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
         this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
         // A failed Read of a copy: the runtime keeps its own error text (a failure's output can't be replaced), so the
@@ -1294,13 +1271,6 @@ export class BotSessionDriver implements SessionDriver {
     for (const name of now ?? []) if (!before.has(name)) this.#d.pluginDrops!.dropped(name, this.#ctx.botId);
   }
 
-  readonly #callIdSource: CallIds = {
-    take: (server, tool) => {
-      const q = this.#callIds.get(`mcp__${server}__${tool}`);
-      return q?.shift();
-    },
-  };
-
   async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined }): Promise<Incarnation> {
     const ctx = this.#ctx;
     const bot = ctx.current();
@@ -1348,7 +1318,7 @@ export class BotSessionDriver implements SessionDriver {
         if (server.server === "moss_core" || mcpServers[server.server] !== undefined) continue;
         for (const t of server.tools) if (t.title !== undefined) titles.set(`mcp__${server.server}__${t.name}`, t.title);
         mcpServers[server.server] = routedMcpServer({
-          server, runner: this.#d.mcp.runner, session: ctx.sessionId, as: ctx.caller, callIds: this.#callIdSource, displays,
+          server, runner: this.#d.mcp.runner, session: ctx.sessionId, as: ctx.caller, displays,
           here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
           apps: this.#appsFor(ctx, origin, server, apps),
           ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
@@ -1446,7 +1416,6 @@ export class BotSessionDriver implements SessionDriver {
     const doors: PageCallDoors = {
       preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
       postTool: (raw, id, signal) => this.#postTool(raw, id, signal),
-      dropCallId: (name, id) => this.#dropCallId(name, id),
       canUse: (pageCtx) => this.#gatedCanUseTool(this.#d.canUseTool(pageCtx, origin)),
       here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
     };
@@ -1942,7 +1911,6 @@ export class BotSessionDriver implements SessionDriver {
       this.#log(`bot driver ${session}: releasing holds failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     await this.#hooks.turnEnd(this.#hookSession, end.text, turnOutcomeOf(end.reason)).catch(() => {});
-    this.#callIds.clear();
   }
 
   async interrupt(): Promise<void> {
