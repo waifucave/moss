@@ -196,7 +196,9 @@ describe("the pill's shape holds between a press and its release", () => {
     act(() => { fireEvent.pointerUp(circle); });
     act(() => { fireEvent.click(circle); });
     expect(sent).toEqual([draft]);
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    // The widening the press queued never re-opens the pill after the send: it ends compact.
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(stage.getAttribute("data-presentation")).toBe("compact");
   });
 
   test("the widening a press asked for goes ahead after the release; with no press down it is at once", async () => {
@@ -213,7 +215,7 @@ describe("the pill's shape holds between a press and its release", () => {
     expect(stage.getAttribute("data-presentation")).toBe("compact");
     const before = windows.at(-1)!.bounds;
     act(() => { fireEvent.pointerDown(field); });
-    act(() => { fireEvent.focus(field); });
+    act(() => { field.focus(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(stage.getAttribute("data-presentation")).toBe("compact");
     expect(windows.at(-1)!.bounds).toEqual(before);
@@ -222,4 +224,46 @@ describe("the pill's shape holds between a press and its release", () => {
     expect(stage.getAttribute("data-presentation")).toBe("expanded");
     expect(windows.at(-1)!.bounds.width).toBeGreaterThan(before.width);
   });
+
+  const held = async () => {
+    const { host, windows } = fakeHost();
+    const r = render(<PillSurface environment={WINDOWS} host={host} target={{ id: "bot:alpha", name: "Alpha" }} reducedMotion />);
+    await act(async () => {});
+    const stage = r.container.querySelector(".clp-stage")!;
+    const field = r.container.querySelector("textarea")!;
+    const pending = () => stage.getAttribute("data-presentation");
+    return { stage, field, windows, pending, doc: r.container.ownerDocument };
+  };
+  const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+  test("a cancelled press, the window losing focus, a key, or a move with no button down each end the hold: the queued widening goes ahead", async () => {
+    for (const end of ["pointercancel", "blur", "keydown", "pointermove"] as const) {
+      const t = await held();
+      act(() => { fireEvent.pointerDown(t.field); });
+      act(() => { fireEvent.focus(t.field); });
+      await wait(20);
+      expect([end, t.pending()]).toEqual([end, "compact"]);
+      // The field really has the focus when the queue runs (focus is what the widening is for).
+      t.field.focus();
+      act(() => {
+        if (end === "blur") fireEvent.blur(t.doc.defaultView!);
+        else if (end === "pointermove") fireEvent(t.doc, new MouseEvent("pointermove", { bubbles: true, buttons: 0 }));
+        else if (end === "keydown") fireEvent.keyDown(t.field, { key: "Shift" });
+        else fireEvent(t.doc, new Event("pointercancel", { bubbles: true }));
+      });
+      await wait(30);
+      expect([end, t.pending()]).toEqual([end, "expanded"]);
+    }
+  });
+
+  test("a press whose release never comes is let go after a second: nothing stays queued behind it", async () => {
+    const t = await held();
+    act(() => { fireEvent.pointerDown(t.field); });
+    t.field.focus();
+    act(() => { fireEvent.focus(t.field); });
+    await wait(200);
+    expect(t.pending()).toBe("compact");
+    await wait(1_100);
+    expect(t.pending()).toBe("expanded");
+  }, 10_000);
 });
