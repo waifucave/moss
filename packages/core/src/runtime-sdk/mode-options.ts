@@ -17,7 +17,7 @@ import {
 } from "@waifucave/clover-agent-sdk";
 import { escapeRulePath, escapeSandboxGlobPath, PROTECTED_ITEM_DIRS, RESUME_STAGING_PREFIX, type CredentialPresence } from "./host";
 import { EXA_API_KEY_SECRET } from "../agent/exa-key";
-import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, trustRecordFile } from "../agent/paths";
+import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, storeProjectsDir, trustRecordFile } from "../agent/paths";
 import { memoryProjectKeyFor, repoRootFor } from "../agent/memory-dir";
 import { projectWalk } from "./project-walk";
 import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, ownHomeConfigDenies, strictlyInside, type HomeReadSandbox } from "./turn-loop/home-deny";
@@ -1032,6 +1032,11 @@ export function protectedHomeDenyWrite(home: string, userHome?: string): string[
   for (const base of new Set([sdkHomeFor(home), storeHomeFor(home)])) {
     for (const kind of PROTECTED_ITEM_DIRS) out.push(join(base, kind));
     out.push(join(base, "MOSS.md"));
+    // The controller's ruling on lane XC's inventory: what the runtime keeps in its home and loads later, which a
+    // session's Bash has no business writing (reachable when a working directory holds the MOSS home): the workflows
+    // (code the runtime runs later, under the workflow worker's profile), and its tasks and teams state. The memories
+    // (`agent-memory`, `projects/<key>/memory`) stay writable, as designed.
+    out.push(join(base, "workflows"), join(base, "tasks"), join(base, "teams"));
   }
   // The #301 review's ruling: shell start files, login items, SSH's rc and keys, and the coding agents' sandbox
   // settings: a sandboxed Bash never writes them; a write tool gets the protected card (`persistencePaths`).
@@ -1237,11 +1242,17 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
   // the glob's own. Child-only: the literal list feeds the fences that compare real paths.
   const anyDepth = [...new Set([...(cwd ? [cwd] : []), ...extraDirs])]
     .flatMap((dir) => ANY_DEPTH_PROJECT_KINDS.map((kind) => `${escapeSandboxGlobPath(dir)}/**/.moss/${kind}`));
+  // Every session's transcripts in the project store (the controller's ruling: a Bash whose working directory holds the
+  // MOSS home could forge ANOTHER session's history, loaded as real conversation on resume). By pattern, so each key's
+  // `memory/` stays writable; the runtime writes its own transcript outside the sandbox. macOS matches it live; Linux's
+  // runtime holds the transcripts there when the command starts (one made during the command isn't held: a new
+  // session's, never one a session already has).
+  const transcripts = [`${escapeSandboxGlobPath(storeProjectsDir(home))}/**/*.jsonl`];
   return {
     ...literal,
     filesystem: {
       ...fs,
-      ...(fs.denyWrite === undefined ? {} : { denyWrite: [...new Set([...fs.denyWrite.map(escapeSandboxGlobPath), ...anyDepth])] }),
+      ...(fs.denyWrite === undefined ? {} : { denyWrite: [...new Set([...fs.denyWrite.map(escapeSandboxGlobPath), ...anyDepth, ...transcripts])] }),
       ...(fs.denyRead === undefined ? {} : { denyRead: [...new Set([...fs.denyRead.map(escapeSandboxGlobPath),
         ...hostStorageReadPatterns(home).filter(({ tail }) => tail !== "**").map(({ root, tail }) => `${escapeSandboxGlobPath(root)}/${tail}`),
         // The home's default-deny, child-only like the any-depth fence: the literal list above feeds the fences that

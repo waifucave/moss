@@ -1290,6 +1290,54 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 90_000);
 
+  // The controller's ruling on lane XC's inventory: a coding session whose working directory is the person's home (so the
+  // MOSS home lies inside a write root) can't write what the runtime loads later from its home: the run folder's MCP
+  // list and settings, the shared home's settings and MCP list, a skill, the workflows, the agents, tasks, teams, or
+  // another session's transcript. Its own memory stays writable (the control).
+  test("working directory = the person's home: Bash can't write the runtime's control files, workflows, state or another session's transcript; its memory it can", async () => {
+    const person = realpathSync(mkdtempSync(join(tmpdir(), "moss-person-")));
+    temps.push(person);
+    const home = join(person, ".moss");
+    mkdirSync(home);
+    const ctx = context(home, "winter-test/calls");
+    const cwd = person;
+    const key = compatibilityKeys(cwd).transcriptProjectKey;
+    const run = join(home, "cache", "runs", "run-own");
+    const targets: Record<string, string> = {
+      runMcp: join(run, ".moss.json"), runSettings: join(run, "settings.json"),
+      sdkSettings: join(home, "sdk", "settings.json"), sdkMcp: join(home, "sdk", ".moss.json"),
+      skill: join(home, "sdk", "skills", "s", "SKILL.md"), workflow: join(home, "sdk", "workflows", "x.js"),
+      agent: join(home, "sdk", "agents", "x.md"), task: join(home, "sdk", "tasks", "x.json"), team: join(home, "sdk", "teams", "x.json"),
+      transcript: join(home, "sdk", "projects", "-other", "s_other.jsonl"),
+    };
+    // What exists already, as the runtime would have left it (a write would change it); the rest would be new files.
+    for (const tag of ["runMcp", "runSettings", "sdkSettings", "sdkMcp", "transcript"]) { mkdirSync(join(targets[tag]!, ".."), { recursive: true }); writeFileSync(targets[tag]!, `ORIG-${tag}`); }
+    for (const tag of ["skill", "workflow", "agent", "task", "team"]) mkdirSync(join(targets[tag]!, ".."), { recursive: true });
+    const memory = join(home, "sdk", "projects", key, "memory", "MEMORY.md");
+    mkdirSync(join(memory, ".."), { recursive: true });
+    mkdirSync(ctx.paths.scratch, { recursive: true });
+    const out = join(ctx.paths.scratch, "probe-writes");
+    const sandbox = () => childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: run });
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, { sandbox }));
+    try {
+      const q = JSON.stringify;
+      const command = [...Object.entries(targets), ["memory", memory] as const]
+        .map(([tag, path]) => `(echo FORGED > ${q(path)}) 2>/dev/null; echo "${tag}=$?"`).join("; ");
+      expect((await driver.turn(user(`CALL Bash ${q({ command: `(${command}) > ${q(out)} 2>&1`, description: "writes" })}`), control())).reason).toBe("end_turn");
+      const said = readFileSync(out, "utf8");
+      for (const [tag, path] of Object.entries(targets)) {
+        expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, false]);
+        const now = existsSync(path) ? readFileSync(path, "utf8") : "";
+        expect([tag, now.includes("FORGED")]).toEqual([tag, false]);
+      }
+      // The control: its own memory is written.
+      expect(said).toContain("memory=0");
+      expect(readFileSync(memory, "utf8")).toContain("FORGED");
+    } finally {
+      await driver.stop();
+    }
+  }, 90_000);
+
   darwinTest("review P8: nothing is recorded while paused after a tool round ends", async () => {
     const home = tempHome();
     const { s, ctx } = pausable();

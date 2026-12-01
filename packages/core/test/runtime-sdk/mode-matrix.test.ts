@@ -550,6 +550,8 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
     // store home IS the shared runtime home (`sdk/`), so the list names it once (router 0.0.11 added the
     // `<home>/…` duplicates of these five).
     "/h/sdk/skills", "/h/sdk/commands", "/h/sdk/rules", "/h/sdk/output-styles", "/h/sdk/MOSS.md",
+    // Lane XC's inventory (the controller's ruling): the runtime's workflows, tasks and teams in its home.
+    "/h/sdk/workflows", "/h/sdk/tasks", "/h/sdk/teams",
     // The #301 review: where a file runs later outside any sandbox, and the coding agents' sandbox settings.
     ...persistencePaths(),
     // the links on the way to them, each as a glob of its own name (a runner's `~/.ghcup`, a stow home's `~/.config/git`)
@@ -560,6 +562,8 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
     ...["mcp.json", "settings.json", "settings.local.json", "agents", "skills", "commands", "rules", "output-styles"].map((f) => `/repo/${OLD_PROJECT_DIR}/${f}`),
     // R.3 I-4: the any-depth project fence (child-only; `sandboxConfigFor`'s literal list has none).
     "/repo/**/.moss/skills", "/repo/**/.moss/commands", "/repo/**/.moss/rules", "/repo/**/.moss/output-styles", "/repo/**/.moss/agents",
+    // Every session's transcripts in the project store, by pattern (each key's memory/ stays writable).
+    "/h/sdk/projects/**/*.jsonl",
   ]);
   // The run folder, the runtimes (Task 17: model-denied, 8a) and (WS-21 spec §7.1) the user's MCP server list; then
   // the home's default-deny (`codeSessionHomeDenyRead`: the owner's November 6 ruling and #347's review), and nothing
@@ -570,9 +574,9 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
   expect(homeRead.denyRead).toContain("/h");
   expect(sb.filesystem!.allowRead).toEqual(homeRead.allowRead);
   expect(sb.filesystem!.denyRead!.slice(0, 3)).toEqual(["/h/run", "/h/runtimes", "/h/sdk/.moss.json"]);
-  // Write denials stay literal but for the any-depth project fence.
+  // Write denials stay literal but for the any-depth project fence and the transcripts' pattern.
   for (const p of sb.filesystem!.denyWrite!) {
-    const anyDepth = /^\/repo\/\*\*\/\.moss\/(?:skills|commands|rules|output-styles|agents)$/.test(p);
+    const anyDepth = /^\/repo\/\*\*\/\.moss\/(?:skills|commands|rules|output-styles|agents)$/.test(p) || p === "/h/sdk/projects/**/*.jsonl";
     if (persistenceLinkHolds().includes(p)) continue; // a link held under its own name is a glob by design (`linkHoldGlob`)
     expect({ p, glob: p.includes("*") }).toEqual({ p, glob: anyDepth });
   }
