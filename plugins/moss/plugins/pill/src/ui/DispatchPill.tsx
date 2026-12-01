@@ -172,9 +172,11 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
     };
     const down = () => {
       pointerHeld.current = true;
-      // A release a context menu or the system swallowed never comes: the hold is bounded.
+      // A release a context menu or the system swallowed never comes: the hold is bounded. The bound ends only the "held" state, and
+      // leaves what is owed undecided: a person still holding the button gets no widening under the pointer; it is decided at the real
+      // release or at the next event that says the pointer is up (a key, a move with no button, a cancel, a blur, the next press).
       if (holdTimer.current !== undefined) clearTimeout(holdTimer.current);
-      holdTimer.current = setTimeout(up, PRESS_HOLD_MAX_MS);
+      holdTimer.current = setTimeout(() => { holdTimer.current = undefined; pointerHeld.current = false; }, PRESS_HOLD_MAX_MS);
     };
     const move = (e: Event) => { if ((e as PointerEvent).buttons === 0) up(); };
     doc.addEventListener("pointerdown", down, true);

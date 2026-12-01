@@ -3,7 +3,7 @@
 // (the runtime under its own name) that holds the token and says hello as the host is refused without touching the real host's start.
 // It runs in the tree job on Windows and Linux (Windows through OpenProcess + QueryFullProcessImageNameW), and is a no-op on macOS.
 import { afterAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppInstallRecord } from "@waifucave/moss-protocol";
@@ -16,6 +16,7 @@ import { hostImageCheck } from "../../src/host/host-image";
 import { fileIdentity, peerImageIdentity } from "../../src/platform/image-identity";
 import type { MossConn } from "../../src/ipc/moss";
 import { hostExecutables } from "../../src/platform/login/host-exe";
+import { recordedHostPid } from "../../src/host/world";
 
 const os = process.platform === "win32" ? "win32" : process.platform === "linux" ? "linux" : "darwin";
 const temps: string[] = [];
@@ -152,6 +153,57 @@ describe("a host.ready is the installed host's own program", () => {
     held = null;
     expect(await call(conn(hostPid))).toEqual({ ok: true });
     expect(supervisor.status().state).toBe("running");
+  }, 30_000);
+
+  test("an update in place on Linux: the old host (its file replaced) reconnects to the restarted engine, is refused and ended; the current host is taken", async () => {
+    if (os !== "linux") return; // Windows stops the host before it replaces the file (the installer's step), proven by the installer job
+    const { exe, home, folder } = install();
+    const oldHost = Bun.spawn([exe, "-e", 'console.log("up"); setTimeout(() => {}, 60000)'], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+    kids.push(oldHost);
+    expect(new TextDecoder().decode((await oldHost.stdout.getReader().read()).value)).toContain("up");
+    // The engine had accepted it: its pid is on disk in the home, which an engine restart keeps.
+    writeFileSync(join(home, "host.pid"), String(oldHost.pid));
+    const next = join(folder, "next");
+    copyFileSync(process.execPath, next);
+    renameSync(next, exe); // the update: a new file at the path, the old program still running from the old one
+    expect(recordedHostPid(home)).toBe(oldHost.pid);
+    const supervisor = new EngineHostSupervisor({ clock: new FakeClock(), world: new FakeHostWorld() });
+    const lines: string[] = [];
+    const ask = async () => ({ ok: true });
+    // The restarted engine: a new door, the real kill, the recorded pid as the holder.
+    const door = hostDoor({
+      supervisor, frames: new EngineTabFrames({ connections: () => [], ask, viewport: () => undefined, now: () => 1 }), ask, now: () => 1, lockPid: () => null,
+      emit: () => {}, midWork: () => ({ turns: 0, agents: 0, routines: 0 }), openApp: async () => {}, quitEverything: () => {}, tab: () => undefined, log: (l) => lines.push(l),
+      hostImage: hostImageCheck({ home, os, dist: true, env: {} }),
+      heldHostPid: () => recordedHostPid(home), endHost: (pid) => { process.kill(pid); },
+    });
+    const conn = (pid: number): MossConn => ({
+      connId: pid, role: "app", caller: { kind: "user", client: "app" } as MossConn["caller"], features: [], clientName: "host", surface: "host", program: "host",
+      areas: new Set(), follows: new Map(), send: () => "1", notify: () => {}, peerPid: pid, peerImageId: peerImageIdentity(pid, os)!,
+    });
+    const ready = { release: "1.111.1", bundlePath: "/x", safeMode: false, parts: { surfaces: 1, background: 0, tabs: [] } };
+    await expect(Promise.resolve().then(() => door.handlers["host.ready"]!(conn(oldHost.pid), ready))).rejects.toThrow("installed host program's alone");
+    await oldHost.exited;
+    expect(oldHost.killed || oldHost.exitCode !== 0).toBe(true);
+    // The engine starts the current host (the new file); its ready is taken.
+    const current = await run(exe);
+    expect(await Promise.resolve().then(() => door.handlers["host.ready"]!(conn(current), ready))).toEqual({ ok: true });
+  }, 30_000);
+
+  test("a name that was queried is not a place it was moved to: a program whose image folder is now a link elsewhere has no identity (Windows: a junction)", async () => {
+    if (os !== "win32") return;
+    const { exe, folder, root } = install();
+    const pid = await run(exe);
+    const direct = peerImageIdentity(pid, os);
+    expect(direct).toBe(fileIdentity(exe));
+    // Swap the folder: the running program's name now leads, through a junction, to another file; the image NAME still reads the old path.
+    const away = join(root, "away");
+    const other = join(root, "other");
+    mkdirSync(other, { recursive: true });
+    copyFileSync(process.execPath, join(other, "MOSS Code.exe"));
+    renameSync(folder, away);
+    symlinkSync(other, folder, "junction");
+    expect(peerImageIdentity(pid, os)).toBeNull();
   }, 30_000);
 
   test("the verdicts, with identities given (every OS runs this row): macOS is the signed program's, Linux and Windows the installed file's", () => {

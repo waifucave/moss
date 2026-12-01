@@ -1,3 +1,6 @@
+// Not done on purpose: Linux `SO_PEERPIDFD` + `pidfd_send_signal` (a pid handle that cannot be reused). The pid is read from the socket at
+// the hello and the identity is kept on the connection; an old holder is ended only when it is the very peer of a live connection that
+// the recorded pid names, so a reused pid needs the peer to exit and another process to take its pid inside that call. Bun has no pidfd door.
 // A process's program as a FILE IDENTITY (volume and file number), never a path. A path is how the peer sees it: on Linux a stand-in in an
 // unprivileged user namespace can bind-mount its own program over the installed path, and Windows spells one file by case, 8.3 names and
 // junctions. The kernel's own answer is the file the process runs:
@@ -5,7 +8,7 @@
 //   Windows  the image path `QueryFullProcessImageNameW` gives (`processIdentity`, win-pipe.ts), opened by the engine and read as a file
 //            id (`stat` on Windows reports the volume serial and the file index, `GetFileInformationByHandle`'s).
 // The engine compares it with the same identity of each installed executable it stats itself.
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import type { DaemonPlatform } from "./transport";
 import { processIdentity } from "./win-pipe";
 
@@ -23,7 +26,20 @@ export function peerImageIdentity(pid: number | null | undefined, os: DaemonPlat
   if (os === "linux") return fileIdentity(`/proc/${pid}/exe`);
   if (os === "win32") {
     const image = processIdentity(pid)?.image;
-    return image === undefined ? null : fileIdentity(image);
+    if (image === undefined) return null;
+    // `QueryFullProcessImageNameW` gives the NAME the image had when the process was created, and a name can be made to point elsewhere
+    // afterwards (a folder renamed away and a junction put at its place). The name is taken only when opening it ends at the very same
+    // place: its final path (`GetFinalPathNameByHandleW`, what `realpathSync.native` returns) is the queried name, folded.
+    let real: string;
+    try { real = realpathSync.native(image); } catch { return null; }
+    if (!sameWindowsPath(real, image)) return null;
+    return fileIdentity(image);
   }
   return null;
+}
+
+/** Two Windows paths as the same place by spelling: `\\?\` prefix, slashes and case folded. */
+export function sameWindowsPath(a: string, b: string): boolean {
+  const fold = (p: string) => p.replace(/^\\\\\?\\/, "").replace(/\//g, "\\").toLowerCase();
+  return fold(a) === fold(b);
 }

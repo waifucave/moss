@@ -695,6 +695,12 @@ jobs:
           grep -q "^sandbox: refused: a fenced process can't be started here: Your bots' commands can't run here: Ubuntu restricts the user namespaces MOSS's sandbox needs (kernel.apparmor_restrict_unprivileged_userns), and the AppImage can't install the AppArmor profile that allows them. Install MOSS from the .deb package, which adds that profile, restricted as Ubuntu's own is. More: https://moss.waifucave.com/docs/security/" "$RUNNER_TEMP/appimage.txt" || { echo "::error::the AppImage engine's refusal is not the .deb sentence"; status=1; }
           ! grep -q 'sudo' "$RUNNER_TEMP/appimage.txt" || { echo "::error::the refusal carries a root command"; status=1; }
           unset MOSS_HOME
+          # Who can say `host.ready` for an AppImage launch (the host.ready identity check): the app records the .AppImage FILE as its
+          # bundlePath, so no installed host executable is known and a release build refuses every host.ready. Printed, not asserted: the
+          # fact the person's AppImage run rests on (no host: no tray, pill, island or browser views, as before this check).
+          fact="$(mktemp -d)"; mkdir -p "$fact/apps"
+          printf '{"record":1,"program":"code","bundlePath":"%s","release":"0.0.0","carries":{"engine":true,"host":true},"seenAt":1}\n' "$appimage" > "$fact/apps/code.json"
+          bun -e 'const { hostExecutables } = await import("./packages/core/src/platform/login/host-exe"); const { hostImageCheck } = await import("./packages/core/src/host/host-image"); const h = process.argv[1]!; const known = hostExecutables(h, "linux"); console.log("appimage-host: known installed host executables:", JSON.stringify(known)); console.log("appimage-host: verdict for the AppImage file as a peer:", JSON.stringify(hostImageCheck({ home: h, os: "linux", dist: true, env: {} })("1:1")));' "$fact"
           exit $status
 
       # The two x64 debs, for `stock-ubuntu-26` (the same proof on a real 26.04 kernel, which this 24.04 runner can't give).

@@ -256,14 +256,38 @@ describe("the pill's shape holds between a press and its release", () => {
     }
   });
 
-  test("a press whose release never comes is let go after a second: nothing stays queued behind it", async () => {
+  test("a press whose release never comes is let go after a second: what it owed waits for the next event that says the pointer is up", async () => {
     const t = await held();
     act(() => { fireEvent.pointerDown(t.field); });
     t.field.focus();
     act(() => { fireEvent.focus(t.field); });
-    await wait(200);
-    expect(t.pending()).toBe("compact");
     await wait(1_100);
+    // The bound ends only the held state: nothing is decided under a pointer that may still be down.
+    expect(t.pending()).toBe("compact");
+    act(() => { fireEvent.keyDown(t.field, { key: "Shift" }); });
+    await wait(30);
     expect(t.pending()).toBe("expanded");
+  }, 10_000);
+
+  test("a slow press, held past the bound on the Send circle: the shape and the window hold, then the release and the click send", async () => {
+    const { host, windows } = fakeHost();
+    const sent: string[] = [];
+    const r = render(<PillSurface environment={WINDOWS} host={host} target={{ id: "bot:alpha", name: "Alpha" }} reducedMotion draft={draft} onDraft={() => {}} onSend={(x) => { sent.push(x); return Promise.resolve(); }} />);
+    await act(async () => {});
+    const stage = r.container.querySelector(".clp-stage")!;
+    const circle = r.container.querySelector("button.clp-circle")!;
+    const field = r.container.querySelector("textarea")!;
+    const bounds = windows.at(-1)!.bounds;
+    act(() => { fireEvent.pointerDown(circle); });
+    field.focus();
+    act(() => { fireEvent.focus(field); });
+    await wait(1_300);
+    expect(stage.getAttribute("data-presentation")).toBe("compact");
+    expect(windows.at(-1)!.bounds).toEqual(bounds);
+    act(() => { fireEvent.pointerUp(circle); });
+    act(() => { fireEvent.click(circle); });
+    expect(sent).toEqual([draft]);
+    await wait(30);
+    expect(stage.getAttribute("data-presentation")).toBe("compact");
   }, 10_000);
 });

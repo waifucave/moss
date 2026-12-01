@@ -3,7 +3,7 @@
 // `host.adopt`, `host.safeMode`, `host.tab.input`, `host.front`), and tells the engine before it leaves on purpose (`host.exiting`).
 // Its menu's "stop everything" asks the engine (`host.menu`), which says what is mid-work before it acts. The main
 // process gives the deps; nothing here imports Electron (test/host-runtime.test.ts).
-import { HOST_METHODS, type HostExitReason, type HostParts, type MidWork, type TabInputEvent } from "@waifucave/moss-protocol";
+import { HOST_METHODS, MOSS_ERR, type HostExitReason, type HostParts, type MidWork, type TabInputEvent } from "@waifucave/moss-protocol";
 
 export interface HostClient {
   request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T>;
@@ -73,12 +73,15 @@ export function installHostHandlers(pair: HandlerHost, d: HostRuntimeDeps): void
 }
 
 /** `host.ready` on a new connection: what it runs, from which copy, in safe mode or not. */
-export async function sayHostReady(client: HostClient, d: Pick<HostRuntimeDeps, "release" | "bundlePath" | "safeMode" | "parts" | "log">): Promise<void> {
+export async function sayHostReady(client: HostClient, d: Pick<HostRuntimeDeps, "release" | "bundlePath" | "safeMode" | "parts" | "log"> & Partial<Pick<HostRuntimeDeps, "leave">>): Promise<void> {
   try {
     await client.request(HOST_METHODS.hostReady.name, { release: d.release, bundlePath: d.bundlePath, safeMode: d.safeMode, parts: d.parts() }, 10_000);
     d.log(`host: ready${d.safeMode ? " (safe mode)" : ""}`);
   } catch (err) {
     d.log(`host: host.ready was refused (${err instanceof Error ? err.message.slice(0, 160) : "no answer"})`);
+    // The engine refuses a host that is not the installed program (an old one from before an update, whose file is replaced): it
+    // gets no place, and a program that is refused for what it is stays refused. It leaves, and the engine starts the current one.
+    if ((err as { code?: unknown } | null)?.code === MOSS_ERR.PROCESS_REFUSED) { d.log("host: this program is not the installed host; leaving"); d.leave?.(); }
   }
 }
 
