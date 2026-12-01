@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { win32 } from "node:path";
 import { credentialPlaces, SRT_WIN_PROTECTED, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
 import { windowsRoots } from "../../src/fence/win-fenced";
+import { SRT_WIN_COMMIT } from "../../src/fence/win-sandbox";
 
 const HOME = "C:\\Users\\me";
 type Kind = "folder" | "file" | "link" | "other";
@@ -63,6 +64,8 @@ describe("withoutCredentialHolders", () => {
   });
 
   test("srt-win's own list is in: its dot-folders, its files under them, the registry hive by pattern", () => {
+    // Read from srt-win's source at this pin: a new pin reads BUILT_IN again (this line fails until then).
+    expect(SRT_WIN_COMMIT).toBe("c40cf14a65d025e3cd27f071f13a73c12b3b1f92");
     for (const rel of [".netlify", ".vercel", ".wrangler", ".claude", ".config\\configstore", ".pulumi\\credentials.json", "NTUSER.DAT*", "AppData\\Local\\sandbox-runtime"]) expect(SRT_WIN_PROTECTED).toContain(rel);
     const list = tree({ [j(".pulumi")]: { plugins: "folder", "credentials.json": "file" }, [j(".config")]: { configstore: "folder", nvim: "folder" } });
     expect(withoutCredentialHolders([j(".pulumi"), j(".config"), j(".netlify"), j("NTUSER.DAT.LOG1")], places, { list })).toEqual([j(".pulumi", "plugins"), j(".config", "nvim")]);

@@ -1035,10 +1035,20 @@ export function winFencedSpawner(o: {
         const session = r.who.caller.kind === "session" ? r.who.caller.sessionId : "shared";
         const sessionTemp = win32.join(fence.temp, `moss-${session.replace(/[^A-Za-z0-9._-]/g, "_")}`);
         try { mkdirSync(sessionTemp, { recursive: true }); } catch { /* the grant below reports it */ }
+        // A dot-folder of the home as a root (the fully automatic level writes the home out entry by entry): the exclusions
+        // srt-win has IN FORCE are read too, since it keeps every one ever granted, another engine's home's included (a
+        // second MOSS home on this account is such a dot-folder). Unreadable: none added (srt-win's own check still
+        // refuses the command, and nothing is granted).
+        const dotRoots = drawn.writeRoots.some((x) => fold(win32.dirname(x)) === fold(fence.home) && win32.basename(x).startsWith("."));
+        const inForce = dotRoots ? await (async () => {
+          const st = await deps.exec([deps.launcher, "profile", "status"], { timeoutMs: 30_000 });
+          return st.code === 0 ? parseProfileExclusions(st.stdout) : [];
+        })() : [];
         const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp,
           homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: [] }),
-          // What this fence asks srt-win to exclude (it keeps each one recorded once granted, existing or not).
-          excluded: profileExcludeCandidates(fence) });
+          // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
+          // granted, existing or not).
+          excluded: [...profileExcludeCandidates(fence), ...inForce] });
         const plan: WinPlan = { ...drawn, writeRoots: mapped, denyReadExcept: uniq([...mapped, ...drawn.readGrants]) };
         // The caller's own folders exist before they are granted: a root must be on the disk to carry its ACE.
         for (const root of plan.writeRoots) {

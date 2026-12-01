@@ -124,7 +124,8 @@ if ($Pass -ne "session0") {
 }
 # 2. As a password startup task runs it ("whether the user is logged on or not"): Session 0 (spec §14.1 item 2).
 if ($Pass -ne "interactive") {
-  $code = Invoke-AsUser "e2e" $e2e 2400
+  # 3300 s (was 2400): the automatic-level file runs first (~270 s); run 46572056795's task was ended at 2400 s.
+  $code = Invoke-AsUser "e2e" $e2e 3300
   $text = Get-Content (Join-Path $ci "e2e.log") -Raw
 }
 # The uninstaller's order: the user forgets its own grants, then the administrator removes the rest.
@@ -148,7 +149,7 @@ if ($left.Count -gt 0) { Write-Output "left after forget and remove: $($left -jo
 # print "-> ok"; one refused by the fence it ran under would print the fence's own error, not srt-win's).
 function Assert-FailedClosed([string]$Text, [string]$Where, [string]$Known) {
   if ($Text -match "exit=0") { Write-Output "the fenced suite passed as the standard user $Where"; return }
-  $ran = [regex]::Matches($Text, "\[e2e\] (Bash|PowerShell) .* -> ok in") | Where-Object { $_ }
+  $ran = @([regex]::Matches($Text, "\[e2e\] (Bash|PowerShell) .* -> ok in") | Where-Object { $_ }) + @([regex]::Matches($Text, "\[auto\] [^\r\n]*: ran \(") | Where-Object { $_ })
   if ($ran.Count -gt 0) { throw "as the standard user $Where, $($ran.Count) command(s) ran although the suite failed" }
   if ($Text -notmatch [regex]::Escape($Known)) { throw "the fenced suite failed as the standard user $Where for another reason than the known one ($Known)" }
   Write-Output "::warning::as the standard user ${Where}: every launch refused, none ran ($Known); a live check"
@@ -157,6 +158,7 @@ if ($Pass -ne "session0") { Assert-FailedClosed $here "in the administrator's in
 if ($Pass -ne "interactive") {
   if ($text -notmatch "session: 0") { throw "the user's task didn't run in Session 0" }
   if ($text -notmatch "exit=0") { throw "the fenced suite failed as the standard user in Session 0 (a password startup task)" }
+  if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
   Write-Output "the fenced suite passed as the standard user in Session 0"
 }
 if ($removeCode -ne 0) { throw "remove for the standard user exited $removeCode" }

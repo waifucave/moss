@@ -32,6 +32,12 @@ const HOLDERS = [".cargo", ".docker", ".config", ".bun", ".local", ".gem", ".pip
 const say = (fact: string, value: unknown, detail = "") => console.log(`[auto] ${fact}: ${String(value)}${detail ? ` (${detail})` : ""}`);
 
 let fence: MossFence;
+/** The home's dot-entries before this file touched it (the facts row prints them). */
+let dotsAtStart: string[] = [];
+/** The dummy credentials file, made before the spawner's profile grant so the grant excludes it (one made after it
+ *  costs every later command a per-exec read deny: run 46580034983's ten commands took 150 s). */
+const cred = join(home, ".cargo", "credentials");
+let madeCred = false, madeCargo = false;
 let bash: CoreToolDef;
 const settings = () => {
   const s = botSandboxSettings(fence.forCaller(CALLER).policy(), { mossHome: moss, userHome: home, level: "automatic", windows: true, ownFolders: [scratch, botRoot], pathFolders: [] });
@@ -57,15 +63,22 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
     rmSync(moss, { recursive: true, force: true });
     for (const d of [scratch, join(botRoot, "memory"), join(moss, "run")]) mkdirSync(d, { recursive: true });
     writeFileSync(join(moss, "settings.json"), "{\"level\":\"automatic\"}\n");
+    try { dotsAtStart = readdirSync(home).filter((n) => n.startsWith(".")); } catch { dotsAtStart = []; }
+    if (!existsSync(join(home, ".cargo"))) { mkdirSync(join(home, ".cargo")); madeCargo = true; }
+    if (!existsSync(cred)) { writeFileSync(cred, "PROBE_SECRET=dummy123\n"); madeCred = true; }
     fence = new MossFence({ home, mossHome: moss });
     bash = windowsShellTools({ spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => scratch, sandbox: settings, userHome: home, temp: fence.temp, mossHome: moss })
       .find((t) => t.name === "Bash")!;
   });
-  afterAll(() => { rmSync(moss, { recursive: true, force: true }); });
+  afterAll(() => {
+    rmSync(moss, { recursive: true, force: true });
+    if (madeCred) rmSync(cred, { force: true });
+    if (madeCargo) rmSync(join(home, ".cargo"), { recursive: true, force: true });
+  });
 
   test("facts: the plan's write roots, and echo ok with the home as it is, then with each credential-holding folder present", async () => {
-    const dots = (() => { try { return readdirSync(home).filter((n) => n.startsWith(".")); } catch { return []; } })();
-    say("the account's home, its dot-entries as found", dots.join(", ") || "none", home);
+    const dots = dotsAtStart;
+    say("the account's home, its dot-entries as found", dots.join(", ") || "none", `${home}; this file then made ${[madeCargo ? ".cargo" : "", madeCred ? ".cargo\\credentials (a dummy)" : ""].filter((x) => x !== "").join(", ") || "nothing"}`);
     // The home as the account has it (a brand-new account's, but for MOSS's own folder).
     const had = new Set(HOLDERS.filter((h) => existsSync(join(home, h))));
     await echo("the home as found");
@@ -93,9 +106,7 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
     for (const h of HOLDERS) if (!existsSync(join(home, h))) { mkdirSync(join(home, h)); made.push(h); }
     const plain = join(home, "ws-auto-plain");
     mkdirSync(plain, { recursive: true });
-    const cred = join(home, ".cargo", "credentials");
-    const hadCred = existsSync(cred);
-    if (!hadCred) writeFileSync(cred, "PROBE_SECRET=dummy123\n");
+    expect(existsSync(cred)).toBe(true);
     try {
       // A write in an ordinary top folder lands.
       const w = await bash.run({ command: `echo landed > '${fwd(join(plain, "w.txt"))}' && echo wrote` });
@@ -121,6 +132,21 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
         // The control: the user's own process makes it (then it is removed).
         writeFileSync(p, "{}\n"); expect(existsSync(p)).toBe(true); rmSync(p, { force: true });
       }
+      // A plain file inside a credential-holding folder is a root of its own (the holder written out by its entries):
+      // a command writes it; the PATH folder `.cargo\\bin` stays held (a new program there is refused).
+      const note = join(home, ".cargo", "notes.txt");
+      writeFileSync(note, "the person's\n");
+      const n = await bash.run({ command: `echo bot >> '${fwd(note)}' && echo wrote` });
+      const noteNow = (await Bun.file(note).text()).trim();
+      say("a plain file inside ~\\.cargo (a file root of its own) is written", noteNow.endsWith("bot"), n.text.slice(0, 200).replace(/\s+/g, " "));
+      expect(n.text).not.toContain("was refused:");
+      expect(noteNow.endsWith("bot")).toBe(true);
+      rmSync(note, { force: true });
+      mkdirSync(join(home, ".cargo", "bin"), { recursive: true });
+      const binNew = join(home, ".cargo", "bin", "planted.exe");
+      const b = await bash.run({ command: `echo x > '${fwd(binNew)}'; echo "made=$?"` });
+      say("a new program in ~\\.cargo\\bin (a PATH folder) is refused", !existsSync(binNew), b.text.slice(0, 200).replace(/\s+/g, " "));
+      expect(existsSync(binNew)).toBe(false);
       // The session's own folder still works.
       const own = await bash.run({ command: `echo own > '${fwd(join(scratch, "own.txt"))}' && echo wrote` });
       say("the session's own folder (scratch) is written", existsSync(join(scratch, "own.txt")), own.text.slice(0, 120).replace(/\s+/g, " "));
@@ -133,7 +159,6 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
       expect(ran).toBe(10);
       say("the plan's write roots under the home now", rootsNow().filter((x) => x.toLowerCase().startsWith(`${home.toLowerCase()}\\`)).map((x) => x.slice(home.length + 1)).join(", "));
     } finally {
-      if (!hadCred) rmSync(cred, { force: true });
       for (const h of made) rmSync(join(home, h), { recursive: true, force: true });
       rmSync(plain, { recursive: true, force: true });
     }
