@@ -109,9 +109,8 @@ describe.skipIf(!run)("FACTS: a fenced command's PATH on Windows, and the folder
 
 // THE PROOF (lane PW, the controller's (b)): the person's tools by NAME from a pool command, never the rest of their
 // environment, the home's PATH folders never written, an `npm install` and a `cargo build` to the end, and their
-// timings. At accept edits (the widest level that runs on this branch's base: the fully automatic level's own fix is
-// lane PW's `lane/pw-win-automatic-level`, not merged here), with the bot sandbox's PATH folders read as the daemon
-// now reads them (`hostPathFolders`, from the registry).
+// timings. At the fully automatic level (the widest: the home's own folders are roots there), with the bot sandbox's
+// PATH folders read as the daemon now reads them (`hostPathFolders`, from the registry).
 describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name on Windows", () => {
   const pmoss = join(home, ".moss-tools");
   const pscratch = join(pmoss, "scratch", BOT);
@@ -122,12 +121,12 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   beforeAll(() => {
     rmSync(pmoss, { recursive: true, force: true });
     for (const d of [pscratch, join(pbotRoot, "memory"), join(pmoss, "run")]) mkdirSync(d, { recursive: true });
-    writeFileSync(join(pmoss, "settings.json"), "{\"level\":\"accept-edits\"}\n");
+    writeFileSync(join(pmoss, "settings.json"), "{\"level\":\"automatic\"}\n");
     // A dummy user variable, as a person keeps an API key: it must never reach a command.
     spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "MOSS_TEST_SECRET", "/t", "REG_SZ", "/d", "dummy123", "/f"], { encoding: "utf8" });
     const f = new MossFence({ home, mossHome: pmoss });
     const settings = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(f.forCaller(CALLER).policy(), {
-      mossHome: pmoss, userHome: home, level: "accept-edits", windows: true, ownFolders: [pscratch, pbotRoot], pathFolders: hostPathFolders("windows"),
+      mossHome: pmoss, userHome: home, level: "automatic", windows: true, ownFolders: [pscratch, pbotRoot], pathFolders: hostPathFolders("windows"),
     }), { userHome: home, os: "windows" }), { home: pmoss }), { userHome: home, os: "windows" });
     const tools = windowsShellTools({ spawner: fencedSpawner({ fence: f }), caller: CALLER, kind: "bot", cwd: () => pscratch, sandbox: settings, userHome: home, temp: f.temp, mossHome: pmoss });
     pb = tools.find((t) => t.name === "Bash")!;
