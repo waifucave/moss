@@ -17,3 +17,13 @@ profile ${executable}-host /opt/${sanitizedProductName}/resources/host/moss-host
 
   include if exists <local/${executable}-host>
 }
+
+# The cross-computer mount launcher (native/mount): it makes the user + mount namespace one command's live folder of
+# another computer is mounted in, then runs only bubblewrap there (by a fixed path it checks itself). The grant is for
+# this root-owned path alone: a copy of the program anywhere else is refused the namespace. Named per app (MOSS and MOSS
+# Code may both be installed, and a profile's name is the system's).
+profile ${executable}-mount /opt/${sanitizedProductName}/resources/daemon/moss-mount flags=(unconfined) {
+  userns,
+
+  include if exists <local/${executable}-mount>
+}

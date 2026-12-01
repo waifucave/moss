@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
-import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, LINK_BUILD, LINK_OUTPUT, packageArchNames, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
+import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_OUTPUT, packageArchNames, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
 import { caskFrom } from "./release-lib";
 import { windowsInstallFolder } from "./release/install-check";
 import { BUNDLED_PLUGIN_IDS, BUNDLED_PLUGINS_DIR, STAGED_PLUGINS } from "./release/bundled-plugins";
@@ -293,12 +293,30 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     expect(profile).toContain("  userns,");
   });
 
+  test("and to the mount launcher at its one installed path, named per app (both apps' profiles load side by side)", () => {
+    const profile = renderLinux("packaging/linux/apparmor-profile");
+    expect(profile).toContain("profile moss-code-mount /opt/moss-code/resources/daemon/moss-mount flags=(unconfined) {");
+    const names = [...profile.matchAll(/^profile (\S+) /gm)].map((m) => m[1]);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.every((n) => n!.startsWith(MACROS.executable))).toBe(true);
+  });
+
   test("the daemon and its link sidecar go in every package's resources, side by side, from where build-packages.ts stages them", () => {
-    expect(builder.extraResources[0]).toEqual({ from: "out/daemon", to: "daemon", filter: ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder"] });
+    const daemon = ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder", "moss-mount"];
+    expect(builder.extraResources[0]).toEqual({ from: "out/daemon", to: "daemon", filter: daemon });
+    expect(mossBuilder.extraResources[0]).toEqual({ from: "../desktop/out/daemon", to: "daemon", filter: daemon });
     // Beside the daemon, where the core looks for it (packages/core/src/links/sidecar-binary.ts).
     expect(REQUIRED_FILES as readonly string[]).toContain(`/opt/moss-code/resources/daemon/${linkBinaryName("linux")}`);
     expect(LINK_OUTPUT.endsWith(`/${linkBinaryName("linux")}`)).toBe(true);
     expect(LINK_BUILD.join(" ")).toBe("cargo build --release --locked --manifest-path native/link/Cargo.toml");
+    // The mount launcher: beside the daemon, root's and 0755 in both apps' packages.
+    expect(MOUNT_BUILD.join(" ")).toBe("cargo build --release --locked --manifest-path native/mount/Cargo.toml");
+    expect(MOUNT_OUTPUT).toBe("native/mount/target/release/moss-mount");
+    for (const app of ["code", "moss"] as const) {
+      const at = `/opt/${app === "code" ? "moss-code" : "moss"}/resources/daemon/moss-mount`;
+      expect(requiredFiles(app)).toContain(at);
+      expect(executablesOf(app)).toContain(at);
+    }
   });
 
   test("the deb's and the rpm's launcher entry carries Quit, which runs the app with --quit (no tray on stock GNOME)", () => {
@@ -385,6 +403,7 @@ describe("build-packages.ts", () => {
       "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-core",
       "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-link",
       "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-plugin-bun",
+      "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-mount",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/apparmor-profile",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/plugins/moss/moss.json",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/plugins/alpha/moss.json",
@@ -398,7 +417,7 @@ describe("build-packages.ts", () => {
       "-rw-r--r--    1 root     root          100 Nov  5 12:00 /opt/moss-code/resources/apparmor-profile",
     ].join("\n");
     expect(checkPackage("rpm", rpmListing, scripts)).toEqual(["rpm: /opt/moss-code/resources/daemon/moss-core is missing", "rpm: /opt/moss-code/resources/daemon/moss-link is missing", "rpm: /opt/moss-code/resources/daemon/moss-plugin-bun is missing",
-      "rpm: /opt/moss-code/resources/plugins/moss/moss.json is missing", "rpm: /opt/moss-code/resources/plugins/alpha/moss.json is missing"]);
+      "rpm: /opt/moss-code/resources/daemon/moss-mount is missing", "rpm: /opt/moss-code/resources/plugins/moss/moss.json is missing", "rpm: /opt/moss-code/resources/plugins/alpha/moss.json is missing"]);
     expect(checkPackage("deb", debListing, "ln -sf /opt/moss-code/moss-code /usr/bin/moss")).toEqual([
       `deb: its after-install script is not packaging/linux/after-install.sh (no ${AFTER_INSTALL_MARK})`,
       "deb: its scripts never load the AppArmor profile",
@@ -414,6 +433,7 @@ describe("build-packages.ts", () => {
       "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-plugin-bun",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/plugins/moss/moss.json",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/plugins/alpha/moss.json",
+      "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-mount",
     ];
     const scripts = `CLI='${AFTER_INSTALL_MARK}'\napparmor_parser --replace x`;
     const swap = (i: number, line: string) => base.map((l, j) => (j === i ? line : l)).join("\n");
@@ -423,6 +443,9 @@ describe("build-packages.ts", () => {
       .toEqual(["deb: /opt/moss-code/moss-code is -rwxr-xr-x builder/builder, not -rwxr-xr-x root/root"]);
     expect(checkPackage("deb", swap(3, "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-link"), scripts))
       .toEqual(["deb: /opt/moss-code/resources/daemon/moss-link is -rw-r--r-- root/root, not -rwxr-xr-x root/root"]);
+    // The mount launcher writable by its group: a command could rewrite what runs before its own sandbox.
+    expect(checkPackage("deb", swap(7, "-rwxrwxr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-mount"), scripts))
+      .toEqual(["deb: /opt/moss-code/resources/daemon/moss-mount is -rwxrwxr-x root/root, not -rwxr-xr-x root/root"]);
     expect(checkPackage("deb", [...base, "-rw-rw-rw- root/root 1 2026-11-05 12:00 ./opt/moss-code/resources/app.asar"].join("\n"), scripts))
       .toEqual(["deb: /opt/moss-code/resources/app.asar is world-writable (-rw-rw-rw-)"]);
     expect(checkPackage("deb", [...base, "-rwsr-xr-x root/root 1 2026-11-05 12:00 ./opt/moss-code/chrome-sandbox"].join("\n"), scripts))
@@ -439,6 +462,7 @@ describe("build-packages.ts", () => {
     ].join("\n");
     expect(parseListing("rpm", rpm).map((e) => e.path)).toEqual(["/opt/moss-code/moss-code", "/opt/moss-code/resources/daemon/moss-core", "/opt/moss-code/resources/daemon/moss-link", "/opt/moss-code/resources/daemon/moss-plugin-bun", "/opt/moss-code/resources/apparmor-profile", "/opt/moss-code/libvk.so", "/opt/moss-code/helper"]);
     const plugins = ["moss", "alpha"].map((id) => `-rw-r--r--    1 root     root          100 Nov  5 12:00 /opt/moss-code/resources/plugins/${id}/moss.json`);
+    plugins.push("-rwxr-xr-x    1 root     root          100 Nov  5  2026 /opt/moss-code/resources/daemon/moss-mount");
     expect(checkPackage("rpm", [rpm, ...plugins].join("\n"), scripts)).toEqual(["rpm: /opt/moss-code/helper is set-user-ID or set-group-ID (-rwxr-sr-x)"]);
   });
 

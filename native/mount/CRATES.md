@@ -1,16 +1,19 @@
 # moss-mount's crates
 
-Each crate in `Cargo.lock`, with its version and licence as its own repository states it. Nothing copyleft. The build
-is locked (`cargo build --release --locked`, as `native/link` is built in CI and in the packages).
+Every crate in `Cargo.lock`, with its version, and its licence as the `license` field of the crate's own repository
+states it (read 2026-12-01). Nothing copyleft. The build is locked (`cargo build --release --locked`), as `native/link`
+is built in CI and in the packages (`scripts/build-packages.ts` `MOUNT_BUILD`).
 
 | crate | version | licence | repository | why |
 | :- | :- | :- | :- | :- |
-| libc | locked | MIT OR Apache-2.0 | rust-lang/libc | the system calls (unshare, mount, openat2, /dev/fuse) |
-| serde_json | locked | MIT OR Apache-2.0 | serde-rs/json | the mount link's JSON (the controller's choice, 2026-12-01) |
-| serde_core, serde | locked | MIT OR Apache-2.0 | serde-rs/serde | serde_json's dependency |
-| itoa | locked | MIT OR Apache-2.0 | dtolnay/itoa | serde_json's dependency |
-| memchr | locked | Unlicense OR MIT | BurntSushi/memchr | serde_json's dependency |
-| zmij | locked | MIT | dtolnay/zmij | serde_json's dependency (float formatting) |
-
-The versions are filled in from the first locked build (`Cargo.lock` is committed then); a crate whose licence isn't
-checked against its own repository doesn't stay in the lock.
+| libc | 0.2.191 | MIT OR Apache-2.0 | rust-lang/libc | the system calls (unshare, mount, openat2, /dev/fuse) |
+| serde_json | 1.0.154 | MIT OR Apache-2.0 | serde-rs/json | the mount link's JSON (the controller's choice, 2026-12-01) |
+| serde, serde_core | 1.0.229 | MIT OR Apache-2.0 | serde-rs/serde | serde_json's dependency |
+| serde_derive | 1.0.229 | MIT OR Apache-2.0 | serde-rs/serde | in the lock through serde; a build-time macro, nothing of it in the binary |
+| itoa | 1.0.19 | MIT OR Apache-2.0 | dtolnay/itoa | serde_json's dependency |
+| memchr | 2.8.3 | Unlicense OR MIT | BurntSushi/memchr | serde_json's dependency |
+| zmij | 1.0.23 | MIT | dtolnay/zmij | serde_json's dependency (float formatting) |
+| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | dtolnay/proc-macro2 | serde_derive's, build time only |
+| quote | 1.0.47 | MIT OR Apache-2.0 | dtolnay/quote | serde_derive's, build time only |
+| syn | 3.0.10 | MIT OR Apache-2.0 | dtolnay/syn | serde_derive's, build time only |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | dtolnay/unicode-ident | syn's, build time only |

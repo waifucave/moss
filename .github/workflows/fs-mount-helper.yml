@@ -6,7 +6,7 @@ name: fs-mount-helper
 on:
   push:
     branches: ["lane/fs-mount-helper"]
-    paths: ["spikes/fs-mount-probe/**", "native/mount/**", ".github/workflows/fs-mount-helper.yml"]
+    paths: ["spikes/fs-mount-probe/**", "native/mount/**", ".github/workflows/fs-mount-helper.yml", "packaging/**", "scripts/**", "apps/*/electron-builder.yml", ".github/workflows/ci.yml"]
 
 permissions:
   contents: read
@@ -22,6 +22,26 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
+  # The packaging slice's own tests (the files it touches and their direct readers), before the lane is offered.
+  packaging-tests:
+    name: packaging · the launcher in the packages (tests and typecheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: bun test scripts/packaging.test.ts scripts/ci-changes.test.ts scripts/bundled-binaries.test.ts
+      - run: bun scripts/build-packages.ts --dry-run --arch x64
+      - run: bun run typecheck:scripts
+
+
   # moss-mount (native/mount) end to end against lane XC's fake holder, under the bot's fence, on stock Ubuntu.
   linux-e2e:
     name: linux · ${{ matrix.runner }} · ${{ matrix.fence }} fence · moss-mount end to end
@@ -55,7 +75,6 @@ jobs:
         run: |
           set -e
           cd native/mount
-          if [ ! -f Cargo.lock ]; then cargo generate-lockfile; echo "::group::Cargo.lock"; cat Cargo.lock; echo "::endgroup::"; fi
           cargo test --release --locked
           cargo build --release --locked
           sudo install -d /opt/fsprobe/bin

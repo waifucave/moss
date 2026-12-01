@@ -40,6 +40,7 @@ electronFuses:
 # The daemon, moss-core, in the app's resources/daemon/, where E-M1's app starts it, and its link sidecar,
 # moss-link (native/link), beside it, where the daemon starts that, and the binaries that run code not the core's own
 # (scripts/bundled-binaries.ts): moss-plugin-bun, plain Bun for plugins, and on macOS lane A's moss-process-holder.
+# On Linux also moss-mount (native/mount), the cross-computer mount launcher, at the one path its AppArmor entry names.
 # scripts/build-packages.ts and scripts/release/build.ts stage them in out/daemon first. A plain `bun run dist` has
 # none, and packages the app alone.
 extraResources:
@@ -54,6 +55,7 @@ extraResources:
       - moss-plugin-bun
       - moss-plugin-bun.exe
       - moss-process-holder
+      - moss-mount
   # The bundled plugins (the registry's `bundledDirs`, packages/core/src/registry): the repository's plugins/ as the
   # app's read-only resources/plugins, each subfolder one top-level plugin (`moss`, `alpha`). Only TRACKED files:
   # the release scripts stage `git ls-files plugins` in out/plugins first (scripts/release/bundled-plugins.ts), so

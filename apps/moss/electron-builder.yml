@@ -44,6 +44,7 @@ extraResources:
       - moss-plugin-bun
       - moss-plugin-bun.exe
       - moss-process-holder
+      - moss-mount
   - from: ../desktop/out/plugins
     to: plugins
     filter:

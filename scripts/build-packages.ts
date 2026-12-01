@@ -118,6 +118,12 @@ export function unpackedDir(arch: LinuxArch): string {
 export const LINK_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/link/Cargo.toml"] as const;
 export const LINK_OUTPUT = "native/link/target/release/moss-link";
 
+/** The cross-computer mount launcher (native/mount, moss-mount), Linux only: built for this machine like the link sidecar, and
+ *  installed beside the daemon at a fixed root-owned path, the one path its AppArmor entry (packaging/linux/apparmor-profile)
+ *  grants a user namespace. The engine runs it from there, never from a copy. */
+export const MOUNT_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/mount/Cargo.toml"] as const;
+export const MOUNT_OUTPUT = "native/mount/target/release/moss-mount";
+
 /** The terminal's pseudo-console helper on Windows (native/conpty, moss-conpty.exe), relative to the repo root: built for the
  *  machine it is on, like the link sidecar, and staged beside the daemon by the Windows release build only. */
 export const CONPTY_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/conpty/Cargo.toml"] as const;
@@ -150,7 +156,7 @@ export function requiredFiles(app: AppKey): string[] {
   const root = `/opt/${LINUX_PACKAGES[app].product}`;
   return [
     `${root}/resources/daemon/moss-core`, `${root}/resources/daemon/moss-link`, `${root}/resources/daemon/moss-plugin-bun`,
-    `${root}/resources/apparmor-profile`, `${root}/${LINUX_PACKAGES[app].executable}`,
+    `${root}/resources/daemon/moss-mount`, `${root}/resources/apparmor-profile`, `${root}/${LINUX_PACKAGES[app].executable}`,
     `${root}/resources/plugins/moss/moss.json`, `${root}/resources/plugins/alpha/moss.json`,
     ...(app === "moss" ? [`${root}/resources/host/moss-host`, `${root}/resources/host/resources/app.asar`] : []),
   ];
@@ -163,7 +169,7 @@ export const AFTER_INSTALL_MARK = "/opt/moss-code/resources/daemon/moss-core";
 /** The executables a package runs as root's files: the app, the daemon and the sidecar, `rwxr-xr-x root root`; MOSS's host too. */
 export function executablesOf(app: AppKey): string[] {
   const root = `/opt/${LINUX_PACKAGES[app].product}`;
-  return [`${root}/${LINUX_PACKAGES[app].executable}`, `${root}/resources/daemon/moss-core`, `${root}/resources/daemon/moss-link`, `${root}/resources/daemon/moss-plugin-bun`, ...(app === "moss" ? [`${root}/resources/host/moss-host`] : [])];
+  return [`${root}/${LINUX_PACKAGES[app].executable}`, `${root}/resources/daemon/moss-core`, `${root}/resources/daemon/moss-link`, `${root}/resources/daemon/moss-plugin-bun`, `${root}/resources/daemon/moss-mount`, ...(app === "moss" ? [`${root}/resources/host/moss-host`] : [])];
 }
 export const EXECUTABLES = executablesOf("code");
 
@@ -278,6 +284,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     { say: "the app", cmd: ["bun", "scripts/build.ts", "--release"], cwd: desktop },
     { say: "MOSS", cmd: ["bun", "scripts/build.ts", "--release"], cwd: mossDir },
     { say: "the link sidecar, moss-link", cmd: [...LINK_BUILD], cwd: root },
+    { say: "the cross-computer mount launcher, moss-mount", cmd: [...MOUNT_BUILD], cwd: root },
   ];
   for (const arch of args.arches) {
     steps.push({ say: `the bundled plugins for linux-${arch}, built (lane B's buildPluginForShipping) and measured`, cmd: [], cwd: root, plugins: arch });
@@ -325,6 +332,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         copyFileSync(join(root, ...daemonOutput(daemonTargetFor(s.stage)).split("/")), join(staged, "moss-core"));
         copyFileSync(join(root, ...LINK_OUTPUT.split("/")), join(staged, "moss-link"));
         chmodSync(join(staged, "moss-link"), 0o755);
+        copyFileSync(join(root, ...MOUNT_OUTPUT.split("/")), join(staged, "moss-mount"));
+        chmodSync(join(staged, "moss-mount"), 0o755);
         // Plain Bun for plugins, beside the core (scripts/bundled-binaries.ts); the package gate before packaging.
         const target = daemonTargetFor(s.stage);
         const built = dirname(join(root, ...daemonOutput(target).split("/")));
