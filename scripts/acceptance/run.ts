@@ -811,16 +811,21 @@ process.on("SIGTERM", () => onSignal("SIGTERM"));
 process.on("SIGHUP", () => onSignal("SIGHUP"));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until<T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined> | T | undefined, everyMs = 300): Promise<T> {
+async function until<T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined> | T | undefined, everyMs = 300, why?: () => string): Promise<T> {
   const long = scaled(timeoutMs);
   const deadline = Date.now() + long;
   for (;;) {
     const v = await probe();
     if (v !== undefined) return v;
-    if (Date.now() > deadline) fail(`${what}: not within ${Math.round(long / 1000)} s`);
+    if (Date.now() > deadline) fail(`${what}: not within ${Math.round(long / 1000)} s${why === undefined ? "" : `: ${why()}`}`);
     await sleep(everyMs);
   }
 }
+/** What the engine said about its host last (the door's refusal, a start that never said ready, a crash): the reason a host-ready wait ran out. */
+const hostWhy = (log: string): string => {
+  const lines = readLog(log).split("\n").filter((l) => /^\[host\] /.test(l) && /refused|did not say|crashed|could not|failed/.test(l));
+  return lines.length === 0 ? "the engine's log has no [host] line saying why" : `the engine's last [host] line about it: ${lines.at(-1)!.slice(0, 300)}`;
+};
 const readLog = (path: string): string => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
 /** The first line of a log matching `re`, cut short (the logs carry no key: the daemon never logs one). */
 const firstLine = (path: string, re: RegExp): string | undefined => readLog(path).split("\n").find((l) => re.test(l))?.slice(0, 400);
@@ -5670,7 +5675,7 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
       const hostApp = hostAppCopy(app);
       const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${hostPort}`]);
       const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, MOSS_TEST_BROWSER_NAMES: browserFixture.names, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1" });
-      await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500);
+      await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
       hostCdp = await until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(hostPort); } catch { return undefined; } }, 250);
     } else await startDaemonProc();
     c = (await appDriver()).client;
@@ -5785,7 +5790,7 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
     const hostPort = freePort();
     const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${hostPort}`]);
     const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, ...(invisible ? { MOSS_TEST_INVISIBLE: "1" } : {}), MOSS_IPC_STATS: "1", MOSS_TEST_SCREEN_FILE: screenFile, MOSS_DEV_DEBUG: "1" });
-    const hostPid = await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? p : undefined; }, 500);
+    const hostPid = await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? p : undefined; }, 500, () => hostWhy(d.log));
     await until("the host placing its island", 60_000, () => (/surface: island bounds/.test(hostText()) ? true : undefined), 500);
     // A MacBook's built-in display, its camera housing included (a runner's display has none, and with none and nothing to say the
     // island draws nothing): the island hangs its strip from the housing, as the owner's did (214x46).

@@ -20,8 +20,20 @@ import { recordedHostPid } from "../../src/host/world";
 
 const os = process.platform === "win32" ? "win32" : process.platform === "linux" ? "linux" : "darwin";
 const temps: string[] = [];
-const kids: { kill(): void }[] = [];
-afterAll(() => { for (const k of kids) { try { k.kill(); } catch { /* gone */ } } for (const t of temps) rmSync(t, { recursive: true, force: true }); });
+const kids: { kill(): void; exited?: Promise<unknown> }[] = [];
+afterAll(async () => {
+  // Wait for each killed process to be gone (Windows keeps a running image locked), then remove the folders; a folder that will not go is
+  // left and named, never a failure of the file.
+  for (const k of kids) { try { k.kill(); } catch { /* gone */ } }
+  for (const k of kids) { try { await Promise.race([k.exited, Bun.sleep(5_000)]); } catch { /* gone */ } }
+  for (const t of temps) {
+    let left = true;
+    for (let i = 0; i < 20 && left; i++) {
+      try { rmSync(t, { recursive: true, force: true }); left = false; } catch { await Bun.sleep(250); }
+    }
+    if (left) console.error(`host-image.test: left the folder ${t} (a process still holds a file in it)`);
+  }
+});
 
 /** A running process whose program is the file at `exe`, up (its image is the file's, not this runner's from before the exec). */
 async function run(exe: string): Promise<number> {
@@ -220,6 +232,15 @@ describe("a host.ready is the installed host's own program", () => {
     const env = { MOSS_HOST_COMMAND: JSON.stringify(["/checkout/electron", "host.js"]) };
     expect(hostImageCheck({ ...base, env, os: "linux", dist: false, installed: () => ["/opt/moss-code/moss-code"] })("1:300")).toEqual({ ok: true });
     expect(hostImageCheck({ ...base, env, os: "linux", dist: true, installed: () => ["/opt/moss-code/moss-code"] })("1:300").ok).toBe(false);
+    // The command's first word is a launcher (the acceptance harness: /bin/sh or a Bun client; the program that runs is a copy of Electron): a
+    // development build takes the peer and says so once; a release build with the same command still refuses it.
+    const via = { MOSS_HOST_COMMAND: JSON.stringify(["/bin/sh", "-c", "launch"]) };
+    const said: string[] = [];
+    const dev = hostImageCheck({ ...base, env: via, os: "linux", dist: false, installed: () => ["/opt/moss-code/moss-code"], log: (l) => said.push(l) });
+    expect(dev("1:999")).toEqual({ ok: true });
+    expect(dev(undefined)).toEqual({ ok: true });
+    expect(said).toHaveLength(1);
+    expect(hostImageCheck({ ...base, env: via, os: "linux", dist: true, installed: () => ["/opt/moss-code/moss-code"] })("1:999").ok).toBe(false);
     expect(hostImageCheck({ ...base, os: "darwin", dist: true })("anything")).toEqual({ ok: true });
   });
 });

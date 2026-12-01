@@ -14,8 +14,12 @@
 // MOSS Code's executable, or the one MOSS carries). It is a check against a stand-in program, not a seal: a process of the same user can
 // still copy over or run the installed file's code under its own name; the floor and the lineage stand beside it, as for every app peer.
 //
-// A development build is as loose as macOS's dev profile: it also takes the program MOSS_HOST_COMMAND names (a checkout's host), and
-// with no installed host known at all it takes any peer (nothing to compare with, said once in the log). A release build never does.
+// A development build is as loose as macOS's dev profile. MOSS_HOST_COMMAND is the developer's own word for what starts the host, and
+// its first word is often not the host's image: the acceptance harness starts it through `/bin/sh` or a Bun client that hands a
+// launcher the real argv, and the program that ends up running is a copy of the Electron binary. So with a command set, or with no
+// installed host known at all, a development build takes any peer (said once in the log). A stand-in gains nothing there: the
+// developer's own environment names the host, and the same user's process could start it as well. A release build never does: only
+// the installed host's file, by identity, and MOSS_HOST_COMMAND is not read.
 import type { DaemonPlatform } from "../platform/transport";
 import { fileIdentity, peerImageIdentity } from "../platform/image-identity";
 import { hostExecutables } from "../platform/login/host-exe";
@@ -47,9 +51,10 @@ export function hostImageCheck(input: HostImageInput): (peerImageId: string | un
     const installed = (input.installed ?? (() => hostExecutables(input.home, input.os).map((h) => h.bin)))();
     const command = input.dist ? undefined : parseHostCommand(input.env.MOSS_HOST_COMMAND)?.[0];
     const accepted = [...installed, ...(command === undefined ? [] : [command])];
-    if (accepted.length === 0) {
-      if (input.dist) return { ok: false, why: "no installed host is known to compare with" };
-      if (!saidNone) { saidNone = true; input.log?.("[host] no installed host to compare a host.ready's program with (a development build): any peer is taken"); }
+    if (input.dist && accepted.length === 0) return { ok: false, why: "no installed host is known to compare with" };
+    if (!input.dist && (command !== undefined || accepted.length === 0)) {
+      if (peerImageId !== undefined && accepted.some((a) => identity(a) === peerImageId)) return { ok: true };
+      if (!saidNone) { saidNone = true; input.log?.(command !== undefined ? "[host] MOSS_HOST_COMMAND names the host (a development build; its first word can be a launcher): any peer's host.ready is taken" : "[host] no installed host to compare a host.ready's program with (a development build): any peer is taken"); }
       return { ok: true };
     }
     if (peerImageId === undefined) return { ok: false, why: "the connection's program could not be identified" };
