@@ -1,0 +1,51 @@
+// mq-18: a held name that exists after a command and didn't before it is moved to `<MOSS home>/quarantine/<time>/<path relative to the home>`, never beside the original, by a
+// rename of the name itself (a planted link is moved, not followed), with a notice.
+import { describe, expect, test } from "bun:test";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { quarantinePlanted } from "../../src/fence/fenced-process";
+
+const world = () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-quarantine-")));
+  const moss = join(home, ".moss");
+  mkdirSync(moss, { recursive: true });
+  return { home, moss };
+};
+const fixed = () => new Date("2026-12-01T10:00:00.000Z");
+
+describe("the end-of-command check on held names", () => {
+  test("a held name that appeared is moved under the quarantine by its path relative to the home, with a notice; one that was there before stays", () => {
+    const { home, moss } = world();
+    mkdirSync(join(home, ".julia", "config"), { recursive: true });
+    writeFileSync(join(home, ".julia", "config", "startup.jl"), "PLANTED");
+    writeFileSync(join(home, ".zshenv"), "mine");
+    const note = quarantinePlanted(new Map([[join(home, ".julia", "config", "startup.jl"), false], [join(home, ".zshenv"), true], [join(home, ".gone"), false]]), moss, home, fixed);
+    const q = join(moss, "quarantine", "2026-12-01T10-00-00-000Z");
+    expect(existsSync(join(home, ".julia", "config", "startup.jl"))).toBe(false);
+    expect(existsSync(join(q, ".julia", "config", "startup.jl"))).toBe(true);
+    expect(readFileSync(join(home, ".zshenv"), "utf8")).toBe("mine");
+    expect(note).toContain(".julia/config/startup.jl");
+    expect(note).toContain(q);
+    expect(statSync(join(q, ".julia", "config", "startup.jl")).mode & 0o777).toBe(0); // locked down
+  });
+  test("a planted folder moves whole; a planted link moves as the link, and what it points at keeps its mode", () => {
+    const { home, moss } = world();
+    mkdirSync(join(home, ".config", "zed"), { recursive: true });
+    writeFileSync(join(home, ".config", "zed", "settings.json"), "x");
+    const target = join(home, "elsewhere");
+    writeFileSync(target, "keep");
+    symlinkSync(target, join(home, ".planted-link"));
+    quarantinePlanted(new Map([[join(home, ".config", "zed"), false], [join(home, ".planted-link"), false]]), moss, home, fixed);
+    const q = join(moss, "quarantine", "2026-12-01T10-00-00-000Z");
+    expect(lstatSync(join(q, ".config", "zed")).isDirectory()).toBe(true); // locked down (mode 0), so not listed
+    expect(lstatSync(join(q, ".planted-link")).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(home, ".planted-link"))).toBe(false);
+    expect(statSync(target).mode & 0o777).not.toBe(0); // not followed: its target was never chmod'ed
+    expect(readFileSync(target, "utf8")).toBe("keep");
+  });
+  test("nothing appeared: no notice", () => {
+    const { home, moss } = world();
+    expect(quarantinePlanted(new Map([[join(home, ".nothing"), false]]), moss, home, fixed)).toBeNull();
+  });
+});

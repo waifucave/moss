@@ -298,7 +298,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           } catch (e) {
             return { kind: "refused", reason: `a fenced process can't be started here: a login-start place can't be made (${e instanceof Error ? e.message : String(e)})` };
           }
-          const beltBefore = new Map(supervisedFiles.map((p) => [p, existsNoFollow(p)]));
+          const beltBefore = new Map([...new Set([...supervisedFiles, ...heldNamesOf()])].map((p) => [p, existsNoFollow(p)]));
           const between = recheckBefore(configs, r); // as on macOS: never a key set between two runs as a baseline
           const configBefore = snapshotFiles(watchedConfigFiles(o.fence.home, r.cwd));
           // Fail closed: no supervisor, no run. The shim exits 127 with a `(closed)` marker when it can't start
@@ -373,7 +373,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const notes = [
             between,
             heldFolderNote(result.stderr, plan.held),
-            quarantinePlanted(beltBefore, o.fence.mossHome),
+            quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home),
             revertPlantedGitKeys(configBefore),
           ].filter((n): n is string => n !== null);
           configs.settled(sessionOf(r), configBefore.keys());
@@ -554,21 +554,25 @@ function existsNoFollow(path: string): boolean {
 /** Quarantines files that appeared since the snapshot (spec item 1116's belt while the supervisor is new): moves
  *  each aside under the MOSS home (outside every runner view) and locks it down, without following links.
  *  Returns the report line, or null when nothing appeared. */
-export function quarantinePlanted(before: Map<string, boolean>, mossHome: string): string | null {
+export function quarantinePlanted(before: Map<string, boolean>, mossHome: string, home?: string, now: () => Date = () => new Date()): string | null {
   const planted: string[] = [];
+  const stamp = now().toISOString().replace(/[:.]/g, "-");
   for (const [p, wasThere] of before) {
     if (wasThere) continue;
-    try { lstatSync(p); } catch { continue; } // still missing
+    let st: ReturnType<typeof lstatSync>;
+    try { st = lstatSync(p); } catch { continue; } // still missing
     try {
-      const qdir = join(mossHome, "quarantine");
-      mkdirSync(qdir, { recursive: true, mode: 0o700 });
-      const q = join(qdir, `${basename(p)}.quarantined-${randomBytes(4).toString("hex")}`);
-      renameSync(p, q);
-      try { chmodSync(q, 0); } catch { /* moved aside is enough */ }
+      // `<MOSS home>/quarantine/<time>/<path relative to the home>`: never beside the original (a renamed file in a PATH folder still runs, and what scans a launch-agent folder
+      // is not ours to promise); the folder is the MOSS home's own, which no runner may write.
+      const rel = home !== undefined && p.startsWith(`${home}/`) ? p.slice(home.length + 1) : basename(p);
+      const q = join(mossHome, "quarantine", stamp, rel);
+      mkdirSync(dirname(q), { recursive: true, mode: 0o700 });
+      renameSync(p, q); // renames the name itself, never what a link points at
+      if (!st.isSymbolicLink()) { try { chmodSync(q, 0); } catch { /* moved aside is enough */ } }
       planted.push(p);
     } catch { /* stays: the fence still judges every tool call that reaches it */ }
   }
-  return planted.length === 0 ? null : `moss: the run planted ${planted.join(", ")}; quarantined\n`;
+  return planted.length === 0 ? null : `moss: the run made ${planted.join(", ")}, a protected start-up place; moved to ${join(mossHome, "quarantine", stamp)}\n`;
 }
 
 /** Whether every folder holding `path` is a plain folder, without following links. */
