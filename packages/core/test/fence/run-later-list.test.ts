@@ -12,7 +12,7 @@ import { fencedSpawner } from "../../src/fence/fenced-process";
 import { bwrapArgs } from "../../src/fence/linux-bwrap";
 import { callerPlaces } from "../../src/fence/per-caller";
 import { linkHoldGlob } from "../../src/fence/sandbox-settings";
-import { literalPath, runLaterExtrasFrom, SOURCED_FILES_CAP, SOURCED_NAMES_CAP, sourcedFiles, sshIncludes, zshenvZdotdir } from "../../src/fence/run-later";
+import { literalPath, missingFolderSentence, runLaterExtrasFrom, SOURCED_FILES_CAP, SOURCED_NAMES_CAP, sourcedFiles, sshIncludes, zshenvZdotdir } from "../../src/fence/run-later";
 import type { Os } from "@waifucave/moss-protocol";
 import { darwinDescribe, onDarwin } from "../helpers/darwin-only";
 
@@ -112,6 +112,24 @@ describe("linkHoldGlob: the link's own name as a glob", () => {
     expect(/[\ud800-\udfff]/.test(g.replace(/\u{1F600}/gu, ""))).toBe(false);
     expect(linkHoldGlob(`${folder}/\u{1F600}b\u{1F600}`)).toBe(`${folder}/\u{1F600}b*`);
     expect(linkHoldGlob(`${folder}/caf\u00e9`)).toBe(`${folder}/caf*`);
+  });
+});
+
+describe("missingFolderSentence: the mkdir it prints is safe to paste", () => {
+  test("a single quote in the name is escaped as '\\'' and the command still makes that one folder", () => {
+    const s = missingFolderSentence("/U/me/it's here/.nuget", "settings");
+    expect(s).toContain(`mkdir -p '/U/me/it'\\''s here/.nuget'  and`);
+    // The command as a shell reads it: exactly one argument, the folder as named.
+    const cmd = s.slice(s.indexOf("mkdir -p ") + "mkdir -p ".length, s.indexOf("  and"));
+    expect(cmd.split(/'\\''/).join("'").replace(/^'|'$/g, "")).toBe("/U/me/it's here/.nuget");
+  });
+  test("a newline (or a double quote, a backslash, any control character) in the name: no command, the plain sentence, the name shown escaped", () => {
+    for (const folder of ["/U/me/a\nrm -rf ~ #/.nuget", "/U/me/a\"b/.nuget", "/U/me/a\\\n/.nuget", "/U/me/a\u0007/.nuget"]) {
+      const s = missingFolderSentence(folder, "path");
+      expect(s).not.toContain("mkdir");
+      expect(s).toContain("A folder above a protected place is missing");
+      expect(/[\u0000-\u001f\u007f]/.test(s)).toBe(false);
+    }
   });
 });
 
