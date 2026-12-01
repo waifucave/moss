@@ -11,7 +11,6 @@
 // One Fence per computer: each computer fences its own home, and the folder tree asks the fence of the computer that
 // holds the files (§9.1 "Approvals follow the files"). Paths are absolute and canonical on that computer; the real
 // implementation canonicalizes per OS (case, symlinks, junctions, 8.3 names, hard-link aliases), the fake is POSIX.
-import { lstatSync, readFileSync } from "node:fs";
 import { isAnyPluginId, type Caller, type Os } from "@waifucave/moss-protocol";
 import { SECRET_FILE_SEGMENTS } from "../secrets/secret-files";
 import { isInside, type Unsubscribe } from "./common";
@@ -983,18 +982,21 @@ export type SecretClass =
 /** One secret place: a folder (everything in it) or a file, relative to the user's home, `/` between names. */
 export interface SecretPlace {
   readonly path: string; readonly cls: SecretClass; readonly os?: readonly Os[];
-  /** Denied only when this says the file there holds a secret, judged each time the list is applied (the shell's read
-   *  denies at each draw, the file tools' check); without it, always. */
-  readonly when?: (absolutePath: string) => boolean;
+  /** Denied only when the condition by this name says the file there holds a secret, judged each time the list is
+   *  applied (the shell's read denies at each draw, the file tools' check); without it, always. The contract names the
+   *  condition only: its check reads the file, so it lives with the fence (fence/nuget-config.ts) and is registered here
+   *  (`registerSecretCondition`). Unregistered, the place counts as holding one (fails closed). */
+  readonly when?: SecretCondition;
 }
 
-/** Whether a NuGet user config holds a credential (the coordinator's ruling, macOS and Linux, where the .NET SDK writes
- *  one with none in it at first run, and a flat deny would break every `dotnet restore`), by its RAW text,
- *  case-insensitively, no XML parsing (the security reviewer's refinement): `packageSourceCredentials`, `apikeys`,
- *  `ClearTextPassword`, `http_proxy.password`, or a `://` with an `@` before the next `/` (a feed's URL carrying a user
- *  and password). Fails closed: a file the engine can't read, that isn't a plain file, or is over 1 MB counts as holding
- *  one. No file: none. Read again only when its stamp (size, change time, file id) changed. */
-const nugetSeen = new Map<string, { stamp: string; holds: boolean }>();
+/** The conditions a secret place can carry. */
+export type SecretCondition = "nuget-credentials";
+const secretConditions = new Map<SecretCondition, (absolutePath: string) => boolean>();
+/** The fence registers each condition's check (it reads files; a contract doesn't). */
+export function registerSecretCondition(name: SecretCondition, check: (absolutePath: string) => boolean): void {
+  secretConditions.set(name, check);
+}
+
 /** NuGet's user config, every spelling it reads on macOS and Linux, home-relative. From NuGet's "Common NuGet
  *  configurations" page (learn.microsoft.com, 2024-07-15): `NuGet.Config` in `~/.nuget/NuGet` (the .NET CLI) and
  *  `~/.config/NuGet` (Mono, NuGet.exe), the additional user-wide configs `~/.nuget/config/*.config` and
@@ -1014,29 +1016,6 @@ export const NUGET_CONFIG_SPELLINGS: readonly string[] = [
   ".nuget/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".config/NuGet/NuGet.Config", ".config/NuGet/nuget.config",
   ".nuget/config", ".config/NuGet/config", ".local/share/NuGetDefaults.Config", ".local/share/NuGet/NuGetDefaults.Config",
 ];
-export function nugetConfigHoldsCredentials(path: string): boolean {
-  let stamp: string;
-  let size: number;
-  try {
-    const st = lstatSync(path);
-    if (!st.isFile()) return true;
-    size = st.size;
-    stamp = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
-  } catch (e) { nugetSeen.delete(path); return (e as NodeJS.ErrnoException).code !== "ENOENT"; }
-  if (size > 1_000_000) return true;
-  const seen = nugetSeen.get(path);
-  if (seen?.stamp === stamp) return seen.holds;
-  let raw: Buffer;
-  try { raw = readFileSync(path); } catch { return true; }
-  // Fails closed on a text the raw check can't read (the security reviewer's should-fix 5): a NUL byte, or a UTF-16 or
-  // UTF-32 byte-order mark (XmlReader reads those); a UTF-8 one is fine.
-  const bom = (...b: number[]) => b.every((x, i) => raw[i] === x);
-  const unreadable = raw.includes(0) || bom(0xff, 0xfe) || bom(0xfe, 0xff) || bom(0x00, 0x00, 0xfe, 0xff);
-  const text = raw.toString("utf8");
-  const holds = unreadable || /packageSourceCredentials|apikeys|ClearTextPassword|http_proxy\.password|:\/\/[^/]*@/i.test(text);
-  nugetSeen.set(path, { stamp, holds });
-  return holds;
-}
 
 const CREDENTIAL_CLASS: Readonly<Record<string, SecretClass>> = {
   ".ssh": "SSH or GPG keys", ".gnupg": "SSH or GPG keys",
@@ -1080,7 +1059,7 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
     const linuxOnly = NUGET_LOWERCASE_SPELLINGS.includes(path);
     return [
       ...(linuxOnly ? [] : [{ path, cls: "a package registry's token", os: ["windows"] } satisfies SecretPlace]),
-      { path, cls: "a package registry's token", os: linuxOnly ? ["linux"] : ["macos", "linux"], when: nugetConfigHoldsCredentials },
+      { path, cls: "a package registry's token", os: linuxOnly ? ["linux"] : ["macos", "linux"], when: "nuget-credentials" },
     ];
   }),
   { path: ".terraformrc", cls: "cloud credentials" },
@@ -1129,7 +1108,7 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
 export function secretReadPlaces(os: Os, home: string): { path: string; cls: SecretClass }[] {
   return SECRET_READ_PLACES.filter((p) => p.os === undefined || p.os.includes(os))
     .map((p) => ({ path: underHome(os, home, p.path.split("/")), cls: p.cls, when: p.when }))
-    .filter((p) => p.when === undefined || p.when(p.path))
+    .filter((p) => p.when === undefined || (secretConditions.get(p.when)?.(p.path) ?? true))
     .map(({ path, cls }) => ({ path, cls }));
 }
 

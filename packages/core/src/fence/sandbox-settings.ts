@@ -29,6 +29,7 @@ import { posix, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, HOME_PATH_FOLDERS, NUGET_LOWERCASE_SPELLINGS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
+import "./nuget-config"; // registers the "nuget-credentials" condition the secret places carry
 import { gitRunLaterPlaces, pathClass } from "../approvals/ordinary-paths";
 import { FIXED_PATH_FOLDERS } from "../approvals/held-folders";
 import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";

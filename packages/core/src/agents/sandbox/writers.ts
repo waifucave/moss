@@ -28,6 +28,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { secretReadPlaces, type SandboxPolicy } from "../../contracts/fence";
+import "../../fence/nuget-config"; // registers the "nuget-credentials" condition the secret places carry
 
 const hostOs = () => (process.platform === "darwin" ? "macos" as const : process.platform === "win32" ? "windows" as const : "linux" as const);
 import type { ModeFloor } from "../acp/session";
