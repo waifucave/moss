@@ -594,7 +594,10 @@ jobs:
           # No regular file in both packages.
           files() { dpkg-deb -c "$1" | awk '$1 !~ /^d/ {print $6}' | sort; }
           test -z "$(comm -12 <(files "$code") <(files "$moss"))" || { echo "::error::a file is in both packages"; comm -12 <(files "$code") <(files "$moss"); exit 1; }
-          bash scripts/ci/apt-retry.sh install -y -qq "./$code" "./$moss"
+          # Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that
+          # fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).
+          bash scripts/ci/apt-retry.sh install -y -qq --download-only "./$code" "./$moss"
+          sudo apt-get install -y -qq "./$code" "./$moss"
           for root in /opt/moss-code /opt/moss; do
             test -x $root/resources/daemon/moss-link
             test "$(cat $root/resources/daemon/install.json)" = '{"kind":"package"}'
@@ -629,7 +632,10 @@ jobs:
           test ! -e /etc/apparmor.d/moss-code
           test ! -e /etc/apparmor.d/moss-bwrap
           # And the other way round: MOSS Code first.
-          bash scripts/ci/apt-retry.sh install -y -qq "./$code" "./$moss"
+          # Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that
+          # fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).
+          bash scripts/ci/apt-retry.sh install -y -qq --download-only "./$code" "./$moss"
+          sudo apt-get install -y -qq "./$code" "./$moss"
           sudo apt-get remove -y -qq moss-code
           test "$(readlink -f /usr/bin/moss)" = /opt/moss/resources/daemon/moss-core
           MOSS_HOME="$(mktemp -d)" moss --version
@@ -645,7 +651,10 @@ jobs:
         run: |
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the start"; exit 1; }
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
-          bash scripts/ci/apt-retry.sh install -y -qq "./apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb" "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
+          # Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that
+          # fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).
+          bash scripts/ci/apt-retry.sh install -y -qq --download-only "./apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb" "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
+          sudo apt-get install -y -qq "./apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb" "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
           status=0
           bun scripts/release/stock-sandbox-check.ts || status=$?
           # The COMPILED, installed engine (/opt, not the source): one command a bot would run, as this ordinary user, under the restricted
@@ -748,7 +757,10 @@ jobs:
           lsb_release -ds; uname -r
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the start"; exit 1; }
           bash scripts/ci/apt-retry.sh update -qq
-          bash scripts/ci/apt-retry.sh install -y -qq "$RUNNER_TEMP"/debs/moss-code_*_amd64.deb "$RUNNER_TEMP"/debs/moss_*_amd64.deb
+          # Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that
+          # fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).
+          bash scripts/ci/apt-retry.sh install -y -qq --download-only "$RUNNER_TEMP"/debs/moss-code_*_amd64.deb "$RUNNER_TEMP"/debs/moss_*_amd64.deb
+          sudo apt-get install -y -qq "$RUNNER_TEMP"/debs/moss-code_*_amd64.deb "$RUNNER_TEMP"/debs/moss_*_amd64.deb
           status=0
           bun scripts/release/stock-sandbox-check.ts || status=$?
           # The installed, compiled engine under Ubuntu's own profile: the command's own output, never exit 0 alone, and a granted dummy credential.
