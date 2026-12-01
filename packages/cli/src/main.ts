@@ -2498,7 +2498,16 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         return;
       }
       // Every pool member reports: per-principal user status plus its slot's WFP filters.
-      const pool = installedPool(ownerSid);
+      // The accounts the install has, from its marker: an install made when the pool was smaller (4 accounts) keeps working and stays
+      // ready; setup run again adds the rest. Without a marker, the pool this build installs.
+      const wanted = installedPool(ownerSid);
+      const programData = await knownFolder("CommonApplicationData");
+      const { readFile } = await import("node:fs/promises");
+      const marked = programData === null ? null : await readFile(installMarkerPath(programData, ownerSid), "utf8").then((t) => parseInstallMarker(t), () => null);
+      const pool = marked !== null && marked.members.length > 0
+        ? marked.members.map((m) => ({ principal: m.principal, sublayer: m.sublayer, ...(m.network === true ? { network: true } : {}) }))
+        : wanted;
+      const missing = pool === wanted ? 0 : wanted.filter((w) => !pool.some((m) => m.principal === w.principal)).length;
       const members: { principal: string; ready: boolean; reason: string | null }[] = [];
       let firstUser: unknown = null;
       for (const slot of pool) {
@@ -2584,10 +2593,11 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       const reason = ready ? null : (members.find((m) => !m.ready)?.reason ?? comReason ?? reapReason ?? "a pool member isn't set up");
       process.exitCode = ready ? SANDBOX_EXIT.OK : SANDBOX_EXIT.FAILED;
       if (rest.includes("--json")) {
-        console.log(JSON.stringify({ ready, reason, user: firstUser, members }));
+        console.log(JSON.stringify({ ready, reason, user: firstUser, members, ...(missing > 0 ? { note: `${missing} accounts of this version's pool are not installed; run sandbox setup again to add them` } : {}) }));
         return;
       }
       console.log(ready ? "Bash is set up under MOSS's fence" : `Bash isn't set up under MOSS's fence: ${reason ?? "unknown"}`);
+      if (ready && missing > 0) console.log(`(${missing} accounts of this version's pool are not installed; run sandbox setup again to add them)`);
       return;
     }
     default:

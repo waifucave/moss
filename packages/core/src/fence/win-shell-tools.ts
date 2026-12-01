@@ -38,7 +38,6 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { LEVELS, type Caller, type Level, type SessionKind } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import type { FencedSpawner } from "./spawn";
-import { SANDBOX_POOL_SIZE } from "./win-sandbox";
 
 /** How long a call runs when it doesn't say, and the longest it may ask for (Claude Code's limits). */
 export const WIN_SHELL_DEFAULT_TIMEOUT_MS = 120_000;
@@ -274,7 +273,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       if (inBackground && escape) return { text: `${name}: a command outside the sandbox runs in the foreground; run it without run_in_background`, isError: true };
       if (inBackground && o.wake === undefined) return { text: `${name}: this session can't be told when a background command ends; run it in the foreground`, isError: true };
       if (inBackground && background.size >= WIN_SHELL_BACKGROUND_ENGINE) {
-        return { text: `${name}: ${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this computer already, and no more can start: each one takes one of the sandbox's ${SANDBOX_POOL_SIZE} accounts for as long as it runs, and the rest are kept for ordinary commands. Run this one in the foreground, stop one of yours with TaskStop, or wait for one to end`, isError: true };
+        return { text: `${name}: ${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this computer already, and no more can start: each one takes one of the sandbox's accounts for as long as it runs, and the rest are kept for ordinary commands. Run this one in the foreground, stop one of yours with TaskStop, or wait for one to end`, isError: true };
       }
       if (inBackground && windowsBackgroundOf(o.caller.sessionId).length >= WIN_SHELL_BACKGROUND_PER_SESSION) {
         return { text: `${name}: ${WIN_SHELL_BACKGROUND_PER_SESSION} background commands of this conversation are running already; stop one (TaskStop) or wait for one to end`, isError: true };
