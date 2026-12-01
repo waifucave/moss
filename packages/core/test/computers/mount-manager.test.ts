@@ -39,7 +39,7 @@ class FakeHandle implements MountHandle {
   }
 }
 
-function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: MountManagerOptions["starter"]; verify?: (p: string) => boolean; os?: Os; fs?: PointFs } = {}) {
+function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: MountManagerOptions["starter"]; verify?: MountManagerOptions["verify"]; os?: Os; fs?: PointFs } = {}) {
   const live = new LiveMounts();
   const others = o.others ?? [{ name: "Studio", online: true }];
   const m = new MountManager({
