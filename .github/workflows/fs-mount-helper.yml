@@ -24,13 +24,14 @@ env:
 jobs:
   # moss-mount (native/mount) end to end against lane XC's fake holder, under the bot's fence, on stock Ubuntu.
   linux-e2e:
-    name: linux · ${{ matrix.runner }} · moss-mount end to end
+    name: linux · ${{ matrix.runner }} · ${{ matrix.fence }} fence · moss-mount end to end
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-26.04]
+        fence: [runtime, moss]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -63,7 +64,7 @@ jobs:
         run: |
           set -e
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
-          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap gdb >/dev/null
           sed -n '/^APPARMOR_DIR=/,/^# --- bwrap_profile end/p' packaging/linux/after-install.sh > "$RUNNER_TEMP/bwp.sh"
           sudo bash -c "source '$RUNNER_TEMP/bwp.sh' && bwrap_profile_reconcile"
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-mount /opt/fsprobe/bin/moss-mount flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/moss-mount >/dev/null
@@ -76,7 +77,9 @@ jobs:
           sudo mkdir -p /mnt/fsprobe-far && sudo mount -t tmpfs -o size=1200m tmpfs /mnt/fsprobe-far && sudo chown "$USER" /mnt/fsprobe-far
       - name: End to end
         run: FSP_BUN="$(command -v bun)" bash native/mount/ci/linux-e2e.sh
+        timeout-minutes: 60
         env:
+          FSP_FENCE: ${{ matrix.fence }}
           FSP_ACTOR: fsprobe
           FSP_ACTOR_HOME: /home/fsprobe
           FSP_FAR: /mnt/fsprobe-far

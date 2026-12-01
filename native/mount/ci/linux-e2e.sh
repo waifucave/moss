@@ -31,7 +31,7 @@ inmount() {
   printf '%s\n' "$TOKEN" | sudo -n -u "$A" -H timeout -k 5 "${2:-120}" "$MM" --socket "$SOCK" --mount "$M" -- $BW /bin/bash -c "$1" 2>&1
   echo "rc=$?"
 }
-mounts_left() { sudo bash -c 'grep -l fuse.moss /proc/[0-9]*/mountinfo 2>/dev/null | wc -l'; }
+mounts_left() { sudo bash -c 'grep -l fuse.host-mount /proc/[0-9]*/mountinfo 2>/dev/null | wc -l'; }
 ms() { echo $(( ($(date +%s%N) - $1) / 1000000 )); }
 
 say fence "${FSP_FENCE:-moss}"
@@ -68,6 +68,7 @@ say semantics "$(inmount '
   umount '"$M"' 2>&1 | sed "s/^/umount=/"
   echo launcherVisible=$(grep -l moss-mount /proc/[0-9]*/comm 2>/dev/null | wc -l) pids=$(ls -d /proc/[0-9]* | wc -l)
   ls /proc/self/fd | tr "\n" " " | sed "s/^/fds=/"
+  echo; grep -c " - fuse.host-mount " /proc/self/mountinfo | sed "s/^/typeInMountinfo=/"
 ')"
 say semantics.onFar "$(ls -l "$FAR" | tr -s ' ' | cut -d' ' -f1,5,9- | head -12)"
 say semantics.calls "$(calls)"

@@ -165,7 +165,8 @@ fn fuse_mount(target: &OwnedFd, uid: u32, gid: u32, read_only: bool) -> Result<O
     let fuse = unsafe { OwnedFd::from_raw_fd(fd) };
     let at = cstr(&format!("/proc/self/fd/{}", target.as_raw_fd()));
     let data = cstr(&format!("fd={},rootmode=40000,user_id={uid},group_id={gid},max_read={}", fuse.as_raw_fd(), fuse::MAX_IO));
-    let (src, kind) = (cstr("moss"), cstr("fuse.moss"));
+    // The type the walkers stop at (`fuse.host-mount` in mountinfo: clover-sdk PR 106, MOSS's own walkers next).
+    let (src, kind) = (cstr("host-mount"), cstr("fuse.host-mount"));
     let mut flags = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
     if read_only {
         flags |= libc::MS_RDONLY;
