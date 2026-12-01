@@ -312,6 +312,7 @@ export type FileStat = {
   size: number;
   modifiedAt: number;
   executable: boolean;
+  id?: string;
 };
 
 export type UiPluginView = {
