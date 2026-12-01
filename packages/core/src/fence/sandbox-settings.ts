@@ -74,6 +74,15 @@ const realList = (dir: string): readonly string[] => {
   try { return readdirSync(dir); } catch { return []; }
 };
 
+/** A held LINK (a hop of a stow chain, a folder link such as `~/.config/git`) held under its own name for the runtime. The runtime resolves a
+ *  plain deny before it judges it, which would turn a link's deny into its target's (and leave the link free to be removed and pointed
+ *  elsewhere: #392's review); only a glob's fixed folder is resolved, so the link is written as its folder and its own name with the last
+ *  character a `?` (a sibling of the same length is held too: it fails closed). The same form the code sessions' `persistenceLinkHolds` use. */
+export function linkHoldGlob(link: string): string {
+  const name = posix.basename(link);
+  return posix.join(posix.dirname(link), `${name.slice(0, -1)}?`);
+}
+
 /** The policy as the runtime's sandbox settings: literal paths and the policy's globs, no allow inside any deny. */
 export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: SandboxSettingsOptions = {}): SandboxSettingsConfig {
   const p = o.windows ? win32 : posix;
@@ -181,7 +190,7 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
     enabled: true,
     filesystem: {
       allowWrite: [...new Set(allowWrite)],
-      denyWrite: [...new Set([...denies(policy.denyWrite, writeKeep, false), ...pins, ...hooks, ...dropDenies])],
+      denyWrite: [...new Set([...denies(policy.denyWrite, writeKeep, false), ...pins, ...hooks, ...dropDenies, ...(o.windows ? [] : (policy.holdLinks ?? []).map(linkHoldGlob))])],
       denyRead: [...new Set(denies(policy.denyRead, readKeep, true))],
     },
   };
