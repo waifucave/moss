@@ -106,6 +106,9 @@ export function homeDenyRead(spec: HomeDenySpec): HomeReadSandbox {
  * a fenced item is never kept. No kept place: the home whole. A folder on the way can't be renamed: it holds denied
  * paths (the runtime's ancestor-rename fence). Sandbox glob grammar.
  */
+/** The longest kept name `homeWriteExcept` writes in the pattern form on Linux (see there). */
+const LONG_KEPT_NAME = 24;
+
 export function homeWriteExcept(home: string, keep: readonly string[], platform: NodeJS.Platform = process.platform): string[] {
   const root = resolve(home);
   const named = homeNamedDenials(root, hostOsOf(platform));
@@ -130,6 +133,16 @@ export function homeWriteExcept(home: string, keep: readonly string[], platform:
     // A kept place that is itself on the way to another (a scratch holding nothing kept): its whole name stays kept.
     for (const [dir, names] of way) {
       if (kept.includes(dir)) continue;
+      // Linux, a kept name too long for the pattern form (a project key: a path spelled out, a hundred letters and more,
+      // four patterns a letter, each expanded at every command, past the runtime's per-command walk, which then drops
+      // the working directory as a write root): every name there now, literally. A name made later lands in the read
+      // mask's throwaway tmpfs there, never on disk (`sdk/projects` is read-denied but the session's own keys, so masked).
+      if (platform === "linux" && [...names].some((n) => n.length > LONG_KEPT_NAME)) {
+        let present: string[] = [];
+        try { present = readdirSync(dir); } catch { /* not there yet */ }
+        for (const n of present) if (!names.has(n)) out.push(escapeSandboxGlobPath(join(dir, n)));
+        continue;
+      }
       out.push(...patternsOtherThan(dir, [...names], platform));
     }
   }

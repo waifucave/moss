@@ -232,7 +232,7 @@ describe("createMossSessionDrivers — the table", () => {
   for (const mode of ["chat", "dispatch"] as const) test(`reviewed live protection retains an ongoing ${mode} incarnation during activation`, async () => {
     const t = table({}, { protectedEmbeddedPathsAvailable: () => true }), coordination = mkdtempSync(join(tmpdir(), "moss-reviewed-live-coordination-")); let unregister: (() => void) | undefined;
     try {
-      const cwd = join(t.home, "fixture-source"); mkdirSync(cwd);
+      const cwd = realpathSync(mkdtempSync(join(tmpdir(), "moss-fixture-source-"))); // The working directory beside the MOSS home, never in it (`workDirInHomeRefusal`).
       const session = await t.drivers.create(t.store.createSession("t", { mode, model: "winter-test/echo", cwd }));
       await session.send("running", "fixture"); await Bun.sleep(0);
       const existing = t.q(), backend = session.backendSessionId;

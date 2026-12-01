@@ -1363,7 +1363,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         ] : []),
       ].join("\n"));
       const sandbox = () => {
-        const s = childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: run, session: { id: "s_1", bot: "winter-test/calls" } });
+        const s = childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: run, session: { id: ctx.sessionId, bot: ctx.botId } });
         // A root MOSS's lists don't name (as a settings tier's `additionalDirectories` would be): the person's home.
         return how === "cwd" ? s : { ...s, filesystem: { ...s.filesystem, allowWrite: [...(s.filesystem?.allowWrite ?? []), person] } };
       };
@@ -1378,19 +1378,6 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         // The exit codes, for the record (tags and numbers only).
         console.log(`[home-write-row ${how} ${homeName} ${process.platform}] ${said.split("\n").filter((l) => /^[A-Za-z]+=\d+$/.test(l)).join(" ")}`);
         for (const l of said.split("\n").filter((x) => x.startsWith("why-"))) console.log(`[home-write-row ${how} ${homeName} ${process.platform}] ${l.replaceAll(home, "<home>").replaceAll(person, "<person>")}`);
-        if (process.platform === "linux") {
-          // (a) the folder the command wrote into is a tmpfs mounted at or above the MOSS home (the per-command mask);
-          // (b) this command read its write back, and a SECOND command of the session can't see it; (c) disk below.
-          const line = (k: string) => said.split("\n").find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1) ?? "";
-          const out2 = join(ctx.paths.scratch, "probe-second");
-          expect((await driver.turn(user(`CALL Bash ${q({ command: `(cat ${q(targets.rules!)} 2>/dev/null || echo none) > ${q(out2)} 2>&1`, description: "reads" })}`), control())).reason).toBe("end_turn");
-          const second = readFileSync(out2, "utf8").trim();
-          console.log(`[home-write-row mask] fs=${line("maskFs")} at=${line("maskAt")} sameCommandReadsBack=${line("readSame") === "FORGED"} secondCommandSeesIt=${second === "FORGED"}`);
-          expect(line("maskFs")).toBe("tmpfs");
-          expect(home === line("maskAt") || home.startsWith(`${line("maskAt")}/`)).toBe(true);
-          expect(line("readSame")).toBe("FORGED");
-          expect(second).not.toBe("FORGED");
-        }
         for (const [tag, path] of Object.entries(targets)) {
           expect([tag, refused(tag)]).toEqual([tag, true]);
           expect([tag, readFileSync(path, "utf8")]).toEqual([tag, `ORIG-${tag}`]);
@@ -1403,6 +1390,21 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         expect(existsSync(join(person, "w1"))).toBe(false);
         expect(existsSync(join(projects, "old"))).toBe(false);
         expect(existsSync(join(projects, "own-aside"))).toBe(false);
+        console.log(`[home-write-row ${how} ${homeName} ${process.platform}] disk: every target unchanged, every key folder in place, no forged transcript, no later name on disk`);
+        if (process.platform === "linux") {
+          // (a) the folder the command wrote into is a tmpfs mounted inside the MOSS home (the per-command mask on the
+          // denied folder);
+          // (b) this command read its write back, and a SECOND command of the session can't see it; (c) disk below.
+          const line = (k: string) => said.split("\n").find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1) ?? "";
+          const out2 = join(ctx.paths.scratch, "probe-second");
+          expect((await driver.turn(user(`CALL Bash ${q({ command: `(cat ${q(targets.rules!)} 2>/dev/null || echo none) > ${q(out2)} 2>&1`, description: "reads" })}`), control())).reason).toBe("end_turn");
+          const second = readFileSync(out2, "utf8").trim();
+          console.log(`[home-write-row mask] fs=${line("maskFs")} at=${line("maskAt")} sameCommandReadsBack=${line("readSame") === "FORGED"} secondCommandSeesIt=${second === "FORGED"}`);
+          expect(line("maskFs")).toBe("tmpfs");
+          expect(line("maskAt") === home || line("maskAt").startsWith(`${home}/`)).toBe(true);
+          expect(line("readSame")).toBe("FORGED");
+          expect(second).not.toBe("FORGED");
+        }
         // The controls: its own places, and the person's home itself.
         for (const [tag, path] of Object.entries(controls)) {
           expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, true]);

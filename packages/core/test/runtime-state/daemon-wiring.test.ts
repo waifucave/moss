@@ -12,6 +12,8 @@ import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { buildSessionAddress, serializeRuntimeAddress } from "@waifucave/clover-agent-sdk/messaging";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+// The working directory beside the MOSS home, never in it (`workDirInHomeRefusal`).
+const workOf = (home: string): string => { const d = `${home}-work`; mkdirSync(d, { recursive: true }); return d; };
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { FakeProvider } from "../../src/agent/fake-provider";
 import { memoryDirFor, repoRootFor, sanitizeProjectKey } from "../../src/agent/memory-dir";
@@ -228,7 +230,7 @@ describe("daemon wiring — the store opens and recovery runs before the socket 
     await withTempHome(async (home) => {
       writeSettings(home, { provider: { model: "openai/gpt-x" }, providers: { openai: { baseUrl: "https://example.invalid/v1" } } });
       const store = new SessionStore(home);
-      const sessionId = store.createSession("work", { cwd: home });
+      const sessionId = store.createSession("work", { cwd: workOf(home) });
       store.append(sessionId, { type: "user_message", sessionId, threadId: "main", text: "hello", clientName: "test" });
       store.close();
 
@@ -392,8 +394,8 @@ describe("daemon wiring — deletion and teardown", () => {
   test("the reaper's deletion of an empty session removes that session's runtime rows too", async () => {
     await withTempHome(async (home) => {
       const store = new SessionStore(home);
-      const doomed = store.createSession("work", { cwd: home });
-      const kept = store.createSession("work", { cwd: home });
+      const doomed = store.createSession("work", { cwd: workOf(home) });
+      const kept = store.createSession("work", { cwd: workOf(home) });
       store.append(kept, { type: "user_message", sessionId: kept, threadId: "main", text: "keep me", clientName: "test" });
       store.close();
       // 2026-11-20: a fresh home names no default model, and the backfill waits for one; this home names one.
@@ -413,7 +415,7 @@ describe("daemon wiring — deletion and teardown", () => {
   test("a deletion queued in the same tick as stop() still lands — teardown drains, then closes", async () => {
     await withTempHome(async (home) => {
       const store = new SessionStore(home);
-      const sessionId = store.createSession("work", { cwd: home });
+      const sessionId = store.createSession("work", { cwd: workOf(home) });
       store.append(sessionId, { type: "user_message", sessionId, threadId: "main", text: "hi", clientName: "test" });
       store.close();
       // 2026-11-20: a fresh home names no default model, and the backfill waits for one; this home names one.
@@ -502,7 +504,7 @@ describe("daemon wiring — a corrupt store costs runtime routing and nothing el
 describe("daemon wiring — the memory-key migration runs behind its flag", () => {
   /** A session whose memory tree sits under TODAY's key, so the migration has something to move. */
   function seedProject(home: string, store: SessionStore, name: string): { sessionId: string; cwd: string; oldKey: string; newKey: string } {
-    const cwd = join(home, "work", name);
+    const cwd = join(`${home}-work`, name);
     mkdirSync(cwd, { recursive: true });
     const sessionId = store.createSession("work", { cwd });
     store.append(sessionId, { type: "user_message", sessionId, threadId: "main", text: name, clientName: "test" });
