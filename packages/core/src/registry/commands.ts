@@ -39,6 +39,10 @@ export interface CommandRunnerOptions {
   host: Pick<PluginHost, "invoke">;
   /** The capabilities a plugin's OK granted (the registry's record); undefined, or no function, grants nothing. */
   grantedOf?(pluginId: string): readonly string[] | undefined;
+  /** Whether `device` (a paired computer, as its link authenticated it) is the computer that runs `bot` here (lane J's
+   *  placement, `BotService.computerFor`, against the device's tree name). No function: none is, so another
+   *  computer's call never runs a bot's own command. */
+  peerRunsBot?(device: string, bot: string): boolean;
 }
 
 const topOf = (pluginId: string): string => pluginId.split("/")[0]!;
@@ -68,6 +72,21 @@ export async function runCommand(o: CommandRunnerOptions, params: { name: string
   if (caller.kind === "plugin" && !mayRunCommand(caller, command.pluginId, o.grantedOf?.(caller.pluginId))) {
     throw new ContractError("refused", `${params.name} is ${topOf(command.pluginId)}'s: running it needs the capability call:${topOf(command.pluginId)}, which ${caller.pluginId}'s OK doesn't list`);
   }
+  // Another computer's call is never judged more loosely than a local one (lane XC). For it, as for a plugin, there is no
+  // grant to read: a call made for a plugin over there runs nothing here.
+  if (caller.kind === "peer" && caller.asKind === "plugin") {
+    throw new ContractError("refused", `${params.name} can't be run for another computer's plugin`);
+  }
+  // A call made for anything but its user (a session, the core, a relayed peer) runs a bot's own command only as that
+  // bot, and only from the computer that runs it: the bot is the one the call names, checked against where it runs.
+  if (caller.kind === "peer" && caller.asKind !== "user" && command.scope === "own-bot") {
+    const bot = caller.bot;
+    if (bot === undefined) throw new ContractError("refused", `${params.name} is ${topOf(command.pluginId)}'s own: a call from another computer that names no bot doesn't run it`);
+    const runsIt = o.peerRunsBot?.(caller.device, bot) === true;
+    if (!runsIt || !servesScope("own-bot", { kind: "bot", bot }, command.pluginId)) {
+      throw new ContractError("refused", `${params.name} is ${topOf(command.pluginId)}'s own: only you and ${topOf(command.pluginId)} run it`);
+    }
+  }
   if (caller.kind === "session" && command.scope === "own-bot") {
     const s = caller as { sessionKind?: string; bot?: string };
     if (!servesScope("own-bot", { kind: s.sessionKind ?? "", ...(s.bot === undefined ? {} : { bot: s.bot }) }, command.pluginId)) {
@@ -95,9 +114,9 @@ export function registryCommand(registry: Pick<PluginRegistry, "entries"> & Part
 }
 
 /** `command.run` on MOSS's connections: every caller's call goes through `runCommand`, the args check first. */
-export function commandMethods(deps: { registry: Pick<PluginRegistry, "entries"> & Partial<Pick<PluginRegistry, "get">>; host: Pick<PluginHost, "invoke"> }): Record<string, MethodHandler> {
+export function commandMethods(deps: { registry: Pick<PluginRegistry, "entries"> & Partial<Pick<PluginRegistry, "get">>; host: Pick<PluginHost, "invoke">; peerRunsBot?: (device: string, bot: string) => boolean }): Record<string, MethodHandler> {
   const M = PLUGINS_METHODS;
-  const o: CommandRunnerOptions = { find: (name) => registryCommand(deps.registry, name), host: deps.host, grantedOf: (id) => grantsInForce(deps.registry.get?.(id)) };
+  const o: CommandRunnerOptions = { find: (name) => registryCommand(deps.registry, name), host: deps.host, grantedOf: (id) => grantsInForce(deps.registry.get?.(id)), ...(deps.peerRunsBot ? { peerRunsBot: deps.peerRunsBot } : {}) };
   return {
     [M.commandRun.name]: handler(M.commandRun, (p, ctx) => runCommand(o, { name: p.name, ...(p.args === undefined ? {} : { args: p.args }), ...(p.held === undefined ? {} : { held: p.held }) }, ctx.caller)),
   };
