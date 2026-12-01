@@ -47,6 +47,21 @@ async function ranCode(exe: string, env: Record<string, string>, args: string[],
   return ran;
 }
 
+/** `<exe> --inspect=0`: with the inspect fuse off the flag is ignored, and no debugger address is printed (stderr, for ten seconds). */
+async function printedDebugger(exe: string, home: string): Promise<boolean> {
+  const child = Bun.spawn([exe, "--inspect=0", "--no-sandbox", "--use-mock-keychain"], {
+    env: { ...process.env, MOSS_HOME: join(home, "moss"), ...(process.platform === "linux" ? { HOME: home } : {}) }, stdout: "pipe", stderr: "pipe", stdin: "ignore",
+  });
+  let text = "";
+  const read = async (s: ReadableStream<Uint8Array>): Promise<void> => { try { for await (const c of s) text += new TextDecoder().decode(c); } catch { /* closed */ } };
+  void read(child.stderr); void read(child.stdout);
+  for (let i = 0; i < 100 && !/Debugger listening|ws:\/\/127\.0\.0\.1/.test(text) && child.exitCode === null; i++) await Bun.sleep(100);
+  const printed = /Debugger listening|ws:\/\/127\.0\.0\.1/.test(text);
+  try { child.kill(); } catch { /* gone */ }
+  await Promise.race([child.exited, Bun.sleep(5_000)]);
+  return printed;
+}
+
 export async function fuseLine(label: string, target: string): Promise<{ ok: boolean; line: string }> {
   const file = wireFile(target);
   if (!existsSync(file)) return { ok: false, line: `${label}: ${target}: no file to read (${file})` };
@@ -60,12 +75,13 @@ export async function fuseLine(label: string, target: string): Promise<{ ok: boo
   try {
     const m1 = join(home, "ran-as-node.txt"), m2 = join(home, "ran-node-options.txt"), pre = join(home, "pre.js");
     writeFileSync(pre, `require("fs").writeFileSync(${JSON.stringify(m2)}, "ran");\n`);
-    const [a, b] = await Promise.all([
+    const [a, b, c] = await Promise.all([
       ranCode(target, { ELECTRON_RUN_AS_NODE: "1" }, ["-e", `require("fs").writeFileSync(${JSON.stringify(m1)}, "ran")`], m1, join(home, "a")),
       ranCode(target, { NODE_OPTIONS: `--require ${pre.replace(/\\/g, "/")}` }, [], m2, join(home, "b")),
+      printedDebugger(target, join(home, "c")),
     ]);
-    const bad = [a ? "ELECTRON_RUN_AS_NODE=1 -e ran code" : "", b ? "NODE_OPTIONS=--require ran code" : ""].filter(Boolean);
-    return bad.length > 0 ? { ok: false, line: `${label}: ${target}: no (${bad.join("; ")})` } : { ok: true, line: `${label}: ${target}: yes (${wire}; ELECTRON_RUN_AS_NODE=1 -e and NODE_OPTIONS=--require ran no code)` };
+    const bad = [a ? "ELECTRON_RUN_AS_NODE=1 -e ran code" : "", b ? "NODE_OPTIONS=--require ran code" : "", c ? "--inspect=0 printed a debugger address" : ""].filter(Boolean);
+    return bad.length > 0 ? { ok: false, line: `${label}: ${target}: no (${bad.join("; ")})` } : { ok: true, line: `${label}: ${target}: yes (${wire}; ELECTRON_RUN_AS_NODE=1 -e and NODE_OPTIONS=--require ran no code, --inspect=0 printed no debugger address)` };
   } finally {
     await Bun.sleep(300);
     try { rmSync(home, { recursive: true, force: true }); } catch { /* a locked image on Windows: left */ }

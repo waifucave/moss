@@ -24,6 +24,13 @@ function run(cmd: string[], env: Record<string, string> = {}): { status: number;
   return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 }
 
+/** fuse-check.ts over the given binaries: one line each, a "no" fails the install check. */
+function fuses(label: string, targets: string[]): void {
+  const r = run([process.execPath, join(import.meta.dir, "fuse-check.ts"), label, ...targets]);
+  console.log(r.out);
+  must(`${label}: the fuses are off in every packaged binary`, r.status === 0, r.out);
+}
+
 function must(what: string, cond: boolean, detail = ""): void {
   if (!cond) throw new Error(`${what}${detail === "" ? "" : `: ${detail}`}`);
   console.log(`install-check: ok: ${what}`);
@@ -61,6 +68,8 @@ export function checkMac(dist: string, version: string): void {
         must(`${app.product}.app is ${app.identifier}`, id === app.identifier, id);
         must(`${app.product}.app carries the engine, the bundled tree and the host helper`, [`Contents/Resources/daemon/${engineFile("mac")}`, "Contents/Resources/plugins/moss/moss.json", `Contents/Frameworks/${HOST_HELPER}/Contents/Info.plist`].every((f) => existsSync(join(copy, f))));
         engineSays(join(copy, "Contents", "Resources", "daemon", engineFile("mac")), version);
+        // The fuses in the packaged binary (the Electron Framework inside the app, and in the host helper the app carries): not started from here.
+        fuses(`mac-fuses`, [copy, join(copy, "Contents", "Frameworks", HOST_HELPER)]);
         rmSync(installed, { recursive: true, force: true });
         must(`${app.product}.app is removed`, !existsSync(copy));
       } finally {
@@ -106,6 +115,9 @@ export function checkWin(dist: string, version: string): void {
     must(`${app.product} carries the engine and the bundled tree`, existsSync(join(dirs[key], "resources", "daemon", engineFile("win"))) && existsSync(join(dirs[key], "resources", "plugins", "moss", "moss.json")));
     engineSays(join(dirs[key], "resources", "daemon", engineFile("win")), version);
   }
+  // The fuses of the installed binaries (RunAsNode, NodeOptions and the inspector off), and by behaviour: `ELECTRON_RUN_AS_NODE=1 <exe> -e …`,
+  // `NODE_OPTIONS=--require …` and `--inspect=0` do nothing, for both apps and the host MOSS carries (scripts/release/fuse-check.ts).
+  fuses("win-fuses", [join(dirs.code, `${APPS.code.product}.exe`), join(dirs.moss, `${APPS.moss.product}.exe`), join(dirs.moss, "resources", HOST_TREE_DIR, hostExecutableName("win"))]);
   // MOSS carries the host: MOSS Code's app, as moss-host.exe in its own folder (a MOSS-only install has a host to start).
   const host = join(dirs.moss, "resources", HOST_TREE_DIR, hostExecutableName("win"));
   must("MOSS carries the host (resources/host/moss-host.exe)", existsSync(host) && statSync(host).size > 0);
