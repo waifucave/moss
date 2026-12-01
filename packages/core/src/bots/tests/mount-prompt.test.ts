@@ -1,0 +1,31 @@
+// What a bot is told about the other computers' files (lane XC's slice d): the live folder only where a mount is had;
+// the cp/mv forms only where none is.
+import { describe, expect, test } from "bun:test";
+import { otherComputersLine } from "../prompt";
+
+describe("the other computers' files in the bot's prompt", () => {
+  test("with a mount: the live folder, no cd needed, cd still runs there, writes only where the command was let; no cp/mv form", () => {
+    const line = otherComputersLine({ computer: "Studio", scratch: "/s/bots/luna/scratch", mount: {} });
+    expect(line).toContain("/s/bots/luna/scratch/home/<Computer>/");
+    expect(line).toContain("doesn't `cd` into another computer reaches every computer's files there");
+    expect(line).toContain("`cd home/…` into another computer runs on that computer");
+    expect(line).toContain("only in the folder that command was let write");
+    expect(line).not.toContain("only `cp` and `mv` move files between computers");
+  });
+
+  test("without one: as before, cp and mv carry files between computers", () => {
+    const line = otherComputersLine({ computer: "Studio", scratch: "/s/x" });
+    expect(line).toContain("only `cp` and `mv` move files between computers");
+    expect(line).not.toContain("live folder");
+  });
+});
+
+describe("the devices block", () => {
+  test("names the cp/mv form only without a mount", async () => {
+    const { devicesBlock } = await import("../../runtime-sdk/turn-loop/prompt");
+    expect(devicesBlock("Studio", undefined)).toContain("only `cp` and `mv` move files between computers");
+    const m = devicesBlock("Studio", undefined, true);
+    expect(m).not.toContain("only `cp` and `mv`");
+    expect(m).toContain("live folder in your scratch folder, home/<Computer>/");
+  });
+});

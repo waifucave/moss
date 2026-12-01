@@ -145,7 +145,9 @@ export function mcpBlock(servers: readonly PromptMcpServer[]): string {
 }
 
 /** The devices block (§9.1): the computers of the folder tree and where this session runs. */
-export function devicesBlock(computer: string, computers: readonly PromptComputer[] | undefined): string {
+/** `mounted`: the session's shell has the other computers' files as a live folder (lane XC's slice d, the memory
+ *  block's line says where); without it only `cp` and `mv` carry files between computers. */
+export function devicesBlock(computer: string, computers: readonly PromptComputer[] | undefined, mounted = false): string {
   const list = computers === undefined || computers.length === 0 ? [{ name: computer, online: true } satisfies PromptComputer] : computers;
   const lines = list.map((c) => {
     const bits = [c.os === undefined ? undefined : defuseTags(c.os), c.online ? "on" : "off", c.main === true ? "the main computer" : undefined, c.name === computer ? "this session runs here" : undefined].filter((b): b is string => b !== undefined);
@@ -155,7 +157,7 @@ export function devicesBlock(computer: string, computers: readonly PromptCompute
     "<devices>",
     `You run on ${defuseTags(computer)}. The user's computers:`,
     ...lines,
-    "A tool that works on files or runs commands works on the computer that holds them; a computer that is off answers \"computer offline\". Where a tool takes a `computer` field, it says which computer runs it. A shell command runs on one computer; only `cp` and `mv` move files between computers.",
+    `A tool that works on files or runs commands works on the computer that holds them; a computer that is off answers "computer offline". Where a tool takes a \`computer\` field, it says which computer runs it. ${mounted ? "A shell command runs on one computer, and reaches the others' files as a live folder in your scratch folder, home/<Computer>/…." : "A shell command runs on one computer; only `cp` and `mv` move files between computers."}`,
     "</devices>",
   ].join("\n");
 }
