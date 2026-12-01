@@ -17,7 +17,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { identOfPath, placeInWords, quoted, recordPutAway, sizeOf, type PutAway } from "./quarantine-log.js";
 import type { Os } from "@waifucave/moss-protocol";
 import { autoRunPaths, fenceContextFor } from "../contracts/fence";
-import { missingAncestorDenies, missingFolderSentence, runLaterExtras } from "./run-later";
+import { missingAncestorDenies, missingFolderKind, missingFolderSentence, runLaterExtras } from "./run-later";
 import { makeAllowedHomeFolders } from "./home-record";
 import type { MossFence } from "./fence";
 import { pathWithin } from "./fold";
@@ -215,7 +215,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
         // Repos made during the run weren't on disk at snapshot time: watch their configs as newly appeared.
         for (const p of watchedConfigFiles(o.fence.home, r.cwd)) if (!configBefore.has(p)) configBefore.set(p, null);
         // A command that ran into a folder MOSS refused to make (`~/go` above `~/go/bin`): said in the person's words, with the command that makes it.
-        const missingNotes = missingAbove.filter((m) => result.stderr.includes(m)).map((m) => `moss: ${missingFolderSentence(m)}\n`);
+        const missingNotes = missingAbove.filter((m) => result.stderr.includes(m)).map((m) => `moss: ${missingFolderSentence(m, missingFolderKind(o.fence.home, m))}\n`);
         const notes = [between, revertPlantedGitKeys(configBefore), ...missingNotes].filter((n): n is string => n !== null);
         configs.settled(sessionOf(r), configBefore.keys());
         return notes.length === 0 ? result : { ...result, stderr: result.stderr + notes.join("") };

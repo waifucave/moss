@@ -49,7 +49,7 @@ const ROWS: [string, string, "file" | "dir"][] = [
   // The version managers' files a start file sources (the security reviewer on 064e04fe2), never their folders.
   ["both", ".nvm/nvm.sh", "file"], ["both", ".nvm/bash_completion", "file"], ["both", ".sdkman/bin/sdkman-init.sh", "file"],
   ["both", ".asdf/asdf.sh", "file"], ["both", ".rvm/scripts/rvm", "file"], ["both", "miniconda3/etc/profile.d/conda.sh", "file"],
-  ["both", "anaconda3/etc/profile.d/conda.sh", "file"], ["both", ".conda/etc/profile.d/conda.sh", "file"],
+  ["both", "anaconda3/etc/profile.d/conda.sh", "file"],
   ["both", "miniforge3/etc/profile.d/conda.sh", "file"], ["both", "mambaforge/etc/profile.d/conda.sh", "file"],
   ["both", ".local/share/NuGetDefaults.Config", "file"], ["both", ".local/share/NuGet/NuGetDefaults.Config", "file"],
   ["both", ".aws/config", "file"], ["both", ".docker/config.json", "file"], ["both", ".docker/cli-plugins", "dir"], ["both", ".kube/config", "file"],
@@ -261,6 +261,24 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: what a command gets back when it 
         console.log(`HELD-GO-NOTE ${text.replaceAll(w.home, "~").split("\n").filter((l) => l.startsWith("moss:")).join(" / ")}`);
         expect(text).toContain("is the folder above a place your shells run programs from");
         expect(text).toContain(`mkdir -p '${join(w.home, "go")}'`);
+      }
+    }
+  }, 120_000);
+});
+
+describe.skipIf(!mac && !linuxBwrap)(`${here}: a tool's settings folder that isn't there yet (NuGet's), the coordinator's ruling`, () => {
+  test("a fresh home: `dotnet restore`-shaped writes into ~/.nuget and ~/.local/share/NuGet; on a Mac refused, and the note names each folder and the mkdir that makes it", async () => {
+    const w = world(() => {});
+    if (!w.spawner.available) return;
+    const r = await w.run(`mkdir -p "$HOME/.nuget/packages/newtonsoft.json"; echo "packages=$?"; mkdir -p "$HOME/.local/share/NuGet/v3-cache"; echo "cache=$?"`);
+    const text = r.kind === "exited" ? `${r.stdout}${r.stderr}` : "";
+    console.log(`HELD-NUGET ${here}: ${JSON.stringify(text.replaceAll(w.home, "~").trim().slice(0, 900))}`);
+    if (here === "macos") {
+      expect(existsSync(join(w.home, ".nuget"))).toBe(false);
+      expect(existsSync(join(w.home, ".local", "share", "NuGet"))).toBe(false);
+      for (const f of [join(w.home, ".nuget"), join(w.home, ".local", "share", "NuGet")]) {
+        expect(text).toContain(`${f} doesn't exist yet, and it is the folder above a file a tool reads its settings or start-up commands from`);
+        expect(text).toContain(`mkdir -p '${f}'`);
       }
     }
   }, 120_000);

@@ -789,7 +789,9 @@ export const SHELL_FILES = [
 /** The version managers' files a shell start file sources (macOS and Linux), home-relative. */
 export const VERSION_MANAGER_SOURCED: readonly string[] = [
   ".nvm/nvm.sh", ".nvm/bash_completion", ".sdkman/bin/sdkman-init.sh", ".asdf/asdf.sh", ".rvm/scripts/rvm",
-  ...["miniconda3", "anaconda3", ".conda", "miniforge3", "mambaforge"].map((h) => `${h}/etc/profile.d/conda.sh`),
+  // conda's start file lives under its install prefix; `~/.conda` is its user data (environments.txt, pkgs, envs), never
+  // a prefix, so it isn't held (the coordinator's ruling: holding it only cost `conda create` on a Mac).
+  ...["miniconda3", "anaconda3", "miniforge3", "mambaforge"].map((h) => `${h}/etc/profile.d/conda.sh`),
 ];
 
 /** Folders and files under `.config` that a shell, an editor or a tool runs from, on every OS. */
