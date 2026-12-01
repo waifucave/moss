@@ -2,7 +2,7 @@
 // one are written out by their entries, down to the name, and the name is never a root.
 import { describe, expect, test } from "bun:test";
 import { win32 } from "node:path";
-import { credentialPlaces, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
+import { credentialPlaces, SRT_WIN_PROTECTED, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
 import { windowsRoots } from "../../src/fence/win-fenced";
 
 const HOME = "C:\\Users\\me";
@@ -53,8 +53,21 @@ describe("withoutCredentialHolders", () => {
   });
 
   test("windowsRoots applies it: the fully automatic level's home entries never hold a credential name", () => {
-    const list = tree({ [j(".cargo")]: { registry: "folder", credentials: "file" }, [j(".docker")]: {} });
+    const list = tree({
+      [HOME]: { ".cargo": "folder", ".docker": "folder", Projects: "folder", ".npmrc": "file", "NTUSER.DAT": "file", "ntuser.ini": "file" },
+      [j(".cargo")]: { registry: "folder", credentials: "file" }, [j(".docker")]: {},
+    });
     const o = { home: HOME, temp: j("AppData", "Local", "Temp"), sessionTemp: j("AppData", "Local", "Temp", "moss-s"), homeFolders: () => [], list };
-    expect(windowsRoots([j(".cargo"), j(".docker"), j("Projects"), j(".npmrc")], o)).toEqual([j(".cargo", "registry"), j("Projects")]);
+    // Run 46572056795's roots, in part: the home's own files (its registry hive) are never roots either.
+    expect(windowsRoots([j(".cargo"), j(".docker"), j("Projects"), j(".npmrc"), j("NTUSER.DAT"), j("ntuser.ini")], o)).toEqual([j(".cargo", "registry"), j("Projects")]);
+  });
+
+  test("srt-win's own list is in: its dot-folders, its files under them, the registry hive by pattern", () => {
+    for (const rel of [".netlify", ".vercel", ".wrangler", ".claude", ".config\\configstore", ".pulumi\\credentials.json", "NTUSER.DAT*", "AppData\\Local\\sandbox-runtime"]) expect(SRT_WIN_PROTECTED).toContain(rel);
+    const list = tree({ [j(".pulumi")]: { plugins: "folder", "credentials.json": "file" }, [j(".config")]: { configstore: "folder", nvim: "folder" } });
+    expect(withoutCredentialHolders([j(".pulumi"), j(".config"), j(".netlify"), j("NTUSER.DAT.LOG1")], places, { list })).toEqual([j(".pulumi", "plugins"), j(".config", "nvim")]);
+    // The fence's own exclusions join them (srt-win keeps each recorded once granted).
+    const extra = credentialPlaces(HOME, [j("work", "secret.env")]);
+    expect(withoutCredentialHolders([j("work")], extra, { list: tree({ [j("work")]: { "secret.env": "file", src: "folder" } }) })).toEqual([j("work", "src")]);
   });
 });
