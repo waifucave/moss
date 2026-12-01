@@ -704,6 +704,9 @@ jobs:
           fact="$(mktemp -d)"; mkdir -p "$fact/apps"
           printf '{"record":1,"program":"code","bundlePath":"%s","release":"0.0.0","carries":{"engine":true,"host":true},"seenAt":1}\n' "$appimage" > "$fact/apps/code.json"
           bun -e 'const { hostExecutables } = await import("./packages/core/src/platform/login/host-exe"); const { hostImageCheck } = await import("./packages/core/src/host/host-image"); const h = process.argv[1]!; const known = hostExecutables(h, "linux"); console.log("appimage-host: known installed host executables:", JSON.stringify(known)); console.log("appimage-host: verdict for the AppImage file as a peer:", JSON.stringify(hostImageCheck({ home: h, os: "linux", dist: true, env: {} })("1:1")));' "$fact"
+          # The AppImage's host, on the real AppImage: the record names the file, its own mount's programs are accepted, stand-ins are not.
+          sudo apt-get install -y -qq --no-install-recommends libfuse2t64 fuse3 || sudo apt-get install -y -qq --no-install-recommends libfuse2 fuse3 || true
+          echo "appimage-host: the real AppImage mounted:"; (command -v xvfb-run >/dev/null || sudo apt-get install -y -qq --no-install-recommends xvfb); xvfb-run -a bun scripts/release/appimage-host-check.ts "$appimage" || status=1
           exit $status
 
       # The two x64 debs, for `stock-ubuntu-26` (the same proof on a real 26.04 kernel, which this 24.04 runner can't give).

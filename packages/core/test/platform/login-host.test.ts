@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hostTaskName, hostUnitName } from "../../src/host/world";
-import { hostExecutable } from "../../src/platform/login/host-exe";
+import { hostExecutable, hostExecutables } from "../../src/platform/login/host-exe";
 import { liveLoginOsDeps, type Runner } from "../../src/platform/login/live";
 import { loginDisable, loginEnable, loginRemove, loginStatus, type LoginOsDeps, type TaskDef } from "../../src/platform/login/manager";
 import { HOST_PROGRAM_ARG, appUnitPath, hostUnitPath, loginUnitPath, renderHostSchtasksXml, renderHostSystemdUnit, type LoginSpec } from "../../src/platform/login/render";
@@ -167,6 +167,14 @@ describe("which executable the host's definition runs (one rule for MOSS and MOS
     expect(hostExecutable(h, "linux", on("/opt/moss-code", LINUX_HOST))?.bin).toBe(LINUX_HOST);
     const w = home({ code: { bundlePath: "C:\\Users\\me\\AppData\\Local\\Programs\\MOSS Code", release: "1.2.0" } });
     expect(hostExecutable(w, "win32", on("C:\\Users\\me\\AppData\\Local\\Programs\\MOSS Code", WIN_HOST))?.bin).toBe(WIN_HOST);
+  });
+
+  test("an AppImage: the record's .AppImage file is the host's program; one that is gone is not a candidate", () => {
+    const f = "/home/me/Apps/MOSS-Code-1.2.0.AppImage";
+    const h = home({ code: { bundlePath: f, release: "1.2.0" } });
+    expect(hostExecutable(h, "linux", on(f))?.bin).toBe(f);
+    expect(hostExecutables(h, "linux", on())).toEqual([]);
+    expect(hostExecutables(h, "win32", on(f))).toEqual([]);
   });
 
   test("only MOSS: the host tree it carries", () => {

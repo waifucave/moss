@@ -22,7 +22,7 @@
 // the installed host's file, by identity, and MOSS_HOST_COMMAND is not read.
 import { realpathSync } from "node:fs";
 import type { DaemonPlatform } from "../platform/transport";
-import { fileIdentity, foldWindowsPath, longPathName, peerImageIdentity } from "../platform/image-identity";
+import { fileIdentity, foldWindowsPath, imageIdParts, longPathName, peerImageIdentity } from "../platform/image-identity";
 import { hostExecutables } from "../platform/login/host-exe";
 import { parseHostCommand } from "./world";
 
@@ -56,6 +56,8 @@ export function hostImageCheck(input: HostImageInput): (peerImageId: string | un
   let saidNone = false;
   const identity = input.identityOf ?? fileIdentity;
   const longName = input.longName ?? ((p: string) => longPathName(p) ?? p);
+  // The program itself, or (an AppImage runs from a mount of its own file) the file its program is mounted from.
+  const matches = (a: string, id: string): boolean => { const w = identity(a); if (w === null) return false; const p = imageIdParts(id); return w === p.exe || w === p.mountedFrom; };
   return (peerImageId, peerImageName) => {
     if (input.os !== "linux" && input.os !== "win32") return { ok: true }; // macOS: the signed program, named at the hello
     const installed = (input.installed ?? (() => hostExecutables(input.home, input.os).map((h) => h.bin)))();
@@ -63,7 +65,7 @@ export function hostImageCheck(input: HostImageInput): (peerImageId: string | un
     const accepted = [...installed, ...(command === undefined ? [] : [command])];
     if (input.dist && accepted.length === 0) return { ok: false, kind: "unknown", why: "no installed host is known to compare with" };
     if (!input.dist && (command !== undefined || accepted.length === 0)) {
-      if (peerImageId !== undefined && accepted.some((a) => identity(a) === peerImageId)) return { ok: true };
+      if (peerImageId !== undefined && accepted.some((a) => matches(a, peerImageId))) return { ok: true };
       if (!saidNone) { saidNone = true; input.log?.(command !== undefined ? "[host] MOSS_HOST_COMMAND names the host (a development build; its first word can be a launcher): any peer's host.ready is taken" : "[host] no installed host to compare a host.ready's program with (a development build): any peer is taken"); }
       return { ok: true };
     }
@@ -79,7 +81,7 @@ export function hostImageCheck(input: HostImageInput): (peerImageId: string | un
       if (have === foldWindowsPath(named)) return true;
       try { return have === foldWindowsPath((input.finalName ?? ((p: string) => realpathSync.native(p)))(named)); } catch { return false; }
     };
-    if (accepted.some((a) => identity(a) === peerImageId && (installed.includes(a) ? sameName(a) : true))) return { ok: true };
+    if (accepted.some((a) => matches(a, peerImageId) && (installed.includes(a) ? sameName(a) : true))) return { ok: true };
     return { ok: false, kind: "other", why: "its program is not the installed host's file" };
   };
 }

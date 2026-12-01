@@ -13,7 +13,7 @@ import { hostDoor } from "../../src/host/door";
 import { EngineHostSupervisor } from "../../src/host/supervisor";
 import { EngineTabFrames } from "../../src/host/tab-frames";
 import { hostImageCheck } from "../../src/host/host-image";
-import { fileIdentity, peerImage, peerImageIdentity } from "../../src/platform/image-identity";
+import { appImageOfPeer, fileIdentity, imageIdParts, MOUNT_MARK, parseMountinfo, peerImage, peerImageIdentity } from "../../src/platform/image-identity";
 import type { MossConn } from "../../src/ipc/moss";
 import { hostExecutables } from "../../src/platform/login/host-exe";
 import { recordedHostPid } from "../../src/host/world";
@@ -304,5 +304,32 @@ describe("a host.ready is the installed host's own program", () => {
     expect(said).toHaveLength(1);
     expect(hostImageCheck({ ...base, env: via, os: "linux", dist: true, installed: () => ["/opt/moss-code/moss-code"] })("1:999").ok).toBe(false);
     expect(hostImageCheck({ ...base, os: "darwin", dist: true })("anything")).toEqual({ ok: true });
+  });
+});
+
+describe("an AppImage's host runs from a mount of its own file", () => {
+  test("mountinfo lines are parsed (escapes, optional fields, fuse source)", () => {
+    const m = parseMountinfo("101 99 0:55 / /tmp/.mount_MOSS\\040Code rw,nosuid shared:5 - fuse.MOSS-Code.AppImage /home/me/Apps/MOSS-Code.AppImage ro,user_id=1000\n");
+    expect(m).toEqual([{ dev: "0:55", point: "/tmp/.mount_MOSS Code", fstype: "fuse.MOSS-Code.AppImage", source: "/home/me/Apps/MOSS-Code.AppImage" }]);
+  });
+  test("the id parts, and the check accepts the mounted-from file but not another", () => {
+    expect(imageIdParts(`1:2${MOUNT_MARK}3:4`)).toEqual({ exe: "1:2", mountedFrom: "3:4" });
+    expect(imageIdParts("1:2")).toEqual({ exe: "1:2", mountedFrom: null });
+    const base = { home: "/h", env: {}, log: () => {} };
+    const ids: Record<string, string> = { "/a/App.AppImage": "3:4", "/opt/other": "9:9" };
+    const check = (installed: string) => hostImageCheck({ ...base, os: "linux", dist: true, installed: () => [installed], identityOf: (p) => ids[p] ?? null });
+    expect(check("/a/App.AppImage")(`1:2${MOUNT_MARK}3:4`)).toEqual({ ok: true });
+    expect(check("/a/App.AppImage")(`1:2${MOUNT_MARK}5:6`).ok).toBe(false);
+    expect(check("/a/App.AppImage")("1:2").ok).toBe(false);
+    expect(check("/opt/other")(`1:2${MOUNT_MARK}3:4`).ok).toBe(false);
+  });
+  test("a plain process is no AppImage peer, and another mount namespace is never one", () => {
+    if (os !== "linux") return;
+    expect(appImageOfPeer(process.pid)).toBeNull();
+    expect(appImageOfPeer(process.pid, () => "1 1 0:1 / / rw - fuse.x /etc/passwd rw\n")).toBeNull();
+    // A mount named by basename only (as the AppImage runtime makes it): without the peer's own APPIMAGE naming a file of that name, nothing is named.
+    const line = "1 1 0:1 / / rw - fuse.App.AppImage App.AppImage ro,user_id=1\n";
+    expect(appImageOfPeer(process.pid, () => line, () => new Map())).toBeNull();
+    expect(appImageOfPeer(process.pid, () => line, () => new Map([["APPIMAGE", "relative/App.AppImage"]]))).toBeNull();
   });
 });

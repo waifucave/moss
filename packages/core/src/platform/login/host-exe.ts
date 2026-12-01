@@ -20,6 +20,9 @@ const CODE_EXECUTABLE = { linux: "moss-code", win32: "MOSS Code.exe" } as const;
 const under = (os: "linux" | "win32", folder: string, ...parts: string[]): string =>
   os === "win32" ? [folder.replace(/[\\/]+$/, ""), ...parts].join("\\") : [folder.replace(/\/+$/, ""), ...parts].join("/");
 
+/** A record's bundlePath that is the AppImage file itself (the app ran from `$APPIMAGE`). */
+const isAppImage = (bundlePath: string): boolean => /\.appimage$/i.test(bundlePath);
+
 export interface HostExecutable { readonly bin: string; readonly program: "code" | "moss"; readonly release: string }
 
 /** Every install's host executable under `home` that is on disk (MOSS Code's, and the one MOSS carries), newest release first. */
@@ -28,12 +31,13 @@ export function hostExecutables(home: string, os: DaemonPlatform, exists: (p: st
   const found: HostExecutable[] = [];
   const code = appRecordsSource(home, exists, "code");
   if (code !== undefined) {
-    const bin = under(os, code.bundlePath, CODE_EXECUTABLE[os]);
+    // An AppImage's record names the .AppImage FILE (`bundlePathOf`): that file is the program the unit runs (`<AppImage> --moss-program=host`).
+    const bin = os === "linux" && isAppImage(code.bundlePath) ? code.bundlePath : under(os, code.bundlePath, CODE_EXECUTABLE[os]);
     if (exists(bin)) found.push({ bin, program: "code", release: code.release });
   }
   const moss = appRecordsSource(home, exists, "moss");
   if (moss !== undefined) {
-    const bin = under(os, moss.bundlePath, "resources", "host", os === "win32" ? "moss-host.exe" : "moss-host");
+    const bin = os === "linux" && isAppImage(moss.bundlePath) ? moss.bundlePath : under(os, moss.bundlePath, "resources", "host", os === "win32" ? "moss-host.exe" : "moss-host");
     if (exists(bin)) found.push({ bin, program: "moss", release: moss.release });
   }
   return found.sort((a, b) => compareReleases(b.release, a.release));
