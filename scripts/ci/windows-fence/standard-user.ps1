@@ -118,6 +118,9 @@ $e2e = @(
   # Lane PW: a bot's Bash at the fully automatic level, first, on the account as it is (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-automatic-level.e2e.test.ts",
   "echo automatic-level=%ERRORLEVEL%",
+  # Lane PW: FACTS on a fenced command's PATH and the folders the profile grant makes, first (its own marker, never `exit=`).
+  "`"$bun`" test --timeout 1800000 test/fence/win-path.e2e.test.ts",
+  "echo win-path=%ERRORLEVEL%",
   "`"$bun`" test --timeout 900000 test/fence/win-fenced.e2e.test.ts",
   "echo exit=%ERRORLEVEL%"
 )
