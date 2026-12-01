@@ -87,15 +87,20 @@ export function buildUserNotifFilter(arch: string = process.arch): Buffer | null
   const AUDIT = arch === "arm64" ? 0xc00000b7 : 0xc000003e;
   const X32 = 0x40000000;
   const k = traps.length;
+  const ENOSYS_RET = 0x00050026; // SECCOMP_RET_ERRNO | ENOSYS: what a kernel without io_uring answers, so a program falls back to its other I/O
+  const IO_URING_SETUP = 425; // the same number on x86-64 and arm64
   // 0: the architecture; 1: wrong arch goes to EPERM; 2: the call number; 3: x32 numbers go to EPERM;
-  // 4..: one JEQ per trapped call, each jumping forward to the trap; then allow, trap, EPERM.
+  // 4..: one JEQ per trapped call, each jumping forward to the trap; then `io_uring_setup` answered ENOSYS (io_uring does file I/O the traps never see, so a ring can't be made);
+  // then allow, trap, EPERM.
   const prog: [number, number, number, number][] = [
     [LD, 0, 0, 4],
-    [JEQ, 0, k + 4, AUDIT],
+    [JEQ, 0, k + 6, AUDIT],
     [LD, 0, 0, 0],
-    [JGE, k + 2, 0, X32],
+    [JGE, k + 4, 0, X32],
   ];
-  traps.forEach((t, i) => prog.push([JEQ, k - i, 0, t.nr]));
+  traps.forEach((t, i) => prog.push([JEQ, k + 2 - i, 0, t.nr]));
+  prog.push([JEQ, 0, 1, IO_URING_SETUP]);
+  prog.push([RET, 0, 0, ENOSYS_RET]);
   prog.push([RET, 0, 0, ALLOW]);
   prog.push([RET, 0, 0, NOTIF]);
   prog.push([RET, 0, 0, EPERM]);

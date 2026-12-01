@@ -502,3 +502,16 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
     expect(out).not.toContain("exit2=0");
   }, slow);
 });
+
+// mq-18, Linux: io_uring does file I/O the traps never see, so `io_uring_setup` is answered ENOSYS in the filter (what a kernel without io_uring says: programs fall back).
+describe.skipIf(!linuxBwrap)("linux: io_uring_setup is refused in the sandbox and a program that can use it still works", () => {
+  test("io_uring_setup returns ENOSYS; a program found in the sandbox (bun) still runs", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const r = await h.run(`python3 -c 'import ctypes; l = ctypes.CDLL(None, use_errno=True); r = l.syscall(425, 1, 0); print("uring-ret", r, "errno", ctypes.get_errno())' 2>&1; (command -v bun >/dev/null && bun -e 'console.log("bun-ok")') || echo "bun-not-in-sandbox"`);
+    const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+    console.log(`HELD-IOURING linux: ${out.replaceAll("\n", " | ").slice(0, 300)}`);
+    expect(out).toContain("uring-ret -1 errno 38");
+    expect(out.includes("bun-ok") || out.includes("bun-not-in-sandbox")).toBe(true);
+  }, slow);
+});

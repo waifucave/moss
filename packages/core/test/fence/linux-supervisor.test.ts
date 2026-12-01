@@ -14,23 +14,24 @@ describe("the supervisor's filter and decisions", () => {
     const f = buildUserNotifFilter("x64")!;
     expect(f.length % 8).toBe(0);
     const insns = f.length / 8;
-    expect(insns).toBe(4 + 15 + 3); // arch check, call number, x32 refuse, one jump per trapped call, allow, trap, EPERM
+    expect(insns).toBe(4 + 15 + 2 + 3); // arch check, call number, x32 refuse, one jump per trapped call, io_uring_setup (ENOSYS), allow, trap, EPERM
+    expect([f.readUInt16LE((4 + 15) * 8), f.readUInt32LE((4 + 15) * 8 + 4), f.readUInt32LE((4 + 15 + 1) * 8 + 4)]).toEqual([0x15, 425, 0x00050026]); // io_uring_setup: ENOSYS
     expect([f.readUInt16LE(0), f.readUInt32LE(4)]).toEqual([0x20, 4]); // LD arch
     expect([f.readUInt16LE((insns - 3) * 8), f.readUInt32LE((insns - 3) * 8 + 4)]).toEqual([0x06, 0x7fff0000]); // allow
     expect([f.readUInt16LE((insns - 2) * 8), f.readUInt32LE((insns - 2) * 8 + 4)]).toEqual([0x06, 0x7fc00000]); // trap: USER_NOTIF
     expect([f.readUInt16LE((insns - 1) * 8), f.readUInt32LE((insns - 1) * 8 + 4)]).toEqual([0x06, 0x00050001]); // x32 and foreign arch: EPERM
     // The openat jump lands on the trap.
     const openat = 4 + 0; // first trapped call
-    expect([f.readUInt8(openat * 8 + 2), f.readUInt32LE(openat * 8 + 4)]).toEqual([15 - 0, 257]);
+    expect([f.readUInt8(openat * 8 + 2), f.readUInt32LE(openat * 8 + 4)]).toEqual([15 + 2 - 0, 257]);
     // Wrong arch and x32 numbers both land on EPERM.
     expect(f.readUInt8(1 * 8 + 2)).toBe(0); // JEQ arch: equal falls through
     expect(f.readUInt32LE(1 * 8 + 4)).toBe(0xc000003e); // x86-64
-    expect([f.readUInt16LE(3 * 8), f.readUInt8(3 * 8 + 2), f.readUInt32LE(3 * 8 + 4)]).toEqual([0x35, 15 + 2, 0x40000000]); // JGE x32
+    expect([f.readUInt16LE(3 * 8), f.readUInt8(3 * 8 + 2), f.readUInt32LE(3 * 8 + 4)]).toEqual([0x35, 15 + 4, 0x40000000]); // JGE x32
   });
 
   test("the arm64 filter traps arm64's *at-only table (no legacy numbers)", () => {
     const f = buildUserNotifFilter("arm64")!;
-    expect(f.length / 8).toBe(4 + 8 + 3);
+    expect(f.length / 8).toBe(4 + 8 + 2 + 3);
     expect(f.readUInt32LE(1 * 8 + 4)).toBe(0xc00000b7); // AUDIT_ARCH_AARCH64
     const nrs = trapTable("arm64")!.map((t) => t.nr);
     expect(nrs).toEqual([56, 437, 34, 33, 382, 38, 37, 36]);
@@ -385,5 +386,36 @@ describe("the supervisor's held names and magic paths (pure parts)", () => {
     expect(translateMagic("/dev/null", 77)).toBeNull();
     expect(translateMagic("/tmp/x", 77)).toBeNull();
     expect(translateMagic("/proc/sys/kernel/x", 77)).toBeNull();
+  });
+});
+
+describe("the filter's verdicts, by running its program", () => {
+  const run = (f: Buffer, nr: number, arch: number): number => {
+    let a = 0, pc = 0;
+    for (let guard = 0; guard < 200; guard++) {
+      const code = f.readUInt16LE(pc * 8), jt = f.readUInt8(pc * 8 + 2), jf = f.readUInt8(pc * 8 + 3), k = f.readUInt32LE(pc * 8 + 4);
+      if (code === 0x20) { a = k === 0 ? nr : arch; pc++; }
+      else if (code === 0x15) pc += 1 + (a === k ? jt : jf);
+      else if (code === 0x35) pc += 1 + (a >= k ? jt : jf);
+      else if (code === 0x06) return k;
+      else throw new Error(`op ${code}`);
+    }
+    throw new Error("no verdict");
+  };
+  test("x86-64: a trapped call is trapped, io_uring_setup answers ENOSYS, other calls pass, a foreign arch and x32 numbers get EPERM", () => {
+    const f = buildUserNotifFilter("x64")!;
+    const X64 = 0xc000003e;
+    for (const t of trapTable("x64")!) expect([t.nr, run(f, t.nr, X64)]).toEqual([t.nr, 0x7fc00000]);
+    expect(run(f, 425, X64)).toBe(0x00050026);
+    expect(run(f, 1, X64)).toBe(0x7fff0000); // write
+    expect(run(f, 257 | 0x40000000, X64)).toBe(0x00050001);
+    expect(run(f, 257, 0xc00000b7)).toBe(0x00050001);
+  });
+  test("arm64 likewise", () => {
+    const f = buildUserNotifFilter("arm64")!;
+    const A64 = 0xc00000b7;
+    for (const t of trapTable("arm64")!) expect([t.nr, run(f, t.nr, A64)]).toEqual([t.nr, 0x7fc00000]);
+    expect(run(f, 425, A64)).toBe(0x00050026);
+    expect(run(f, 64, A64)).toBe(0x7fff0000);
   });
 });
