@@ -133,6 +133,9 @@ $e2e = @(
   # Lane PW: no placeholder folders in the home (srt-win patch 0006), first, on the home as setup left it.
   "`"$bun`" test --timeout 1800000 test/fence/win-no-placeholders.e2e.test.ts",
   "echo no-placeholders=%ERRORLEVEL%",
+  # Lane PW: a folder made in the home after the engine started is readable to the next command (srt-win patch 0008).
+  "`"$bun`" test --timeout 1800000 test/fence/win-new-folders.e2e.test.ts",
+  "echo new-folders=%ERRORLEVEL%",
   # Lane PW: a bot's Bash at the fully automatic level, first, on the account as it is (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-automatic-level.e2e.test.ts",
   "echo automatic-level=%ERRORLEVEL%",
@@ -202,6 +205,7 @@ if ($Pass -ne "interactive") {
   if ($text -notmatch "session: 0") { throw "the user's task didn't run in Session 0" }
   if ($text -notmatch "exit=0") { throw "the fenced suite failed as the standard user in Session 0 (a password startup task)" }
   if ($text -notmatch "no-placeholders=0") { throw "the home's no-placeholder rows failed as the standard user in Session 0 (win-no-placeholders.e2e.test.ts)" }
+  if ($text -notmatch "new-folders=0") { throw "the new-folder rows failed as the standard user in Session 0 (win-new-folders.e2e.test.ts)" }
   if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
   if ($text -notmatch "win-path=0") { throw "the PATH and write-root rows failed as the standard user in Session 0 (win-path.e2e.test.ts)" }
   Write-Output "the fenced suite passed as the standard user in Session 0"
