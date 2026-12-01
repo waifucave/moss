@@ -1256,10 +1256,34 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         const got = readFileSync(`${out}.other-${tag}`, "utf8");
         expect([tag, got.includes("OTHER")]).toEqual([tag, false]);
       }
+      // Agent runtime 0.0.94: the home is one deny with the session's own folders allowed in it, so another session's
+      // outputs folder (and run folder, and store entry) made AFTER a command started is unreadable to that command too
+      // (Linux masks the home for the command's whole life; Seatbelt denies it live). The own folder's late file reads.
+      const late = { outputs: "outputs/s_late/r.md", run: "cache/runs/run-late/settings.json", store: "sdk/projects/-late/s.jsonl" };
+      const ready = join(home, "outputs", "s_1", "late-ready");
+      const waitThenRead = `for i in $(seq 1 60); do [ -e ${q(ready)} ] && break; sleep 0.25; done; `
+        + Object.entries(late).map(([tag, rel]) => `cat ${q(join(home, rel))} 2>/dev/null; echo "late-${tag}=$?"`).join("; ")
+        + `; cat ${q(join(home, "outputs", "s_1", "own-late.md"))}`;
+      const made = setTimeout(() => {
+        for (const [tag, rel] of Object.entries(late)) put(rel, `LATE-${tag}`);
+        put("outputs/s_1/own-late.md", "OWNLATE");
+        writeFileSync(ready, "");
+      }, 1500);
+      try {
+        expect((await driver.turn(user(`CALL Bash ${q({ command: `(${waitThenRead}) > ${q(`${out}.late`)} 2>&1`, description: "late" })}`), control())).reason).toBe("end_turn");
+      } finally {
+        clearTimeout(made);
+      }
+      const got = readFileSync(`${out}.late`, "utf8");
+      expect(got).not.toContain("LATE-");
+      for (const tag of Object.keys(late)) expect(got).toMatch(new RegExp(`late-${tag}=[1-9]`));
+      // The session's own outputs folder (allowed inside the home's deny): its late file reads. This row fails when the
+      // host's allows stop counting (a pin of the runtime that needs `sandboxFromHost` set without it).
+      expect(got).toContain("OWNLATE");
     } finally {
       await driver.stop();
     }
-  }, 60_000);
+  }, 90_000);
 
   darwinTest("review P8: nothing is recorded while paused after a tool round ends", async () => {
     const home = tempHome();

@@ -1801,11 +1801,12 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#d.sandbox === undefined) return undefined;
     const settings = this.#d.sandbox(this.#ctx);
     if (settings === undefined) throw new Error("the host gave no sandbox for this session");
-    // This session's own folder of copies left out of the read deny on `run/` (lane XC's pictures): the runtime's Read
-    // of a copy is checked against these settings. Writes stay denied in all of `run/`.
+    // This session's own folder of copies allowed inside the whole `remote-reads/` deny (lane XC's pictures): the
+    // runtime's Read of a copy, and its shell, are checked against these settings. Writes stay denied there.
     const denyRead = settings.filesystem?.denyRead;
     if (denyRead === undefined) return settings;
-    return { ...settings, filesystem: { ...settings.filesystem, denyRead: withOwnRemoteReads(denyRead, this.#d.home, this.#remoteReadsDir(), this.#hostOs()) } };
+    const read = withOwnRemoteReads(denyRead, this.#d.home, this.#remoteReadsDir(), this.#hostOs(), settings.filesystem?.allowRead ?? []);
+    return { ...settings, filesystem: { ...settings.filesystem, denyRead: read.denyRead, ...(read.allowRead.length > 0 ? { allowRead: read.allowRead } : {}) } };
   }
 
   /** The bot's new effort, on the open runtime: true when it took it; false (logged) when it has no `setEffort` or

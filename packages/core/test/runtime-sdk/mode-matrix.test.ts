@@ -562,9 +562,13 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
     "/repo/**/.moss/skills", "/repo/**/.moss/commands", "/repo/**/.moss/rules", "/repo/**/.moss/output-styles", "/repo/**/.moss/agents",
   ]);
   // The run folder, the runtimes (Task 17: model-denied, 8a) and (WS-21 spec §7.1) the user's MCP server list; then
-  // the home's default-deny (`codeSessionHomeDenyRead`: the owner's November 6 ruling and #347's review), patterns and
-  // all, and nothing else.
-  expect(sb.filesystem!.denyRead).toEqual([...new Set(["/h/run", "/h/runtimes", "/h/sdk/.moss.json", ...codeSessionHomeDenyRead("/h", "/repo")])]);
+  // the home's default-deny (`codeSessionHomeDenyRead`: the owner's November 6 ruling and #347's review), and nothing
+  // else.
+  // Agent runtime 0.0.94: the home is one deny (`/h`), and the session's own folders are allowed inside it.
+  const homeRead = codeSessionHomeDenyRead("/h", "/repo");
+  expect(sb.filesystem!.denyRead).toEqual([...new Set(["/h/run", "/h/runtimes", "/h/sdk/.moss.json", ...homeRead.denyRead])]);
+  expect(homeRead.denyRead).toContain("/h");
+  expect(sb.filesystem!.allowRead).toEqual(homeRead.allowRead);
   expect(sb.filesystem!.denyRead!.slice(0, 3)).toEqual(["/h/run", "/h/runtimes", "/h/sdk/.moss.json"]);
   // Write denials stay literal but for the any-depth project fence.
   for (const p of sb.filesystem!.denyWrite!) {

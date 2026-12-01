@@ -34,7 +34,6 @@ import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";
 import { pathKey, pathWithin } from "./fold";
 import { gitTemplateDir } from "./layout";
 import { diskSpelling } from "./canonical";
-import { patternsOtherThan } from "../runtime-sdk/turn-loop/home-deny";
 
 export interface SandboxSettingsOptions {
   /** A folder's entry names, or [] when it isn't a folder (tests pass a fake). */
@@ -154,7 +153,7 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
 
   // The named fenced items, by name whether they are there or not.
   // `run/` whole (read and write); the engine's folder of picture and PDF copies (lane XC) whole too: a session's own
-  // copies are left out of the read deny for that session's runtime alone (`withOwnRemoteReads`, the driver).
+  // copies are allowed inside that deny for that session's runtime alone (`withOwnRemoteReads`, the driver).
   const named = [...BOT_READ_DENIED.filter((segs) => !segs.some(isPattern)).map((segs) => p.join(home, ...segs)), p.join(home, "run"), p.join(home, REMOTE_READS)];
 
   /** The policy's denies plus the named items; the home's own deny written out; a deny holding a kept folder written
@@ -563,26 +562,20 @@ export function remoteReadsFolder(mossHome: string, session: string, os: Os): st
   return (os === "windows" ? win32 : posix).join(remoteReadsRoot(mossHome, os), remoteReadsName(session));
 }
 
-/** The read deny with one session's own folder of copies left out (never an allow on top of a deny, which the runtime
- *  doesn't honour: the runtime's file tools and its shell read the one list, `ctx.sandboxSettings`). The whole
- *  `remote-reads/` entry becomes every name in it but this session's, in the pattern form (`patternsOtherThan`), names
- *  folding in any case where the disk does (macOS, Windows). `run/` and every other deny are untouched; writes too.
- *
- *  What this leaves: macOS's Seatbelt matches the patterns live; Linux's runtime expands them into the paths there at a
- *  command's start, so a command already running when another session's folder is made can read that folder's copies
- *  (a picture or a PDF the other session read from another computer, never a secret: the secrets stay in `run/`, denied
- *  whole) until it ends; the next command can't. The session's own shell reads its own copies too (one list for the
- *  file tools and the shell). */
-export function withOwnRemoteReads(denyRead: readonly string[], mossHome: string, own: string | undefined, os: Os): string[] {
-  if (own === undefined) return [...denyRead];
+/** The read deny with one session's own folder of copies allowed inside it (agent runtime 0.0.94's `allowRead`, which
+ *  the runtime's file tools and its shell both honour): `remote-reads/` stays denied whole, so another session's folder,
+ *  however late it is made (during a running command too), is never readable; this session's own folder is allowed.
+ *  The allow is added only when `remote-reads/` is in the deny and `own` is a folder directly in it; otherwise the lists
+ *  come back as they were. `run/` and every other deny are untouched; writes too. */
+export function withOwnRemoteReads(denyRead: readonly string[], mossHome: string, own: string | undefined, os: Os, allowRead: readonly string[] = []): { denyRead: string[]; allowRead: string[] } {
+  const as = { denyRead: [...denyRead], allowRead: [...allowRead] };
+  if (own === undefined) return as;
   const p = os === "windows" ? win32 : posix;
   const root = remoteReadsRoot(mossHome, os);
-  if (pathKey(p.dirname(own), os) !== pathKey(root, os)) return [...denyRead];
+  if (pathKey(p.dirname(own), os) !== pathKey(root, os)) return as;
   const same = (a: string, b: string) => pathKey(a, os) === pathKey(b, os);
-  if (!denyRead.some((d) => same(d, root))) return [...denyRead];
-  // Folding as the disk does: a name in another case is the same folder there.
-  const platform: NodeJS.Platform = os === "linux" ? "linux" : "darwin";
-  return [...denyRead.filter((d) => !same(d, root)), ...patternsOtherThan(root, [p.basename(own)], platform)];
+  if (!denyRead.some((d) => same(d, root))) return as;
+  return { denyRead: as.denyRead, allowRead: [...new Set([...as.allowRead, own])] };
 }
 
 /** At the engine's start, before any session: `remote-reads/` made (0700) when it isn't there, so it exists for every

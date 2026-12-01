@@ -20,7 +20,7 @@ import { EXA_API_KEY_SECRET } from "../agent/exa-key";
 import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, trustRecordFile } from "../agent/paths";
 import { memoryProjectKeyFor, repoRootFor } from "../agent/memory-dir";
 import { projectWalk } from "./project-walk";
-import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, ownHomeConfigDenies } from "./turn-loop/home-deny";
+import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, ownHomeConfigDenies, type HomeReadSandbox } from "./turn-loop/home-deny";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { projectScopeRootFor, projectScopeTrusted } from "./run-home-input";
 import { parseRule } from "../agent/permission-rules";
@@ -1186,9 +1186,10 @@ export function codeSessionProjectKeys(cwd?: string | null, home?: string): stri
  * Never the bots' folders, scratch or conversations, the sessions' logs, another session's outputs, transcript or run
  * folder, the secrets file, or the config copies that carry keys: its own run folder's (`ownHomeConfigDenies`, the top
  * ones spelled exactly so the runtime still loads its own MCP list) and every staging root's (`configCopyDenies`). The
- * siblings are denied by pattern (`homeDenyRead`), bounded by the kept names' length, never one entry per session.
+ * home is denied whole and these folders allowed inside it (`homeDenyRead`): a sibling made later, during a command
+ * too, is denied from the start.
  */
-export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): string[] {
+export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): HomeReadSandbox {
   const store = storeHomeFor(home);
   return homeDenyRead({
     home,
@@ -1221,6 +1222,9 @@ export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extra
 export function childSandboxConfigFor(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): SandboxSettingsConfig {
   const literal = sandboxConfigFor(home, cwd);
   const fs = literal.filesystem ?? {};
+  // The home's default-deny (`codeSessionHomeDenyRead`): one deny, already in the glob grammar, and the session's own
+  // folders allowed inside it (plain paths: the runtime takes an allow only as one).
+  const homeRead = codeSessionHomeDenyRead(home, cwd, extraDirs, own);
   // R.3 I-4: the ANY-DEPTH project fence — `<dir>/**/.moss/<kind>` for the five kinds a later session
   // loads (the protected item dirs and the agent definitions), for the cwd and each extra working
   // directory. A glob-shaped deny renders as a recursive regex on both runtimes (`**/` matches zero or
@@ -1238,9 +1242,10 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
       ...(fs.denyWrite === undefined ? {} : { denyWrite: [...new Set([...fs.denyWrite.map(escapeSandboxGlobPath), ...anyDepth])] }),
       ...(fs.denyRead === undefined ? {} : { denyRead: [...new Set([...fs.denyRead.map(escapeSandboxGlobPath),
         ...hostStorageReadPatterns(home).filter(({ tail }) => tail !== "**").map(({ root, tail }) => `${escapeSandboxGlobPath(root)}/${tail}`),
-        // The home's default-deny (`codeSessionHomeDenyRead`), already in the glob grammar. Child-only, like the
-        // any-depth fence: the literal list above feeds the fences that compare real paths.
-        ...codeSessionHomeDenyRead(home, cwd, extraDirs, own)])] }),
+        // The home's default-deny, child-only like the any-depth fence: the literal list above feeds the fences that
+        // compare real paths.
+        ...homeRead.denyRead])] }),
+      ...(fs.denyRead === undefined || homeRead.allowRead.length === 0 ? {} : { allowRead: [...new Set([...(fs.allowRead ?? []), ...homeRead.allowRead])] }),
     },
   };
 }
