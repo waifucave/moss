@@ -1180,7 +1180,7 @@ export class BotSessionDriver implements SessionDriver {
       // Every way out but a call marked for the hand-off ends its turn in the line here, a throw included (the hook
       // fails closed and no PostToolUse of any kind comes for it: kept, the place would hold every later Bash call of
       // the round until the hook timeout). The hand-off ends a marked call's.
-      if (!remote) this.#bashTurnDone(callId);
+      if (!this.#remoteCalls.has(callId)) this.#bashTurnDone(callId);
     }
   }
 
