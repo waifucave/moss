@@ -3189,6 +3189,11 @@ if (import.meta.main) {
         const { runLaterNotes } = await import("@waifucave/moss-core");
         const { userInfo } = await import("node:os");
         const os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
+        if (os === "linux") {
+          const { probeSandboxMode } = await import("@waifucave/moss-core");
+          const m = probeSandboxMode();
+          console.log(`${AQUA}fence:${RESET} sandbox mode: ${m.mode === "names" ? "names (nothing is made in your home; the supervisor holds every protected name)" : "placeholders (the older mode: empty folders and files are made first)"}: ${m.why}`);
+        }
         for (const note of runLaterNotes(os, userInfo().homedir)) console.log(`${AQUA}fence:${RESET} ${note}: what was found stays held, the rest is not looked for`);
       } catch { /* the diagnostic never fails on this */ }
     };

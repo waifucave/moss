@@ -59,7 +59,7 @@ describe("RequestAccess for a held place", () => {
     broker.watch((e) => { if (e.type === "requested") cards.push(e.card.id); });
     const grants = new SandboxGrants({ isOrdinary: (f) => w.classOf([f]) === "ordinary" });
     const tool = requestAccessTool({ broker, grants, pathClass: w.classOf, home: w.user, levelOf: () => "ask-risky", os: "macos" }, w.ctx, () => "user");
-    for (const folder of ["~/go/bin/x", "~/.zshrc", "~/go/bin", "~/.config/zed/settings.json"]) {
+    for (const folder of ["~/go/bin/x", "~/.zshrc", "~/go/bin", "~/go", "~/.config/zed/settings.json"]) {
       const r = await tool.run({ folder, why: "to install a tool" });
       expect([folder, r.isError]).toEqual([folder, true]);
       expect(r.text).toContain("dangerouslyDisableSandbox: true");

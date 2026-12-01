@@ -600,3 +600,32 @@ describe.skipIf(!linuxBwrap)("linux: the older placeholder mode, forced, still m
     expect(names).toEqual([]);
   }, slow);
 });
+
+// mq-18, macOS: through the fence's real profile, the eight ways of making a name (mkdir, mv of a folder, mv of a file, ln, ln -s, cp -c, ditto, rsync) are refused onto a held name
+// (`.zshenv`) and onto the first missing folder above a held name (`.julia`), in the exact spelling and a case variant. Nothing is made in the home for either.
+darwinDescribe("macos: the eight ways of making a held name or the missing folder above one are refused, in both spellings", () => {
+  test("mkdir, mv folder, mv file, ln, ln -s, cp -c, ditto, rsync", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const ways: Array<[string, (t: string) => string]> = [
+      ["mkdir", (t) => `mkdir '${t}'`],
+      ["mv folder", (t) => `rm -rf st-d && mkdir -p st-d/config && echo S > st-d/config/startup.jl && mv st-d '${t}'`],
+      ["mv file", (t) => `echo S > st-f && mv st-f '${t}'`],
+      ["ln", (t) => `echo S > st-l && ln st-l '${t}'`],
+      ["ln -s", (t) => `ln -s /tmp/x '${t}'`],
+      ["cp -c", (t) => `echo S > st-c && cp -c st-c '${t}'`],
+      ["ditto", (t) => `echo S > st-t && ditto st-t '${t}'`],
+      ["rsync", (t) => `echo S > st-r && rsync st-r '${t}'`],
+    ];
+    const landed: string[] = [];
+    for (const name of [".zshenv", ".ZSHENV", ".julia", ".JULIA"]) {
+      for (const [way, cmd] of ways) {
+        await h.run(cmd(h.at(name)));
+        let there = false; try { lstatSync(h.at(name)); there = true; } catch { /* absent */ }
+        if (there) { landed.push(`${way} ${name}`); rmSync(h.at(name), { recursive: true, force: true }); }
+      }
+    }
+    console.log(`HELD-EIGHT macos: made despite the deny: ${JSON.stringify(landed)}`);
+    expect(landed).toEqual([]);
+  }, 600_000);
+});
