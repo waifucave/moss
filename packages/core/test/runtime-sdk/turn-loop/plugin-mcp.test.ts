@@ -9,7 +9,7 @@ import { Listeners } from "../../../src/contracts/common";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../../src/contracts/plugin-registry";
 import { ContractError } from "../../../src/contracts/common";
-import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS, MCP_FIRST_TURN_BUNDLED_WAIT_MS } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { runtimeReservedServerNames } from "../../../src/runtime-sdk/turn-loop/driver";
 
 const temps: string[] = [];
@@ -1362,3 +1362,66 @@ test("a plugin stuck in starting costs one turn the bound, not every turn; it is
     mcp.close();
   }
 }, 30_000);
+
+// The first turn after an engine start is held for the bundled plugins' tool lists (the web plugin's), 3 s at most, then goes without.
+test("the first turn after a start waits for a bundled plugin whose tools list late, inside the bound, and sees them; the next turn waits for nothing", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? new Promise<void>((r) => setTimeout(r, 700)) : undefined));
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 10_000 });
+  try {
+    // No refresh has run (the engine has just started): nothing is listed or listing.
+    expect(names(mcp)).toEqual([]);
+    const t0 = Date.now();
+    await mcp.settled(5_000);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(600);
+    expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS);
+    expect(names(mcp).length).toBeGreaterThan(0);
+    expect(lines.filter((l) => l.includes("first turn after the start"))).toEqual([]);
+    const t1 = Date.now();
+    await mcp.settled(5_000);
+    expect(Date.now() - t1).toBeLessThan(200);
+  } finally {
+    mcp.close();
+  }
+}, 15_000);
+
+test("the first turn goes ahead at the bound when a bundled plugin lists later, logging one line; only that turn is held", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "web" ? new Promise<void>((r) => setTimeout(r, 6_000)) : undefined));
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 20_000 });
+  try {
+    const t0 = Date.now();
+    await mcp.settled(1_000);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(MCP_FIRST_TURN_BUNDLED_WAIT_MS - 100);
+    expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS + 1_500);
+    expect(names(mcp)).toEqual([]);
+    expect(lines.filter((l) => l.includes("first turn after the start went ahead without the tools of moss/web"))).toHaveLength(1);
+    // The next turn is not held by this rule (its own wait is the caller's 100 ms, for the listing still going).
+    const t1 = Date.now();
+    await mcp.settled(100);
+    expect(Date.now() - t1).toBeLessThan(1_000);
+    expect(lines.filter((l) => l.includes("first turn after the start"))).toHaveLength(1);
+  } finally {
+    mcp.close();
+  }
+}, 20_000);
+
+test("a first turn with no bundled plugin unlisted is not held", async () => {
+  const registry = fakeRegistry([entry("acme/tool", "tool", { type: "host" })], { "acme/tool": "/nonexistent" });
+  const fake = fakeHost();
+  fake.gate((_p, server) => (server === "tool" ? new Promise<void>((r) => setTimeout(r, 1_500)) : undefined));
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: () => {}, listTimeoutMs: 10_000 });
+  try {
+    const t0 = Date.now();
+    await mcp.settled(5_000);
+    expect(Date.now() - t0).toBeLessThan(300);
+  } finally {
+    mcp.close();
+  }
+}, 15_000);
