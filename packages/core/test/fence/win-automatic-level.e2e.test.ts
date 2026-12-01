@@ -15,7 +15,8 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { botSandboxSettings, ordinaryTopFolders } from "../../src/fence/sandbox-settings";
-import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
+import { botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
+import { fileToolFenceRefusal } from "../../src/runtime-sdk/turn-loop/file-fence";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { planFromSettings, windowsRoots } from "../../src/fence/win-fenced";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
@@ -161,6 +162,43 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
     } finally {
       for (const h of made) rmSync(join(home, h), { recursive: true, force: true });
       rmSync(plain, { recursive: true, force: true });
+    }
+  }, 1_800_000);
+  // For the reviewers: what a bot is told at the home's top, and what a large holder written out by its entries costs.
+  test("told: a new file or folder at the home's top; cost: a large ~\\.cargo written out by its entries", async () => {
+    const fwd = (p: string) => p.replace(/\\/g, "/");
+    const top = join(home, "auto-top-new.txt");
+    const topDir = join(home, "auto-top-dir");
+    rmSync(top, { force: true }); rmSync(topDir, { recursive: true, force: true });
+    const f = await bash.run({ command: `echo x > '${fwd(top)}'; mkdir '${fwd(topDir)}'` });
+    say("Bash: a new file and a new folder at the home's top", existsSync(top) || existsSync(topDir) ? "MADE" : "refused", `the bot is told: ${f.text.slice(0, 400).replace(/\s+/g, " ")}`);
+    expect(existsSync(top) || existsSync(topDir)).toBe(false);
+    const fileFence = botFileFence(fence, moss, "windows", home)({ caller: CALLER } as never);
+    const w = fileToolFenceRefusal("Write", { file_path: top }, fileFence, scratch);
+    const wc = fileToolFenceRefusal("Write", { file_path: cred }, fileFence, scratch);
+    say("the Write tool's own fence: a new file at the home's top", w === undefined ? "allowed by the file fence" : "refused", w ?? "");
+    say("the Write tool's own fence: ~\\.cargo\\credentials", wc === undefined ? "ALLOWED" : "refused", wc ?? "");
+    expect(wc).toBeDefined();
+    // A large holder: 10,000 files in .cargo\registry, 1,000 in .cargo\git, a few files at .cargo's top.
+    const reg = join(home, ".cargo", "registry", "cache", "index.crates.io-auto");
+    const made = !existsSync(join(home, ".cargo", "registry"));
+    if (made) {
+      for (let d = 0; d < 10; d++) { const dir = join(reg, `d${d}`); mkdirSync(dir, { recursive: true }); for (let i = 0; i < 1000; i++) writeFileSync(join(dir, `crate-${i}.crate`), "x"); }
+      const g = join(home, ".cargo", "git", "db", "auto"); mkdirSync(g, { recursive: true }); for (let i = 0; i < 1000; i++) writeFileSync(join(g, `o${i}`), "x");
+      for (const n of ["env", "auto-a.txt", "auto-b.txt"]) writeFileSync(join(home, ".cargo", n), "x");
+    }
+    try {
+      const roots = rootsNow();
+      const cargoRoots = roots.filter((x) => x.toLowerCase().startsWith(`${join(home, ".cargo").toLowerCase()}\\`));
+      say("roots with a large ~\\.cargo", `${roots.length} in all, ${cargoRoots.length} from .cargo`, cargoRoots.map((x) => x.slice(home.length + 1)).join(", "));
+      for (let i = 0; i < 3; i++) {
+        const t0 = Date.now();
+        const e = await bash.run({ command: `echo cost${i}` });
+        say(`a command with the large ~\\.cargo (${i + 1} of 3)`, !e.isError && e.text.includes(`cost${i}`) ? "ran" : "REFUSED", `${Date.now() - t0} ms (the [win-fence] line above it splits lease, grant and denies)`);
+        expect(e.text).toContain(`cost${i}`);
+      }
+    } finally {
+      if (made) { rmSync(join(home, ".cargo", "registry"), { recursive: true, force: true }); rmSync(join(home, ".cargo", "git"), { recursive: true, force: true }); for (const n of ["env", "auto-a.txt", "auto-b.txt"]) rmSync(join(home, ".cargo", n), { force: true }); }
     }
   }, 1_800_000);
 });
