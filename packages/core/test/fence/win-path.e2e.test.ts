@@ -688,6 +688,34 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     }
   }, 3_600_000);
 
+  // FACT only (the coordinator's question, the owner's "keep the sandbox, fix dead ends"): does a browser start in a
+  // bot's shell on Windows? Edge, headless, its profile in the bot's own scratch, dumping a local page's DOM. A
+  // default-level bot. Prints "works" with the page's marker, or the error. Lines start `[path] browser`.
+  test("FACT: Edge headless from a default-level bot's shell, its profile in the bot's scratch", async () => {
+    const w = (p: string) => p.replace(/\\/g, "/");
+    const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles].filter((d): d is string => typeof d === "string")
+      .map((d) => join(d, "Microsoft", "Edge", "Application", "msedge.exe")).find((p) => existsSync(p)) ?? null;
+    if (edge === null) { say("browser Edge", "not installed on this machine"); return; }
+    mkdirSync(pscratch, { recursive: true });
+    const page = join(pscratch, "edge-probe.html");
+    writeFileSync(page, "<!doctype html><html><body><p>PROBE_VALUE=edge123</p></body></html>\n");
+    const profile = join(pscratch, "edge-profile");
+    const caller = { kind: "session", sessionId: "browser-bot", sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
+    const fb = new MossFence({ home, mossHome: pmoss });
+    const settings = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fb.forCaller(caller).policy(), {
+      mossHome: pmoss, userHome: home, level: undefined, windows: true, ownFolders: [pscratch, pbotRoot], pathFolders: hostPathFolders("windows"),
+    }), { userHome: home, os: "windows" }), { home: pmoss }), { userHome: home, os: "windows" });
+    const eb = windowsShellTools({ spawner: fencedSpawner({ fence: fb }), caller, kind: "bot", cwd: () => pscratch, sandbox: settings, userHome: home, temp: fb.temp, mossHome: pmoss }).find((t) => t.name === "Bash")!;
+    try {
+      const r = await eb.run({ command: `timeout 120 '${w(edge)}' --headless=new --disable-gpu --no-first-run --no-default-browser-check --user-data-dir='${w(profile)}' --dump-dom 'file:///${w(page)}' > "$TEMP/edge.txt" 2>&1; echo "edge=$?"; grep -c edge123 "$TEMP/edge.txt"; grep -v edge123 "$TEMP/edge.txt" | head -c 1200`, timeout: 300_000 });
+      const works = /edge=0/.test(r.text) && /^\s*[1-9]/m.test(r.text.split("edge=")[1] ?? "");
+      say("browser Edge --headless=new --dump-dom of a local page, from a default-level bot's shell", works ? "WORKS" : "fails", oneLine(r.text, 1500));
+    } finally {
+      rmSync(page, { force: true });
+      rmSync(profile, { recursive: true, force: true });
+    }
+  }, 900_000);
+
   test("(c) after the engine's stop the person's folders carry no sandbox entry its commands left: every root they were granted is forgotten", async () => {
     const deps = windowsDeps(pmoss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
     const listed = async () => parsePersistentRoots((await deps.exec([deps.launcher, ...USER_STATUS_ARGS], { timeoutMs: 30_000 })).stdout) ?? [];
