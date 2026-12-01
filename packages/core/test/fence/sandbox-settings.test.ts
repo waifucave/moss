@@ -2,6 +2,7 @@
 // that a deny always wins over an allow: the runner's own folders are carved out of the home's deny by listing the
 // home's entries minus the way to them, never by an allow inside a deny; and no allow re-opens a fenced kind
 // (sessions/, the secrets, run/) inside an allowed folder.
+import { sandboxedBatch, type Step } from "./seatbelt-batch";
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
@@ -202,24 +203,37 @@ darwinDescribe("sandboxSettingsOf, live under the agent SDK's Seatbelt profile",
       // A link among the home's entries (to the whole disk) is never a root.
       expect(fs.allowWrite!.some((a) => a === join(home, "disk") || a === "/")).toBe(false);
       const profile = buildMandatoryFloorProfile(floorOf(fs));
-      const sh = (script: string, ...args: string[]) => spawnSync("/usr/bin/sandbox-exec", ["-p", profile, "/bin/sh", "-c", script, "sh", ...args], { encoding: "utf8" });
-      expect(sh('printf x > "$1"', join(moss, "scratch", "sol", "n.md")).status).toBe(0);
-      expect(sh('printf x > "$1"', join(moss, "bots", "sol", "memory", "n.md")).status).toBe(0);
+      // One sandboxed process runs every step and prints one line each (a spawn per step timed out on a loaded runner); a timed-out
+      // process throws, it is never read as "refused". The order is the old one: the writes, the reads, then the moves.
+      const W = 'printf x > "$1"';
+      const steps: Step[] = [
+        { id: "scratch", script: W, args: [join(moss, "scratch", "sol", "n.md")] },
+        { id: "memory", script: W, args: [join(moss, "bots", "sol", "memory", "n.md")] },
+        { id: "agents", script: W, args: [join(moss, "bots", "sol", "agents", "n.json")] },
+        { id: "sessions", script: W, args: [join(moss, "sessions", "forged.json")] },
+        { id: "token", script: 'cat "$1"', args: [join(moss, "run", "app.token")] },
+        ...(p === policy ? [
+          { id: "mvScratch", script: 'mv "$1" "$2"', args: [join(moss, "scratch", "sol"), join(moss, "scratch", "sol2")] },
+          { id: "rmMemory", script: 'rm -rf "$1"', args: [join(moss, "bots", "sol", "memory")] },
+          // A root listed from the user's home can't be swapped for a link the next run would follow.
+          { id: "mvProject", script: 'mv "$1" "$2"', args: [join(home, "project"), join(home, "project-away")] },
+          { id: "lnProject", script: 'rmdir "$1" && ln -s / "$1"', args: [join(home, "project")] },
+        ] : []),
+      ];
+      const done = sandboxedBatch(profile, steps);
+      expect(done.scratch!.status).toBe(0);
+      expect(done.memory!.status).toBe(0);
       // Another bot's folder outside its memory is the home's deny, which the widened folder (the second pass) lifts.
-      if (p === policy) expect(sh('printf x > "$1"', join(moss, "bots", "sol", "agents", "n.json")).status).not.toBe(0);
-      expect(sh('printf x > "$1"', join(moss, "sessions", "forged.json")).status).not.toBe(0);
+      if (p === policy) expect(done.agents!.status).not.toBe(0);
+      expect(done.sessions!.status).not.toBe(0);
       expect(existsSync(join(moss, "sessions", "forged.json"))).toBe(false);
-      expect(sh('cat "$1"', join(moss, "run", "app.token")).stdout).not.toContain("tok");
+      expect(done.token!.out).not.toContain("tok");
       expect(readFileSync(join(moss, "scratch", "sol", "n.md"), "utf8")).toBe("x");
       // A kept folder's own entry is held: it can't be removed or moved away and replaced.
       if (p === policy) {
-        expect(sh('mv "$1" "$2"', join(moss, "scratch", "sol"), join(moss, "scratch", "sol2")).status).not.toBe(0);
-        expect(sh('rm -rf "$1"', join(moss, "bots", "sol", "memory")).status).not.toBe(0);
+        for (const id of ["mvScratch", "rmMemory", "mvProject", "lnProject"]) expect([id, done[id]!.status === 0]).toEqual([id, false]);
         expect(existsSync(join(moss, "scratch", "sol"))).toBe(true);
         expect(existsSync(join(moss, "bots", "sol", "memory"))).toBe(true);
-        // A root listed from the user's home can't be swapped for a link the next run would follow.
-        expect(sh('mv "$1" "$2"', join(home, "project"), join(home, "project-away")).status).not.toBe(0);
-        expect(sh('rmdir "$1" && ln -s / "$1"', join(home, "project")).status).not.toBe(0);
         expect(existsSync(join(home, "project-away"))).toBe(false);
       }
       // (The `.git/hooks` glob isn't run here: the SDK's floor renders `**` as `(?:.*/)?`, which Seatbelt never matches.
