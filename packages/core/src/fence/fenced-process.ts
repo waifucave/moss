@@ -14,7 +14,7 @@ import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, 
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { recordPutAway, sizeOf } from "./quarantine-log.js";
+import { identOfPath, placeInWords, recordPutAway, sizeOf, type PutAway } from "./quarantine-log.js";
 import type { Os } from "@waifucave/moss-protocol";
 import { autoRunPaths, fenceContextFor } from "../contracts/fence";
 import { missingAncestorDenies, missingFolderSentence, runLaterExtras } from "./run-later";
@@ -52,6 +52,8 @@ export interface FencedProcessOptions {
   /** Linux: `names` makes nothing in the person's home (the supervisor holds every held name, present or not); `placeholders` is the older mode (holder folders, empty
    *  start files). Default: probed (`probeSandboxMode`: pidfd_open and pidfd_getfd are there). A test forces `placeholders` to keep that path exercised. */
   readonly sandboxMode?: "names" | "placeholders";
+  /** Told of each put-away (the person's notice: the id and the restore command); the command's own output never carries them. */
+  readonly onPutAway?: (e: PutAway) => void;
   /** Windows: the launcher, the owner's install and the shells (`windowsDeps`, the machine's own, by default). */
   readonly windows?: WinFencedDeps;
 }
@@ -156,6 +158,17 @@ function makeHolders(fence: MossFence, policy: ReturnType<MossFence["policy"]>):
   const agent = fence.fencedSet().filter((i) => i.kind === "agent-installs").map((i) => i.path);
   const others = [...policy.denyWrite.filter((d) => !agent.includes(d)), ...(policy.holdLinks ?? [])];
   try { makeHolderFolders(others, policy.allowWrite, fence.mossHome, agent); } catch { /* best effort: the deny stands */ }
+}
+
+/** Whose command it was, in the engine's own words (ids from the engine, never from a command's output). */
+function callerWords(c: FencedRun["who"]["caller"]): string {
+  switch (c.kind) {
+    case "session": return c.bot !== undefined ? `bot ${c.bot} (session ${c.sessionId})` : `session ${c.sessionId}`;
+    case "peer": return `another computer's command${c.bot !== undefined ? ` (bot ${c.bot})` : ""}`;
+    case "plugin": return `plugin ${c.pluginId}`;
+    case "user": return "your own command";
+    default: return "the engine";
+  }
 }
 
 const sessionOf = (r: FencedRun): string | undefined => (r.who.caller.kind === "session" ? r.who.caller.sessionId : undefined);
@@ -381,7 +394,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const notes = [
             between,
             heldFolderNote(result.stderr, plan.held),
-            quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home),
+            quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home, undefined, callerWords(r.who.caller), o.onPutAway),
             revertPlantedGitKeys(configBefore),
           ].filter((n): n is string => n !== null);
           configs.settled(sessionOf(r), configBefore.keys());
@@ -562,7 +575,7 @@ function existsNoFollow(path: string): boolean {
 /** Quarantines files that appeared since the snapshot (spec item 1116's belt while the supervisor is new): moves
  *  each aside under the MOSS home (outside every runner view) and locks it down, without following links.
  *  Returns the report line, or null when nothing appeared. */
-export function quarantinePlanted(before: Map<string, boolean>, mossHome: string, home?: string, now: () => Date = () => new Date()): string | null {
+export function quarantinePlanted(before: Map<string, boolean>, mossHome: string, home?: string, now: () => Date = () => new Date(), by = "a command", onPutAway?: (e: PutAway) => void): string | null {
   const stamp = now().toISOString().replace(/[:.]/g, "-");
   const where: string[] = [];
   for (const [p, wasThere] of before) {
@@ -576,12 +589,18 @@ export function quarantinePlanted(before: Map<string, boolean>, mossHome: string
     const putHome = home !== undefined && p.startsWith(`${home}/`) ? home : dirname(p);
     const putType = st.isSymbolicLink() ? "link" : st.isDirectory() ? "folder" : st.isFile() ? "file" : "other";
     const putBytes = st.isSymbolicLink() ? 0 : sizeOf(p); // counted before the move: the kept copy is locked
-    const note = (kind: "quarantine" | "in-place", kept: string): string => recordPutAway(mossHome, { at: now().toISOString(), home: putHome, original: p, kept, kind, type: putType, mode: st.mode & 0o7777, bytes: putBytes });
+    // Recorded after the kept place is locked down, so its identity is the one a later restore compares.
+    const note = (kind: "quarantine" | "in-place", kept: string): string => {
+      const e: Omit<PutAway, "id"> = { at: now().toISOString(), home: putHome, original: p, kept, kind, type: putType, mode: st.mode & 0o7777, bytes: putBytes, by, place: placeInWords(p), ident: identOfPath(kept) };
+      const id = recordPutAway(mossHome, e);
+      try { onPutAway?.({ id, ...e }); } catch { /* telling the person never stops the move */ }
+      return id;
+    };
     try {
       mkdirSync(dirname(q), { recursive: true, mode: 0o700 });
       renameSync(p, q);
       if (!st.isSymbolicLink()) { try { chmodSync(q, 0); } catch { /* moved aside is enough */ } }
-      where.push(`${p} -> ${q} (id ${note("quarantine", q)})`);
+      note("quarantine", q); where.push(`${p} -> ${q}`);
       continue;
     } catch { /* another file system (EXDEV) or no room: renamed in place instead, below */ }
     // In place, to an inert name beside it: a profile, a `*.fish` or a hook under this name is never run.
@@ -590,10 +609,10 @@ export function quarantinePlanted(before: Map<string, boolean>, mossHome: string
     try {
       renameSync(p, inert);
       if (!st.isSymbolicLink()) { try { chmodSync(inert, 0); } catch { /* inert by its name */ } }
-      where.push(`${p} -> ${inert} (in place: the quarantine is on another disk; id ${note("in-place", inert)})`);
+      note("in-place", inert); where.push(`${p} -> ${inert} (in place: the quarantine is on another disk)`);
     } catch { /* stays: the fence still judges every tool call that reaches it */ }
   }
-  return where.length === 0 ? null : `moss: the run made a protected start-up place and it was moved aside: ${where.join("; ")}. If you made this yourself (an installer, a login), put it back: in your own terminal, \`moss-core quarantine restore <id>\` (\`moss-core doctor\` lists what was put away). Nothing is removed on its own.\n`;
+  return where.length === 0 ? null : `moss: the run made a protected start-up place and it was moved aside: ${where.join("; ")}. MOSS has told the user.\n`;
 }
 
 /** Whether every folder holding `path` is a plain folder, without following links. */

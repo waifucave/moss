@@ -28,7 +28,7 @@ describe("the end-of-command check on held names", () => {
     expect(readFileSync(join(home, ".zshenv"), "utf8")).toBe("mine");
     expect(note).toContain(".julia/config/startup.jl");
     expect(note).toContain(q);
-    expect(note).toContain("moss-core quarantine restore");
+    expect(note).toContain("told the user");
     expect(statSync(join(q, ".julia", "config", "startup.jl")).mode & 0o777).toBe(0); // locked down
   });
   test("a planted folder moves whole; a planted link moves as the link, and what it points at keeps its mode", () => {

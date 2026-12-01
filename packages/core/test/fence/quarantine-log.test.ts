@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, readdirSync } from "node:fs";
+import { chmodSync, appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { putAwayNotice, placeInWords } from "../../src/fence/quarantine-log";
 import { quarantinePlanted } from "../../src/fence/fenced-process";
 import { QUARANTINE_LOG, emptyPutAways, livePutAways, quarantineDoctorLines, readPutAways, restorePutAway, unrecordedEntries } from "../../src/fence/quarantine-log";
 
@@ -20,25 +21,25 @@ describe("quarantine record, doctor, restore, empty", () => {
     const { p, note } = plant(".bashrc", "hello");
     const [e] = readPutAways(moss);
     expect(e!.original).toBe(p); expect(e!.kind).toBe("quarantine"); expect(e!.bytes).toBe(5); expect(e!.type).toBe("file");
-    expect(note).toContain(`id ${e!.id}`); expect(note).toContain("moss-core quarantine restore"); expect(note).toContain("Nothing is removed on its own");
+    expect(note).not.toContain(e!.id); expect(note).not.toContain("quarantine restore"); expect(note).toContain("told the user");
     const lines = quarantineDoctorLines(moss).join("\n");
     expect(lines).toContain(e!.id); expect(lines).toContain(p); expect(lines).toContain("5 B");
   });
   test("restore puts it back with its mode, and refuses when the original exists again", () => {
     const { p } = plant(".bashrc", "hello"); const [e] = readPutAways(moss);
     writeFileSync(p, "new");
-    expect(restorePutAway(moss, e!.id).ok).toBe(false);
+    expect(restorePutAway(moss, e!.id, basename(e!.original)).ok).toBe(false);
     expect(readFileSync(p, "utf8")).toBe("new"); expect(existsSync(e!.kept)).toBe(true);
     rmSync(p);
-    expect(restorePutAway(moss, e!.id).ok).toBe(true);
+    expect(restorePutAway(moss, e!.id, basename(e!.original)).ok).toBe(true);
     expect(readFileSync(p, "utf8")).toBe("hello"); expect(existsSync(e!.kept)).toBe(false);
   });
   test("restore refuses a link planted in the way, a missing parent, an unknown id", () => {
     const { p } = plant(".config/zed/s.json"); const [e] = readPutAways(moss);
     rmSync(join(home, ".config"), { recursive: true });
-    expect(restorePutAway(moss, e!.id).ok).toBe(false); // parent missing: nothing made
+    expect(restorePutAway(moss, e!.id, basename(e!.original)).ok).toBe(false); // parent missing: nothing made
     mkdirSync(join(root, "elsewhere")); symlinkSync(join(root, "elsewhere"), join(home, ".config"));
-    const r = restorePutAway(moss, e!.id); expect(r.ok).toBe(false);
+    const r = restorePutAway(moss, e!.id, ".json"); expect(r.ok).toBe(false);
     expect(readdirSync(join(root, "elsewhere"))).toEqual([]);
     expect(restorePutAway(moss, "deadbeef").ok).toBe(false);
     expect(p.length).toBeGreaterThan(0);
@@ -52,7 +53,7 @@ describe("quarantine record, doctor, restore, empty", () => {
       { id: "dddddddd", at: "2020-01-01T00:00:00.000Z", home, original: join(home, "a"), kept: victim, kind: "in-place", type: "file", mode: 384, bytes: 1 },
     ];
     for (const f of forged) appendFileSync(join(moss, QUARANTINE_LOG), `${JSON.stringify(f)}\n`);
-    for (const f of forged) expect(restorePutAway(moss, f.id).ok).toBe(false);
+    for (const f of forged) expect(restorePutAway(moss, f.id, "a").ok).toBe(false);
     emptyPutAways(moss, 0, new Date("2030-01-01"));
     expect(readFileSync(victim, "utf8")).toBe("keep");
     expect(existsSync(join(home, "a"))).toBe(false);
@@ -84,7 +85,35 @@ describe("quarantine record, doctor, restore, empty", () => {
     // A quarantine folder that can't be made forces the in-place fallback.
     writeFileSync(join(moss, "quarantine"), "not a folder");
     const note = quarantinePlanted(before, moss, home, at("2026-12-01T10:00:00.000Z"));
-    const [e] = readPutAways(moss); expect(e!.kind).toBe("in-place"); expect(note).toContain(e!.id);
-    expect(restorePutAway(moss, e!.id).ok).toBe(true); expect(readFileSync(p, "utf8")).toBe("q"); expect(lstatSync(p).isFile()).toBe(true);
+    const [e] = readPutAways(moss); expect(e!.kind).toBe("in-place"); expect(note).not.toContain(e!.id);
+    expect(restorePutAway(moss, e!.id, basename(e!.original)).ok).toBe(true); expect(readFileSync(p, "utf8")).toBe("q"); expect(lstatSync(p).isFile()).toBe(true);
+  });
+  test("the record names who made it and what the place is; the person's notice carries the id and the command, the command's output neither", () => {
+    const told: string[] = [];
+    const p = join(home, ".zshenv"); const before = new Map([[p, false]]); writeFileSync(p, "x");
+    const note = quarantinePlanted(before, moss, home, at("2026-12-01T10:00:00.000Z"), "bot b1 (session s1)", (e) => { told.push(putAwayNotice(e).text); });
+    const [e] = readPutAways(moss);
+    expect(e!.by).toBe("bot b1 (session s1)"); expect(e!.place).toContain("login shell");
+    expect(note).not.toContain(e!.id); expect(note).not.toContain("moss-core quarantine");
+    expect(told[0]).toContain(`moss-core quarantine restore ${e!.id}`); expect(told[0]).toContain("bot b1"); expect(told[0]).toContain("login shell");
+    expect(quarantineDoctorLines(moss).join("\n")).toContain("made by bot b1");
+    expect(placeInWords(join(home, ".git", "hooks", "pre-commit"))).toContain("git runs this");
+  });
+  test("restore needs the name typed, not just the id", () => {
+    const { p } = plant(".bashrc"); const [e] = readPutAways(moss);
+    expect(restorePutAway(moss, e!.id).ok).toBe(false); expect(restorePutAway(moss, e!.id, "bashrc").ok).toBe(false); expect(restorePutAway(moss, e!.id, e!.id).ok).toBe(false);
+    expect(existsSync(p)).toBe(false);
+    expect(restorePutAway(moss, e!.id, ".bashrc").ok).toBe(true);
+  });
+  test("an in-place kept place rewritten after the put-away is refused", () => {
+    const p = join(home, ".profile"); const before = new Map([[p, false]]); writeFileSync(p, "q");
+    writeFileSync(join(moss, "quarantine"), "not a folder");
+    quarantinePlanted(before, moss, home, at("2026-12-01T10:00:00.000Z"));
+    const [e] = readPutAways(moss); expect(e!.ident).not.toBeNull();
+    chmodSync(e!.kept, 0o600); writeFileSync(e!.kept, "rewritten by a bot, longer");
+    const r = restorePutAway(moss, e!.id, ".profile"); expect(r.ok).toBe(false); expect(r.line).toContain("changed after");
+    expect(existsSync(p)).toBe(false);
+    rmSync(e!.kept); writeFileSync(e!.kept, "q");
+    expect(restorePutAway(moss, e!.id, ".profile").ok).toBe(false);
   });
 });

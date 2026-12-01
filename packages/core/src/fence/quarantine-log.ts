@@ -7,7 +7,7 @@
 import type { Stats } from "node:fs";
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 
 export const QUARANTINE_LOG = "quarantine-log.jsonl";
 export const QUARANTINE_DIR = "quarantine";
@@ -26,6 +26,28 @@ export interface PutAway {
   readonly type: "file" | "folder" | "link" | "other";
   readonly mode: number;
   readonly bytes: number | null;
+  /** Whose command made the name: "session <id>", "bot <id>", "another computer's command", "a plugin" (the engine's own words, never from the content). */
+  readonly by: string;
+  /** What the place is, in plain words (from the held name). */
+  readonly place: string;
+  /** The kept place's file identity right after the move: a restore refuses one that changed since. */
+  readonly ident: { readonly dev: number; readonly ino: number; readonly size: number; readonly mtimeMs: number } | null;
+}
+
+/** What a held place is, in plain words, for the person who is asked to put it back. */
+export function placeInWords(original: string): string {
+  const parts = original.split(sep);
+  const base = parts[parts.length - 1] ?? original;
+  const has = (...n: string[]) => n.some((x) => parts.includes(x));
+  if (/^\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshenv|zshrc|zprofile|zlogin|zlogout)$/.test(base)) return "your login shell runs this file at every start";
+  if (has(".git") && has("hooks")) return "git runs this at the matching step of every commit, push or checkout";
+  if (/^\.gitconfig$/.test(base) || (has(".config") && has("git"))) return "git reads this for every command, and its settings can run programs";
+  if (has(".ssh")) return "ssh reads this on every connection, and its settings can run programs";
+  if (has("LaunchAgents", "autostart", "systemd")) return "the system starts this at every login";
+  if (has("fish")) return "the fish shell runs this at every start";
+  if (/^\.(npmrc|yarnrc|bunfig\.toml|pypirc|netrc)$/.test(base)) return "package tools read this and its settings can run programs";
+  if (has("bin")) return "a folder your shells look in for programs to run";
+  return "a place your shells or tools run programs or read settings from at start";
 }
 
 /** A put-away's size: a file's own, a folder's sum (bounded), null when not worth the walk. */
@@ -63,7 +85,9 @@ export function readPutAways(mossHome: string): PutAway[] {
     if (typeof j.at !== "string" || typeof j.home !== "string" || typeof j.original !== "string" || typeof j.kept !== "string") continue;
     if (j.kind !== "quarantine" && j.kind !== "in-place") continue;
     const type = j.type === "file" || j.type === "folder" || j.type === "link" ? j.type : "other";
-    out.push({ id: j.id, at: j.at, home: j.home, original: j.original, kept: j.kept, kind: j.kind, type, mode: typeof j.mode === "number" ? j.mode : 0o600, bytes: typeof j.bytes === "number" ? j.bytes : null });
+    const id0 = j.ident as Record<string, unknown> | null | undefined;
+    const ident = id0 && typeof id0.dev === "number" && typeof id0.ino === "number" && typeof id0.size === "number" && typeof id0.mtimeMs === "number" ? { dev: id0.dev, ino: id0.ino, size: id0.size, mtimeMs: id0.mtimeMs } : null;
+    out.push({ by: typeof j.by === "string" ? j.by : "unknown", place: typeof j.place === "string" ? j.place : placeInWords(j.original), ident, id: j.id, at: j.at, home: j.home, original: j.original, kept: j.kept, kind: j.kind, type, mode: typeof j.mode === "number" ? j.mode : 0o600, bytes: typeof j.bytes === "number" ? j.bytes : null });
   }
   return out;
 }
@@ -93,6 +117,10 @@ export function unrecordedEntries(mossHome: string): string[] {
   return names.map((n) => join(dir, n)).filter((p) => !recorded.some((k) => k === p || k.startsWith(`${p}${sep}`)));
 }
 
+const identOf = (st: Stats): PutAway["ident"] => ({ dev: Number(st.dev), ino: Number(st.ino), size: Number(st.size), mtimeMs: Number(st.mtimeMs) });
+/** The kept place's identity, read right after the move. */
+export function identOfPath(p: string): PutAway["ident"] { try { return identOf(lstatSync(p)); } catch { return null; } }
+
 const human = (b: number | null): string => b === null ? "size not counted" : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`;
 
 /** The lines `moss-core doctor` prints about the put-aways and the folders MOSS made in the home. */
@@ -101,7 +129,7 @@ export function quarantineDoctorLines(mossHome: string): string[] {
   const live = livePutAways(mossHome);
   if (live.length > 0) {
     out.push(`quarantine: ${live.length} protected name${live.length === 1 ? "" : "s"} the engine put away from your home (nothing is ever removed on its own):`);
-    for (const e of live) out.push(`  ${e.id}  ${e.at}  ${e.original}  ${e.type}, ${human(e.bytes)}  ${e.kind === "in-place" ? `renamed in place to ${e.kept}` : `kept at ${e.kept}`}  — put it back: moss-core quarantine restore ${e.id}`);
+    for (const e of live) out.push(`  ${e.id}  ${e.at}  ${e.original}  ${e.type}, ${human(e.bytes)}  made by ${e.by}: ${e.place}  ${e.kind === "in-place" ? `renamed in place to ${e.kept}` : `kept at ${e.kept}`}  — put it back: moss-core quarantine restore ${e.id}`);
     out.push("  remove old ones: moss-core quarantine empty --days <n> (add --dry-run to see what it would remove)");
   }
   const lost = unrecordedEntries(mossHome);
@@ -134,12 +162,18 @@ function parentsArePlain(home: string, original: string): string | null {
 
 /** Puts one put-away back where it was, by one rename of the name itself. Refuses when the original place exists again, when a link is on the way, when the record isn't the engine's
  *  shape, or when the disks differ (the folder holding it is named, the person moves it). Returns a line for the person. */
-export function restorePutAway(mossHome: string, id: string): { ok: boolean; line: string } {
+export function restorePutAway(mossHome: string, id: string, typedName?: string): { ok: boolean; line: string } {
   const e = readPutAways(mossHome).find((x) => x.id === id);
   if (e === undefined) return { ok: false, line: `no put-away with id ${id} in the record (moss-core doctor lists them)` };
   if (!shapeIsOurs(mossHome, e)) return { ok: false, line: `the record line for ${id} isn't in the shape the engine writes: refused` };
   const kept = lstatMaybe(e.kept);
   if (kept === null) return { ok: false, line: `${e.kept} is gone: nothing to put back` };
+  // A kept place that changed since the put-away (a command rewrote an in-place one) is not what was put away.
+  if (e.ident !== null) {
+    const now = identOf(kept);
+    if (now!.dev !== e.ident.dev || now!.ino !== e.ident.ino || now!.size !== e.ident.size || now!.mtimeMs !== e.ident.mtimeMs) return { ok: false, line: `${e.kept} changed after it was put away (a command rewrote or replaced it): refused. Look at it yourself, and move it by hand if it is what you want` };
+  }
+  if (typedName !== basename(e.original) || basename(e.original) === "") return { ok: false, line: `confirm by giving the name of the place: ${basename(e.original)}` };
   if (exists(e.original)) return { ok: false, line: `${e.original} exists again: refused, so nothing of yours is overwritten; move one of them aside first` };
   const why = parentsArePlain(e.home.replace(/\/+$/, ""), e.original);
   if (why !== null) return { ok: false, line: `refused: ${why}` };
@@ -175,3 +209,8 @@ export function emptyPutAways(mossHome: string, days: number, now: Date = new Da
 }
 
 export const QUARANTINE_USAGE = "usage: moss-core quarantine list | restore <id> | empty --days <n> [--dry-run]   (run in your own terminal)";
+
+/** The engine notice the person sees for a put-away (kind and words); the command's own output never carries the id or this instruction. */
+export function putAwayNotice(e: PutAway): { kind: string; text: string; where: { file: string } } {
+  return { kind: "put-away", text: `${e.by} made ${e.original} in your home (${e.place}), and MOSS put it away. If you made it yourself (an installer, a login), run in your own terminal: moss-core quarantine restore ${e.id}`, where: { file: e.original } };
+}

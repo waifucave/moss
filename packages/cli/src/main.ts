@@ -2,7 +2,7 @@ import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld,
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
 import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, type LoginSpec, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem } from "@waifucave/moss-core";
@@ -2790,12 +2790,20 @@ if (import.meta.main) {
   case "quarantine": {
     // `moss-core quarantine list|restore <id>|empty --days <n> [--dry-run]`: the PERSON's commands over what the engine put away from their home. A terminal only: no RPC, no tool, never offered
     // to a session or a bot. Nothing is ever emptied on its own, on a timer or at a start.
-    const { quarantineDoctorLines, restorePutAway, emptyPutAways, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
+    const { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
     const home = resolveMossHome();
     const rest = process.argv.slice(4);
     if (sub !== "list" && process.stdin.isTTY !== true) { console.error("moss-core quarantine restore and empty are for you to run in your own terminal."); process.exit(2); }
     if (sub === "list") { for (const l of quarantineDoctorLines(home)) console.log(l); process.exit(0); }
-    if (sub === "restore" && rest.length === 1) { const r = restorePutAway(home, rest[0]!); (r.ok ? console.log : console.error)(r.line); process.exit(r.ok ? 0 : 1); }
+    if (sub === "restore" && rest.length === 1) {
+      const e = livePutAways(home).find((x) => x.id === rest[0]);
+      if (e === undefined) { console.error(restorePutAway(home, rest[0]!).line); process.exit(1); }
+      const name = basename(e.original);
+      console.log(`${e.original}\n  made by ${e.by}\n  ${e.place}\n  put away ${e.at}`);
+      process.stdout.write(`Type the name ${name} to put it back (anything else cancels): `);
+      const typed = await (async () => { for await (const l of console) return String(l).trim(); return ""; })();
+      const r = restorePutAway(home, e.id, typed); (r.ok ? console.log : console.error)(r.line); process.exit(r.ok ? 0 : 1);
+    }
     if (sub === "empty") {
       const i = rest.indexOf("--days"); const days = i === -1 ? NaN : Number(rest[i + 1]);
       if (!Number.isFinite(days) || days < 0) { console.error(QUARANTINE_USAGE); process.exit(2); }
