@@ -581,7 +581,7 @@ export function ensureEmptyFile(path: string, home?: string): void {
 
 /** What a command that ended badly because it tried to make a user namespace is told (the sandbox refuses those: `--disable-userns`). The words are the usual refusals of `unshare`, a nested
  *  bubblewrap, rootless podman and a Chromium or Electron sandbox; the note is a plain line the command's caller can act on. Null for any other failure, and when the sandbox allows them. */
-export const USERNS_REFUSED = /(unshare failed: Operation not permitted|No permissions to create new namespace|creating new namespace failed|clone\(CLONE_NEWUSER\)|Operation not permitted.{0,80}user namespace|user namespace.{0,80}(denied|not permitted)|setuid sandbox|No usable sandbox|Running as root without --no-sandbox|cannot clone: Operation not permitted|newuidmap)/i;
+export const USERNS_REFUSED = /(unshare failed: (Operation not permitted|No space left on device)|nesting depth or \/proc\/sys\/user\/max_\w*_namespaces exceeded|Error during unshare\(CLONE_NEWUSER\)|No permissions to create new namespace|creating new namespace failed|clone\(CLONE_NEWUSER\)|Operation not permitted.{0,80}user namespace|user namespace.{0,80}(denied|not permitted)|setuid sandbox|No usable sandbox|Running as root without --no-sandbox|cannot clone: Operation not permitted|newuidmap)/i;
 export function usernsNote(result: FencedRunResult, denied: boolean): string | null {
   if (!denied || result.kind !== "exited" || result.code === 0) return null;
   if (!USERNS_REFUSED.test(`${result.stderr}\n${result.stdout}`.slice(-20_000))) return null;

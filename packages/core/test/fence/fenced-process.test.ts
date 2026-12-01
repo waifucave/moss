@@ -1385,7 +1385,7 @@ const agent = (bot: string): Caller => ({ kind: "session", sessionId: "a1", sess
 describe("the note a command is given when the sandbox refused it a user namespace (mq-21)", () => {
   const exited = (code: number, stderr: string, stdout = ""): FencedRunResult => ({ kind: "exited", code, stdout, stderr, shell: "sh" } as unknown as FencedRunResult);
   test("the usual refusals get the plain line; success, other failures and a sandbox that allows them get none", () => {
-    for (const said of ["unshare: unshare failed: Operation not permitted", "bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces", "[1:1:ERROR] No usable sandbox! If you are running on Ubuntu 23.10+", "FATAL:setuid_sandbox_host.cc The SUID sandbox helper binary was found, but is not configured correctly"]) {
+    for (const said of ["unshare: unshare failed: Operation not permitted", "unshare: unshare failed: No space left on device", "bwrap: Creating new namespace failed: nesting depth or /proc/sys/user/max_*_namespaces exceeded (ENOSPC)", "Error during unshare(CLONE_NEWUSER): No space left on device", "bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces", "[1:1:ERROR] No usable sandbox! If you are running on Ubuntu 23.10+", "FATAL:setuid_sandbox_host.cc The SUID sandbox helper binary was found, but is not configured correctly"]) {
       const n = usernsNote(exited(1, said), true);
       expect(n).toContain("user namespaces of its own"); expect(n).toContain("--no-sandbox"); expect(n).toContain("outside the sandbox");
     }

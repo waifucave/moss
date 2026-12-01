@@ -51,15 +51,15 @@ try {
   const fence = new MossFence({ os: "linux", home, mossHome: join(home, ".moss"), temp: join(root, "tmp") });
   const caller = { kind: "session", sessionId: "bot-1", sessionKind: "bot", bot: "luna" } as const;
   const run = (mode: "denied" | "allowed", command: string): Promise<FencedRunResult> =>
-    fencedSpawner({ fence, userns: mode }).run({ command, cwd: project, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, PLAYWRIGHT_BROWSERS_PATH: join(pw, "browsers") }, timeoutMs: 90_000, who: { caller } });
+    fencedSpawner({ fence, userns: mode }).run({ command, cwd: project, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: join(root, "tmp"), PLAYWRIGHT_BROWSERS_PATH: join(pw, "browsers") }, timeoutMs: 90_000, who: { caller } });
   const text = (r: FencedRunResult): string => (r.kind === "refused" ? `refused to start: ${r.reason}` : r.kind === "exited" ? `exit ${r.code}: ${`${r.stdout}${r.stderr}`}` : "timed out").replace(/\s+/g, " ").trim();
   const probes: { name: string; command: string; works: RegExp | null; needs?: boolean }[] = [
     { name: "control: echo", command: "echo CONTROL-OK", works: /CONTROL-OK/ },
     { name: "unshare -Ur true", command: "unshare -Ur true && echo WORKS", works: /WORKS/ },
     { name: "unshare -Urm with a mount", command: "unshare -Urm sh -c 'mount -t tmpfs none /mnt && echo WORKS'", works: /WORKS/ },
     { name: "a nested bwrap (--unshare-user)", command: "/usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-pid true && echo WORKS", works: /WORKS/ },
-    { name: "headless Chrome, its own sandbox", command: "google-chrome --headless=new --disable-gpu --disable-breakpad --user-data-dir=./chrome-a --dump-dom about:blank 2>&1 | tail -3", works: /<html/i, needs: existsSync("/usr/bin/google-chrome") },
-    { name: "headless Chrome, --no-sandbox", command: "google-chrome --headless=new --disable-gpu --disable-breakpad --no-sandbox --user-data-dir=./chrome-b --dump-dom about:blank 2>&1 | tail -3", works: /<html/i, needs: existsSync("/usr/bin/google-chrome") },
+    { name: "headless Chrome, its own sandbox", command: "google-chrome --headless=new --disable-gpu --disable-breakpad --user-data-dir=./chrome-a --dump-dom about:blank > chrome-a.out 2> chrome-a.err; echo \"html=$(grep -c '<html' chrome-a.out) \"$(grep -E 'FATAL|Failed|No usable sandbox|sandbox' chrome-a.err | head -2 | cut -c1-200)", works: /html=[1-9]/, needs: existsSync("/usr/bin/google-chrome") },
+    { name: "headless Chrome, --no-sandbox", command: "google-chrome --headless=new --disable-gpu --disable-breakpad --no-sandbox --user-data-dir=./chrome-b --dump-dom about:blank > chrome-b.out 2> chrome-b.err; echo \"html=$(grep -c '<html' chrome-b.out) \"$(grep -E 'FATAL|Failed|No usable sandbox|sandbox' chrome-b.err | head -2 | cut -c1-200)", works: /html=[1-9]/, needs: existsSync("/usr/bin/google-chrome") },
     { name: "Playwright's Chromium, its own sandbox", command: "cd pw && PW_SANDBOX=1 node launch.js", works: /LAUNCHED/, needs: havePw },
     { name: "Playwright's Chromium, --no-sandbox", command: "cd pw && PW_SANDBOX=0 node launch.js", works: /LAUNCHED/, needs: havePw },
     { name: "rootless podman (podman unshare true)", command: "podman unshare true && echo WORKS", works: /WORKS/, needs: sh("command -v podman") !== "" },
