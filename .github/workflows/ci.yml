@@ -701,6 +701,16 @@ jobs:
           ai_exe="$(find "$ai/squashfs-root" -maxdepth 1 -type f -name moss-code | head -1)"
           test -n "$ai_exe" || { echo "::error::no moss-code in the extracted AppImage"; ls "$ai/squashfs-root"; status=1; }
           [ -z "$ai_exe" ] || xvfb-run -a bun scripts/release/fuse-check.ts appimage-fuses "$ai_exe" || status=1
+          # MOSS's own AppImage: its binary and the host it carries (resources/host/moss-host).
+          moss_ai="$(ls "$PWD"/apps/desktop/out/dist/MOSS-[0-9]*.AppImage 2>/dev/null | head -1)"
+          test -n "$moss_ai" || { echo "::error::no MOSS AppImage in apps/desktop/out/dist"; ls apps/desktop/out/dist; status=1; }
+          if [ -n "$moss_ai" ]; then
+            mai="$(mktemp -d)"; (cd "$mai" && "$moss_ai" --appimage-extract > /dev/null)
+            moss_exe="$(find "$mai/squashfs-root" -maxdepth 1 -type f -name moss-app | head -1)"
+            moss_host="$mai/squashfs-root/resources/host/moss-host"
+            test -n "$moss_exe" && test -x "$moss_host" || { echo "::error::MOSS's AppImage has no moss-app or no resources/host/moss-host"; ls "$mai/squashfs-root" "$mai/squashfs-root/resources"; status=1; }
+            [ -z "$moss_exe" ] || [ ! -x "$moss_host" ] || xvfb-run -a bun scripts/release/fuse-check.ts moss-appimage-fuses "$moss_exe" "$moss_host" || status=1
+          fi
           export MOSS_HOME="$(mktemp -d)"; mkdir -p "$MOSS_HOME/bin"
           cp "$ai/squashfs-root/resources/daemon/moss-core" "$MOSS_HOME/bin/moss-core"; printf '{"kind":"app"}\n' > "$MOSS_HOME/install.json"
           echo "appimage-core: a bot command, no profile, no package:"; "$MOSS_HOME/bin/moss-core" sandbox status | tee "$RUNNER_TEMP/appimage.txt" || true
