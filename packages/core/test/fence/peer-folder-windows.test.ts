@@ -1,7 +1,7 @@
 // The Windows peer folder's walks (lane PW, docs/windows-peer-folder.md §2, §3, §3b), on an in-memory Windows file system:
 // every fail-closed branch of the start record and the after-walk, and the move aside.
 import { describe, expect, test } from "bun:test";
-import { checkAfter, heldMatcher, moveAside, peerEndOf, recordStart, verifyStart, type HeldMatcher, type StartRecord } from "../../src/fence/peer-folder-windows";
+import { checkAfter, heldMatcher, MOVE_CAP, moveAside, peerEndOf, recordStart, verifyStart, type HeldMatcher, type StartRecord } from "../../src/fence/peer-folder-windows";
 import { FakeWinFs } from "./win-fake-fs";
 
 const ROOT = "C:\\Users\\me\\proj";
@@ -231,26 +231,75 @@ describe("the after-walk (§2.3, §3)", () => {
     const s = start(fs);
     fs.hardlink(`${ROOT}\\x`, `${ROOT}\\repo\\.git\\HEAD`);
     const a = after(s, fs);
-    expect(a.moved.map((m) => [m.path, m.why])).toEqual([[`${ROOT}\\x`, "a file the command gave another name (a hard link)"]]);
+    expect(a.moved.map((m) => [m.path, m.why])).toEqual([[`${ROOT}\\x`, `a hard link to ${ROOT}\\repo\\.git\\HEAD, a held name`]]);
     expect(fs.exists(`${ROOT}\\repo\\.git\\HEAD`)).toBe(true);
   });
 
-  test("the person's own hard link from before the run stays; one more name for it goes", () => {
+  test("the person's own hard link from before the run stays; one more name for it, all names unheld in the folder, stays too", () => {
     const fs = world();
     fs.hardlink(`${ROOT}\\docs\\guide-copy.md`, `${ROOT}\\docs\\guide.md`);
     const s = start(fs);
     expect(after(s, fs).moved).toEqual([]);
     fs.hardlink(`${ROOT}\\third.md`, `${ROOT}\\docs\\guide.md`);
     const a = after(s, fs);
-    expect(a.moved.map((m) => m.path)).toEqual([`${ROOT}\\third.md`]);
+    expect(a.moved).toEqual([]);
+    expect(a.unchecked).toEqual([]);
   });
 
-  test("a hard link to the person's own file (mklink /H x README.md): only the new name goes, the person's file stays", () => {
+  test("a hard link to the person's own file (mklink /H x README.md): the command could write README.md anyway, so both stay", () => {
     const fs = world();
     const s = start(fs);
     fs.hardlink(`${ROOT}\\x`, `${ROOT}\\README.md`);
-    expect(after(s, fs).moved.map((m) => m.path)).toEqual([`${ROOT}\\x`]);
-    expect(fs.exists(`${ROOT}\\README.md`)).toBe(true);
+    expect(after(s, fs).moved).toEqual([]);
+    expect(fs.exists(`${ROOT}\\x`)).toBe(true);
+  });
+
+  test("a package store in the tree: 200 new files hard-linked to each other stay; one more name for the held .envrc still goes", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.mkdirp(`${ROOT}\\node_modules\\pkg`);
+    for (let i = 0; i < 200; i++) fs.file(`${ROOT}\\store\\f${i}`).hardlink(`${ROOT}\\node_modules\\pkg\\f${i}`, `${ROOT}\\store\\f${i}`);
+    fs.hardlink(`${ROOT}\\node_modules\\pkg\\env`, `${ROOT}\\.envrc`);
+    const a = after(s, fs);
+    expect(a.moved.map((m) => m.path)).toEqual([`${ROOT}\\node_modules\\pkg\\env`]);
+    expect(a.unchecked).toEqual([]);
+    expect(fs.exists(`${ROOT}\\node_modules\\pkg\\f199`) && fs.exists(`${ROOT}\\store\\f199`)).toBe(true);
+  });
+
+  test("a new name whose other name is outside the folder goes; names that can't be read, or fewer than the link count, fail closed", () => {
+    const fs = world().file("C:\\Users\\me\\elsewhere\\x.txt");
+    const s = start(fs);
+    fs.hardlink(`${ROOT}\\out-alias`, "C:\\Users\\me\\elsewhere\\x.txt");
+    fs.file(`${ROOT}\\a1`).hardlink(`${ROOT}\\a2`, `${ROOT}\\a1`);
+    fs.unnamed.add(`${ROOT}\\a1`.toLowerCase());
+    const a = after(s, fs);
+    expect(a.moved.map((m) => [m.path, m.why])).toEqual([
+      [`${ROOT}\\out-alias`, "a hard link to C:\\Users\\me\\elsewhere\\x.txt, outside the folder"],
+      [`${ROOT}\\a1`, "a file the command gave another name (a hard link) whose names MOSS couldn't read"],
+    ]);
+    // a2 is left: its names (a1, a2) are both in the folder and unheld; a1's couldn't be read, so a1 went (fail closed).
+    // A name list shorter than the link count: both new names go.
+    const f2 = world(); const s2 = start(f2);
+    f2.file(`${ROOT}\\b1`).hardlink(`${ROOT}\\b2`, `${ROOT}\\b1`);
+    const short = { lstat: (p: string) => f2.lstat(p), list: (d: string) => f2.list(d), rename: (a: string, b: string) => f2.rename(a, b), mkdir: (p: string) => f2.mkdir(p), names: (p: string) => [p] };
+    expect(checkAfter(s2, { qdir: Q, fs: short }).moved.map((m) => m.path).sort()).toEqual([`${ROOT}\\b1`, `${ROOT}\\b2`]);
+  });
+
+  // The reviewer's case at a cap of 50 (cap + 1 junctions, then the held names): the same code as at MOVE_CAP's 10,000, which
+  // the in-memory file system walks in about a minute.
+  test("cap + 1 junctions, then a planted hook and .vscode\\tasks.json: the held names go first and never count against the cap", () => {
+    const CAP = 50;
+    expect(MOVE_CAP).toBe(10_000);
+    const fs = world();
+    const s = start(fs);
+    for (let i = 0; i <= CAP; i++) fs.link(`${ROOT}\\j${i}`, "C:\\Users\\me\\elsewhere");
+    fs.file(`${ROOT}\\sub\\.git\\hooks\\post-checkout`).file(`${ROOT}\\.vscode\\tasks.json`);
+    const a = after(s, fs, { moveCap: CAP });
+    expect(fs.exists(`${ROOT}\\sub\\.git`)).toBe(false);
+    expect(fs.exists(`${ROOT}\\.vscode\\tasks.json`)).toBe(false);
+    expect(a.moved.filter((m) => !m.why.startsWith("a link the command made")).map((m) => m.path).sort()).toEqual([`${ROOT}\\.vscode`, `${ROOT}\\sub\\.git`]);
+    expect(a.moved.length).toBe(CAP + 2);
+    expect(a.unchecked).toEqual([expect.stringContaining(`more than ${CAP} entries to move aside`)]);
   });
 
   test("past the move cap: the folder goes on the unchecked list and moving stops", () => {

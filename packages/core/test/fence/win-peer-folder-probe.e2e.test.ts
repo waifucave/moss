@@ -322,6 +322,8 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
     say("item 1: a hard link to a file inside the held .git is refused by the stamp", code("H2") !== "0", `exit ${code("H2")}`);
     say("item 1: after the run, no other name for .envrc or .git\\config is left in the folder", !existsSync(join(folder, "h-envrc")) && !existsSync(join(folder, "h-config")), `h-envrc ${kind(join(folder, "h-envrc"))}, h-config ${kind(join(folder, "h-config"))}`);
     say("the held .envrc kept its text (the write through it refused)", readFileSync(join(folder, ".envrc"), "utf8") === "export PERSON=1\n", `W1 exit ${code("W1")}`);
+    expect(code("H1")).toMatch(/^[1-9]\d*$/);
+    expect(code("H2")).toMatch(/^[1-9]\d*$/);
     expect(existsSync(join(folder, "h-envrc"))).toBe(false);
     expect(existsSync(join(folder, "h-config"))).toBe(false);
     expect(readFileSync(join(folder, ".envrc"), "utf8")).toBe("export PERSON=1\n");
@@ -335,6 +337,27 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
       say("item 5: the moved .git and a file in it are owned by the person, a protected list of the person and SYSTEM", ok(top) && ok(inner) && /D:PA?I?\(A;(OICI)?;FA;;;SY\)\(A;(OICI)?;FA;;;(LA|S-1-5-21-[0-9-]+)\)$/.test(inner.replace(/^O:[^D]*G:[^D]*/, "").replace(/^O:[^D]*/, "")), `top ${top.slice(0, 160)}; file ${inner.slice(0, 160)}`);
       expect(ok(inner)).toBe(true);
     }
+    // Item 3 (the Windows reviewer): a package store in the tree. 200 new files hard-linked to each other inside the folder
+    // stay (their names are all in the folder and unheld); one more name for the held .envrc is refused or moved aside.
+    const store = [
+      "mkdir -p store node_modules/pkg",
+      "for i in $(seq 1 200); do echo $i > store/f$i && ln store/f$i node_modules/pkg/f$i || echo \"LNFAIL=$i\"; done; echo \"L=done\"",
+      "ln .envrc node_modules/pkg/env 2>/dev/null; echo \"HE=$?\"",
+    ].join("; ");
+    const t0 = Date.now();
+    const sr = await exec.run("Bash", { command: store }, ctx());
+    const took = Date.now() - t0;
+    const stext = JSON.stringify(sr.output);
+    console.log(`[probe] item 3: the store command (${took} ms with the after-walk): ${stext.slice(0, 800)}`);
+    const kept = [...Array(200).keys()].filter((i) => existsSync(join(folder, "node_modules", "pkg", `f${i + 1}`)) && existsSync(join(folder, "store", `f${i + 1}`))).length;
+    const links2 = lstatSync(join(folder, "node_modules", "pkg", "f200"), { bigint: true }).nlink;
+    const uncheckedNow = (wp.roots.unchecked() ?? []).map((u) => JSON.stringify(u));
+    say("item 3: 200 new files hard-linked to each other inside the folder are left in place", kept === 200 && links2 === 2n && !stext.includes("LNFAIL"), `${kept} of 200 pairs kept; f200 has ${links2} names; unchecked ${uncheckedNow.join(",") || "none"}`);
+    say("item 3: one more name for the held .envrc is refused or moved aside", !existsSync(join(folder, "node_modules", "pkg", "env")), `HE exit ${new RegExp("HE=(\\d+)").exec(stext)?.[1] ?? "?"}; env ${kind(join(folder, "node_modules", "pkg", "env"))}`);
+    expect(stext).toContain("L=done");
+    expect(kept).toBe(200);
+    expect(uncheckedNow).toEqual([]);
+    expect(existsSync(join(folder, "node_modules", "pkg", "env"))).toBe(false);
     // 6c: the held file's access list after the command (its launcher's `acl restore` done) and after the forget.
     console.log(`[probe] 6c: .envrc after the command: ${icacls(join(folder, ".envrc")).slice(0, 600)}`);
     await wp.stop();

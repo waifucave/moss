@@ -4624,13 +4624,33 @@ async function computersRun(): Promise<void> {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
       });
-      await folderCall("cd home/Beta/project && echo again > after-crash.txt");
-      if (!existsSync(join(project, "after-crash.txt"))) fail("after the crash, a command from Alpha didn't write the folder again");
-      if (added("A").length === 0) fail("after the crash, the folder carried no grant while the next command ran");
+      // The killed launcher's deny entries are accepted only until that pool account's next lease (lane WA's journal heal,
+      // which survives a killed engine): commands run, each saying its account, until one runs on that account; then its
+      // deny must be gone from the folder. One that stays is a finding (the controller rules whose fix it is).
+      const poolSids = new Set(leftDenies.map((x) => /;;;(S-1-5-21-[0-9-]+)\)$/.exec(x)?.[1]).filter((x): x is string => x !== undefined));
+      if (leftDenies.length > poolSids.size) fail(`the killed launcher left deny entries that aren't one pool account's: ${leftDenies.join("")}`);
+      const healed: string[] = [];
+      for (let i = 0; i < 8; i++) {
+        const { r } = await folderCall(`cd home/Beta/project && MSYS2_ARG_CONV_EXCL='*' /c/Windows/System32/whoami.exe /user /fo csv /nh; echo again${i} > after-crash.txt`);
+        if (i === 0) {
+          if (!existsSync(join(project, "after-crash.txt"))) fail("after the crash, a command from Alpha didn't write the folder again");
+          if (added("A").length === 0) fail("after the crash, the folder carried no grant while the next command ran");
+        }
+        const ran = /S-1-5-21-[0-9-]+/.exec(r?.text ?? "")?.[0];
+        if (ran !== undefined && poolSids.has(ran)) {
+          const still = added("D").filter((x) => x.endsWith(`;;;${ran})`));
+          if (still.length > 0) fail(`FINDING: a command ran on pool account ${ran} again after the crash and its deny entries are still on the folder: ${still.join("")} (lane WA's journal heal didn't take them back)`);
+          healed.push(`${ran} (command ${i + 1})`);
+          poolSids.delete(ran);
+        }
+        if (poolSids.size === 0) break;
+      }
+      if (poolSids.size > 0) fail(`no command after the crash ran on pool account(s) ${[...poolSids].join(", ")} within 8 commands: their deny entries (${leftDenies.join("")}) couldn't be shown to go`);
+      const healedText = healed.length > 0 ? `; the killed launcher's deny entries gone once a command ran on that account again (lane WA's heal): ${healed.join(", ")}` : "";
       // A graceful stop: Beta's own app quits it (pair.quit), so the engine's closers run (a kill would skip them).
       await betaApp.request("pair.quit", { handOver: false }).catch(() => undefined);
       await until("Beta's engine to stop on its own", 60_000, () => (alive(betaProc) ? undefined : true));
-      if (added("A").length === 0 && record() === 0) return `${crash}. Stop: forgotten by Beta's engine as it stopped: no allow entry beyond the start's (none for the sandbox group, a root's capability SID or a pool account), the record empty${added("D").length > 0 ? `; deny entries left: ${added("D").join("")}` : ""}`;
+      if (asAtStart() && record() === 0) return `${crash}${healedText}. Stop: forgotten by Beta's engine as it stopped: the folder's access entries as at the start (none for the sandbox group, a root's capability SID or a pool account), the record empty`;
       // What differs, entry by entry (SDDL), when a check fails: what the folder carries that it didn't, and the reverse.
       const diff = () => {
         const aces = (x: string) => new Set(x.match(/\([^)]*\)/g) ?? []);
@@ -4640,12 +4660,12 @@ async function computersRun(): Promise<void> {
       const afterStop = diff();
       // The stop's budget may cut the forget short: the next start takes back what is recorded before any command.
       const left = record();
-      if (left === 0) fail(`Beta's stop took the grant back (its record is empty) but an allow entry is still on the folder: ${afterStop}`);
+      if (left === 0) fail(`Beta's stop took the grant back (its record is empty) but the folder's access entries aren't as at the start: ${afterStop}`);
       betaProc = await startBeta();
-      await until("the next start's forget", 120_000, () => (added("A").length === 0 && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)}: ${diff()}`));
+      await until("the next start's forget", 120_000, () => (asAtStart() && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)}: ${diff()}`));
       betaProc.kill("SIGTERM");
       await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
-      return `${crash}. Stop: not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: no allow entry beyond the start's`;
+      return `${crash}${healedText}. Stop: not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: the folder's access entries as at the start`;
     });
     await step(COMPUTERS_OFFLINE_STEP, async () => {
       betaProc.kill("SIGTERM");
