@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import type { RunLaterExtras } from "../contracts/fence";
+import type { RunLaterEntry, RunLaterExtras } from "../contracts/fence";
 import { otherInstallPlaces } from "../other-installs";
 
 export interface RunLaterSources {
@@ -100,6 +100,81 @@ export function expandWindowsEnv(value: string, env: Readonly<Record<string, str
   return missing ? undefined : out;
 }
 
+/** The start files whose `source` lines are read (the files that exist), by the shell that reads them. */
+const START_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".bash_profile", ".bash_login", ".bashrc", ".profile"] as const;
+/** Bounds on the look at the start files and `~/.ssh/config`: files read, and names taken. Past them what was found stays held and one line says so. */
+export const SOURCED_FILES_CAP = 12;
+export const SOURCED_NAMES_CAP = 200;
+let capLogged = false;
+const capNote = (what: string): void => {
+  if (capLogged) return;
+  capLogged = true;
+  console.warn(`moss fence: ${what} past its cap (${SOURCED_FILES_CAP} files, ${SOURCED_NAMES_CAP} names): what was found stays held, the rest is not looked for`);
+};
+
+/** A literal path out of a shell word: `~/x`, `$HOME/x`, `${HOME}/x`, `$ZDOTDIR/x`, `${ZDOTDIR}/x` (quotes taken off). No evaluation: any other `$`, a backtick,
+ *  a glob, a brace, a parenthesis, `;`, `|`, `&` or `<>` and the word is skipped (undefined). */
+export function literalPath(word: string, home: string, zdotdir: string | undefined, p: typeof posix = posix): string | undefined {
+  let v = word.trim().replace(/^(["'])(.*)\1$/, "$2");
+  if (v === "" || /[`*?[\]{}()|;&<>!\n]/.test(v.replace(/^\$\{(HOME|ZDOTDIR)\}/, "").replace(/^\$(HOME|ZDOTDIR)(?![A-Za-z0-9_])/, ""))) return undefined;
+  v = v.replace(/^~(?=\/|$)/, home).replace(/^\$\{HOME\}|^\$HOME(?![A-Za-z0-9_])/, home);
+  if (/^\$\{ZDOTDIR\}|^\$ZDOTDIR(?![A-Za-z0-9_])/.test(v)) {
+    if (zdotdir === undefined) return undefined;
+    v = v.replace(/^\$\{ZDOTDIR\}|^\$ZDOTDIR(?![A-Za-z0-9_])/, zdotdir);
+  }
+  if (v.includes("$") || !p.isAbsolute(v)) return undefined;
+  return p.normalize(v);
+}
+
+/** The files the existing shell start files `source` (or `.`) by a literal path, one level deep, at the start of a line or after `&&`, `||`, `;` or `then`
+ *  (`[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh`). Nothing is evaluated or globbed: a word `literalPath` can't take is skipped. */
+export function sourcedFiles(os: Os, home: string, read: (path: string) => string | undefined, env: Readonly<Record<string, string | undefined>>): string[] {
+  if (os === "windows") return [];
+  const zdotdir = env.ZDOTDIR && posix.isAbsolute(env.ZDOTDIR) ? posix.normalize(env.ZDOTDIR) : undefined;
+  const bases = [...new Set([home, ...(zdotdir === undefined ? [] : [zdotdir])])];
+  const out = new Set<string>();
+  let files = 0;
+  outer: for (const base of bases) {
+    for (const name of START_FILES) {
+      const text = read(posix.join(base, name));
+      if (text === undefined) continue;
+      if (++files > SOURCED_FILES_CAP) { capNote("the start files read"); break outer; }
+      for (const raw of text.split(/\r?\n/)) {
+        const line = raw.replace(/(^|\s)#.*$/, "");
+        for (const m of line.matchAll(/(?:^|&&|\|\||;|\bthen\b)\s*(?:source|\.)\s+("[^"]*"|'[^']*'|[^\s;&|]+)/g)) {
+          const path = literalPath(m[1]!, home, zdotdir);
+          if (path === undefined || path === home) continue;
+          if (out.size >= SOURCED_NAMES_CAP) { capNote("the names a start file sources"); break outer; }
+          out.add(path);
+        }
+      }
+    }
+  }
+  return [...out];
+}
+
+/** What `~/.ssh/config`'s `Include` lines name, bounded the same way: a literal file is held as a file; a glob (`config.d/*`) holds the folder it lives in; a relative
+ *  path is `~/.ssh`'s. Nothing is evaluated: a word with `$` (but `~`, `$HOME`) or a command is skipped. */
+export function sshIncludes(os: Os, home: string, read: (path: string) => string | undefined): RunLaterEntry[] {
+  if (os === "windows") return [];
+  const text = read(posix.join(home, ".ssh", "config"));
+  if (text === undefined) return [];
+  const out: RunLaterEntry[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const m = /^\s*Include\s+(.+?)\s*$/i.exec(raw.replace(/(^|\s)#.*$/, ""));
+    if (!m) continue;
+    for (const word of m[1]!.split(/\s+/)) {
+      if (out.length >= SOURCED_NAMES_CAP) { capNote("the ssh includes"); return out; }
+      const abs = word.startsWith("/") || word.startsWith("~") || word.startsWith("$") ? word : posix.join(home, ".ssh", word);
+      const glob = /[*?[]/.test(abs);
+      const path = literalPath(glob ? posix.dirname(abs) : abs, home, undefined);
+      if (path === undefined) continue;
+      out.push({ path, file: !glob });
+    }
+  }
+  return out;
+}
+
 /** The extras for `home` on `os`, from `sources`. */
 export function runLaterExtrasFrom(os: Os, home: string, sources: RunLaterSources): RunLaterExtras {
   const p = os === "windows" ? win32 : posix;
@@ -120,7 +195,10 @@ export function runLaterExtrasFrom(os: Os, home: string, sources: RunLaterSource
   // The other installs' homes and the old app's data folders (ruling 9 of the one-time copy): read-only to every tool
   // runner, so no bot or plugin writes the old install's data or plants what it runs.
   const otherInstalls = otherInstallPlaces(os, home);
-  return { gitDirs, ...(includes.length > 0 ? { gitFiles: includes } : {}), envPaths, envFiles, ...(documents === undefined ? {} : { documents }), otherInstalls };
+  const sourced = sourcedFiles(os, home, sources.read, sources.env);
+  const ssh = sshIncludes(os, home, sources.read);
+  return { gitDirs, ...(includes.length > 0 ? { gitFiles: includes } : {}), envPaths, envFiles, ...(documents === undefined ? {} : { documents }), otherInstalls,
+    ...(sourced.length > 0 ? { sourcedFiles: sourced } : {}), ...(ssh.length > 0 ? { sshIncludes: ssh } : {}) };
 }
 
 /** Parses `reg query … /v Personal`'s output: the value after its type. */

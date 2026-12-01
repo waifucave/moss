@@ -28,7 +28,7 @@ import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmdirSyn
 import { posix, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
-import { BOT_READ_DENIED, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
+import { BOT_READ_DENIED, HOME_PATH_FOLDERS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
 import { gitRunLaterPlaces, pathClass } from "../approvals/ordinary-paths";
 import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";
 import { pathKey, pathWithin } from "./fold";
@@ -284,7 +284,8 @@ export function heldNames(): string[] {
 /** The fixed folders a shell finds commands in besides the user's PATH (the fence's own list of where a planted
  *  program runs: Homebrew's, `/usr/local`, and the user's `bin` folders). Under the user's home, relative. */
 const FIXED_PATH_FOLDERS = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"];
-const FIXED_HOME_PATH_FOLDERS = [".local/bin", "bin", ".cargo/bin", ".bun/bin", ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin"];
+/** The one list lives in contracts/fence.ts (`HOME_PATH_FOLDERS`), shared with the fence's run-later list. */
+const FIXED_HOME_PATH_FOLDERS = HOME_PATH_FOLDERS;
 
 /** The user's ordinary top-level folders: the shell's write roots at accept edits in place of the home (the
  *  coordinator's ruling on stage 2: Desktop, Documents, Downloads, Movies, Music, Pictures, Public, and any other plain
