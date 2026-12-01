@@ -97,6 +97,8 @@ export interface BotSideOptions {
   pluginSettings?: BotPluginSettingsPort & Partial<Pick<PluginBotSettings, "views">>;
   /** This computer's name in the folder tree. */
   computer: string;
+  /** Whether a bot's shell here has the other computers' files as a live folder (lane XC's mount). */
+  canMount?: () => boolean;
   clock: Clock;
   registry: PluginRegistry;
   drivers: DriverFactory;
@@ -284,6 +286,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const bots = new BotService({
     source, ...(records === undefined ? {} : { records }), ...(o.defaultBot === undefined ? {} : { defaultBot: o.defaultBot }),
     home: o.home, computer: o.computer, registry: o.registry, host, gate, drivers: o.drivers, clock: o.clock,
+    ...(o.canMount === undefined ? {} : { canMount: o.canMount }),
     providerConsent: o.providerConsent ?? new BotProviderConsent(grants === undefined ? {} : { grants }),
     defaultModel: o.defaultModel, cacheCold: (id) => compaction.cacheCold(id),
     ...(o.relay === undefined ? {} : { relay: o.relay }),

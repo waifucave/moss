@@ -101,7 +101,8 @@ export interface FormAOptions {
 }
 
 const bunConnect: NonNullable<FormAOptions["connect"]> = async (fd, io) => {
-  const s = await Bun.connect({ fd, socket: { data(_s, b) { io.data(b); }, close() { io.close(); }, error() { io.close(); } } });
+  // Bun connects to a descriptor it is given (`FdSocketOptions`), which its `connect` overloads don't name.
+  const s = await Bun.connect({ fd, socket: { data(_s: unknown, b: Uint8Array) { io.data(b); }, close() { io.close(); }, error() { io.close(); } } } as unknown as Parameters<typeof Bun.connect>[0]);
   return { write: (b) => s.write(b), flush: () => s.flush(), end: () => s.end() };
 };
 

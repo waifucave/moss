@@ -19,7 +19,7 @@ async function launcher(l: FormALink) {
   closeSync(tokenFd!);
   const token = buf.subarray(0, n).toString("utf8");
   const got: { id?: number; result?: Record<string, unknown>; error?: { data: { errno: string } } }[] = [];
-  const s = await Bun.connect({ fd: link!, socket: { data(_s, d) { for (const line of new TextDecoder().decode(d).split("\n")) if (line !== "") got.push(JSON.parse(line)); } } });
+  const s = await Bun.connect({ fd: link!, socket: { data(_s: unknown, d: Uint8Array) { for (const line of new TextDecoder().decode(d).split("\n")) if (line !== "") got.push(JSON.parse(line)); } } } as unknown as Parameters<typeof Bun.connect>[0]);
   ends.push(s);
   let id = 0;
   const ask = (method: string, params: unknown) => { const i = id++; s.write(`${JSON.stringify({ jsonrpc: "2.0", id: i, method, params })}\n`); return i; };

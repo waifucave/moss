@@ -1,5 +1,6 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
+import { engineMounts, thisComputerMountSupport } from "./mount/engine-mounts";
 import { homeEraseMethods } from "./deletion/erase-rpc";
 import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, writeEraseResult, writeEraseSignal } from "./deletion/erase-home";
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./registry/read-only-tools";
@@ -5031,8 +5032,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           observeResult: (ctx, tool, response, toolInput) => observeToolResult(ctx, tool, response, toolInput),
           log: (line) => console.error(`[agents] ${line}`),
         };
+        // Lane XC: the other computers' live folders in a bot's shell (mount/engine-mounts.ts). None can be had on this
+        // computer yet (each OS's way lands with lane FS's helper and the runtime's per-command callback), so nothing is
+        // made or told and the prompt keeps the cp/mv form; the manager already follows the registry.
+        const mounts = node === undefined ? undefined : engineMounts({
+          os: hostOs(), registry: node.registry, live: liveMounts, support: () => thisComputerMountSupport(hostOs()),
+          ...(process.getuid ? { uid: process.getuid() } : {}), log: (line) => console.error(`[mounts] ${line}`),
+        }).manager;
         return botDriverFactory({
         home: mossHome,
+        ...(mounts === undefined ? {} : { mounts }),
         spawn: (options) => embeddedSessions.spawn(options),
         canUseTool: (ctx, origin) => {
           const own = check ? check(ctx, origin) : refuseUntilApprovals;
