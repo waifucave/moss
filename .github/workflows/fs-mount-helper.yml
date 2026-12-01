@@ -1,0 +1,59 @@
+name: fs-mount-helper
+
+# Lane FS: the cross-computer mount helper (docs/research/cross-computer-mount-facts.md). Runs only on a push to the
+# lane's own branch; in no gate, called by no other workflow. Every mount, server and AppArmor profile is made on
+# GitHub's disposable runners, driven as a standard account the job creates.
+on:
+  push:
+    branches: ["lane/fs-mount-helper"]
+    paths: ["spikes/fs-mount-probe/**", "native/mount/**", ".github/workflows/fs-mount-helper.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fs-mount-helper-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MOSS_FS_MOUNT_PROBE: "1"
+
+jobs:
+  linux-settle:
+    name: linux · ${{ matrix.runner }} · namespace mount on stock Ubuntu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: spikes/fs-mount-probe/go/go.mod
+          cache: false
+      - name: bubblewrap (as the packages depend on it), and the launcher
+        run: |
+          set -e
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
+          BIN=/opt/fsprobe/bin
+          sudo mkdir -p "$BIN" && sudo chown "$USER" "$BIN"
+          cd spikes/fs-mount-probe/go && go mod tidy
+          CGO_ENABLED=0 go build -o "$BIN/fused" ./cmd/fused
+          sudo chown -R root:root "$BIN" && sudo chmod 755 "$BIN" "$BIN/fused"
+          echo "FSP_BIN=$BIN" >> "$GITHUB_ENV"
+      - name: A standard account (no sudo) and the far disk (a tmpfs, its root group root)
+        run: |
+          set -e
+          sudo useradd -m -s /bin/bash fsprobe
+          sudo mkdir -p /mnt/fsprobe-far && sudo mount -t tmpfs -o size=200m tmpfs /mnt/fsprobe-far && sudo chown fsprobe /mnt/fsprobe-far
+          echo "FSP_FAR=/mnt/fsprobe-far" >> "$GITHUB_ENV"
+      - name: Settle
+        run: bash spikes/fs-mount-probe/probe/linux-settle.sh
+        env:
+          FSP_ACTOR: fsprobe
+          FSP_ACTOR_HOME: /home/fsprobe
