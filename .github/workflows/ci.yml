@@ -724,7 +724,7 @@ jobs:
           docker run --rm -v "$PWD/apps/desktop/out/dist:/pkg:ro" fedora:42 bash -euxc '
             dnf install -y -q /pkg/moss-code-'"$version"'.'"$rpmarch"'.rpm /pkg/moss-'"$version"'.'"$rpmarch"'.rpm
             test -x /opt/moss-code/moss-code && test -x /opt/moss/moss-app && test -x /opt/moss/resources/host/moss-host
-            # The host as the unit starts it: the process that comes up has the installed file's identity (as the deb row proves with bun).
+            # The host as the unit starts it: the process that comes up has the installed file identity (as the deb row proves with bun).
             for exe in /opt/moss-code/moss-code /opt/moss/resources/host/moss-host; do
               "$exe" --moss-program=host --moss-headless --no-sandbox >/dev/null 2>&1 & pid=$!
               want=$(stat -c %d:%i "$exe"); seen=none

@@ -10,7 +10,7 @@
 // The engine compares it with the same identity of each installed executable it stats itself.
 import { realpathSync, statSync } from "node:fs";
 import type { DaemonPlatform } from "./transport";
-import { processIdentity } from "./win-pipe";
+import { longPathName, processIdentity } from "./win-pipe";
 
 /** `dev:ino` of a path's file (links followed), or null. */
 export function fileIdentity(path: string): string | null {
@@ -30,10 +30,13 @@ export function peerImageIdentity(pid: number | null | undefined, os: DaemonPlat
     // `QueryFullProcessImageNameW` gives the NAME the image had when the process was created, and a name can be made to point elsewhere
     // afterwards (a folder renamed away and a junction put at its place). The name is taken only when opening it ends at the very same
     // place: its final path (`GetFinalPathNameByHandleW`, what `realpathSync.native` returns) is the queried name, folded.
+    // The name comes back in the spelling the process was started with, 8.3 short names included (`RUNNER~1`): they are expanded first, which
+    // follows no link, and what is then compared is the folder and file names' own spelling against where opening them ends.
+    const named = longPathName(image) ?? image;
     let real: string;
-    try { real = realpathSync.native(image); } catch { return null; }
-    if (!sameWindowsPath(real, image)) return null;
-    return fileIdentity(image);
+    try { real = realpathSync.native(named); } catch { return null; }
+    if (!sameWindowsPath(real, named)) return null;
+    return fileIdentity(named);
   }
   return null;
 }
