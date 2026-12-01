@@ -3,6 +3,9 @@
 // (or any test file) can call `os.tmpdir()`. See ./per-process-tmp.ts. Every `mkdtempSync(join(tmpdir(), …))`
 // in this file therefore lands inside that root too.
 import "./per-process-tmp";
+// The account's real home is watched from here on: a test process that makes anything in it fails at exit (./real-home-watch.ts).
+import { watchRealHome } from "./real-home-watch";
+watchRealHome();
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

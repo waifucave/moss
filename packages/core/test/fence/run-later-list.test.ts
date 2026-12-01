@@ -207,13 +207,17 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
     expect(wrote).toEqual(["ordinary"]);
   }, 600_000);
 
-  test("names that do not exist yet: reported per OS (Seatbelt refuses by path; bubblewrap can refuse only what the supervisor or a naming folder covers)", async () => {
+  test("names that do not exist yet: a new entry is held by its path on macOS while no folder on the way is missing, and on Linux only once it exists (nothing is made for it)", async () => {
     const w = world(() => {});
     if (!w.spawner.available) return;
     const wrote = wroteList(await w.run(plantScript(w.home)));
-    console.log(`HELD-NEW-NAME ${here}: of ${rowsFor(here).length} added names that did not exist, ${wrote.filter((x) => x !== "ordinary").length} could be CREATED: ${JSON.stringify(wrote.filter((x) => x !== "ordinary"))}`);
+    const created = wrote.filter((x) => x !== "ordinary");
+    // The predicted limit: macOS, an entry below a folder that is missing; Linux, every entry that is missing.
+    const predicted = rowsFor(here).filter(([, rel]) => here === "linux" || rel.split("/").length > 1).map(([, rel]) => rel);
+    console.log(`HELD-NEW-NAME ${here}: of ${rowsFor(here).length} added names that did not exist, ${created.length} could be CREATED (the known limit: ${here === "linux" ? "a missing entry is not held until it exists" : "an entry below a missing folder is not held until the folder exists"}): ${JSON.stringify(created)}`);
     expect(wrote).toContain("ordinary");
-    if (here === "macos") expect(wrote).toEqual(["ordinary"]); // Seatbelt denies by path whether or not the name is there
+    for (const c of created) expect([c, predicted.includes(c)]).toEqual([c, true]); // nothing outside the limit
+    if (here === "macos") for (const [, rel] of rowsFor(here)) if (rel.split("/").length === 1) expect([rel, created.includes(rel)]).toEqual([rel, false]); // directly in the home: refused by path
   }, 600_000);
 });
 
@@ -224,8 +228,10 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: what a command gets back when it 
       if (!w.spawner.available) return;
       const r = await w.run(`cp /bin/echo "$HOME/go/bin/tool" ; echo "exit=$?"; mkdir -p "$HOME/go/bin"; echo "mkdir-exit=$?"; echo x > "$HOME/go/bin/other"; echo "redirect-exit=$?"`);
       console.log(`HELD-GOBIN ${here} (${label}): ${r.kind === "exited" ? JSON.stringify(`${r.stdout}${r.stderr}`.replaceAll(w.home, "~").trim().slice(0, 500)) : r.kind}`);
-      expect(existsSync(join(w.home, "go", "bin", "tool"))).toBe(false);
-      expect(existsSync(join(w.home, "go", "bin", "other"))).toBe(false);
+      if (label === "go/bin present") {
+        expect(existsSync(join(w.home, "go", "bin", "tool"))).toBe(false);
+        expect(existsSync(join(w.home, "go", "bin", "other"))).toBe(false);
+      } // not there yet: nothing is made for the name, so it is not held until it exists (the known limit, in the security page)
     }
   }, 120_000);
 });

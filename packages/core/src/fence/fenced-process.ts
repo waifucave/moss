@@ -7,6 +7,7 @@
 //   Windows  a pool principal through the pinned srt-win launcher (`win-fenced.ts`); without `moss-core sandbox setup`
 //            the door says so and refuses
 import { linksOnTheWay } from "./canonical";
+import { realHomeRefusal } from "./real-home-guard";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
@@ -478,7 +479,9 @@ export function snapshotFiles(paths: readonly string[]): Map<string, string | nu
 
 /** Makes a link-free empty file, 0600: parents first, then O_CREAT|O_EXCL|O_NOFOLLOW. An existing file or link
  *  is the user's own: left alone. Anything else fails the run, so nothing plants through a half-made path. */
-function ensureEmptyFile(path: string): void {
+export function ensureEmptyFile(path: string): void {
+  const refused = realHomeRefusal(path);
+  if (refused !== undefined) throw new Error(refused);
   mkdirNoLinks(dirname(path));
   let fd: number;
   try {
@@ -838,7 +841,11 @@ export function mkdirNoLinks(target: string): void {
     if (!st.isDirectory()) return; // something else is already there: leave it for the read-only bind
     break;
   }
-  for (const p of missing) mkdirSync(p, { mode: 0o700 });
+  for (const p of missing) {
+    const refused = realHomeRefusal(p);
+    if (refused !== undefined) throw new Error(refused);
+    mkdirSync(p, { mode: 0o700 });
+  }
 }
 
 /** The session's own repo's `.git/hooks`, when `cwd` sits inside a repo under `home`: the folder a planted hook

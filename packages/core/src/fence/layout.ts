@@ -34,12 +34,12 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import { agentConfigEntries, autoRunEntries, type FencedKind, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
+import { agentConfigEntries, type FencedKind, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
 import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-support";
 import { pathKey, pathWithin } from "./fold";
 import { parseGitConfigWatched } from "./git-config";
 import { SECRETS_FILE_NAME, SECRETS_KEY_FILE_NAME, SECRETS_SEALED_KEY_FILE_NAME } from "../secrets/secret-files";
-import { runLaterExtras } from "./run-later";
+import { autoRunEntriesNow, runLaterExtras } from "./run-later";
 
 export type LaidOutKind = Exclude<FencedKind, "dev-folders" | "bot-memory" | "login-start" | "browser-profiles" | "agent-installs">;
 
@@ -116,7 +116,7 @@ export function loginStartPaths(home: string, mossHome: string, os: Os): string[
   // listed is that folder's.
   const own = ownLoginStartPaths(home, mossHome, os);
   const mine = new Set(own);
-  return [...own, ...withoutNested(autoRunEntries(os, home, extrasHere(os, home)).map((e) => e.path).filter((x) => !mine.has(x)), os, loginStartFolderSet(home, mossHome, os))];
+  return [...own, ...withoutNested(autoRunEntriesNow(os, home, extrasHere(os, home)).map((e) => e.path).filter((x) => !mine.has(x)), os, loginStartFolderSet(home, mossHome, os))];
 }
 
 /** The user's own additions to the persistence list (git's dirs, ZDOTDIR, PYTHONSTARTUP, a moved Documents), read
@@ -131,7 +131,7 @@ function loginStartFolderSet(home: string, mossHome: string, os: Os): Set<string
   const files = new Set([...loginStartSafeFilesOwn(home, os), ...loginStartUnsafeFilesOwn(home, os),
     pathFor(os, home).join(home, "Library", "LaunchAgents", "com.waifucave.moss.core.plist"), pathFor(os, mossHome).join(mossHome, "login")]);
   const out = new Set(ownLoginStartPaths(home, mossHome, os).filter((x) => !files.has(x)));
-  for (const e of autoRunEntries(os, home, extrasHere(os, home))) if (!e.file) out.add(e.path);
+  for (const e of autoRunEntriesNow(os, home, extrasHere(os, home))) if (!e.file) out.add(e.path);
   return out;
 }
 
@@ -155,7 +155,7 @@ function withoutNested(paths: readonly string[], os: Os, folders: ReadonlySet<st
 function sharedUnsafeFiles(home: string, os: Os): string[] {
   const own = new Set([...loginStartSafeFilesOwn(home, os), ...loginStartUnsafeFilesOwn(home, os)]);
   const folders = loginStartFolderSet(home, "/nonexistent-moss-home", os);
-  return withoutNested(autoRunEntries(os, home, extrasHere(os, home)).filter((e: RunLaterEntry) => e.file && !own.has(e.path)).map((e) => e.path), os, folders);
+  return withoutNested(autoRunEntriesNow(os, home, extrasHere(os, home)).filter((e: RunLaterEntry) => e.file && !own.has(e.path)).map((e) => e.path), os, folders);
 }
 
 /** The coding agents' settings (#308's `agentConfigEntries`) as the Linux sandbox meets them: folders made empty and

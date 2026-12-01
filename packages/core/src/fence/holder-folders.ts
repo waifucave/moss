@@ -11,6 +11,7 @@
 import { lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { pathWithin } from "./fold";
+import { realHomeRefusal } from "./real-home-guard";
 
 // POSIX only (`makeHolderFolders`); by fold.ts's one comparison (lane WS8), the disk's own case rule.
 const inside = (p: string, root: string) => pathWithin(p, root, process.platform === "darwin" ? "macos" : "linux");
@@ -32,6 +33,7 @@ export function makeHolderFolders(items: readonly string[], roots: readonly stri
       let st: ReturnType<typeof lstatSync> | undefined;
       try { st = lstatSync(p); } catch { st = undefined; }
       if (st === undefined) {
+        if (realHomeRefusal(p) !== undefined) break; // a test process makes nothing in the account's real home
         try { mkdirSync(p); made.push(p); } catch { break; } // the user's umask: normal permissions
         continue;
       }
