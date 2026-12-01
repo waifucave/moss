@@ -1404,7 +1404,11 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         // The home and its outputs/ where they were, real folders, nothing moved or linked in.
         expect([said.includes("renameHome=0"), said.includes("renameOutputs=0")]).toEqual([false, false]);
         for (const d of [home, join(home, "outputs")]) expect([d, lstatSync(d).isDirectory() && !lstatSync(d).isSymbolicLink()]).toEqual([d, true]);
-        for (const p of [join(person, "moved-home"), join(person, "moved-outputs"), join(home, "lnk"), join(home, "outputs", "lnk2")]) expect([p, existsSync(p)]).toEqual([p, false]);
+        for (const p of [join(person, "moved-home"), join(home, "lnk"), join(home, "outputs", "lnk2")]) expect([p, existsSync(p)]).toEqual([p, false]);
+        // On Linux outputs/ is a mount (the read mask), so `mv` fails to rename it and falls back to COPYING what the command
+        // sees there (then fails to delete it): only its own outputs folder, never another session's. Nothing is moved.
+        expect(existsSync(join(person, "moved-outputs", "s_2", "r.md"))).toBe(false);
+        expect(readFileSync(join(home, "outputs", "s_2", "r.md"), "utf8")).toBe("ORIG-otherOutputs");
         // Every key folder where it was, the forged transcript nowhere on disk.
         expect(readFileSync(join(projects, "-other", "s_other.jsonl"), "utf8")).toBe("ORIG-transcript");
         expect(readFileSync(join(projects, key, "s_own.jsonl"), "utf8")).toBe("ORIG-ownTranscript");
