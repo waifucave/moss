@@ -1,0 +1,163 @@
+// A MOUNT'S REQUESTS ANSWERED BY THE HOLDER (lane XC's engine slice 3): each `mount.*` request becomes ONE call of the
+// holder's `tree.*` code (`RemoteHolder` for another computer), so every request meets that computer's fence, peer
+// floor and judge as a tool call does. The helper decides nothing.
+//   * Paths: a mount path `a/b` is the tree path `home/<computer>/a/b`; the root is `home/<computer>`.
+//   * The caller: the session the request is stamped as (`reach`): for a read, always the place's owner (`readerOf`), never
+//     whichever session's command reads; for a change, the session of the grant it rides.
+//   * Never a card: `noCard` on every call (a kernel waits on it); a refusal an answer would lift comes back as it is.
+//   * A change rides the NARROWEST live grant covering every path it changes (`EngineGrants.forChange`); under none it
+//     is refused here, EROFS, never left to the holder's ordinary judgement; either way it is kept for the note.
+//   * An offline computer answers EIO at once (the tree's `computer_offline`, before anything is sent).
+//   * A file without an `id` (the holder's store locked) can't be served: EIO.
+import type { FileStat, MountAttr, MountMethod, TreeWalkEntry } from "@waifucave/moss-protocol";
+import { MOUNT_OPEN_INLINE } from "@waifucave/moss-protocol";
+import { ContractError } from "../contracts/common";
+import type { Holder, HolderCall } from "../tree/holder";
+import type { EngineGrants, RefusedChanges } from "./grants";
+import { MountError, type MountRequests } from "./link";
+
+export interface MountRequestDeps {
+  computer: string;
+  /** The holder of `treePath` and the call it carries for `session` (the tree's reach: online check, levels). */
+  reach(treePath: string, session: string, signal: AbortSignal): { holder: Holder; call: HolderCall };
+  /** The sessions using this mount's place, earliest first. */
+  sessions(): readonly string[];
+  grants: EngineGrants;
+  refused: RefusedChanges;
+}
+
+export function attrOf(st: FileStat | TreeWalkEntry): MountAttr {
+  if (st.id === undefined) throw new MountError("EIO", "the other computer gives no file ids now");
+  if (st.type === "other") throw new MountError("EPERM", "not a file, folder or link");
+  const mode = st.type === "dir" ? 0o755 : st.type === "symlink" ? 0o777 : st.executable ? 0o755 : 0o644;
+  return { id: st.id, type: st.type, size: st.type === "dir" ? 0 : st.size, mode, mtimeMs: st.modifiedAt, ctimeMs: st.modifiedAt, nlink: 1 };
+}
+
+const CHANGES = new Set<MountMethod>(["mount.write", "mount.create", "mount.mkdir", "mount.unlink", "mount.rmdir", "mount.rename", "mount.setattr", "mount.symlink"]);
+
+export function mountRequests(d: MountRequestDeps): MountRequests {
+  const root = `home/${d.computer}`;
+  const tree = (p: string) => (p === "" ? root : `${root}/${p}`);
+  const rel = (t: string) => (t === root ? "" : t.slice(root.length + 1));
+  const read = (path: string, signal: AbortSignal) => {
+    const first = readerOf(d.sessions());
+    if (first === undefined) throw new MountError("EIO", "no session uses this mount now");
+    const r = d.reach(tree(path), first, signal);
+    return { holder: r.holder, call: { ...r.call, noCard: true } as HolderCall };
+  };
+  const change = (paths: string[], signal: AbortSignal) => {
+    const g = d.grants.forChange(d.sessions(), d.computer, paths.map(tree));
+    if (g === undefined) {
+      for (const s of d.sessions().slice(0, 1)) for (const p of paths) d.refused.add(s, { computer: d.computer, path: tree(p), why: "no_grant" });
+      throw new MountError("EROFS", "no write grant covers this");
+    }
+    const r = d.reach(tree(paths[0]!), g.session, signal);
+    return { holder: r.holder, call: { ...r.call, noCard: true, grant: g.id } as HolderCall, session: g.session };
+  };
+  return async (method, p, signal) => {
+    let session: string | undefined;
+    const paths = method === "mount.rename" ? [p["from"] as string, p["to"] as string] : [p["path"] as string];
+    try {
+      switch (method) {
+        case "mount.getattr": {
+          const { holder, call } = read(p["path"] as string, signal);
+          const st = await holder.stat(tree(p["path"] as string), call);
+          return { attr: st === null || st.type === "other" ? null : attrOf(st) };
+        }
+        case "mount.readdir": {
+          const { holder, call } = read(p["path"] as string, signal);
+          const r = await holder.walk(tree(p["path"] as string), { ...call, depth: 1, ...(p["cookie"] === undefined ? {} : { cookie: p["cookie"] as string }), ...(p["limit"] === undefined ? {} : { limit: p["limit"] as number }), ...(p["inlineMax"] === undefined ? {} : { inlineMax: p["inlineMax"] as number }) });
+          const entries = r.entries.filter((e) => e.type !== "other" && e.id !== undefined).map((e) => ({
+            name: e.path.slice(e.path.lastIndexOf("/") + 1), attr: attrOf(e), ...(e.data === undefined ? {} : { data: e.data }), ...(e.refused ? { refused: true as const } : {}),
+          }));
+          return r.cookie === undefined ? { entries } : { entries, cookie: r.cookie };
+        }
+        case "mount.tree": {
+          const { holder, call } = read(p["path"] as string, signal);
+          const r = await holder.walk(tree(p["path"] as string), { ...call, ...(p["depth"] === undefined ? {} : { depth: p["depth"] as number }), ...(p["cookie"] === undefined ? {} : { cookie: p["cookie"] as string }), ...(p["limit"] === undefined ? {} : { limit: p["limit"] as number }) });
+          const entries = r.entries.filter((e) => e.type !== "other" && e.id !== undefined).map((e) => ({ path: rel(e.path), attr: attrOf(e) }));
+          // No watch is armed on the holder yet: never `watched` (the helper keeps the short lifetimes).
+          return { entries, ...(r.cookie === undefined ? {} : { cookie: r.cookie }), watched: false };
+        }
+        case "mount.open": {
+          const { holder, call } = read(p["path"] as string, signal);
+          const st = await holder.stat(tree(p["path"] as string), call);
+          if (st === null) throw new MountError("ENOENT", "not there");
+          if (st.type === "dir") throw new MountError("EISDIR", "a folder");
+          const want = Math.min((p["length"] as number | undefined) ?? MOUNT_OPEN_INLINE, st.size);
+          const data = want === 0 ? "" : base64Of(await holder.read(tree(p["path"] as string), { ...call, encoding: "base64", offset: 0, length: want }));
+          return { attr: attrOf(st), data, eof: Buffer.byteLength(data, "base64") >= st.size };
+        }
+        case "mount.read": {
+          const { holder, call } = read(p["path"] as string, signal);
+          const offset = p["offset"] as number;
+          const [st, part] = await Promise.all([
+            holder.stat(tree(p["path"] as string), call),
+            holder.read(tree(p["path"] as string), { ...call, encoding: "base64", offset, length: p["length"] as number }),
+          ]);
+          if (st === null) throw new MountError("ENOENT", "not there");
+          const data = base64Of(part);
+          return { data, eof: offset + Buffer.byteLength(data, "base64") >= st.size, attr: attrOf(st) };
+        }
+        case "mount.readlink": {
+          const { holder, call } = read(p["path"] as string, signal);
+          return { target: await holder.readlink(tree(p["path"] as string), call) };
+        }
+        case "mount.fsync": return { ok: true }; // every answered write is already durable
+        case "mount.mounted": throw new MountError("EINVAL", "this mount isn't one a launcher reports");
+        default: break;
+      }
+      if (!CHANGES.has(method)) throw new MountError("ENOTSUP", "no such request");
+      const c = change(paths, signal);
+      session = c.session;
+      const { holder, call } = c;
+      switch (method) {
+        case "mount.write": return { attr: attrOf(await holder.writeAt(tree(p["path"] as string), p["offset"] as number, { encoding: "base64", data: p["data"] as string }, call)) };
+        case "mount.create": return { attr: attrOf(await holder.create(tree(p["path"] as string), { ...call, exclusive: p["exclusive"] as boolean, ...(p["executable"] === undefined ? {} : { executable: p["executable"] as boolean }) })) };
+        case "mount.mkdir": {
+          await holder.mkdir(tree(p["path"] as string), { ...call, exact: true });
+          return { attr: await statAttr(holder, tree(p["path"] as string), call) };
+        }
+        case "mount.unlink": await holder.remove(tree(p["path"] as string), { ...call, kind: "file" }); return { ok: true };
+        case "mount.rmdir": await holder.remove(tree(p["path"] as string), { ...call, kind: "dir" }); return { ok: true };
+        case "mount.rename": await holder.move(tree(p["from"] as string), tree(p["to"] as string), { ...call, replace: p["noReplace"] !== true }); return { ok: true };
+        case "mount.setattr": return {
+          attr: attrOf(await holder.setattr(tree(p["path"] as string), {
+            ...call, ...(p["size"] === undefined ? {} : { size: p["size"] as number }), ...(p["mtimeMs"] === undefined ? {} : { mtime: p["mtimeMs"] as number }),
+            ...(p["atimeMs"] === undefined ? {} : { atime: p["atimeMs"] as number }), ...(p["executable"] === undefined ? {} : { executable: p["executable"] as boolean }),
+          })),
+        };
+        case "mount.symlink": {
+          await holder.symlink(tree(p["path"] as string), p["target"] as string, call);
+          return { attr: await statAttr(holder, tree(p["path"] as string), call) };
+        }
+      }
+      throw new MountError("ENOTSUP", "no such request");
+    } catch (e) {
+      // The holder refused a change under a grant (its fence, its peer floor, its level): kept for the note.
+      if (session !== undefined && e instanceof ContractError && ["refused", "fenced", "held", "read_only"].includes(e.code)) {
+        for (const x of paths) d.refused.add(session, { computer: d.computer, path: tree(x), why: "refused" });
+      }
+      throw e;
+    }
+  };
+}
+
+async function statAttr(holder: Holder, path: string, call: HolderCall): Promise<MountAttr> {
+  const st = await holder.stat(path, call);
+  if (st === null) throw new MountError("ENOENT", "gone at once");
+  return attrOf(st);
+}
+
+/** The session a read is stamped as, the same whichever session's command reads (the security review's should-fix):
+ *  the place's owner, a bot's main session (`b_<bot>`) when it is attached, otherwise the first by id. Reads are fenced
+ *  on the holder but never judged by a level, so no session's level ever rides another's read. */
+export function readerOf(sessions: readonly string[]): string | undefined {
+  if (sessions.length === 0) return undefined;
+  const sorted = [...sessions].sort();
+  return sorted.find((s) => s.startsWith("b_")) ?? sorted[0];
+}
+
+function base64Of(d: { encoding: "utf8"; text: string } | { encoding: "base64"; data: string }): string {
+  return d.encoding === "base64" ? d.data : Buffer.from(d.text, "utf8").toString("base64");
+}
