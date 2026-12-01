@@ -87,7 +87,7 @@ export function buildUserNotifFilter(arch: string = process.arch): Buffer | null
   const AUDIT = arch === "arm64" ? 0xc00000b7 : 0xc000003e;
   const X32 = 0x40000000;
   const k = traps.length;
-  const ENOSYS_RET = 0x00050026; // SECCOMP_RET_ERRNO | ENOSYS: what a kernel without io_uring answers, so a program falls back to its other I/O
+  const ENOSYS_RET = 0x00050026; // SECCOMP_RET_ERRNO | ENOSYS: what a kernel without io_uring answers, so a program falls back to its other I/O. A second line only: the inner unix-socket filter (seccomp.ts, installed later, so it runs first) answers EPERM today.
   const IO_URING_SETUP = 425; // the same number on x86-64 and arm64
   // 0: the architecture; 1: wrong arch goes to EPERM; 2: the call number; 3: x32 numbers go to EPERM;
   // 4..: one JEQ per trapped call, each jumping forward to the trap; then `io_uring_setup` answered ENOSYS (io_uring does file I/O the traps never see, so a ring can't be made);
@@ -681,10 +681,13 @@ export function translateMagic(path: string, tid: number): MagicTarget | null {
   if (m === null) return null;
   if (m[2] !== undefined) return { kind: "refuse" }; // another process's number (or our own spelled out: unknowable across the pid namespaces)
   const rest = m[3] ?? "";
-  if (/(^|\/)\.\.(\/|$)/.test(rest)) return { kind: "refuse" }; // no climbing out of the caller's own /proc entry
   const fd = /^\/fd\/(\d{1,9})\/?$/.exec(rest);
   if (fd !== null) return { kind: "fd", fd: Number(fd[1]) };
-  return { kind: "proc", path: `/proc/${tid}${rest}` };
+  // An explicit allow-list of the caller's OWN entries that hold no further path. Everything else under `/proc/self` is refused: `root`, `cwd`, `fd/N/...`, `task/*/root`, `map_files/*`, `exe`
+  // are magic links into the CALLER's root, working folder and open folders, and the supervisor's `O_NOFOLLOW` covers only the last component, so performing one here would make a
+  // name behind the held-name check (`> /proc/self/cwd/.bash_profile`). Refusing (not resolving) was chosen: a program that writes through `/proc/self/cwd/x` can write `x`.
+  if (/^\/(?:oom_score_adj|oom_adj|comm|coredump_filter|timerslack_ns|attr\/(?:current|exec|fscreate|keycreate|sockcreate|prev))$/.test(rest)) return { kind: "proc", path: `/proc/${tid}${rest}` };
+  return { kind: "refuse" };
 }
 
 /** The thread-group id of a thread (the process `pidfd_open` wants), through its `/proc/<tid>/status`. Null when unreadable. */
@@ -709,6 +712,8 @@ function performMagic(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
   const SYS_PIDFD_OPEN = 434, SYS_PIDFD_GETFD = 438; // the same on x86-64 and arm64
   const pidfd = Number(lib.syscall(SYS_PIDFD_OPEN, tgid, 0, null));
   if (pidfd < 0) return verdictErr(errNo(lib) === 38 ? 38 : EACCES);
+  // The caller may have died and its pid been reused between the notification and `pidfd_open`: the id still being valid means the process we opened is the one that asked.
+  if (!notifIdValid(lib, listener, n.id)) { try { closeSync(pidfd); } catch { /* gone */ } return VERDICT_DENY; }
   let ours: number;
   try { ours = Number(lib.syscall(SYS_PIDFD_GETFD, pidfd, t.fd, null)); } finally { try { closeSync(pidfd); } catch { /* gone */ } }
   if (ours < 0) return verdictErr(errNo(lib));
