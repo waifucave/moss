@@ -592,8 +592,10 @@ class AntiWiring(unittest.TestCase):
                         referrers.append(str(path.relative_to(repo)))
                 except OSError:
                     pass
-        # The only referrer is the CI job that runs these guards; nothing imports or builds the directory.
-        self.assertEqual(referrers, ['.github/workflows/ci.yml'] if (repo / '.github/workflows/ci.yml').exists() else [])
+        # The referrers are the CI job that runs these guards and the CI scope test that names this directory's files as data (the paths
+        # a change must touch for the job to run); nothing imports or builds the directory.
+        allowed = ['.github/workflows/ci.yml', 'scripts/ci-changes.test.ts']
+        self.assertEqual(sorted(referrers), [a for a in allowed if (repo / a).exists()])
 
 
 class Scripts(unittest.TestCase):
