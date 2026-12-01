@@ -155,6 +155,35 @@ describe("which folder a peer's command gets (peerFolderFor: the local rule, mir
     expect(started.length).toBe(5);
   });
 
+  posixTest("a refused write while it had its folder: the note says which folder was granted, for each sandbox's words; nothing else gets it", async () => {
+    const w = world();
+    let stderr = "";
+    let code = 1;
+    const spawner = { available: true, run: async () => ({ kind: "exited", code, stdout: "", stderr, shell: "sh" }) } as unknown as Parameters<typeof fencedExecutor>[0]["spawner"];
+    const e = fencedExecutor({
+      spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "macos",
+      peerSpawner: () => spawner,
+      peerFloor: { userHome: w.home, mossHome: w.moss, os: "macos", pathFolders: () => [] },
+    });
+    const go = async (write: ToolRunContext["write"]) => (await e.run("Bash", { command: "make" }, { as: PEER, session: "s", callId: "c", cwd: w.project, treeCwd: "home/Beta/Projects/app", signal: new AbortController().signal, output: () => {}, ...(write ? { write } : {}) })).output as { note?: string };
+    const granted = grantedOnlyNote("home/Beta/Projects/app");
+    // macOS Seatbelt, Linux bubblewrap's read-only binds, a file's mode, Windows.
+    for (const words of ["sh: ../x: Operation not permitted", "touch: ../x: Read-only file system", "sh: ../x: Permission denied", "Access is denied."]) {
+      stderr = `${words}\n`;
+      expect([words, (await go({ folder: w.project })).note]).toEqual([words, granted]);
+    }
+    // Another failure, a success, or a run that had no folder: no such line.
+    stderr = "make: *** No rule to make target.\n";
+    expect((await go({ folder: w.project })).note).toBeUndefined();
+    stderr = "sh: ../x: Operation not permitted\n";
+    code = 0;
+    expect((await go({ folder: w.project })).note).toBeUndefined();
+    code = 1;
+    expect((await go({ why: "temp-only, because" })).note).toBe("temp-only, because");
+    // What the calling bot reads.
+    expect(treeResultText("Bash", { stdout: "", stderr, code: 1, note: granted })).toBe(`${stderr}Exit code 1\n(${granted})`);
+  });
+
   test("the holder's reason reaches the bot's text, on a result and on a refusal", () => {
     expect(treeResultText("Bash", { stdout: "", stderr: "sh: out.txt: Operation not permitted\n", code: 1, note: "no access, because" }))
       .toBe("sh: out.txt: Operation not permitted\nExit code 1\n(no access, because)");
@@ -318,6 +347,21 @@ describe("on the tree service: the read-only rule, the card for the folder, auto
     const paths = JSON.stringify(render({ computer: "Beta", method: "tool.run", params: { tool: "Bash", input: { command: "npm install", cwd: "home/Beta/Projects" } } })?.fields.paths);
     expect(paths).toContain('"home/Beta/Projects"');
     expect(paths).not.toContain("home/Beta/Projects/app");
+  });
+
+  test("a refused write reaches the calling bot over the link: the folder granted and how to ask for another", async () => {
+    if (process.platform === "win32") return;
+    const spawner = { available: true, run: async () => ({ kind: "exited", code: 1, stdout: "", stderr: "sh: ../notes.md: Operation not permitted\n", shell: "sh" }) } as unknown as Parameters<typeof fencedExecutor>[0]["spawner"];
+    const { run } = await pair({
+      level: "ask-risky", reviewer: async () => "risky",
+      executor: (home) => fencedExecutor({
+        spawner, home, temp: join(home, "tmp-x"), mossHome: join(home, ".moss"), os: "macos",
+        peerSpawner: () => spawner, peerFloor: { userHome: home, mossHome: join(home, ".moss"), os: "macos", pathFolders: () => [] },
+      }),
+    });
+    const r = await run("echo x > ../notes.md");
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.output)).toContain(JSON.stringify(grantedOnlyNote("home/Beta/Projects/app")).slice(1, -1));
   });
 
   test("ask for risky actions: the person's no to the folder's card runs nothing", async () => {

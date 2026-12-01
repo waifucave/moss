@@ -3,6 +3,9 @@
 import { describe, expect, test } from "bun:test";
 import { ReviewerNoRunnableModel, type ReviewInput } from "../../src/agent/reviewer";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import { MossApprovalBroker } from "../../src/approvals/broker";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import { LocalTerminals, PASTE_WITHDRAWN } from "../../src/tree/terminals";
 import { confirmPasteVia, nodeParts, PASTE_CARD_LINES, PASTE_CARD_TEXT, pasteCardRequest, peerReviewer, reviewInputFor, type SafetyReviewer } from "../../src/computers/node-parts";
 
 const PEER = { kind: "peer", device: "d_laptop", sessionId: "s_code" } as const;
@@ -38,6 +41,72 @@ describe("the paste card", () => {
     // A broker proxy without `get` (a late-bound one, before it is bound) finds nothing; it doesn't throw.
     const noGet = nodeParts({ computer: () => "Studio", approvals: { request: async () => ({ allowed: true }) as never } as never });
     expect(noGet.cardRecord!("card_x")).toBeUndefined();
+  });
+});
+
+describe("a paste's card on the real broker comes down with the paste", () => {
+  const posixPty = process.platform !== "win32" && typeof Bun.Terminal === "function";
+  const cat = () => ({ cmd: ["/bin/sh", "-c", "exec cat"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", TERM: "xterm" } });
+  function setup() {
+    const broker = new MossApprovalBroker({ clock: new FakeClock({ start: Date.now() }) });
+    const terminals = new LocalTerminals({ launch: cat, confirmPaste: confirmPasteVia(broker, () => "Studio") });
+    let seen = "";
+    const id = terminals.open(process.cwd(), { cols: 80, rows: 24 }, { device: "dev_peer", session: "s_alpha" }, (o) => { seen += o.data; });
+    const owner = { device: "dev_peer", session: "s_alpha" };
+    return { broker, terminals, id, owner, seen: () => seen };
+  }
+  const until = async (ok: () => boolean, what: string) => {
+    for (let i = 0; i < 300 && !ok(); i++) await Bun.sleep(10);
+    if (!ok()) throw new Error(`timed out waiting for ${what}`);
+  };
+
+  for (const [why, end] of [
+    ["its terminal closed", (w: ReturnType<typeof setup>) => w.terminals.close(w.id, w.owner)],
+    ["the link to the calling computer lost", (w: ReturnType<typeof setup>) => w.terminals.closeDevice("dev_peer")],
+    ["the caller cancelled", (w: ReturnType<typeof setup>) => w.terminals.cancelPastes(w.id, w.owner)],
+  ] as const) {
+    test(`${why}: the card leaves the broker's pending list and the paste is refused as withdrawn`, async () => {
+      if (!posixPty) return;
+      const w = setup();
+      const pasted = w.terminals.write(w.id, "one\ntwo\n", { paste: true, owner: w.owner }).catch((e: Error) => e);
+      await until(() => w.broker.pending().length === 1, "the card");
+      end(w);
+      expect(((await pasted) as Error).message).toBe(PASTE_WITHDRAWN);
+      expect(w.broker.pending()).toEqual([]);
+      await Bun.sleep(50);
+      expect(w.seen().includes("two")).toBe(false);
+      w.terminals.closeAll();
+    });
+  }
+
+  test("a cancel that overtakes its paste's write takes the paste down on arrival; another paste is untouched", async () => {
+    if (!posixPty) return;
+    const w = setup();
+    w.terminals.cancelPastes(w.id, w.owner, "p_early");
+    const early = await w.terminals.write(w.id, "one\ntwo\n", { paste: true, owner: w.owner, pasteId: "p_early" }).catch((e: Error) => e);
+    expect((early as Error).message).toBe(PASTE_WITHDRAWN);
+    expect(w.broker.pending()).toEqual([]);
+    const other = w.terminals.write(w.id, "three\nfour\n", { paste: true, owner: w.owner, pasteId: "p_other" }).catch((e: Error) => e);
+    await until(() => w.broker.pending().length === 1, "the other paste's card");
+    w.terminals.cancelPastes(w.id, w.owner, "p_nothing");
+    await Bun.sleep(20);
+    expect(w.broker.pending()).toHaveLength(1);
+    w.terminals.cancelPastes(w.id, w.owner, "p_other");
+    expect(((await other) as Error).message).toBe(PASTE_WITHDRAWN);
+    w.terminals.closeAll();
+  });
+
+  test("another computer can't take down a paste's card it didn't raise", async () => {
+    if (!posixPty) return;
+    const w = setup();
+    const pasted = w.terminals.write(w.id, "one\ntwo\n", { paste: true, owner: w.owner }).catch((e: Error) => e);
+    await until(() => w.broker.pending().length === 1, "the card");
+    w.terminals.cancelPastes(w.id, { device: "dev_other", session: "s_alpha" });
+    w.terminals.cancelPastes(w.id, { device: "dev_peer", session: "s_other" });
+    await Bun.sleep(20);
+    expect(w.broker.pending()).toHaveLength(1);
+    w.terminals.closeAll();
+    expect(((await pasted) as Error).message).toBe(PASTE_WITHDRAWN);
   });
 });
 

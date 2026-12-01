@@ -79,8 +79,10 @@ interface Open {
   bracketed: boolean;
   /** Aborted when the terminal ends (closed, its shell exited, its device's link lost): takes down its paste cards. */
   ended?: AbortController;
-  /** The paste cards waiting for this terminal, each with its own abort (a caller's cancel takes down its own). */
-  pastes?: Set<AbortController>;
+  /** The paste cards waiting for this terminal, each with its own abort, by the caller's paste id when it gave one. */
+  pastes?: Map<string | symbol, AbortController>;
+  /** Paste ids cancelled before their write arrived (a cancel can overtake its write on the link), the last few. */
+  cancelled?: string[];
 }
 
 /** Who a terminal is for: the device that opened it (null for this computer's own app) and its session. */
@@ -229,7 +231,8 @@ export class LocalTerminals {
       entry.close = () => shell.close();
     }
     entry.ended = new AbortController();
-    entry.pastes = new Set();
+    entry.pastes = new Map();
+    entry.cancelled = [];
     this.#open.set(id, entry);
     return id;
   }
@@ -237,7 +240,7 @@ export class LocalTerminals {
   /** `signal`: the caller's own cancel of a paste (a peer's `terminal.cancelPaste`, the app's). A paste of several lines
    *  raises a card; it is taken down when the terminal ends (closed, its shell exited, its device's link lost) or the
    *  caller cancels, and then nothing is pasted, whatever the answer says later. */
-  async write(id: string, data: string, opts: { paste?: boolean; owner?: Owner; signal?: AbortSignal } = {}): Promise<void> {
+  async write(id: string, data: string, opts: { paste?: boolean; owner?: Owner; signal?: AbortSignal; pasteId?: string } = {}): Promise<void> {
     const t = this.#mine(id, opts.owner ?? HERE);
     if (data.length > TERMINAL_WRITE_MAX) throw new ContractError("invalid", `a write carries at most ${TERMINAL_WRITE_MAX} characters`);
     if (!opts.paste) {
@@ -247,7 +250,9 @@ export class LocalTerminals {
     if (/[\r\n]/.test(data.replace(/[\r\n]+$/, ""))) {
       if (!this.#confirmPaste) throw new ContractError("refused", PASTE_CANT_ASK);
       const mine = new AbortController();
-      t.pastes?.add(mine);
+      const key = opts.pasteId ?? Symbol("paste");
+      if (opts.pasteId !== undefined && t.cancelled?.includes(opts.pasteId)) mine.abort();
+      t.pastes?.set(key, mine);
       const signal = AbortSignal.any([mine.signal, ...(t.ended ? [t.ended.signal] : []), ...(opts.signal ? [opts.signal] : [])]);
       try {
         if (signal.aborted) throw new ContractError("refused", PASTE_WITHDRAWN);
@@ -256,17 +261,25 @@ export class LocalTerminals {
         if (signal.aborted || !this.#open.has(id)) throw new ContractError("refused", PASTE_WITHDRAWN);
         if (!yes) throw new ContractError("refused", PASTE_NOT_CONFIRMED);
       } finally {
-        t.pastes?.delete(mine);
+        if (t.pastes?.get(key) === mine) t.pastes.delete(key);
       }
     }
     t.write(t.bracketed ? `\u001b[200~${data}\u001b[201~` : data);
   }
 
-  /** The caller takes down its own pending paste cards for a terminal (a peer's `terminal.cancelPaste`). */
-  cancelPastes(id: string, owner: Owner = HERE): void {
+  /** The caller takes down its own pending paste cards for a terminal (a peer's `terminal.cancelPaste`): the one with
+   *  `pasteId` (remembered when its write hasn't arrived yet, so it is withdrawn on arrival), or with none, all of them. */
+  cancelPastes(id: string, owner: Owner = HERE, pasteId?: string): void {
     const t = this.#open.get(id);
     if (!t || !owns(t, owner)) return;
-    for (const p of [...(t.pastes ?? [])]) p.abort();
+    if (pasteId === undefined) {
+      for (const p of [...(t.pastes?.values() ?? [])]) p.abort();
+      return;
+    }
+    const p = t.pastes?.get(pasteId);
+    if (p !== undefined) return p.abort();
+    t.cancelled?.push(pasteId);
+    if ((t.cancelled?.length ?? 0) > CANCELLED_PASTES_KEPT) t.cancelled?.shift();
   }
 
   resize(id: string, cols: number, rows: number, owner: Owner = HERE): void {
@@ -322,10 +335,14 @@ export class LocalTerminals {
 /** The calling computer's fencing token, on every terminal call (`fencing.ts`). */
 const Fence = { fence: FencingToken.optional() };
 const PeerOpen = z.object({ cwd: TreePath, cols: z.number().int().min(2).max(1000), rows: z.number().int().min(1).max(1000), session: SessionId.optional(), level: Level, answer: SignedCardAnswer.optional(), ...Fence });
-const PeerWrite = z.object({ terminalId: TerminalId, data: z.string().max(TERMINAL_WRITE_MAX), paste: z.boolean().optional(), session: SessionId.optional(), ...Fence });
+/** A paste's id, which its cancel names. */
+const PasteId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** How many cancelled paste ids one terminal remembers for writes still on their way. */
+const CANCELLED_PASTES_KEPT = 16;
+const PeerWrite = z.object({ terminalId: TerminalId, data: z.string().max(TERMINAL_WRITE_MAX), paste: z.boolean().optional(), pasteId: PasteId.optional(), session: SessionId.optional(), ...Fence });
 const PeerResize = z.object({ terminalId: TerminalId, cols: z.number().int().min(2).max(1000), rows: z.number().int().min(1).max(1000), session: SessionId.optional(), ...Fence });
 const PeerClose = z.object({ terminalId: TerminalId, session: SessionId.optional(), ...Fence });
-const PeerCancelPaste = z.object({ terminalId: TerminalId, session: SessionId.optional() });
+const PeerCancelPaste = z.object({ terminalId: TerminalId, pasteId: PasteId.optional(), session: SessionId.optional() });
 
 /** The most terminals one other computer keeps open here. */
 export const TERMINALS_PER_DEVICE = 8;
@@ -457,7 +474,7 @@ export function serveTerminals(o: {
     guard(from);
     const p = parse(PeerWrite, raw, "terminal.write");
     checkActFence(o.fence, p.fence, "terminal.write");
-    await o.terminals.write(p.terminalId, p.data, { paste: p.paste === true, owner: { device: from, session: p.session } });
+    await o.terminals.write(p.terminalId, p.data, { paste: p.paste === true, owner: { device: from, session: p.session }, ...(p.pasteId !== undefined ? { pasteId: p.pasteId } : {}) });
     return { ok: true };
   }));
   // The calling computer cancelled its paste (its own call was cancelled): its card here comes down.
@@ -465,7 +482,7 @@ export function serveTerminals(o: {
     if (!o.mayCall(from)) return;
     const p = PeerCancelPaste.safeParse(raw);
     if (!p.success) return;
-    o.terminals.cancelPastes(p.data.terminalId, { device: from, session: p.data.session });
+    o.terminals.cancelPastes(p.data.terminalId, { device: from, session: p.data.session }, p.data.pasteId);
   }));
   offs.push(t.handle("terminal.resize", (raw, from) => {
     guard(from);
@@ -568,15 +585,17 @@ export class TerminalRouter {
     if (opts.as.kind === "session") throw new ContractError("refused", "a session writes into no terminal; it takes the person's own key presses and pastes");
     const r = this.#remote.get(terminalId);
     if (!r) return this.#o.local.terminals.write(terminalId, data, { ...(opts.paste === true ? { paste: true } : {}), ...(opts.signal ? { signal: opts.signal } : {}) });
+    // A cancellable paste has its own id, which the cancel names: a cancel that overtakes its write still takes it down.
+    const pasteId = opts.paste && opts.signal !== undefined ? crypto.randomUUID() : undefined;
     const cancel = () => {
-      void this.#o.transport.connect(r.device).then((l) => l.notify("terminal.cancelPaste", { terminalId, ...(r.session ? { session: r.session } : {}) }), () => {});
+      void this.#o.transport.connect(r.device).then((l) => l.notify("terminal.cancelPaste", { terminalId, pasteId, ...(r.session ? { session: r.session } : {}) }), () => {});
     };
-    if (opts.paste && opts.signal !== undefined) {
-      if (opts.signal.aborted) throw new ContractError("refused", PASTE_WITHDRAWN);
-      opts.signal.addEventListener("abort", cancel, { once: true });
+    if (pasteId !== undefined) {
+      if (opts.signal!.aborted) throw new ContractError("refused", PASTE_WITHDRAWN);
+      opts.signal!.addEventListener("abort", cancel, { once: true });
     }
     try {
-      await this.#request(r, "terminal.write", { terminalId, data, ...(opts.paste ? { paste: true } : {}), ...(r.session ? { session: r.session } : {}) });
+      await this.#request(r, "terminal.write", { terminalId, data, ...(opts.paste ? { paste: true } : {}), ...(pasteId !== undefined ? { pasteId } : {}), ...(r.session ? { session: r.session } : {}) });
     } finally {
       opts.signal?.removeEventListener("abort", cancel);
     }
