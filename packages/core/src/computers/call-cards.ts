@@ -141,6 +141,14 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
         computer: text(named(str(p.name), plainOf(computer))),
       } };
     }
+    case "tree.grant":
+      // A mount's write grant (lane XC's slice b): the command runs on the other computer, and through the live folder
+      // it may change files here under the folder below (create, change, rename, delete), until it ends.
+      return { kind: "tool", fields: {
+        title: text("Let a command from another computer change files here"),
+        what: text("While this command runs on the other computer, let it create, change, rename and delete files in the folder below on this one? Never in the folders around it, never its .git or settings that run later."),
+        computer: on, ...codeOr(str(p.command) ?? "", "Command"), paths: pathsField([str(p.folder)]),
+      } };
     case "tool.run": {
       const tool = named(str(p.tool), "(no tool)");
       const input = (typeof p.input === "object" && p.input !== null ? p.input : {}) as { command?: unknown; cwd?: unknown };

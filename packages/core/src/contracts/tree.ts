@@ -107,7 +107,7 @@ export type TreeReviewer = (change: TreeChange & { computer: string; as: Caller 
  *  caller sent them, with no `session`, `level` or `answer` (an answer can't bind itself). Keys left out stay out. A
  *  move or copy between computers binds `transferChange` instead. */
 export function treeCallBinding(method: Exclude<TreeChange["method"], typeof TREE_TRANSFER>, params: Record<string, unknown>): TreeChange {
-  const { session: _s, level: _l, answer: _a, ...rest } = params;
+  const { session: _s, level: _l, answer: _a, grant: _g, ...rest } = params;
   return { method, params: rest } as TreeChange;
 }
 

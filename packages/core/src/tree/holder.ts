@@ -57,6 +57,7 @@ import { atOps, type AtOps } from "./at";
 import { checkSegment, foldName, foldPath, hostOs, mayBeShortName } from "./names";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
+import { MountGrants } from "./mount-grants";
 import { judgePeer } from "./judge";
 import { isHereJudge, type HereJudge } from "./here-judge";
 import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
@@ -81,6 +82,8 @@ export interface HolderCall {
   /** In-process only, never sent: this computer's own bot check for a session's call (`here-judge.ts`). A session's call
    *  without one is refused at every operation (lane XC's C). */
   here?: HereJudge;
+  /** A mount's request (`mount.ts`): the write grant it rides (`tree.grant`), from the link's `grant` param. */
+  grant?: string;
   /** In-process only, never sent: a mount's request (`mount.ts`), which a kernel waits on: it never raises a card and
    *  never waits for an answer; a refusal an answer would lift comes back as it is (the helper answers EACCES). */
   noCard?: boolean;
@@ -243,6 +246,8 @@ export class LocalHolder implements Holder {
   #botsRootReal: string | undefined;
   readonly #answers: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
   readonly watches: FolderWatches;
+  /** The mounts' write grants given here (`tree.grant`), in memory only. */
+  readonly mountGrants: MountGrants;
   #fileIdKey: Uint8Array | undefined;
   readonly #fileIdKeyFrom: (() => Promise<Uint8Array | undefined>) | undefined;
   #fileIdKeyTried = 0;
@@ -255,6 +260,7 @@ export class LocalHolder implements Holder {
     this.os = opts.os ?? hostOs();
     this.#answers = opts.answers ?? { devices: NO_DEVICES, ledger: NEVER, render: () => undefined };
     this.watches = opts.watches ?? new FolderWatches();
+    this.mountGrants = new MountGrants({ os: this.os, now: () => this.#o.clock.now() });
   }
 
   /** This computer's name in the tree. */
@@ -401,7 +407,7 @@ export class LocalHolder implements Holder {
     const r = await this.#resolve(path, call, { follow: true, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
-    if (!call.approved) await this.#judge(call, treeCallBinding("tree.write", { path, data }), "edit");
+    if (!call.approved) await this.#judge(call, treeCallBinding("tree.write", { path, data }), "edit", [r.real]);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`);
     await this.#mkdirs(r.root, dirname(r.real), path);
     // Truncated only once the open file is checked (a hard link to a fenced item is refused untouched).
@@ -432,7 +438,7 @@ export class LocalHolder implements Holder {
     const r = await this.#resolve(path, call, { follow: true });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
-    if (!call.approved) await this.#judge(call, treeCallBinding("tree.writeAt", { path, offset, data }), "edit");
+    if (!call.approved) await this.#judge(call, treeCallBinding("tree.writeAt", { path, offset, data }), "edit", [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
     const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path);
@@ -454,7 +460,7 @@ export class LocalHolder implements Holder {
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
     if (!call.approved) {
-      await this.#judge(call, treeCallBinding("tree.create", call.executable === undefined ? { path, exclusive: call.exclusive } : { path, exclusive: call.exclusive, executable: call.executable }), "edit");
+      await this.#judge(call, treeCallBinding("tree.create", call.executable === undefined ? { path, exclusive: call.exclusive } : { path, exclusive: call.exclusive, executable: call.executable }), "edit", [r.real]);
     }
     if (r.exists) {
       if (call.exclusive) throw new ContractError("conflict", `${path} already exists`, { errno: "EEXIST" });
@@ -479,7 +485,7 @@ export class LocalHolder implements Holder {
     await this.#sessionChange(call, "write", [r.real]);
     const params: Record<string, unknown> = { path };
     for (const k of ["size", "mtime", "atime", "executable"] as const) if (call[k] !== undefined) params[k] = call[k];
-    if (!call.approved) await this.#judge(call, treeCallBinding("tree.setattr", params), "edit");
+    if (!call.approved) await this.#judge(call, treeCallBinding("tree.setattr", params), "edit", [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     const secs = (ms: number | undefined, fallback: number) => (ms ?? fallback) / 1000;
     if (r.st?.isDirectory()) {
@@ -532,7 +538,7 @@ export class LocalHolder implements Holder {
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
-    await this.#judge(call, (call.exact ? { method: "tree.mkdir", params: { path, exact: true } } : { method: "tree.mkdir", params: { path } }) as unknown as TreeChange, "edit");
+    await this.#judge(call, (call.exact ? { method: "tree.mkdir", params: { path, exact: true } } : { method: "tree.mkdir", params: { path } }) as unknown as TreeChange, "edit", [r.real]);
     if (r.exists) {
       if (call.exact) throw new ContractError("conflict", `${path} already exists`, { errno: "EEXIST" });
       if (r.st?.isDirectory()) return;
@@ -655,7 +661,7 @@ export class LocalHolder implements Holder {
     if (r.real === r.root) throw new ContractError("invalid", `${path} is a whole area of the tree; it can't be removed`);
     await this.#judge(call, treeCallBinding("tree.remove", {
       path, ...(call.recursive === undefined ? {} : { recursive: call.recursive }), ...(call.kind === undefined ? {} : { kind: call.kind }),
-    }), "delete");
+    }), "delete", [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     if (call.kind === "dir" && !r.st?.isDirectory()) throw new ContractError("invalid", `${path} isn't a folder`, { errno: "ENOTDIR" });
     if (call.kind === "file" && r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
@@ -688,7 +694,7 @@ export class LocalHolder implements Holder {
     await this.#sessionChange(call, "delete", [src.real]);
     await this.#sessionChange(call, "write", [dst.real]);
     if (src.real === src.root) throw new ContractError("invalid", `${from} is a whole area of the tree; it can't be moved`);
-    await this.#judge(call, treeCallBinding("tree.move", call.replace === true ? { from, to, replace: true } : { from, to }), "move");
+    await this.#judge(call, treeCallBinding("tree.move", call.replace === true ? { from, to, replace: true } : { from, to }), "move", [src.real, dst.real]);
     if (!src.exists) throw new ContractError("not_found", `${from} doesn't exist`);
     const sameName = this.os !== "linux" && foldName(src.real, this.os) === foldName(dst.real, this.os);
     if (dst.exists && !sameName) {
@@ -757,7 +763,7 @@ export class LocalHolder implements Holder {
     if (!this.#inside(lands, r.root)) throw new ContractError("refused", `a link at ${path} would lead out of its folder`);
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
-    await this.#judge(call, treeCallBinding("tree.write", { path, data: { encoding: "utf8", text: target } }), "edit");
+    await this.#judge(call, treeCallBinding("tree.write", { path, data: { encoding: "utf8", text: target } }), "edit", [r.real, lands]);
     await this.#mkdirs(r.root, dirname(r.real), path);
     try {
       await fsp.symlink(this.os === "windows" ? target.split("/").join("\\") : target, r.real);
@@ -1403,7 +1409,8 @@ export class LocalHolder implements Holder {
 
   /** A peer's change, at the stricter of this computer's level and the call's (`judge.ts`, R1): the reviewer passes
    *  what isn't risky at `ask-risky`; the rest needs the user's signed answer bound to exactly it (N2). */
-  async #judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move"): Promise<void> {
+  /** `reals`: every real path the change makes (both ends of a move, a link's landing), for a mount's write grant. */
+  async #judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move", reals?: readonly string[]): Promise<void> {
     // By caller kind, failing closed (`#caller` names each kind's rule).
     switch (call.as.kind) {
       case "user": case "core": case "plugin":
@@ -1418,6 +1425,9 @@ export class LocalHolder implements Holder {
       default:
         throw new ContractError("refused", "this computer's holder serves no such caller");
     }
+    // A mount's request under a write grant settled before its command (`mount-grants.ts`): the grant alone, never a
+    // reviewer or a card; the fence and the peer floor have judged the paths already.
+    if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, this.#o.level?.());
     if (call.level === undefined) throw new ContractError("invalid", "a peer's change says its level");
     await judgePeer({
       computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect,

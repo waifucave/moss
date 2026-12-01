@@ -31,7 +31,7 @@ import type { PeerFolderDecision, PeerPassBy } from "../fence/peer-floor";
 import { checkActFence, type ActFence } from "./fencing";
 
 const M = COMPUTERS_METHODS;
-const Via = { session: SessionId.optional(), level: Level.optional(), answer: SignedCardAnswer.optional(), fence: FencingToken.optional() };
+const Via = { session: SessionId.optional(), level: Level.optional(), answer: SignedCardAnswer.optional(), fence: FencingToken.optional(), grant: z.string().min(1).max(64).optional() };
 const Fence = { fence: FencingToken.optional() };
 
 /** What each served method takes: lane B's params, with lane J's additions marked in the header. */
@@ -46,6 +46,8 @@ export const TREE_PEER_PARAMS = {
   "tree.create": M.treeCreate.params,
   "tree.setattr": M.treeSetattr.params,
   "tree.walk": M.treeWalk.params,
+  "tree.grant": M.treeGrant.params,
+  "tree.ungrant": M.treeUngrant.params,
   "tree.glob": M.treeGlob.params,
   "tree.grep": M.treeGrep.params.extend({ ignoreCase: z.boolean().optional() }),
   "tree.mkdir": z.object({ ...Via, path: TreePath, exact: z.boolean().optional() }),
@@ -175,10 +177,14 @@ export class TreeService {
         if (!parsed.success) throw new ContractError("invalid", `${method}: ${parsed.error.issues[0]?.message ?? "bad params"}`);
         // The calling computer's fencing token, against this computer's own lease (`fencing.ts`).
         checkActFence(opts.fence, (parsed.data as { fence?: unknown }).fence, method);
-        const p = parsed.data as { session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer> };
+        const p = parsed.data as { session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer>; grant?: string };
         // The receiver stamps who the call is for (review N2): a peer, for the session it names, never the user.
         const as: Caller = { kind: "peer", device: from, ...(p.session === undefined ? {} : { sessionId: p.session }) };
-        const call: HolderCall = { as, ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }) };
+        const call: HolderCall = {
+          as, ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }),
+          // A mount's change rides its write grant; never on the grant call itself (that is what settles one).
+          ...(p.grant === undefined || method === "tree.ungrant" ? {} : { grant: p.grant }),
+        };
         if (BULK_METHODS.has(method)) return this.#bulk.run(from, async () => fn(parsed.data as never, call, from));
         return fn(parsed.data as never, call, from);
       }));
@@ -219,6 +225,8 @@ export class TreeService {
       }
       return { stat: await h.writeAt(p.path, p.offset, p.data, call) };
     });
+    serve("tree.grant", (p, call, from) => this.#grant(p, call, from));
+    serve("tree.ungrant", (p, _call, from) => (h.mountGrants.drop(p.grant, from), { ok: true }));
     serve("tree.walk", (p, call) => h.walk(p.path, {
       ...call, ...(p.depth === undefined ? {} : { depth: p.depth }), ...(p.cookie === undefined ? {} : { cookie: p.cookie }),
       ...(p.limit === undefined ? {} : { limit: p.limit }), ...(p.inlineMax === undefined ? {} : { inlineMax: p.inlineMax }),
@@ -274,6 +282,8 @@ export class TreeService {
     // A link that goes down takes its watches with it; the caller subscribes again when it comes back.
     this.#off.push(t.watch((view) => {
       if (view.up) return;
+      // A link that goes down takes its mounts' write grants with it.
+      h.mountGrants.dropDevice(view.peer);
       for (const [id, w] of this.#watches) {
         if (w.device !== view.peer) continue;
         w.stop();
@@ -356,6 +366,39 @@ export class TreeService {
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer ? { reviewer: this.#o.reviewer } : {}),
       ...(this.#o.answers ? { answers: this.#o.answers } : {}), readOnly,
     });
+  }
+
+  /** A mount's write grant (`mount-grants.ts`): judged once, as this command running in `folder` here would be
+   *  (`tool.run` at the stricter level, then `peerFolderFor` on the folder), bound to the caller's device and session. */
+  async #grant(p: z.infer<(typeof TREE_PEER_PARAMS)["tree.grant"]>, call: HolderCall, from: string): Promise<{ grant: string; folder: string; expiresAt: number }> {
+    if (call.as.kind !== "peer" || call.as.sessionId === undefined || p.session === undefined) throw new ContractError("invalid", "a write grant is for one session's command");
+    if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
+    if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
+    const tools = this.#o.tools;
+    if (tools?.peerFolder === undefined) throw new ContractError("refused", "this computer gives no write grants to other computers' commands");
+    const holder = this.#o.holder.name;
+    const real = await this.#o.holder.realFolder(p.folder, call);
+    if (fencedReadOnlyCommand("Bash", { command: p.command })) {
+      throw new ContractError("refused", "a read-only command needs no write grant", { reason: "read_only" });
+    }
+    const params = { folder: p.folder, command: p.command };
+    const pass = await judgePeer({
+      computer: holder, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
+      method: "tree.grant", params, as: call.as, now: this.#o.clock.now(),
+      ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer ? { reviewer: this.#o.reviewer } : {}),
+      ...(this.#o.answers ? { answers: this.#o.answers } : {}),
+    });
+    let verdict: "safe" | "risky" | "unavailable" | undefined;
+    if (pass.by === "level") {
+      try {
+        verdict = this.#o.reviewer ? await this.#o.reviewer({ computer: holder, method: "tree.grant", params, as: call.as, effect: "execute" }) : "unavailable";
+      } catch { verdict = "unavailable"; }
+    }
+    const d = tools.peerFolder({ holder, folder: real, by: pass.by, level: pass.level, readOnly: false, ...(verdict === undefined ? {} : { verdict }) });
+    if ("ask" in d) throw needsAnswer(holder, "tree.grant", params, this.#o.answers?.render, d.ask);
+    if (!("folder" in d)) throw new ContractError("refused", d.why ?? `${holder} gives this command no write grant`, { reason: "not_granted" });
+    const g = this.#o.holder.mountGrants.add({ device: from, session: p.session, real: d.folder, folder: p.folder, level: pass.level }, p.ttlMs);
+    return { grant: g.id, folder: p.folder, expiresAt: g.expiresAt };
   }
 
   /** What the folder a peer's command runs in gets (step 3b): the executor's rule (`peerFolderFor`) on how the call
