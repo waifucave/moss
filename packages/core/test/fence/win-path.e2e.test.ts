@@ -513,12 +513,22 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     const trustees = new Set([...held.values()].flat().map(trustee));
     say("(c) roots this engine's commands were granted in the person's folders", granted.length, granted.slice(0, 15).join(", "));
     say("(c) of them in srt-win's list of persistent roots before the stop", granted.filter((g) => has(before, g)).length);
+    // A root OUTSIDE the home (the Windows reviewer's should-fix on the stack: one there was never recorded nor tracked,
+    // so it kept its persistent entry until uninstall): the outside-home row's project, granted to its bot.
+    const outside = granted.filter((g) => !g.toLowerCase().startsWith(`${home.toLowerCase()}\\`));
+    say("(c) roots outside the home this engine tracks", outside.length, outside.join(", "));
+    say("(c) and in this MOSS home's record before the stop", readRootsRecord(pmoss).filter((x) => x.toLowerCase() === extProj.toLowerCase()).length);
+    expect(outside.map((x) => x.toLowerCase())).toContain(extProj.toLowerCase());
     say("(c) the sandbox's write entries on them before the stop", [...held.values()].flat().length, `${trustees.size} trustee(s): ${[...trustees].slice(0, 6).join(", ")}`);
     const t0 = Date.now();
     const left = await forgetWindowsRoots("stop", { log: (line) => say("(c) the stop's log", line), waitMs: 600_000 });
     say("(c) the engine's stop: roots forgotten", granted.length - left.length, `${Date.now() - t0} ms; left: ${left.join(", ") || "none"}`);
     const after = await listed();
     const still = granted.filter((g) => has(after, g));
+    const extLeft = aclOf(extProj).filter((e) => writes(e) && sandboxTrustee(e));
+    say("(c) the sandbox's write entries on the root outside the home after the stop", extLeft.length === 0 ? "none" : extLeft.join(" ; "));
+    expect(extLeft).toEqual([]);
+    expect(readRootsRecord(pmoss).map((x) => x.toLowerCase())).not.toContain(extProj.toLowerCase());
     say("(c) of them still in srt-win's list after the stop", still.length, still.join(", "));
     // Write entries only: the group's read entries (the profile grant's) stay, as they should.
     const onRoots = granted.flatMap((g) => aclOf(g).filter((e) => writes(e) && trustees.has(trustee(e))).map((e) => `${g}: ${e}`));
