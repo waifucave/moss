@@ -16,7 +16,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { autoRunPaths, fenceContextFor } from "../contracts/fence";
-import { runLaterExtras } from "./run-later";
+import { missingAncestorDenies, runLaterExtras } from "./run-later";
+import { makeAllowedHomeFolders } from "./home-record";
 import type { MossFence } from "./fence";
 import { pathWithin } from "./fold";
 import { bwrapPlan, heldFolderNote } from "./linux-bwrap";
@@ -179,9 +180,11 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
         if (typeof template !== "string") return template;
         const ctx = o.fence.contextFor?.(r.who.caller) ?? fenceContextFor(r.who.caller);
         const policy = o.fence.policy(ctx);
-        // The holder folders the profile holds against renaming, made first where missing (#392's review).
-        makeHolders(o.fence, policy);
-        const profile = macFenceProfile({ policy, mossHome: o.fence.mossHome, home: o.fence.home, perUserTemp: (o.perUserTemp ?? darwinUserTemp)(), caller: callerPlaces(o.fence.mossHome, os, ctx) });
+        // mq-18: nothing is made in the home to hold a name, bar `~/.config`, `~/.local` and `~/.local/share` (recorded in the MOSS home). Instead the first folder MISSING above each held
+        // path is denied as a literal: nothing below it can be made, by mkdir or by a staged tree renamed into place.
+        makeAllowedHomeFolders(o.fence.home, o.fence.mossHome);
+        const missingAbove = missingAncestorDenies(o.fence.home, [...policy.denyWrite, ...(policy.holdLinks ?? [])], existsNoFollow);
+        const profile = macFenceProfile({ policy: missingAbove.length === 0 ? policy : { ...policy, denyWrite: [...policy.denyWrite, ...missingAbove] }, mossHome: o.fence.mossHome, home: o.fence.home, perUserTemp: (o.perUserTemp ?? darwinUserTemp)(), caller: callerPlaces(o.fence.mossHome, os, ctx) });
         // A key set since the session's last run ended is reverted first, so it never becomes this run's baseline
         // (#321's check 2).
         const between = recheckBefore(configs, r);

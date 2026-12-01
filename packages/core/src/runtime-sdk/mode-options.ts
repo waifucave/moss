@@ -6,7 +6,7 @@ import { agentConfigPaths, pluginLoadDenies } from "../contracts/fence";
 import { autoRunEntriesNow, runLaterExtras } from "../fence/run-later";
 import { linksOnTheWay } from "../fence/canonical";
 import { linkHoldGlob } from "../fence/sandbox-settings";
-import { makeHolderFolders } from "../fence/holder-folders";
+import { makeAllowedHomeFolders } from "../fence/home-record";
 import { underTest } from "../auth/test-isolation";
 import type {
   AgentDefinition, CanUseTool, CredentialRef, EffortLevel, McpServerConfig, Options, PermissionMode, ProviderConnectionConfig,
@@ -1006,7 +1006,7 @@ function sessionSandbox(input: MossOptionsInput): SandboxSettingsConfig {
   if (!underTest()) {
     const userHome = homedir();
     const os = process.platform === "darwin" ? "macos" : "linux";
-    try { makeHolderFolders(autoRunEntriesNow(os, userHome, runLaterExtras(os, userHome)).map((e) => e.path), [userHome], undefined, agentConfigPaths(os, userHome)); } catch { /* best effort: the deny stands either way */ }
+    try { makeAllowedHomeFolders(userHome, input.home); } catch { /* best effort: the deny stands either way */ } // mq-18: only `~/.config`, `~/.local`, `~/.local/share`, recorded in the MOSS home
   }
   return childSandboxConfigFor(input.home, input.cwd, input.extraDirs, input.outputsDir === undefined ? {} : { outputsDir: input.outputsDir });
 }
