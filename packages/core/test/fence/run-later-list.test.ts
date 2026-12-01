@@ -217,7 +217,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
     console.log(`HELD-NEW-NAME ${here}: of ${rowsFor(here).length} added names that did not exist, ${created.length} could be CREATED (the known limit: ${here === "linux" ? "a missing entry is not held until it exists" : "an entry below a missing folder is not held until the folder exists"}): ${JSON.stringify(created)}`);
     expect(wrote).toContain("ordinary");
     for (const c of created) expect([c, predicted.includes(c)]).toEqual([c, true]); // nothing outside the limit
-    if (here === "linux") expect(created).toEqual([]); // mq-18: the supervisor holds every missing name, nothing is made for it
+    expect(created).toEqual([]); // mq-18: every missing name is held, nothing is made for it (Linux: the supervisor; macOS: the first missing folder above it is denied)
     if (here === "macos") for (const [, rel] of rowsFor(here)) if (rel.split("/").length === 1) expect([rel, created.includes(rel)]).toEqual([rel, false]); // directly in the home: refused by path
   }, 600_000);
 
@@ -230,7 +230,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
     const wrote = wroteList(await w.run(plantScript(w.home)));
     const created = wrote.filter((x) => x !== "ordinary").sort();
     console.log(`HELD-NEW-NAME-TYPICAL ${here}: of ${rowsFor(here).length} added names, ${created.length} could be CREATED in a typical home: ${JSON.stringify(created)}`);
-    if (here === "linux") expect(created).toEqual([]);
+    expect(created).toEqual([]);
     expect(wrote).toContain("ordinary");
   }, 600_000);
 });
@@ -242,10 +242,9 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: what a command gets back when it 
       if (!w.spawner.available) return;
       const r = await w.run(`cp /bin/echo "$HOME/go/bin/tool" ; echo "exit=$?"; mkdir -p "$HOME/go/bin"; echo "mkdir-exit=$?"; echo x > "$HOME/go/bin/other"; echo "redirect-exit=$?"`);
       console.log(`HELD-GOBIN ${here} (${label}): ${r.kind === "exited" ? JSON.stringify(`${r.stdout}${r.stderr}`.replaceAll(w.home, "~").trim().slice(0, 500)) : r.kind}`);
-      if (label === "go/bin present") {
-        expect(existsSync(join(w.home, "go", "bin", "tool"))).toBe(false);
-        expect(existsSync(join(w.home, "go", "bin", "other"))).toBe(false);
-      } // not there yet: nothing is made for the name, so it is not held until it exists (the known limit, in the security page)
+      // present or not there yet: refused either way (mq-18), the first use of `go install` in a home without `~/go` asks to run outside the sandbox
+      expect(existsSync(join(w.home, "go", "bin", "tool"))).toBe(false);
+      expect(existsSync(join(w.home, "go", "bin", "other"))).toBe(false);
     }
   }, 120_000);
 });

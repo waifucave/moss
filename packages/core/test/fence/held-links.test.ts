@@ -42,7 +42,7 @@ function stowHome(o: { loop?: boolean } = {}) {
   symlinkSync(at("viaLink", "d", "profile"), at(".profile"));
   if (o.loop === true) symlinkSync(at(".tmux.conf"), at(".tmux.conf")); // a loop (its own rows: on Linux it once refused every command in the home)
   const fence = new MossFence({ os: here, home, mossHome: at(".moss"), temp: at("tmp") });
-  const spawner = fencedSpawner({ fence, ...(sandboxMode === undefined ? {} : { sandboxMode }) });
+  const spawner = fencedSpawner({ fence });
   const run = (command: string): Promise<FencedRunResult> => spawner.run({
     command, cwd: at("project"), env: { PATH: "/usr/bin:/bin", HOME: home }, timeoutMs: BOUND_MS,
     who: { caller: { kind: "session", sessionId: "c1", sessionKind: "coding" } },
@@ -250,7 +250,7 @@ function homeWith(prepare: (at: (...p: string[]) => string) => void, sandboxMode
   for (const d of [at(".moss"), at("tmp"), at("project"), at("dotfiles"), at(".config")]) mkdirSync(d, { recursive: true });
   prepare(at);
   const fence = new MossFence({ os: here, home, mossHome: at(".moss"), temp: at("tmp") });
-  const spawner = fencedSpawner({ fence });
+  const spawner = fencedSpawner({ fence, ...(sandboxMode === undefined ? {} : { sandboxMode }) });
   const run = (command: string): Promise<FencedRunResult> => spawner.run({
     command, cwd: at("project"), env: { PATH: "/usr/bin:/bin", HOME: home }, timeoutMs: BOUND_MS,
     who: { caller: { kind: "session", sessionId: "c1", sessionKind: "coding" } },
@@ -328,7 +328,8 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
     console.log(`HELD-PLACEHOLDERS ${here}: a command that wrote one project file left ${added.length} other names in the home: ${JSON.stringify(added)}`);
     const tip = new Set(TIP_MADE[here] ?? []);
     const own = added.filter((a) => !isTooling(a));
-    const outside = own.filter((a) => !tip.has(a) && !isOldHomeName(a));
+    const stated = new Set([".config/", ".local/", ".local/share/"]); // mq-18's one stated exception, made when missing and recorded
+    const outside = own.filter((a) => !tip.has(a) && !isOldHomeName(a) && !(here === "macos" && stated.has(a)));
     console.log(`HELD-PLACEHOLDERS ${here}: ${added.length} names in the home (${added.length - own.length} the test tooling's); ${own.length - outside.length} the tip's set (${tip.size} listed, plus the old homes); outside it: ${JSON.stringify(outside)}`);
     for (const a of own) {
       const abs = join(h.home, a);
@@ -337,6 +338,8 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
     expect(outside).toEqual([]); // none the tip did not already make: the added entries make nothing
     // mq-18, Linux (names mode): the supervisor holds every held name, present or not, so a fresh home's listing is the one before the command.
     if (here === "linux") expect(own).toEqual([]);
+    // macOS: the one stated exception, `~/.config`, `~/.local` and `~/.local/share` (`.config` is already there in this home); nothing else.
+    else expect([...own].sort()).toEqual([".local/", ".local/share/"]);
   }, slow);
 });
 
@@ -368,8 +371,8 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a held name under a missing folde
     // NEW entry, its folder missing: nothing was made for it, so the plant lands (the known limit).
     const lim = await h.run(`mkdir -p s/config && echo x > s/config/startup.jl && mv s '${h.at(".julia")}'`);
     const landed = existsSync(h.at(".julia", "config", "startup.jl"));
-    console.log(`HELD-HOLDER-CASE ${here}: NEW entry ~/.julia/config/startup.jl, folder missing: ${said(lim).replaceAll(h.home, "~").slice(0, 120)}; planted ${landed}${here === "macos" ? " (the known limit: not held until its folder exists)" : " (the supervisor refuses a rename onto a folder above a held name)"}`);
-    expect(landed).toBe(here === "macos"); // Linux (mq-18): refused outright; macOS: the stated limit until its profile gets the missing-ancestor rule
+    console.log(`HELD-HOLDER-CASE ${here}: NEW entry ~/.julia/config/startup.jl, folder missing: ${said(lim).replaceAll(h.home, "~").slice(0, 120)}; planted ${landed}${here === "macos" ? " (its first missing folder is denied)" : " (the supervisor refuses a rename onto a folder above a held name)"}`);
+    expect(landed).toBe(false); // mq-18: refused outright on both (Linux: the supervisor; macOS: the first missing folder above the held name is denied)
     // NEW entry, its folder existing: held as built.
     // (macOS: the file is missing and its folder exists, held by path. Linux: held once the file exists, so the person's own file is there.)
     const h2 = homeWith((at) => { mkdirSync(at(".julia", "config"), { recursive: true }); if (here === "linux") writeFileSync(at(".julia", "config", "startup.jl"), "ORIGINAL\n"); });

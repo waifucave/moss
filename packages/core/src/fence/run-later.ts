@@ -338,16 +338,32 @@ export function __resetRunLaterExtrasForTests(): void { cache.clear(); documents
  *    folder would have to be made for it, and denying the missing folder instead would stop the tool that makes it (`mkdir ~/.julia`). Not protected until that folder exists.
  *  The list before the audit is unchanged. Windows: unchanged. `exists` is an `lstat`, so a link counts. */
 export function heldNow(os: Os, home: string, entries: readonly RunLaterEntry[], exists: (path: string) => boolean): RunLaterEntry[] {
-  if (os === "windows") return [...entries];
-  return entries.filter((e) => {
-    if (e.added !== true) return true;
-    if (os === "linux") return exists(e.path);
-    if (!e.path.startsWith(`${home}/`)) return true;
-    const parts = e.path.slice(home.length + 1).split("/");
+  // Windows is unchanged; macOS (mq-18) holds every entry, present or not (its first missing folder above it is denied: `missingAncestorDenies`).
+  if (os === "windows" || os === "macos") return [...entries];
+  // Linux's older placeholder mode: an added entry is held only while it exists (nothing is made for it). The names mode passes every entry to the supervisor instead.
+  return entries.filter((e) => e.added !== true || exists(e.path));
+}
+
+/** The first folder MISSING above each held path that lies under `home`, to be denied as a literal (macOS, mq-18): with it denied, nothing below can be made, by `mkdir` or by a
+ *  rename of a staged tree into place, and MOSS makes no folder to hold a name. The held path itself when it is its own first missing name. Folders every Mac home has (`Library`,
+ *  `Library/Application Support`, `Library/Preferences`) and the three MOSS makes (`.config`, `.local`, `.local/share`) are never denied; a held path whose parents all exist
+ *  adds nothing (its own deny holds it). `exists` is an `lstat`, so a link counts as there. */
+export function missingAncestorDenies(home: string, held: readonly string[], exists: (path: string) => boolean): string[] {
+  const open = new Set(["Library", "Library/Application Support", "Library/Preferences", ".config", ".local", ".local/share"].map((r) => `${home}/${r}`));
+  const out = new Set<string>();
+  for (const p of held) {
+    if (!p.startsWith(`${home}/`) || p.includes("*")) continue;
+    const parts = p.slice(home.length + 1).split("/");
     let at = home;
-    for (const part of parts.slice(0, -1)) { at = `${at}/${part}`; if (!exists(at)) return false; }
-    return true;
-  });
+    for (const part of parts) {
+      at = `${at}/${part}`;
+      if (exists(at)) continue;
+      if (open.has(at)) break; // a folder that stays open: nothing to deny at this level (it is made, or every Mac has it)
+      out.add(at);
+      break;
+    }
+  }
+  return [...out];
 }
 
 const lstatExists = (path: string): boolean => { try { lstatSync(path); return true; } catch { return false; } };
