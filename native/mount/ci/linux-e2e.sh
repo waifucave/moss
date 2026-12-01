@@ -6,7 +6,8 @@
 set -u
 [ "${GITHUB_ACTIONS:-}" = true ] && [ "${MOSS_FS_MOUNT_PROBE:-}" = 1 ] || { echo "runner only"; exit 2; }
 A="$FSP_ACTOR"; H="$FSP_ACTOR_HOME"; FAR="$FSP_FAR"; MM="$FSP_MM"; BUN="$FSP_BUN"
-HOLDER="$PWD/native/mount/ci/holder.ts"
+cp native/mount/ci/holder.ts packages/core/src/mount/ci-holder.ts
+HOLDER="$PWD/packages/core/src/mount/ci-holder.ts"
 SCR="$H/.moss-sim/scratch/bot1"; M="$SCR/home/Studio"; SOCKD=/tmp/fsprobe-sock; SOCK="$SOCKD/m.sock"; CTL=/tmp/fsprobe-ctl
 say() { printf '[e2e] %s=%s\n' "$1" "$(printf '%s' "$2" | tr '\n' '|' | cut -c1-1800)"; }
 case "${FSP_FENCE:-moss}" in
@@ -22,6 +23,7 @@ holder() { # [holder options…]
   printf '%s\n' "$TOKEN" | "$BUN" "$HOLDER" --socket "$SOCK" --root "$FAR" --control "$CTL" "$@" >/tmp/fsprobe-holder.log 2>&1 &
   HPID=$!
   for _ in $(seq 1 200); do [ -S "$SOCK" ] && break; sleep 0.05; done
+  [ -S "$SOCK" ] || { say holder.failed "$(head -c 1500 /tmp/fsprobe-holder.log)"; return 1; }
   chmod 0666 "$SOCK"
 }
 stop_holder() { [ -n "$HPID" ] && kill -9 "$HPID" 2>/dev/null; wait "$HPID" 2>/dev/null; HPID=""; }

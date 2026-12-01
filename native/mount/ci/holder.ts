@@ -8,7 +8,9 @@
 //
 //   bun native/mount/ci/holder.ts --socket P --root DIR [--watch mount|subtrees|none] [--watched] [--delay-ms N]
 //       [--silent-after N] [--read-only] [--control FILE]      (the token: the first line of stdin)
-import { FakeHolder, MountRefusal, SocketOut } from "../../../packages/core/src/mount/fake-holder.ts";
+// The workflow copies this file beside the fake holder (packages/core/src/mount/ci-holder.ts, never committed there), so
+// both resolve the protocol package the same way.
+import { FakeHolder, MountRefusal, SocketOut } from "./fake-holder.ts";
 import { encodeLine, LineDecoder } from "@waifucave/moss-protocol";
 import { existsSync, readFileSync } from "node:fs";
 
