@@ -104,8 +104,8 @@ describe("the pinned launcher", () => {
   });
 
   test("the launcher has Authenticode digest pins for x64 and arm64", () => {
-    expect(SRT_WIN_PINS.x64).toBe("d2fe4a5ef9aa8a5beb81ed43d94f7798b95f6fd69f522007a5ad801a12b2df17"); // re-measured 2026-11-24 with patches 0001-0004 (windows-launcher.ts)
-    expect(SRT_WIN_PINS.arm64).toBe("66a1675618867a243e492c309f6ad455ea5e8f793c1cd29c058386f7c38955e9"); // measured natively on windows-11-arm, 2026-11-24
+    expect(SRT_WIN_PINS.x64).toBe("02c98b712d43884b197cbdf184488754be34e0df2442be3a719f19c98a939af0"); // re-measured 2026-12-01 with patches 0001-0006 (windows-launcher.ts)
+    expect(SRT_WIN_PINS.arm64).toBe("06e95eba52a67dd20d6b23dc2276082b02ad76f80a944b37ff13b8dd111f3c10"); // measured natively on windows-11-arm, 2026-12-01
   });
 
   test("a missing launcher is missing, and only the exact digest pins", () => {
