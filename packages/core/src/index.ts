@@ -46,11 +46,12 @@ export {
   installMarkerPath, formatInstallMarker, parseInstallMarker as parseSandboxInstallMarker, markerAllowsSetup, markerAllowsRemove,
   poolLockPath, createWindowsLockStore, readLeasesDirSecurity, leasesDirAccessProblem,
   sandboxLeasesDir, acquirePoolLease,
-  minimalChildEnv, userStatusArgs, deleteProfileArgs, PROFILE_IN_USE_EXIT, remakeProfileArgs, endAccountProcesses, accountPids, TASKLIST_ARGS, endAccountUntilGone, netUserState, SRT_SESSIONS_RUNNING_EXIT, escapeMember, installedPool, poolStateDir, poolStateFiles, isFreshGeneration, poolDirAclArgs, poolFileAclArgs, resetTaskName, registerResetTaskArgs, endResetTask, runResetTaskArgs,
+  minimalChildEnv, userStatusArgs, deleteProfileArgs, PROFILE_IN_USE_EXIT, remakeProfileArgs, endAccountProcesses, accountPids, TASKLIST_ARGS, endAccountUntilGone, netUserState, SRT_SESSIONS_RUNNING_EXIT, retryWhileBusy, escapeMember, installedPool, poolStateDir, poolStateFiles, isFreshGeneration, poolDirAclArgs, poolFileAclArgs, resetTaskName, registerResetTaskArgs, endResetTask, runResetTaskArgs,
   poolPrincipalName, poolSublayerGuid, sandboxPool, SANDBOX_POOL_SIZE,
   type SrtUserStatus, type SrtWfpStatus, type SandboxStatus, type SandboxStep, type WinCallerRules, type SrtWinArch,
   type PoolLockGuard, type LeaseStore, type LeasesDirSecurity,
 } from "./fence/win-sandbox";
+export * from "./fence/win-dcom";
 export { claimDaemonChildren, spawnDisclaimed, type DisclaimedProcess } from "./platform/daemon-children";
 export { runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE } from "./update/engine-install-command";
 export { runErase, ERASE_USAGE } from "./deletion/erase-command";

@@ -68,7 +68,7 @@ function machine() {
   const calls: string[] = [];
   const deps: WinFencedDeps = {
     launcher, launcherProblem: () => null, ownerSid: "S-1-5-21-1", programData: "C:\\ProgramData", systemRoot: "C:\\Windows",
-    shells: { bash: "C:\\Program Files\\Git\\bin\\bash.exe", powershell: null }, leases: () => leases, leasesDir: "C:\\pool",
+    shells: { bash: "C:\\Program Files\\Git\\bin\\bash.exe", powershell: null }, leases: () => leases, leasesDir: `C:\\pool-${root.split(/[\\/]/).pop()}`,
     async exec(argv, x) {
       if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv.at(-1)} ${x?.stdin ?? ""}`);
       if (argv[0] === "reg") return { code: 0, stdout: "    SandboxUserSid    REG_SZ    S-1-5-21-1002\r\n", stderr: "" };
@@ -78,6 +78,8 @@ function machine() {
     readFile: (p) => (p.endsWith("S-1-5-21-1.json") ? marker : files[p.split(/[\\/]/).pop()!] ?? null),
     writeFile: (p, text) => { const k = p.split(/[\\/]/).pop()!; if (!(k in files)) return false; files[k] = text; return true; },
     leaseTimeoutMs: 0,
+    comProblem: async () => null,
+    startReapMs: 0,
   };
   return { home, deps, calls, launched: () => existsSync(launched), fence: new MossFence({ home, mossHome: join(home, ".moss"), os: "windows" }) };
 }
@@ -85,14 +87,14 @@ const BOT = { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "b" } a
 
 describe.skipIf(process.platform === "win32")("identityChecked.verify: stamp, then verify, then launch", () => {
   for (const changed of [undefined, "C:\\f\\repo\\.git changed before the command started"]) {
-    test(changed === undefined ? "unchanged: stamped for the account, launched, then let go" : "changed: stamped, refused before any launch, then let go", async () => {
+    test(changed === undefined ? "unchanged: stamped for the account, launched, the stamp kept" : "changed: stamped, refused before any launch, the stamp kept", async () => {
       const m = machine();
       const order: string[] = [];
       const s = winFencedSpawner({ fence: m.fence, deps: m.deps, grantAhead: false, identityChecked: { root: "C:\\f", stamped: ["C:\\f\\.envrc"], verify: () => { order.push(`verify after ${m.calls.length} acl call(s)`); return changed; } } });
       const r = await s.run({ command: "x", cwd: m.home, env: {}, timeoutMs: 10_000, who: { caller: BOT } } as FencedRun);
       expect(m.calls[0]).toBe(`stamp S-1-5-21-1001 ${JSON.stringify({ denyRead: [], denyWrite: ["C:\\f\\.envrc"] })}`);
       expect(order).toEqual(["verify after 1 acl call(s)"]);
-      expect(m.calls.filter((c) => c.startsWith("restore S-1-5-21-1001"))).toHaveLength(1);
+      expect(m.calls.filter((c) => c.startsWith("restore S-1-5-21-1001"))).toHaveLength(0); // the stamps stay until the account's reset has ended every process of it
       if (changed === undefined) { expect(r.kind).not.toBe("refused"); expect(m.launched()).toBe(true); }
       else { expect(r).toEqual({ kind: "refused", reason: expect.stringContaining("changed before the command started, so it didn't run") }); expect(m.launched()).toBe(false); }
     });

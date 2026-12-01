@@ -1713,6 +1713,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     endAccountUntilGone,
     netUserState,
     SRT_SESSIONS_RUNNING_EXIT,
+    retryWhileBusy,
     PROFILE_IN_USE_EXIT,
     remakeProfileArgs,
     poolStateDir,
@@ -1721,10 +1722,11 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     poolDirAclArgs,
     poolFileAclArgs,
     createWindowsLockStore,
+    dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
   const newGeneration = async () => (await import("node:crypto")).randomBytes(16).toString("hex");
-  const usage = "usage: moss-core sandbox setup [--force]|remove|forget|reset|status [--json]";
+  const usage = "usage: moss-core sandbox setup [--force]|remove|forget|reset|reap|status [--json]";
   if (process.platform !== "win32") {
     console.error("sandbox setup runs on Windows only");
     process.exitCode = 1;
@@ -1808,6 +1810,10 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       const ownerSid = targetSid;
       const pool = installedPool(ownerSid);
       const launcher = srtWinPath();
+      // Where setup's time goes, one line per phase (seconds since the last).
+      const setupStarted = Date.now();
+      let phaseAt = setupStarted;
+      const phase = (name: string): void => { const now = Date.now(); console.log(`sandbox setup: phase ${name}: ${((now - phaseAt) / 1000).toFixed(1)} s`); phaseAt = now; };
       const problem = launcherProblem(launcher, arch);
       if (problem !== null) {
         console.error(`sandbox setup refused: ${problem}`);
@@ -1820,6 +1826,16 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         process.exitCode = 1;
         return;
       }
+      // A group policy COM value overrides the local one and is never edited: refuse at once, before any account is made.
+      for (const spec of DCOM_SPECS) {
+        const pol = await run([...dcomQueryArgs(DCOM_POLICY_KEY, spec.name)]);
+        if (pol.code === 0 && parseRegValue(pol.out, spec.name) !== null) {
+          console.error(`sandbox setup refused: a group policy value ${spec.name} is in force and overrides the COM block MOSS needs; MOSS does not edit a policy value. Ask whoever manages this computer's policy to remove it.`);
+          process.exitCode = 1;
+          return;
+        }
+      }
+      phase("group policy check");
       // Cross-owner force is refused: another user's install is theirs to remove (ruling 3).
       const { readFile, writeFile, mkdir } = await import("node:fs/promises");
       const { dirname, join } = await import("node:path");
@@ -1836,6 +1852,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           return;
         }
       }
+      phase("secure the markers folder");
       const markerFile = installMarkerPath(programData, ownerSid);
       const existing = await readFile(markerFile, "utf8").then((t) => parseInstallMarker(t), () => null);
       const gate = markerAllowsSetup(existing, ownerSid);
@@ -1870,7 +1887,11 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         const { principal, sublayer } = slot;
         const fail = (msg: string) => { console.error(`sandbox setup: ${principal}: ${msg}`); process.exitCode = 1; failed = true; };
         // The escape account gets the network but the cloud metadata address (srt-win patch 0003, `escapeMember`).
-        const { code, out } = await run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true }), ...(force ? ["--force"] : [])]);
+        // A command that ended seconds ago still has its stamps on the account until its reset (20-30 s): srt-win answers busy (22/24)
+        // and setup waits, up to a minute, for it.
+        const { result: { code, out } } = await retryWhileBusy(
+          () => run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true }), ...(force ? ["--force"] : [])]),
+          { say: (line) => console.error(`sandbox setup: ${principal}: ${line}`) });
         const message = setupExitMessage(code);
         if (message !== null) { fail(`${message}${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}`); break; }
         // Finish the profile work in the same call (brief item 5): stamp the owner SID, warm up
@@ -1904,6 +1925,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
         if (failed) break;
         members.push({ principal, principalSid, sublayer, ...(slot.network === true ? { network: true } : {}) });
+        phase(`account ${principal}`);
       }
       if (failed) return;
       // The pool's state (`poolStateDir`): administrators' folder, the owner may only read it and read or write the
@@ -1915,6 +1937,23 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         const r = await run([...claim]);
         if (r.code !== 0) { console.error(`sandbox setup: cannot secure ${dir} (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 500)}` : ""}`); process.exitCode = 1; return; }
       }
+      phase("pool state folder");
+      // `<principal>.reap`: the cutoff a command's end writes before it starts the reap task (processes of the account older than it are
+      // ended by SYSTEM), the owner's to write like `.used`.
+      for (const m of members) {
+        const rf = reapFile(poolDir, m.principal);
+        try { await writeFile(rf, "", { flag: "a" }); } catch (e) { console.error(`sandbox setup: ${rf} can't be written (${(e as Error).message})`); process.exitCode = 1; return; }
+        const r = await run([...poolFileAclArgs(rf, ownerSid, true)]);
+        if (r.code !== 0) { console.error(`sandbox setup: ${rf} can't be opened to its owner (exit ${r.code})`); process.exitCode = 1; return; }
+        // `<principal>.reaped`: the word the SYSTEM task writes when no process of the account remains. Made HERE with the owner's read: the
+        // folder's own list is not inherited, so a file the task made fresh would be unreadable to the daemon (run 46584212304: every reap
+        // timed out at 20 s). The task overwrites it in place, which keeps this list.
+        const df = reapedFile(poolDir, m.principal);
+        try { await writeFile(df, "", { flag: "a" }); } catch (e) { console.error(`sandbox setup: ${df} can't be written (${(e as Error).message})`); process.exitCode = 1; return; }
+        const r2 = await run([...poolFileAclArgs(df, ownerSid, false)]);
+        if (r2.code !== 0) { console.error(`sandbox setup: ${df} can't be opened to its owner (exit ${r2.code})`); process.exitCode = 1; return; }
+      }
+      phase("reap and word files");
       for (const m of members) {
         const files = poolStateFiles(poolDir, m.principal);
         try {
@@ -1927,6 +1966,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           if (r.code !== 0) { console.error(`sandbox setup: ${file} can't be opened to its owner (exit ${r.code})`); process.exitCode = 1; return; }
         }
       }
+      phase("lock, used and generation files");
       // Record this install for the next setup/remove (ruling 3): owner plus every pool member.
       await mkdir(dirname(markerFile), { recursive: true });
       await writeFile(markerFile, formatInstallMarker({ version: 2, ownerSid, members }), "utf8");
@@ -1943,6 +1983,67 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       const task = await run([...registerResetTaskArgs({ exe: process.execPath, ownerSid })]);
       if (task.code !== 0) {
         console.error(`sandbox setup: registering the reset task failed (exit ${task.code})${task.out.trim() ? `\n${task.out.trim().slice(0, 2000)}` : ""}`);
+        process.exitCode = 1;
+        return;
+      }
+      phase("marker, reset task");
+      // The COM block's edit is a PowerShell of its own (~12 s to start): begun now, beside the reap task's registration (another ~14 s), and
+      // awaited below, so the two cold starts overlap. The probe after it needs the block in place, and the reap round needs the task.
+      const statePath = dcomStatePath(poolDir);
+      const prior = await readFile(statePath, "utf8").then((t) => JSON.parse(t) as import("@waifucave/moss-core").DcomState, () => null);
+      const addedPending = run([...dcomEditArgs("add", prior)]);
+      // The edit is a child that writes HKLM whenever it gets there: whatever setup does next, it is awaited, and the moment it has succeeded its
+      // record (dcom.json) is written, so a setup that stops early never leaves our deny in the machine's value without a record `remove` can use.
+      let edited: ReturnType<typeof settleDcomEdit> | null = null;
+      const settleEdit = () => (edited ??= settleDcomEdit(addedPending, async (state) => {
+        try {
+          await writeFile(statePath, JSON.stringify(state), "utf8");
+          await run(["icacls", statePath, "/grant", `*${ownerSid}:R`]);
+        } catch (e) { console.error(`sandbox setup: the COM block's record can't be written (${(e as Error).message}); run remove, then set up again`); process.exitCode = 1; }
+      }));
+      const reapTask = await run([...registerReapTaskArgs({ exe: process.execPath, ownerSid })]);
+      if (reapTask.code !== 0) {
+        await settleEdit();
+        console.error(`sandbox setup: registering the reap task failed (exit ${reapTask.code})${reapTask.out.trim() ? `\n${reapTask.out.trim().slice(0, 2000)}` : ""}`);
+        process.exitCode = 1;
+        return;
+      }
+      // One reap round, asked for and answered, before setup reports success: a reap that can never confirm (the task missing or disabled, its
+      // word file unreadable) would cost 20 s a command and then leave every account out of the pool.
+      {
+        const fsSync = await import("node:fs");
+        const t0 = Date.now();
+        const answered = await reapConfirmed({
+          ownerSid, leasesDir: poolDir,
+          exec: async (argv) => ({ code: (await run(argv)).code }),
+          readFile: (f) => { try { return fsSync.readFileSync(f, "utf8"); } catch { return null; } },
+          writeFile: (f, t) => { try { fsSync.writeFileSync(f, t); return true; } catch { return false; } },
+        }, members[0]!.principal, 90_000);
+        if (!answered) { await settleEdit(); console.error("sandbox setup: the reap task did not answer its first request; Bash stays off until it does (is the \"MOSS Sandbox Reap\" task disabled?)"); process.exitCode = 1; return; }
+        console.log(`sandbox setup: the reap task answered its first request in ${Date.now() - t0} ms`);
+      }
+      phase("reap task registration and its first answer");
+      // The COM block (`win-dcom.ts`): a DENY for the sandbox group, first, in the machine's launch and access restrictions, so a sandbox
+      // account can't start or call a COM server outside its job. Then the probe: a pool account tries to start one and must be refused.
+      const { added, edit } = await settleEdit();
+      if (added.code !== 0 || !edit.ok || edit.state === undefined) {
+        console.error(`sandbox setup: the COM block couldn't be put in place (${edit.reason ?? `exit ${added.code}`}); Bash stays off until it is${added.code !== 0 && !edit.reason ? `\n${added.out.trim().slice(0, 1500)}` : ""}`);
+        process.exitCode = 1;
+        return;
+      }
+      phase("COM block edit");
+      const probeUser = members.find((m) => m.network !== true)!.principal;
+      const probe = await run([...dcomProbeArgs({ launcher, systemRoot, user: probeUser })]);
+      const probed: import("@waifucave/moss-core").DcomState["probe"] = /\bREFUSED\b/.test(probe.out) ? "refused" : /\bACTIVATED\b/.test(probe.out) ? "activated" : "not-run";
+      phase("COM probe");
+      const dcomState = { ...edit.state, probe: probed };
+      await writeFile(statePath, JSON.stringify(dcomState), "utf8");
+      const stateReadable = await run(["icacls", statePath, "/grant", `*${ownerSid}:R`]);
+      if (stateReadable.code !== 0) { console.error(`sandbox setup: the COM block's record can't be made readable to its owner (exit ${stateReadable.code})`); process.exitCode = 1; return; }
+      console.log(`sandbox setup: COM block in place; the attempt to start a COM server as the pool account ${probeUser} (whose token carries the sandbox group the deny names): ${probed}`);
+      console.log(`sandbox setup: total ${((Date.now() - setupStarted) / 1000).toFixed(1)} s`);
+      if (probed !== "refused") {
+        console.error(`sandbox setup: the COM block did not stop a pool account from starting a COM server (${probed}; ${probe.out.trim().slice(0, 600)}); Bash stays off until it does`);
         process.exitCode = 1;
         return;
       }
@@ -2018,6 +2119,29 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           console.error(`sandbox remove: the reset task couldn't be ended and unregistered${task.out.trim() ? `\n${task.out.trim().slice(0, 2000)}` : ""}`);
           process.exitCode = 1;
           return;
+        }
+        // The COM block (setup's, win-dcom.ts): exactly our entry comes out of the machine's launch restriction, the value put back as it was
+        // before setup (or deleted when there was none), while the pool's record of it (dcom.json) still exists; then the reap task. A block
+        // that can't be taken out stops the remove here: nothing else is removed, run it again.
+        {
+          const { readFile: readState } = await import("node:fs/promises");
+          const comState = await readState(dcomStatePath(poolStateDir(programData, ownerSid)), "utf8").then((t) => JSON.parse(t) as import("@waifucave/moss-core").DcomState, () => null);
+          const out = await runT([...dcomEditArgs("remove", comState)]);
+          let ok = false;
+          let why = `exit ${out.code}`;
+          try {
+            const j = JSON.parse(out.out.trim().split(/\r?\n/).filter((l) => l.startsWith("{")).pop() ?? "{}") as { ok?: boolean; reason?: string };
+            ok = out.code === 0 && j.ok === true;
+            if (j.reason !== undefined) why = j.reason;
+          } catch { /* not JSON: refused below */ }
+          if (!ok) {
+            console.error(`sandbox remove: the COM block couldn't be taken out of the machine's launch restriction (${why}); nothing else was removed, run it again`);
+            process.exitCode = 1;
+            return;
+          }
+          console.error("sandbox remove: the COM block is out of the machine's launch restriction");
+          const reap = await endResetTask(runT, ownerSid, reapTaskName(ownerSid));
+          if (reap.code !== 0) { console.error(`sandbox remove: the reap task couldn't be ended and unregistered${reap.out.trim() ? `\n${reap.out.trim().slice(0, 1000)}` : ""}`); process.exitCode = 1; return; }
         }
         // The install marker next (the WS4 reviewer's item 3): a running daemon reads it at every command, so from here
         // on it leases no account (it refuses every command, "set up Bash"), and no account is leased after it is
@@ -2258,6 +2382,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             const state = netUserState(acct.code, acct.out);
             if (state === "gone") { say(`${m.principal}: no such account, left`); continue; }
             if (state === "unknown") { say(`${m.principal}: the account couldn't be checked (net user exit ${acct.code}), left for the next pass`); continue; }
+            // No process of this account remains before its profile is remade and a new generation written (a COM server a command started
+            // outside its job would otherwise carry into the next session): ended here, and checked.
+            if (!(await endAccountUntilGone(run, m.principal, { say }))) { failed++; say(`${m.principal}: a process of it still runs, the account is not handed over`); continue; }
             const r = await run([...remakeProfileArgs(m.principalSid, m.principal)]);
             if (r.code === PROFILE_IN_USE_EXIT) { say(`${m.principal}: its profile is still loaded, left for the next pass`); continue; }
             if (r.code !== 0) { failed++; say(`${m.principal}: its profile couldn't be remade (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); continue; }
@@ -2270,6 +2397,72 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       }
       process.exitCode = failed === 0 ? SANDBOX_EXIT.OK : SANDBOX_EXIT.FAILED;
       await keepLog(); return;
+    }
+    case "reap": {
+      // The SYSTEM task, ON DEMAND ONLY (`registerReapTaskArgs`: no trigger, nothing runs it while no engine does): the engine asks for it at its start,
+      // before its first command, for every account (`reapAllConfirmed`), and setup asks once. The engine does NOT ask at a command's end (the account's reset ends
+      // its processes then); a build that binds an account across commands must wire `reapConfirmed` at a bound command's end, before `restoreStanding`. It ends what a
+      // command left running outside its job (a COM server started through the COM service). An account NO command holds (its `.lock` is
+      // free, and held by this task while it works, so none starts meanwhile) loses every process; an account kept bound between commands
+      // (its lock held) loses only those created before the cutoff its last command wrote (`<principal>.reap`, epoch ms). Containment is the
+      // COM block's job; this is the clean-up.
+      const started = Date.now();
+      const startupMs = Math.round(process.uptime() * 1000); // what the task's own start cost before this line (the 157 MB binary, bun's init)
+      const said: string[] = [];
+      const say = (line: string) => { said.push(line); console.error(line); };
+      const elevated = (await run([...NET_SESSION_PROBE])).code === 0;
+      if (!elevated || !fromProtected || targetSid === null) { say("sandbox reap runs elevated from the protected copy"); process.exitCode = 1; return; }
+      const programData = await knownFolder("CommonApplicationData");
+      if (programData === null) { say("sandbox reap: ProgramData can't be resolved"); process.exitCode = 1; return; }
+      const { readFile } = await import("node:fs/promises");
+      const marker = await readFile(installMarkerPath(programData, targetSid), "utf8").then((t) => parseInstallMarker(t), () => null);
+      if (marker === null || marker.ownerSid !== targetSid) { say("nothing to reap: Bash isn't set up for this user"); return; }
+      const poolDir = poolStateDir(programData, targetSid);
+      let store: ReturnType<typeof createWindowsLockStore>;
+      try { store = createWindowsLockStore(poolDir, { poolState: true }); } catch (e) { say(`sandbox reap: the pool's state can't be locked (${(e as Error).message})`); process.exitCode = 1; return; }
+      let ended = 0;
+      const { writeFile } = await import("node:fs/promises");
+      // ONE process list for all the accounts (the runner measured 3 to 10 s a request when each account listed on its own); a second
+      // list is read only for an account something was ended in.
+      const listedAt = Date.now();
+      const first = await run([...TASKLIST_ARGS]);
+      const listMs = Date.now() - listedAt;
+      if (first.code !== 0) { say(`the process list couldn't be read (exit ${first.code})`); process.exitCode = 1; return; }
+      for (const m of marker.members) {
+        const files = poolStateFiles(poolDir, m.principal);
+        const cutoff = (await readFile(reapFile(poolDir, m.principal), "utf8").catch(() => "")).trim();
+        const confirmed = (await readFile(reapedFile(poolDir, m.principal), "utf8").catch(() => "")).trim();
+        const pending = cutoff !== "" && cutoff !== confirmed; // a command's end is waiting for this account's word
+        // An account no command holds loses every process; one a command holds (the lock) only when its command's end asked (the daemon waits
+        // for the answer, so no newer command of it runs meanwhile).
+        const guard = store.tryLock(files.lock);
+        try {
+          // The shared list serves the idle sweep; an account whose command's end is WAITING gets its own list, taken after its cutoff was read
+          // (a process made after the shared list was taken must not be missed before the word is written).
+          const before = pending ? await run([...TASKLIST_ARGS]) : first;
+          if (before.code !== 0) { say(`${m.principal}: the process list couldn't be read (exit ${before.code})`); continue; }
+          const pids = accountPids(before.out, m.principal);
+          if ((guard !== null || pending) && pids.length > 0) {
+            await run(["taskkill", "/F", ...pids.flatMap((p) => ["/PID", String(p)])]);
+            ended += pids.length;
+            say(`${m.principal}: ended ${pids.length} process(es) ${guard !== null ? "of an idle account" : "left after a command"}`);
+          }
+          if (pending) {
+            const after = pids.length === 0 ? before : await run([...TASKLIST_ARGS]);
+            if (after.code === 0 && accountPids(after.out, m.principal).length === 0) await writeFile(reapedFile(poolDir, m.principal), cutoff);
+            else say(`${m.principal}: a process of it still runs after the kill`);
+          }
+        } finally { guard?.release(); }
+      }
+      say(`sandbox reap: ${ended} ended in ${Date.now() - started} ms`);
+      // One line per run, kept for the runner's look at where the time goes (the task's own start, the first process list, the whole): trimmed at 64 KB.
+      try {
+        const { appendFile, stat: statF, rm: rmF } = await import("node:fs/promises");
+        const logFile = join(programData, "MOSS Sandbox", `reap-${targetSid}.log`);
+        if (((await statF(logFile).catch(() => null))?.size ?? 0) > 65_536) await rmF(logFile, { force: true });
+        await appendFile(logFile, `${new Date().toISOString()} startup ${startupMs} ms, first list ${listMs} ms, whole ${Date.now() - started} ms, ended ${ended}\n`);
+      } catch { /* a log that can't be written is not a failed reap */ }
+      return;
     }
     case "status": {
       // Each child of status at most 30 s (lane WS8): a look, never a wait.
@@ -2339,8 +2532,43 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
         members.push({ principal: slot.principal, ready: verdict.ready, reason: verdict.reason });
       }
-      const ready = members.length === pool.length && members.every((m) => m.ready);
-      const reason = ready ? null : (members.find((m) => !m.ready)?.reason ?? "a pool member isn't set up");
+      // The COM block (win-dcom.ts) is part of "set up": the launch list carries the sandbox group's deny first, no policy value overrides it,
+      // and setup's activation probe was refused. Read the way the engine reads it at every start.
+      let comReason: string | null = null;
+      try {
+        const programDataS = await knownFolder("CommonApplicationData");
+        let comState: import("@waifucave/moss-core").DcomState | null = null;
+        if (programDataS !== null) {
+          const { readFile: rf } = await import("node:fs/promises");
+          comState = await rf(dcomStatePath(poolStateDir(programDataS, ownerSid)), "utf8").then((t) => JSON.parse(t) as import("@waifucave/moss-core").DcomState, () => null);
+        }
+        const policy: (string | null)[] = [];
+        const local: (Uint8Array | null)[] = [];
+        for (const spec of DCOM_SPECS) {
+          const pol = await runS([...dcomQueryArgs(DCOM_POLICY_KEY, spec.name)]);
+          policy.push(pol.code === 0 && parseRegValue(pol.out, spec.name) !== null ? parseRegValue(pol.out, spec.name)!.data : null);
+          const loc = await runS([...dcomQueryArgs(DCOM_OLE_KEY, spec.name)]);
+          local.push(loc.code === 0 ? regBinary(parseRegValue(loc.out, spec.name)) : null);
+        }
+        comReason = dcomProblem(comState, { policy, local });
+      } catch (e) { comReason = `the COM block couldn't be checked (${e instanceof Error ? e.message : String(e)})`; }
+      // The reap task (win-dcom.ts) must exist and be enabled, and the word file of the first account readable to the caller.
+      let reapReason: string | null = null;
+      try {
+        const st = await runS([...psEncodedArgs(`(Get-ScheduledTask -TaskName "${reapTaskName(ownerSid)}" -ErrorAction Stop).State`)]);
+        const state = st.out.trim().split(/\r?\n/).pop() ?? "";
+        if (st.code !== 0 || state === "") reapReason = "the reap task is missing; run `moss-core sandbox setup` again";
+        else if (/disabled/i.test(state)) reapReason = "the reap task is disabled; run `moss-core sandbox setup` again";
+        else if (pool.length > 0) {
+          const programDataR = await knownFolder("CommonApplicationData");
+          if (programDataR !== null) {
+            const fsR = await import("node:fs");
+            try { fsR.readFileSync(reapedFile(poolStateDir(programDataR, ownerSid), pool[0]!.principal), "utf8"); } catch { reapReason = "the reap task's answer file can't be read; run `moss-core sandbox setup` again"; }
+          }
+        }
+      } catch (e) { reapReason = `the reap task couldn't be checked (${e instanceof Error ? e.message : String(e)})`; }
+      const ready = members.length === pool.length && members.every((m) => m.ready) && comReason === null && reapReason === null;
+      const reason = ready ? null : (members.find((m) => !m.ready)?.reason ?? comReason ?? reapReason ?? "a pool member isn't set up");
       process.exitCode = ready ? SANDBOX_EXIT.OK : SANDBOX_EXIT.FAILED;
       if (rest.includes("--json")) {
         console.log(JSON.stringify({ ready, reason, user: firstUser, members }));

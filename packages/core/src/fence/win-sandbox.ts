@@ -254,6 +254,28 @@ export async function endAccountUntilGone(
 /** `srt-win uninstall`'s exit while a sandbox session or command of this machine is live (its holders listed on stdout):
  *  nothing was changed. */
 export const SRT_SESSIONS_RUNNING_EXIT = 22;
+/** srt-win's exit when a profile grant refresh is refused because a session still holds grants (a command's engine-held stamp counts as one). */
+export const SRT_GRANT_BUSY_EXIT = 24;
+
+/** Runs `attempt` again while srt-win answers busy (22 or 24: a session of this machine still holds grants or a stamp, which come off when
+ *  the account's reset has ended it, 20-30 s after a command), for up to `budgetMs`, saying once in one line what it waits for. */
+export async function retryWhileBusy<T extends { code: number }>(
+  attempt: () => Promise<T>,
+  o: { budgetMs?: number; pollMs?: number; say?: (line: string) => void; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<{ result: T; tries: number }> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const end = Date.now() + (o.budgetMs ?? 60_000);
+  let result = await attempt();
+  let tries = 1;
+  let said = false;
+  while ((result.code === SRT_GRANT_BUSY_EXIT || result.code === SRT_SESSIONS_RUNNING_EXIT) && Date.now() < end) {
+    if (!said) { o.say?.("waiting for a command of MOSS's that ended a moment ago to let go of its stamps (up to a minute)"); said = true; }
+    await sleep(o.pollMs ?? 3_000);
+    result = await attempt();
+    tries++;
+  }
+  return { result, tries };
+}
 
 /** What `net user <name>` says of an account: `gone` only for Windows' "user name could not be found" (NERR_UserNotFound,
  *  2221), `present` on exit 0, and `unknown` for any other failure (the reset then leaves the account for its next pass
@@ -966,8 +988,8 @@ export function registerResetTaskArgs(o: { exe: string; ownerSid: string }): rea
 /** The reset task ended and unregistered (`sandbox remove`), with native `schtasks` (lane WS8): a run already going is
  *  ended first (`/End`), so remove never waits out a remake under an account's lock (up to 3 minutes each before); then
  *  the task is deleted, and looked for once more. Code 0 when it is gone (or never was), 1 when it is still there. */
-export async function endResetTask(run: (argv: readonly string[]) => Promise<{ code: number; out: string }>, ownerSid: string): Promise<{ code: number; out: string }> {
-  const name = resetTaskName(ownerSid);
+export async function endResetTask(run: (argv: readonly string[]) => Promise<{ code: number; out: string }>, ownerSid: string, taskName?: string): Promise<{ code: number; out: string }> {
+  const name = taskName ?? resetTaskName(ownerSid);
   if ((await run(["schtasks", "/Query", "/TN", name])).code !== 0) return { code: 0, out: "" };
   const ended = await run(["schtasks", "/End", "/TN", name]);
   const deleted = await run(["schtasks", "/Delete", "/TN", name, "/F"]);

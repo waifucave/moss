@@ -96,10 +96,12 @@ jobs:
         run: |
           cargo test --locked --lib acl::
           $unit = $LASTEXITCODE
+          cargo test --locked --lib state_db::tests::holds_
+          $holds = $LASTEXITCODE
           cargo test --locked --test persistent_grant_access_check
           $access = $LASTEXITCODE
-          Write-Output "acl unit tests: exit $unit; access-check tests: exit $access"
-          if ($unit -ne 0 -or $access -ne 0) { exit 1 }
+          Write-Output "acl unit tests: exit $unit; hold-record unit tests: exit $holds; access-check tests: exit $access"
+          if ($unit -ne 0 -or $holds -ne 0 -or $access -ne 0) { exit 1 }
 
   # The daemon as it runs for real: a standard user's, started by its password startup task, so in Session 0 with a
   # password logon. The user's unelevated setup refuses with exit 2; an administrator sets the sandbox up for it from
@@ -195,6 +197,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+
+      - name: Where the job runs (the launch-restriction fact)
+        shell: pwsh
+        run: scripts/ci/windows-fence/probe-env.ps1
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

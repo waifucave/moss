@@ -1005,3 +1005,24 @@ describe("an account whose process can't be ended is not removed (the WS5 review
     expect(await endAccountUntilGone(machine([false]).run, "moss-sb-abcdef-1", { sleep, computer: "PC" })).toBe(true);
   });
 });
+
+describe("retryWhileBusy", () => {
+  test("a busy answer (24 or 22) is tried again, said once in one line, and a success ends it without a second try after it", async () => {
+    const codes = [24, 22, 0];
+    const said: string[] = [];
+    const { retryWhileBusy } = await import("../../src/fence/win-sandbox");
+    const r = await retryWhileBusy(async () => ({ code: codes.shift()! }), { pollMs: 1, say: (l) => said.push(l), sleep: async () => undefined });
+    expect(r).toEqual({ result: { code: 0 }, tries: 3 });
+    expect(said.length).toBe(1);
+  });
+  test("another failure is not retried, and the wait is bounded", async () => {
+    const { retryWhileBusy } = await import("../../src/fence/win-sandbox");
+    let n = 0;
+    const r = await retryWhileBusy(async () => { n++; return { code: 13 }; }, { sleep: async () => undefined });
+    expect(r.tries).toBe(1);
+    n = 0;
+    const b = await retryWhileBusy(async () => { n++; return { code: 24 }; }, { budgetMs: 30, pollMs: 10 });
+    expect(b.result.code).toBe(24);
+    expect(n).toBeGreaterThan(1);
+  });
+});

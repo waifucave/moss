@@ -4,15 +4,56 @@
 New-Item -ItemType Directory -Force -Path $Protected | Out-Null
 Copy-Item -Force (Join-Path $Root "dist/daemon/windows-x64/moss-core.exe") $Core
 Copy-Item -Force (Join-Path $Root "vendor/srt-win/srt-win.exe") $Srt
-$code = Invoke-Limited "status before setup" $Core @("sandbox", "status", "--json") 120
+# The COM launch restriction as it is before setup (remove must leave it byte for byte), kept for remove.ps1.
+function Get-ComLaunch { $v = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction; if ($null -eq $v) { "none" } else { [Convert]::ToBase64String($v) } }
+$comBefore = Get-ComLaunch
+Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP "moss-com-launch-before.txt") -Value $comBefore -NoNewline
+Write-Output "COM launch restriction before setup: $(if ($comBefore -eq 'none') { 'absent' } else { "$($comBefore.Length) base64 chars" })"
+& net.exe session 2>$null | Out-Null
+$elevated = ($LASTEXITCODE -eq 0)
+$code = Invoke-Limited "status before setup" $Core @("sandbox", "status", "--json") 300
 if ($code -eq 0) { throw "status says ready before setup" }
 foreach ($round in 1, 2) {
   $code = Invoke-Limited "setup (round $round)" $Core @("sandbox", "setup") 900
   if ($code -ne 0) { throw "setup round $round exited $code" }
 }
-$code = Invoke-Limited "status after setup" $Core @("sandbox", "status", "--json") 120
+$code = Invoke-Limited "status after setup" $Core @("sandbox", "status", "--json") 300
 if ($code -ne 0) { throw "status after setup exited $code" }
 Write-Output "marker: $(Get-Content -Raw $Marker)"
+$poolStateEarly = Join-Path ([Environment]::GetFolderPath("CommonApplicationData")) "MOSS Sandbox\pool\$Sid"
+$dcomFile = Join-Path $poolStateEarly "dcom.json"
+if (-not (Test-Path -LiteralPath $dcomFile)) { throw "setup recorded no COM block (dcom.json)" }
+$dcom = Get-Content -Raw -LiteralPath $dcomFile
+Write-Output "COM block recorded by setup: $dcom"
+if ($dcom -notmatch '"probe"\s*:\s*"refused"') { throw "setup's activation probe was not recorded as refused" }
+$comAfter = Get-ComLaunch
+if ($comAfter -eq $comBefore) { throw "the COM launch restriction did not change at setup" }
+# The block removed by hand (what a Windows update may do): status must say not ready; setup puts it back. Then a policy value: setup refuses.
+if ($elevated) {
+  if ($comBefore -eq "none") { Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue }
+  else { Set-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -Value ([Convert]::FromBase64String($comBefore)) -Type Binary }
+  $code = Invoke-Limited "status with the COM block removed by hand (must NOT be ready)" $Core @("sandbox", "status", "--json") 300
+  if ($code -eq 0) { throw "status says ready with the COM block removed by hand" }
+  # Put the block back by hand rather than by a second setup (a setup is minutes long): the value as it was with the block in place.
+  if ($comAfter -eq "none") { Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue }
+  else { Set-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -Value ([Convert]::FromBase64String($comAfter)) -Type Binary }
+  if ((Get-ComLaunch) -ne $comAfter) { throw "the COM launch restriction with the block was not put back by hand" }
+  $polKey = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DCOM"
+  $madeKey = -not (Test-Path -LiteralPath $polKey)
+  New-Item -Path $polKey -Force | Out-Null
+  New-ItemProperty -LiteralPath $polKey -Name MachineLaunchRestriction -Value "O:BAG:BAD:(A;;0x1f;;;WD)" -PropertyType String -Force | Out-Null
+  try {
+    $code = Invoke-Limited "setup with a group policy COM value present (must refuse and say why)" $Core @("sandbox", "setup") 900
+    if ($code -eq 0) { throw "setup went on with a group policy COM value present" }
+    $code = Invoke-Limited "status with a policy value present (must NOT be ready)" $Core @("sandbox", "status", "--json") 300
+    if ($code -eq 0) { throw "status says ready with a policy COM value present" }
+  } finally {
+    Remove-ItemProperty -LiteralPath $polKey -Name MachineLaunchRestriction -ErrorAction SilentlyContinue
+    if ($madeKey) { Remove-Item -LiteralPath $polKey -Force -ErrorAction SilentlyContinue }
+  }
+  $code = Invoke-Limited "status after the policy value is gone" $Core @("sandbox", "status", "--json") 300
+  if ($code -ne 0) { throw "status after the policy value is gone exited $code" }
+} else { Write-Output "not elevated: the hand-removal and policy checks run in the admin job" }
 $poolState = Join-Path ([Environment]::GetFolderPath("CommonApplicationData")) "MOSS Sandbox\pool\$Sid"
 Get-ChildItem -LiteralPath $poolState | ForEach-Object { Write-Output "pool state: $($_.Name) [$((Get-Content -Raw -LiteralPath $_.FullName) -replace '\s','')]" }
 & icacls.exe $poolState | ForEach-Object { Write-Output "pool acl: $_" }

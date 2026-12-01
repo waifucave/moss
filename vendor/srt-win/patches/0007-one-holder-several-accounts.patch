@@ -1,0 +1,873 @@
+From: MOSS Windows lane <moss@example.com>
+Date: Tue, 1 Dec 2026 00:00:00 +0000
+Subject: [PATCH] A hold records the sandbox account it stands for; release and crash recovery converge each with its own
+
+---
+
+Upstream: anthropics/sandbox-runtime, tag v0.0.81 (c40cf14), after 0001-0006.
+Reason: `ace_holders` is keyed (path, kind, holder pid) with no account, and `working_aces` (path, kind) holds one
+mask. One long-lived holder (MOSS's engine) stamps the same path for SEVERAL sandbox accounts, one per pool member.
+`acl restore --sandbox-user-sid A` then deleted EVERY row of the holder and dropped only A's ACEs, so B's inheritable
+deny stayed on disk with no row to ever lift it; crash recovery of a dead holder did the same with the ONE setup
+record's SID, whichever account the row was for. A deny left like that is inherited by everything made under the
+path later, so the account could read nothing new there.
+Change (state_db.rs; install.rs gains `known_sandbox_sids`):
+- A new table `ace_hold_sids (path, kind, pid, sid, want_mask)` records the account each hold stands for. It is
+  created beside the old tables (`CREATE TABLE IF NOT EXISTS`, no schema-version change, nothing renamed away, no
+  row of an older database touched). `ensure_ace` writes the account's row before the ACE; a holder whose pid was
+  reused carries its rows aside with its holds.
+- `recompose_at` converges one account's ACE from THAT account's rows (the MAX mask per kind), never another's.
+- `release_hold_for` drops only the named accounts' rows and the hold row with the LAST account row; the converge
+  runs per named account. `acl restore` lists only the holds of its `--sandbox-user-sid` (and old, account-less holds,
+  which it takes as that account's own, exactly as before). The grant-before-deny rule counts that account's grants.
+- Crash recovery converges each row with its own recorded SID, taken only if the machine store (the setup record and
+  every principal's record, admin-written) names that SID as an installed account: the session database is
+  user-writable and a row never chooses whose ACE is lifted. A row naming another SID stays with its hold.
+- An old row with no account (an older launcher wrote it; a holderless working row) cannot say whose it was: recovery
+  releases it for EVERY installed account. Each account is converged on its own recorded holds, so an entry another
+  holder recorded stays, and only an entry nothing records is lifted. An old row is never kept forever and never
+  released for an account that is not installed. Account-less rows count as holds only for the setup-record account,
+  the one every older recompose used.
+- Unit tests (state_db): two accounts under one holder, release of one; a dead holder with rows of three accounts
+  beside a live holder's row and an account the store does not know; two holders on one path; a release for an account
+  a hold is not recorded for; an old row; an older database opened keeps its rows.
+
+diff --git a/src/install.rs b/src/install.rs
+index b95fa44..ee78323 100644
+--- a/src/install.rs
++++ b/src/install.rs
+@@ -104,6 +104,24 @@ pub fn read_setup_for(name: Option<&str>) -> Result<Option<SetupInfo>> {
+     }))
+ }
+ 
++/// The SID of every sandbox account the machine store records: the global record's and each
++/// principal's. Crash recovery trusts an account named in a session-database row only if it is
++/// in this list (the session database is user-writable; this store is admin-written).
++pub fn known_sandbox_sids() -> Result<Vec<String>> {
++    let mut sids: Vec<String> = read_setup()?
++        .map(|s| s.sandbox_user_sid)
++        .into_iter()
++        .collect();
++    for name in crate::reg::subkey_names(USERS_SUBKEY)? {
++        if let Some(s) = read_setup_for(Some(&name))?
++            && !sids.contains(&s.sandbox_user_sid)
++        {
++            sids.push(s.sandbox_user_sid);
++        }
++    }
++    Ok(sids)
++}
++
+ /// The install record for one principal, only if its marker is this
+ /// build's ([`check_marker`]).
+ pub fn require_current_setup_for(name: Option<&str>) -> Result<SetupInfo> {
+diff --git a/src/state_db.rs b/src/state_db.rs
+index 428b635..3a1ca95 100644
+--- a/src/state_db.rs
++++ b/src/state_db.rs
+@@ -111,6 +111,22 @@ CREATE TABLE IF NOT EXISTS ace_holders (
+   PRIMARY KEY (canonical_path, kind, pid)
+ );
+ CREATE INDEX IF NOT EXISTS ace_holders_by_pid ON ace_holders (pid);
++-- The sandbox ACCOUNTS a hold stands for (MOSS patch 0007). One holder (the engine)
++-- stamps the same path for several accounts, and each account's ACE is its own: a
++-- release lifts only its account's ACE, and the hold row goes with the LAST account
++-- row. `want_mask` is the mask THAT account asked for. A hold with no row here
++-- predates the table (its account was never recorded): see `release_hold_for`.
++-- Created on any open of an older database too (no schema version change, nothing
++-- renamed away): the rows an older launcher wrote stay where they are.
++CREATE TABLE IF NOT EXISTS ace_hold_sids (
++  canonical_path TEXT    NOT NULL,
++  kind           TEXT    NOT NULL,
++  pid            INTEGER NOT NULL REFERENCES brokers(pid) ON DELETE CASCADE,
++  sid            TEXT    NOT NULL,
++  want_mask      TEXT    NOT NULL,
++  PRIMARY KEY (canonical_path, kind, pid, sid)
++);
++CREATE INDEX IF NOT EXISTS ace_hold_sids_by_path ON ace_hold_sids (canonical_path, sid);
+ -- Filesystem objects `acl stamp` created (empty file at a
+ -- non-existent deny target + any missing intermediate dirs) so a
+ -- Deny ACE could be stamped on the exact path. Placeholders are
+@@ -997,6 +1013,11 @@ impl Locked {
+                 params![aside, pid],
+             )
+             .context("UPDATE ace_holders (set aside)")?;
++            tx.execute(
++                "UPDATE ace_hold_sids SET pid = ?1 WHERE pid = ?2",
++                params![aside, pid],
++            )
++            .context("UPDATE ace_hold_sids (set aside)")?;
+             eprintln!(
+                 "srt-win: pid {pid} was reused; the holds of the earlier \
+                  process are kept apart for recovery"
+@@ -1045,6 +1066,13 @@ impl Locked {
+     /// list stands in for ([`KIND_DENY_SATISFIED`]).
+     fn note_satisfied_deny(&self, canon: &str) -> Result<()> {
+         delete_holder(&self.conn, Some(self.holder_pid.0 as i64), canon, "deny")?;
++        self.conn
++            .execute(
++                "DELETE FROM ace_hold_sids WHERE canonical_path = ?1 AND kind = 'deny' \
++                 AND pid = ?2",
++                params![canon, self.holder_pid.0 as i64],
++            )
++            .context("DELETE satisfied deny account rows")?;
+         self.conn
+             .execute(
+                 "DELETE FROM working_aces WHERE canonical_path = ?1 AND kind = ?2 \
+@@ -1304,12 +1332,17 @@ impl Locked {
+         let already_held: bool = self
+             .conn
+             .prepare_cached(
+-                "SELECT 1 FROM ace_holders WHERE \
+-                 canonical_path = ?1 AND kind = ?2 AND pid = ?3 \
++                "SELECT 1 FROM ace_hold_sids WHERE \
++                 canonical_path = ?1 AND kind = ?2 AND pid = ?3 AND sid = ?4 \
+                  LIMIT 1",
+             )?
+-            .exists(params![canon, want.kind(), self.holder_pid.0 as i64])
+-            .context("SELECT ace_holders (held?)")?;
++            .exists(params![
++                canon,
++                want.kind(),
++                self.holder_pid.0 as i64,
++                sandbox_sid
++            ])
++            .context("SELECT ace_hold_sids (held?)")?;
+         self.conn
+             .prepare_cached(
+                 "INSERT INTO ace_holders \
+@@ -1325,6 +1358,24 @@ impl Locked {
+                 want.as_str()
+             ])
+             .context("UPSERT ace_holders")?;
++        // This ACCOUNT's row (record-first, like the hold row): a release for another
++        // account of the same holder leaves it, and its ACE, alone.
++        self.conn
++            .prepare_cached(
++                "INSERT INTO ace_hold_sids \
++                 (canonical_path, kind, pid, sid, want_mask) \
++                 VALUES (?1, ?2, ?3, ?4, ?5) \
++                 ON CONFLICT(canonical_path, kind, pid, sid) \
++                 DO UPDATE SET want_mask = excluded.want_mask",
++            )?
++            .execute(params![
++                canon,
++                want.kind(),
++                self.holder_pid.0 as i64,
++                sandbox_sid,
++                want.as_str()
++            ])
++            .context("UPSERT ace_hold_sids")?;
+         let holder_added = !already_held;
+         let eff = effective_ace(&self.conn, canon, want.kind())?.unwrap_or(want);
+         self.conn
+@@ -1383,6 +1434,27 @@ impl Locked {
+             .collect())
+     }
+ 
++    /// [`Self::my_ace_holds`] for ONE account: the holds that stand for `sid`, and the
++    /// holds with no account recorded (they predate the table; the caller named
++    /// `sid`, so they are released as its own, exactly as before). A hold recorded
++    /// only for another account is not listed.
++    fn my_ace_holds_of(&self, kinds: Option<&[&str]>, sid: &str) -> Result<Vec<(String, String)>> {
++        let all: Vec<(String, String)> = query_vec(
++            &self.conn,
++            "SELECT h.canonical_path, h.kind FROM ace_holders h WHERE h.pid = ?1 AND ( \
++               EXISTS (SELECT 1 FROM ace_hold_sids s WHERE s.canonical_path = h.canonical_path \
++                       AND s.kind = h.kind AND s.pid = h.pid AND s.sid = ?2) \
++               OR NOT EXISTS (SELECT 1 FROM ace_hold_sids s WHERE s.canonical_path = h.canonical_path \
++                       AND s.kind = h.kind AND s.pid = h.pid))",
++            params![self.holder_pid.0 as i64, sid],
++            |r| Ok((r.get(0)?, r.get(1)?)),
++        )?;
++        Ok(all
++            .into_iter()
++            .filter(|(_, k)| kinds.is_none_or(|ks| ks.contains(&k.as_str())))
++            .collect())
++    }
++
+     /// Release every ACE hold of `self.holder_pid` for `kinds` and
+     /// unregister if none remain. A path whose release errored is
+     /// reported as [`AceRelease::Failed`]; its rows are still held.
+@@ -1391,10 +1463,11 @@ impl Locked {
+         sandbox_sid: &str,
+         kinds: &[&str],
+     ) -> Result<(Vec<(String, AceRelease)>, usize)> {
+-        let holds = self.my_ace_holds(Some(kinds))?;
++        // Only the holds of THIS account: another account of the same holder keeps its own.
++        let holds = self.my_ace_holds_of(Some(kinds), sandbox_sid)?;
+         // A deny outlives every grant it was stamped under.
+         if !kinds.contains(&"grant") && !holds.is_empty() {
+-            let grants = self.my_ace_holds(Some(KIND_GRANT))?.len();
++            let grants = self.my_ace_holds_of(Some(KIND_GRANT), sandbox_sid)?.len();
+             if grants > 0 {
+                 eprintln!(
+                     "srt-win: deny release refused: holder {} still has \
+@@ -1478,17 +1551,20 @@ impl Locked {
+ /// for sandbox-user ACE state — every add/drop/crash-recover routes
+ /// here so a path with both a grant AND a deny (or a parent that is
+ /// both granted and `deny_fdc`'d) is handled consistently.
++///
++/// The set is that ACCOUNT's own: the MAX mask per kind over the holds that stand for
++/// `sandbox_sid` ([`ace_hold_sids`]), never another account's. Holds with no account recorded
++/// (an older launcher's rows) stand for the machine's setup-record account only, the one every
++/// older release and recovery used. The caller's `sandbox_sid` never comes from a row.
+ fn recompose_at(conn: &Connection, canon: &str, sandbox_sid: &str) -> Result<()> {
+-    let rows: Vec<(String, String)> = query_vec(
+-        conn,
+-        "SELECT kind, mask FROM working_aces \
+-         WHERE canonical_path = ?1",
+-        params![canon],
+-        |r| Ok((r.get(0)?, r.get(1)?)),
+-    )?;
++    let setup = crate::install::read_setup().ok().flatten();
++    let legacy_owner = setup
++        .as_ref()
++        .is_some_and(|s| s.sandbox_user_sid == sandbox_sid);
++    let rows = ace_rows_of(conn, canon, sandbox_sid, legacy_owner)?;
+     let mut set = acl::SbAceSet::default();
+-    for (k, m) in &rows {
+-        match SbAce::parse(k, m)? {
++    for ace in &rows {
++        match *ace {
+             SbAce::Grant(g) => set.grant = Some(g),
+             SbAce::Deny(d) => set.deny = Some(d),
+             SbAce::DenyFdc => set.deny_fdc = true,
+@@ -1506,14 +1582,55 @@ fn recompose_at(conn: &Connection, canon: &str, sandbox_sid: &str) -> Result<()>
+     }
+     // The sandbox group, for the one place where a session's allow
+     // goes ahead of another entry of ours (`apply_sandbox_aces_over`).
+-    let group = crate::install::read_setup()
+-        .ok()
+-        .flatten()
+-        .map(|s| s.sandbox_group_sid);
++    let group = setup.map(|s| s.sandbox_group_sid);
+     acl::apply_sandbox_aces_over(canon, sandbox_sid, set, group.as_deref())
+         .with_context(|| format!("recompose '{canon}' ({set:?})"))
+ }
+ 
++/// The ACEs of `canon` that stand for `sid`: per kind the MAX mask over the account's rows, plus
++/// (`with_unrecorded`) the holds with no account row. Kept-grant, profile and satisfied-deny
++/// holds are not ACEs and are left out.
++fn ace_rows_of(
++    conn: &Connection,
++    canon: &str,
++    sid: &str,
++    with_unrecorded: bool,
++) -> Result<Vec<SbAce>> {
++    let kinds = "('grant', 'deny', 'deny_fdc', 'deny_delete')";
++    let mut rows: Vec<(String, String)> = query_vec(
++        conn,
++        &format!(
++            "SELECT kind, want_mask FROM ace_hold_sids \
++             WHERE canonical_path = ?1 AND sid = ?2 AND kind IN {kinds}"
++        ),
++        params![canon, sid],
++        |r| Ok((r.get(0)?, r.get(1)?)),
++    )?;
++    if with_unrecorded {
++        rows.extend(query_vec(
++            conn,
++            &format!(
++                "SELECT h.kind, h.want_mask FROM ace_holders h \
++                 WHERE h.canonical_path = ?1 AND h.kind IN {kinds} \
++                 AND NOT EXISTS (SELECT 1 FROM ace_hold_sids s \
++                                 WHERE s.canonical_path = h.canonical_path \
++                                 AND s.kind = h.kind AND s.pid = h.pid)"
++            ),
++            params![canon],
++            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
++        )?);
++    }
++    let mut best: Vec<SbAce> = Vec::new();
++    for (k, m) in &rows {
++        let ace = SbAce::parse(k, m)?;
++        match best.iter_mut().find(|b| b.kind() == ace.kind()) {
++            Some(b) => *b = (*b).max(ace),
++            None => best.push(ace),
++        }
++    }
++    Ok(best)
++}
++
+ /// Sealed proof that [`Locked::apply_aces`] converged `canon` to
+ /// carry `ace` for the sandbox user.
+ #[must_use]
+@@ -1636,9 +1753,36 @@ fn delete_holder(conn: &Connection, holder: Option<i64>, canon: &str, kind: &str
+     Ok(())
+ }
+ 
+-/// Release `holder`'s hold on `(canon, kind)` (`None`: a holderless
+-/// row). Where the ACE is now is established before any row changes,
+-/// and the row changes commit only after the converge succeeded.
++/// Drop the account rows of `holder`'s hold on `(canon, kind)` named in `sids`, and the hold
++/// row itself when no account row of it is left (a hold that never had one goes at once, as it
++/// always did). A hold that stands for another account too stays, with that account's row.
++fn drop_hold_rows(
++    conn: &Connection,
++    holder: Option<i64>,
++    canon: &str,
++    kind: &str,
++    sids: &[&str],
++) -> Result<()> {
++    let Some(pid) = holder else { return Ok(()) };
++    for sid in sids {
++        conn.prepare_cached(
++            "DELETE FROM ace_hold_sids WHERE canonical_path = ?1 \
++             AND kind = ?2 AND pid = ?3 AND sid = ?4",
++        )?
++        .execute(params![canon, kind, pid, sid])
++        .context("DELETE ace_hold_sids")?;
++    }
++    conn.prepare_cached(
++        "DELETE FROM ace_holders WHERE canonical_path = ?1 AND kind = ?2 AND pid = ?3 \
++         AND NOT EXISTS (SELECT 1 FROM ace_hold_sids \
++                         WHERE canonical_path = ?1 AND kind = ?2 AND pid = ?3)",
++    )?
++    .execute(params![canon, kind, pid])
++    .context("DELETE ace_holders")?;
++    Ok(())
++}
++
++/// [`release_hold_for`] for one account.
+ fn release_hold(
+     conn: &Connection,
+     holder: Option<i64>,
+@@ -1647,6 +1791,22 @@ fn release_hold(
+     sandbox_sid: &str,
+     disk: &Disk,
+     force: bool,
++) -> Result<AceRelease> {
++    release_hold_for(conn, holder, canon, kind, &[sandbox_sid], disk, force)
++}
++
++/// Release `holder`'s hold on `(canon, kind)` for the accounts `sids` (`None`: a holderless
++/// row). Each account's ACE is converged on its OWN rows ([`recompose_at`]): another account's
++/// row keeps its ACE and the hold. Where the ACE is now is established before any row changes,
++/// and the row changes commit only after the converge succeeded.
++fn release_hold_for(
++    conn: &Connection,
++    holder: Option<i64>,
++    canon: &str,
++    kind: &str,
++    sids: &[&str],
++    disk: &Disk,
++    force: bool,
+ ) -> Result<AceRelease> {
+     let row: Option<(Vec<u8>, String)> = conn
+         .prepare_cached(
+@@ -1656,7 +1816,7 @@ fn release_hold(
+         .query_row(params![canon, kind], |r| Ok((r.get(0)?, r.get(1)?)))
+         .optional()?;
+     let Some((fid, stored)) = row else {
+-        delete_holder(conn, holder, canon, kind)?;
++        drop_hold_rows(conn, holder, canon, kind, sids)?;
+         return Ok(AceRelease::NoRow);
+     };
+     let want_id = FileId::from_bytes(&fid)?;
+@@ -1698,7 +1858,7 @@ fn release_hold(
+     };
+ 
+     let tx = conn.unchecked_transaction().context("begin release tx")?;
+-    delete_holder(&tx, holder, canon, kind)?;
++    drop_hold_rows(&tx, holder, canon, kind, sids)?;
+     let new_eff = effective_ace(&tx, canon, kind)?;
+     match new_eff {
+         Some(e) => tx
+@@ -1718,7 +1878,9 @@ fn release_hold(
+     };
+     let out = match site {
+         Site::Here => {
+-            (disk.converge)(&tx, canon, sandbox_sid)?;
++            for sid in sids {
++                (disk.converge)(&tx, canon, sid)?;
++            }
+             match new_eff {
+                 Some(e) if e.as_str() == stored => AceRelease::StillHeld,
+                 Some(_) => AceRelease::Downgraded,
+@@ -1730,7 +1892,9 @@ fn release_hold(
+                 "srt-win: grant '{canon}': file_id moved to '{at}'; \
+                  revoking there"
+             );
+-            (disk.converge)(&tx, &at, sandbox_sid)?;
++            for sid in sids {
++                (disk.converge)(&tx, &at, sid)?;
++            }
+             AceRelease::Relocated { moved_to: at }
+         }
+         Site::Gone => {
+@@ -1764,10 +1928,11 @@ fn release_hold(
+ /// Release the holds of dead brokers, then prune them. Each hold is
+ /// its own transaction ([`release_hold`]).
+ fn crash_recovery(conn: &Connection, force: bool) -> Result<RecoveryReport> {
+-    // Identity comes from the validated machine-store read, never
+-    // from raw rows: the session DB is user-writable.
+-    let sb = crate::install::read_setup()?.map(|s| s.sandbox_user_sid);
+-    let report = recover_with(conn, sb.as_deref(), &DISK, force)?;
++    // Identity comes from the validated machine-store read (the setup record and every
++    // principal's), never from raw rows: the session DB is user-writable. A row's account is
++    // used only if it is one of these.
++    let known = crate::install::known_sandbox_sids()?;
++    let report = recover_known(conn, &known, &DISK, force)?;
+     // Persistent-grant DACL writes that were started and not seen to
+     // finish (they have no holder, so nothing above covers them).
+     crate::persist::replay_pending(conn);
+@@ -1777,11 +1942,48 @@ fn crash_recovery(conn: &Connection, force: bool) -> Result<RecoveryReport> {
+ /// What one recovery pass releases with.
+ struct Recovery<'a> {
+     conn: &'a Connection,
+-    sb: &'a str,
++    /// The installed sandbox accounts' SIDs, from the machine store.
++    known: &'a [String],
+     disk: &'a Disk,
+     force: bool,
+ }
+ 
++/// The accounts recovery releases `(canon, kind)` for, each converged with its OWN SID:
++/// - a hold with account rows: those of them that are installed accounts. A row naming any
++///   other SID stays, with its hold (said once), so recovery never lifts an entry for an account
++///   it cannot vouch for, and never forgets one;
++/// - a hold with no account recorded (an older launcher's row; a holderless row) cannot say which
++///   account it was for, so it is released for EVERY installed account. That is safe: each
++///   account's ACE is converged on its own recorded holds, so an entry another live holder
++///   recorded stays, and only an entry nothing records is lifted. An entry of an account that is
++///   no longer installed is not ours to touch.
++fn recovery_sids(rc: &Recovery<'_>, holder: Option<i64>, canon: &str, kind: &str) -> Vec<String> {
++    let recorded: Vec<String> = match holder {
++        Some(pid) => query_vec(
++            rc.conn,
++            "SELECT sid FROM ace_hold_sids WHERE canonical_path = ?1 AND kind = ?2 AND pid = ?3 \
++             ORDER BY sid",
++            params![canon, kind, pid],
++            |r| r.get(0),
++        )
++        .unwrap_or_default(),
++        None => Vec::new(),
++    };
++    if recorded.is_empty() {
++        return rc.known.to_vec();
++    }
++    let (ours, other): (Vec<String>, Vec<String>) =
++        recorded.into_iter().partition(|s| rc.known.contains(s));
++    if !other.is_empty() {
++        eprintln!(
++            "srt-win: WARNING: {kind} '{canon}': {} recorded account(s) are not installed; \
++             their rows are kept",
++            other.len()
++        );
++    }
++    ours
++}
++
+ /// Release `(canon, kind)` for recovery; `false` when its rows are
+ /// still there (so the caller must not go on to dependent rows).
+ fn recover_one(
+@@ -1791,7 +1993,9 @@ fn recover_one(
+     kind: &str,
+     report: &mut RecoveryReport,
+ ) -> bool {
+-    let done = match release_hold(rc.conn, holder, canon, kind, rc.sb, rc.disk, rc.force) {
++    let sids = recovery_sids(rc, holder, canon, kind);
++    let sid_refs: Vec<&str> = sids.iter().map(String::as_str).collect();
++    let done = match release_hold_for(rc.conn, holder, canon, kind, &sid_refs, rc.disk, rc.force) {
+         Ok(r) if r.is_pending() => false,
+         Ok(AceRelease::Dropped) => {
+             report.grants_dropped.push(canon.to_string());
+@@ -1847,11 +2051,23 @@ fn recover_holds(
+     }
+ }
+ 
++#[cfg(test)]
+ fn recover_with(
+     conn: &Connection,
+     sb: Option<&str>,
+     disk: &Disk,
+     force: bool,
++) -> Result<RecoveryReport> {
++    let known: Vec<String> = sb.map(str::to_string).into_iter().collect();
++    recover_known(conn, &known, disk, force)
++}
++
++/// [`recover_with`] for the installed accounts `known` (empty: nothing is released).
++fn recover_known(
++    conn: &Connection,
++    known: &[String],
++    disk: &Disk,
++    force: bool,
+ ) -> Result<RecoveryReport> {
+     let mut report = RecoveryReport::default();
+ 
+@@ -1878,10 +2094,10 @@ fn recover_with(
+             params![pid],
+             |r| Ok((r.get(0)?, r.get(1)?)),
+         )?;
+-        if let Some(sb) = sb {
++        if !known.is_empty() {
+             let rc = Recovery {
+                 conn,
+-                sb,
++                known,
+                 disk,
+                 force,
+             };
+@@ -1903,7 +2119,7 @@ fn recover_with(
+ 
+     // 3. Holderless `working_aces` rows: their deny rows are kept
+     //    while ANY grant is still pending.
+-    if let Some(sb) = sb {
++    if !known.is_empty() {
+         let orphans: Vec<(String, String)> = query_vec(
+             conn,
+             "SELECT g.canonical_path, g.kind \
+@@ -1919,7 +2135,7 @@ fn recover_with(
+         let blocked = !report.grants_pending.is_empty();
+         let rc = Recovery {
+             conn,
+-            sb,
++            known,
+             disk,
+             force,
+         };
+@@ -2780,4 +2996,342 @@ mod tests {
+             assert_eq!(counts(c), (1, 1, 1));
+         });
+     }
++    // ---- one holder, several sandbox accounts (MOSS patch 0007) ----
++
++    const ACC_A: &str = "S-1-5-21-1-1001";
++    const ACC_B: &str = "S-1-5-21-1-1002";
++    const ACC_C: &str = "S-1-5-21-1-1003";
++    const PATH_P: &str = r"\\?\C:\moss\projects";
++    const PATH_Q: &str = r"\\?\C:\moss\projects\e2e";
++
++    thread_local! {
++        /// `(path, account, ACEs the account's own rows then stand for)` of every converge.
++        static CONVERGED: std::cell::RefCell<Vec<(String, String, usize)>> =
++            const { std::cell::RefCell::new(Vec::new()) };
++    }
++
++    fn record_converge(conn: &Connection, canon: &str, sid: &str) -> Result<()> {
++        let n = ace_rows_of(conn, canon, sid, false)?.len();
++        CONVERGED.with(|c| c.borrow_mut().push((canon.into(), sid.into(), n)));
++        Ok(())
++    }
++
++    fn converged() -> Vec<(String, String, usize)> {
++        let mut v = CONVERGED.with(|c| c.take());
++        v.sort();
++        v
++    }
++
++    fn recording_disk(alive: fn(u32, i64) -> bool) -> Disk {
++        Disk {
++            converge: record_converge,
++            alive,
++            ..OK_DISK
++        }
++    }
++
++    /// One hold of `pid` on `(canon, "deny")` for the account `sid`, with its broker and working row.
++    fn seed_acct(conn: &Connection, pid: i64, canon: &str, sid: &str) {
++        conn.execute(
++            "INSERT OR IGNORE INTO brokers (pid, process_create_time, started_at) VALUES (?1, 0, 0)",
++            params![pid],
++        )
++        .unwrap();
++        conn.execute(
++            "INSERT OR IGNORE INTO ace_holders (canonical_path, kind, pid, want_mask) \
++             VALUES (?1, 'deny', ?2, 'denyRead')",
++            params![canon, pid],
++        )
++        .unwrap();
++        conn.execute(
++            "INSERT INTO ace_hold_sids (canonical_path, kind, pid, sid, want_mask) \
++             VALUES (?1, 'deny', ?2, ?3, 'denyRead')",
++            params![canon, pid, sid],
++        )
++        .unwrap();
++        conn.execute(
++            "INSERT OR REPLACE INTO working_aces (canonical_path, kind, file_id, mask) \
++             VALUES (?1, 'deny', ?2, 'denyRead')",
++            params![canon, [0u8; 24].as_slice()],
++        )
++        .unwrap();
++    }
++
++    fn rows_of(conn: &Connection, sql: &str) -> Vec<String> {
++        query_vec(conn, sql, [], |r| r.get::<_, String>(0)).unwrap()
++    }
++
++    /// Two accounts stand under one holder on one path; the release of one lifts only its own
++    /// ACE, and the hold, the other's row and the working row stay.
++    #[test]
++    fn holds_releasing_one_of_two_accounts_under_one_holder_keeps_the_other() {
++        with_mem_db(|db| {
++            let me = db.holder_pid.0 as i64;
++            seed_acct(&db.conn, me, PATH_P, ACC_A);
++            seed_acct(&db.conn, me, PATH_P, ACC_B);
++            let disk = recording_disk(|_, _| true);
++            let r = release_hold(&db.conn, Some(me), PATH_P, "deny", ACC_A, &disk, false).unwrap();
++            assert!(
++                matches!(r, AceRelease::StillHeld | AceRelease::Downgraded),
++                "{r:?}"
++            );
++            // A's ACE converged on A's own (now empty) rows; B was not touched.
++            assert_eq!(
++                converged(),
++                vec![(PATH_P.to_string(), ACC_A.to_string(), 0)]
++            );
++            assert_eq!(
++                rows_of(&db.conn, "SELECT sid FROM ace_hold_sids"),
++                vec![ACC_B.to_string()]
++            );
++            assert_eq!(counts(&db.conn), (1, 1, 1));
++            // The holder's list for A is empty now, for B it is the path.
++            assert!(db.my_ace_holds_of(None, ACC_A).unwrap().is_empty());
++            assert_eq!(db.my_ace_holds_of(None, ACC_B).unwrap().len(), 1);
++            // B's own release takes the hold and the working row with it.
++            let r = release_hold(&db.conn, Some(me), PATH_P, "deny", ACC_B, &disk, false).unwrap();
++            assert_eq!(r, AceRelease::Revoked);
++            assert_eq!(
++                converged(),
++                vec![(PATH_P.to_string(), ACC_B.to_string(), 0)]
++            );
++            assert_eq!(counts(&db.conn), (1, 0, 0));
++            assert!(rows_of(&db.conn, "SELECT sid FROM ace_hold_sids").is_empty());
++        });
++    }
++
++    /// `acl restore` for one account (`release_aces`) lists and releases only that account's holds.
++    #[test]
++    fn holds_restore_for_one_account_lists_only_its_holds() {
++        with_mem_db(|db| {
++            let me = db.holder_pid.0 as i64;
++            seed_acct(&db.conn, me, PATH_P, ACC_A);
++            seed_acct(&db.conn, me, PATH_Q, ACC_B);
++            assert_eq!(
++                db.my_ace_holds_of(Some(KIND_DENY), ACC_A).unwrap(),
++                vec![(PATH_P.to_string(), "deny".to_string())]
++            );
++            assert_eq!(
++                db.my_ace_holds_of(Some(KIND_DENY), ACC_B).unwrap(),
++                vec![(PATH_Q.to_string(), "deny".to_string())]
++            );
++            assert!(
++                db.my_ace_holds_of(Some(KIND_DENY), ACC_C)
++                    .unwrap()
++                    .is_empty()
++            );
++        });
++    }
++
++    /// A dead holder with rows of three accounts: recovery converges each row with its OWN SID.
++    /// A live holder's row for one of them keeps that account's ACE; a row naming an account the
++    /// machine store does not know is kept, with its hold.
++    #[test]
++    fn holds_a_dead_holder_with_three_accounts_is_released_each_with_its_own_sid() {
++        with_mem_db(|db| {
++            let c = &db.conn;
++            let (dead, live, odd) = (900, 901, 902);
++            for sid in [ACC_A, ACC_B, ACC_C] {
++                seed_acct(c, dead, PATH_P, sid);
++            }
++            seed_acct(c, dead, PATH_Q, ACC_B);
++            seed_acct(c, live, PATH_P, ACC_C);
++            seed_acct(c, odd, PATH_Q, "S-1-5-21-9-9");
++            let disk = recording_disk(|pid, _| pid != 900 && pid != 902);
++            let known = [ACC_A.to_string(), ACC_B.to_string(), ACC_C.to_string()];
++            let rep = recover_known(c, &known, &disk, false).unwrap();
++            assert_eq!(rep.dead_brokers, 1);
++            // Each account was converged on the path with its own SID, and on its own rows:
++            // C still has the live holder's row on P; A and B and Q's B have none.
++            assert_eq!(
++                converged(),
++                vec![
++                    (PATH_P.to_string(), ACC_A.to_string(), 0),
++                    (PATH_P.to_string(), ACC_B.to_string(), 0),
++                    (PATH_P.to_string(), ACC_C.to_string(), 1),
++                    (PATH_Q.to_string(), ACC_B.to_string(), 0),
++                ]
++            );
++            let left = rows_of(
++                c,
++                "SELECT pid || ':' || canonical_path || ':' || sid FROM ace_hold_sids ORDER BY 1",
++            );
++            assert_eq!(
++                left,
++                vec![
++                    format!("901:{PATH_P}:{ACC_C}"),
++                    format!("902:{PATH_Q}:S-1-5-21-9-9"),
++                ]
++            );
++            // The dead holder is gone; the live one keeps its broker and hold, and the other dead
++            // holder keeps its broker and the hold of the account nothing installed vouches for.
++            let brokers = rows_of(c, "SELECT CAST(pid AS TEXT) FROM brokers ORDER BY pid");
++            assert_eq!(brokers, vec!["901".to_string(), "902".to_string()]);
++            assert_eq!(counts(c).1, 2);
++        });
++    }
++
++    /// Two holders on one path: the first's release keeps the ACE the second records, for the same
++    /// account and for another.
++    #[test]
++    fn holds_two_holders_on_one_path_release_independently() {
++        with_mem_db(|db| {
++            let c = &db.conn;
++            seed_acct(c, 910, PATH_P, ACC_A);
++            seed_acct(c, 911, PATH_P, ACC_A);
++            seed_acct(c, 911, PATH_P, ACC_B);
++            let disk = recording_disk(|_, _| true);
++            let r = release_hold(c, Some(910), PATH_P, "deny", ACC_A, &disk, false).unwrap();
++            assert!(
++                matches!(r, AceRelease::StillHeld | AceRelease::Downgraded),
++                "{r:?}"
++            );
++            // A still stands, on the second holder's row.
++            assert_eq!(
++                converged(),
++                vec![(PATH_P.to_string(), ACC_A.to_string(), 1)]
++            );
++            assert_eq!(counts(c), (2, 1, 1));
++            // The second holder lets A go: B's row and the hold stay.
++            release_hold(c, Some(911), PATH_P, "deny", ACC_A, &disk, false).unwrap();
++            assert_eq!(
++                converged(),
++                vec![(PATH_P.to_string(), ACC_A.to_string(), 0)]
++            );
++            assert_eq!(
++                rows_of(c, "SELECT sid FROM ace_hold_sids"),
++                vec![ACC_B.to_string()]
++            );
++            assert_eq!(counts(c), (2, 1, 1));
++        });
++    }
++
++    /// A release for an account the hold is not recorded for changes nothing of it.
++    #[test]
++    fn holds_a_release_for_another_account_leaves_the_hold() {
++        with_mem_db(|db| {
++            let c = &db.conn;
++            seed_acct(c, 920, PATH_P, ACC_B);
++            let disk = recording_disk(|_, _| true);
++            release_hold(c, Some(920), PATH_P, "deny", ACC_A, &disk, false).unwrap();
++            assert_eq!(
++                rows_of(c, "SELECT sid FROM ace_hold_sids"),
++                vec![ACC_B.to_string()]
++            );
++            assert_eq!(counts(c), (1, 1, 1));
++        });
++    }
++
++    /// A row an older launcher wrote has no account. Recovery releases it for every installed
++    /// account, each converged on its own rows (a live holder's recorded entry stays), and a
++    /// restore for a named account releases it as that account's, exactly as before.
++    #[test]
++    fn holds_an_old_row_without_an_account_is_released_for_every_installed_account() {
++        with_mem_db(|db| {
++            let c = &db.conn;
++            seed(c, 930, PATH_P, "deny", "denyRead");
++            seed_acct(c, 931, PATH_P, ACC_B);
++            let disk = recording_disk(|pid, _| pid != 930);
++            let known = [ACC_A.to_string(), ACC_B.to_string()];
++            let rep = recover_known(c, &known, &disk, false).unwrap();
++            assert_eq!(rep.dead_brokers, 1);
++            assert_eq!(
++                converged(),
++                vec![
++                    (PATH_P.to_string(), ACC_A.to_string(), 0),
++                    (PATH_P.to_string(), ACC_B.to_string(), 1),
++                ]
++            );
++            assert_eq!(counts(c), (1, 1, 1));
++            // No installed account: nothing is released and the row stays recorded.
++            seed(c, 932, PATH_Q, "deny", "denyRead");
++            let rep = recover_known(c, &[], &disk, false).unwrap();
++            assert_eq!(rep.aces_revoked, 0);
++            assert_eq!(
++                rows_of(
++                    c,
++                    "SELECT CAST(pid AS TEXT) FROM ace_holders WHERE pid = 932"
++                )
++                .len(),
++                1
++            );
++            // A restore for a named account takes an old row as that account's own.
++            let me = db.holder_pid.0 as i64;
++            seed(c, me, PATH_Q, "deny", "denyRead");
++            assert_eq!(db.my_ace_holds_of(Some(KIND_DENY), ACC_C).unwrap().len(), 1);
++            let r = release_hold(c, Some(me), PATH_Q, "deny", ACC_C, &disk, false).unwrap();
++            assert!(
++                matches!(
++                    r,
++                    AceRelease::StillHeld | AceRelease::Downgraded | AceRelease::Revoked
++                ),
++                "{r:?}"
++            );
++        });
++    }
++
++    /// A database an older launcher made keeps its rows when this one opens it: the account table
++    /// is added beside them, no schema version changes, nothing is renamed away.
++    #[test]
++    fn holds_an_older_database_keeps_its_rows_when_the_account_table_is_added() {
++        let dir = std::env::temp_dir().join(format!("srt-win-0007-{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        let path = dir.join("state.db");
++        let _ = std::fs::remove_file(&path);
++        {
++            let old = Connection::open(&path).unwrap();
++            old.execute_batch(
++                "CREATE TABLE brokers (pid INTEGER PRIMARY KEY, process_create_time INTEGER NOT NULL, \
++                   started_at INTEGER NOT NULL); \
++                 CREATE TABLE working_aces (canonical_path TEXT NOT NULL, kind TEXT NOT NULL, \
++                   file_id BLOB NOT NULL, mask TEXT NOT NULL, PRIMARY KEY (canonical_path, kind)); \
++                 CREATE TABLE ace_holders (canonical_path TEXT NOT NULL, kind TEXT NOT NULL, \
++                   pid INTEGER NOT NULL REFERENCES brokers(pid) ON DELETE CASCADE, \
++                   want_mask TEXT NOT NULL, PRIMARY KEY (canonical_path, kind, pid)); \
++                 INSERT INTO brokers VALUES (77, 0, 0); \
++                 INSERT INTO ace_holders VALUES ('p', 'deny', 77, 'denyRead'); \
++                 INSERT INTO working_aces VALUES ('p', 'deny', x'00', 'denyRead');",
++            )
++            .unwrap();
++            old.pragma_update(None, "user_version", SESSION_SCHEMA_VERSION)
++                .unwrap();
++        }
++        let conn = open_db_at(&path, SESSION_SCHEMA_SQL, SESSION_SCHEMA_VERSION).unwrap();
++        assert_eq!(counts(&conn), (1, 1, 1));
++        let n: i64 = conn
++            .query_row(
++                "SELECT count(*) FROM sqlite_master WHERE name = 'ace_hold_sids'",
++                [],
++                |r| r.get(0),
++            )
++            .unwrap();
++        assert_eq!(n, 1);
++        let baks = std::fs::read_dir(&dir)
++            .unwrap()
++            .filter(|e| {
++                e.as_ref()
++                    .unwrap()
++                    .file_name()
++                    .to_string_lossy()
++                    .contains(".bak")
++            })
++            .count();
++        assert_eq!(baks, 0, "nothing renamed away");
++        drop(conn);
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++
++    /// The account rows follow a holder whose pid was reused (set aside) and go with a pruned broker.
++    #[test]
++    fn holds_account_rows_follow_the_hold_they_belong_to() {
++        with_mem_db(|db| {
++            let me = db.holder_pid.0 as i64;
++            seed_acct(&db.conn, me, PATH_P, ACC_A);
++            db.register_broker_at(7).unwrap();
++            db.register_broker_at(8).unwrap();
++            let aside: Vec<String> =
++                rows_of(&db.conn, "SELECT CAST(pid AS TEXT) FROM ace_hold_sids");
++            assert_eq!(aside, vec!["-1".to_string()]);
++        });
++    }
+ }

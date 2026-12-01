@@ -60,18 +60,20 @@ import { BOT_READ_DENIED, fenceContextFor, secretReadPlaces } from "../contracts
 import type { MossFence } from "./fence";
 import { gitTemplateDir } from "./layout";
 import { ordinaryTopFolders } from "./sandbox-settings";
-import { sddlOf } from "../platform/win-acl";
+import { sddlOf, sidOfAccountName, processStartTime } from "../platform/win-acl";
 import { reposUnder, revertPlantedGitKeys, snapshotFiles } from "./fenced-process";
 import { runCommand, type FencedRun, type FencedRunResult, type FencedSpawner, type RunShell } from "./spawn";
 import {
   createWindowsLockStore, isStartupPath, execArgs, isFreshGeneration, poolStateDir, poolStateFiles, resetTaskName, runResetTaskArgs, installMarkerPath, launcherProblem, minimalChildEnv, parseInstallMarker,
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
   sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
+  poolLockPath,
 } from "./win-sandbox";
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
 import { childToolEnv, enginePathFolders, personEnvNow, personPathFolders, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
+import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -486,6 +488,19 @@ export interface WinFencedDeps {
   readFile(path: string): string | null;
   /** A path's owner and access list as SDDL, from the OS (locale-proof: `platform/win-acl.ts` `sddlOf`); null when it can't be read. */
   sddlOf?(path: string): string | null;
+  /** The COM block's check, overridable in tests (default: the machine's launch and access restrictions through `reg query`, with `dcomProblem`). */
+  comProblem?(): Promise<string | null>;
+  /** The sandbox group's SID now (looked up once per engine start; the COM block's deny must name it). Absent: not looked up (a test). */
+  groupSid?(): string | null;
+  /** A process's creation time as text; null ONLY when there is no such process; undefined when it can't be looked into (that is ALIVE, never dead). A pid with another start time is another process (pid reuse). Absent: the pid alone, by a signal. */
+  processStart?(pid: number): string | null | undefined;
+  /** How long the engine's start waits for the reap task's word before the first command (default 30 s; 0: no start reap, a test). */
+  startReapMs?: number;
+  /** A runner probe only: also pass the stamped paths to the launcher per exec (to see whether its exit takes the engine's stamp off). */
+  alsoPerExec?: boolean;
+  /** How long, and how often, an account's remade generation is watched for after its reset was asked (its stamps come off when it appears). */
+  resetWatchMs?: number;
+  resetPollMs?: number;
   /** Writes an existing file whole (the pool's `.used` record); false when it can't. */
   writeFile(path: string, text: string): boolean;
   /** How long a command waits for a free, reset principal before it is refused, and how often it looks. */
@@ -526,6 +541,8 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null })),
     leasesDir,
     sddlOf,
+    groupSid: () => sidOfAccountName(DCOM_GROUP),
+    processStart: processStartTime,
     async exec(argv, x = {}) {
       try {
         const p = Bun.spawn([...argv], { stdin: x.stdin === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true, env });
@@ -644,13 +661,13 @@ function quarantineHooks(before: Map<string, boolean>, dirs: readonly string[], 
  *  command made at a held place. The Mac refuses the write itself (Seatbelt matches the pattern as the path opens);
  *  here the name exists until the command ends, so something the command itself starts could use it before then:
  *  that is the residual. `before` is the pre-run walk's result. */
-export function quarantinePatternMatches(patterns: readonly string[], roots: readonly string[], before: readonly string[], mossHome: string, o: WalkOptions = {}): string | null {
+export function quarantinePatternMatches(patterns: readonly string[], roots: readonly string[], before: readonly string[], mossHome: string, o: WalkOptions = {}, keep: (path: string) => boolean = () => true): string | null {
   const under = patterns.filter((p) => GLOB.test(p) && roots.some((r) => winUnder(p.split(/[*?[]/)[0]!.replace(/[\\/]+$/, ""), r)));
   if (under.length === 0) return null;
   const had = new Set(before.map(fold));
   const now = existingDeniesOf(under, o);
   const unwalked = new Set(now.unwalked.map(fold));
-  const fresh = now.paths.filter((p) => !had.has(fold(p)) && !unwalked.has(fold(p))).sort((a, b) => a.length - b.length);
+  const fresh = now.paths.filter((p) => !had.has(fold(p)) && !unwalked.has(fold(p)) && keep(p)).sort((a, b) => a.length - b.length);
   const planted = new Map<string, boolean>();
   for (const p of fresh) if (![...planted.keys()].some((q) => winUnder(p, q))) planted.set(p, false);
   return quarantineWin(planted, mossHome);
@@ -937,6 +954,53 @@ function grantsInTurn<T>(f: () => Promise<T>): Promise<T> {
 }
 
 /** The Windows leg of the fenced spawner. */
+/** The account's stamps this process holds (`acl stamp --holder-pid`), kept after a command ends and taken off when the account's reset
+ *  has confirmed that none of its processes remains, at its next lease, or when the engine ends (the launcher's recovery does it for a dead
+ *  holder). Keyed by pool folder and account. */
+interface Standing { sid: string; paths: Set<string>; /** The same paths by kind (a deny on read or on write). */ read: Set<string>; write: Set<string>; restoring: Promise<void> | null; /** The put-away walk for names that did not exist yet (a survivor could have made one): run once nothing of the account remains. */ afterReset?: () => void;
+  /** Whether the account's reset has ended every process of it and no command holds it now (its stamps may come off), and the restore itself: for `stopStandingStamps`, which has no spawner at hand. */
+  safeToLift?: () => boolean; lift?: () => Promise<void> }
+/** The most paths an account's stamps (and its journal) carry. A stamp that would carry more is refused: a path with no record is a path no restore or heal ever takes off. */
+export const MAX_STAMPED_PATHS = 50_000;
+/** A journal larger than this is not read (the cap's paths at a long path each fit). */
+const JOURNAL_MAX_BYTES = 20_000_000;
+const standingStamps = new Map<string, Standing>();
+/** One holder (this process) stamps one path for several accounts. Since srt-win's patch 0007 each hold records the account it stands for, so `acl restore --holder-pid P
+ *  --sandbox-user-sid S` takes off S's ACEs and records alone and another account's stay recorded; before it, the restore released every account's record of P while dropping
+ *  only S's ACEs, which left the other account's inheritable deny on the disk with no record to lift it (the residue of rule 8c). Stamps and restores of this process still run
+ *  one at a time (srt-win's own lock serialises them too; this keeps the order the engine meant). */
+let holderChain: Promise<unknown> = Promise.resolve();
+function holderOp<T>(fn: () => Promise<T>): Promise<T> {
+  const run = holderChain.then(fn, fn);
+  holderChain = run.catch(() => undefined);
+  return run;
+}
+/** Resolves when every account's stamps this process holds have been taken off (after their resets), or after `timeoutMs`: for a test that looks at
+ *  the person's folders right after a command. */
+/** An engine that ended (a test of what the next start finds): the stamps it held are the launcher's recovery's now, not this process's. */
+export function dropStandingStamps(): void { standingStamps.clear(); }
+/** A graceful stop of the engine: the stamps this process holds come off (through the same serialised queue as every stamp), but only for an account whose reset has ended
+ *  every process of it and that no command holds, because a process a command left outside its job is what they bind. Waits up to `timeoutMs` for the resets; what
+ *  is still standing then is left to the next start (it lifts a dead engine's stamps once the account's reap is confirmed). Said, not thrown. */
+export async function stopStandingStamps(timeoutMs = 60_000): Promise<void> {
+  for (const end = Date.now() + timeoutMs; standingStamps.size > 0 && Date.now() < end; ) {
+    const lifting: Promise<void>[] = [];
+    for (const e of [...standingStamps.values()]) {
+      if (e.restoring !== null) lifting.push(e.restoring);
+      else if (e.safeToLift?.() === true && e.lift !== undefined) lifting.push(e.lift());
+    }
+    await Promise.all(lifting);
+    if (standingStamps.size > 0) await new Promise((r) => setTimeout(r, 250));
+  }
+  if (standingStamps.size > 0) console.error(`[win-fence] ${standingStamps.size} account(s) still carry this engine's stamps at its stop (their reset was not confirmed); the next start lifts them once it has reaped the account`);
+}
+export async function settleStandingStamps(timeoutMs = 240_000): Promise<void> {
+  for (const end = Date.now() + timeoutMs; standingStamps.size > 0 && Date.now() < end; ) {
+    await Promise.all([...standingStamps.values()].map((e) => e.restoring ?? Promise.resolve()));
+    if (standingStamps.size > 0) await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
 export function winFencedSpawner(o: {
   fence: MossFence; deps: WinFencedDeps; bots?: () => readonly string[]; grantAhead?: boolean;
   /** A Windows peer folder (peer-folder-windows.ts): the caller walks this root itself, before the run (`stamped`, the held
@@ -945,6 +1009,9 @@ export function winFencedSpawner(o: {
   identityChecked?: { readonly root: string; readonly stamped: readonly string[]; readonly verify?: () => string | undefined };
 }): FencedSpawner {
   const { fence, deps } = o;
+  const standing = standingStamps;
+  let groupNow: string | null | undefined; // the sandbox group's SID, looked up once per engine start (`comBlockProblem`)
+  let comChecked: { at: number; problem: string | null } | null = null; // the COM block's last look (`comBlockProblem`)
   const refuse = (reason: string): FencedRunResult => ({ kind: "refused", reason: `a fenced process can't be started here: ${reason}` });
   /** Rule 1's first half: the pinned launcher and this owner's install. */
   const install = (): { marker: InstallMarker } | { why: string } => {
@@ -1059,6 +1126,84 @@ export function winFencedSpawner(o: {
   // The read grant is made when the spawner is, off any command's path (its first run walks the profile: ~18 s on the
   // runner); a command that comes before it ends waits for it, as before.
   if (o.grantAhead !== false) setTimeout(() => { if (!("why" in install())) void grantProfile(); }, 0);
+  // The engine's start duties, once, BEFORE its first command (every command awaits them): (1) the reap: what an earlier engine's command left running
+  // outside its job is ended by the SYSTEM task (on demand only; nothing runs it while no engine does), every account asked at once; (2) the stamps a
+  // DEAD engine left on an account (its journal names the holder pid) are taken off here, also for an account this process never leases. Until
+  // then, while no engine runs, what stands is: the dead engine's per-path stamps (denies for that pool account on the paths in its journal, which
+  // only narrow what that account may do) and any process it left running, bound by those denies; nothing else is open that was not before.
+  let startDone: Promise<void> | null = null;
+  const startDuties = (): Promise<void> => (startDone ??= (async () => {
+    try {
+      const got = install();
+      if ("why" in got || deps.ownerSid === null) return;
+      // The pool is per Windows user, so another engine of the same user (a dev and a release engine, an old one still draining) may hold an account for a running
+      // command. CHOSEN: the engine takes each account's lock itself, WITHOUT waiting, before it asks for anything, and keeps it until its reap and its lift are
+      // done. An account another engine holds is neither requested (no cutoff written, so the reap task leaves its processes alone) nor lifted. (The other choice,
+      // the task killing a locked account only on its holder's cutoff, would have the task trust a file any holder of the folder could write; the lock is the OS's
+      // proof of who runs a command.)
+      let leasesStore: LeaseStore;
+      // No lock store, no start reap: without the locks every account would be requested, which is the behaviour that ends another engine's command.
+      try { leasesStore = deps.leases(); } catch { return; }
+      const mine = new Map<string, { release(): void }>();
+      const letGo = (principal: string): void => { const g = mine.get(principal); mine.delete(principal); try { g?.release(); } catch { /* freed with the handle */ } };
+      try {
+        for (const m of got.marker.members) {
+          const g = leasesStore.tryLock(poolLockPath(deps.leasesDir, m.principal));
+          if (g === null) console.error(`[win-fence] ${m.principal}: a command runs on this account (another engine's, or the reset task's); not reaped and no stamp lifted at this start`);
+          else mine.set(m.principal, g);
+        }
+        // A dead engine's command can outlive it (its launcher and job may keep running): its stamps are lifted only for the accounts whose reap was CONFIRMED.
+        // Without a start reap (a test with `startReapMs: 0`) every account counts as confirmed. Each account's lock is let go as soon as ITS reap and lift are done
+        // (the reap is one request for all, so the longest an account stays held is the reap's wait, 30 s, when its word does not come); another engine's lease of
+        // a free account is therefore never held up for the whole start.
+        const asked = got.marker.members.filter((m) => mine.has(m.principal));
+        const done = async (principal: string): Promise<void> => {
+          const m = asked.find((x) => x.principal === principal);
+          try { if (m !== undefined) await liftDeadHolders([m], new Set([principal]), (p) => mine.has(p)); } finally { letGo(principal); }
+        };
+        if ((deps.startReapMs ?? 30_000) > 0) {
+          await reapAllConfirmed({ ownerSid: deps.ownerSid, leasesDir: deps.leasesDir, exec: async (argv) => ({ code: (await deps.exec(argv, { timeoutMs: 30_000 })).code }), readFile: deps.readFile, writeFile: deps.writeFile },
+            asked.map((m) => m.principal), deps.startReapMs ?? 30_000, done);
+          // The accounts whose word did not come: their stamps stay (said once each), and their locks are let go.
+          for (const m of asked) if (mine.has(m.principal)) {
+            console.error(`[win-fence] ${m.principal}: a dead engine's stamps stay if there are any: the start reap of this account was not confirmed, so a process it left may still run; the next lease's heal takes them off`);
+            letGo(m.principal);
+          }
+        } else {
+          for (const m of asked) await done(m.principal);
+        }
+      } finally { for (const p of [...mine.keys()]) letGo(p); }
+    } catch { /* best effort: the lease path heals too */ }
+  })());
+  const liftDeadHolders = async (members: readonly { principal: string; principalSid?: string | null }[], reaped: ReadonlySet<string>, lockHeld: (principal: string) => boolean): Promise<void> => {
+    {
+      if (!(await usableJournal())) return;
+      for (const m of members) {
+        const holder = readJournalHolder(m.principal);
+        if (holder === null || standing.has(standKey(m.principal))) continue;
+        // This very process (same pid AND start time) is no dead holder; the same pid with another start time is an earlier engine, long gone.
+        if (holder.pid === process.pid && (holder.start === null || holder.start === (deps.processStart?.(process.pid) ?? null))) continue;
+        const pid = holder.pid;
+        if (holderAlive(holder) || m.principalSid === undefined || m.principalSid === null) continue;
+        if (!reaped.has(m.principal)) { console.error(`[win-fence] ${m.principal}: a dead engine's stamps (pid ${holder.pid}) stay: the start reap of this account was not confirmed, so a process it left may still run; the next lease's heal takes them off`); continue; }
+        const r = await deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(pid), "--sandbox-user-sid", m.principalSid], { timeoutMs: 120_000 });
+        if (r.code === 0) {
+          // An exit 0 does not say the account is clean: a launcher whose records lacked an account (before patch 0007) lifted another account's ACEs and deleted the rows, so
+          // an explicit deny of THIS account can still stand on a journaled path. The journal goes only when the access lists of its paths were READ and none carries one; else
+          // the heal of the lease path runs here and now, under the account's lock this step holds (no command runs as it, and its reap was confirmed), and the journal stays
+          // when that did not settle it (the next lease heals it).
+          const proof = { principal: m.principal, heldNow: () => lockHeld(m.principal) } as unknown as LeaseProof;
+          issuedProofs.add(proof);
+          try {
+            const why = await healAccount(proof, m.principalSid, readJournal(m.principal) ?? [], async () => null, { cause: "journal", leasedAt: Date.now(), cwd: fence.mossHome, strict: true });
+            if (why === null) clearJournal(m.principal);
+            else console.error(`[win-fence] ${m.principal}: a dead engine's stamps (pid ${pid}) came off but the account was not found clean at start (${why}); its journal stays and its next lease heals it`);
+          } finally { issuedProofs.delete(proof); }
+        } else console.error(`[win-fence] ${m.principal}: a dead engine's stamps (pid ${pid}) could not be taken off at start (exit ${r.code}); its next lease heals them`);
+      }
+    }
+  };
+  if (o.grantAhead !== false) setTimeout(() => { void startDuties(); }, 0);
   /** Rule 3c's seed (`rootsSeeded`): srt-win's own list of this user's persistent roots, once per process. */
   // No command runs until the seed has succeeded (the WS5 reviewer's should-fix 2): without it, a root granted before
   // this engine started could open another caller's folder to a running command. A failed read is not kept: the
@@ -1101,45 +1246,74 @@ export function winFencedSpawner(o: {
   const journalOk = (): boolean => plainFolder(journalParent) && plainFolder(journalDir);
   const icacls = win32.join(deps.systemRoot, "System32", "icacls.exe");
   /** The folder's DACL, read back (`icacls /save`, SDDL in a UTF-16 file): protected, and nobody in it but the owner and SYSTEM. */
-  const aclOnlyOwner = async (dir: string): Promise<boolean> => {
+  let journalWhy = "";
+  const aclOnlyOwner = async (dir: string, readOnlyOthers = false, groupSid: string | null = null): Promise<boolean> => {
     const owner = deps.ownerSid;
-    if (owner === null) return false;
+    if (owner === null) { journalWhy = "the owner's SID is unknown"; return false; }
     const out = join(journalDir, ".acl-check");
     try {
       const done = await deps.exec([icacls, dir, "/save", out], { timeoutMs: 30_000 });
-      if (done.code !== 0) return false;
+      if (done.code !== 0) { journalWhy = `icacls /save of ${dir} exited ${done.code}`; return false; }
       const raw = readFileSync(out);
       const text = (raw[0] === 0xff && raw[1] === 0xfe ? raw.subarray(2).toString("utf16le") : raw.toString("utf8")).replace(/\0/g, "");
       const sddl = /D:[^\r\n]*/.exec(text)?.[0]?.trim();
-      if (sddl === undefined || !/^D:P(?:AI)?\(/.test(sddl)) return false;
+      if (sddl === undefined || !/^D:P(?:AI)?\(/.test(sddl)) { journalWhy = `${dir}: its access list is not protected (${(sddl ?? "none").slice(0, 160)})`; return false; }
       const entries = daclEntries(sddl);
-      if (entries === null || entries.length === 0) return false;
+      if (entries === null || entries.length === 0) { journalWhy = `${dir}: its access list could not be read (${sddl.slice(0, 160)})`; return false; }
       // Plain allow entries only, rights as letters (a right written in hex is refused on purpose: it is not one this ever writes), and
       // each trustee the owner, SYSTEM or Administrators (who can take any folder anyway; the repair leaves such an entry alone).
-      return entries.every((e) => {
+      // NOT done by handle: the folder is checked by path (`icacls /save`, `lstat`) and then used by path, so a parent changed between the check and
+      // the use is not caught here (the parent's owner and entries are checked each command, a window of seconds); opening the folder once and
+      // verifying through the handle is the stronger shape, left to the security reviewer to weigh as a should-fix.
+      // The journal's PARENT may also carry an entry that only READS (a mask inside FILE_GENERIC_READ|EXECUTE, 0x1200a9): srt-win puts the sandbox
+      // group's traverse/read there on a runner and on a real install (an explicit entry `inheritance:r` cannot take off), and a read cannot
+      // swap the journal folder for a link. The journal's own folder stays the owner's, SYSTEM's and Administrators' alone, but for one read-only entry naming the sandbox group's own SID (below).
+      const readsOnly = journalParentReadEntry;
+      const bad = entries.filter((e) => {
         const m = /^A;[A-Z]*;[A-Z0-9]+;;;([^;)]+)$/.exec(e);
-        return m !== null && (m[1] === owner || m[1] === "SY" || m[1] === "S-1-5-18" || m[1] === "BA" || m[1] === "S-1-5-32-544");
+        if (m !== null && sddlTrusteeIsTrusted(m[1]!, owner)) return false;
+        if (readOnlyOthers && readsOnly(e)) return false;
+        // The journal's own folder: srt-win's read grant on the person's profile reaches it too (a Session 0 run: an explicit read-only entry for the sandbox group,
+        // `inheritance:r` cannot take it off). One entry that only READS and names the sandbox GROUP's own SID is accepted there; a read cannot write or swap anything.
+        // Any other trustee, or any right beyond reading, still refuses.
+        // The pool accounts can therefore READ the stamped paths in the journal; they cannot write or replace it (no write right, owner and SYSTEM alone hold it). Why the entry
+        // is not simply removed: what is known is that `inheritance:r` leaves it (it is explicit, not inherited) and that srt-win's profile grant put it there; what is NOT
+        // known is whether srt-win puts it back at its next grant (a removal would then be undone), so it is tolerated rather than fought.
+        return !(groupSid !== null && e.split(";")[5]?.toUpperCase() === groupSid.toUpperCase() && readsOnly(e));
       });
-    } catch { return false; } finally { try { rmSync(out, { force: true }); } catch { /* best effort */ } }
+      // The OWNER of the parent too: an owner can rewrite its folder's access list, so a sandbox account (or anyone else) owning it is refused.
+      if (readOnlyOthers) {
+        const sd = deps.sddlOf?.(dir) ?? null;
+        if (deps.sddlOf !== undefined && !journalOwnerTrusted(sd, owner)) { journalWhy = `${dir}: its owner is not the person, SYSTEM or Administrators (${(sd ?? "unreadable").slice(0, 80)})`; return false; }
+      }
+      if (bad.length > 0) { journalWhy = `${dir}: an entry that is not the owner's, SYSTEM's or Administrators' (${bad.slice(0, 3).join(" ")}; the owner is ${owner})`; return false; }
+      return true;
+    } catch (e) { journalWhy = `${dir}: ${(e as Error).message.slice(0, 120)}`; return false; } finally { try { rmSync(out, { force: true }); } catch { /* best effort */ } }
   };
   /** The journal's folder, made if it isn't there, and its DACL (and its parent's) required to be protected with the owner and SYSTEM
    *  alone: read back before each use, applied again when it isn't, and no journal at all when it still isn't (or the owner's SID is
    *  unknown, or the folder or its parent is a link). */
   const verifyJournal = async (): Promise<boolean> => {
-    if (deps.ownerSid === null) return false;
+    if (deps.ownerSid === null) { journalWhy = "the owner's SID is unknown"; return false; }
     if (!journalOk()) {
-      try { lstatSync(journalDir); return false; } catch { /* not there: made below */ }
+      try { lstatSync(journalDir); journalWhy = `${journalDir} exists and is not a plain folder`; return false; } catch { /* not there: made below */ }
       try {
-        if (!plainFolder(journalParent)) { try { lstatSync(journalParent); return false; } catch { mkdirSync(journalParent, { recursive: true }); } }
+        if (!plainFolder(journalParent)) { try { lstatSync(journalParent); journalWhy = `${journalParent} is not a plain folder`; return false; } catch { mkdirSync(journalParent, { recursive: true }); } }
         mkdirSync(journalDir);
-      } catch { return false; }
-      if (!journalOk()) return false;
+      } catch (e) { journalWhy = `the folder could not be made: ${(e as Error).message.slice(0, 120)}`; return false; }
+      if (!journalOk()) { journalWhy = "the folder made is not a plain folder"; return false; }
     }
     for (const d of [journalParent, journalDir]) {
-      if (await aclOnlyOwner(d)) continue;
+      const readOnlyOthers = d === journalParent;
+      const groupRead = d === journalDir ? (deps.groupSid?.() ?? null) : null;
+      if (await aclOnlyOwner(d, readOnlyOthers, groupRead)) continue;
+      const before = journalWhy;
       const done = await deps.exec([icacls, d, "/inheritance:r", "/grant:r", `*${deps.ownerSid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F"], { timeoutMs: 30_000 });
-      if (done.code !== 0 || !(await aclOnlyOwner(d))) return false;
+      if (done.code !== 0) { journalWhy = `${before}; and setting it failed (icacls exit ${done.code}: ${(done.stdout + done.stderr).trim().slice(0, 160)})`; return false; }
+      if (!(await aclOnlyOwner(d, readOnlyOthers, groupRead))) { journalWhy = `after setting it: ${journalWhy}`; return false; }
     }
+    // The journal folder's own OWNER too: one made beforehand with acceptable entries but a foreign owner could be rewritten by that owner.
+    if (deps.sddlOf !== undefined && !journalOwnerTrusted(deps.sddlOf(journalDir), deps.ownerSid)) { journalWhy = `${journalDir}: its owner is not the person, SYSTEM or Administrators`; return false; }
     return journalOk();
   };
   // Verified at the start of each command (a verdict under two seconds old is shared by commands that start together).
@@ -1151,7 +1325,7 @@ export function winFencedSpawner(o: {
     journalTrust = await verifyJournal();
     if (!journalTrust && !journalNoted && deps.ownerSid !== null) {
       journalNoted = true;
-      console.error("[win-fence] the deny journal is not used: its folder is missing, a link, unreadable, or its access list is not the owner, SYSTEM and Administrators alone");
+      console.error(`[win-fence] the deny journal is not used: ${journalWhy}`);
     }
     journalCheckedAt = Date.now();
     return journalTrust;
@@ -1160,7 +1334,7 @@ export function winFencedSpawner(o: {
     try {
       if (!journalTrust || !journalOk()) return;
       try { if (!lstatSync(journalFile(principal)).isFile()) rmSync(journalFile(principal), { recursive: true, force: true }); } catch { /* not there */ }
-      writeFileSync(journalFile(principal), JSON.stringify({ paths }));
+      writeFileSync(journalFile(principal), JSON.stringify({ paths: paths.slice(0, MAX_STAMPED_PATHS), pid: process.pid, start: deps.processStart?.(process.pid) ?? null }));
     } catch { /* the refusal on the folder is the net */ }
   };
   const clearJournal = (principal: string): void => { if (!journalTrust || !journalOk()) return; try { rmSync(journalFile(principal), { force: true }); } catch { /* a stale one only costs a heal */ } };
@@ -1172,13 +1346,96 @@ export function winFencedSpawner(o: {
       // MOSS home alone).
       const st = lstatSync(journalFile(principal));
       if (!st.isFile()) return [];
-      if (st.size > 1_000_000) return [];
+      if (st.size > JOURNAL_MAX_BYTES) return [];
       text = readFileSync(journalFile(principal), "utf8");
     } catch { return null; }
     try {
       const j = JSON.parse(text) as { paths?: unknown };
-      return Array.isArray(j.paths) ? j.paths.filter((x): x is string => typeof x === "string").slice(0, 2_000) : [];
+      return Array.isArray(j.paths) ? j.paths.filter((x): x is string => typeof x === "string").slice(0, MAX_STAMPED_PATHS) : [];
     } catch { return []; }
+  };
+  /** The engine that wrote an account's journal (a stamp's holder): its pid and process start time, or null. */
+  const readJournalHolder = (principal: string): { pid: number; start: string | null } | null => {
+    if (!journalTrust || !journalOk()) return null;
+    try {
+      const st = lstatSync(journalFile(principal));
+      if (!st.isFile() || st.size > JOURNAL_MAX_BYTES) return null;
+      const j = JSON.parse(readFileSync(journalFile(principal), "utf8")) as { pid?: unknown; start?: unknown };
+      if (typeof j.pid !== "number" || !Number.isInteger(j.pid) || j.pid <= 0) return null;
+      return { pid: j.pid, start: typeof j.start === "string" ? j.start : null };
+    } catch { return null; }
+  };
+  /** True while the recorded holder is still that process: alive AND, when its start time was recorded, the same start time (a reused pid is another process, so the holder is dead). */
+  const holderAlive = (h: { pid: number; start: string | null }): boolean => {
+    if (deps.processStart !== undefined) {
+      const now = deps.processStart(h.pid);
+      if (now === null) return false; // no such process
+      if (now === undefined) return true; // can't be looked into: alive, its stamps are never lifted
+      return h.start === null || h.start === now;
+    }
+    try { process.kill(h.pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+  };
+  /** Accounts this process holds a lease on now (the standing stamps of one are never taken off under its command). */
+  const heldNow = new Set<string>();
+  const standKey = (principal: string): string => `${fold(deps.leasesDir)}\0${principal}`;
+  /** Records that this process is about to stamp these paths for the account (before the stamp, so a stamp that half-happened is known). */
+  const noteStanding = (principal: string, sid: string, read: readonly string[], write: readonly string[] = []): boolean => {
+    const k = standKey(principal);
+    const e = standing.get(k) ?? { sid, paths: new Set<string>(), read: new Set<string>(), write: new Set<string>(), restoring: null };
+    // More paths than a record can carry: nothing is noted and the caller refuses the stamp (a path with no record is never taken off).
+    if (new Set([...e.paths, ...read, ...write]).size > MAX_STAMPED_PATHS) return false;
+    e.sid = sid;
+    for (const x of read) { e.paths.add(x); e.read.add(x); }
+    for (const x of write) { e.paths.add(x); e.write.add(x); }
+    e.safeToLift = () => !heldNow.has(principal) && (isFreshGeneration(deps.readFile(poolStateFiles(deps.leasesDir, principal).gen), deps.readFile(poolStateFiles(deps.leasesDir, principal).used)) || "why" in install());
+    e.lift = () => restoreStanding(principal);
+    standing.set(k, e);
+    return true;
+  };
+  /** Takes off every stamp this process holds for the account (`acl restore --holder-pid --sandbox-user-sid`), once, whoever asks; the
+   *  journal goes with them. A restore that failed is said and the entry dropped: the launcher's recovery and the next lease's heal are the net. */
+  const restoreStanding = (principal: string): Promise<void> => {
+    const k = standKey(principal);
+    const e = standing.get(k);
+    if (e === undefined) return Promise.resolve();
+    if (e.restoring !== null) return e.restoring;
+    e.restoring = (async () => {
+      try {
+        const t0 = Date.now();
+        // This account's records alone (srt-win's patch 0007 keeps one per account): another account's stamps of this process stay recorded.
+        const r = await holderOp(() => deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", e.sid], { timeoutMs: 120_000 }));
+        if (r.code !== 0) console.error(`[win-fence] ${principal}: taking its stamps off exited ${r.code}`);
+        else {
+          clearJournal(principal);
+          if (process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] ${principal}: its ${e.paths.size} stamped path(s) came off in ${Date.now() - t0} ms`);
+          // What a process of the account could have made since the command's own put-away (a name that did not exist, so no deny stood on it).
+          try { e.afterReset?.(); } catch { /* best effort */ }
+        }
+      } catch (err) { console.error(`[win-fence] ${principal}: taking its stamps off failed (${err instanceof Error ? err.message : String(err)})`); }
+      finally { if (standing.get(k) === e) standing.delete(k); }
+    })();
+    return e.restoring;
+  };
+  /** After an account's reset was asked: the moment its generation is remade (the reset ended every process of the account and checked that
+   *  none remains before it wrote it) its stamps come off, if no command holds it by then (a new lease takes them off itself). */
+  const restoreAfterReset = (principal: string): void => {
+    if (!standing.has(standKey(principal))) return;
+    const files = poolStateFiles(deps.leasesDir, principal);
+    const until = Date.now() + (deps.resetWatchMs ?? 300_000);
+    const look = (): void => {
+      if (!standing.has(standKey(principal))) return;
+      if (heldNow.has(principal)) return;
+      if (isFreshGeneration(deps.readFile(files.gen), deps.readFile(files.used))) {
+        if (process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] ${principal}: its reset remade the generation ${((Date.now() - (until - (deps.resetWatchMs ?? 300_000))) / 1000).toFixed(1)} s after its command ended`);
+        void restoreStanding(principal); return;
+      }
+      // `sandbox remove` deletes the install marker and unregisters the reset task: no reset will come, and srt-win's uninstall refuses (exit 22) while
+      // this process holds a stamp. The stamps are no use once the sandbox is gone: they come off as soon as the marker does.
+      if ("why" in install()) { void restoreStanding(principal); return; }
+      if (Date.now() < until) { const t = setTimeout(look, deps.resetPollMs ?? 1_000); (t as { unref?: () => void }).unref?.(); }
+    };
+    const t = setTimeout(look, deps.resetPollMs ?? 1_000);
+    (t as { unref?: () => void }).unref?.();
   };
   return {
     get available() { return !("why" in install()); },
@@ -1214,11 +1471,38 @@ export function winFencedSpawner(o: {
     },
   };
 
+  /** The COM block (`win-dcom.ts`), read at every start (a feature update may reset the machine's value, a policy may override it): null when
+   *  the launch list carries the sandbox group's deny first and no policy value is in force, else why a pool command is refused. Read again after
+   *  2 s at most (four `reg query` calls). */
+  async function comBlockProblem(): Promise<string | null> {
+    if (comChecked !== null && Date.now() - comChecked.at < 2_000) return comChecked.problem;
+    let state: DcomState | null = null;
+    try { const t = deps.readFile(dcomStatePath(deps.leasesDir)); state = t === null ? null : (JSON.parse(t) as DcomState); } catch { state = null; }
+    const policy: (string | null)[] = [];
+    const local: (Uint8Array | null)[] = [];
+    let problem: string | null = null;
+    try {
+      for (const spec of DCOM_SPECS) {
+        const pol = await deps.exec(dcomQueryArgs(DCOM_POLICY_KEY, spec.name), { timeoutMs: 15_000 });
+        policy.push(pol.code === 0 && parseRegValue(pol.stdout, spec.name) !== null ? parseRegValue(pol.stdout, spec.name)!.data : null);
+        const loc = await deps.exec(dcomQueryArgs(DCOM_OLE_KEY, spec.name), { timeoutMs: 15_000 });
+        local.push(loc.code === 0 ? regBinary(parseRegValue(loc.stdout, spec.name)) : null);
+      }
+      if (groupNow === undefined && deps.groupSid !== undefined) groupNow = deps.groupSid();
+      problem = dcomProblem(state, { policy, local, currentGroupSid: deps.groupSid === undefined ? undefined : groupNow });
+    } catch (e) { problem = `the COM block couldn't be checked (${e instanceof Error ? e.message : String(e)})`; }
+    comChecked = { at: Date.now(), problem };
+    return problem;
+  }
+
   async function runOne(r: FencedRun): Promise<FencedRunResult> {
     {
       if (r.signal?.aborted) return { kind: "refused", reason: "cancelled before it started" };
       const got = install();
       if ("why" in got) return refuse(got.why);
+      const com = await (deps.comProblem ?? comBlockProblem)();
+      if (com !== null) return refuse(com);
+      await startDuties();
       // Counted before the exclusions' check (the WS7 reviewer's nit): another command's check then sees this one.
       commandsActive++;
       counted.add(r);
@@ -1256,6 +1540,7 @@ export function winFencedSpawner(o: {
       if (!lease.ok) return refuse(lease.reason);
       let runHome: string | null = null;
       let flight: PlanInFlight | null = null;
+      heldNow.add(lease.principal);
       try {
         const drawn = r.sandbox !== undefined ? planFromSettings(r.sandbox) : planFromPolicy(fence, r.who.caller, r.cwd, { ...(o.bots ? { bots: o.bots() } : {}) });
         const session = r.who.caller.kind === "session" ? r.who.caller.sessionId : "shared";
@@ -1400,8 +1685,6 @@ export function winFencedSpawner(o: {
             r.signal?.addEventListener("abort", onAbort, { once: true });
           });
         }
-        /** The account a Windows peer folder's held places were stamped for before the launch (`identityChecked.verify`). */
-        let stampedFirst: string | null = null;
         try {
           mark("grant");
           if (grant.code !== 0) return refuse(`srt-win acl grant exited ${grant.code}: ${(grant.stderr || grant.stdout).trim().slice(0, 400)}`);
@@ -1465,33 +1748,49 @@ export function winFencedSpawner(o: {
             return refuse(`the sandbox account ${lease.principal} is left out (${why})`);
           };
           await usableJournal();
-          const leftover = readJournal(lease.principal);
+          // The stamps an earlier command of this process left on this account (kept until its reset): taken off first, by holder. The heal
+          // below is for a journal with NO such record (an engine that was killed, a launcher cut off): never a command's ordinary path.
+          const hadStanding = standing.has(standKey(lease.principal));
+          if (hadStanding) { await restoreStanding(lease.principal); clearJournal(lease.principal); }
+          const leftover = hadStanding ? null : readJournal(lease.principal);
           if (leftover !== null) {
             const why = await healHere(leftover, "journal");
             if (why !== null) return leaveOut(why);
             clearJournal(lease.principal);
           }
-          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead, denyWrite, env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid });
+          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid });
           if ("refused" in built) return refuse(built.refused);
-          // A Windows peer folder (`identityChecked.verify`): its held places stamped for this command's account FIRST, then
-          // every identity its caller recorded read again, and only then the launch. A rename racing the stamps (a local
-          // command writing the same folder between the record and here) can then never leave the person's entry unstamped
-          // and a decoy stamped: the command is refused instead. The stamp is held by this process, not the launcher (an `acl
-          // restore` in the `finally` below lets it go, and srt-win's recovery does if this process dies); the journal below
-          // still names these paths, as the launcher stamps them per exec too (they are in `denyWrite`).
+          // The stamps are this process's, not the launcher's (`acl stamp --holder-pid`): the launcher takes the denies it stamped per exec
+          // off when it ends, and a process the command left outside its job (a COM server, anything that outlived it) holds the command's
+          // write-restricted token and could then plant a hook or an `.envrc` the person's own tools run. These stay on the person's folders,
+          // for this pool account's SID alone (so the person is unaffected), until the account's reset has ended every process of it, its next
+          // lease, or this process ends (`restoreStanding`). The full list is stamped at every command, not the difference: a folder made
+          // again since (a replaced `.git`) lost its deny with the old object.
+          // A Windows peer folder (`identityChecked.verify`): its held places stamped FIRST, then every identity its caller recorded read
+          // again, and only then the rest and the launch. A rename racing the stamps (a local command writing the same folder between the
+          // record and here) can then never leave the person's entry unstamped and a decoy stamped: the command is refused instead.
+          const standSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
+          if (standSid === null) return refuse("the sandbox account's SID isn't recorded, so the command's held places can't be stamped");
+          const stampNow = (read: readonly string[], write: readonly string[]) => {
+            // Noted BEFORE the stamp: a stamp that half happened is known and taken off.
+            if (!noteStanding(lease.principal, standSid, read, write)) return Promise.resolve({ code: 1, stdout: "", stderr: `more than ${MAX_STAMPED_PATHS} paths would carry this account's stamps` });
+            return holderOp(() => deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", standSid],
+              { stdin: JSON.stringify({ denyRead: [...read], denyWrite: [...write] }), timeoutMs: 120_000 }));
+          };
           const checkedFirst = o.identityChecked;
+          // The paths about to carry this account's stamps, kept until they are taken off.
+          await writeJournal(lease.principal, [...new Set([...(standing.get(standKey(lease.principal))?.paths ?? []), ...checkedFirst?.stamped ?? [], ...denyRead, ...denyWrite])].slice(0, MAX_STAMPED_PATHS));
           if (checkedFirst?.verify !== undefined && checkedFirst.stamped.length > 0) {
-            const sid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
-            if (sid === null) return refuse("the sandbox account's SID isn't recorded, so the folder's held places can't be stamped before the command");
-            stampedFirst = sid;
-            const st = await deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", sid],
-              { stdin: JSON.stringify({ denyRead: [], denyWrite: [...checkedFirst.stamped] }), timeoutMs: 120_000 });
+            const st = await stampNow([], checkedFirst.stamped);
             if (st.code !== 0) return refuse(`the held places in ${checkedFirst.root} couldn't be stamped before the command (srt-win acl stamp exited ${st.code})`);
             const changed = checkedFirst.verify();
             if (changed !== undefined) return refuse(`${changed}, so it didn't run; try it again`);
           }
-          // The paths about to carry this account's per-exec denies, kept until its launcher ends on its own.
-          await writeJournal(lease.principal, [...denyRead, ...denyWrite]);
+          if (denyRead.length > 0 || denyWrite.length > 0) {
+            const st = await stampNow(denyRead, denyWrite);
+            if (st.code !== 0) return refuse(`the command's held places couldn't be stamped (srt-win acl stamp exited ${st.code}: ${(st.stderr || st.stdout).trim().slice(0, 300)})`);
+          }
+          mark("stamp");
           // Rule 7's snapshot: the git places under the roots as they are now.
           const places = gitPlaces(beltRoots);
           const configBefore = snapshotFiles(places.configs);
@@ -1519,7 +1818,6 @@ export function winFencedSpawner(o: {
           // such paths itself (a `git clone` makes `.git\hooks`), dealt with after it as for any command (rule 4's belt).
           // A foreground command has no watch: it lives at most its 10-minute limit, and the next one is planned anew.
           const memberSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
-          let stampedLate = false;
           const fenceWatch = r.onFenceGrew === undefined ? null : (() => {
             const had = new Set(watchedReadDenies(plan.denyRead).map(fold));
             let busy = false, done = false;
@@ -1536,10 +1834,12 @@ export function winFencedSpawner(o: {
                 });
                 if (step.kind === "end") return end();
                 if (step.kind === "none") return;
-                const stamped = await deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", memberSid!],
-                  { stdin: JSON.stringify({ denyRead: step.paths, denyWrite: [] }), timeoutMs: 60_000 });
+                // Noted (and journaled) BEFORE the stamp, as at the command's start: a stamp that half happened is known and taken off. Past the cap it ends the command, as a failed stamp does.
+                if (!noteStanding(lease.principal, memberSid!, step.paths, [])) return end();
+                await writeJournal(lease.principal, [...(standing.get(standKey(lease.principal))?.paths ?? [])]);
+                const stamped = await holderOp(() => deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", memberSid!],
+                  { stdin: JSON.stringify({ denyRead: step.paths, denyWrite: [] }), timeoutMs: 60_000 }));
                 if (stamped.code !== 0) return end();
-                stampedLate = true;
                 for (const x of step.paths) had.add(fold(x));
                 if (process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] ${lease.principal}: stamped late: ${step.paths.map((x) => win32.basename(x)).join(",")}`);
               })().catch(() => end()).finally(() => { busy = false; });
@@ -1548,24 +1848,21 @@ export function winFencedSpawner(o: {
           })();
           const ran = await runCommand({ ...r, env: minimalChildEnv() }, { shell: runShell, argv })
             .finally(() => { if (fenceWatch !== null) clearInterval(fenceWatch); });
-          // What was stamped late is this process's hold for this account: let go now the command has ended.
-          if (stampedLate && memberSid !== null && stampedFirst === null) {
-            await deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", memberSid], { timeoutMs: 120_000 });
-          }
-          // The launcher ended on its own, so it took its per-exec denies off. A command ended from outside (a stop, a time limit) had its
+          // A command ended from outside (a stop, a time limit) had its
           // launcher killed with its job, which never takes them off: its journal stays and the account is READ (and healed only if a deny
           // for it is found) at its next lease. Why a launcher is ever refused entering its folder (`cwd_unusable`, exit 27) is NOT
           // established: a leftover per-account deny was seen together with it in probes 1 and 4, but planting that deny does not make
           // the launcher refuse on a runner, and a refusal was seen on an account nobody had journaled (run 46404066558). Exit 27 itself:
           // the command is run once more on another account (the run loop in `run`).
           // (A launcher that never started stamped nothing.)
+          // The journal stays while the stamps do (they are this process's, kept past the command): it goes when they are taken off.
           const journaledBefore = readJournal(lease.principal) ?? [];
-          if (ran.kind === "exited" || ran.kind === "refused") clearJournal(lease.principal);
           // Refused BY THE LAUNCHER on entering its folder (proven: exit 27, empty stdout, its `cwd_unusable` line last; a command's own
           // exit 27 is its own result and never run again): the account is read first (the clear above removed its journal, so it was
           // read just before), one diagnostic is logged, and only a deny found for it is taken off, now, while its lease is held and its
           // launcher is gone; the run loop goes again. Healed and still refused further on, the refusal stands.
           if (ran.kind === "exited" && launcherNeverStarted(ran.code, ran.stdout, ran.stderr)) {
+            await restoreStanding(lease.principal);
             const why = await healHere(journaledBefore, "refusal");
             if (why !== null) return leaveOut(why);
             suspects.add(r);
@@ -1589,12 +1886,30 @@ export function winFencedSpawner(o: {
             homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
             quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
           mark("belt");
+          const standEntry = standing.get(standKey(lease.principal));
+          if (standEntry !== undefined) {
+            // Late (after the account's reset, up to a minute on): what the person made in that time is theirs, so only a path OWNED by this very
+            // account is put away (a survivor of the command made it); a path whose owner can't be read stays, as does anything the person made.
+            const sid = memberSid;
+            const ownedHere = (x: string): boolean => {
+              if (sid === null) return false;
+              const sddl = deps.sddlOf?.(x) ?? null;
+              return sddl !== null && sddl.toUpperCase().startsWith(`O:${sid.toUpperCase()}`);
+            };
+            standEntry.afterReset = () => {
+              const mine = new Map<string, boolean>();
+              for (const [x, was] of missingFenced) mine.set(x, was || !ownedHere(x));
+              for (const f of [() => quarantineWin(mine, fence.mossHome), () => quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome, {}, ownedHere)]) {
+                const n = f();
+                if (n !== null) console.error(`[win-fence] ${lease.principal}: after its reset: ${n.trim().slice(0, 300)}`);
+              }
+            };
+          }
           return notes.length === 0 ? result : { ...result, stderr: result.stderr + notes.join("") };
         } finally {
-          // What was stamped before the launch (and anything stamped late with it): this process's hold for this account.
-          if (stampedFirst !== null) await deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", stampedFirst], { timeoutMs: 120_000 });
           // The per-session claims end with the last command of this process (`heldGrants`); the persistent roots stay
-          // (only a token carrying a root's capability SID writes there, and only a command whose sandbox names it).
+          // (only a token carrying a root's capability SID writes there, and only a command whose sandbox names it). The account's STAMPS
+          // stay (`restoreStanding`).
           await grantsInTurn(async () => {
             if (--heldGrants.inFlight === 0) await deps.exec(sessionRevokeArgs({ launcher: deps.launcher, sid: grantSid, holderPid: process.pid }), { timeoutMs: 120_000 });
           });
@@ -1606,15 +1921,18 @@ export function winFencedSpawner(o: {
         // Roots a forget left because this command (or another) opened them: tried again now that it ended.
         if (deferredForgets.size > 0) { const keys = [...deferredForgets]; void forgetBehind(keys, (line) => console.error(line)); }
         lease.release();
+        heldNow.delete(lease.principal);
         if (runHome !== null) { try { rmSync(runHome, { recursive: true, force: true }); } catch { /* best effort: it is in the command's own temp */ } }
-        // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM).
+        // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM; it ends every process of the
+        // account and checks that none remains before it writes the new generation). The account's stamps come off then.
         void deps.exec(runResetTaskArgs(deps.ownerSid!), { timeoutMs: 30_000 });
+        restoreAfterReset(lease.principal);
       }
     }
   }
 
   function healAccount(lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
-    o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string }): Promise<string | null> { return healPoolAccount({ deps, fence }, lease, sid, journaled, verify, o); }
+    o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; strict?: boolean }): Promise<string | null> { return healPoolAccount({ deps, fence }, lease, sid, journaled, verify, o); }
   function leaseFresh(leases: LeaseStore, marker: InstallMarker, ownerSid: string) { return leasePoolAccount(deps, leases, marker, ownerSid); }
 }
 
@@ -1637,6 +1955,31 @@ export function aceNaming(sddl: string, sid: string): { text: string; explicitDe
  *  entry (`XA`/`XD`) carries a condition in parentheses of its own, and a quoted string in it may hold a parenthesis too. `[]` when
  *  there is no DACL; null when the list does not parse whole (an unbalanced parenthesis, text between entries), which no caller
  *  judges. The SACL (`S:`) is not read. */
+/** The one kind of entry the journal's PARENT may carry besides the owner's, SYSTEM's and Administrators': an ALLOW entry (`A;`) whose mask,
+ *  written in hex, lies inside FILE_GENERIC_READ|FILE_GENERIC_EXECUTE (0x1200a9: read data, read EAs, execute, read attributes, read control,
+ *  synchronize). So no write, add-file, add-subfolder, delete, delete-child, write-DAC or write-owner bit, and no generic bit left unmapped
+ *  (GENERIC_READ and the like are 0x80000000 and up, outside the mask); a deny entry or one written in letters is refused. */
+export function journalParentReadEntry(entry: string): boolean {
+  // SDDL writes some masks as letters: only FR (FILE_GENERIC_READ, 0x120089) and FX (FILE_GENERIC_EXECUTE, 0x1200a0), both inside the mask, are
+  // accepted, and no other letter right (the letters are not otherwise judged).
+  if (/^A;[A-Z]*;(FR|FX);;;[^;)]+$/.test(entry)) return true;
+  const h = /^A;[A-Z]*;0x([0-9a-fA-F]+);;;[^;)]+$/.exec(entry);
+  return h !== null && (parseInt(h[1]!, 16) & ~0x1200a9) === 0;
+}
+
+/** The owner of the journal's parent, from its SDDL (`O:`): the person, SYSTEM or Administrators; anything else (a sandbox account, an
+ *  unreadable owner) is refused. */
+export function journalOwnerTrusted(sddl: string | null, ownerSid: string): boolean {
+  const o = sddl === null ? null : /^O:(.+?)(?=G:|D:|S:|$)/.exec(sddl)?.[1] ?? null;
+  return o !== null && sddlTrusteeIsTrusted(o, ownerSid);
+}
+
+/** A trustee the journal's folders may name: the person, SYSTEM or Administrators. SDDL writes the machine's built-in Administrator account (RID 500,
+ *  the runner's own user) as the alias `LA`, so `LA` is the person when the person's SID ends in -500. */
+export function sddlTrusteeIsTrusted(trustee: string, ownerSid: string): boolean {
+  return trustee === ownerSid || trustee === "SY" || trustee === "S-1-5-18" || trustee === "BA" || trustee === "S-1-5-32-544" || (trustee === "LA" && /-500$/.test(ownerSid));
+}
+
 export function daclEntries(sddl: string): string[] | null {
   const at = sddl.search(/D:(?=[A-Z]*(?:\(|S:|$))/);
   if (at < 0) return [];
@@ -1693,7 +2036,7 @@ export interface LeaseProof { readonly [leaseBrand]: true; readonly principal: s
  *  refuses. Each path is judged by `spelling.ts` and re-judged right before its own icacls call; a folder swapped for a junction in
  *  that gap is the residual window (icacls `/L` acts on the link itself, not the target: e2e "what the heal rests on"). */
 export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fence: Pick<MossFence, "mossHome" | "home" | "temp"> }, lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
-  o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string }): Promise<string | null> {
+  o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; /** Every journaled path must have been judged and read: the caller clears the journal on a null answer. */ strict?: boolean }): Promise<string | null> {
   const principal = lease.principal;
   if (!issuedProofs.has(lease)) return "that is not a lease proof this engine issued";
   if (!lease.heldNow()) return "its lease isn't held";
@@ -1720,10 +2063,13 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
     for (const x of [raw, win32.dirname(raw)]) if (allowed(x) && !targets.includes(x)) targets.push(x);
     if (targets.length >= 200) break;
   }
+  // A journaled path that was not looked at (outside the roots, a link on the way, past the 200th target, gone) is not known clean.
+  const judged = new Set(targets.map((t) => foldedSpelling(t)));
+  const unjudged = o.strict === true ? journaled.filter((x) => typeof x === "string" && x !== "" && !judged.has(foldedSpelling(x)) && (() => { try { lstatSync(x); return true; } catch { return false; } })()).length : 0;
   // 1. Read, as SDDL from the OS (locale-proof; icacls prints words a non-English Windows may translate): the account's entries on each
   // target, and among them the explicit (not inherited) DENY ones whose trustee is exactly this SID.
   const found: { path: string; entries: string[]; denies: string[] }[] = [];
-  let unread = 0;
+  let unread = unjudged;
   for (const x of targets) {
     const sddl = deps.sddlOf?.(x) ?? null;
     if (sddl === null) { unread++; continue; }
@@ -1747,7 +2093,7 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
     else removed.push(f.path);
   }
   // 3. Verify, and say which case it was.
-  const why = failed ?? await verify();
+  const why = failed ?? (o.strict === true && unread > 0 ? `${unread} path(s) could not be read or judged` : await verify());
   const leftover = found.some((f) => f.denies.length > 0);
   const lead = o.cause === "journal" ? "found with" : "refused with";
   const verdict = !leftover ? `${lead} NO leftover deny: cause unknown${unread > 0 ? ` (${unread} paths could not be read)` : ""}${why === null ? "; a launch as it starts" : `; ${why}`}`
