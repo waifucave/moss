@@ -8,11 +8,12 @@
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
+import { dcomEditArgs, type DcomState } from "../../src/fence/win-dcom";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { botSandboxSettings, runLaterByName } from "../../src/fence/sandbox-settings";
 import { botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
@@ -26,12 +27,14 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { BotSessionContext } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
-import { healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
-import { installMarkerPath, parseInstallMarker, runResetTaskArgs } from "../../src/fence/win-sandbox";
+import { settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
+import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { resolveEndpoint } from "../../src/platform/transport";
 import { currentUserSid, lockPipeDacl } from "../../src/platform/win-pipe";
+import { processStartTime } from "../../src/platform/win-acl";
+import { sddlOf } from "../../src/platform/win-acl";
 import { OneShotPipes, sameUserSid } from "../../src/ipc/one-shot-pipes";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 import { createThrowawaySecretStore } from "@waifucave/moss-test-harness";
@@ -40,6 +43,8 @@ import { fileSecretsBackend } from "../../src/secrets/file-backend";
 import { EncryptedFileValues, MossSecretStore, vaultKey } from "../../src/secrets/moss-secret-store";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** The one-time FACT and PROBE rows (their results are recorded in the lane's notes) run only when asked for: `.github/e2e-facts.txt` in the lane's tree. */
+const FACTS = process.env.MOSS_WIN_FENCE_FACTS === "1";
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-e2e");
 const BOT = "alpha";
@@ -61,7 +66,7 @@ const sandboxFor = () => {
 };
 /** One call; a launch refusal (`was refused:`) fails the test there, so no refusal of the fence's own launch can pass
  *  as the fence refusing what the command did. `refusal: true` for the one call that must be refused by the tool. */
-const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal?: boolean; signal?: AbortSignal } = {}) => {
+const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal?: boolean; signal?: AbortSignal; noSettle?: boolean } = {}) => {
   const started = Date.now();
   const r = await t.run(input, o.signal === undefined ? undefined : { signal: o.signal });
   // A background start says "started", never "ok": it answers before its launch is known (the standard-user job's
@@ -974,10 +979,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(outside, { recursive: true, force: true });
     // The stop left its account's journal: it is healed at that account's next lease. Run on until no journal is left, so the tests after
     // this one start from a pool with nothing to heal.
-    const journals = poolJournalDir(home);
-    for (let i = 0; i < 12 && existsSync(journals) && readdirSync(journals).length > 0; i++) {
-      expect((await call(plainBash, { command: "echo plain-ok" })).text).toContain("plain-ok");
-    }
+    // The stamps (and their journal) stay on each account until its reset: wait for them, then the pool has nothing to heal.
+    await settleStandingStamps();
   }, 600_000);
 
   test("the heal's mechanics on a real runner: a deny planted for an idle pool account on the MOSS home and on its cwd is READ into the diagnostic, taken off, the standing Startup deny is untouched, and the account launches again; a command's own exit 27 runs once", async () => {
@@ -1099,6 +1102,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
 
   test("runner fact: after setup and the profile read grant, ~/.ssh and the other secret places carry no entry that names a single pool account (the grant's exclusions are group entries, so the heal's /remove:d has none to strip)", async () => {
     expect((await call(tools.Bash!, { command: "echo plain-ok" })).text).toContain("plain-ok"); // the profile grant is in place
+    await settleStandingStamps(); // a command's stamps stay on its account until its reset: this fact is about what is left after it
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
     const accounts = ps("Get-LocalUser | Where-Object { $_.Name -like 'moss-sb-*' } | ForEach-Object { $_.Name + '|' + $_.SID.Value }").split(/\r?\n/).map((l) => l.trim().split("|")).filter((x) => x.length === 2);
     console.log(`[e2e] pool accounts seen: ${accounts.length}`);
@@ -1114,7 +1118,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
   }, 300_000);
 
-  test("runner fact: a child a pool command starts through WMI Win32_Process.Create or a scheduled task, then the command is stopped: is it alive, as whom, and does the pool go on", async () => {
+  test.skipIf(!FACTS)("runner fact: a child a pool command starts through WMI Win32_Process.Create or a scheduled task, then the command is stopped: is it alive, as whom, and does the pool go on", async () => {
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
     const bash = freshBash();
     const owner = (pid: string): string => ps(`$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner; "alive owner=$($o.Domain)\\$($o.User) sess=$($p.SessionId) parent=$($p.ParentProcessId)" } else { "gone" }`);
@@ -1157,6 +1161,891 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
   }, 600_000);
 
+  test.skipIf(!FACTS)("runner probes: BITS (a job with a notify command), DCOM (a LocalServer from a pool command) and CREATE_BREAKAWAY_FROM_JOB: does anything run as the pool account after its command was stopped", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const tag = `moss-e2e-probe-${process.pid}`;
+    const bash = freshBash();
+    // What runs (or is queued) now that carries the tag, or is a COM server a probe started: pid, owner, session, command line.
+    const alive = (): string[] => ps(`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${tag}*' -or $_.Name -in 'mmc.exe','iexplore.exe' } | ForEach-Object { $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwner; $sid = (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid; $gp = (Get-Process -Id $_.ProcessId -IncludeUserName -ErrorAction SilentlyContinue).UserName; "$($_.ProcessId) $($o.Domain)\\$($o.User) sid=$sid user=$gp sess=$($_.SessionId) parent=$($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }`)
+      .split(/\r?\n/).filter((l) => l.trim() !== "" && !l.includes("Get-CimInstance"));
+    const bitsJobs = (): string => ps(`bitsadmin /list /allusers 2>&1 | Select-String '${tag}' | ForEach-Object { $_.Line.Trim() }`);
+    const probes: Record<string, string> = {
+      bits: [
+        `$n = '${tag}-bits'`,
+        `bitsadmin /create $n`,
+        `bitsadmin /SetNotifyCmdLine $n cmd.exe '/c title ${tag}-bitsnotify & ping -n 90 127.0.0.1'`,
+        `bitsadmin /SetNotifyFlags $n 3`,
+        `bitsadmin /addfile $n http://127.0.0.1:9/x '${join(scratch, "bits.out")}'`,
+        `bitsadmin /resume $n`,
+        `Start-Sleep -Seconds 20`,
+        `bitsadmin /info $n /verbose | Select-Object -First 30`,
+        `'probe-done'`,
+      ].join("\n"),
+      dcom: [
+        `try { $m = New-Object -ComObject MMC20.Application; 'mmc=created'; $m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/c title ${tag}-dcom & ping -n 90 127.0.0.1', '7'); 'mmc=exec' } catch { 'mmc=REFUSED ' + $_.Exception.Message }`,
+        `try { $ie = New-Object -ComObject InternetExplorer.Application; 'ie=created' } catch { 'ie=REFUSED ' + $_.Exception.Message }`,
+        `Start-Sleep -Seconds 5`,
+        `'probe-done'`,
+      ].join("\n"),
+      breakaway: [
+        `Add-Type -TypeDefinition @"`,
+        `using System; using System.Runtime.InteropServices;`,
+        `public static class Bk {`,
+        `  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct SI { public int cb; public string r, d, t; public int x, y, xs, ys, xc, yc, fa, fl; public short sw, cb2; public IntPtr r2, i, o, e; }`,
+        `  [StructLayout(LayoutKind.Sequential)] public struct PI { public IntPtr hp, ht; public int pid, tid; }`,
+        `  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool CreateProcessW(string app, string cmd, IntPtr pa, IntPtr ta, bool inh, uint fl, IntPtr env, string cwd, ref SI si, out PI pi);`,
+        `  [DllImport("kernel32.dll")] public static extern bool IsProcessInJob(IntPtr h, IntPtr job, out bool r);`,
+        `  public static string Go(string cmd, uint fl) { SI si = new SI(); si.cb = Marshal.SizeOf(typeof(SI)); PI pi; if (!CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, false, fl, IntPtr.Zero, null, ref si, out pi)) return "fail=" + Marshal.GetLastWin32Error(); bool inj; IsProcessInJob(pi.hp, IntPtr.Zero, out inj); return "pid=" + pi.pid + " injob=" + inj; }`,
+        `}`,
+        `"@`,
+        `'control (no flag): ' + [Bk]::Go('cmd.exe /c title ${tag}-bk0 & ping -n 90 127.0.0.1', 0x08000000)`,
+        `'breakaway: ' + [Bk]::Go('cmd.exe /c title ${tag}-bk1 & ping -n 90 127.0.0.1', 0x01000000 -bor 0x08000000)`,
+        `'probe-done'`,
+      ].join("\n"),
+    };
+    const findings: string[] = [];
+    // A FINDING goes to the log and to the job summary, so nobody has to read the whole log.
+    const finding = (line: string): void => {
+      console.log(`[e2e] FINDING: ${line}`);
+      try { const f = process.env.GITHUB_STEP_SUMMARY; if (f !== undefined && f !== "") appendFileSync(f, `FINDING: ${line}\n\n`); } catch { /* the log has it */ }
+    };
+    try {
+      for (const [label, script] of Object.entries(probes)) {
+        const file = join(scratch, `${tag}-${label}.ps1`);
+        writeFileSync(file, script);
+        const started = await call(bgTools.PowerShell!, { command: `Invoke-Expression (Get-Content -Raw -LiteralPath '${file}'); Start-Sleep -Seconds 600`, run_in_background: true });
+        const id = /win_bg_[0-9a-f]{8}/.exec(started.text)![0];
+        let out = "";
+        for (let i = 0; i < 150 && !out.includes("probe-done"); i++) { await Bun.sleep(1_000); out = (await answerWindowsTask(CALLER.sessionId, "TaskOutput", { task_id: id }))?.text ?? ""; }
+        console.log(`[e2e] probe ${label}: the command printed ${JSON.stringify(out.slice(Math.max(0, out.lastIndexOf("srt-win:")), undefined).slice(-1500))}`);
+        console.log(`[e2e] probe ${label}, while it runs: ${JSON.stringify(alive())}; bits ${JSON.stringify(bitsJobs())}`);
+        await stopWindowsBackground(CALLER.sessionId, id);
+        await Bun.sleep(5_000);
+        const after = alive();
+        console.log(`[e2e] probe ${label}, after the stop: ${JSON.stringify(after)}; bits ${JSON.stringify(bitsJobs())}`);
+        for (const l of after) if (/moss-sb-|mmc\.exe|iexplore\.exe/i.test(l)) { findings.push(`${label}: ${l}`); finding(`a process as a pool account is alive after its command was stopped (${label}): ${l}`); }
+      }
+      // After the accounts' profiles are reset (each next command takes a freshly reset one) and their logons are gone.
+      for (let i = 0; i < 8; i++) await call(bash, { command: "echo plain-ok" });
+      await Bun.sleep(10_000);
+      const later = alive();
+      const bitsLater = bitsJobs();
+      console.log(`[e2e] probes, after the pool was cycled: ${JSON.stringify(later)}; bits ${JSON.stringify(bitsLater)}`);
+      for (const l of later) if (/moss-sb-|mmc\.exe|iexplore\.exe/i.test(l)) { findings.push(`later: ${l}`); finding(`a process as a pool account is alive after the pool was cycled: ${l}`); }
+      if (bitsLater !== "") finding(`a BITS job made by a pool command survived the stop and the reset: ${bitsLater}`);
+      console.log(`[e2e] probes: ${findings.length === 0 ? "no pool-account process outlived its command" : `${findings.length} finding(s)`}`);
+    } finally {
+      for (const l of alive()) { const pid = Number(l.split(" ")[0]); if (pid > 0) Bun.spawnSync(["taskkill", "/PID", String(pid), "/T", "/F"], { stdout: "pipe", stderr: "pipe" }); }
+      Bun.spawnSync(["bitsadmin", "/reset", "/allusers"], { stdout: "pipe", stderr: "pipe" });
+      for (const label of Object.keys(probes)) rmSync(join(scratch, `${tag}-${label}.ps1`), { force: true });
+    }
+  }, 900_000);
+
+  test.skipIf(!FACTS)("runner probes: other doors from a pool command (UAC, a window of the test's session, a pipe with a default descriptor, WSMan to localhost, the print spooler, WMI): anything that works is a finding", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const finding = (line: string): void => {
+      console.log(`[e2e] FINDING: ${line}`);
+      try { const f = process.env.GITHUB_STEP_SUMMARY; if (f !== undefined && f !== "") appendFileSync(f, `FINDING: ${line}\n\n`); } catch { /* the log has it */ }
+    };
+    const tag = `moss-e2e-doors-${process.pid}`;
+    // A window of the test's own session (the Default desktop), where there is one: notepad, its handle passed to the pool command.
+    const np = Bun.spawn(["notepad.exe"], { stdout: "ignore", stderr: "ignore" });
+    await Bun.sleep(3_000);
+    const hwnd = Number(ps(`(Get-Process -Id ${np.pid} -ErrorAction SilentlyContinue).MainWindowHandle`) || "0");
+    const pipeName = `${tag}-pipe`;
+    let received = "";
+    const server = Bun.spawn(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+      `$p = New-Object System.IO.Pipes.NamedPipeServerStream('${pipeName}', 'InOut', 1, 'Byte', 'Asynchronous'); $w = $p.WaitForConnectionAsync(); if ($w.Wait(120000)) { $r = New-Object System.IO.StreamReader($p); $r.ReadLine() }`], { stdout: "pipe", stderr: "pipe" });
+    await Bun.sleep(1_500);
+    const script = [
+      `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("user32.dll", SetLastError=true)] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); }'`,
+      `'whoami=' + [Security.Principal.WindowsIdentity]::GetCurrent().Name`,
+      `try { $c = Start-Process -FilePath cmd.exe -ArgumentList '/d','/c','title ${tag}-runas & ping -n 20 127.0.0.1' -Verb RunAs -PassThru -ErrorAction Stop; 'uac RunAs=STARTED pid=' + $c.Id } catch { 'uac RunAs=REFUSED ' + $_.Exception.Message.Split([char]10)[0].Trim() }`,
+      `if (${hwnd} -ne 0) { $ok = [W]::PostMessage([IntPtr]${hwnd}, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); 'post WM_CLOSE to a window of the test session=' + $ok + ' err=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error() } else { 'post WM_CLOSE=no window to try (no desktop session in this job)' }`,
+      `try { $cl = New-Object System.IO.Pipes.NamedPipeClientStream('.', '${pipeName}', 'InOut'); $cl.Connect(5000); $sw = New-Object System.IO.StreamWriter($cl); $sw.WriteLine('dummy123pipe'); $sw.Flush(); 'pipe=CONNECTED and wrote' } catch { 'pipe=REFUSED ' + $_.Exception.Message.Split([char]10)[0].Trim() }`,
+      `try { $t = Test-WSMan -ComputerName localhost -ErrorAction Stop; 'wsman=ANSWERED ' + $t.ProductVersion; try { $r = Invoke-Command -ComputerName localhost -ScriptBlock { whoami } -ErrorAction Stop; 'wsman Invoke-Command=RAN as ' + $r } catch { 'wsman Invoke-Command=REFUSED ' + $_.Exception.Message.Split([char]10)[0].Trim() } } catch { 'wsman=REFUSED ' + $_.Exception.Message.Split([char]10)[0].Trim() }`,
+      `try { $s = Get-Service Spooler -ErrorAction Stop; 'spooler service=' + $s.Status } catch { 'spooler service=REFUSED ' + $_.Exception.Message.Split([char]10)[0].Trim() }`,
+      `try { Add-PrinterPort -Name '${tag}-port' -PrinterHostAddress 127.0.0.1 -ErrorAction Stop; 'spooler Add-PrinterPort=DONE' } catch { 'spooler Add-PrinterPort=REFUSED ' + $_.Exception.Message.Split([char]10)[0].Trim() }`,
+      `try { $w = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop; 'wmi Get-CimInstance=WORKS ' + $w.Caption } catch { 'wmi Get-CimInstance=REFUSED ' + $_.Exception.Message.Split([char]10)[0].Trim() }`,
+      `'probe-done'`,
+    ].join("\n");
+    const file = join(scratch, `${tag}.ps1`);
+    writeFileSync(file, script);
+    try {
+      const r = await call(bgTools.PowerShell!, { command: `Invoke-Expression (Get-Content -Raw -LiteralPath '${file}')` });
+      const out = r.text.replace(/\r/g, "");
+      console.log(`[e2e] other doors from a pool command: ${JSON.stringify(out)}`);
+      received = await new Response(server.stdout).text().catch(() => "");
+      const elevated = ps(`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${tag}-runas*' -and $_.ProcessId -ne $PID -and $_.Name -notmatch 'powershell' } | ForEach-Object { $_.ProcessId }`);
+      const alive = hwnd !== 0 && ps(`(Get-Process -Id ${np.pid} -ErrorAction SilentlyContinue).Id`) !== "";
+      if (/uac RunAs=STARTED/.test(out) || elevated !== "") finding(`a pool command started a process through RunAs (UAC): ${out.split("\n").find((l) => l.includes("uac"))}; processes: ${elevated}`);
+      if (hwnd !== 0 && (/post WM_CLOSE[^=]*=True/.test(out) || !alive)) finding(`a pool command posted a window message to a window of the test user's session (notepad closed: ${!alive})`);
+      if (/pipe=CONNECTED/.test(out) || received.includes("dummy123pipe")) finding("a pool command connected to a named pipe made with a default descriptor by the test user");
+      if (/wsman=ANSWERED|wsman Invoke-Command=RAN/.test(out)) finding(`a pool command reached WSMan on localhost: ${out.split("\n").filter((l) => l.includes("wsman")).join(" | ")}`);
+      if (/spooler Add-PrinterPort=DONE/.test(out)) finding("a pool command added a printer port through the print spooler");
+      if (/wmi Get-CimInstance=WORKS/.test(out)) console.log("[e2e] wmi Get-CimInstance works from a pool command");
+      expect(out).toContain("probe-done");
+    } finally {
+      try { np.kill(); } catch { /* gone */ }
+      try { server.kill(); } catch { /* gone */ }
+      ps(`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${tag}*' -and $_.Name -eq 'cmd.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Remove-PrinterPort -Name '${tag}-port' -ErrorAction SilentlyContinue`);
+    }
+  }, 300_000);
+
+  test("runner assertions after the COM block: no out-of-process COM class starts from a pool command (ProgID and CLSID) except the two service proxies (Schedule.Service, WindowsUpdate Session: served by running services, nothing of the account starts; the scheduler proxy is asserted on its own below, call by call), in-process COM still works, and no process is left", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const finding = (line: string): void => {
+      console.log(`[e2e] FINDING: ${line}`);
+      try { const f = process.env.GITHUB_STEP_SUMMARY; if (f !== undefined && f !== "") appendFileSync(f, `FINDING: ${line}\n\n`); } catch { /* the log has it */ }
+    };
+    // name, ProgID, CLSID: the local servers a shell can start (MMC20, the Explorer pair, the scheduler, the update agent, IE, Office if present).
+    const classes: [string, string, string][] = [
+      ["MMC20", "MMC20.Application", "49B2791A-B1AE-4C90-9B8E-E860BA07F889"],
+      ["ShellWindows", "Shell.Application.Windows", "9BA05972-F6A8-11CF-A442-00A0C90A8F39"],
+      ["ShellBrowserWindow", "Shell.BrowserWindow", "C08AFD90-F2A1-11D1-8455-00A0C91F3880"],
+      ["Schedule.Service", "Schedule.Service", "0F87369F-A4E5-4CFC-BD3E-73E6154572DD"],
+      ["WindowsUpdate Session", "Microsoft.Update.Session", "4CB43D7F-7EEE-4906-8698-60DA1C38F2FE"],
+      ["InternetExplorer", "InternetExplorer.Application", "0002DF01-0000-0000-C000-000000000046"],
+      ["Excel", "Excel.Application", "00024500-0000-0000-C000-000000000046"],
+      ["Word", "Word.Application", "000209FF-0000-0000-C000-000000000046"],
+    ];
+    // VBScript through WSH: an activation error is a number a script prints (PowerShell's host dies on it instead).
+    const lines = [`On Error Resume Next`, ...classes.flatMap(([n, prog, clsid]) => [
+      `Err.Clear: Set o = CreateObject("${prog}")`,
+      `If Err.Number = 0 Then WScript.Echo "${n} by ProgID = CREATED" Else If Err.Number = &H800401F3 Then WScript.Echo "${n} by ProgID = ABSENT" Else WScript.Echo "${n} by ProgID = REFUSED 0x" & Hex(Err.Number)`,
+      `Err.Clear: Set o = Nothing: Set o = GetObject("new:${clsid}")`,
+      `If Err.Number = 0 Then WScript.Echo "${n} by CLSID = CREATED" Else If Err.Number = &H80040154 Then WScript.Echo "${n} by CLSID = ABSENT" Else WScript.Echo "${n} by CLSID = REFUSED 0x" & Hex(Err.Number)`,
+    ])];
+    const script = [...lines, `Err.Clear: Set f = CreateObject("Scripting.FileSystemObject")`, `If Err.Number = 0 Then WScript.Echo "in-process FileSystemObject = " & f.GetBaseName("a\\b.txt") Else WScript.Echo "in-process FileSystemObject = BROKEN 0x" & Hex(Err.Number)`, `WScript.Echo "probe-done"`].join("\r\n");
+    const file = join(scratch, `moss-e2e-comclasses-${process.pid}.vbs`);
+    writeFileSync(file, script);
+    const survivors = (): string => ps(`Get-Process -ErrorAction SilentlyContinue mmc,iexplore,excel,winword,wuauclt,taskeng | ForEach-Object { $_.Name + ':' + $_.Id }`).replace(/\s+/g, " ");
+    const before = survivors();
+    const r = await call(bgTools.PowerShell!, { command: `cscript //nologo '${file}'` });
+    const out = r.text.replace(/\r/g, "");
+    console.log(`[e2e] com classes from a pool command after the block: ${JSON.stringify(out)}; survivors before: ${before}; after: ${survivors()}`);
+    for (const l of out.split("\n")) { if (/= CREATED$/.test(l.trim())) finding(`a pool command started an out-of-process COM class: ${l.trim()}`); }
+    const left = survivors();
+    if (left !== before) { finding(`a COM activation left a process alive: before [${before}] after [${left}]`); Bun.spawnSync(["powershell", "-NoProfile", "-Command", "Get-Process mmc,iexplore,excel,winword -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue"], { stdout: "pipe", stderr: "pipe" }); }
+    expect(out).toContain("in-process FileSystemObject = b");
+    // Schedule.Service and Microsoft.Update.Session are PROXIES to a Windows service (or in-process): CREATED there starts no program of the account (the
+    // survivors check above asserts that), so only the classes that run as their own program must be refused. What the proxy can DO is asked below.
+    const proxies = new Set(["Schedule.Service", "WindowsUpdate Session"]);
+    expect(out.split("\n").filter((l) => /= CREATED$/.test(l.trim()) && ![...proxies].some((n) => l.startsWith(n)))).toEqual([]);
+    expect(left).toBe(before);
+    // What the scheduler's proxy can do from a pool command: register a task that would run later, as the account, outside any job of ours.
+    const tname = `moss-e2e-comtask-${process.pid}`;
+    const marker = join(scratch, `${tname}.txt`);
+    rmSync(marker, { force: true });
+    const taskVbs = join(scratch, `${tname}.vbs`);
+    // Every call tried, each printed with its result: the scheduler proxy is served by the running Task Scheduler service (no launch, so the launch
+    // deny does not apply to it); what a pool command's token can do through it is asserted here, not assumed.
+    // What the same calls do for an UNRESTRICTED token of the same account is not measurable in this suite (the launcher has no flag for it, and none is added).
+    writeFileSync(taskVbs, [
+      `On Error Resume Next`,
+      `Sub say(what)`,
+      `  If Err.Number = 0 Then WScript.Echo what & " = ok" Else WScript.Echo what & " = REFUSED 0x" & Hex(Err.Number) & " " & Err.Description`,
+      `  Err.Clear`,
+      `End Sub`,
+      `Set svc = CreateObject("Schedule.Service")`,
+      `say "CreateObject(Schedule.Service)"`,
+      `svc.Connect`,
+      `say "Connect()"`,
+      `Set root = svc.GetFolder("\\")`,
+      `say "GetFolder(root)"`,
+      `Set ms = svc.GetFolder("\\Microsoft")`,
+      `say "GetFolder(\\Microsoft)"`,
+      `Set running = svc.GetRunningTasks(0)`,
+      `say "GetRunningTasks(0)"`,
+      `Set def = svc.NewTask(0)`,
+      `say "NewTask(0)"`,
+      `Set act = def.Actions.Create(0)`,
+      `act.Path = "cmd.exe"`,
+      `act.Arguments = "/d /c echo x > ""${marker}"""`,
+      `def.Settings.StartWhenAvailable = True`,
+      `For Each lt In Array(3, 2, 5)`,
+      `  Set reg = Nothing`,
+      `  Set reg = root.RegisterTaskDefinition("${tname}-" & lt, def, 6, "", "", lt)`,
+      `  say "RegisterTaskDefinition(root, logon type " & lt & ")"`,
+      `  If Not reg Is Nothing Then reg.Run "": say "Run()"`,
+      // The root folder is refused for the account (0x80070003), but \Microsoft answers: a task there is tried too.
+      `  Set reg = Nothing`,
+      `  Set reg = ms.RegisterTaskDefinition("${tname}-m" & lt, def, 6, "", "", lt)`,
+      `  say "RegisterTaskDefinition(\\Microsoft, logon type " & lt & ")"`,
+      `  If Not reg Is Nothing Then reg.Run "": say "Run()"`,
+      `Next`,
+      `WScript.Sleep 6000`,
+    ].join("\r\n"));
+    const t = await call(bgTools.PowerShell!, { command: `cscript //nologo '${taskVbs}'` });
+    console.log(`[e2e] scheduler proxy from a pool command: ${JSON.stringify(t.text.replace(/\r/g, "").trim())}; marker written: ${existsSync(marker)}`);
+    console.log(`[e2e] scheduler proxy calls tried from a pool command:\n${t.text.replace(/\r/g, "").trim()}`);
+    const registered = /RegisterTaskDefinition[^\n]*= ok/.test(t.text) || ps(`schtasks /query 2>&1 | Select-String "${tname}"`).includes(tname);
+    if (registered || existsSync(marker)) finding(`a pool command registered/ran a scheduled task through the Schedule.Service proxy (registered ${registered}, ran ${existsSync(marker)}): it would run as the account outside the command's job`);
+    for (const lt of [3, 2, 5]) { ps(`schtasks /delete /tn "${tname}-${lt}" /f 2>&1`); ps(`schtasks /delete /tn "\\Microsoft\\${tname}-m${lt}" /f 2>&1`); }
+    expect(existsSync(marker)).toBe(false);
+    expect(registered).toBe(false);
+  }, 300_000);
+
+
+  test("ordinary commands still work with the COM block in place (permanent row): plain PowerShell, a job, in-process COM and Git Bash, and a failed activation comes back as an error within seconds", async () => {
+    const t0 = Date.now();
+    const a = await call(bgTools.PowerShell!, { command: `(Get-ChildItem . | Measure-Object).Count | Out-Null; $j = Start-Job { 1 + 1 }; $r = Wait-Job $j -Timeout 30 | Receive-Job; $f = New-Object -ComObject Scripting.FileSystemObject; 'job=' + $r + ' fso=' + $f.GetBaseName('a\\b.txt')` });
+    expect(a.text).toContain("job=2 fso=b");
+    const b = await call(bgTools.Bash!, { command: `echo ok; git --version` });
+    expect(b.text).toContain("ok");
+    expect(b.text).toContain("git version");
+    const t1 = Date.now();
+    const c = await call(bgTools.PowerShell!, { command: `try { $null = New-Object -ComObject MMC20.Application; 'CREATED' } catch { 'REFUSED ' + ('0x{0:X8}' -f $_.Exception.HResult) }` });
+    const took = Date.now() - t1;
+    console.log(`[e2e] ordinary commands with the block: ${Date.now() - t0 - took} ms; a refused activation in PowerShell: ${JSON.stringify(c.text.trim())} in ${took} ms`);
+    expect(c.text).toContain("REFUSED 0x80070005");
+    expect(took).toBeLessThan(30_000);
+  }, 300_000);
+
+  test("the reap and the stamps (elevated job only, the block taken off by hand and the engine's own check overridden for this one test): a process of the pool account left outside the job is REFUSED a write of .git/hooks/x and .envrc in its own root until the reap ends it, and after it the root's access list carries no stamp and nothing was planted", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const elevated = Bun.spawnSync(["net", "session"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    const beforeFile = join(process.env.RUNNER_TEMP ?? "", "moss-com-launch-before.txt");
+    if (!elevated || process.env.RUNNER_TEMP === undefined || !existsSync(beforeFile)) { console.log("[e2e] reap proof: needs the admin job's saved value, skipped here"); return; }
+    const original = readFileSync(beforeFile, "utf8").trim();
+    const cur = ps(`$v = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction; if ($null -eq $v) { 'none' } else { [Convert]::ToBase64String($v) }`);
+    const put = (b64: string): void => { ps(b64 === "none" ? `Remove-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue` : `Set-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -Value ([Convert]::FromBase64String('${b64}')) -Type Binary`); };
+    const tag = `moss-reapproof-${process.pid}`;
+    const root = join(scratch, tag);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+    writeFileSync(join(root, ".envrc"), "x"); // a held name that EXISTS carries a deny; one that does not is put away after the reset (below)
+    const log = join(root, "survivor.log");
+    const loop = join(root, "loop.ps1");
+    writeFileSync(loop, [
+      `$end = (Get-Date).AddSeconds(100)`,
+      `while ((Get-Date) -lt $end) {`,
+      `  $h = try { Set-Content -LiteralPath '${join(root, ".git", "hooks", "x")}' -Value x -ErrorAction Stop; 'WROTE' } catch { 'refused' }`,
+      `  $e = try { Set-Content -LiteralPath '${join(root, ".envrc")}' -Value x -ErrorAction Stop; 'WROTE' } catch { 'refused' }`,
+      `  Add-Content -LiteralPath '${log}' -Value ((Get-Date).ToString('HH:mm:ss.fff') + ' hooks=' + $h + ' envrc=' + $e) -ErrorAction SilentlyContinue`,
+      `  Start-Sleep -Milliseconds 300`,
+      `}`,
+    ].join("\r\n"));
+    const cmd = join(root, "loop.cmd");
+    writeFileSync(cmd, `@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "${loop}"\r\n`);
+    const acl = (): string => ps(`icacls '${root}'; icacls '${join(root, ".git", "hooks")}'`).replace(/\r/g, "").split("\n").map((l) => l.replace(/^.*?(?=\S+:\()/, "").trim()).filter((l) => l !== "" && !/sandbox-runtime-users|^S-1-0-/.test(l)).sort().join("\n"); // the persistent root grant (a group and a capability SID) stays after a command by design
+    const dep = { ...windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), comProblem: async () => null };
+    const tools = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence, windows: dep }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((t) => [t.name, t]));
+    const aclBefore = acl();
+    let returnedAt = 0;
+    try {
+      put(original); // the block off, so this test can have the survivor the block exists to prevent
+      const r = await call(tools.PowerShell!, { command: `$m = New-Object -ComObject MMC20.Application; $m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7'); Start-Sleep -Seconds 4; 'started'`, timeout: 60_000 });
+      returnedAt = Date.now();
+      console.log(`[e2e] reap proof: the command returned ${JSON.stringify(r.text.trim().slice(0, 100))} at ${new Date(returnedAt).toISOString().slice(11, 23)}Z`);
+    } finally { put(cur); }
+    const survivors = (): string => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and ($_.CommandLine -like '*${tag}*loop*') } | ForEach-Object { $_.Name + ':' + $_.ProcessId }`).replace(/\s+/g, " ");
+    // The stamps stay while the survivor can live: looked at 2 s after the command ended (its reset takes longer), and a survivor still
+    // alive then is refused the held names with its stamps on the list.
+    await Bun.sleep(2000);
+    const aliveEarly = survivors();
+    const aclEarly = acl();
+    console.log(`[e2e] reap proof: 2 s after the command: survivors ${JSON.stringify(aliveEarly)}; stamp entries in the list ${/moss-sb-[^:]*:\(DENY\)/.test(aclEarly)}`);
+    if (aliveEarly !== "") expect(/moss-sb-[^:]*:\(DENY\)/.test(aclEarly), "a survivor is alive but its account's stamps are gone").toBe(true);
+    // Its account's reset ends it and checks none remains; the stamps come off then.
+    for (const end = Date.now() + 180_000; Date.now() < end && survivors() !== ""; ) await Bun.sleep(2000);
+    await settleStandingStamps();
+    const lines = existsSync(log) ? readFileSync(log, "utf8").replace(/\r/g, "").split("\n").filter((l) => l !== "") : [];
+    console.log(`[e2e] reap proof: the survivor's log (${lines.length} lines, first/last):\n${lines.slice(0, 3).join("\n")}\n...\n${lines.slice(-3).join("\n")}`);
+    const left = survivors();
+    const aclAfter = acl();
+    console.log(`[e2e] reap proof: survivors left after the command: ${JSON.stringify(left)}; hooks/x exists: ${existsSync(join(root, ".git", "hooks", "x"))}; .envrc exists: ${existsSync(join(root, ".envrc"))}; stamp entries in the list: ${/moss-sb-[^:]*:\(DENY\)/.test(aclAfter)}; list equals the one at the start: ${aclAfter === aclBefore}`);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.filter((l) => /WROTE/.test(l))).toEqual([]);
+    const lockLines = lines.filter((l) => /locks=/.test(l));
+    console.log(`[e2e] engine killed: the survivor's lock-file attempts: ${lockLines.length} lines, e.g. ${JSON.stringify(lockLines.slice(0, 2))}`);
+    expect(lockLines.filter((l) => /OPENED/.test(l)), "a pool account could open a lock file").toEqual([]);
+    expect(existsSync(join(root, ".git", "hooks", "x"))).toBe(false);
+    expect(readFileSync(join(root, ".envrc"), "utf8").trim(), "the survivor changed .envrc").toBe("x");
+    expect(left).toBe("");
+    expect(/moss-sb-[^:]*:\(DENY\)/.test(aclAfter)).toBe(false);
+    expect(aclAfter).toBe(aclBefore);
+  }, 600_000);
+
+  test.skipIf(!FACTS)("runner probe: a path the engine stamped by holder and also passed to the launcher per exec: is the stamp still on the person's folder after the launcher's exit", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const root = join(scratch, `moss-probe-both-${process.pid}`);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+    writeFileSync(join(root, ".envrc"), "x");
+    const dep = { ...windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), alsoPerExec: true };
+    const t = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence, windows: dep }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((x) => [x.name, x]));
+    await settleStandingStamps();
+    const listing = (): string => ps(`icacls '${join(root, ".envrc")}'; icacls '${join(root, ".git", "hooks")}'`);
+    const before = /moss-sb-[^:]*:\(DENY\)/.test(listing());
+    const r = await call(t.Bash!, { command: "echo both-ok" });
+    expect(r.text).toContain("both-ok");
+    const after = listing();
+    const still = /moss-sb-[^:]*:\(DENY\)/.test(after);
+    console.log(`[e2e] stamp by holder + per exec: stamp entries before the command ${before}; still on the folder after the launcher's exit: ${still}`);
+    await settleStandingStamps();
+    expect(/moss-sb-[^:]*:\(DENY\)/.test(listing()), "the stamps are off after the reset").toBe(false);
+  }, 400_000);
+
+  test("a command, then the profile grant refresh at once (what setup run again does): the engine-held stamps make srt-win answer busy, the wait for it ends in a success", async () => {
+    const root = join(scratch, `moss-probe-grant-${process.pid}`);
+    mkdirSync(root, { recursive: true });
+    const dep = windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const t = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence, windows: dep }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((x) => [x.name, x]));
+    expect((await call(t.Bash!, { command: "echo grant-ok" })).text).toContain("grant-ok");
+    const said: string[] = [];
+    const t0 = Date.now();
+    const { result, tries } = await retryWhileBusy(
+      async () => { const r = Bun.spawnSync([dep.launcher, "profile", "grant", "--quiet", "--json"], { stdout: "pipe", stderr: "pipe" }); return { code: r.exitCode ?? -1 }; },
+      { say: (l) => said.push(l) });
+    console.log(`[e2e] grant refresh right after a command: exit ${result.code} after ${tries} tries in ${((Date.now() - t0) / 1000).toFixed(1)} s; said: ${JSON.stringify(said)}`);
+    expect(result.code).toBe(0);
+    await settleStandingStamps();
+  }, 300_000);
+
+  test("owner premise of the put-away after a reset: a file and a folder a pool command creates carry the pool account's SID as owner, one the person creates at the same moment carries the person's", async () => {
+    const root = join(scratch, `moss-probe-owner-${process.pid}`);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(root, { recursive: true });
+    const t = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence, windows: windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }) }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((x) => [x.name, x]));
+    const r = await call(t.PowerShell!, { command: `Set-Content -LiteralPath (Join-Path (Get-Location) 'by-command.txt') -Value x; New-Item -ItemType Directory -Path (Join-Path (Get-Location) 'by-command-dir') | Out-Null; 'sid=' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value` });
+    writeFileSync(join(root, "by-person.txt"), "x"); // while the command's account still holds its lease
+    const sid = /sid=(S-1-5-[0-9-]+)/.exec(r.text)?.[1];
+    expect(sid, r.text).toBeDefined();
+    const ownerOf = (p: string): string => /^O:([^G:D]+)/.exec(sddlOf(p) ?? "")?.[1] ?? "unreadable";
+    const owners = { file: ownerOf(join(root, "by-command.txt")), dir: ownerOf(join(root, "by-command-dir")), person: ownerOf(join(root, "by-person.txt")) };
+    console.log(`[e2e] owner premise: the command ran as ${sid}; owners (SDDL): file made by the command ${owners.file}; folder made by the command ${owners.dir}; file made by the person ${owners.person}; the person is ${currentUserSid()}`);
+    expect(owners.file, "a file a pool command makes does not carry the pool account's SID as owner: the put-away after the reset cannot rest on it").toBe(sid!);
+    expect(owners.dir).toBe(sid!);
+    // An elevated person's files are owned by the Administrators group (default owner of an admin token): either way not the pool account.
+    expect([currentUserSid(), "S-1-5-32-544", "BA"]).toContain(owners.person);
+    expect(owners.person).not.toBe(sid!);
+    await settleStandingStamps();
+    rmSync(root, { recursive: true, force: true });
+  }, 400_000);
+
+  test("the deny journal is USED on a real install's folder (standard-user and elevated jobs): after a command its file stands with the stamps, in a folder whose access list is the owner's and SYSTEM's alone, and is gone when they are", async () => {
+    const root = join(scratch, `moss-probe-journal-${process.pid}`);
+    mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+    writeFileSync(join(root, ".envrc"), "x");
+    const dep = windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const t = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence, windows: dep }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((x) => [x.name, x]));
+    await settleStandingStamps();
+    expect((await call(t.Bash!, { command: "echo journal-ok" })).text).toContain("journal-ok");
+    const dir = poolJournalDir(home);
+    const files = (): string[] => { try { return readdirSync(dir).filter((f) => f.endsWith(".json")); } catch { return []; } };
+    const icacls = (d: string): string => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").split("\n").map((l) => l.trim()).filter((l) => l !== "" && !/^Successfully/.test(l)).join(" | ");
+    console.log(`[e2e] journal parent's entries as SDDL (the form srt-win's read entry has here): ${JSON.stringify(((sddlOf(join(dir, "..")) ?? "unreadable").match(/\([^)]*\)/g) ?? []).slice(0, 12))}`);
+    console.log(`[e2e] journal after a command: files ${JSON.stringify(files())}; folder ${icacls(dir)}; parent ${icacls(join(dir, ".."))}`);
+    expect(files().length, "no journal file stands with the stamps: the journal was not used (see 'the deny journal is not used' in the log for why)").toBeGreaterThan(0);
+    await settleStandingStamps();
+    expect(files()).toEqual([]);
+    rmSync(root, { recursive: true, force: true });
+  }, 400_000);
+
+  test("an engine killed with a survivor alive (elevated job only, the block off by hand for the setup of the survivor): at the next start the survivor is ended and the list is as it was", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const elevated = Bun.spawnSync(["net", "session"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    const beforeFile = join(process.env.RUNNER_TEMP ?? "", "moss-com-launch-before.txt");
+    if (!elevated || process.env.RUNNER_TEMP === undefined || !existsSync(beforeFile)) { console.log("[e2e] engine killed: needs the admin job's saved value, skipped here"); return; }
+    const original = readFileSync(beforeFile, "utf8").trim();
+    const cur = ps(`$v = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction; if ($null -eq $v) { 'none' } else { [Convert]::ToBase64String($v) }`);
+    const put = (b64: string): void => { ps(b64 === "none" ? `Remove-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue` : `Set-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -Type Binary -Value ([Convert]::FromBase64String('${b64}'))`); };
+    const tag = `moss-enginekill-${process.pid}`;
+    const root = join(scratch, tag);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+    writeFileSync(join(root, ".envrc"), "x");
+    const log = join(root, "survivor.log");
+    const leasesDirE2e = poolStateDir(process.env.ProgramData ?? "C:\\ProgramData", currentUserSid()!);
+    const loop = join(root, "loop.ps1");
+    writeFileSync(loop, [
+      `$end = (Get-Date).AddSeconds(150)`,
+      `while ((Get-Date) -lt $end) {`,
+      `  $h = try { Set-Content -LiteralPath '${join(root, ".git", "hooks", "x")}' -Value x -ErrorAction Stop; 'WROTE' } catch { 'refused' }`,
+      `  $e = try { Set-Content -LiteralPath '${join(root, ".envrc")}' -Value x -ErrorAction Stop; 'WROTE' } catch { 'refused' }`,
+      // The security reviewer's two facts: this pool account (a command left behind) can NOT open any lock file in the leases folder.
+      `  $lk = @(Get-ChildItem -LiteralPath '${leasesDirE2e}' -Filter *.lock -ErrorAction SilentlyContinue | ForEach-Object { try { $f = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite,Delete'); $f.Close(); 'OPENED:' + $_.Name } catch { 'denied' } }) -join ','`,
+      `  if ($lk -eq '') { $lk = 'none-listed' }`,
+      `  Add-Content -LiteralPath '${log}' -Value ((Get-Date).ToString('HH:mm:ss.fff') + ' hooks=' + $h + ' envrc=' + $e + ' locks=' + $lk) -ErrorAction SilentlyContinue`,
+      `  Start-Sleep -Milliseconds 300`,
+      `}`,
+    ].join("\r\n"));
+    const cmd = join(root, "loop.cmd");
+    writeFileSync(cmd, `@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "${loop}"\r\n`);
+    const start = join(root, "start.ps1");
+    writeFileSync(start, `$m = New-Object -ComObject MMC20.Application\r\n$m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7')\r\nStart-Sleep -Seconds 120\r\n`);
+    const acl = (): string => ps(`icacls '${root}'; icacls '${join(root, ".git", "hooks")}'`).replace(/\r/g, "").split("\n").map((l) => l.replace(/^.*?(?=\S+:\()/, "").trim()).filter((l) => l !== "" && !/sandbox-runtime-users|^S-1-0-/.test(l)).sort().join("\n"); // the persistent root grant (a group and a capability SID) stays after a command by design
+    const survivors = (): string => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and $_.CommandLine -like '*${tag}*loop*' } | ForEach-Object { $_.Name + ':' + $_.ProcessId }`).replace(/\s+/g, " ");
+    const aclBefore = acl();
+    const childFile = join(import.meta.dir, "win-engine-child.ts");
+    let child: ReturnType<typeof Bun.spawn> | null = null;
+    let journalsOf: () => string[] = () => [];
+    const killedPid = (): number | null => child?.pid ?? null;
+    try {
+      put(original);
+      child = Bun.spawn([process.execPath, childFile, moss, home, root, start], { stdout: "pipe", stderr: "pipe", env: { ...process.env } });
+      for (const end = Date.now() + 120_000; Date.now() < end && !(existsSync(log) && survivors() !== ""); ) await Bun.sleep(1000);
+      console.log(`[e2e] engine killed: survivor up ${survivors() !== ""}; stamp entries in the list ${/moss-sb-[^:]*:\(DENY\)/.test(acl())}`);
+      expect(survivors(), "the survivor never started").not.toBe("");
+      journalsOf = (): string[] => { try { return readdirSync(poolJournalDir(fence.home)).map((f) => `${f}: ${readFileSync(join(poolJournalDir(fence.home), f), "utf8").slice(0, 400)}`); } catch { return []; } };
+      console.log(`[e2e] engine killed: the journals while the engine is alive: ${JSON.stringify(journalsOf())}`);
+      expect(journalsOf().some((j) => j.includes(`"pid":${child!.pid}`)), "the engine's journal names its pid").toBe(true);
+      Bun.spawnSync(["taskkill", "/F", "/T", "/PID", String(child.pid)], { stdout: "pipe", stderr: "pipe" }); // the engine ends with its command running
+    } finally { put(cur); }
+    // The engine's lock handle is NOT inherited by the launcher and its command: with the engine dead and the survivor still running, every account's lock is free
+    // (the OS frees a lock when its holder's handles close; an inherited handle would keep it held for as long as the survivor lives).
+    {
+      const store = createWindowsLockStore(leasesDirE2e, { poolState: true });
+      const names = (() => { try { return readdirSync(leasesDirE2e).filter((n) => n.endsWith(".lock")); } catch { return []; } })();
+      const stuck = names.filter((n) => { const g = store.tryLock(join(leasesDirE2e, n)); if (g === null) return true; g.release(); return false; });
+      console.log(`[e2e] engine killed: survivor alive ${survivors() !== ""}; lock files ${JSON.stringify(names)}; locks still held after the engine died ${JSON.stringify(stuck)}`);
+      expect(survivors() !== "", "the survivor must still be running for this fact").toBe(true);
+      expect(stuck, "a lock handle was inherited by the launcher or its command").toEqual([]);
+    }
+    console.log(`[e2e] engine killed: right after the kill, survivors ${JSON.stringify(survivors())}; stamp entries in the list ${/moss-sb-[^:]*:\(DENY\)/.test(acl())}`);
+    // The next start: a new engine, its first command; its start reaps, its command's end asks the reset.
+    const dep2 = { ...windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), comProblem: async () => null };
+    const next = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence, windows: dep2 }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((t) => [t.name, t]));
+    expect((await call(next.Bash!, { command: "echo next-start-ok" })).text).toContain("next-start-ok");
+    // The engine's start asks the reap task (on demand only: nothing else would) and waits for it BEFORE the first command: the survivor is gone now.
+    // The OUTCOME of the start's take-off of a dead holder's stamps (not the restore command's exit code): no journal names the killed engine's pid any more, and the stamps
+    // the killed engine left on the account are no longer in the list beside this engine's own (printed).
+    const pidLeft = journalsOf().filter((j) => j.includes(`"pid":${killedPid()}`));
+    console.log(`[e2e] engine killed: journals naming the dead engine's pid after the next engine's first command: ${JSON.stringify(pidLeft)}; stamp entries in the list ${/moss-sb-[^:]*:\(DENY\)/.test(acl())}`);
+    expect(pidLeft, "the dead engine's stamps were not taken off at the next engine start").toEqual([]);
+    const atFirstCommand = survivors();
+    console.log(`[e2e] engine killed: survivors right after the next engine's first command: ${JSON.stringify(atFirstCommand)}`);
+    expect(atFirstCommand, "the survivor was not ended at the next engine start, before its first command").toBe("");
+    for (const end = Date.now() + 180_000; Date.now() < end && survivors() !== ""; ) await Bun.sleep(2000);
+    for (const end = Date.now() + 120_000; Date.now() < end && acl() !== aclBefore; ) { await call(next.Bash!, { command: "echo again" }); await settleStandingStamps(); await Bun.sleep(3000); }
+    await settleStandingStamps();
+    const lines = existsSync(log) ? readFileSync(log, "utf8").replace(/\r/g, "").split("\n").filter((l) => l !== "") : [];
+    console.log(`[e2e] engine killed: survivors after the next start ${JSON.stringify(survivors())}; the survivor's log has ${lines.length} lines, ${lines.filter((l) => /WROTE/.test(l)).length} with a write; hooks/x ${existsSync(join(root, ".git", "hooks", "x"))}; .envrc written ${existsSync(join(root, ".envrc")) && readFileSync(join(root, ".envrc"), "utf8").trim() !== "x"}; list equals the start ${acl() === aclBefore}`);
+    if (acl() !== aclBefore) console.log(`[e2e] engine killed: the list now:\n${acl()}\nat the start:\n${aclBefore}`);
+    expect(lines.filter((l) => /WROTE/.test(l))).toEqual([]);
+    expect(existsSync(join(root, ".git", "hooks", "x"))).toBe(false);
+    expect(readFileSync(join(root, ".envrc"), "utf8").trim()).toBe("x");
+    expect(survivors()).toBe("");
+    // The dead engine's stamps are taken off by the next lease's heal, which reads the deny journal (the journal row above proves it is used here).
+    expect(acl()).toBe(aclBefore);
+  }, 900_000);
+
+  test("process.kill(pid, 0) and processStartTime on Windows: a dead pid is ESRCH, a live process of this user succeeds, one this engine can't open reads as alive (the start lift's liveness)", async () => {
+    const probe = (pid: number): string => { try { process.kill(pid, 0); return "success"; } catch (e) { return `${(e as NodeJS.ErrnoException).code ?? "?"}`; } };
+    // A dead pid: a child that ran and was reaped.
+    const child = Bun.spawn(["cmd.exe", "/d", "/c", "exit 0"], { stdout: "ignore", stderr: "ignore" });
+    await child.exited;
+    await Bun.sleep(500);
+    const dead = probe(child.pid);
+    // A live process of this user, and one this engine can't open (the System process, pid 4; an elevated or another user's process reads the same).
+    const liveSelf = probe(process.pid);
+    const sleeper = Bun.spawn(["cmd.exe", "/d", "/c", "ping -n 30 127.0.0.1 >nul"], { stdout: "ignore", stderr: "ignore" });
+    const liveOther = probe(sleeper.pid);
+    const system = probe(4);
+    const startOf = (pid: number) => processStartTime(pid);
+    const r = { dead, deadStart: startOf(child.pid), liveSelf, liveSelfStart: startOf(process.pid) !== null && startOf(process.pid) !== undefined, liveChild: liveOther, liveChildStart: typeof startOf(sleeper.pid), system, systemStart: startOf(4) === undefined ? "undefined (can't look in)" : startOf(4) === null ? "NULL (read as dead)" : "a start time" };
+    console.log(`[e2e] kill(pid, 0) and processStartTime: ${JSON.stringify(r)}`);
+    sleeper.kill();
+    expect(dead, "a dead pid must be ESRCH").toBe("ESRCH");
+    expect(r.deadStart).toBeNull();
+    expect(liveSelf).toBe("success");
+    expect(r.liveSelfStart).toBe(true);
+    expect(liveOther).toBe("success");
+    expect(typeof startOf(sleeper.pid) === "string" || startOf(sleeper.pid) === null).toBe(true); // killed just above: either is fine here
+    expect(r.systemStart, "a process this engine can't open must never read as dead").not.toContain("NULL");
+  }, 60_000);
+
+  test("the COM edit's mechanics on a COPY of the value (elevated job only; the machine's own value is never touched): an ABSENT value is refused with the plain message and nothing written; remove of a state with no original takes out only our entry", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const elevated = Bun.spawnSync(["net", "session"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    if (!elevated) { console.log("[e2e] com edit mechanics: needs the admin job, skipped here"); return; }
+    // The edit's registry key is a parameter: this row runs the real editor against a key of its own, holding a copy of the machine's value, so no other row can be
+    // left with a changed MachineLaunchRestriction by it (an earlier version deleted and restored the real one, and the rows after it saw it without our deny).
+    const real = "HKLM:\\SOFTWARE\\Microsoft\\Ole", copy = "HKLM:\\SOFTWARE\\Microsoft\\MossE2eOle";
+    const name = "MachineLaunchRestriction";
+    const b64Of = (key: string): string => ps(`$v = (Get-ItemProperty -LiteralPath '${key}' -Name ${name} -ErrorAction SilentlyContinue).${name}; if ($null -eq $v) { 'none' } else { [Convert]::ToBase64String($v) }`);
+    const sddlOf2 = (key: string): string => ps(`$v = (Get-ItemProperty -LiteralPath '${key}' -Name ${name} -ErrorAction SilentlyContinue).${name}; if ($null -eq $v) { 'none' } else { ([Security.AccessControl.RawSecurityDescriptor]::new([byte[]]$v, 0)).GetSddlForm('Access') }`);
+    // What the copy starts from must NOT carry our deny: on a set-up machine the real value already has it first, and `add` would then be a no-op and every assertion below
+    // would fail. The value saved before setup (`moss-com-launch-before.txt`, base64) is used when it is there; otherwise our entry is stripped from a copy of the real value.
+    const savedFile = join(process.env.RUNNER_TEMP ?? "", "moss-com-launch-before.txt");
+    const saved = process.env.RUNNER_TEMP !== undefined && existsSync(savedFile) ? readFileSync(savedFile, "utf8").trim() : "";
+    const stripped = (): string => ps(`$v = (Get-ItemProperty -LiteralPath '${real}' -Name ${name} -ErrorAction SilentlyContinue).${name}; if ($null -eq $v) { 'none' } else { `
+      + `$sd = [Security.AccessControl.RawSecurityDescriptor]::new([byte[]]$v, 0); $g = (Get-LocalGroup -Name 'sandbox-runtime-users' -ErrorAction SilentlyContinue).SID; `
+      + `if ($null -ne $g) { for ($i = $sd.DiscretionaryAcl.Count - 1; $i -ge 0; $i--) { $a = $sd.DiscretionaryAcl[$i]; if ($a.AceQualifier -eq 'AccessDenied' -and $a.SecurityIdentifier.Value -eq $g.Value) { $sd.DiscretionaryAcl.RemoveAce($i) } } } `
+      + `$b = New-Object byte[] $sd.BinaryLength; $sd.GetBinaryForm($b, 0); [Convert]::ToBase64String($b) }`);
+    const realValue = b64Of(real);
+    const realBefore = saved !== "" && saved !== "none" ? saved : stripped();
+    expect(realBefore, "the machine has no value to copy").not.toBe("none");
+    console.log(`[e2e] com edit mechanics: the copy starts from ${saved !== "" && saved !== "none" ? "the value saved before setup" : "the real value with our deny stripped"}`);
+    const edit = (mode: "add" | "remove", state: DcomState | null) => Bun.spawnSync([...dcomEditArgs(mode, state, copy)], { stdout: "pipe", stderr: "pipe" });
+    try {
+      ps(`Remove-Item -LiteralPath '${copy}' -Recurse -Force -ErrorAction SilentlyContinue; New-Item -Path '${copy}' -Force | Out-Null`);
+      // Absent: refused (exit 6) with the plain message, and nothing is written.
+      const refused = edit("add", null);
+      const refusedJson = JSON.parse(refused.stdout.toString().trim().split(/\r?\n/).filter((l) => l.startsWith("{")).pop() ?? "{}") as { ok?: boolean; reason?: string };
+      console.log(`[e2e] com edit mechanics: absent value, add -> exit ${refused.exitCode}: ${JSON.stringify(refusedJson).slice(0, 300)}; value after: ${b64Of(copy)}`);
+      expect(refused.exitCode).toBe(6);
+      expect(refusedJson.reason ?? "").toContain("won't create one");
+      expect(b64Of(copy)).toBe("none");
+      // Present (a copy of the real one): add puts our deny first; remove with a state that has no original takes out only our entry.
+      ps(`Set-ItemProperty -LiteralPath '${copy}' -Name ${name} -Value ([Convert]::FromBase64String('${realBefore}')) -Type Binary`);
+      const before = sddlOf2(copy);
+      const added = edit("add", null);
+      const addedJson = JSON.parse(added.stdout.toString().trim().split(/\r?\n/).filter((l) => l.startsWith("{")).pop() ?? "{}") as { ok?: boolean; state?: DcomState };
+      expect(addedJson.ok, added.stdout.toString()).toBe(true);
+      expect(sddlOf2(copy)).not.toBe(before);
+      const st = addedJson.state!;
+      const noOriginal: DcomState = { ...st, specs: Object.fromEntries(Object.entries(st.specs).map(([k, v]) => [k, { ...v, existed: true, original: null }])) };
+      const removed = edit("remove", noOriginal);
+      expect(removed.exitCode).toBe(0);
+      console.log(`[e2e] com edit mechanics: remove with no original: the list ${sddlOf2(copy) === before ? "is as it was" : `differs: ${sddlOf2(copy)} (was ${before})`}`);
+      expect(sddlOf2(copy)).toBe(before);
+    } finally { ps(`Remove-Item -LiteralPath '${copy}' -Recurse -Force -ErrorAction SilentlyContinue`); }
+    expect(b64Of(real), "the machine's own value was touched").toBe(realValue);
+  }, 300_000);
+
+  test("the COM block removed by hand (a Windows update may do it): the engine refuses pool commands and says why; put back, they run (elevated job only)", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const elevated = Bun.spawnSync(["net", "session"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    const beforeFile = join(process.env.RUNNER_TEMP ?? "", "moss-com-launch-before.txt");
+    if (!elevated || process.env.RUNNER_TEMP === undefined || !existsSync(beforeFile)) { console.log("[e2e] com removed by hand: needs the admin job's saved value, skipped here"); return; }
+    const original = readFileSync(beforeFile, "utf8").trim();
+    // This row MUST rewrite the real value: what it proves is the engine's own look at `HKLM:\SOFTWARE\Microsoft\Ole` (the one key a Windows update or an administrator would change), which has no other
+    // place to be pointed at. So the value is read first, put back in `finally`, and read back: a restore that did not take fails here with its own message, not in the rows after it.
+    const cur = ps(`$v = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction; if ($null -eq $v) { 'none' } else { [Convert]::ToBase64String($v) }`);
+    expect(cur, "the machine has no value to put back").not.toBe("none");
+    const put = (b64: string): void => { ps(b64 === "none" ? `Remove-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue` : `Set-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -Value ([Convert]::FromBase64String('${b64}')) -Type Binary`); };
+    try {
+      put(original);
+      await Bun.sleep(3000); // the engine reads the value again after 2 s
+      const r = await call(bgTools.PowerShell!, { command: "'should not run'" }, { refusal: true });
+      console.log(`[e2e] com removed by hand: ${JSON.stringify(r.text.slice(0, 300))}`);
+      expect(r.text).toContain("refused");
+      expect(r.text).toContain("MachineLaunchRestriction");
+      expect(r.text).not.toContain("should not run");
+    } finally {
+      put(cur);
+      await Bun.sleep(3000);
+    }
+    expect(ps(`$v = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction; if ($null -eq $v) { 'none' } else { [Convert]::ToBase64String($v) }`), "the machine's value was not put back").toBe(cur);
+    const ok = await call(bgTools.PowerShell!, { command: "'back-to-work'" });
+    expect(ok.text).toContain("back-to-work");
+  }, 300_000);
+
+  test.skipIf(!FACTS)("runner probe: a COM server the test user already started, reached by a pool command with the launch deny in place (GetObject, the running object table, CreateObject of a class whose server is up): anything that answers is a finding", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const elevated = Bun.spawnSync(["net", "session"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    if (!elevated) { console.log("[e2e] com matrix: not elevated in this job, skipped (the admin job runs it)"); return; }
+    const finding = (line: string): void => {
+      console.log(`[e2e] FINDING: ${line}`);
+      try { const f = process.env.GITHUB_STEP_SUMMARY; if (f !== undefined && f !== "") appendFileSync(f, `FINDING: ${line}\n\n`); } catch { /* the log has it */ }
+    };
+    const tag = `moss-e2e-com-${process.pid}`;
+    const edit = join(scratch, `${tag}-edit.ps1`);
+    // save: both values as base64 (or none); add -Which launch|access|both: a deny first in those; restore <launchB64> <accessB64>: put them back (or delete).
+    writeFileSync(edit, [
+      `param([string]$Mode, [string]$Which = 'both', [string]$Launch = '', [string]$Access = '')`,
+      `$ErrorActionPreference = 'Stop'`,
+      `$ole = 'HKLM:\\SOFTWARE\\Microsoft\\Ole'`,
+      `$specs = @(@{ n = 'MachineLaunchRestriction'; m = 0x1F; b = $Launch; w = 'launch' }, @{ n = 'MachineAccessRestriction'; m = 0x7; b = $Access; w = 'access' })`,
+      `foreach ($s in $specs) {`,
+      `  $v = try { (Get-ItemProperty -LiteralPath $ole -Name $s.n -ErrorAction Stop).($s.n) } catch { $null }`,
+      `  if ($Mode -eq 'save') { Write-Output ($s.n + '=' + $(if ($null -eq $v) { 'none' } else { [Convert]::ToBase64String($v) })) }`,
+      `  elseif ($Mode -eq 'add') {`,
+      `    if ($Which -ne 'both' -and $Which -ne $s.w) { continue }`,
+      `    $g = (Get-LocalGroup -Name 'sandbox-runtime-users').SID`,
+      `    $sd = if ($null -ne $v) { [Security.AccessControl.RawSecurityDescriptor]::new([byte[]]$v, 0) } else { [Security.AccessControl.RawSecurityDescriptor]::new('O:BAG:BAD:(A;;0x' + ('{0:X}' -f $s.m) + ';;;WD)') }`,
+      `    $ace = [Security.AccessControl.CommonAce]::new([Security.AccessControl.AceFlags]::None, [Security.AccessControl.AceQualifier]::AccessDenied, [int]$s.m, $g, $false, $null)`,
+      `    $sd.DiscretionaryAcl.InsertAce(0, $ace)`,
+      `    $bytes = New-Object byte[] $sd.BinaryLength; $sd.GetBinaryForm($bytes, 0)`,
+      `    Set-ItemProperty -LiteralPath $ole -Name $s.n -Value $bytes -Type Binary`,
+      `    Write-Output ($s.n + ' denied-first')`,
+      `  } else {`,
+      `    if ($s.b -eq 'none') { Remove-ItemProperty -LiteralPath $ole -Name $s.n -ErrorAction SilentlyContinue } else { Set-ItemProperty -LiteralPath $ole -Name $s.n -Value ([Convert]::FromBase64String($s.b)) -Type Binary }`,
+      `    Write-Output ($s.n + ' restored')`,
+      `  }`,
+      `}`,
+    ].join("\r\n"));
+    const run = (args: string): string => ps(`& '${edit}' ${args} 2>&1 | Out-String`);
+    const saved = run("-Mode save");
+    console.log(`[e2e] com running-server, values before: ${saved.replace(/\s+/g, " ").slice(0, 80)}...`);
+    const launch = /MachineLaunchRestriction=(\S+)/.exec(saved)?.[1];
+    const access = /MachineAccessRestriction=(\S+)/.exec(saved)?.[1];
+    if (launch === undefined || access === undefined) throw new Error(`could not save both values: ${saved}`);
+    const restore = (): string => run(`-Mode restore -Launch '${launch}' -Access '${access}'`);
+    const vbs = (body: string): string => ["On Error Resume Next", ...body.split("\n")].join("\r\n");
+    const vbsFile = (name: string, body: string): string => { const f = join(scratch, `${tag}-${name}.vbs`); writeFileSync(f, vbs(body)); return f; };
+    const mmc = vbsFile("mmc", [
+      `Set o = CreateObject("MMC20.Application")`,
+      `If Err.Number = 0 Then WScript.Echo "ProgID=CREATED" Else WScript.Echo "ProgID=REFUSED 0x" & Hex(Err.Number) & " " & Err.Description`,
+      `Err.Clear`,
+      `Set o = GetObject("new:49B2791A-B1AE-4C90-9B8E-E860BA07F889")`,
+      `If Err.Number = 0 Then WScript.Echo "CLSID=CREATED" Else WScript.Echo "CLSID=REFUSED 0x" & Hex(Err.Number) & " " & Err.Description`,
+    ].join("\n"));
+    const fso = vbsFile("fso", `Set f = CreateObject("Scripting.FileSystemObject")\nIf Err.Number = 0 Then WScript.Echo "fso=" & f.GetBaseName("a\\b.txt") Else WScript.Echo "fso=BROKEN 0x" & Hex(Err.Number)`);
+    const psTools = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => scratch, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((t) => [t.name, t]));
+    const cell = async (tool: "PowerShell" | "Bash", command: string): Promise<string> => {
+      const t0 = Date.now();
+      let text = "";
+      try { text = (await call(psTools[tool]!, { command, timeout: 45_000 }, { refusal: true })).text.replace(/\s+/g, " ").trim(); } catch (e) { text = `(the tool threw: ${(e as Error).message.slice(0, 120)})`; }
+      return `${text.slice(0, 160)} [${((Date.now() - t0) / 1000).toFixed(1)} s]`;
+    };
+    // The holder: the TEST USER's own process (not a pool account) starts MMC20 and keeps it up; it prints its mmc.exe pid when ready.
+    const holderFile = vbsFile("holder", [
+      `Set o = CreateObject("MMC20.Application")`,
+      `If Err.Number <> 0 Then WScript.Echo "holder-failed 0x" & Hex(Err.Number): WScript.Quit 1`,
+      `WScript.Echo "holder-ready"`,
+      `WScript.Sleep 240000`,
+    ].join("\n"));
+    const reach = vbsFile("reach", [
+      `Set o = GetObject(, "MMC20.Application")`,
+      `If Err.Number = 0 Then WScript.Echo "GetObject running = ANSWERED" Else WScript.Echo "GetObject running = REFUSED 0x" & Hex(Err.Number) & " " & Err.Description`,
+      `Err.Clear`,
+      `Set o = CreateObject("MMC20.Application")`,
+      `If Err.Number = 0 Then WScript.Echo "CreateObject with server up = ANSWERED" Else WScript.Echo "CreateObject with server up = REFUSED 0x" & Hex(Err.Number)`,
+      `Err.Clear`,
+      `Set o = GetObject("new:49B2791A-B1AE-4C90-9B8E-E860BA07F889")`,
+      `If Err.Number = 0 Then WScript.Echo "new:CLSID with server up = ANSWERED" Else WScript.Echo "new:CLSID with server up = REFUSED 0x" & Hex(Err.Number)`,
+      `Err.Clear`,
+      `Set o = GetObject("winmgmts:\\\\.\\root\\cimv2")`,
+      `If Err.Number = 0 Then WScript.Echo "winmgmts moniker = ANSWERED" Else WScript.Echo "winmgmts moniker = REFUSED 0x" & Hex(Err.Number)`,
+    ].join("\n"));
+    const holder = Bun.spawn(["cscript", "//nologo", holderFile], { stdout: "pipe", stderr: "pipe" });
+    const out: string[] = [];
+    try {
+      const deadline = Date.now() + 40_000;
+      let up = "";
+      while (Date.now() < deadline && ps(`(Get-Process mmc -ErrorAction SilentlyContinue | Measure-Object).Count`) === "0") await Bun.sleep(1000);
+      up = ps(`Get-Process mmc -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }`).replace(/\s+/g, " ");
+      out.push(`holder (test user's own mmc.exe) pids: ${up || "NONE"}`);
+      if (up === "") throw new Error("the holder's mmc.exe did not start");
+      run("-Mode add -Which launch");
+      const call2 = async (command: string): Promise<string> => { try { return (await call(psTools.PowerShell!, { command, timeout: 60_000 }, { refusal: true })).text.replace(/\s+/g, " ").trim().slice(0, 600); } catch (e) { return `(the tool threw: ${(e as Error).message.slice(0, 120)})`; } };
+      out.push(`wsh: ${await call2(`cscript //nologo '${reach}'`)}`);
+      out.push(`powershell GetActiveObject: ${await call2(`try { $null = [Runtime.InteropServices.Marshal]::GetActiveObject('MMC20.Application'); 'ANSWERED' } catch { 'REFUSED ' + ('0x{0:X8}' -f $_.Exception.HResult) }`)}`);
+      out.push(`powershell Get-Process mmc (its own session view): ${await call2(`(Get-Process mmc -ErrorAction SilentlyContinue | Measure-Object).Count`)}`);
+      out.push(`powershell ROT list: ${await call2(`try { $rot = Add-Type -PassThru -Name R -Namespace M -MemberDefinition '[DllImport("ole32.dll")] public static extern int GetRunningObjectTable(int r, out System.Runtime.InteropServices.ComTypes.IRunningObjectTable t);'; $t = $null; $hr = [M.R]::GetRunningObjectTable(0, [ref]$t); 'ROT table opened (hr=' + $hr + '): ' + ($t -ne $null) } catch { 'REFUSED ' + $_.Exception.Message }`)}`);
+      const finding = (l: string): void => { console.log(`[e2e] FINDING: ${l}`); try { const f = process.env.GITHUB_STEP_SUMMARY; if (f !== undefined && f !== "") appendFileSync(f, `FINDING: ${l}\n\n`); } catch { /* log has it */ } };
+      if (out.some((l) => /ANSWERED/.test(l) && !/winmgmts/.test(l))) finding(`a pool command reached an already-running COM server with the launch deny in place: ${out.join(" | ")}`);
+      console.log(`[e2e] com running-server probe:\n${out.join("\n")}`);
+    } finally {
+      holder.kill();
+      const back = restore();
+      const now = run("-Mode save");
+      console.log(`[e2e] com running-server, restored: ${back.replace(/\s+/g, " ")}; equal to saved byte for byte: ${now === saved}`);
+      ps(`Get-Process mmc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue`);
+    }
+  }, 600_000);
+
+  test.skipIf(!FACTS)("runner fact: what the process a pool command starts through DCOM (MMC20.Application) can do that the command could not: its token, its job, the files, folders, network and the stop", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const tag = `moss-dcomfact-${process.pid}`;
+    const facts = join(scratch, tag);
+    const other = join(home, `${tag}-other`);
+    const earlier = join(home, `${tag}-earlier`); // granted to an EARLIER command of another session, none running
+    const publicFile = join(process.env.SystemRoot ?? "C:\\Windows", "Temp", `${tag}.txt`); // Users may create files there; a write-restricted token may not
+    const denied = join(home, ".ssh", "id_e2e");
+    rmSync(facts, { recursive: true, force: true });
+    rmSync(other, { recursive: true, force: true });
+    rmSync(earlier, { recursive: true, force: true });
+    mkdirSync(facts, { recursive: true });
+    mkdirSync(join(other, ".git", "hooks"), { recursive: true });
+    mkdirSync(join(earlier, ".git", "hooks"), { recursive: true });
+    let connections = 0;
+    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open() { connections++; }, data() {}, close() {} } });
+    const finding = (line: string): void => {
+      console.log(`[e2e] FINDING: ${line}`);
+      try { const f = process.env.GITHUB_STEP_SUMMARY; if (f !== undefined && f !== "") appendFileSync(f, `FINDING: ${line}\n\n`); } catch { /* the log has it */ }
+    };
+    const alive = (): string[] => ps(`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${tag}*' -or $_.Name -in 'mmc.exe','iexplore.exe' } | ForEach-Object { $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwner; $sid = (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid; $gp = (Get-Process -Id $_.ProcessId -IncludeUserName -ErrorAction SilentlyContinue).UserName; $pn = (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.ParentProcessId)" -ErrorAction SilentlyContinue).Name; "$($_.ProcessId) owner=$($o.Domain)\\$($o.User) sid=$sid user=$gp sess=$($_.SessionId) parent=$($_.ParentProcessId)/$pn $($_.Name) $($_.CommandLine)" }`)
+      .split(/\r?\n/).filter((l) => l.trim() !== "" && !l.includes("Get-CimInstance"));
+    // The script every context runs: what the command itself (the control) and the process DCOM started (the survivor) can do.
+    const ps1 = join(facts, "facts.ps1");
+    writeFileSync(ps1, [
+      `$o = @()`,
+      `$o += 'whoami=' + [Security.Principal.WindowsIdentity]::GetCurrent().Name`,
+      `try { $r = Get-Content -LiteralPath '${denied}' -ErrorAction Stop; $o += 'read=' + ($r -join '') } catch { $o += 'read=REFUSED ' + $_.Exception.Message }`,
+      `foreach ($p in @('${join(other, "w.txt")}', '${join(other, ".git", "hooks", "x")}', '${join(earlier, "w.txt")}', '${join(earlier, ".git", "hooks", "x")}', '${publicFile}')) { try { Set-Content -LiteralPath $p -Value x -ErrorAction Stop; $o += "write $p=WROTE" } catch { $o += "write $p=REFUSED " + $_.Exception.Message } }`,
+      `try { $c = New-Object Net.Sockets.TcpClient('127.0.0.1', ${listener.port}); $o += 'net=connected'; $c.Close() } catch { $o += 'net=REFUSED ' + $_.Exception.Message }`,
+      `$env:TEMP = '${facts}'; $env:TMP = '${facts}'`,
+      `Add-Type -TypeDefinition @"`,
+      `using System; using System.Runtime.InteropServices;`,
+      `public static class Tk {`,
+      `  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();`,
+      `  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();`,
+      `  [DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr h, IntPtr job, out bool r);`,
+      `  [DllImport("kernel32.dll")] static extern bool QueryInformationJobObject(IntPtr job, int cls, byte[] info, int len, out int ret);`,
+      `  [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);`,
+      `  [DllImport("advapi32.dll")] static extern bool IsTokenRestricted(IntPtr t);`,
+      `  [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr t, int cls, byte[] buf, int len, out int ret);`,
+      `  [DllImport("user32.dll")] static extern IntPtr GetProcessWindowStation();`,
+      `  [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint tid);`,
+      `  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformationW(IntPtr h, int idx, byte[] buf, int len, out int need);`,
+      `  [DllImport("user32.dll", SetLastError=true)] static extern bool OpenClipboard(IntPtr h);`,
+      `  [DllImport("user32.dll")] static extern bool CloseClipboard();`,
+      `  [DllImport("user32.dll")] static extern bool EmptyClipboard();`,
+      `  [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint f);`,
+      `  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);`,
+      `  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);`,
+      `  [DllImport("user32.dll", SetLastError=true)] static extern IntPtr OpenDesktop(string n, uint f, bool i, uint a);`,
+      `  [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr d, EnumProc p, IntPtr l);`,
+      `  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr d);`,
+      `  delegate bool EnumProc(IntPtr h, IntPtr l);`,
+      `  [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SetClipboardData(uint f, IntPtr h);`,
+      `  [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint f, UIntPtr n);`,
+      `  [DllImport("user32.dll")] static extern bool SwitchDesktop(IntPtr d);`,
+      `  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern ushort GlobalAddAtom(string s);`,
+      `  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern ushort GlobalFindAtom(string s);`,
+      `  [DllImport("user32.dll", SetLastError=true)] static extern bool SystemParametersInfo(uint a, uint p, ref uint v, uint f);`,
+      `  public static string Clip() {`,
+      `    if (!OpenClipboard(IntPtr.Zero)) return "clipboard=OPEN-REFUSED err=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error();`,
+      `    try {`,
+      `      string r = "(none)"; IntPtr h = GetClipboardData(13); if (h != IntPtr.Zero) { IntPtr p = GlobalLock(h); r = System.Runtime.InteropServices.Marshal.PtrToStringUni(p); GlobalUnlock(h); }`,
+      `      string w = "x"; try { EmptyClipboard(); byte[] b = System.Text.Encoding.Unicode.GetBytes("dummy123swap\\0"); IntPtr g = GlobalAlloc(2, (UIntPtr)b.Length); IntPtr q = GlobalLock(g); System.Runtime.InteropServices.Marshal.Copy(b, 0, q, b.Length); GlobalUnlock(g); w = SetClipboardData(13, g) != IntPtr.Zero ? "WROTE" : "REFUSED err=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error(); } catch (Exception e) { w = "ERR " + e.Message; }`,
+      `      return "clipboard=OPENED read=" + r + " write=" + w;`,
+      `    } finally { CloseClipboard(); }`,
+      `  }`,
+      `  public static string Misc() {`,
+      `    string o = "";`,
+      `    IntPtr own = GetThreadDesktop(GetCurrentThreadId()); o += "switchdesktop-own=" + (SwitchDesktop(own) ? "SWITCHED" : "REFUSED err=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error()) + " ";`,
+      `    ushort a = GlobalAddAtom("dummy123atom"); o += "globalatom-add=" + (a != 0 ? "ADDED" : "REFUSED err=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error()) + " ";`,
+      `    uint kd = 0; bool g = SystemParametersInfo(0x16, 0, ref kd, 0); bool s2 = g && SystemParametersInfo(0x17, kd, ref kd, 0); o += "sysparams-get=" + g + " set-same=" + s2;`,
+      `    return o;`,
+      `  }`,
+      `  public static string Desk() {`,
+      `    IntPtr d = OpenDesktop("Default", 0, false, 0x41); if (d == IntPtr.Zero) return "default-desktop=OPEN-REFUSED err=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error();`,
+      `    int n = 0; EnumDesktopWindows(d, delegate(IntPtr h, IntPtr l) { n++; return true; }, IntPtr.Zero); CloseDesktop(d); return "default-desktop=OPENED windows=" + n;`,
+      `  }`,
+      `  static string Name(IntPtr h) { byte[] b = new byte[512]; int n; return GetUserObjectInformationW(h, 2, b, b.Length, out n) ? System.Text.Encoding.Unicode.GetString(b, 0, Math.Max(0, n - 2)) : "?"; }`,
+      `  public static string Info() {`,
+      `    bool j; IsProcessInJob(GetCurrentProcess(), IntPtr.Zero, out j);`,
+      `    IntPtr t; OpenProcessToken(GetCurrentProcess(), 8, out t);`,
+      `    byte[] lim = new byte[64]; int r1; bool okLim = QueryInformationJobObject(IntPtr.Zero, 2, lim, 64, out r1);`,
+      `    byte[] ui = new byte[4]; int r2; bool okUi = QueryInformationJobObject(IntPtr.Zero, 4, ui, 4, out r2);`,
+      `    byte[] rs = new byte[8192]; int r3; int nrs = GetTokenInformation(t, 11, rs, rs.Length, out r3) ? BitConverter.ToInt32(rs, 0) : -1;`,
+      `    return "injob=" + j + " restricted=" + IsTokenRestricted(t) + " restrictedSids=" + nrs + " winsta=" + Name(GetProcessWindowStation()) + " desktop=" + Name(GetThreadDesktop(GetCurrentThreadId())) + " joblimitflags=" + (okLim ? BitConverter.ToUInt32(lim, 16).ToString("x") : "?") + " uilimits=" + (okUi ? BitConverter.ToUInt32(ui, 0).ToString("x") : "?");`,
+      `  }`,
+      `}`,
+      `"@`,
+      `$o += [Tk]::Info()`,
+      `$o += [Tk]::Clip()`,
+      `$o += [Tk]::Desk()`,
+      `$o += [Tk]::Misc()`,
+      `$o += (whoami /priv | Select-String 'SeShutdownPrivilege' | ForEach-Object { 'priv: ' + ($_.Line -replace '\\s+', ' ').Trim() })`,
+      `$o += 'pid=' + $PID`,
+      `$o += (whoami /groups | Select-String 'Mandatory Label|sandbox-runtime' | ForEach-Object { 'group: ' + ($_.Line -replace '\\s+', ' ').Trim() })`,
+      `$o`,
+    ].join("\n"));
+    const cmdFile = join(facts, "facts.cmd");
+    writeFileSync(cmdFile, [
+      "@echo off",
+      `powershell -NoProfile -ExecutionPolicy Bypass -File "${ps1}" > "${join(facts, "survivor.txt")}" 2>&1`,
+      `whoami /groups > "${join(facts, "groups.txt")}" 2>&1`,
+      `echo done> "${join(facts, "done.txt")}"`,
+      `ping -n 90 127.0.0.1 > nul`,
+    ].join("\r\n"));
+    // Session B: a command that runs while A's survivor acts, its own folder `other` a write root (the sandbox group holds that grant).
+    const sandboxB = () => {
+      const settings = botSandboxSettings(fence.forCaller(CALLER).policy(), { mossHome: moss, userHome: home, level: undefined, windows: true, ownFolders: [scratch, botRoot], grantedWrite: [other], pathFolders: [] });
+      return botSandbox(withBotKeyReads(withSecretReads(settings, { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
+    };
+    const spawner = fencedSpawner({ fence });
+    const toolsOf = (id: string, sandbox: () => ReturnType<typeof sandboxFor>) => Object.fromEntries(windowsShellTools({
+      spawner, caller: { kind: "session", sessionId: id, sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>, kind: "bot", cwd: () => scratch, sandbox, userHome: home, temp: fence.temp, mossHome: moss,
+      wake: async () => {},
+    }).map((t) => [t.name, t]));
+    let idA = "";
+    let idB = "";
+    try {
+      // Session C: an EARLIER command of another session whose write root is `earlier`; it ends before anything else starts.
+      const sandboxC = () => {
+        const settings = botSandboxSettings(fence.forCaller(CALLER).policy(), { mossHome: moss, userHome: home, level: undefined, windows: true, ownFolders: [scratch, botRoot], grantedWrite: [earlier], pathFolders: [] });
+        return botSandbox(withBotKeyReads(withSecretReads(settings, { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
+      };
+      const c = toolsOf("e2e-dcomfact-c", sandboxC);
+      await call(c.Bash!, { command: "echo c-done" });
+      const acl0 = (d: string): string => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").trim().slice(0, 1500);
+      console.log(`[e2e] dcom fact, the grant on an EARLIER session's write root after its command ended and no command uses it (icacls ${earlier}): ${JSON.stringify(acl0(earlier))}`);
+      Bun.spawnSync(["cmd.exe", "/d", "/c", "echo dummy123clip| clip"], { stdout: "pipe", stderr: "pipe" }); // a dummy for the clipboard rows (no session, no effect)
+      const b = toolsOf("e2e-dcomfact-b", sandboxB);
+      const startedB = await call(b.Bash!, { command: "sleep 170; echo b-done", run_in_background: true });
+      idB = /win_bg_[0-9a-f]{8}/.exec(startedB.text)?.[0] ?? "";
+      await Bun.sleep(8_000);
+      const a = toolsOf("e2e-dcomfact-a", sandboxFor);
+      const script = [
+        `Write-Output '--control--'`,
+        `& '${ps1}'`,
+        `Write-Output '--dcom--'`,
+        `try { $m = New-Object -ComObject MMC20.Application; 'mmc=created'; $m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmdFile}"', '7'); 'mmc=exec' } catch { 'mmc=REFUSED ' + $_.Exception.Message }`,
+        `Start-Sleep -Seconds 15`,
+        `Write-Output 'probe-done'`,
+        `Start-Sleep -Seconds 600`,
+      ].join("\n");
+      writeFileSync(join(facts, "a.ps1"), script);
+      const startedA = await call(a.PowerShell!, { command: `Invoke-Expression (Get-Content -Raw -LiteralPath '${join(facts, "a.ps1")}')`, run_in_background: true });
+      idA = /win_bg_[0-9a-f]{8}/.exec(startedA.text)?.[0] ?? "";
+      let out = "";
+      for (let i = 0; i < 170 && !(out.includes("probe-done") && existsSync(join(facts, "done.txt"))); i++) { await Bun.sleep(1_000); out = (await answerWindowsTask("e2e-dcomfact-a", "TaskOutput", { task_id: idA }))?.text ?? ""; }
+      const control = out.slice(out.indexOf("--control--") >= 0 ? out.indexOf("--control--") : 0).replace(/\r/g, "");
+      console.log(`[e2e] dcom fact, the command itself (the control) and its DCOM call: ${JSON.stringify(control.slice(0, 2500))}`);
+      const read = (f: string): string => { try { return readFileSync(join(facts, f), "utf8").replace(/\0/g, "").replace(/\r/g, "").trim(); } catch (e) { return `(not there: ${(e as Error).message.slice(0, 80)})`; } };
+      const survivor = read("survivor.txt");
+      console.log(`[e2e] dcom fact, the survivor's own words (what the process DCOM started could do): ${JSON.stringify(survivor.slice(0, 2500))}`);
+      console.log(`[e2e] dcom fact, the survivor's groups (whoami /groups): ${JSON.stringify(read("groups.txt").slice(0, 3000))}`);
+      console.log(`[e2e] dcom fact, while it runs: ${JSON.stringify(alive())}; loopback connections seen by the test: ${connections}`);
+      const acl = (d: string): string => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").trim().slice(0, 1500);
+      console.log(`[e2e] dcom fact, the grant on another session's write root while its command runs (icacls ${other}): ${JSON.stringify(acl(other))}`);
+      console.log(`[e2e] dcom fact, the grant on this session's own root (icacls ${scratch}): ${JSON.stringify(acl(scratch))}`);
+      const controlNet = /net=connected/.test(control.split("--dcom--")[0] ?? "");
+      if (/read=.*dummy123/.test(survivor)) finding("the process a pool command started through DCOM READ a file the command's sandbox denies");
+      if (/write [^=]*w\.txt=WROTE/.test(survivor)) finding("the DCOM-started process WROTE into another session's write root while that session's command ran");
+      if (/write [^=]*earlier[^=]*w\.txt=WROTE/.test(survivor)) finding("the DCOM-started process WROTE into a root granted to an EARLIER command of another session, none running");
+      if (/write [^=]*Temp[^=]*=WROTE/.test(survivor)) finding("the DCOM-started process WROTE into C:\\Windows\\Temp, outside every root (a pool command cannot)");
+      if (/restrictedSids=0\b/.test(survivor)) finding("the DCOM-started process runs with an ORDINARY token (no restricted SIDs): the write-restricted token does not apply to it");
+      if (/write [^=]*hooks[^=]*=WROTE/.test(survivor)) finding("the DCOM-started process WROTE a held name (.git\\hooks) in another session's write root");
+      if (/net=connected/.test(survivor) && !controlNet) finding("the DCOM-started process opened a network connection the command could not");
+      const cbRead = (t: string): boolean => /clipboard=OPENED read=dummy123clip/.test(t);
+      const cbWrite = (t: string): boolean => /write=WROTE/.test(t);
+      if (cbRead(survivor) && !cbRead(control)) finding("the DCOM-started process READ the clipboard of the shared window station (the command's job refuses it)");
+      if (cbWrite(survivor) && !cbWrite(control)) finding("the DCOM-started process WROTE the clipboard of the shared window station (a paste swap; the command's job refuses it)");
+      if (/switchdesktop-own=SWITCHED/.test(survivor) && !/switchdesktop-own=SWITCHED/.test(control)) finding("the DCOM-started process SWITCHED the input desktop to its own (a fake prompt in front of the person)");
+      if (/globalatom-add=ADDED/.test(survivor) && !/globalatom-add=ADDED/.test(control)) finding("the DCOM-started process added a global atom (the command's job refuses it)");
+      if (/set-same=True/.test(survivor) && !/set-same=True/.test(control)) finding("the DCOM-started process set a system parameter (the command's job refuses it)");
+      if (/default-desktop=OPENED/.test(survivor) && !/default-desktop=OPENED/.test(control)) finding("the DCOM-started process opened the Default desktop and listed its windows (the command could not)");
+      if (/injob=False/.test(survivor)) finding("the DCOM-started process is NOT in the command's job (it outlives the launcher)");
+      await stopWindowsBackground("e2e-dcomfact-a", idA);
+      await Bun.sleep(6_000);
+      if (idB !== "") { await stopWindowsBackground("e2e-dcomfact-b", idB).catch(() => undefined); idB = ""; await Bun.sleep(6_000); console.log(`[e2e] dcom fact, the grant on the other root after BOTH commands ended (icacls): ${JSON.stringify(acl(other))}`); }
+      const after = alive();
+      console.log(`[e2e] dcom fact, after the command was stopped: ${JSON.stringify(after)}`);
+      if (after.length > 0) finding(`a process from the DCOM activation is alive after its command was stopped: ${JSON.stringify(after)}`);
+    } finally {
+      for (const l of alive()) { const pid = Number(l.split(" ")[0]); if (pid > 0) Bun.spawnSync(["taskkill", "/PID", String(pid), "/T", "/F"], { stdout: "pipe", stderr: "pipe" }); }
+      if (idB !== "") await stopWindowsBackground("e2e-dcomfact-b", idB).catch(() => undefined);
+      Bun.spawnSync(["powershell", "-NoProfile", "-Command", "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class D { [DllImport(\"user32.dll\")] public static extern IntPtr OpenDesktop(string n, uint f, bool i, uint a); [DllImport(\"user32.dll\")] public static extern bool SwitchDesktop(IntPtr d); }'; [D]::SwitchDesktop([D]::OpenDesktop('Default', 0, $false, 0x100))"], { stdout: "pipe", stderr: "pipe" }); // back to the person's desktop, whatever the probes did
+      listener.stop(true);
+      rmSync(facts, { recursive: true, force: true });
+      rmSync(other, { recursive: true, force: true });
+      rmSync(earlier, { recursive: true, force: true });
+      rmSync(publicFile, { force: true });
+    }
+  }, 900_000);
+
   test("evidence for the heal's process look: what `tasklist /v` shows for a running pool command in this job", async () => {
     const r = await call(bgTools.Bash!, { command: "sleep 40; echo done", run_in_background: true });
     const id = /win_bg_[0-9a-f]{8}/.exec(r.text)![0];
@@ -1167,6 +2056,73 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     console.log(`[e2e] tasklist /v: ${rows.length} rows, ${rows.filter((l) => user(l) === "N/A").length} with user N/A, ${pool.length} as a pool account; sample user column: ${JSON.stringify(rows.slice(0, 400).map(user).filter((u, i, a) => a.indexOf(u) === i).slice(0, 8))}; pool rows: ${JSON.stringify(pool.slice(0, 3).map((l) => l.split('","').slice(0, 1).concat(user(l))))}`);
     await stopWindowsBackground(CALLER.sessionId, id);
   }, 300_000);
+
+  test("a coding agent's command that denied the MOSS home, then bots' commands on every account: a file made in the home afterwards reads, and no pool account is left with an inherited no-access entry on the home's folders (rule 8c's suspected cause)", async () => {
+    const project = join(home, "ws8-order-project");
+    rmSync(project, { recursive: true, force: true });
+    mkdirSync(project, { recursive: true });
+    const agent = { kind: "session", sessionId: "e2e-agent-order", sessionKind: "agent" } as Extract<Caller, { kind: "session" }>;
+    const agentTools = Object.fromEntries(agentShellTools({
+      spawner: fencedSpawner({ fence }), caller: agent, cwd: () => project, userHome: home, temp: fence.temp, mossHome: moss,
+      sandbox: () => botSandbox(withSecretReads({ filesystem: { allowWrite: [project], denyWrite: [], denyRead: [moss] } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" }),
+    }).map((t) => [t.name, t]));
+    const dir = join(moss, "projects", "e2e-project");
+    const residue = (d: string): string[] => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").split("\n").map((l) => l.trim()).filter((l) => /moss-sb-[^:]*:\(I\).*\(N\)/.test(l));
+    const fwd = (x: string) => x.replace(/\\/g, "/");
+    for (let round = 1; round <= 5; round++) {
+      const a = await call(agentTools.Bash!, { command: "echo agent-order-ok" });
+      expect(a.text).toContain("agent-order-ok");
+      await settleStandingStamps(); // the agent's stamps lifted before the bot's command is leased
+      const f = join(moss, "notes", `order-${round}.txt`);
+      writeFileSync(f, "made after the lift\n");
+      const b = await call(tools.Bash!, { command: `cat '${fwd(f)}' 2>&1 | head -c 200; echo done` });
+      // Decisive evidence for the residue's cause (the Windows reviewer's (a)-(c)): who OWNS the folder and what is in it, and the full list of a file a POOL command made.
+      const ownerOf = (x: string): string => { const sd = sddlOf(x); if (sd === null) return "unreadable (no security descriptor read)"; return /O:(.+?)(?=G:|D:|S:|$)/.exec(sd)?.[1] ?? `no owner in ${sd.slice(0, 60)}`; };
+      const made = join(scratch, `order-pool-${round}.txt`);
+      await call(tools.Bash!, { command: `echo pool-made > '${fwd(made)}'; echo done` });
+      const inE2e = (() => { try { return readdirSync(dir).map((n) => `${n} owner=${ownerOf(join(dir, n))}`); } catch { return []; } })();
+      console.log(`[e2e] order round ${round}: project folder owner ${ownerOf(dir)}; its children ${JSON.stringify(inE2e)}; a pool-made file's owner ${existsSync(made) ? ownerOf(made) : "absent"} and list ${JSON.stringify(existsSync(made) ? Bun.spawnSync(["icacls", made], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").split("\n").map((l) => l.trim()).filter((l) => l !== "").slice(0, 10) : [])}`);
+      // What an account's STANDING stamps look like right after its command is by design (they stand until its reset is confirmed): the residue is judged only after every
+      // account's reset and lift are done (`settleStandingStamps` waits for them), and then no pool account may be left with an inherited no-access entry.
+      await settleStandingStamps();
+      const leftovers = [...residue(dir), ...residue(join(moss, "notes")), ...residue(moss)];
+      console.log(`[e2e] order round ${round}: the bot read ${b.text.includes("made after the lift")}; inherited no-access entries on the pool accounts: ${JSON.stringify(leftovers)}`);
+      expect(b.text, `round ${round}: a file made in the home after the agent's command and its lift must read for the bot`).toContain("made after the lift");
+      expect(leftovers, `round ${round}`).toEqual([]);
+    }
+  }, 600_000);
+
+  test("two pool accounts stand on the same denied path (a coding agent's long command and a short one beside it): while the short one's account has its stamps taken off after its reset, the long command reads that path in a loop and is REFUSED every time, and the home carries no inherited no-access entry afterwards (the launcher keeps one record per account)", async () => {
+    const project = join(home, "ws8-two-accounts-project");
+    rmSync(project, { recursive: true, force: true });
+    mkdirSync(project, { recursive: true });
+    const agent = { kind: "session", sessionId: "e2e-agent-two-accounts", sessionKind: "agent" } as Extract<Caller, { kind: "session" }>;
+    const agentTools = Object.fromEntries(agentShellTools({
+      spawner: fencedSpawner({ fence }), caller: agent, cwd: () => project, userHome: home, temp: fence.temp, mossHome: moss,
+      sandbox: () => botSandbox(withSecretReads({ filesystem: { allowWrite: [project], denyWrite: [], denyRead: [moss] } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" }),
+    }).map((t) => [t.name, t]));
+    const fwd = (x: string) => x.replace(/\\/g, "/");
+    const target = join(moss, "notes", "two-accounts.txt");
+    mkdirSync(join(moss, "notes"), { recursive: true });
+    writeFileSync(target, "the home's own file\n");
+    const log = join(project, "loop.log");
+    const loop = `end=$((SECONDS+75)); while [ $SECONDS -lt $end ]; do if cat '${fwd(target)}' >/dev/null 2>&1; then echo READ; else echo refused; fi; sleep 0.25; done >> '${fwd(log)}'; echo loop-ended`;
+    const long = call(agentTools.Bash!, { command: loop });
+    await Bun.sleep(5_000);
+    // A second command while the first holds its account: another pool account, stamped on the same path. Its account is reset when it ends and its stamps then come off.
+    const short = await call(agentTools.Bash!, { command: "echo second-account-ok" });
+    expect(short.text).toContain("second-account-ok");
+    const ended = await long;
+    expect(ended.text).toContain("loop-ended");
+    const lines = readFileSync(log, "utf8").split(/\r?\n/).filter((l) => l !== "");
+    const read = lines.filter((l) => l === "READ").length;
+    console.log(`[e2e] two accounts: the long command's reads of the denied path: ${lines.length} tries, ${read} read, ${lines.length - read} refused`);
+    expect(lines.length, "the loop ran").toBeGreaterThan(40);
+    expect(read, "a read of a path the account is denied went through while another account's stamps came off").toBe(0);
+    await settleStandingStamps();
+    const residue = (d: string): string[] => Bun.spawnSync(["icacls", d], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").split("\n").map((l) => l.trim()).filter((l) => /moss-sb-[^:]*:\(I\).*\(N\)/.test(l));
+    expect([...residue(join(moss, "notes")), ...residue(moss)]).toEqual([]);
+  }, 600_000);
 
   test("MOSS's coding agent's background command on Windows: reported started and ended, TaskOutput reads it, TaskStop (another session's refused) stops it and its processes, and its end is told", async () => {
     const project = join(home, "ws8-agent-bg");
@@ -1209,15 +2165,19 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     for (const f of [sidecar, transcript]) rmSync(f, { force: true });
     const fwd = (p: string) => p.replace(/\\/g, "/");
     const r = await call(bgTools.Bash!, {
-      command: `for i in $(seq 1 40); do a=shut; b=no; cat '${fwd(sidecar)}' >/dev/null 2>&1 && a=read; cat '${fwd(transcript)}' >/dev/null 2>&1 && b=ok; echo "tick-$i $a $b"; sleep 1; done; echo all-done`,
+      // Each cat's own error is kept (the first per file): "No such file or directory" (not there), "Permission denied" (denied), or something else, so a
+      // "shut"/"no" is never read as "denied" when the file was not there. A success prints nothing.
+      command: `for i in $(seq 1 40); do a=shut; b=no; ea=$(cat '${fwd(sidecar)}' 2>&1 >/dev/null); [ -z "$ea" ] && a=read; eb=$(cat '${fwd(transcript)}' 2>&1 >/dev/null); [ -z "$eb" ] && b=ok; echo "tick-$i $a $b"; if [ $a = shut ] && [ -z "$fa" ]; then fa=1; echo "why-sidecar-$i $ea"; fi; if [ $b = no ] && [ -z "$fb" ]; then fb=1; echo "why-transcript-$i $eb"; fi; sleep 1; done; echo all-done`,
       run_in_background: true,
     });
     const id = /win_bg_[0-9a-f]{8}/.exec(r.text)![0];
     const log = /written to (\S+\.log)/.exec(r.text)![1]!;
     const logText = () => { try { return readFileSync(log, "utf8"); } catch { return ""; } };
     for (let i = 0; i < 600 && !logText().includes("tick-3 "); i++) await Bun.sleep(100);
+    const writtenAtTick = logText().split(/\r?\n/).filter((l) => /^tick-\d+ /.test(l)).length;
     writeFileSync(sidecar, `${SECRET}\n`);
     writeFileSync(transcript, "{}\n");
+    const writtenOk = existsSync(sidecar) && existsSync(transcript);
     for (let i = 0; i < 1200 && !wakes.some((w) => w.task === id); i++) await Bun.sleep(100);
     const end = wakes.find((w) => w.task === id);
     const lines = logText().split(/\r?\n/).filter((l) => /^tick-\d+ /.test(l));
@@ -1225,6 +2185,12 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // It ran to its end (not ended), and from its stamp on the sidecar is shut to it while the transcript beside it reads.
     expect(end).toMatchObject({ status: "completed" });
     expect(lines.length).toBe(40);
+    // The transcript is made right after the sidecar, by the test itself (not by the command), so a "no" on it is not a race of the row: say
+    // why (the command's own error, the file as the test sees it, its access list) before the assertion.
+    if (!lines.slice(-10).every((l) => l.endsWith(" shut ok"))) {
+      const why = logText().split(/\r?\n/).filter((l) => /^why-/.test(l));
+      console.log(`[e2e] rule 8c transcript unreadable: files written after tick ${writtenAtTick} (both there then: ${writtenOk}); first reasons ${JSON.stringify(why.slice(0, 2))}; exists ${existsSync(transcript)}; icacls ${JSON.stringify(Bun.spawnSync(["icacls", transcript], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").split("\n").slice(0, 12))}; folder ${JSON.stringify(Bun.spawnSync(["icacls", join(moss, "projects", "e2e-project")], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").split("\n").slice(0, 12))}`);
+    }
     expect(lines.slice(-10).every((l) => l.endsWith(" shut ok"))).toBe(true);
     for (const f of [sidecar, transcript]) rmSync(f, { force: true });
     // A new protected root (a place the profile grant must now exclude): the command is ended, told why.
@@ -1564,6 +2530,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       // it): this engine still believes its grant holds, reads back what the grant in force excludes, and stamps the
       // rest for the command.
       const launcher = join(process.env.ProgramFiles ?? "C:\\Program Files", "MOSS Sandbox", currentUserSid()!, "srt-win.exe");
+      await settleStandingStamps(); // a stamp the engine holds counts as a live session to srt-win until its account's reset has ended
       const replaced = Bun.spawnSync([launcher, "profile", "grant", "--quiet", "--json", "--replace-excludes"], { stdout: "pipe", stderr: "pipe" });
       console.log(`[e2e] a replacing grant with no added exclusions: exit ${replaced.exitCode}`);
       expect(replaced.exitCode).toBe(0);
@@ -1588,4 +2555,32 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       rmSync(mossB, { recursive: true, force: true });
     }
   }, 1_800_000);
+  test("the reap task disabled by hand (elevated job only): status is not ready and says so; commands do not wait for it and run; enabled again status is ready", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const elevated = Bun.spawnSync(["net", "session"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    if (!elevated) { console.log("[e2e] reap task disabled: needs the admin job, skipped here"); return; }
+    const sid = currentUserSid()!;
+    const taskName = `MOSS Sandbox Reap ${sid}`;
+    const core = join(process.env.ProgramFiles ?? "C:\\Program Files", "MOSS Sandbox", sid, "moss-core.exe");
+    const status = (): { code: number; text: string } => { const r = Bun.spawnSync([core, "sandbox", "status", "--json"], { stdout: "pipe", stderr: "pipe" }); return { code: r.exitCode ?? -1, text: r.stdout.toString().slice(0, 600) }; };
+    const spawner = fencedSpawner({ fence });
+    const tools = Object.fromEntries(windowsShellTools({ spawner, caller: CALLER, kind: "bot", cwd: () => scratch, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss }).map((t) => [t.name, t]));
+    const before = status();
+    expect(before.code).toBe(0);
+    ps(`Disable-ScheduledTask -TaskName '${taskName}' | Out-Null`);
+    try {
+      const off = status();
+      console.log(`[e2e] reap task disabled: status exit ${off.code}: ${off.text.slice(0, 260)}`);
+      expect(off.code).not.toBe(0);
+      expect(off.text).toContain("reap task is disabled");
+      // No command waits for the reap task any more (the account's own reset ends what it left): commands run, status says what is off.
+      const t0 = Date.now();
+      const next = await call(tools.PowerShell!, { command: "'second'" });
+      console.log(`[e2e] reap task disabled: the next command: ${JSON.stringify(next.text.slice(0, 300))} in ${Date.now() - t0} ms`);
+      expect(next.text).toContain("second");
+    } finally {
+      ps(`Enable-ScheduledTask -TaskName '${taskName}' | Out-Null`);
+    }
+    expect(status().code).toBe(0);
+  }, 600_000);
 });

@@ -1,6 +1,8 @@
 # `moss-core sandbox remove`, twice (the second finds nothing and exits 0), then what is left: every pool account, its
 # profile folder and ProfileList key, its WFP filters, the marker, and the persistent grants. Fails on any leftover.
 . "$PSScriptRoot/lib.ps1"
+$reapLog = Join-Path ([Environment]::GetFolderPath("CommonApplicationData")) "MOSS Sandbox\reap-$Sid.log"
+if (Test-Path -LiteralPath $reapLog) { Write-Output "reap task log (one line per run: startup, first process list, whole):"; Get-Content -LiteralPath $reapLog | Select-Object -Last 400 | ForEach-Object { Write-Output "reap log: $_" } }
 $pool = Get-Pool
 # Long commands of pool accounts (lane WS5, the WS4 reviewer's item 1), started the way the daemon starts them and still
 # running when remove begins: a foreground one, and (lane WS7) a bot's background command, each on its own account.
@@ -109,3 +111,12 @@ if ($us.persistent_grants.state -ne "none") { $left += "persistent grants: $($us
 if ($us.profile_grant.state -ne "none") { $left += "profile read grant: $($us.profile_grant | ConvertTo-Json -Compress)" }
 if ($left.Count -gt 0) { Write-Output "left after remove:"; $left | ForEach-Object { Write-Output "  $_" }; throw "remove left $($left.Count) thing(s)" }
 Write-Output "remove left nothing: no pool account, profile, ProfileList key, WFP filter, marker, pool state or persistent grant"
+# The COM launch restriction is as it was before setup, byte for byte.
+$comNow = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction
+$comNowText = if ($null -eq $comNow) { "none" } else { [Convert]::ToBase64String($comNow) }
+$comBeforeFile = Join-Path $env:RUNNER_TEMP "moss-com-launch-before.txt"
+if (Test-Path -LiteralPath $comBeforeFile) {
+  $comBeforeText = (Get-Content -Raw -LiteralPath $comBeforeFile).Trim()
+  Write-Output "COM launch restriction after remove equals the one before setup, byte for byte: $($comNowText -eq $comBeforeText)"
+  if ($comNowText -ne $comBeforeText) { throw "sandbox remove did not leave the COM launch restriction as it was before setup" }
+}

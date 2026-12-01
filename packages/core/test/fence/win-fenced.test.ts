@@ -1,5 +1,6 @@
 // The Windows leg of the fenced spawner, its pure half and its refusals, on every OS (lane WS). The real launches run
 // in win-fenced.e2e.test.ts on windows-latest.
+import { ace, sd, GROUP, EVERYONE } from "./dcom-fixtures";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +14,7 @@ import {
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
-import { aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { dropStandingStamps, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -188,7 +189,7 @@ function machine(o: { pinned?: boolean; marker?: string | null; files?: Record<s
     systemRoot: "C:\\Windows",
     shells: { bash: "C:\\Program Files\\Git\\bin\\bash.exe", powershell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" },
     leases: () => leases,
-    leasesDir: "C:\\ProgramData\\MOSS Sandbox\\pool\\S-1-5-21-1",
+    leasesDir: `C:\\ProgramData\\MOSS Sandbox\\pool\\S-1-5-21-1-${root.split(/[\\/]/).pop()}`,  // one per machine: the stamps this process holds are kept by pool folder
     async exec(argv) {
       execs.push(argv);
       if (argv[0] === "reg" && argv[2] === "HKLM\\SOFTWARE\\sandbox-runtime") return { code: 0, stdout: "    SandboxUserSid    REG_SZ    S-1-5-21-1002\r\n", stderr: "" };
@@ -198,12 +199,48 @@ function machine(o: { pinned?: boolean; marker?: string | null; files?: Record<s
     readFile: (p) => (p.endsWith("S-1-5-21-1.json") ? marker : files[win32.basename(p)] ?? null),
     writeFile: (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; writes.push(`${k}=${text}`); return true; },
     leaseTimeoutMs: 0,
+    comProblem: async () => null,
+    startReapMs: 0,
   };
   const fence = new MossFence({ home, mossHome: join(home, ".moss"), os: "windows" });
   return { deps, fence, execs, home, files, writes };
 }
 
 const runOf = (cwd: string): FencedRun => ({ command: "echo hi", cwd, env: {}, timeoutMs: 1000, who: { caller: BOT } });
+
+describe("the COM block is checked at every start", () => {
+  const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+  const good = { launch: sd([ace(1, 0, 0x1f, GROUP), ace(0, 0, 0x1f, EVERYONE)]), access: sd([ace(1, 0, 0x7, GROUP), ace(0, 0, 0x7, EVERYONE)]) };
+  function comMachine(o: { state: boolean; launch?: Uint8Array; policy?: boolean; probe?: string }) {
+    const m = machine();
+    const state = JSON.stringify({ groupSid: GROUP, specs: {}, probe: o.probe ?? "refused", at: "x" });
+    const deps: WinFencedDeps = { ...m.deps, comProblem: undefined,
+      readFile: (p) => (p.endsWith("dcom.json") ? (o.state ? state : null) : m.deps.readFile(p)),
+      async exec(argv, x) {
+        if (argv[1] === "query" && argv[2]!.includes("Policies")) return o.policy === true ? { code: 0, stdout: `    ${argv[4]}    REG_SZ    O:BAD:(A;;0x1f;;;WD)\r\n`, stderr: "" } : { code: 1, stdout: "", stderr: "" };
+        if (argv[1] === "query") return { code: 0, stdout: `    ${argv[4]}    REG_BINARY    ${hex(argv[4] === "MachineLaunchRestriction" ? (o.launch ?? good.launch) : good.access)}\r\n`, stderr: "" };
+        return m.deps.exec(argv, x);
+      } };
+    return { s: winFencedSpawner({ fence: m.fence, deps }), m };
+  }
+  test("both lists with the group's deny first: the command goes on; any other state refuses every pool command, saying to set up again", async () => {
+    const ok = comMachine({ state: true });
+    const r0 = await ok.s.run(runOf(ok.m.home));
+    expect(r0.kind === "refused" ? r0.reason : "").not.toContain("COM");
+    for (const [name, o, word] of [
+      ["no record of setup", { state: false }, "COM block"],
+      ["the launch list lost our deny", { state: true, launch: sd([ace(0, 0, 0x1f, EVERYONE)]) }, "MachineLaunchRestriction"],
+      ["a policy value overrides", { state: true, policy: true }, "group policy"],
+      ["setup's probe saw a server start", { state: true, probe: "activated" }, "did not stop"],
+    ] as const) {
+      const c = comMachine(o);
+      const r = await c.s.run(runOf(c.m.home));
+      expect(r.kind, name).toBe("refused");
+      expect((r as { reason: string }).reason, name).toContain(word);
+      expect(c.m.execs.some((a) => a.includes("exec")), name).toBe(false);
+    }
+  });
+});
 
 describe("the Windows leg refuses, whole, before anything runs", () => {
   test("a launcher that isn't the pinned build: refused with the way to set Bash up, and nothing is spawned", async () => {
@@ -560,18 +597,141 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     mkdirSync(cwd, { recursive: true });
     const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
     const exec = m.deps.exec;
+    const stamps: { sid: string; denyRead: string[] }[] = [];
     const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, async exec(argv, o) {
       if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [`\\\\?\\${root}`], pending: [] } }), stderr: "" };
+      if (argv[1] === "acl" && argv[2] === "stamp") stamps.push({ sid: argv[argv.indexOf("--sandbox-user-sid") + 1]!, denyRead: (JSON.parse(o?.stdin ?? "{}") as { denyRead?: string[] }).denyRead ?? [] });
       return exec(argv, o);
     } };
     const r = await winFencedSpawner({ fence: m.fence, deps, grantAhead: false }).run(coding(cwd));
-    const argv = rec.argv();
     expect(r).not.toMatchObject({ kind: "refused" });
-    expect(argv).not.toBeNull();
+    // The stamps are the engine's own (`acl stamp --holder-pid`), never the launcher's per-exec flags.
+    expect(rec.argv()).not.toBeNull();
+    expect(rec.argv()!.includes("--deny-read")).toBe(false);
     const same = (a: string | undefined) => a !== undefined && win32.normalize(a).toLowerCase() === win32.normalize(root).toLowerCase();
-    const at = argv!.findIndex((a, i) => a === "--deny-read" && same(argv![i + 1]));
-    expect(at).toBeGreaterThanOrEqual(0);
+    expect(stamps.some((st) => st.sid === "S-1-5-21-1001" && st.denyRead.some(same))).toBe(true);
   });
+  // The stamps stay on the account after its command, are taken off (by holder) at the account's next lease before anything is
+  // stamped again, and again as soon as its reset has remade its generation; no ordinary command pays a heal.
+  test.skipIf(process.platform === "win32")("an account's stamps stay after its command; they come off at its next lease or when its reset has remade its generation", async () => {
+    dropStandingStamps(); // other tests' accounts still standing in this process would be stamped again by a restore (as they should)
+    const m = machine();
+    const moss = join(m.home, ".moss");
+    mkdirSync(join(moss, "elsewhere", "root1"), { recursive: true });
+    const root = realpathSync(join(moss, "elsewhere", "root1"));
+    const cwd = join(moss, "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const calls: string[] = [];
+    const exec = m.deps.exec;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 10, async exec(argv, o) {
+      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [`\\?\${root}`], pending: [] } }), stderr: "" };
+      if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
+      if (argv[0]!.toLowerCase().endsWith("schtasks.exe") && argv.includes("/query")) calls.push("heal-diagnostic");
+      return exec(argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    await s.run(coding(cwd));
+    expect(calls).toEqual(["stamp S-1-5-21-1001"]); // nothing taken off by the command's end
+    await new Promise((res) => setTimeout(res, 100));
+    expect(calls).toEqual(["stamp S-1-5-21-1001"]); // nor while its reset has not remade the generation
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32);
+    await new Promise((res) => setTimeout(res, 200));
+    expect(calls).toEqual(["stamp S-1-5-21-1001", "restore S-1-5-21-1001"]); // the reset's word: taken off at once
+    // The next lease, before its reset was seen by the watch: restore first, then stamp, and no heal.
+    calls.length = 0;
+    const m2 = machine();
+    const calls2: string[] = [];
+    const exec2 = m2.deps.exec;
+    const s2 = winFencedSpawner({ fence: m2.fence, grantAhead: false, deps: { ...m2.deps, launcher: rec.launcher, resetPollMs: 600_000, async exec(argv, o) {
+      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [`\\\\?\\${root}`], pending: [] } }), stderr: "" };
+      if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls2.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
+      if (argv[0]!.toLowerCase().endsWith("schtasks.exe") && argv.includes("/query")) calls2.push("heal-diagnostic");
+      return exec2(argv, o);
+    } } });
+    await s2.run(coding(cwd));
+    m2.files["moss-sb-aaaaaa-1.gen"] = "b".repeat(32);
+    await s2.run(coding(cwd));
+    expect(calls2).toEqual(["stamp S-1-5-21-1001", "restore S-1-5-21-1001", "stamp S-1-5-21-1001"]);
+    expect(calls2).not.toContain("heal-diagnostic");
+    // `sandbox remove` deletes the marker and unregisters the reset: no generation will be remade, and srt-win's uninstall would refuse
+    // while this process holds a stamp, so they come off when the marker is gone.
+    dropStandingStamps(); // the earlier scenarios' accounts are not this one's
+    const m3 = machine();
+    const calls3: string[] = [];
+    let markerThere = true;
+    const exec3 = m3.deps.exec;
+    const s3 = winFencedSpawner({ fence: m3.fence, grantAhead: false, deps: { ...m3.deps, launcher: rec.launcher, resetPollMs: 20,
+      readFile: (p) => (p.endsWith("S-1-5-21-1.json") && !markerThere ? null : m3.deps.readFile(p)),
+      async exec(argv, o) {
+        if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [`\\\\?\\${root}`], pending: [] } }), stderr: "" };
+        if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls3.push(argv[2]!);
+        return exec3(argv, o);
+      } } });
+    await s3.run(coding(cwd));
+    await new Promise((res) => setTimeout(res, 100));
+    expect(calls3).toEqual(["stamp"]);
+    markerThere = false;
+    await new Promise((res) => setTimeout(res, 200));
+    expect(calls3).toEqual(["stamp", "restore"]);
+  });
+  test.skipIf(process.platform === "win32")("two accounts of one engine standing on the same path: the first one's restore names its own SID and stamps nothing again (srt-win's patch 0007 keeps one record per account); the second's stays until its own reset", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const calls: string[] = [];
+    const exec = m.deps.exec;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 10, async exec(argv, o) {
+      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+      if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
+      return exec(argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    const holdFirst = m.deps.leases().tryLock(poolStateFiles(m.deps.leasesDir, "moss-sb-aaaaaa-1").lock); // the first account is taken: the next command uses the second
+    await s.run(coding(cwd));
+    holdFirst!.release();
+    await s.run(coding(cwd));
+    expect(calls.filter((c) => c.startsWith("stamp")).length).toBeGreaterThanOrEqual(2);
+    calls.length = 0;
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32); // the first account's reset has remade its generation
+    await new Promise((res) => setTimeout(res, 300));
+    expect(calls).toEqual(["restore S-1-5-21-1001"]); // its own SID, and no stamp of the other account's paths after it
+    // The second account's reset: its restore too, once, with its own SID.
+    m.files["moss-sb-aaaaaa-2.gen"] = "b".repeat(32);
+    await new Promise((res) => setTimeout(res, 300));
+    expect(calls).toEqual(["restore S-1-5-21-1001", "restore S-1-5-21-1002"]);
+    dropStandingStamps();
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a graceful stop lifts the standing stamps through the same queue, only of an account whose reset is confirmed and that no command holds; the rest are said and left to the next start", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const calls: string[] = [];
+    const exec = m.deps.exec;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 600_000, async exec(argv, o) {
+      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+      if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
+      return exec(argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    const holdFirst = m.deps.leases().tryLock(poolStateFiles(m.deps.leasesDir, "moss-sb-aaaaaa-1").lock);
+    await s.run(coding(cwd));
+    holdFirst!.release();
+    await s.run(coding(cwd));
+    calls.length = 0;
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32); // only the first account's reset was confirmed
+    const logs: string[] = [];
+    const err = console.error;
+    console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+    try { await stopStandingStamps(500); } finally { console.error = err; }
+    expect(calls).toEqual(["restore S-1-5-21-1001"]);
+    expect(logs.some((l) => l.includes("1 account(s) still carry this engine's stamps at its stop"))).toBe(true);
+    dropStandingStamps();
+  }, 30_000);
   test("a seed that fails or has another shape refuses the command, which never launches", async () => {
     for (const answer of [{ code: 1, stdout: "" }, { code: 0, stdout: "not json" }, { code: 0, stdout: JSON.stringify({ persistent_grants: { roots: "x" } }) }]) {
       const m = machine();
@@ -933,7 +1093,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   };
   const launchesOf = (dir: string): string[] => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n"); } catch { return []; } };
   // `denyOn`: the paths whose `icacls` listing shows an explicit deny for the first account ("all": every path asked about); none by default.
-  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied" | "admins" | "conditional"; onRemove?: (argv: readonly string[]) => void } = {}) => {
+  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied" | "admins" | "conditional" | "group-read" | "group-write"; groupSid?: string | null; onRemove?: (argv: readonly string[]) => void; unreadable?: boolean; denySid?: string } = {}) => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws-heal-"));
     const removes: string[][] = [];
@@ -944,16 +1104,17 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     const remake = () => { remades++; for (const n of ["1", "2"]) m.files[`moss-sb-aaaaaa-${n}.gen`] = `${remades}${n}`.padEnd(32, "a"); };
     const spawnerFor = (launcher: string) => {
       const exec = m.deps.exec;
-      const deps: WinFencedDeps = { ...m.deps, launcher, sddlOf: (path) => {
+      const deps: WinFencedDeps = { ...m.deps, launcher, groupSid: () => o.groupSid ?? null, sddlOf: (path) => {
         reads.push(path);
+        if (o.unreadable === true && path.endsWith("leftover")) return null; // the journaled path alone: the journal folder itself is still judged
         const on = o.denyOn === "all" || (Array.isArray(o.denyOn) && o.denyOn.some((d) => path.endsWith(d)));
-        return `O:BAD:P(A;OICI;FA;;;BA)(A;;0x1200a9;;;S-1-5-21-1001)${on ? "(D;OICI;FA;;;S-1-5-21-1001)" : ""}`;
+        return `O:BAD:P(A;OICI;FA;;;BA)(A;;0x1200a9;;;S-1-5-21-1001)${on ? `(D;OICI;FA;;;${o.denySid ?? "S-1-5-21-1001"})` : ""}`;
       }, exec: async (argv, x) => {
         // Both by full path in System32 (never a bare name a planted file could answer to).
         if (argv[0] === "C:\\Windows\\System32\\icacls.exe" && argv[2] === "/save") {
           // The folder's DACL as SDDL in a UTF-16 file, as icacls writes it.
           const wide = o.acl === "wide" || (o.acl === "wide-until-applied" && acls.length === 0);
-          const sddl = `D:P(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;SY)${wide ? "(A;OICI;FA;;;BU)" : ""}${o.acl === "admins" ? "(A;OICI;FA;;;BA)" : ""}${o.acl === "conditional" ? "(XA;OICI;FA;;;WD;(@User.x==1))" : ""}`;
+          const sddl = `D:P(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;SY)${wide ? "(A;OICI;FA;;;BU)" : ""}${o.acl === "admins" ? "(A;OICI;FA;;;BA)" : ""}${o.acl === "group-read" ? "(A;OICI;0x1200a9;;;S-1-5-21-77)" : ""}${o.acl === "group-write" ? "(A;OICI;0x1301bf;;;S-1-5-21-77)" : ""}${o.acl === "conditional" ? "(XA;OICI;FA;;;WD;(@User.x==1))" : ""}`;
           writeFileSync(argv[3]!, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${argv[1]}\r\n${sddl}\r\n`, "utf16le")]));
           return { code: 0, stdout: "", stderr: "" };
         }
@@ -977,6 +1138,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect((await s.run({ ...runOf(h.m.home), timeoutMs: 20_000, signal: stopped.signal })).kind).toBe("timeout");
     clearInterval(watch);
     expect(existsSync(h.journal("1"))).toBe(true); // the killed launcher left its journal
+    dropStandingStamps(); // the engine ended with it: its stamps are the launcher's recovery's, and the next start finds the journal
     h.remake();
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
     h.remake();
@@ -999,7 +1161,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(sidRemoves.length).toBeGreaterThan(0);
     expect(sidRemoves.every((a) => a[2] === "/remove:d" && a[4] === "/L" && a.length === 5)).toBe(true); // argv, never a shell string; a link at the target isn't followed
     expect(h.removes.some((a) => a.includes("*S-1-5-21-1002"))).toBe(false);
-    expect(existsSync(h.journal("1"))).toBe(false);
+    expect(existsSync(h.journal("1"))).toBe(true); // the journal stays with the account's stamps (they are taken off after its reset)
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   const diagnosticsOf = async (f: () => Promise<void>): Promise<string[]> => {
@@ -1054,7 +1216,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 27 });
     expect(launchesOf(h.dir)).toHaveLength(2); // each ran once
     expect(h.removes).toHaveLength(0);
-    expect(existsSync(h.journal("1"))).toBe(false);
+    expect(existsSync(h.journal("1"))).toBe(true); // the journal stays with the account's stamps (they are taken off after its reset)
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
   test.skipIf(process.platform === "win32")("a heal never targets a Startup folder or anything in one (setup's standing deny stays), nor a path whose parent was swapped for a link", async () => {
@@ -1203,6 +1365,201 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       rmSync(h.dir, { recursive: true, force: true });
     }
   }, 60_000);
+  test.skipIf(process.platform === "win32")("at the engine's start, before its first command, the stamps a DEAD engine left (its journal names the holder pid) are taken off, also for an account this process never leases; a live holder's are left", async () => {
+    const h = healing({});
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    const calls: string[][] = [];
+    const real = h.m.deps.exec;
+    h.m.deps.exec = async (argv, o) => { if (argv[1] === "acl" && argv[2] === "restore") calls.push([...argv]); return real(argv, o); };
+    writeFileSync(h.journal("2"), JSON.stringify({ paths: [join(h.m.home, "x")], pid: 2_147_483_646 })); // a pid nothing runs as
+    writeFileSync(h.journal("3"), JSON.stringify({ paths: [join(h.m.home, "y")], pid: process.ppid })); // a holder that is alive
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    const dead = calls.filter((c) => c.includes("2147483646"));
+    expect(dead.length).toBe(1);
+    expect(dead[0]).toContain("--sandbox-user-sid");
+    expect(calls.some((c) => c.includes(String(process.ppid)))).toBe(false);
+    expect(existsSync(h.journal("2"))).toBe(false); // taken off: its journal is gone
+    expect(existsSync(h.journal("3"))).toBe(true);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a recorded holder that is ALIVE but started at another time (the pid was reused) is a dead holder: its stamps are taken off; the same start time is left", async () => {
+    const h = healing({});
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    const calls: string[][] = [];
+    const real = h.m.deps.exec;
+    h.m.deps.exec = async (argv, o) => { if (argv[1] === "acl" && argv[2] === "restore") calls.push([...argv]); return real(argv, o); };
+    h.m.deps.processStart = (pid: number) => (pid === 4242 || pid === 4343 ? "134000000000000001" : null);
+    writeFileSync(h.journal("2"), JSON.stringify({ paths: [join(h.m.home, "x")], pid: 4242, start: "133000000000000000" })); // alive, another start: reused
+    writeFileSync(h.journal("3"), JSON.stringify({ paths: [join(h.m.home, "y")], pid: 4343, start: "134000000000000001" })); // the same process
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(calls.filter((c) => c.includes("4242")).length).toBe(1);
+    expect(calls.some((c) => c.includes("4343"))).toBe(false);
+    expect(existsSync(h.journal("2"))).toBe(false);
+    expect(existsSync(h.journal("3"))).toBe(true);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a dead engine's journal is cleared at the start only after its paths were READ and none carries an explicit deny of the account: a deny found is removed there and then, an unread path keeps the journal", async () => {
+    for (const [name, o, removed, kept] of [["clean", {}, 0, false], ["a deny left", { denyOn: ["leftover"], denySid: "S-1-5-21-1002" }, 1, false], ["unreadable", { unreadable: true }, 0, true]] as [string, NonNullable<Parameters<typeof healing>[0]>, number, boolean][]) {
+      const h = healing(o);
+      mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+      const path = join(realpathSync(h.m.home), "leftover"); // the folded spelling the heal judges by (macOS: /var is /private/var)
+      writeFileSync(path, "x");
+      const restores: string[][] = [];
+      const real = h.m.deps.exec;
+      const base = h.m.deps.exec;
+      h.m.deps.exec = async (argv, x) => { if (argv[1] === "acl" && argv[2] === "restore") restores.push([...argv]); return real(argv, x); };
+      void base;
+      h.m.deps.processStart = () => null;
+      h.m.deps.startReapMs = 0; // no start reap: every account counts as confirmed (a test of the lift itself)
+      writeFileSync(h.journal("2"), JSON.stringify({ paths: [path], pid: 2_147_483_646, start: "1" }));
+      const logs: string[] = [];
+      const err = console.error;
+      console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+      try {
+        const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+        await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 });
+      } finally { console.error = err; }
+      expect(restores.filter((r) => r.includes("2147483646")).length, name).toBe(1); // the holder's records came off first
+      expect(h.removes.filter((r) => r.includes(path)).length, name).toBe(removed); // the heal ran here, on the journaled path
+      expect(existsSync(h.journal("2")), name).toBe(kept);
+      if (kept) expect(logs.some((l) => l.includes("was not found clean at start")), name).toBe(true);
+      rmSync(h.dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("the journal's own folder may carry ONE read-only entry naming the sandbox group's own SID (srt-win's profile read grant reaches it); another trustee, or a write right, means no journal", async () => {
+    for (const [acl, groupSid, journaled] of [["group-read", "S-1-5-21-77", true], ["group-read", "S-1-5-21-88", false], ["group-read", null, false], ["group-write", "S-1-5-21-77", false]] as const) {
+      const h = healing({ acl, groupSid });
+      const real = console.error;
+      console.error = () => undefined;
+      try {
+        const s = h.spawnerFor(scriptedLauncher(h.dir, ["hang"]));
+        const stopped = new AbortController();
+        const watch = setInterval(() => { if (launchesOf(h.dir).length > 0) { clearInterval(watch); setTimeout(() => stopped.abort(), 200); } }, 20);
+        await s.run({ ...runOf(h.m.home), timeoutMs: 20_000, signal: stopped.signal });
+        clearInterval(watch);
+      } finally { console.error = real; }
+      expect(existsSync(h.journal("1")), `${acl} ${groupSid}`).toBe(journaled);
+      rmSync(h.dir, { recursive: true, force: true });
+    }
+  }, 90_000);
+  test.skipIf(process.platform === "win32")("a dead holder's stamps are lifted at the engine's start only for accounts whose reap was CONFIRMED: confirmed lifts, timed out does not, one of two lifts only that one", async () => {
+    for (const [name, confirm, lifted] of [["confirmed", ["1", "2"], ["1", "2"]], ["timed out", [], []], ["one of two", ["2"], ["2"]]] as const) {
+      const h = healing({});
+      mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+      const restores: string[][] = [];
+      const real = h.m.deps.exec;
+      h.m.deps.exec = async (argv, o) => {
+        if (argv[1] === "acl" && argv[2] === "restore") restores.push([...argv]);
+        // The reap task: its word for the accounts that "confirm" (the engine's request files are in the leases folder).
+        if (argv[0] === "schtasks" && argv.includes("/run") && /Reap/.test(argv.join(" "))) {
+          for (const n of confirm) { const k = Object.keys(h.m.files).find((f) => f === `moss-sb-aaaaaa-${n}.reap`); if (k !== undefined) h.m.files[`moss-sb-aaaaaa-${n}.reaped`] = h.m.files[k]!; }
+          return { code: 0, stdout: "", stderr: "" };
+        }
+        return real(argv, o);
+      };
+      h.m.deps.startReapMs = 400;
+      h.m.deps.processStart = () => null; // every recorded holder is gone
+      for (const n of ["1", "2"]) h.m.files[`moss-sb-aaaaaa-${n}.reap`] = ""; // setup made the request files (the owner's write opens an existing one only)
+      for (const n of ["1", "2"]) writeFileSync(h.journal(n), JSON.stringify({ paths: [join(h.m.home, `p${n}`)], pid: 4000 + Number(n), start: "1" }));
+      const logs: string[] = [];
+      const err = console.error;
+      console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+      try {
+        const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+        await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 });
+      } finally { console.error = err; }
+      const lifts = ["1", "2"].filter((n) => restores.some((r) => r.includes(String(4000 + Number(n)))));
+      expect(lifts, name).toEqual([...lifted]);
+      for (const n of ["1", "2"]) if (!lifted.includes(n as never)) expect(logs.some((l) => l.includes(`stay if there are any: the start reap of this account was not confirmed`)), `${name} ${n}`).toBe(true);
+      rmSync(h.dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("an account ANOTHER engine holds (its lock) is neither requested for the start reap nor lifted: no cutoff is written for it and its dead holder's stamps stay", async () => {
+    const h = healing({});
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    const restores: string[][] = [];
+    const real = h.m.deps.exec;
+    h.m.deps.exec = async (argv, o) => {
+      if (argv[1] === "acl" && argv[2] === "restore") restores.push([...argv]);
+      if (argv[0] === "schtasks" && argv.includes("/run") && /Reap/.test(argv.join(" "))) {
+        for (const k of Object.keys(h.m.files)) if (k.endsWith(".reap")) h.m.files[k.replace(/\.reap$/, ".reaped")] = h.m.files[k]!;
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      return real(argv, o);
+    };
+    h.m.deps.startReapMs = 400;
+    h.m.deps.processStart = () => null;
+    for (const n of ["1", "2"]) h.m.files[`moss-sb-aaaaaa-${n}.reap`] = "";
+    const other = h.m.deps.leases().tryLock(poolStateFiles(h.m.deps.leasesDir, "moss-sb-aaaaaa-1").lock); // another engine's command runs there
+    expect(other).not.toBeNull();
+    for (const n of ["1", "2"]) writeFileSync(h.journal(n), JSON.stringify({ paths: [join(h.m.home, `p${n}`)], pid: 4000 + Number(n), start: "1" }));
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 });
+    expect(h.m.files["moss-sb-aaaaaa-1.reap"]).toBe(""); // no cutoff for the held account
+    expect(h.m.files["moss-sb-aaaaaa-2.reap"]).not.toBe("");
+    expect(restores.some((r) => r.includes("4001"))).toBe(false);
+    expect(restores.some((r) => r.includes("4002"))).toBe(true);
+    other!.release();
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("no lock store, no start reap: when the lock store can't be made, no cutoff is requested and the reap task is not run (every account would be, ending another engine's command)", async () => {
+    const h = healing({});
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    const runs: string[][] = [];
+    const real = h.m.deps.exec;
+    h.m.deps.exec = async (argv, o) => { if (argv[0] === "schtasks" && argv.includes("/run") && /Reap/.test(argv.join(" "))) runs.push([...argv]); return real(argv, o); };
+    h.m.deps.startReapMs = 400;
+    for (const n of ["1", "2"]) h.m.files[`moss-sb-aaaaaa-${n}.reap`] = "";
+    const store = h.m.deps.leases;
+    let calls = 0;
+    (h.m.deps as { leases: () => ReturnType<typeof store> }).leases = () => { if (++calls <= 1) throw new Error("no store"); return store(); };
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 });
+    expect(runs).toEqual([]);
+    expect(h.m.files["moss-sb-aaaaaa-1.reap"]).toBe("");
+    expect(h.m.files["moss-sb-aaaaaa-2.reap"]).toBe("");
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("each account's lock is let go as soon as ITS reap and lift are done: the confirmed account is free again while the unconfirmed one is still being waited for", async () => {
+    const h = healing({});
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    const real = h.m.deps.exec;
+    const freeAtSecondWait: string[] = [];
+    h.m.deps.exec = async (argv, o) => {
+      if (argv[0] === "schtasks" && argv.includes("/run") && /Reap/.test(argv.join(" "))) {
+        h.m.files["moss-sb-aaaaaa-1.reaped"] = h.m.files["moss-sb-aaaaaa-1.reap"]!; // only account 1's word comes
+        setTimeout(() => {
+          for (const n of ["1", "2"]) { const g = h.m.deps.leases().tryLock(poolStateFiles(h.m.deps.leasesDir, `moss-sb-aaaaaa-${n}`).lock); if (g !== null) { freeAtSecondWait.push(n); g.release(); } }
+        }, 200);
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      return real(argv, o);
+    };
+    h.m.deps.startReapMs = 800;
+    h.m.deps.processStart = () => null;
+    for (const n of ["1", "2"]) h.m.files[`moss-sb-aaaaaa-${n}.reap`] = "";
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 });
+    expect(freeAtSecondWait).toEqual(["1"]); // 1 was let go once its word came; 2 is held until its wait ends
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("a recorded holder this engine can't look into (access denied: processStart undefined) is ALIVE and its stamps are never lifted; no such process is dead; a matching process is alive", async () => {
+    for (const [name, look, lifted] of [["no such process", () => null, true], ["can't be opened", () => undefined, false], ["same process", () => "1", false]] as const) {
+      const h = healing({});
+      mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+      const restores: string[][] = [];
+      const real = h.m.deps.exec;
+      h.m.deps.exec = async (argv, o) => { if (argv[1] === "acl" && argv[2] === "restore") restores.push([...argv]); return real(argv, o); };
+      h.m.deps.processStart = (pid: number) => (pid === 4241 ? look() : "999");
+      writeFileSync(h.journal("2"), JSON.stringify({ paths: [join(h.m.home, "x")], pid: 4241, start: "1" }));
+      const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+      await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 });
+      expect(restores.some((r) => r.includes("4241")), name).toBe(lifted);
+      rmSync(h.dir, { recursive: true, force: true });
+    }
+  }, 60_000);
   test.skipIf(process.platform === "win32")("each target is judged again right before its own icacls call: a folder swapped for a junction in between is not followed", async () => {
     const swap = { done: false, home: "" };
     const h = healing({ denyOn: "all", onRemove: () => {
@@ -1344,5 +1701,41 @@ describe("a session grant while another process writes the profile grant (srt-wi
     expect(r).toMatchObject({ kind: "refused" });
     expect((r as { reason: string }).reason).toContain("srt-win acl grant exited 25");
     expect(m.execs.filter(isSessionGrant).length).toBe(1);
+  });
+});
+
+describe("the deny journal's parent folder (the journal was unusable on every machine until its parent was allowed srt-win's read entry)", () => {
+  test("(a) only an ALLOW entry whose hex mask lies inside read/execute is tolerated on the parent", async () => {
+    const { journalParentReadEntry } = await import("../../src/fence/win-fenced");
+    const sid = "S-1-5-21-1-2-3-1004";
+    expect(journalParentReadEntry(`A;;0x1200a9;;;${sid}`)).toBe(true);
+    expect(journalParentReadEntry(`A;;0x120089;;;${sid}`)).toBe(true); // a subset of read/execute
+    for (const mask of ["0x1200ab", "0x1200a9|0x2", "0x1301bf", "0x2", "0x4", "0x40", "0x10000", "0x40000", "0x80000", "0x80000000", "0x1f01ff", "0x1200a9"]) {
+      // each of: write data, add file, add subfolder, delete child, delete, write DAC, write owner, GENERIC_READ, full control: refused
+      const hex = mask.includes("|") ? "0x" + (0x1200a9 | 0x2).toString(16) : mask;
+      if (hex === "0x1200a9") continue;
+      expect(journalParentReadEntry(`A;;${hex};;;${sid}`), hex).toBe(false);
+    }
+    // SDDL's letter forms: only FR (0x120089) and FX (0x1200a0), alone, and no other letter right
+    expect(journalParentReadEntry(`A;;FR;;;${sid}`)).toBe(true);
+    expect(journalParentReadEntry(`A;;FX;;;${sid}`)).toBe(true);
+    for (const letters of ["FA", "FW", "GR", "GA", "GW", "GX", "RC", "SD", "WD", "WO", "DC", "FRFX", "CC", "LC"]) expect(journalParentReadEntry(`A;;${letters};;;${sid}`), letters).toBe(false);
+    expect(journalParentReadEntry(`D;;0x1200a9;;;${sid}`)).toBe(false); // a deny entry
+    expect(journalParentReadEntry(`A;OICI;FA;;;${sid}`)).toBe(false); // a right in letters
+  });
+  test("(b) the parent's owner must be the person, SYSTEM or Administrators", async () => {
+    const { journalOwnerTrusted } = await import("../../src/fence/win-fenced");
+    const person = "S-1-5-21-1-2-3-1003";
+    expect(journalOwnerTrusted(`O:${person}G:SYD:PAI(A;;FA;;;SY)`, person)).toBe(true);
+    expect(journalOwnerTrusted("O:SYG:SYD:P(A;;FA;;;SY)", person)).toBe(true);
+    expect(journalOwnerTrusted("O:BAD:P(A;;FA;;;SY)", person)).toBe(true);
+    expect(journalOwnerTrusted("O:S-1-5-32-544G:BAD:P(A;;FA;;;SY)", person)).toBe(true);
+    expect(journalOwnerTrusted("O:S-1-5-21-1-2-3-1005G:SYD:P(A;;FA;;;SY)", person)).toBe(false); // a pool account
+    expect(journalOwnerTrusted("O:S-1-5-21-1-2-3-1004D:P(A;;FA;;;SY)", person)).toBe(false); // the sandbox group
+    // The built-in Administrator account (RID 500: the CI runner's own user) is written `LA` in SDDL: the person only when the person is that account.
+    expect(journalOwnerTrusted("O:LAG:SYD:P(A;;FA;;;SY)", "S-1-5-21-1-2-3-500")).toBe(true);
+    expect(journalOwnerTrusted("O:LAG:SYD:P(A;;FA;;;SY)", person)).toBe(false);
+    expect(journalOwnerTrusted(null, person)).toBe(false); // unreadable
+    expect(journalOwnerTrusted("D:P(A;;FA;;;SY)", person)).toBe(false); // no owner field
   });
 });

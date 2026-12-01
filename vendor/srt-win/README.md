@@ -33,6 +33,13 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   person's home: MOSS makes nothing in a person's home to protect a name. A protected path made later
   is still unreadable (every folder on its way is a non-inheriting container) and no grant may sit
   above it; placeholders an older launcher made stay recorded, so `profile forget` removes them.
+  `0007-one-holder-several-accounts.patch` records the sandbox account each hold stands for (a new table
+  `ace_hold_sids`, added beside the old ones: nothing renamed away, no old row touched). One long-lived holder stamps
+  one path for several accounts; `acl restore` for one account now lifts only that account's ACE and keeps the hold
+  for the others, and crash recovery converges each row with its OWN SID (taken only if the machine store names it
+  an installed account). An old row with no account is released for every installed account, each converged on its
+  own recorded holds. Before it, a release deleted every row of the holder and lifted one account's ACE, and recovery
+  used the setup record's one SID: another account's inheritable deny stayed on disk with no row to lift it.
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed

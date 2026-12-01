@@ -20,6 +20,7 @@ function Get-Pool {
 function Invoke-Limited([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$Seconds = 300) {
   Write-Host "== $Name"
   $out = [System.IO.Path]::GetTempFileName(); $err = [System.IO.Path]::GetTempFileName()
+  $sw = [Diagnostics.Stopwatch]::StartNew()
   $p = Start-Process -FilePath $Exe -ArgumentList $ArgList -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
   if (-not $p.WaitForExit($Seconds * 1000)) {
     $kids = Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $p.Id } | ForEach-Object { "$($_.Name)#$($_.ProcessId)" }
@@ -30,7 +31,7 @@ function Invoke-Limited([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$S
   }
   $p.WaitForExit()
   Get-Content $out, $err | Where-Object { $_ -ne "" } | Write-Host
-  Write-Host "-- exit: $($p.ExitCode)"
+  Write-Host "-- exit: $($p.ExitCode) in $([math]::Round($sw.Elapsed.TotalSeconds, 1)) s"
   return $p.ExitCode
 }
 

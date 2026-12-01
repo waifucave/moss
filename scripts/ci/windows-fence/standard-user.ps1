@@ -128,6 +128,7 @@ $e2e = @(
   "cd /d `"$Root\packages\core`"",
   "set MOSS_WIN_FENCE_E2E=1",
   "set MOSS_WIN_FENCE_TIMING=1",
+  $(if (Test-Path (Join-Path $Root ".github\e2e-facts.txt")) { "set MOSS_WIN_FENCE_FACTS=1" } else { "rem facts off" }),
   $probe,
   # Lane PW: no placeholder folders in the home (srt-win patch 0006), first, on the home as setup left it.
   "`"$bun`" test --timeout 1800000 test/fence/win-no-placeholders.e2e.test.ts",

@@ -56,11 +56,12 @@ $PinnedPatches = @{
   "0004-delete-child-deny-on-the-parent-alone.patch" = "e3f2aa3b836f7af4a3d7e0ddc543f09b7b0de3ec1f19bd7fd62d4809da26dea8"
   "0005-cwd-unusable-is-not-a-mapped-drive.patch" = "251bb4f8f1279b9a99421e601a7f45a45ffc1467f7c673bddef640ba7185af8b"
   "0006-no-placeholder-folders-in-the-profile.patch" = "7c9140ed46f103e80865c1dcef18f001833652e215fc0d31768c880ceeb079bf"
+  "0007-one-holder-several-accounts.patch" = "54223db0194fe3e61e5452c75141401bbede2c35810ed68cd240171b5c1e423c"
 }
 
 # What the pinned patch set must change (per-principal records; session 0's named objects; a network-open principal;
 # the delete-child deny on a denied target's parent alone; a cwd seclogon turned down is a mapped drive only when it is remote;
-# no placeholder folders in the person's profile). After
+# no placeholder folders in the person's profile; a hold record names the sandbox account it stands for). After
 # applying, the tree must show exactly these files with this shape, or
 # the build stops: a patch that applies cleanly but changes nothing
 # (wrong -p level, already-applied upstream, CRLF damage) must fail
@@ -75,10 +76,11 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/acl.rs",
   "vendor/srt-win-src/src/logon.rs",
   "vendor/srt-win-src/src/profile_plan.rs",
+  "vendor/srt-win-src/src/state_db.rs",
   "vendor/srt-win-src/tests/persistent_grant_access_check.rs"
 )
-$ExpectedPatchAdded = 731
-$ExpectedPatchDeleted = 72
+$ExpectedPatchAdded = 1339
+$ExpectedPatchDeleted = 108
 
 function Check-Tools {
   foreach ($t in @("git", "cargo") ) {
