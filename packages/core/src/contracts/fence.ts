@@ -746,6 +746,11 @@ export interface RunLaterExtras {
   readonly envPaths?: readonly string[];
   /** `$PYTHONSTARTUP` (a file). */
   readonly envFiles?: readonly string[];
+  /** The files the user's shell start files `source` by a literal path (`fence/run-later.ts`'s `sourcedFiles`): each is code the next
+   *  shell runs, so each FILE is held (never its folder: `nvm install` and `asdf install` write beside it). */
+  readonly sourcedFiles?: readonly string[];
+  /** What `~/.ssh/config`'s `Include` lines name: a file, or the folder a glob (`config.d/*`) lives in. */
+  readonly sshIncludes?: readonly RunLaterEntry[];
   /** Windows: the Documents known folder, when OneDrive (or the user) moved it from `<home>\Documents`. */
   readonly documents?: string;
   /** The other installs' homes and the old app's data folders (`other-installs.ts`'s `otherInstallPlaces`): another
@@ -771,8 +776,56 @@ const CONFIG_RUN_LATER = [
   ["fish"], ["zsh"], ["nushell"], ["nvim"], ["tmux"], ["git"], ["pip"],
 ] as const;
 
+/** The folders under the user's home a shell finds commands in (a planted program runs by name): ONE list, owned here, used by the
+ *  fence's run-later list below and by the settings path's PATH folders (`sandbox-settings.ts`). Relative to the home, `/` between names. */
+export const HOME_PATH_FOLDERS: readonly string[] = [
+  ".local/bin", "bin", ".cargo/bin", ".bun/bin", ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin",
+  // Version managers' shims: a command by name resolves here first.
+  ".asdf/shims", ".local/share/mise/shims", ".krew/bin",
+];
+
 /** One entry of the list: a folder (everything inside it) or a single file. */
 export interface RunLaterEntry { readonly path: string; readonly file: boolean }
+
+/** The places added by lane MQ's audit of the run-later list (mq-17, the coordinator's rulings per entry): a path where a file written now
+ *  runs code, or names a program that runs, later and OUTSIDE the sandbox as the person, and that an ordinary bot task never writes. Each is
+ *  a fixture row in test/fence/run-later-list.test.ts. `f` is a file, `d` a folder (everything inside it). */
+export function moreRunLater(os: Os, f: (...parts: string[]) => void, d: (...parts: string[]) => void): void {
+  // Shell start files' neighbours: sourced by the stock start files, or by what installers append to them.
+  f(".bash_aliases"); f(".cargo", "env");
+  // Plugin managers and frameworks whose whole tree a start file sources (NOT .nvm, .sdkman, .rvm, .asdf: a bot installs versions there).
+  d(".oh-my-zsh"); d(".tmux", "plugins"); d(".zinit"); d(".zplug"); d(".antigen"); d(".zgen");
+  // Prompts, environment managers, REPLs and tools that run a config's commands at their start.
+  f(".config", "starship.toml"); d(".config", "direnv"); d(".config", "mise"); f(".asdfrc"); f(".tool-versions"); f(".mise.toml");
+  d(".jupyter"); f(".psqlrc"); f(".mavenrc"); f(".screenrc"); f(".lessfilter"); f(".lesskey"); f(".mailcap");
+  f(".pdbrc"); f(".pdbrc.py"); f(".pylintrc"); f(".config", "pylintrc"); f(".irbrc"); f(".pryrc");
+  f(".curlrc"); f(".wgetrc"); f(".forward"); f(".procmailrc"); f(".rhosts");
+  // Editors: emacs and vim's other homes, and the user settings, tasks, keybindings and extensions of the editors that run code at their start.
+  d(".config", "emacs"); d(".doom.d"); d(".config", "doom"); f(".spacemacs"); d(".spacemacs.d"); d(".config", "vim");
+  for (const editor of ["Code", "Cursor"]) {
+    const base = os === "macos" ? ["Library", "Application Support", editor, "User"] : [".config", editor, "User"];
+    for (const name of ["settings.json", "tasks.json", "keybindings.json"]) f(...base, name);
+  }
+  for (const name of ["settings.json", "tasks.json", "keymap.json"]) f(".config", "zed", name);
+  d(".vscode", "extensions"); d(".cursor", "extensions");
+  // Package managers' and build tools' user settings: a registry, a script shell, a JVM argument or an agent.
+  f(".config", "pnpm", "rc"); f(".condarc"); f(".gradle", "gradle.properties"); f(".m2", "settings.xml");
+  // Cloud, container and database tools whose config names a program that runs (credential_process, credential helpers, exec plugins, a pager).
+  f(".aws", "config"); f(".docker", "config.json"); d(".docker", "cli-plugins"); f(".kube", "config");
+  f(".gnupg", "gpg-agent.conf"); f(".my.cnf");
+  d(".ssh", "config.d");
+  if (os === "macos") {
+    f("Library", "Preferences", "com.apple.Terminal.plist"); f("Library", "Preferences", "com.googlecode.iterm2.plist");
+    d("Library", "Application Support", "iTerm2", "DynamicProfiles"); d("Library", "Application Support", "pip");
+    for (const name of ["Input Methods", "QuickLook", "PreferencePanes", "Internet Plug-Ins", "Spotlight", "StartupItems"]) d("Library", name);
+    d("Library", "Audio", "Plug-Ins"); d("Library", "Screen Savers");
+  } else if (os === "linux") {
+    d(".local", "share", "applications"); f(".config", "mimeapps.list"); d(".config", "autostart-scripts");
+    d(".local", "share", "gnome-shell", "extensions"); d(".local", "share", "nautilus", "scripts"); d(".local", "share", "nemo", "scripts");
+    for (const wm of ["awesome", "qtile", "bspwm", "herbstluftwm", "lxsession", "sxhkd"]) d(".config", wm);
+    f(".xbindkeysrc");
+  }
+}
 
 /** The list with each entry's shape (a test fixture plants a file at a file entry, and inside a folder entry). */
 export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}): RunLaterEntry[] {
@@ -794,12 +847,13 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
   for (const name of ["rc", "config", "environment", "authorized_keys", "authorized_keys2"]) f(".ssh", name);
   // git: hooks, fsmonitor, the pager and `!` aliases in the global config; the templates every `git init` copies.
   f(".gitconfig"); d(".git-templates");
-  // The folders on the PATH a user's shell finds commands in first.
-  d(".local", "bin"); d("bin"); d(".cargo", "bin");
+  // The folders on the PATH a user's shell finds commands in first (`HOME_PATH_FOLDERS`, the one list).
+  for (const rel of HOME_PATH_FOLDERS) d(...rel.split("/"));
   // Package managers' configs (scripts, registries, init scripts) and Python's: a `.pth` or `usercustomize.py` in the
   // user site-packages runs at every Python start, so the whole user tree is held (`pip install --user` asks).
   f(".npmrc"); f(".yarnrc"); f(".yarnrc.yml"); f(".bunfig.toml"); f(".cargo", "config.toml"); f(".cargo", "config");
   d(".gradle", "init.d"); f(".gradle", "init.gradle"); d(".pip");
+  moreRunLater(os, f, d);
   if (os === "macos") {
     d("Library", "LaunchAgents"); d("Library", "LaunchDaemons");
     d("Library", "Application Support", "com.apple.backgroundtaskmanagementagent");
@@ -829,6 +883,8 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
   for (const p of extras.envPaths ?? []) out.push({ path: p, file: false });
   for (const p of extras.envFiles ?? []) out.push({ path: p, file: true });
   for (const p of extras.otherInstalls ?? []) out.push({ path: p, file: false });
+  for (const p of extras.sourcedFiles ?? []) out.push({ path: p, file: true });
+  for (const e of extras.sshIncludes ?? []) out.push(e);
   const seen = new Set<string>();
   return out.filter((e) => (seen.has(e.path) ? false : (seen.add(e.path), true)));
 }
