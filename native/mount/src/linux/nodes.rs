@@ -1,7 +1,8 @@
 //! What the kernel knows the mount's files by: a FUSE node id per path it has looked up, counted as the kernel counts
-//! them (FORGET), and the helper's mirror of attributes and listings.
+//! them (FORGET), and the helper's mirror of what the engine answered (attributes, listings, small files' data).
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const ROOT: u64 = 1;
@@ -15,6 +16,15 @@ pub struct Attr {
     pub mode: u32,
     pub mtime_ms: f64,
     pub ctime_ms: f64,
+}
+
+/// What identifies one version of a file's content: the file, its size and its mtime.
+pub type Stamp = (u64, u64, u64);
+
+impl Attr {
+    pub fn stamp(&self) -> Stamp {
+        (self.id, self.size, self.mtime_ms.to_bits())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,6 +63,11 @@ pub fn split(path: &str) -> (&str, &str) {
         Some(i) => (&path[..i], &path[i + 1..]),
         None => ("", path),
     }
+}
+
+/// `path` is `root` or inside it.
+pub fn under(path: &str, root: &str) -> bool {
+    root.is_empty() || path == root || (path.len() > root.len() && path.starts_with(root) && path.as_bytes()[root.len()] == b'/')
 }
 
 impl Nodes {
@@ -119,13 +134,17 @@ impl Nodes {
 
     /// A rename: the node at `from` and everything under it take their new paths.
     pub fn renamed(&self, from: &str, to: &str) {
+        if from.is_empty() {
+            return;
+        }
         self.detach(to);
         let mut g = self.inner.lock().unwrap();
-        let prefix = format!("{from}/");
-        let moved: Vec<(String, u64)> = g.by_path.iter().filter(|(p, _)| p.as_str() == from || p.starts_with(&prefix)).map(|(p, id)| (p.clone(), *id)).collect();
+        let moved: Vec<(String, u64)> = g.by_path.iter().filter(|(p, _)| under(p, from)).map(|(p, id)| (p.clone(), *id)).collect();
+        for (old, _) in &moved {
+            g.by_path.remove(old);
+        }
         for (old, id) in moved {
             let new = format!("{to}{}", &old[from.len()..]);
-            g.by_path.remove(&old);
             g.by_path.insert(new.clone(), id);
             if let Some(n) = g.by_id.get_mut(&id) {
                 n.path = Some(new);
@@ -133,77 +152,276 @@ impl Nodes {
         }
     }
 
-    /// Every live node with its path (for an invalidation of everything).
-    pub fn all(&self) -> Vec<(u64, String)> {
-        self.inner.lock().unwrap().by_path.iter().map(|(p, id)| (*id, p.clone())).collect()
+    /// Every live node at or under `root`, with its path.
+    pub fn under(&self, root: &str) -> Vec<(u64, String)> {
+        self.inner.lock().unwrap().by_path.iter().filter(|(p, _)| under(p, root)).map(|(p, id)| (*id, p.clone())).collect()
     }
 }
 
-/// The helper's mirror of the engine's answers: attributes and whole listings, each valid for the TTL the hello gave
-/// (and dropped at once by `mount.invalidate` or by this mount's own change). Only what was FOUND is kept: a name that
-/// wasn't there is asked for again every time (the contract's `negativeTtlMs: 0`).
-pub struct Mirror {
-    attr_ttl: Duration,
-    entry_ttl: Duration,
-    attrs: Mutex<HashMap<String, (Attr, Instant)>>,
-    dirs: Mutex<HashMap<String, (Vec<(String, Attr)>, Instant)>>,
+/// How far a subtree fetched whole by `mount.tree` is known.
+#[derive(Clone, Copy)]
+pub struct Cover {
+    pub at: Instant,
+    /// The walk stopped at its page budget: its attributes are known, its listings and misses are not, and it isn't
+    /// walked again (single lookups answer there).
+    pub partial: bool,
 }
 
+/// The helper's mirror of the engine's answers (the contract's CACHING): attributes, whole listings, small files'
+/// data, and which subtrees were fetched whole. How long each is good for depends on where it is:
+///   * in a WATCHED place (the hello's `watch: "mount"`, or a subtree `mount.tree` answered `watched: true` for), until
+///     `mount.invalidate` names it or `mount.unwatched` drops the place, re-checked at most every `watchedMaxMs`; a
+///     name missing from a kept listing is answered "not there" without asking;
+///   * anywhere else, for the short lifetimes (1 s), and a miss is always asked again.
+/// Everything is in memory; nothing the mount serves is written to the local disk.
+pub struct Mirror {
+    short: Duration,
+    long: Duration,
+    watch_all: AtomicBool,
+    roots: Mutex<Vec<String>>,
+    attrs: Mutex<HashMap<String, (Attr, Instant)>>,
+    dirs: Mutex<HashMap<String, (Arc<Vec<(String, Attr)>>, Instant)>>,
+    data: Mutex<(HashMap<String, (Stamp, Arc<Vec<u8>>)>, usize)>,
+    covers: Mutex<HashMap<String, Cover>>,
+}
+
+/// The most small files' data the mirror keeps in memory.
+const DATA_MAX: usize = 256 * 1024 * 1024;
+
 impl Mirror {
-    pub fn new(attr_ttl: Duration, entry_ttl: Duration) -> Mirror {
-        Mirror { attr_ttl, entry_ttl, attrs: Mutex::new(HashMap::new()), dirs: Mutex::new(HashMap::new()) }
+    pub fn new(short: Duration, long: Duration, watch_all: bool) -> Mirror {
+        Mirror {
+            short,
+            long,
+            watch_all: AtomicBool::new(watch_all),
+            roots: Mutex::new(Vec::new()),
+            attrs: Mutex::new(HashMap::new()),
+            dirs: Mutex::new(HashMap::new()),
+            data: Mutex::new((HashMap::new(), 0)),
+            covers: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn watched(&self, path: &str) -> bool {
+        self.watch_all.load(Ordering::SeqCst) || self.roots.lock().unwrap().iter().any(|r| under(path, r))
+    }
+
+    /// How long what's known of `path` is good for.
+    pub fn ttl(&self, path: &str) -> Duration {
+        if self.watched(path) {
+            self.long
+        } else {
+            self.short
+        }
+    }
+
+    fn fresh(&self, path: &str, at: Instant) -> bool {
+        at.elapsed() < self.ttl(path)
+    }
+
+    pub fn set_watched(&self, root: &str, yes: bool) {
+        let mut r = self.roots.lock().unwrap();
+        r.retain(|x| x != root);
+        if yes {
+            r.push(root.to_string());
+        }
+    }
+
+    /// A watch ended (`mount.unwatched`): every watched place at, under or over `path` loses its long lifetimes, and
+    /// what was kept there goes. Returns the places dropped, for the kernel's caches.
+    pub fn unwatched(&self, path: &str) -> Vec<String> {
+        let mut dropped = vec![path.to_string()];
+        if path.is_empty() {
+            self.watch_all.store(false, Ordering::SeqCst);
+            self.roots.lock().unwrap().clear();
+            self.clear();
+            return dropped;
+        }
+        {
+            let mut r = self.roots.lock().unwrap();
+            r.retain(|x| {
+                let hit = under(x, path) || under(path, x);
+                if hit {
+                    dropped.push(x.clone());
+                }
+                !hit
+            });
+        }
+        for d in &dropped {
+            self.drop_tree(d);
+        }
+        dropped
+    }
+
+    pub fn watching(&self) {
+        self.watch_all.store(true, Ordering::SeqCst);
     }
 
     pub fn attr(&self, path: &str) -> Option<Attr> {
-        let g = self.attrs.lock().unwrap();
-        g.get(path).filter(|(_, at)| at.elapsed() < self.attr_ttl).map(|(a, _)| *a)
+        let hit = self.attrs.lock().unwrap().get(path).copied();
+        hit.filter(|(_, at)| self.fresh(path, *at)).map(|(a, _)| a)
     }
 
     pub fn put_attr(&self, path: &str, a: Attr) {
-        if self.attr_ttl.is_zero() {
-            return;
-        }
         self.attrs.lock().unwrap().insert(path.to_string(), (a, Instant::now()));
     }
 
-    pub fn listing(&self, path: &str) -> Option<Vec<(String, Attr)>> {
-        let g = self.dirs.lock().unwrap();
-        g.get(path).filter(|(_, at)| at.elapsed() < self.entry_ttl).map(|(l, _)| l.clone())
+    pub fn listing(&self, path: &str) -> Option<Arc<Vec<(String, Attr)>>> {
+        let hit = self.dirs.lock().unwrap().get(path).cloned();
+        hit.filter(|(_, at)| self.fresh(path, *at)).map(|(l, _)| l)
     }
 
-    pub fn put_listing(&self, path: &str, entries: &[(String, Attr)]) {
-        if self.entry_ttl.is_zero() {
-            return;
-        }
+    /// A whole listing, and the attributes of everything in it.
+    pub fn put_listing(&self, path: &str, entries: Vec<(String, Attr)>) {
         let now = Instant::now();
-        if !self.attr_ttl.is_zero() {
+        {
             let mut a = self.attrs.lock().unwrap();
-            for (name, attr) in entries {
+            for (name, attr) in &entries {
                 a.insert(join(path, name), (*attr, now));
             }
         }
-        self.dirs.lock().unwrap().insert(path.to_string(), (entries.to_vec(), now));
+        self.dirs.lock().unwrap().insert(path.to_string(), (Arc::new(entries), now));
     }
 
-    /// A path changed: its own attributes, its listing if a folder, and its folder's listing go.
+    /// Whether `name` is known NOT to be in `parent` (only in a watched place, from a kept listing).
+    pub fn known_missing(&self, parent: &str, name: &str) -> bool {
+        if !self.watched(parent) {
+            return false;
+        }
+        match self.listing(parent) {
+            Some(l) => !l.iter().any(|(n, _)| n == name),
+            None => false,
+        }
+    }
+
+    pub fn data(&self, path: &str, stamp: Stamp) -> Option<Arc<Vec<u8>>> {
+        let g = self.data.lock().unwrap();
+        g.0.get(path).filter(|(s, _)| *s == stamp).map(|(_, d)| d.clone())
+    }
+
+    pub fn put_data(&self, path: &str, stamp: Stamp, d: Vec<u8>) {
+        let mut g = self.data.lock().unwrap();
+        if g.1 + d.len() > DATA_MAX {
+            g.0.clear();
+            g.1 = 0;
+        }
+        g.1 += d.len();
+        if let Some((_, old)) = g.0.insert(path.to_string(), (stamp, Arc::new(d))) {
+            g.1 -= old.len();
+        }
+    }
+
+    /// The fetched-whole subtree `path` is in, if any (the deepest).
+    pub fn cover_of(&self, path: &str) -> Option<(String, Cover)> {
+        let g = self.covers.lock().unwrap();
+        g.iter().filter(|(r, _)| under(path, r)).max_by_key(|(r, _)| r.len()).map(|(r, c)| (r.clone(), *c))
+    }
+
+    pub fn cover_fresh(&self, root: &str, c: &Cover) -> bool {
+        c.partial || self.fresh(root, c.at)
+    }
+
+    pub fn put_cover(&self, root: &str, partial: bool) {
+        let mut g = self.covers.lock().unwrap();
+        g.retain(|r, _| !under(r, root));
+        g.insert(root.to_string(), Cover { at: Instant::now(), partial });
+    }
+
+    fn drop_data(&self, keep: impl Fn(&str) -> bool) {
+        let mut g = self.data.lock().unwrap();
+        let mut freed = 0;
+        g.0.retain(|p, (_, d)| {
+            let k = keep(p);
+            if !k {
+                freed += d.len();
+            }
+            k
+        });
+        g.1 -= freed;
+    }
+
+    /// A path changed: its own attributes, data and listing, and its folder's listing.
     pub fn drop_path(&self, path: &str) {
         self.attrs.lock().unwrap().remove(path);
-        let mut d = self.dirs.lock().unwrap();
-        d.remove(path);
-        d.remove(split(path).0);
+        {
+            let mut d = self.dirs.lock().unwrap();
+            d.remove(path);
+            d.remove(split(path).0);
+        }
+        self.drop_data(|p| p != path);
     }
 
-    /// A folder changed in a way that may touch everything under it (a rename of the folder, a removal).
+    /// Everything at or under `path`, its folder's listing, and the fetched-whole marks over it.
     pub fn drop_tree(&self, path: &str) {
-        let prefix = format!("{path}/");
-        self.attrs.lock().unwrap().retain(|p, _| p != path && !p.starts_with(&prefix));
-        let mut d = self.dirs.lock().unwrap();
-        d.retain(|p, _| p != path && !p.starts_with(&prefix));
-        d.remove(split(path).0);
+        self.attrs.lock().unwrap().retain(|p, _| !under(p, path));
+        {
+            let mut d = self.dirs.lock().unwrap();
+            d.retain(|p, _| !under(p, path));
+            d.remove(split(path).0);
+        }
+        self.drop_data(|p| !under(p, path));
+        self.covers.lock().unwrap().retain(|r, _| !under(r, path) && !under(path, r));
     }
 
     pub fn clear(&self) {
         self.attrs.lock().unwrap().clear();
         self.dirs.lock().unwrap().clear();
+        *self.data.lock().unwrap() = (HashMap::new(), 0);
+        self.covers.lock().unwrap().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn a(id: u64) -> Attr {
+        Attr { id, kind: Kind::File, size: 1, mode: 0o644, mtime_ms: 1.0, ctime_ms: 1.0 }
+    }
+
+    #[test]
+    fn under_is_by_whole_names() {
+        assert!(under("a/b", "a"));
+        assert!(under("a", "a"));
+        assert!(!under("ab", "a"));
+        assert!(under("x", ""));
+    }
+
+    #[test]
+    fn watched_places_keep_and_answer_misses() {
+        let m = Mirror::new(Duration::from_millis(0), Duration::from_secs(300), false);
+        m.put_listing("p", vec![("f".into(), a(2))]);
+        assert!(m.attr("p/f").is_none(), "unwatched with a zero lifetime: nothing kept");
+        assert!(!m.known_missing("p", "g"));
+        m.set_watched("p", true);
+        assert!(m.attr("p/f").is_some());
+        assert!(m.known_missing("p", "g"));
+        assert!(!m.known_missing("p", "f"));
+        let dropped = m.unwatched("p/q");
+        assert!(dropped.contains(&"p".to_string()));
+        assert!(m.attr("p/f").is_none());
+        assert!(!m.watched("p/f"));
+    }
+
+    #[test]
+    fn data_by_stamp() {
+        let m = Mirror::new(Duration::from_secs(1), Duration::from_secs(300), true);
+        m.put_data("x", a(3).stamp(), vec![1, 2]);
+        assert!(m.data("x", a(3).stamp()).is_some());
+        assert!(m.data("x", a(4).stamp()).is_none());
+        m.drop_path("x");
+        assert!(m.data("x", a(3).stamp()).is_none());
+    }
+
+    #[test]
+    fn renames_move_the_subtree() {
+        let n = Nodes::new();
+        let d = n.remember("d");
+        let f = n.remember("d/f");
+        let other = n.remember("dx");
+        n.renamed("d", "e");
+        assert_eq!(n.path(d).as_deref(), Some("e"));
+        assert_eq!(n.path(f).as_deref(), Some("e/f"));
+        assert_eq!(n.path(other).as_deref(), Some("dx"));
     }
 }

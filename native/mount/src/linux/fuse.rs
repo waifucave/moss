@@ -1,14 +1,20 @@
 //! The FUSE side: the kernel's requests on /dev/fuse (protocol 7.31, the subset a folder of plain files needs), each
-//! turned into one mount-link request, with the helper's mirror in front of attributes and listings and a read window
-//! in front of data. Requests are served by several threads at once, so a slow answer never holds up the others.
+//! answered from the helper's mirror when the contract lets it be kept, and otherwise by mount-link requests to the
+//! engine. Requests are served by several threads at once, and the link carries many requests in flight, so one slow
+//! answer never holds up the others.
+//!
+//! Speed (mount contract 1.2): a folder's first lookup fetches its whole subtree's attributes in one `mount.tree`
+//! (the engine may watch it: then everything there is kept until the engine says it changed); a listing brings small
+//! files' data inline (`mount.readdir` with `inlineMax`), so reading them costs nothing more; an open brings the
+//! attributes and the first 128 KiB (`mount.open`); a file read in order is read ahead up to 4 MiB.
 use super::link::{Link, Note};
-use super::nodes::{join, split, Attr, Kind, Mirror, Nodes, ROOT};
+use super::nodes::{join, split, under, Attr, Kind, Mirror, Nodes, Stamp, ROOT};
 use crate::json::{b64_decode, b64_encode, n, obj, s, Get, J};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::os::fd::RawFd;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex, Weak};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 // Opcodes (include/uapi/linux/fuse.h).
 const LOOKUP: u32 = 1;
@@ -52,6 +58,7 @@ const FUSE_PARALLEL_DIROPS: u32 = 1 << 18;
 const FUSE_MAX_PAGES: u32 = 1 << 22;
 
 const FOPEN_KEEP_CACHE: u32 = 1 << 1;
+const FOPEN_CACHE_DIR: u32 = 1 << 3;
 
 // SETATTR's valid bits.
 const FATTR_MODE: u32 = 1 << 0;
@@ -62,6 +69,7 @@ const FATTR_ATIME: u32 = 1 << 4;
 const FATTR_MTIME: u32 = 1 << 5;
 const FATTR_ATIME_NOW: u32 = 1 << 7;
 const FATTR_MTIME_NOW: u32 = 1 << 8;
+const FATTR_CHANGES: u32 = FATTR_MODE | FATTR_SIZE | FATTR_ATIME | FATTR_MTIME | FATTR_ATIME_NOW | FATTR_MTIME_NOW;
 
 const NOTIFY_INVAL_INODE: i32 = 2;
 const NOTIFY_INVAL_ENTRY: i32 = 3;
@@ -69,41 +77,69 @@ const NOTIFY_INVAL_ENTRY: i32 = 3;
 const RENAME_NOREPLACE: u32 = 1;
 
 const MINOR: u32 = 31;
-const MAX_WRITE: u32 = 128 * 1024;
-/// The kernel's buffer must hold MAX_WRITE plus a page of header.
-const BUF: usize = MAX_WRITE as usize + 64 * 1024;
-/// How much a read asks the engine for at once (read-ahead), within the link's `ioMax`.
-const WINDOW: usize = 512 * 1024;
-const WINDOWS_MAX: usize = 256;
+/// The most one kernel write carries (FUSE_MAX_PAGES: 256 pages), and so the most one read asks for.
+pub const MAX_IO: u32 = 1024 * 1024;
+/// The kernel's buffer must hold MAX_IO plus a page of header.
+const BUF: usize = MAX_IO as usize + 64 * 1024;
+/// Small files come with their listing up to this size (MOUNT_READDIR_INLINE_MAX).
+const INLINE_MAX: u64 = 64 * 1024;
+/// An open brings this much (MOUNT_OPEN_INLINE).
+const OPEN_INLINE: u64 = 128 * 1024;
+/// A file read in order is read ahead by this many chunks of `ioMax` (MOUNT_READAHEAD: 4 MiB at 1 MiB a chunk).
+const AHEAD: u64 = 4;
+/// Chunks of file data kept in memory at most (64 MiB at 1 MiB a chunk; never on disk).
+const CHUNKS_MAX: usize = 64;
+/// A folder's subtree is fetched whole in at most this many pages of 10,000 (MOUNT_TREE_MAX); a larger one is known
+/// one name at a time.
+const TREE_PAGES: usize = 5;
+const TREE_LIMIT: u64 = 10_000;
+const TREE_DEPTH: u64 = 64;
 
 type Res = Result<Vec<u8>, i32>;
 
-struct Window {
-    off: u64,
-    data: Vec<u8>,
-    eof: bool,
+/// One chunk of a file's data: fetched once, waited on by every reader that wants it meanwhile.
+struct Chunk {
+    done: Mutex<Option<Result<(Arc<Vec<u8>>, bool), i32>>>,
+    cv: Condvar,
+}
+
+struct Chunks {
+    map: HashMap<(String, u64), (Stamp, Arc<Chunk>)>,
+    order: VecDeque<(String, u64)>,
+}
+
+struct OpenFile {
+    stamp: Stamp,
+    /// Where the last read ended, to tell a file read in order.
+    next: u64,
 }
 
 struct Listing {
     path: String,
-    entries: Vec<(String, Attr)>,
+    entries: Arc<Vec<(String, Attr)>>,
 }
 
 pub struct Server {
+    me: Weak<Server>,
     fd: RawFd,
     link: Arc<Link>,
     nodes: Nodes,
-    mirror: Mirror,
-    ttl: Duration,
+    pub mirror: Mirror,
     uid: u32,
     gid: u32,
-    io_max: usize,
-    keep_cache: bool,
+    io_max: u64,
+    writable: AtomicBool,
     dirs: Mutex<HashMap<u64, Listing>>,
-    windows: Mutex<HashMap<String, Window>>,
-    /// What the kernel was last told about each node (size, mtime), for close-to-open at OPEN.
-    seen: Mutex<HashMap<u64, (u64, u64)>>,
+    files: Mutex<HashMap<u64, OpenFile>>,
+    chunks: Mutex<Chunks>,
+    /// What the kernel was last told about each node, to tell at OPEN whether its pages are still the file's.
+    seen: Mutex<HashMap<u64, Stamp>>,
     next_fh: AtomicU64,
+    /// One subtree walk at a time; the others wait and then find it done.
+    tree_lock: Mutex<()>,
+    /// The kernel's caches are invalidated on their own thread: an invalidation can wait on a page a request holds,
+    /// and the request may be waiting on the link's reader.
+    kernel_notes: Mutex<mpsc::Sender<(i32, Vec<u8>)>>,
     debug: bool,
 }
 
@@ -151,53 +187,63 @@ pub fn attr_of(j: &J) -> Option<Attr> {
     })
 }
 
-fn stamp(a: &Attr) -> (u64, u64) {
-    (a.size, a.mtime_ms.to_bits())
+fn data_of(j: &J) -> Result<Vec<u8>, i32> {
+    b64_decode(j.get("data").and_then(|d| d.str()).ok_or(libc::EIO)?).map_err(|_| libc::EIO)
+}
+
+fn is_change(op: u32, body: &[u8]) -> bool {
+    match op {
+        SYMLINK | MKNOD | MKDIR | UNLINK | RMDIR | RENAME | RENAME2 | WRITE | CREATE => true,
+        SETATTR => get32(body, 0).map(|v| v & FATTR_CHANGES != 0).unwrap_or(false),
+        _ => false,
+    }
 }
 
 impl Server {
-    pub fn new(fd: RawFd, link: Arc<Link>, ttl: Duration, entry_ttl: Duration, uid: u32, gid: u32, io_max: usize, debug: bool) -> Server {
-        Server {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(fd: RawFd, link: Arc<Link>, mirror: Mirror, uid: u32, gid: u32, io_max: u64, writable: bool, debug: bool) -> Arc<Server> {
+        let (tx, rx) = mpsc::channel::<(i32, Vec<u8>)>();
+        let server = Arc::new_cyclic(|me| Server {
+            me: me.clone(),
             fd,
             link,
             nodes: Nodes::new(),
-            mirror: Mirror::new(ttl, entry_ttl),
-            ttl,
+            mirror,
             uid,
             gid,
-            io_max: io_max.clamp(4096, 1 << 20),
-            // Pages kept across opens only when attributes live long enough to be worth it; at OPEN the helper still
-            // compares what the kernel last saw with the file now (close-to-open), and drops them on a change.
-            keep_cache: true,
+            io_max: io_max.clamp(64 * 1024, MAX_IO as u64),
+            writable: AtomicBool::new(writable),
             dirs: Mutex::new(HashMap::new()),
-            windows: Mutex::new(HashMap::new()),
+            files: Mutex::new(HashMap::new()),
+            chunks: Mutex::new(Chunks { map: HashMap::new(), order: VecDeque::new() }),
             seen: Mutex::new(HashMap::new()),
             next_fh: AtomicU64::new(1),
+            tree_lock: Mutex::new(()),
+            kernel_notes: Mutex::new(tx),
             debug,
-        }
+        });
+        std::thread::Builder::new()
+            .name("kernel-notes".into())
+            .spawn(move || {
+                for (code, body) in rx {
+                    let mut out = Vec::with_capacity(16 + body.len());
+                    put32(&mut out, (16 + body.len()) as u32);
+                    out.extend_from_slice(&code.to_ne_bytes());
+                    put64(&mut out, 0);
+                    out.extend_from_slice(&body);
+                    unsafe { libc::write(fd, out.as_ptr() as *const libc::c_void, out.len()) };
+                }
+            })
+            .expect("the kernel-notes thread");
+        server
     }
 
-    /// Serves the kernel with `threads` threads, and applies the engine's notifications on one more.
-    pub fn run(self: Arc<Self>, threads: usize, notes: mpsc::Receiver<Note>, on_end: impl Fn(String) + Send + 'static) {
+    /// Serves the kernel with `threads` threads.
+    pub fn run(self: &Arc<Self>, threads: usize) {
         for i in 0..threads {
             let me = self.clone();
             std::thread::Builder::new().name(format!("fuse-{i}")).spawn(move || me.serve()).expect("a FUSE thread");
         }
-        let me = self.clone();
-        std::thread::Builder::new()
-            .name("mount-notes".into())
-            .spawn(move || {
-                for note in notes {
-                    match note {
-                        Note::Invalidate { paths, all } => me.invalidate(&paths, all),
-                        Note::End(why) => {
-                            on_end(why);
-                            return;
-                        }
-                    }
-                }
-            })
-            .expect("the notes thread");
     }
 
     fn serve(&self) {
@@ -238,20 +284,15 @@ impl Server {
         }
     }
 
-    fn notify(&self, code: i32, body: &[u8]) {
-        let mut out = Vec::with_capacity(16 + body.len());
-        put32(&mut out, (16 + body.len()) as u32);
-        out.extend_from_slice(&code.to_ne_bytes());
-        put64(&mut out, 0);
-        out.extend_from_slice(body);
-        unsafe { libc::write(self.fd, out.as_ptr() as *const libc::c_void, out.len()) };
-    }
-
     fn handle(&self, req: &[u8]) {
         let (Some(len), Some(op), Some(unique), Some(nodeid)) = (get32(req, 0), get32(req, 4), get64(req, 8), get64(req, 16)) else { return };
         let body = &req[40.min(req.len())..(len as usize).min(req.len())];
         if self.debug {
             eprintln!("moss-mount: op {op} node {nodeid}");
+        }
+        if is_change(op, body) && !self.writable.load(Ordering::SeqCst) {
+            self.reply(unique, Err(libc::EROFS));
+            return;
         }
         let r: Option<Res> = match op {
             INIT => Some(self.init(body)),
@@ -284,7 +325,13 @@ impl Server {
             READ => Some(self.read(nodeid, body)),
             WRITE => Some(self.write(nodeid, body)),
             STATFS => Some(Ok(statfs())),
-            RELEASE | FLUSH | FSYNC | FSYNCDIR | ACCESS => Some(Ok(Vec::new())),
+            RELEASE => {
+                if let Some(fh) = get64(body, 0) {
+                    self.files.lock().unwrap().remove(&fh);
+                }
+                Some(Ok(Vec::new()))
+            }
+            FLUSH | FSYNC | FSYNCDIR | ACCESS => Some(Ok(Vec::new())),
             OPENDIR => Some(self.opendir(nodeid)),
             READDIR => Some(self.readdir(nodeid, body, false)),
             READDIRPLUS => Some(self.readdir(nodeid, body, true)),
@@ -318,7 +365,7 @@ impl Server {
         };
         put64(b, a.id); // ino: the holder's file id, stable for the file's life
         put64(b, a.size);
-        put64(b, (a.size + 511) / 512);
+        put64(b, a.size.div_ceil(512));
         put64(b, msec); // atime: the tree keeps none; mtime stands in
         put64(b, msec);
         put64(b, csec);
@@ -335,12 +382,13 @@ impl Server {
         put32(b, 0); // flags
     }
 
-    fn ttl_parts(&self) -> (u64, u32) {
-        (self.ttl.as_secs(), self.ttl.subsec_nanos())
+    fn ttl_parts(&self, path: &str) -> (u64, u32) {
+        let t = self.mirror.ttl(path);
+        (t.as_secs(), t.subsec_nanos())
     }
 
-    fn entry_bytes(&self, nodeid: u64, a: &Attr, b: &mut Vec<u8>) {
-        let (sec, nsec) = self.ttl_parts();
+    fn entry_bytes(&self, nodeid: u64, path: &str, a: &Attr, b: &mut Vec<u8>) {
+        let (sec, nsec) = self.ttl_parts(path);
         put64(b, nodeid);
         put64(b, 0); // generation
         put64(b, sec); // entry_valid
@@ -348,17 +396,34 @@ impl Server {
         put32(b, nsec);
         put32(b, nsec);
         self.attr_bytes(a, b);
-        self.seen.lock().unwrap().insert(nodeid, stamp(a));
+        self.seen.lock().unwrap().insert(nodeid, a.stamp());
     }
 
-    fn attr_out(&self, nodeid: u64, a: &Attr) -> Vec<u8> {
-        let (sec, nsec) = self.ttl_parts();
+    /// "Not there", kept by the kernel only where the engine watches (a miss is never cached anywhere else).
+    fn negative(&self, parent: &str) -> Res {
+        if !self.mirror.watched(parent) {
+            return Err(libc::ENOENT);
+        }
+        let (sec, nsec) = self.ttl_parts(parent);
+        let mut b = Vec::with_capacity(128);
+        put64(&mut b, 0);
+        put64(&mut b, 0);
+        put64(&mut b, sec);
+        put64(&mut b, 0);
+        put32(&mut b, nsec);
+        put32(&mut b, 0);
+        b.resize(128, 0);
+        Ok(b)
+    }
+
+    fn attr_out(&self, nodeid: u64, path: &str, a: &Attr) -> Vec<u8> {
+        let (sec, nsec) = self.ttl_parts(path);
         let mut b = Vec::with_capacity(104);
         put64(&mut b, sec);
         put32(&mut b, nsec);
         put32(&mut b, 0);
         self.attr_bytes(a, &mut b);
-        self.seen.lock().unwrap().insert(nodeid, stamp(a));
+        self.seen.lock().unwrap().insert(nodeid, a.stamp());
         b
     }
 
@@ -368,10 +433,7 @@ impl Server {
 
     // ---- engine calls, through the mirror
 
-    fn fetch_attr(&self, path: &str) -> Result<Attr, i32> {
-        if let Some(a) = self.mirror.attr(path) {
-            return Ok(a);
-        }
+    fn getattr_call(&self, path: &str) -> Result<Attr, i32> {
         let r = self.link.call("mount.getattr", obj(vec![("path", s(path))]))?;
         let a = r.get("attr").ok_or(libc::EIO)?;
         if a.is_null() {
@@ -382,22 +444,110 @@ impl Server {
         Ok(a)
     }
 
+    fn fetch_attr(&self, path: &str) -> Result<Attr, i32> {
+        match self.mirror.attr(path) {
+            Some(a) => Ok(a),
+            None => self.getattr_call(path),
+        }
+    }
+
+    /// The subtree `folder` is in, fetched whole when it isn't known yet (or no longer). Never the mount's root: that
+    /// is a whole home.
+    fn ensure_tree(&self, folder: &str) {
+        if folder.is_empty() {
+            return;
+        }
+        let root = match self.mirror.cover_of(folder) {
+            Some((r, c)) if self.mirror.cover_fresh(&r, &c) => return,
+            Some((r, _)) => r,
+            None => folder.to_string(),
+        };
+        let _one = self.tree_lock.lock().unwrap();
+        if let Some((r, c)) = self.mirror.cover_of(folder) {
+            if self.mirror.cover_fresh(&r, &c) {
+                return;
+            }
+        }
+        if let Err(e) = self.tree(&root) {
+            if self.debug {
+                eprintln!("moss-mount: walking {root}: errno {e}");
+            }
+            // Known one name at a time there from now on; never walked again on every lookup.
+            self.mirror.put_cover(&root, true);
+        }
+    }
+
+    fn tree(&self, root: &str) -> Result<(), i32> {
+        let mut entries: Vec<(String, Attr)> = Vec::new();
+        let mut cookie: Option<String> = None;
+        let mut watched = true;
+        let mut partial = false;
+        for page in 0..TREE_PAGES {
+            let mut p = vec![("path", s(root)), ("depth", n(TREE_DEPTH as f64)), ("limit", n(TREE_LIMIT as f64))];
+            if let Some(c) = &cookie {
+                p.push(("cookie", s(c)));
+            }
+            let r = self.link.call("mount.tree", obj(p))?;
+            watched &= r.get("watched").and_then(|w| w.boolean()).unwrap_or(false);
+            for e in r.get("entries").and_then(|e| e.arr()).ok_or(libc::EIO)? {
+                let (Some(path), Some(a)) = (e.get("path").and_then(|v| v.str()), e.get("attr").and_then(attr_of)) else { return Err(libc::EIO) };
+                if !under(path, root) || path == root {
+                    return Err(libc::EIO);
+                }
+                entries.push((path.to_string(), a));
+            }
+            match r.get("cookie").and_then(|c| c.str()) {
+                Some(c) => cookie = Some(c.to_string()),
+                None => break,
+            }
+            if page + 1 == TREE_PAGES {
+                partial = true;
+            }
+        }
+        // The engine watches it or not: that decides how long what's below is good for, so it is settled first.
+        self.mirror.set_watched(root, watched);
+        if partial {
+            for (p, a) in &entries {
+                self.mirror.put_attr(p, *a);
+            }
+        } else {
+            // Every folder's whole listing (those at the depth limit excepted: their contents weren't walked).
+            let depth_of = |p: &str| p[root.len()..].matches('/').count() as u64;
+            let mut lists: HashMap<String, Vec<(String, Attr)>> = HashMap::new();
+            lists.insert(root.to_string(), Vec::new());
+            for (p, a) in &entries {
+                if a.kind == Kind::Dir && depth_of(p) < TREE_DEPTH {
+                    lists.entry(p.clone()).or_default();
+                }
+            }
+            for (p, a) in &entries {
+                let (parent, name) = split(p);
+                if let Some(l) = lists.get_mut(parent) {
+                    l.push((name.to_string(), *a));
+                }
+            }
+            for (folder, l) in lists {
+                self.mirror.put_listing(&folder, l);
+            }
+        }
+        self.mirror.put_cover(root, partial);
+        Ok(())
+    }
+
     fn changed(&self, path: &str, attr: Option<Attr>) {
         self.mirror.drop_path(path);
-        self.windows.lock().unwrap().remove(path);
+        self.drop_chunks(path);
         if let Some(a) = attr {
             self.mirror.put_attr(path, a);
         }
     }
 
-    fn list(&self, path: &str) -> Result<Vec<(String, Attr)>, i32> {
-        if let Some(l) = self.mirror.listing(path) {
-            return Ok(l);
-        }
+    /// A folder's listing, with small files' data (a cold grep reads a folder in one round trip).
+    fn list(&self, path: &str) -> Result<Arc<Vec<(String, Attr)>>, i32> {
         let mut out = Vec::new();
         let mut cookie: Option<String> = None;
         loop {
-            let mut params = vec![("path", s(path)), ("limit", n(1024.0))];
+            let mut params = vec![("path", s(path)), ("limit", n(1024.0)), ("inlineMax", n(INLINE_MAX as f64))];
             if let Some(c) = &cookie {
                 params.push(("cookie", s(c)));
             }
@@ -406,6 +556,12 @@ impl Server {
                 let (Some(name), Some(a)) = (e.get("name").and_then(|v| v.str()), e.get("attr").and_then(attr_of)) else { return Err(libc::EIO) };
                 if name.contains('/') || name == "." || name == ".." {
                     return Err(libc::EIO);
+                }
+                if e.get("data").is_some() && a.kind == Kind::File {
+                    let d = data_of(e)?;
+                    if d.len() as u64 == a.size {
+                        self.mirror.put_data(&join(path, name), a.stamp(), d);
+                    }
                 }
                 out.push((name.to_string(), a));
             }
@@ -417,8 +573,93 @@ impl Server {
                 return Err(libc::EIO);
             }
         }
-        self.mirror.put_listing(path, &out);
-        Ok(out)
+        self.mirror.put_listing(path, out);
+        self.mirror.listing(path).ok_or(libc::EIO).or_else(|_| Ok(Arc::new(Vec::new())))
+    }
+
+    /// Whether a listing lacks small files' data the mirror could have had with it.
+    fn lacks_data(&self, path: &str, l: &[(String, Attr)]) -> bool {
+        l.iter().any(|(name, a)| a.kind == Kind::File && a.size > 0 && a.size <= INLINE_MAX && self.mirror.data(&join(path, name), a.stamp()).is_none())
+    }
+
+    // ---- file data
+
+    fn drop_chunks(&self, path: &str) {
+        let mut c = self.chunks.lock().unwrap();
+        c.map.retain(|(p, _), _| p != path);
+        c.order.retain(|(p, _)| p != path);
+    }
+
+    fn drop_chunks_under(&self, root: &str) {
+        let mut c = self.chunks.lock().unwrap();
+        c.map.retain(|(p, _), _| !under(p, root));
+        c.order.retain(|(p, _)| !under(p, root));
+    }
+
+    /// Chunk `k` of `path` (as of `stamp`), fetched now or by the read-ahead; `wait`: the caller needs it.
+    fn chunk(self: &Arc<Self>, path: &str, stamp: Stamp, k: u64, wait: bool) -> Option<Result<(Arc<Vec<u8>>, bool), i32>> {
+        let (c, fetch) = {
+            let mut g = self.chunks.lock().unwrap();
+            let key = (path.to_string(), k);
+            match g.map.get(&key) {
+                Some((st, c)) if *st == stamp => (c.clone(), false),
+                _ => {
+                    let c = Arc::new(Chunk { done: Mutex::new(None), cv: Condvar::new() });
+                    g.map.insert(key.clone(), (stamp, c.clone()));
+                    g.order.push_back(key);
+                    while g.order.len() > CHUNKS_MAX {
+                        if let Some(old) = g.order.pop_front() {
+                            g.map.remove(&old);
+                        }
+                    }
+                    (c, true)
+                }
+            }
+        };
+        if fetch {
+            let (me, p, c2) = (self.clone(), path.to_string(), c.clone());
+            let run = move || {
+                let r = me.read_call(&p, k * me.io_max, me.io_max);
+                if r.is_err() {
+                    // A failed chunk isn't kept: the next read asks again.
+                    let mut g = me.chunks.lock().unwrap();
+                    if g.map.get(&(p.clone(), k)).map(|(_, x)| Arc::ptr_eq(x, &c2)).unwrap_or(false) {
+                        g.map.remove(&(p.clone(), k));
+                    }
+                }
+                *c2.done.lock().unwrap() = Some(r);
+                c2.cv.notify_all();
+            };
+            if wait {
+                run();
+            } else {
+                std::thread::spawn(run);
+                return None;
+            }
+        }
+        if !wait {
+            return None;
+        }
+        let until = Instant::now() + self.link.deadline + Duration::from_millis(100);
+        let mut g = c.done.lock().unwrap();
+        while g.is_none() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Some(Err(libc::EIO));
+            }
+            g = c.cv.wait_timeout(g, left).unwrap().0;
+        }
+        g.clone()
+    }
+
+    fn read_call(&self, path: &str, off: u64, len: u64) -> Result<(Arc<Vec<u8>>, bool), i32> {
+        let r = self.link.call("mount.read", obj(vec![("path", s(path)), ("offset", n(off as f64)), ("length", n(len as f64))]))?;
+        let data = data_of(&r)?;
+        let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(true);
+        if let Some(a) = r.get("attr").and_then(attr_of) {
+            self.mirror.put_attr(path, a);
+        }
+        Ok((Arc::new(data), eof))
     }
 
     // ---- requests
@@ -436,9 +677,9 @@ impl Server {
         put32(&mut b, flags & want);
         b.extend_from_slice(&64u16.to_ne_bytes()); // max_background
         b.extend_from_slice(&48u16.to_ne_bytes()); // congestion_threshold
-        put32(&mut b, MAX_WRITE);
+        put32(&mut b, MAX_IO); // max_write
         put32(&mut b, 1); // time_gran
-        b.extend_from_slice(&((MAX_WRITE / 4096) as u16).to_ne_bytes()); // max_pages
+        b.extend_from_slice(&((MAX_IO / 4096) as u16).to_ne_bytes()); // max_pages
         b.extend_from_slice(&0u16.to_ne_bytes()); // map_alignment
         b.resize(if minor < 23 { 24 } else { 64 }, 0);
         Ok(b)
@@ -446,18 +687,36 @@ impl Server {
 
     fn lookup(&self, parent: u64, body: &[u8]) -> Res {
         let (name, _) = cname(body).ok_or(libc::ENOENT)?;
-        let path = join(&self.path(parent)?, name);
-        let a = self.fetch_attr(&path)?;
+        let pp = self.path(parent)?;
+        let path = join(&pp, name);
+        let a = match self.mirror.attr(&path) {
+            Some(a) => a,
+            None => {
+                if self.mirror.known_missing(&pp, name) {
+                    return self.negative(&pp);
+                }
+                self.ensure_tree(&pp);
+                match self.mirror.attr(&path) {
+                    Some(a) => a,
+                    None if self.mirror.known_missing(&pp, name) => return self.negative(&pp),
+                    None => match self.getattr_call(&path) {
+                        Ok(a) => a,
+                        Err(libc::ENOENT) => return self.negative(&pp),
+                        Err(e) => return Err(e),
+                    },
+                }
+            }
+        };
         let id = self.nodes.remember(&path);
         let mut b = Vec::with_capacity(128);
-        self.entry_bytes(id, &a, &mut b);
+        self.entry_bytes(id, &path, &a, &mut b);
         Ok(b)
     }
 
     fn getattr(&self, nodeid: u64) -> Res {
         let path = self.path(nodeid)?;
         let a = self.fetch_attr(&path)?;
-        Ok(self.attr_out(nodeid, &a))
+        Ok(self.attr_out(nodeid, &path, &a))
     }
 
     fn setattr(&self, nodeid: u64, body: &[u8]) -> Res {
@@ -492,7 +751,7 @@ impl Server {
             self.changed(&path, Some(a));
             a
         };
-        Ok(self.attr_out(nodeid, &a))
+        Ok(self.attr_out(nodeid, &path, &a))
     }
 
     fn readlink(&self, nodeid: u64) -> Res {
@@ -505,7 +764,7 @@ impl Server {
         self.changed(path, Some(a));
         let id = self.nodes.remember(path);
         let mut b = Vec::with_capacity(128);
-        self.entry_bytes(id, &a, &mut b);
+        self.entry_bytes(id, path, &a, &mut b);
         Ok(b)
     }
 
@@ -541,7 +800,7 @@ impl Server {
         let path = join(&self.path(parent)?, name);
         self.link.call(method, obj(vec![("path", s(&path))]))?;
         self.mirror.drop_tree(&path);
-        self.windows.lock().unwrap().remove(&path);
+        self.drop_chunks_under(&path);
         self.nodes.detach(&path);
         Ok(Vec::new())
     }
@@ -561,11 +820,8 @@ impl Server {
         self.link.call("mount.rename", obj(p))?;
         self.mirror.drop_tree(&from);
         self.mirror.drop_tree(&to);
-        {
-            let mut w = self.windows.lock().unwrap();
-            w.remove(&from);
-            w.remove(&to);
-        }
+        self.drop_chunks_under(&from);
+        self.drop_chunks_under(&to);
         self.nodes.renamed(&from, &to);
         Ok(Vec::new())
     }
@@ -578,78 +834,97 @@ impl Server {
         b
     }
 
-    /// Close-to-open: the file's attributes now (the mirror's, within its TTL) against what the kernel last saw. The
-    /// kernel keeps its pages only when they match; otherwise it drops them, and so does the helper's read window.
+    /// Close-to-open: the file's attributes now (the mirror's, while they are good) against what the kernel last saw.
+    /// The kernel keeps its pages only when they match. A file not known now costs one `mount.open`, which brings its
+    /// first 128 KiB too (most small files whole).
     fn open(&self, nodeid: u64) -> Res {
         let path = self.path(nodeid)?;
-        let a = self.fetch_attr(&path)?;
+        let a = match self.mirror.attr(&path) {
+            Some(a) => a,
+            None => {
+                let r = self.link.call("mount.open", obj(vec![("path", s(&path)), ("length", n(OPEN_INLINE as f64))]))?;
+                let a = r.get("attr").and_then(attr_of).ok_or(libc::EIO)?;
+                self.mirror.put_attr(&path, a);
+                let d = data_of(&r)?;
+                if r.get("eof").and_then(|e| e.boolean()).unwrap_or(false) && d.len() as u64 == a.size {
+                    self.mirror.put_data(&path, a.stamp(), d);
+                }
+                a
+            }
+        };
         if a.kind == Kind::Dir {
             return Err(libc::EISDIR);
         }
-        let same = self.seen.lock().unwrap().get(&nodeid) == Some(&stamp(&a));
-        if !same {
-            self.windows.lock().unwrap().remove(&path);
-        }
-        self.seen.lock().unwrap().insert(nodeid, stamp(&a));
-        Ok(Self::open_out(0, if same && self.keep_cache { FOPEN_KEEP_CACHE } else { 0 }))
+        let same = self.seen.lock().unwrap().insert(nodeid, a.stamp()) == Some(a.stamp());
+        let fh = self.next_fh.fetch_add(1, Ordering::SeqCst);
+        self.files.lock().unwrap().insert(fh, OpenFile { stamp: a.stamp(), next: 0 });
+        Ok(Self::open_out(fh, if same { FOPEN_KEEP_CACHE } else { 0 }))
     }
 
     fn read(&self, nodeid: u64, body: &[u8]) -> Res {
+        let me = self.arc();
         let path = self.path(nodeid)?;
-        let (off, size) = (get64(body, 8).ok_or(libc::EIO)?, get32(body, 16).ok_or(libc::EIO)? as usize);
-        if let Some(d) = self.from_window(&path, off, size) {
-            return Ok(d);
-        }
-        let ask = size.max(WINDOW).min(self.io_max);
-        let r = self.link.call("mount.read", obj(vec![("path", s(&path)), ("offset", n(off as f64)), ("length", n(ask as f64))]))?;
-        let data = b64_decode(r.get("data").and_then(|d| d.str()).ok_or(libc::EIO)?).map_err(|_| libc::EIO)?;
-        let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(true);
-        let out = data[..size.min(data.len())].to_vec();
-        if data.len() > out.len() || eof {
-            let mut w = self.windows.lock().unwrap();
-            if w.len() >= WINDOWS_MAX {
-                w.clear();
+        let (fh, off, size) = (get64(body, 0).ok_or(libc::EIO)?, get64(body, 8).ok_or(libc::EIO)?, get32(body, 16).ok_or(libc::EIO)? as u64);
+        let (stamp, in_order) = {
+            let mut f = self.files.lock().unwrap();
+            match f.get_mut(&fh) {
+                Some(o) => {
+                    let in_order = o.next == off;
+                    o.next = off + size;
+                    (o.stamp, in_order)
+                }
+                None => return Err(libc::EBADF),
             }
-            w.insert(path, Window { off, data, eof });
+        };
+        if let Some(d) = self.mirror.data(&path, stamp) {
+            let start = (off as usize).min(d.len());
+            let end = (start + size as usize).min(d.len());
+            return Ok(d[start..end].to_vec());
+        }
+        let ch = self.io_max;
+        let mut out = Vec::with_capacity(size as usize);
+        let mut at = off;
+        while (out.len() as u64) < size {
+            let k = at / ch;
+            let (d, eof) = me.chunk(&path, stamp, k, true).unwrap_or(Err(libc::EIO))?;
+            let start = (at - k * ch) as usize;
+            if start >= d.len() {
+                break;
+            }
+            let take = (d.len() - start).min(size as usize - out.len());
+            out.extend_from_slice(&d[start..start + take]);
+            at += take as u64;
+            if eof || (d.len() as u64) < ch {
+                break;
+            }
+        }
+        if in_order {
+            let k = off / ch;
+            for j in k + 1..=k + AHEAD {
+                me.chunk(&path, stamp, j, false);
+            }
         }
         Ok(out)
     }
 
-    fn from_window(&self, path: &str, off: u64, size: usize) -> Option<Vec<u8>> {
-        let w = self.windows.lock().unwrap();
-        let win = w.get(path)?;
-        if off < win.off {
-            return None;
-        }
-        let start = (off - win.off) as usize;
-        if start > win.data.len() {
-            return None;
-        }
-        let end = start + size;
-        if end <= win.data.len() {
-            return Some(win.data[start..end].to_vec());
-        }
-        if win.eof {
-            return Some(win.data[start..].to_vec());
-        }
-        None
-    }
-
     fn write(&self, nodeid: u64, body: &[u8]) -> Res {
         let path = self.path(nodeid)?;
-        let (off, size) = (get64(body, 8).ok_or(libc::EIO)?, get32(body, 16).ok_or(libc::EIO)? as usize);
+        let (fh, off, size) = (get64(body, 0).ok_or(libc::EIO)?, get64(body, 8).ok_or(libc::EIO)?, get32(body, 16).ok_or(libc::EIO)? as usize);
         let data = body.get(40..40 + size).ok_or(libc::EIO)?;
         let mut done = 0usize;
         let mut last = None;
         while done < data.len() {
-            let part = &data[done..(done + self.io_max).min(data.len())];
+            let part = &data[done..(done + self.io_max as usize).min(data.len())];
             let r = self.link.call("mount.write", obj(vec![("path", s(&path)), ("offset", n((off + done as u64) as f64)), ("data", s(&b64_encode(part)))]))?;
             last = r.get("attr").and_then(attr_of);
             done += part.len();
         }
         self.changed(&path, last);
         if let Some(a) = last {
-            self.seen.lock().unwrap().insert(nodeid, stamp(&a));
+            self.seen.lock().unwrap().insert(nodeid, a.stamp());
+            if let Some(o) = self.files.lock().unwrap().get_mut(&fh) {
+                o.stamp = a.stamp();
+            }
         }
         let mut b = Vec::with_capacity(8);
         put32(&mut b, size as u32);
@@ -673,32 +948,41 @@ impl Server {
         }
         self.changed(&path, Some(a));
         let id = self.nodes.remember(&path);
+        let fh = self.next_fh.fetch_add(1, Ordering::SeqCst);
+        self.files.lock().unwrap().insert(fh, OpenFile { stamp: a.stamp(), next: 0 });
         let mut b = Vec::with_capacity(144);
-        self.entry_bytes(id, &a, &mut b);
-        b.extend_from_slice(&Self::open_out(0, 0));
+        self.entry_bytes(id, &path, &a, &mut b);
+        b.extend_from_slice(&Self::open_out(fh, 0));
         Ok(b)
     }
 
     fn opendir(&self, nodeid: u64) -> Res {
         let path = self.path(nodeid)?;
-        let entries = self.list(&path)?;
+        let entries = match self.mirror.listing(&path) {
+            Some(l) if !self.lacks_data(&path, &l) => l,
+            _ => self.list(&path)?,
+        };
         let fh = self.next_fh.fetch_add(1, Ordering::SeqCst);
-        self.dirs.lock().unwrap().insert(fh, Listing { path, entries });
-        Ok(Self::open_out(fh, 0))
+        self.dirs.lock().unwrap().insert(fh, Listing { path: path.clone(), entries });
+        // Where the engine watches, the kernel may keep the listing itself until it is told the folder changed.
+        Ok(Self::open_out(fh, if self.mirror.watched(&path) { FOPEN_KEEP_CACHE | FOPEN_CACHE_DIR } else { 0 }))
     }
 
     fn readdir(&self, nodeid: u64, body: &[u8], plus: bool) -> Res {
         let (fh, off, size) = (get64(body, 0).ok_or(libc::EIO)?, get64(body, 8).ok_or(libc::EIO)? as usize, get32(body, 16).ok_or(libc::EIO)? as usize);
-        let dirs = self.dirs.lock().unwrap();
-        let l = dirs.get(&fh).ok_or(libc::EBADF)?;
+        let (path, entries) = {
+            let dirs = self.dirs.lock().unwrap();
+            let l = dirs.get(&fh).ok_or(libc::EBADF)?;
+            (l.path.clone(), l.entries.clone())
+        };
         let mut b = Vec::with_capacity(size);
         // Offsets: 0 and 1 are `.` and `..`, then the entries in order.
-        for i in off..l.entries.len() + 2 {
+        for i in off..entries.len() + 2 {
             let (name, attr): (&str, Option<&Attr>) = match i {
                 0 => (".", None),
                 1 => ("..", None),
                 _ => {
-                    let (nm, a) = &l.entries[i - 2];
+                    let (nm, a) = &entries[i - 2];
                     (nm.as_str(), Some(a))
                 }
             };
@@ -717,8 +1001,9 @@ impl Server {
             if plus {
                 match attr {
                     Some(a) => {
-                        let id = self.nodes.remember(&join(&l.path, name));
-                        self.entry_bytes(id, a, &mut b);
+                        let p = join(&path, name);
+                        let id = self.nodes.remember(&p);
+                        self.entry_bytes(id, &p, a, &mut b);
                     }
                     None => b.resize(b.len() + 128, 0), // `.` and `..` carry no entry; the kernel skips them
                 }
@@ -733,55 +1018,77 @@ impl Server {
         Ok(b)
     }
 
-    // ---- the engine's notifications
+    // ---- the engine's notifications (on the link's reader thread, before any later answer is handed out)
 
-    fn invalidate(&self, paths: &[String], all: bool) {
-        let targets: Vec<(u64, String)> = if all {
-            self.mirror.clear();
-            self.windows.lock().unwrap().clear();
-            self.nodes.all()
-        } else {
-            paths
-                .iter()
-                .filter_map(|p| {
+    pub fn note(&self, n: Note) {
+        match n {
+            Note::Invalidate { paths, all } => {
+                if all {
+                    self.mirror.clear();
+                    self.drop_chunks_under("");
+                    self.kernel_forget_under("");
+                    return;
+                }
+                for p in &paths {
                     self.mirror.drop_path(p);
-                    self.windows.lock().unwrap().remove(p);
-                    self.nodes.id_of(p).map(|id| (id, p.clone()))
-                })
-                .collect()
-        };
-        for (id, path) in targets {
-            // The node's attributes and pages…
+                    self.drop_chunks(p);
+                    self.kernel_forget(p);
+                    self.kernel_forget(split(p).0);
+                }
+            }
+            Note::Unwatched(path) => {
+                for p in self.mirror.unwatched(&path) {
+                    self.drop_chunks_under(&p);
+                    self.kernel_forget_under(&p);
+                }
+                eprintln!("moss-mount: the other computer's changes under /{path} are no longer watched: what is read there is re-checked every second");
+            }
+            Note::Watching => self.mirror.watching(),
+            Note::Writable(w) => self.writable.store(w, Ordering::SeqCst),
+            Note::End(_) => {}
+        }
+    }
+
+    fn kernel_note(&self, code: i32, body: Vec<u8>) {
+        let _ = self.kernel_notes.lock().unwrap().send((code, body));
+    }
+
+    /// The kernel drops what it kept of `path`: its attributes and pages, and its name in its folder.
+    fn kernel_forget(&self, path: &str) {
+        if let Some(id) = self.nodes.id_of(path) {
             let mut b = Vec::with_capacity(24);
             put64(&mut b, id);
             b.extend_from_slice(&0i64.to_ne_bytes());
             b.extend_from_slice(&0i64.to_ne_bytes());
-            self.notify(NOTIFY_INVAL_INODE, &b);
-            // …and its name in its folder, so the next lookup asks again.
-            if id != ROOT {
-                let (parent, name) = split(&path);
-                if let Some(pid) = self.nodes.id_of(parent) {
-                    let mut e = Vec::with_capacity(16 + name.len() + 1);
-                    put64(&mut e, pid);
-                    put32(&mut e, name.len() as u32);
-                    put32(&mut e, 0);
-                    e.extend_from_slice(name.as_bytes());
-                    e.push(0);
-                    self.notify(NOTIFY_INVAL_ENTRY, &e);
-                }
-            }
+            self.kernel_note(NOTIFY_INVAL_INODE, b);
         }
-        // A name made on the other computer: its folder's listing must be read again.
-        for p in paths {
-            let parent = split(p).0;
-            if let Some(pid) = self.nodes.id_of(parent) {
-                let mut b = Vec::with_capacity(24);
-                put64(&mut b, pid);
-                b.extend_from_slice(&0i64.to_ne_bytes());
-                b.extend_from_slice(&0i64.to_ne_bytes());
-                self.notify(NOTIFY_INVAL_INODE, &b);
-            }
+        if path.is_empty() {
+            return;
         }
+        let (parent, name) = split(path);
+        if let Some(pid) = self.nodes.id_of(parent) {
+            let mut e = Vec::with_capacity(16 + name.len() + 1);
+            put64(&mut e, pid);
+            put32(&mut e, name.len() as u32);
+            put32(&mut e, 0);
+            e.extend_from_slice(name.as_bytes());
+            e.push(0);
+            self.kernel_note(NOTIFY_INVAL_ENTRY, e);
+        }
+    }
+
+    fn kernel_forget_under(&self, root: &str) {
+        for (_, p) in self.nodes.under(root) {
+            self.kernel_forget(&p);
+        }
+        if !root.is_empty() {
+            self.kernel_forget(split(root).0);
+        }
+    }
+
+    /// The Arc this server lives in, for the read-ahead's threads.
+    fn arc(&self) -> Arc<Server> {
+        self.me.upgrade().expect("the server outlives its requests")
     }
 }
 
