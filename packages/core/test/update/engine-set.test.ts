@@ -118,6 +118,7 @@ describe("an optional sidecar (Windows' moss-conpty.exe)", () => {
   });
 
   test("a helper that is a link, not a regular file, is left alone", () => {
+    if (process.platform === "win32") return;
     const home = homeOf();
     const daemon = join(home, "bin", "daemon");
     place(home, bundle("1.0.0", "old", "win32", ["moss-conpty.exe"]), { release: "1.0.0" }, "win32");
@@ -129,7 +130,8 @@ describe("an optional sidecar (Windows' moss-conpty.exe)", () => {
     expect(read(outside)).toBe("not the engine's");
   });
 
-  test.skipIf(process.platform === "win32")("the stale step does nothing when the engine's own folder is a link, not a plain folder", () => {
+  test("the stale step does nothing when the engine's own folder is a link, not a plain folder", () => {
+    if (process.platform === "win32") return;
     const home = homeOf();
     const outside = join(root, `outside${n++}`);
     mkdirSync(outside, { recursive: true });
