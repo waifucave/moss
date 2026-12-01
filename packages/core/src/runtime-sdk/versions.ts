@@ -2,7 +2,7 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.93";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.97";
 /**
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that
@@ -11,7 +11,17 @@ export const REQUIRED_WINTER_AGENT_SDK = "0.0.93";
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.93 (2026-12-01): a round's concurrent calls start their PreToolUse hooks together (a call's hook can
+/** Bumped to 0.0.97 (2026-12-01; 0.0.96 skipped): on a bubblewrap that binds by path (`path-recheck`) the runtime leaves
+ *  an allowed folder out of the shell when ANY folder above it is writable by the command (0.0.96: its parent), so
+ *  MOSS's own rule for that (`allowsSafeForBindMode`) is gone; macOS nests allows and denies by depth (a session's own
+ *  store entry inside `sdk/projects` reads).
+ *  Earlier: bumped to 0.0.95 (2026-12-01): `sandbox.filesystem.allowRead` is enforced on both OSes, for the shell, the file
+ *  tools and the runtime's own source reads, inside a plain `denyRead` folder the host set (the deepest rule wins), when
+ *  the host marks its inline sandbox as its own (`sandboxFromHost: true`, set on every MOSS spawn). A coding session
+ *  denies the MOSS home whole and allows its own folders (`homeDenyRead`); a session's folder of copies is allowed inside
+ *  a whole `remote-reads/` deny (`withOwnRemoteReads`). Linux binds an allowed folder by its descriptor, or by path with
+ *  a re-check on a bubblewrap older than 0.10.0 (`linuxAllowBindModeHere`).
+ *  Earlier: bumped to 0.0.93 (2026-12-01): a round's concurrent calls start their PreToolUse hooks together (a call's hook can
  *  fire for a call the round then drops, and hooks of different calls overlap), every MCP tools/call carries its call id
  *  as `_meta["clover/toolUseId"]` (`servers.ts` takes it there), and Read refuses a file with a NUL byte as not text.
  *  Earlier: bumped to 0.0.92 (2026-11-28): on Linux a write root inside one whose walk can't finish stays writable when its own

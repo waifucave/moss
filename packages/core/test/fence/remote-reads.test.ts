@@ -2,8 +2,8 @@
 // `<MOSS home>/remote-reads/<session>/` (the coordinator's ruling A on f0ff170e0's block: outside `run/`, which stays
 // read-denied whole). Proven on the settings each OS profile draws, at every level:
 // - no bot command or file tool of any session writes, creates, renames or deletes anything under remote-reads/;
-// - only that one session's folder is left out of the read deny: another session's folder (one made later too) stays
-//   unreadable; `run/` is one plain deny, whole (Linux's runtime then mounts an empty folder over it for a command's
+// - remote-reads/ stays one whole read deny and only that one session's folder is allowed inside it (agent runtime
+//   0.0.94's allowRead): another session's folder, made at any time, even while a command runs, stays unreadable; `run/` is one plain deny, whole (Linux's runtime then mounts an empty folder over it for a command's
 //   whole life, so what `run/` gains later is never seen: tree-pictures.e2e.test.ts proves it live on macOS and Linux);
 // - the folder's name is the engine's own session id (or its hash), one per id on a disk that folds letter case.
 import { describe, expect, test } from "bun:test";
@@ -13,7 +13,7 @@ import { join, posix, win32 } from "node:path";
 import { LEVELS, type Os } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings, REMOTE_READS, remoteReadsFolder, remoteReadsName, rootCovered, sweepRemoteReads, withOwnRemoteReads } from "../../src/fence/sandbox-settings";
-import { deniedBy } from "../helpers/sandbox-glob";
+import { deniedWithAllows } from "../helpers/sandbox-glob";
 
 const PROFILES: { os: Os; home: string; moss: string }[] = [
   { os: "macos", home: "/Users/me", moss: "/Users/me/.moss" },
@@ -24,8 +24,10 @@ const BOT = { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "lu
 
 /** A path as the deny lists' `/`-joined form compares it (Windows' `\` as `/`). */
 const slash = (p: string) => p.replace(/\\/g, "/");
-/** Whether `path` reads as denied under `list`, as the runtime matches it (names fold on macOS and Windows). */
-const readDenied = (list: readonly string[], path: string, os: Os) => deniedBy(list.map(slash), slash(path), os === "linux" ? "linux" : "darwin");
+/** Whether `path` reads as denied under the deny and allow lists, as the runtime matches them (names fold on macOS and
+ *  Windows; agent runtime 0.0.94: the deepest rule wins). */
+const readDeniedWith = (r: { denyRead: readonly string[]; allowRead: readonly string[] }, path: string, os: Os) =>
+  deniedWithAllows(r.denyRead.map(slash), r.allowRead.map(slash), slash(path), os === "linux" ? "linux" : "darwin");
 
 describe("remote-reads: never written by a bot, read only by its own session; run/ denied whole", () => {
   for (const { os, home, moss } of PROFILES) {
@@ -53,31 +55,37 @@ describe("remote-reads: never written by a bot, read only by its own session; ru
 
         const before = s.filesystem?.denyRead ?? [];
         const after = withOwnRemoteReads(before, moss, own, os);
-        // run/ one plain deny, before and after: never patterns (a late entry stays out of a running command's sight).
-        for (const list of [before, after]) {
+        // The deny list is unchanged: run/ and remote-reads/ each one plain deny, whole (never patterns: a late entry
+        // stays out of a running command's sight). The one addition is the allow of this session's own folder.
+        for (const list of [before, after.denyRead]) {
           expect(list.filter((d) => slash(d) === slash(run))).toHaveLength(1);
           expect(list.filter((d) => slash(d).startsWith(`${slash(run)}/`))).toEqual([]);
         }
+        if (os === "windows") {
+          // Windows keeps the pattern form (its fence takes no allowRead): remote-reads/ written out as every name but
+          // this session's, no allow.
+          expect(after.allowRead).toEqual([]);
+          expect(after.denyRead.filter((d) => slash(d) === slash(reads))).toEqual([]);
+        } else {
+          expect(after.denyRead).toEqual([...before]);
+          expect(after.denyRead.filter((d) => slash(d) === slash(reads))).toHaveLength(1);
+          expect(after.denyRead.filter((d) => slash(d).startsWith(`${slash(reads)}/`))).toEqual([]);
+          expect(after.allowRead).toEqual([own]);
+        }
         for (const n of ["core.sock", "plugin-secrets/p/s/x", "agents", "erase-1", "headless.pid", "later.txt", "remote-reads/b_luna/a.png"]) {
           const x = p.join(run, n);
-          expect([x, readDenied(after, x, os)]).toEqual([x, true]);
+          expect([x, readDeniedWith(after, x, os)]).toEqual([x, true]);
         }
-        // Unchanged but for remote-reads/: every other deny is kept as it was.
-        expect(after.filter((d) => !slash(d).startsWith(`${slash(reads)}/`))).toEqual(before.filter((d) => slash(d) !== slash(reads)));
-        expect(before.some((d) => slash(d) === slash(reads))).toBe(true);
         // The session's own folder and what's in it: readable.
-        for (const x of [own, p.join(own, "0f3c.png")]) expect([x, readDenied(after, x, os)]).toEqual([x, false]);
-        // Another session's folder (made now or later, by any spelling the disk keeps apart): denied.
-        // (Only the engine makes names here, and its names are letters, digits, `_` and `-`: `remoteReadsName`. A name
-        // leaving the kept one at a letter no pattern spells is denied by name when it is there as the settings are drawn:
-        // home-deny.test's "the pattern form lists a name …".)
-        const others = ["b_nova", "b_lun", "b_luna2", "b_luna.x", "b_luna-1", "c_0123456789ab", "h-00", "_x", ".hidden", "-x", "x", "0", remoteReadsName("b_Luna")];
+        for (const x of [own, p.join(own, "0f3c.png")]) expect([x, readDeniedWith(after, x, os)]).toEqual([x, false]);
+        // Another session's folder (made now or later, by any spelling the disk keeps apart), and remote-reads/ itself:
+        // denied, whatever the name.
+        const others = ["b_nova", "b_lun", "b_luna2", "b_luna.x", "b_luna-1", "c_0123456789ab", "h-00", "_x", ".hidden", "-x", "x", "0", ...(os === "windows" ? [] : ["☃snow"]), remoteReadsName("b_Luna")];
         if (os === "linux") others.push("B_LUNA", "b_Luna");
+        if (os !== "windows") expect([reads, readDeniedWith(after, reads, os)]).toEqual([reads, true]);
         for (const n of others) {
-          for (const x of [p.join(reads, n), p.join(reads, n, "a.png")]) expect([x, readDenied(after, x, os)]).toEqual([x, true]);
+          for (const x of [p.join(reads, n), p.join(reads, n, "a.png")]) expect([x, readDeniedWith(after, x, os)]).toEqual([x, true]);
         }
-        // Only denies, and only under remote-reads/: the list is longer by the pattern form of one name.
-        expect(after.length - before.length).toBeLessThan(4 * remoteReadsName("b_luna").length + 8);
       }, 30_000); // drawing the Linux profile on a Mac asks git for its places, a few seconds
     }
   }
@@ -136,7 +144,9 @@ describe("the folder's name", () => {
 
   test("an own folder outside remote-reads changes nothing", () => {
     const before = ["/h/.moss/remote-reads", "/h/.moss/run", "/h/.moss/credentials"];
-    expect(withOwnRemoteReads(before, "/h/.moss", "/h/.moss/scratch/luna", "linux")).toEqual(before);
-    expect(withOwnRemoteReads(before, "/h/.moss", undefined, "linux")).toEqual(before);
+    expect(withOwnRemoteReads(before, "/h/.moss", "/h/.moss/scratch/luna", "linux")).toEqual({ denyRead: before, allowRead: [] });
+    expect(withOwnRemoteReads(before, "/h/.moss", undefined, "linux")).toEqual({ denyRead: before, allowRead: [] });
+    // remote-reads/ not denied: no allow is added (an allow only ever re-opens inside a deny).
+    expect(withOwnRemoteReads(["/h/.moss/run"], "/h/.moss", "/h/.moss/remote-reads/b_luna", "linux")).toEqual({ denyRead: ["/h/.moss/run"], allowRead: [] });
   });
 });

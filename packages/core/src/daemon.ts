@@ -284,7 +284,7 @@ import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogC
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
 import { catalogModelListings, contributedProviders, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
 import { coldResumeRunHomeFor, createMossSessionDrivers, sessionPermissionClassFor, type MossLegDeps, type MossSessionDrivers } from "./runtime-sdk/session-driver";
-import { linkedRouterSupportsRunHome, linkedRunHomeBuilder, runHomeHandleOf, runHomeReportSummary } from "./runtime-sdk/run-home-support";
+import { linkedRouterSupportsRunHome, linkedRunHomeBuilder, runHomeHandleOf, droppedWorkFolderNotices, runHomeReportSummary } from "./runtime-sdk/run-home-support";
 import { recoverRunRoots, rootRecoveryDetail, type RootReconcile } from "./runtime-state/root-recovery";
 import { splitSettingsToSdk } from "./migration/settings-split";
 import { moveFigureToAvatarPlugin } from "./migration/figure-to-avatar-plugin";
@@ -294,7 +294,7 @@ import { MigrationCRefused, finishMigrationC, markCurrentLayout, migrationCManif
 import { convertLegacyPluginsForMigration } from "./plugins/convert-legacy";
 import { localScopeKeyFor, projectScopeRootFor, projectScopeTrust, projectScopeTrusted, runHomeInputFor } from "./runtime-sdk/run-home-input";
 import { reservedMcpServerNames } from "./capabilities/names";
-import { projectScopeAllowRulesFor, mossGateRulesFromSdk } from "./runtime-sdk/mode-options";
+import { codeSessionOwnWritePlaces, projectScopeAllowRulesFor, mossGateRulesFromSdk } from "./runtime-sdk/mode-options";
 import { configuredMcpServersFor, pluginMcpServersFor } from "./runtime-sdk/external-mcp";
 import { planBridgeFor, type PlanBridge } from "./runtime-sdk/plan-bridge";
 import { importEngineEraSession } from "./runtime-sdk/import-legacy";
@@ -2003,6 +2003,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // unconditional rules, agents not copied — L2 fix round 1's `skippedAgents`) is never silent.
       const summary = runHomeReportSummary(built);
       if (summary !== undefined) console.error(`runtime-sdk: ${summary}`);
+      // A settings entry that names a folder inside MOSS's own as a working folder: told to the person, not only logged.
+      for (const notice of droppedWorkFolderNotices(built)) engineNotices.add(notice);
       return built;
     },
     inputFor: (facts) => runHomeInputFor({
@@ -2442,6 +2444,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // tier is protected only while the project is trusted (read live, like every trust decision).
       mode: session.mode,
       cwd: session.cwd,
+      // The MOSS home: this session's write tools write only its own places there (`homeWriteDenial`).
+      ownWritePlaces: () => codeSessionOwnWritePlaces(mossHome, session.cwd, session.roots.slice(1), { ...(session.outDir === undefined ? {} : { outputsDir: session.outDir }), session: { id: session.sessionId } }),
       // R.3 I-1: the SAME root and trust the run home's project tier uses (`runHomeInputFor`).
       trustedProjectRoot: () => (projectScopeTrusted(session.cwd, trustStore) ? projectScopeRootFor(session.cwd) : null),
       // WS-26: the connector-permission floor (every mode; `hooks.ts`'s `connectorPermissionHook`).
@@ -2559,6 +2563,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     log: (line) => console.error(`mcp-apps: ${line}`),
   });
   const mossDrivers: MossSessionDrivers = createMossSessionDrivers({
+    // What the person is told outside a chat (a session's own folders the shell can't use on this computer).
+    notice: (n) => engineNotices.add(n),
     // M-M2: no new turn while the update gate closes for a restart (`updateGate` is set further down, before any turn).
     updateClosing: () => updateGate.closed,
     home: mossHome,

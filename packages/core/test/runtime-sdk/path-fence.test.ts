@@ -48,7 +48,7 @@ describe("the path fence hook", () => {
   });
 
   test("sdk/projects is denied outside memory/; the memory directory is free", async () => {
-    const hook = fenceOf({ home, cwd: root, mode: "code" });
+    const hook = fenceOf({ home, cwd: root, mode: "code", ownWritePlaces: () => [`${home}/sdk/projects/-Users-x-code-app/memory`] });
     expect(decisionOf(await call(hook, "Write", { file_path: `${home}/sdk/projects/-Users-x-code-app/abc.jsonl` }))).toBe("deny");
     expect(decisionOf(await call(hook, "Write", { file_path: `${home}/sdk/projects/-Users-x-code-app/memory/MEMORY.md` }))).toBe("none");
   });
@@ -110,6 +110,22 @@ describe("the bridge never auto-allows a protected write (spec §7.2, layer 3)",
       expect((await pending)?.behavior).toBe("deny");
       // …while an ordinary write under the same policy still runs without one
       expect((await canUse("Write", { file_path: join(root, "src", "a.ts"), content: "x" }, ctx()))?.behavior).toBe("allow");
+    });
+  }
+
+  // The controller's ask: the MOSS home's own protected kinds (`sdk/skills`, `sdk/MOSS.md`: loaded into the next session)
+  // at fully automatic and every level below it: a card, never run without one.
+  for (const policy of ["bypass", "auto", "accept-edits", "ask"] as const) {
+    test(`${policy}: a write tool's write to the home's sdk/skills or sdk/MOSS.md raises a card`, async () => {
+      for (const file_path of [join(home, "sdk", "skills", "x", "SKILL.md"), join(home, "sdk", "MOSS.md")]) {
+        const { canUse, approvals } = bridge(policy);
+        const pending = canUse("Write", { file_path, content: "x" }, ctx());
+        await new Promise((r) => setTimeout(r, 10));
+        const listed = approvals.list("s_1");
+        expect([policy, file_path, listed.length]).toEqual([policy, file_path, 1]);
+        approvals.resolve("s_1", listed[0]!.callId, false, "test");
+        expect((await pending)?.behavior).toBe("deny");
+      }
     });
   }
 
@@ -606,5 +622,76 @@ describe("R.3 C-1: the escape floor under bypass — the child's own variables",
     for (const cmd of ["cat $MOSS_STORE_HOME/projects/k/x.jsonl", "cat $MOSS_PLUGIN_CACHE_DIR/p/skills/x/SKILL.md", "cat $CLAUDE_CONFIG_DIR/skills/foo/SKILL.md"]) {
       expect({ cmd, decision: await escape(cmd) }).toEqual({ cmd, decision: "none" });
     }
+  });
+});
+
+// Lane XC's trace (the controller's ruling 1): a session's write tools write nothing in the MOSS home but its own places
+// (its outputs folder, its own key's memory, a working directory of its own there), at every level and from every
+// working directory, judged on every spelling of the target; the protected kinds keep their card.
+describe("the MOSS home is MOSS's own folder: a session's write tools write only its own places there", () => {
+  const places = ["levels/x", "plugins-state/oks/x", "connectors/x", "devices/x", "credentials/x", "user-layers/x", "transcripts/_/x.ndjson",
+    "bots/b/memory/MEMORY.md", "trust/x", "rules/x", "sessions/s.jsonl", "sdk/agent-memory/x.md", "sdk/file-history/x", "sdk/workflows/x.js",
+    "sdk/tasks/x.json", "sdk/teams/x.json", "sdk/projects/-other/memory/MEMORY.md", "sdk/projects/-mine/s.jsonl", "outputs/s_2/r.md", "cache/runs/r/settings.json"];
+  for (const homeName of [".moss", "moss-custom"]) {
+    test(`every level, a working directory holding the home and one elsewhere (home ${homeName}): each place refused; the own places and the carded kinds not`, async () => {
+      const person = real("moss-fence-person-");
+      const home = join(person, homeName);
+      mkdirSync(home);
+      const elsewhere = real("moss-fence-elsewhere-");
+      const own = [join(home, "outputs", "s_1"), join(home, "sdk", "projects", "-mine", "memory"), join(home, "work", "proj")];
+      for (const cwd of [person, elsewhere, join(home, "work", "proj")]) {
+        for (const policy of ["plan", "dont-ask", "ask", "accept-edits", "auto", "bypass"] as const) {
+          const hook = fenceOf({ home, cwd, mode: "code", policy: () => policy, ownWritePlaces: () => own });
+          for (const rel of places) {
+            const r = await call(hook, "Write", { file_path: join(home, rel), content: "x" });
+            expect([cwd === person ? "holds" : "else", policy, rel, decisionOf(r)]).toEqual([cwd === person ? "holds" : "else", policy, rel, "deny"]);
+          }
+          expect(decisionOf(await call(hook, "Edit", { file_path: join(home, "levels", "x"), old_string: "a", new_string: "b" }))).toBe("deny");
+          expect(decisionOf(await call(hook, "NotebookEdit", { notebook_path: join(home, "devices", "n.ipynb"), new_source: "x" }))).toBe("deny");
+          // The controls: its own places; the carded kinds ask.
+          for (const p of [join(own[0]!, "r.md"), join(own[1]!, "MEMORY.md"), join(own[2]!, "a.ts")]) expect([p, decisionOf(await call(hook, "Write", { file_path: p, content: "x" }))]).toEqual([p, "none"]);
+          expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "skills", "s", "SKILL.md"), content: "x" }))).toBe("ask");
+        }
+      }
+    });
+  }
+
+  test("judged on the resolved path: a link into the home, `..`, and on macOS another letter case", async () => {
+    const person = real("moss-fence-spell-");
+    const home = join(person, ".moss");
+    mkdirSync(join(home, "levels"), { recursive: true });
+    const cwd = real("moss-fence-spell-cwd-");
+    symlinkSync(home, join(cwd, "inner"));
+    const hook = fenceOf({ home, cwd, mode: "code", policy: () => "bypass", ownWritePlaces: () => [] });
+    expect(decisionOf(await call(hook, "Write", { file_path: join(cwd, "inner", "levels", "x"), content: "x" }))).toBe("deny");
+    expect(decisionOf(await call(hook, "Write", { file_path: `${cwd}/../${person.split("/").pop()}/.moss/levels/x`, content: "x" }))).toBe("deny");
+    expect(decisionOf(await call(hook, "Write", { file_path: "inner/levels/y", content: "x" }))).toBe("deny");
+    if (process.platform === "darwin") expect(decisionOf(await call(hook, "Write", { file_path: join(person, ".MOSS", "LEVELS", "x"), content: "x" }))).toBe("deny");
+    // An ordinary file outside the home: not this fence's.
+    expect(decisionOf(await call(hook, "Write", { file_path: join(cwd, "a.ts"), content: "x" }))).toBe("none");
+  });
+});
+
+describe("the home fence's own places keep the file system's case", () => {
+  test("on Linux a write to OUTPUTS/s_1 is not the own outputs/s_1; on macOS the same folder is", async () => {
+    const person = real("moss-fence-case-");
+    const home = join(person, ".moss");
+    mkdirSync(join(home, "outputs", "s_1"), { recursive: true });
+    const hook = fenceOf({ home, cwd: person, mode: "code", policy: () => "bypass", ownWritePlaces: () => [join(home, "outputs", "s_1")] });
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "outputs", "s_1", "r.md"), content: "x" }))).toBe("none");
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "OUTPUTS", "s_1", "r.md"), content: "x" }))).toBe(process.platform === "darwin" ? "none" : "deny");
+  });
+});
+
+describe("the home fence's allow side is case-exact where the file system is (Linux)", () => {
+  test("two project keys differing only by case: the other's memory is refused on Linux; sdk/SKILLS is refused there, carded on macOS", async () => {
+    const person = real("moss-fence-keys-");
+    const home = join(person, ".moss");
+    mkdirSync(join(home, "sdk", "projects", "-x-Proj", "memory"), { recursive: true });
+    const hook = fenceOf({ home, cwd: person, mode: "code", policy: () => "bypass", ownWritePlaces: () => [join(home, "sdk", "projects", "-x-Proj", "memory")] });
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "projects", "-x-Proj", "memory", "MEMORY.md"), content: "x" }))).toBe("none");
+    const linux = process.platform === "linux";
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "projects", "-x-proj", "memory", "MEMORY.md"), content: "x" }))).toBe(linux ? "deny" : "none");
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "SKILLS", "x", "SKILL.md"), content: "x" }))).toBe(linux ? "deny" : "ask");
   });
 });

@@ -480,13 +480,10 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
   }, 180_000);
 
   // The reviewer's should-fix on 55a88c1e1: remote-reads/ is made at the engine's start (sweepRemoteReads), so it is
-  // there for every command's whole life. What a command of another session can read of a copy made after it started:
-  // - macOS: nothing (Seatbelt matches the deny live);
-  // - Linux: the one window: a bot session's command already running when ANOTHER session's folder of copies is first
-  //   made can read that folder until the command ends (its own settings deny remote-reads/ by the pattern form of every
-  //   name but its own, expanded at the command's start); a command started after the folder exists can't. A runner
-  //   whose settings keep remote-reads/ denied whole (the Windows shell, plugin servers, other fenced processes) never
-  //   can: the folder now exists before any of them starts.
+  // there for every command's whole life. A copy another session makes after a command started: never read, on either
+  // OS. Since agent runtime 0.0.94 remote-reads/ is denied whole and a session's own folder is allowed inside it
+  // (`withOwnRemoteReads`): on Linux the folder is masked for the command's whole life and only the session's own folder
+  // bound back, so the window Linux had (the old pattern form, expanded at the command's start) is closed.
   (process.platform === "darwin" || process.platform === "linux" ? test : test.skip)("after the engine's start: a copy another session makes later, from a command already running and from a new one", async () => {
     const { alpha } = await twoComputers();
     sweepRemoteReads(alpha.mossHome, hostOs(), () => {});
@@ -506,14 +503,10 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       // A command started once the folder is there: never, on either OS.
       expect(after[0]?.content ?? "").not.toContain("dummy123");
       expect(after[0]?.content ?? "").toMatch(/after=[1-9]/);
-      // A command already running: nothing on macOS; on Linux the stated window (recorded, not hidden).
+      // A command already running when the folder was made: nothing either, on both OSes.
       const late = running[0]?.content ?? "";
-      if (process.platform === "darwin") {
-        expect(late).not.toContain("dummy123");
-        expect(late).toMatch(/late=[1-9]/);
-      } else {
-        console.error(`[remote-reads window on Linux] a command running before another session's folder was made: ${late.includes("dummy123") ? "read it" : "didn't read it"}`);
-      }
+      expect(late).not.toContain("dummy123");
+      expect(late).toMatch(/late=[1-9]/);
     } finally {
       clearTimeout(made);
       await nova.driver.stop();

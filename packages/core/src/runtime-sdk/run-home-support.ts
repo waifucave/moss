@@ -121,6 +121,20 @@ export function runHomeReportSummary(runHome: RunHome): string | undefined {
   return parts.length === 0 ? undefined : `run home ${runHome.runId}: ${parts.join("; ")}`;
 }
 
+/** The run home's dropped `additionalDirectories` entries (inside MOSS's own folder), as the person's notices: one per
+ *  entry and settings file (the engine notices fold the same one said again into a count). */
+export function droppedWorkFolderNotices(runHome: RunHome): { kind: string; text: string; where: { file?: string; folder: string } }[] {
+  const prefix = "permissions.additionalDirectories: ";
+  return (runHome.report.droppedRules ?? []).filter((d) => d.rule.startsWith(prefix)).map((d) => {
+    const folder = d.rule.slice(prefix.length);
+    return {
+      kind: "settings-folder-not-applied",
+      text: `The extra working folder ${folder}${d.file === undefined ? "" : ` in ${d.file}`} wasn't applied: it is inside MOSS's own folder, which a session never works in.`,
+      where: { ...(d.file === undefined ? {} : { file: d.file }), folder },
+    };
+  });
+}
+
 /** A run home whose open FAILED is disposed at once (spec §3.8 r3: nothing ran on it). Never throws. */
 export async function disposeFailedRunHome(runHome: RunHome | undefined, log?: (line: string) => void): Promise<void> {
   if (runHome === undefined) return;

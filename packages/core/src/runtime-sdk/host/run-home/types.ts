@@ -94,7 +94,7 @@ export interface RunHomeReport {
    * `plansDirectory` (WS-24); and a project output style whose frontmatter could not be rewritten
    * (`"output style: <path>"`, WS-24). A local tier the repository shipped is filtered as the project tier.
    */
-  droppedRules: { rule: string; tier: "user" | "project" | "local"; reason: string }[];
+  droppedRules: { rule: string; tier: "user" | "project" | "local"; reason: string; file?: string }[];
 }
 
 export interface RunHome {
