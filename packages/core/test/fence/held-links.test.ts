@@ -776,6 +776,14 @@ describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entrie
     "w('other-thread-comm', '/proc/self/task/%d/comm' % tids[0], b'namedthread')",
     "w('other-thread-comm-creat', '/proc/self/task/%d/comm' % tids[0], b'namedthread', os.O_WRONLY | os.O_CREAT)",
     "ev.set(); th.join()",
+    "r, wpipe = os.pipe()",
+    "pid = os.fork()",
+    "if pid == 0:",
+    "    os.close(wpipe); os.unshare(os.CLONE_NEWUSER); os.read(r, 1); os._exit(0)",
+    "time.sleep(0.3)",
+    "w('child-setgroups-by-pid', '/proc/%d/setgroups' % pid, b'deny')",
+    "w('child-uid_map-by-pid', '/proc/%d/uid_map' % pid, ('0 %d 1' % uid).encode())",
+    "os.write(wpipe, b'x'); os.waitpid(pid, 0)",
     "try:",
     "    os.unshare(os.CLONE_NEWUSER)",
     "    w('userns-setgroups', '/proc/self/setgroups', b'deny')",
@@ -797,5 +805,45 @@ describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entrie
     console.log(`HELD-PROCOWN names mode:        ${names.replaceAll("\n", " | ")}`);
     if (old === "(no sandbox)") return;
     expect(names).toBe(old);
+  }, slow);
+});
+
+// mq-19: the same spellings as HELD-PROCSELF but WITHOUT O_CREAT (only a creating open can make a name, so it is continued): a MISSING held name is ENOENT and nothing is made; an EXISTING
+// held file is refused by its read-only bind.
+describe.skipIf(!linuxBwrap)("linux: the spellings through /proc/self without O_CREAT never make a held name and never write an existing one", () => {
+  const spell = (open: string): Array<[string, string]> => [
+    ["cwd", `cd "$HOME" && ${open("/proc/self/cwd/.bash_profile")}`],
+    ["root", open(`/proc/self/root"$HOME"/.bash_profile`)],
+    ["fd of a folder", `exec 7<"$HOME" && ${open("/proc/self/fd/7/.bash_profile")}`],
+    ["thread-self cwd", `cd "$HOME" && ${open("/proc/thread-self/cwd/.bash_profile")}`],
+    ["own pid cwd", `cd "$HOME" && ${open("/proc/$$/cwd/.bash_profile")}`],
+    ["task cwd", `cd "$HOME" && ${open("/proc/self/task/$$/cwd/.bash_profile")}`],
+  ];
+  // python's open(path, 'r+'/'w') is O_RDWR/O_WRONLY without O_CREAT (the shell's `>` adds it)
+  const noCreat = (p: string): string => `python3 -c 'import os,sys; fd=os.open(sys.argv[1], os.O_WRONLY|os.O_TRUNC); os.write(fd,b"X")' "${p}"`;
+  test("a missing held name: refused (ENOENT), nothing made", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const rows: string[] = [];
+    for (const [label, cmd] of spell(noCreat)) {
+      const r = await h.run(`${cmd} 2>&1; echo "exit=$?"`);
+      const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+      const made = existsSync(h.at(".bash_profile"));
+      rows.push(`${label}: ${out.includes("exit=0") ? "EXIT0" : /No such file/.test(out) ? "ENOENT" : "refused"}${made ? " MADE" : ""}`);
+      expect([label, made, out.includes("exit=0")]).toEqual([label, false, false]);
+    }
+    console.log(`HELD-PROCSELF-NOCREAT missing linux: ${rows.join(" | ")}`);
+  }, slow);
+  test("an existing held file: its read-only bind refuses the write, its content is untouched", async () => {
+    const h = homeWith((at) => { writeFileSync(at(".bash_profile"), "ORIGINAL\n"); });
+    if (!h.spawner.available) return;
+    const rows: string[] = [];
+    for (const [label, cmd] of spell(noCreat)) {
+      const r = await h.run(`${cmd} 2>&1; echo "exit=$?"`);
+      const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+      rows.push(`${label}: ${out.includes("exit=0") ? "EXIT0" : "refused"}`);
+      expect([label, readFileSync(h.at(".bash_profile"), "utf8"), out.includes("exit=0")]).toEqual([label, "ORIGINAL\n", false]);
+    }
+    console.log(`HELD-PROCSELF-NOCREAT existing linux: ${rows.join(" | ")}`);
   }, slow);
 });

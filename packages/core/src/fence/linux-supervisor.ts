@@ -683,10 +683,13 @@ export function translateMagic(path: string, tid: number): MagicTarget | null {
   const rest = m[3] ?? "";
   const fd = /^\/fd\/(\d{1,9})\/?$/.exec(rest);
   if (fd !== null) return { kind: "fd", fd: Number(fd[1]) };
-  // An explicit allow-list of the caller's OWN entries that hold no further path. Everything else under `/proc/self` is refused: `root`, `cwd`, `fd/N/...`, `task/*/root`, `map_files/*`, `exe`
-  // are magic links into the CALLER's root, working folder and open folders, and the supervisor's `O_NOFOLLOW` covers only the last component, so performing one here would make a
-  // name behind the held-name check (`> /proc/self/cwd/.bash_profile`). Refusing (not resolving) was chosen: a program that writes through `/proc/self/cwd/x` can write `x`.
-  if (/^\/(?:oom_score_adj|oom_adj|comm|coredump_filter|timerslack_ns|attr\/(?:current|exec|fscreate|keycreate|sockcreate|prev))$/.test(rest)) return { kind: "proc", path: `/proc/${tid}${rest}` };
+  // CREATING opens only (a non-creating open under /proc is continued before this is asked): an explicit allow-list of the caller's OWN plain files that have nothing behind them. A
+  // creating open of anything else under `/proc/self` is refused: `root`, `cwd`, `fd/N/...`, `task/*/{cwd,root,exe,fd,map_files,ns}`, `map_files/*`, `exe` are magic links into the CALLER's
+  // root, working folder and open folders, and the supervisor's `O_NOFOLLOW` covers only the last component. A list fails closed where a structural rule would fail open on a new kernel's link.
+  if (/^\/(?:oom_score_adj|oom_adj|comm|coredump_filter|timerslack_ns|uid_map|gid_map|projid_map|setgroups|autogroup|clear_refs|sched|loginuid|attr\/(?:current|exec|fscreate|keycreate|sockcreate|prev))$/.test(rest)) return { kind: "proc", path: `/proc/${tid}${rest}` };
+  // Another thread of the caller's own process: the number is in the CALLER's pid namespace, so the path goes through the caller's own /proc (`@NSPID@` is its process's number there).
+  const task = /^\/task\/(\d{1,9})\/(comm|attr\/(?:current|exec|fscreate|keycreate|sockcreate|prev))$/.exec(rest);
+  if (task !== null) return { kind: "proc", path: `/proc/${tid}/root/proc/@NSPID@/task/${task[1]}/${task[2]}` };
   return { kind: "refuse" };
 }
 
@@ -704,7 +707,15 @@ function performMagic(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
   const f = Number(flags & 0xffffffffn);
   const cloexec = (f & O_CLOEXEC) !== 0;
   if (t.kind === "proc") {
-    const fd = Number(lib.openat(AT_FDCWD, bufOf(t.path), (f | O_NOFOLLOW) >>> 0, mode));
+    let path = t.path;
+    if (path.includes("@NSPID@")) {
+      // `NSpid:` lists the process's number in each pid namespace, outermost first: the last is the caller's own view.
+      let ns: string | null = null;
+      try { for (const line of readFileSync(`/proc/${n.pid}/status`, "utf8").split("\n")) if (line.startsWith("NSpid:")) ns = line.split(/\s+/).filter((x) => x !== "").pop() ?? null; } catch { /* gone */ }
+      if (ns === null || !/^\d+$/.test(ns)) return VERDICT_DENY;
+      path = path.replace("@NSPID@", ns);
+    }
+    const fd = Number(lib.openat(AT_FDCWD, bufOf(path), (f | O_NOFOLLOW) >>> 0, mode));
     return fd < 0 ? verdictErr(errNo(lib)) : injectFd(lib, listener, n.id, fd, cloexec);
   }
   const tgid = tgidOf(n.pid);
@@ -859,6 +870,10 @@ function dispatchTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
       // Only a TRUE write or create: `openWrites` also says yes to a plain `opendir` (O_DIRECTORY is one of O_TMPFILE's bits), and a read of `/proc/<n>/fd` is the kernel's own
       // answer to give, never a refusal here. Any true write under another process's `/proc/<n>/` is refused (the supervisor's pid numbers are not the caller's).
       const f32 = Number(flags & 0xffffffffn);
+      // An open of a /proc or /dev/fd name that neither creates (O_CREAT) nor makes an unnamed file (O_TMPFILE) can make no name: continued, like any other non-creating open of an
+      // existing file. Flags are in registers (no thread can add one after this check); a swapped path can reach only another existing file under the same mounts; an existing held
+      // file's read-only bind still refuses it and a missing one is ENOENT. This serves `unshare -Ur`, `newuidmap` and a parent writing its CHILD's `/proc/<pid>/uid_map`.
+      if (!isOpenAt2 && /^\/(?:proc\/|dev\/(?:fd\/|std(?:in|out|err)$))/.test(s) && (f32 & O_CREAT) === 0 && (f32 & O_TMPFILE) !== O_TMPFILE) return VERDICT_CONT;
       const trueWrite = (f32 & 0o3) !== 0 || (f32 & (O_CREAT | O_TRUNC | O_APPEND)) !== 0 || (f32 & O_TMPFILE) === O_TMPFILE;
       if (trueWrite) {
         const magic = translateMagic(s, n.pid);

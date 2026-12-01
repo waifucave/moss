@@ -388,6 +388,12 @@ describe("the supervisor's held names and magic paths (pure parts)", () => {
       "/proc/self/task/77/root/x", "/proc/self/map_files/1-2", "/proc/self/exe", "/proc/self/cwd", "/proc/self/", "/proc/self", "/proc/77/cwd/x", "/proc/self/fdinfo/3", "/proc/self/fd/5/../x"]) {
       expect([bad, translateMagic(bad, 77)]).toEqual([bad, { kind: "refuse" }]);
     }
+    for (const ok of ["uid_map", "gid_map", "projid_map", "setgroups", "autogroup", "clear_refs", "sched", "loginuid", "comm", "attr/current"]) expect([ok, translateMagic(`/proc/self/${ok}`, 77)]).toEqual([ok, { kind: "proc", path: `/proc/77/${ok}` }]);
+    expect(translateMagic("/proc/self/task/91/comm", 77)).toEqual({ kind: "proc", path: "/proc/77/root/proc/@NSPID@/task/91/comm" });
+    expect(translateMagic("/proc/thread-self/task/91/attr/exec", 77)).toEqual({ kind: "proc", path: "/proc/77/root/proc/@NSPID@/task/91/attr/exec" });
+    for (const bad of ["/proc/self/task/91/cwd", "/proc/self/task/91/root", "/proc/self/task/91/exe", "/proc/self/task/91/fd/3", "/proc/self/task/91/map_files/a", "/proc/self/task/91/ns/user", "/proc/self/task/91/comm/x", "/proc/self/task/91/attr/x"]) {
+      expect([bad, translateMagic(bad, 77)]).toEqual([bad, { kind: "refuse" }]);
+    }
     expect(translateMagic("/dev/null", 77)).toBeNull();
     expect(translateMagic("/tmp/x", 77)).toBeNull();
     expect(translateMagic("/proc/sys/kernel/x", 77)).toBeNull();
