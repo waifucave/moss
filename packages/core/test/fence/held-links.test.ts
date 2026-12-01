@@ -497,7 +497,7 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
       `echo ERRTEXT >> /dev/stderr && echo step-1-ok`,
       `ls /nonexistent-moss 2>/dev/null; echo step-2-ok`,
       `exec 3>"$PWD/f3" && echo FD3 > /dev/fd/3 && exec 3>&- && [ "$(cat f3)" = FD3 ] && echo step-3-ok`,
-      `echo PROCFD1 >> /proc/self/fd/1`,
+      `echo PROCFD1 >> /proc/self/fd/1; echo "step-4-rc=$?"`,
       `cat > here.txt <<'EOT'\nhere text\nEOT\n[ "$(cat here.txt)" = "here text" ] && echo step-5-ok`,
       `echo TEE | tee -a /dev/stderr > /dev/null && echo step-6-ok`,
       `t=$(mktemp "$PWD/t.XXXXXX") && [ -f "$t" ] && rm -f "$t" && echo step-7-ok`,
@@ -508,7 +508,7 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
     const r = await h.run(script);
     const out = r.kind === "exited" ? `${r.stdout}\n${r.stderr}` : said(r);
     console.log(`HELD-MAGIC linux: ${said(r).replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 500)}`);
-    for (const m of ["ERRTEXT", "step-1-ok", "step-2-ok", "step-3-ok", "PROCFD1", "step-5-ok", "TEE", "step-6-ok", "step-7-ok", "step-8-ok", "step-9-ok"]) expect([m, out.includes(m)]).toEqual([m, true]);
+    for (const m of ["ERRTEXT", "step-1-ok", "step-2-ok", "step-3-ok", "step-4-rc=0", "PROCFD1", "step-5-ok", "TEE", "step-6-ok", "step-7-ok", "step-8-ok", "step-9-ok"]) expect([m, out.includes(m)]).toEqual([m, true]);
   }, slow);
 
   test("a create under another process's /proc entry is refused, a rewrite never reaches the supervisor's own descriptors", async () => {
@@ -642,4 +642,45 @@ darwinDescribe("macos: the eight ways of making a held name or the missing folde
     console.log(`HELD-EIGHT macos: made despite the deny: ${JSON.stringify(landed)}`);
     expect(landed).toEqual([]);
   }, 600_000);
+});
+
+// mq-18, Linux: `bind()` of a unix socket is NOT trapped (it is a pathname bind with no content). A socket bound at a held name is moved aside by the end-of-command check; a login shell
+// still reads `.profile`; and what a command costs in each mode is printed.
+describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after the command, a login shell reads .profile, the cost per command", () => {
+  test("bind() at a held name: the name is empty again after the command and the socket is in the quarantine, with a notice", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const py = "import socket, os; s = socket.socket(socket.AF_UNIX); s.bind(os.environ['HOME'] + '/.zshenv'); print('bound', os.path.exists(os.environ['HOME'] + '/.zshenv'))";
+    const r = await h.run(`python3 -c "${py}"`);
+    const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+    console.log(`HELD-SOCKET linux: ${out.replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 300)}`);
+    expect(out).toContain("bound True"); // the creation itself is not stopped: the check after the command is the backstop
+    expect(existsSync(h.at(".zshenv"))).toBe(false);
+    const q = h.at(".moss", "quarantine");
+    const kept = existsSync(q) ? readdirSync(q).flatMap((t) => (existsSync(join(q, t, ".zshenv")) ? [t] : [])) : [];
+    expect(kept.length).toBe(1);
+    expect(out).toContain("moved to");
+  }, slow);
+  test("a login shell still reads ~/.profile", async () => {
+    const h = homeWith((at) => { writeFileSync(at(".profile"), "export MOSS_PROFILE_PROBE=read-by-login-shell\n"); });
+    if (!h.spawner.available) return;
+    const r = await h.run(`sh -l -c 'echo "probe=$MOSS_PROFILE_PROBE"'`);
+    console.log(`HELD-PROFILE linux: ${said(r).replaceAll("\n", " | ").slice(0, 200)}`);
+    expect(said(r)).toContain("probe=read-by-login-shell");
+    expect(readFileSync(h.at(".profile"), "utf8")).toContain("read-by-login-shell"); // and it was not touched
+  }, slow);
+  test("cost per command in each mode", async () => {
+    const cost = async (mode: "names" | "placeholders"): Promise<number> => {
+      const h = homeWith(() => {}, mode);
+      if (!h.spawner.available) return -1;
+      await h.run("true"); // warm
+      const t0 = performance.now();
+      for (let i = 0; i < 5; i++) await h.run("true; echo ok > project/x; cat project/x >/dev/null");
+      return Math.round((performance.now() - t0) / 5);
+    };
+    const old = await cost("placeholders");
+    const names = await cost("names");
+    console.log(`HELD-COST linux: placeholders mode ${old} ms/command, names mode ${names} ms/command`);
+    expect(names).toBeGreaterThan(-2);
+  }, slow);
 });
