@@ -11,6 +11,7 @@
 // One Fence per computer: each computer fences its own home, and the folder tree asks the fence of the computer that
 // holds the files (§9.1 "Approvals follow the files"). Paths are absolute and canonical on that computer; the real
 // implementation canonicalizes per OS (case, symlinks, junctions, 8.3 names, hard-link aliases), the fake is POSIX.
+import { lstatSync, readFileSync } from "node:fs";
 import { isAnyPluginId, type Caller, type Os } from "@waifucave/moss-protocol";
 import { SECRET_FILE_SEGMENTS } from "../secrets/secret-files";
 import { isInside, type Unsubscribe } from "./common";
@@ -965,7 +966,29 @@ export type SecretClass =
   | "an app's sign-in tokens" | "shell history" | "the user's mail and messages";
 
 /** One secret place: a folder (everything in it) or a file, relative to the user's home, `/` between names. */
-export interface SecretPlace { readonly path: string; readonly cls: SecretClass; readonly os?: readonly Os[] }
+export interface SecretPlace {
+  readonly path: string; readonly cls: SecretClass; readonly os?: readonly Os[];
+  /** Denied only when this says the file there holds a secret, judged each time the list is applied (the shell's read
+   *  denies at each draw, the file tools' check); without it, always. */
+  readonly when?: (absolutePath: string) => boolean;
+}
+
+/** Whether a NuGet user config holds a credential (the coordinator's ruling, macOS and Linux, where the .NET SDK writes
+ *  one with none in it at first run, and a flat deny would break every `dotnet restore`): a `packageSourceCredentials`
+ *  or an `apikeys` element, the only two places NuGet keeps them. Fails closed: a file the engine can't read, that
+ *  isn't a plain file, or is over 1 MB counts as holding one. No file: none. */
+export function nugetConfigHoldsCredentials(path: string): boolean {
+  let size: number;
+  try {
+    const st = lstatSync(path);
+    if (!st.isFile()) return true;
+    size = st.size;
+  } catch (e) { return (e as NodeJS.ErrnoException).code !== "ENOENT"; }
+  if (size > 1_000_000) return true;
+  let text: string;
+  try { text = readFileSync(path, "utf8"); } catch { return true; }
+  return /<\s*(?:packageSourceCredentials|apikeys)[\s/>]/i.test(text);
+}
 
 const CREDENTIAL_CLASS: Readonly<Record<string, SecretClass>> = {
   ".ssh": "SSH or GPG keys", ".gnupg": "SSH or GPG keys",
@@ -1001,8 +1024,12 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
   // The package managers' and tools' configs that can hold a registry's or feed's password, by each system's place (lane
   // PW, the coordinator's list): Maven's master password, NuGet's user config, pip's config (the Mac's own place;
   // `.pip` and `.config/pip` are CREDENTIAL_FILES), Terraform's CLI config.
-  ...[".m2/settings-security.xml", ".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config"]
-    .map((path): SecretPlace => ({ path, cls: "a package registry's token" })),
+  { path: ".m2/settings-security.xml", cls: "a package registry's token" },
+  // NuGet's user config: on Windows always; on macOS and Linux only when it holds a credential (`nugetConfigHoldsCredentials`).
+  ...[".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config"].flatMap((path): SecretPlace[] => [
+    { path, cls: "a package registry's token", os: ["windows"] },
+    { path, cls: "a package registry's token", os: ["macos", "linux"], when: nugetConfigHoldsCredentials },
+  ]),
   { path: ".terraformrc", cls: "cloud credentials" },
   { path: "Library/Application Support/pip/pip.conf", cls: "a package registry's token", os: ["macos"] },
   // Windows: the same tools' places in AppData and the profile (srt-win's own protected list holds some of them for a
@@ -1048,7 +1075,9 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
 /** `SECRET_READ_PLACES` for `os`, as absolute paths under `home` (the OS's own separators). */
 export function secretReadPlaces(os: Os, home: string): { path: string; cls: SecretClass }[] {
   return SECRET_READ_PLACES.filter((p) => p.os === undefined || p.os.includes(os))
-    .map((p) => ({ path: underHome(os, home, p.path.split("/")), cls: p.cls }));
+    .map((p) => ({ path: underHome(os, home, p.path.split("/")), cls: p.cls, when: p.when }))
+    .filter((p) => p.when === undefined || p.when(p.path))
+    .map(({ path, cls }) => ({ path, cls }));
 }
 
 /** What a fenced call is told, naming the caller's kind: a plugin is told the fence keeps plugins out, a bot (its

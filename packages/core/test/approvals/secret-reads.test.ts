@@ -3,13 +3,13 @@
 // are refused with no card at every level; a search from above runs, skips them and says how many it skipped, naming
 // no path in them; a link inside a place that points out is judged where it points. The refusal names the class only.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
-import { CREDENTIAL_FILES, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
+import { CREDENTIAL_FILES, nugetConfigHoldsCredentials, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
 import { forgetPlaces, secretPlaceOf, secretPlacesUnder, SKIPPED_NOTE } from "../../src/fence/secret-reads";
@@ -81,7 +81,8 @@ function world() {
   mkdirSync(scratch, { recursive: true });
   for (const s of samples) {
     mkdirSync(dirname(join(user, s.file)), { recursive: true });
-    writeFileSync(join(user, s.file), CONTENT);
+    // A NuGet config holds its secret in one of NuGet's two credential elements (macOS and Linux deny it only then).
+    writeFileSync(join(user, s.file), s.file.endsWith("NuGet.Config") ? `<configuration><packageSourceCredentials><f><add key="ClearTextPassword" value="${CONTENT}" /></f></packageSourceCredentials></configuration>` : CONTENT);
   }
   mkdirSync(join(user, "Projects", "app"), { recursive: true });
   writeFileSync(join(user, "Projects", "app", "notes.md"), "ordinary");
@@ -114,7 +115,9 @@ describe("the one list", () => {
   test("the package managers' and tools' credential configs, each system's spellings (lane PW): Maven, Gradle, NuGet, pip, Composer, RubyGems, Docker, kube, Terraform, pgpass, MySQL, gh, boto, Azure, gcloud", () => {
     const has = (o: Os, home: string, rel: string) => secretReadPlaces(o, home).some((p) => p.path === (o === "windows" ? `${home}\\${rel.replace(/\//g, "\\")}` : `${home}/${rel}`));
     for (const [o, home] of [["macos", "/Users/u"], ["linux", "/home/u"], ["windows", "C:\\Users\\u"]] as const) {
-      for (const rel of [".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config",
+      // NuGet's user config: always on Windows; on macOS and Linux only when it holds a credential (no file here: none).
+      for (const rel of [".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config"]) expect([o, rel, has(o, home, rel)]).toEqual([o, rel, o === "windows"]);
+      for (const rel of [".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties",
         ".pip/pip.conf", ".config/pip/pip.conf", ".composer/auth.json", ".gem/credentials", ".docker/config.json", ".kube", ".terraformrc",
         ".terraform.d/credentials.tfrc.json", ".pgpass", ".my.cnf", ".config/gh", ".boto", ".azure", ".config/gcloud"]) expect([o, rel, has(o, home, rel)]).toEqual([o, rel, true]);
     }
@@ -125,6 +128,44 @@ describe("the one list", () => {
     }
     // Left readable on purpose: cargo's config (cargo needs it; a token there is the deprecated form).
     expect(has("linux", "/home/u", ".cargo/config.toml")).toBe(false);
+  });
+});
+
+describe("NuGet's user config on macOS and Linux: denied only when it holds a credential", () => {
+  test("no file, the SDK's default file, each credential element, an unreadable file, a huge file", () => {
+    const d = realpathSync(mkdtempSync(join(tmpdir(), "lane-pw-nuget-")));
+    temps.push(d);
+    const f = join(d, "NuGet.Config");
+    expect(nugetConfigHoldsCredentials(f)).toBe(false);
+    // What the .NET SDK writes at first run.
+    writeFileSync(f, `<?xml version="1.0" encoding="utf-8"?>\n<configuration>\n  <packageSources>\n    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" protocolVersion="3" />\n  </packageSources>\n</configuration>\n`);
+    expect(nugetConfigHoldsCredentials(f)).toBe(false);
+    writeFileSync(f, `<configuration><packageSourceCredentials><Feed><add key="Username" value="u" /><add key="ClearTextPassword" value="p" /></Feed></packageSourceCredentials></configuration>`);
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    writeFileSync(f, `<configuration><apikeys><add key="https://x/v3" value="k" /></apikeys></configuration>`);
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    // Huge: fails closed without reading it.
+    writeFileSync(f, `<configuration>${" ".repeat(1_100_000)}</configuration>`);
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    // Not a plain file (a folder by that name): fails closed.
+    rmSync(f);
+    mkdirSync(f);
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    rmSync(f, { recursive: true });
+    // Unreadable by the engine (POSIX: the owner's own mode bits; skipped where the test runs as root, which reads anyway).
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      writeFileSync(f, "<configuration />");
+      chmodSync(f, 0o000);
+      try { expect(nugetConfigHoldsCredentials(f)).toBe(true); } finally { chmodSync(f, 0o600); }
+    }
+    // Applied where the list is: denied for Linux with a credential, not with the SDK's file.
+    const home = join(d, "home");
+    mkdirSync(join(home, ".nuget", "NuGet"), { recursive: true });
+    const cfg = join(home, ".nuget", "NuGet", "NuGet.Config");
+    writeFileSync(cfg, "<configuration><packageSources /></configuration>");
+    expect(secretReadPlaces("linux", home).some((p) => p.path === cfg)).toBe(false);
+    writeFileSync(cfg, "<configuration><apikeys /></configuration>");
+    expect(secretReadPlaces("linux", home).some((p) => p.path === cfg)).toBe(true);
   });
 });
 
