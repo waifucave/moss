@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildUserNotifFilter, foldName, lstatFinal, matchSupervised, mntIdOf, openParentDir, openProcPid, openSupervisorLib, openWrites, parentIdentity, readCString, readPathOnce, resolveBase, selfIds, splitParent, supervisorArch, supervisorSelfRefusal, targetIds, targetUmask, trapTable, type SupervisorLib } from "../../src/fence/linux-supervisor";
+import { buildHeldIndex, translateMagic, buildUserNotifFilter, foldName, lstatFinal, matchSupervised, mntIdOf, openParentDir, openProcPid, openSupervisorLib, openWrites, parentIdentity, readCString, readPathOnce, resolveBase, selfIds, splitParent, supervisorArch, supervisorSelfRefusal, targetIds, targetUmask, trapTable, type SupervisorLib } from "../../src/fence/linux-supervisor";
 import { parseGitConfigWatched, parseGitConfigWithGit, revertWatchedGitChanges, watchedGitChanges } from "../../src/fence/git-config";
 
 describe("the supervisor's filter and decisions", () => {
@@ -359,5 +359,31 @@ describe("the git-config guard", () => {
     // Detection through git: an uppercase section and a quoted !-alias both count.
     const changes = watchedGitChanges("[CORE]\n\tpager = less\n", "[CORE]\n\tpager = less\n[core]\n\thooksPath = /tmp/evil\n[alias]\n\tzap = \"!rm -rf ~\"\n");
     expect(changes.map((c) => c.dotted).sort()).toEqual(["alias.zap", "core.hookspath"]);
+  });
+});
+
+describe("the supervisor's held names and magic paths (pure parts)", () => {
+  test("buildHeldIndex: each held path as exact, each folder between the home and it as an ancestor, by folded name", () => {
+    const idx = buildHeldIndex("/home/u", ["/home/u/.julia/config/startup.jl", "/home/u/.config/zed", "/elsewhere/x", "/home/u/*glob"]);
+    expect(idx.get("startup.jl")).toEqual([{ parent: "/home/u/.julia/config", kind: "exact" }]);
+    expect(idx.get("config")).toEqual([{ parent: "/home/u/.julia", kind: "ancestor" }]);
+    expect(idx.get(".julia")).toEqual([{ parent: "/home/u", kind: "ancestor" }]);
+    expect(idx.get("zed")).toEqual([{ parent: "/home/u/.config", kind: "exact" }]);
+    expect(idx.get(".config")).toEqual([{ parent: "/home/u", kind: "ancestor" }]);
+    expect(idx.has("x")).toBe(false);
+  });
+  test("translateMagic: the caller's own descriptors and /proc entries, never the supervisor's", () => {
+    expect(translateMagic("/dev/stderr", 77)).toEqual({ kind: "fd", fd: 2 });
+    expect(translateMagic("/dev/stdout", 77)).toEqual({ kind: "fd", fd: 1 });
+    expect(translateMagic("/dev/stdin", 77)).toEqual({ kind: "fd", fd: 0 });
+    expect(translateMagic("/dev/fd/3", 77)).toEqual({ kind: "fd", fd: 3 });
+    expect(translateMagic("/proc/self/fd/1", 77)).toEqual({ kind: "fd", fd: 1 });
+    expect(translateMagic("/proc/thread-self/fd/4", 77)).toEqual({ kind: "fd", fd: 4 });
+    expect(translateMagic("/proc/self/oom_score_adj", 77)).toEqual({ kind: "proc", path: "/proc/77/oom_score_adj" });
+    expect(translateMagic("/proc/1/oom_score_adj", 77)).toEqual({ kind: "refuse" });
+    expect(translateMagic("/proc/self/../1/oom_score_adj", 77)).toEqual({ kind: "refuse" });
+    expect(translateMagic("/dev/null", 77)).toBeNull();
+    expect(translateMagic("/tmp/x", 77)).toBeNull();
+    expect(translateMagic("/proc/sys/kernel/x", 77)).toBeNull();
   });
 });

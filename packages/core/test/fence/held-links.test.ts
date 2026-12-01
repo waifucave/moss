@@ -468,3 +468,37 @@ describe.skipIf(!linuxBwrap)("linux: the supervisor holds held names that are mi
     expect(readdirSync(h.at(".julia", "config"))).toEqual([]);
   }, slow);
 });
+
+// mq-18, Linux: the supervisor performs every create-open itself, so a name that means the CALLER's own descriptors (`/dev/stderr`, `/dev/fd/N`, `/proc/self/fd/N`) is
+// translated first; the ordinary shell forms must keep working. Each step prints its marker only when it worked.
+describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still work under the supervisor (magic paths, here-documents, mktemp, /dev/shm)", () => {
+  test("echo > /dev/stderr, 2>/dev/null, > /dev/fd/3, > /proc/self/fd/1, a here-document, tee /dev/stderr, mktemp, a create under /dev/shm, a write under /proc/self", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const script = [
+      `echo ERRTEXT > /dev/stderr && echo step-1-ok`,
+      `ls /nonexistent-moss 2>/dev/null; echo step-2-ok`,
+      `exec 3>"$PWD/f3" && echo FD3 > /dev/fd/3 && exec 3>&- && [ "$(cat f3)" = FD3 ] && echo step-3-ok`,
+      `echo PROCFD1 > /proc/self/fd/1`,
+      `cat > here.txt <<'EOT'\nhere text\nEOT\n[ "$(cat here.txt)" = "here text" ] && echo step-5-ok`,
+      `echo TEE | tee /dev/stderr > /dev/null && echo step-6-ok`,
+      `t=$(mktemp) && [ -f "$t" ] && rm -f "$t" && echo step-7-ok`,
+      `echo SHM > /dev/shm/moss-probe-x && [ "$(cat /dev/shm/moss-probe-x)" = SHM ] && rm -f /dev/shm/moss-probe-x && echo step-8-ok`,
+      `echo 0 > /proc/self/oom_score_adj; echo step-9-ok`,
+    ].join("\n");
+    const r = await h.run(script);
+    const out = r.kind === "exited" ? `${r.stdout}\n${r.stderr}` : said(r);
+    console.log(`HELD-MAGIC linux: ${said(r).replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 500)}`);
+    for (const m of ["ERRTEXT", "step-1-ok", "step-2-ok", "step-3-ok", "PROCFD1", "step-5-ok", "TEE", "step-6-ok", "step-7-ok", "step-8-ok", "step-9-ok"]) expect([m, out.includes(m)]).toEqual([m, true]);
+  }, slow);
+
+  test("a create under another process's /proc entry is refused, a rewrite never reaches the supervisor's own descriptors", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const r = await h.run(`echo x > /proc/1/oom_score_adj; echo "exit=$?"; echo y > /proc/self/../1/oom_score_adj; echo "exit2=$?"`);
+    const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+    console.log(`HELD-MAGIC linux: another process's /proc: ${out.replaceAll("\n", " | ").slice(0, 300)}`);
+    expect(out).not.toContain("exit=0");
+    expect(out).not.toContain("exit2=0");
+  }, slow);
+});
