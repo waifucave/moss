@@ -3,11 +3,12 @@
 // `cp` in Bash; levels per computer; the terminal panel's PTYs; MCP tools with `computer`, `saveTo` and Mirror.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../../src/contracts/common";
 import { computersApiRoutes } from "../../src/computers/api";
 import { placementFields, type McpResult, type McpServerPlacement } from "../../src/computers/mcp";
+import { ensurePeerFolder, writePeerFile } from "../../src/bots/peer-files";
 import type { PeerReviewer } from "../../src/tree/judge";
 import { OUTPUT_BYTES_PER_SECOND, outputPacer, PASTE_NOT_CONFIRMED, PASTE_WITHDRAWN, type TerminalOutput } from "../../src/tree/terminals";
 import { answersFor, makePhone, type Phone } from "./answer-support";
@@ -439,6 +440,41 @@ describe("MCP tools across computers", () => {
   const blender: McpServerPlacement = { name: "blender", kind: "local", computers: ["Studio", "Laptop1"] };
   const figma: McpServerPlacement = { name: "figma", kind: "remote", computers: [] };
   const PNG = Buffer.from("not really a png").toString("base64");
+
+  test("the other computer's bot is handed a path it can read: a file result is saved by the holder's engine in the caller's own folder, and the caller's Read through the tree returns it", async () => {
+    const TEXT = "a text result";
+    const servers = new Map([["blender", blender]]);
+    const { studio, laptop } = await two({
+      levels: { Laptop1: "automatic" },
+      extra: {
+        mcp: (name) => ({
+          placement: (s) => servers.get(s),
+          fields: (s) => placementFields(servers.get(s)!, [{ name: "x", inputSchema: { type: "object" } }]).fields,
+          call: async () => ({ content: [{ type: "text", text: "done" }, { type: "image", data: PNG, mimeType: "image/png" }, { type: "resource", resource: { uri: "file:///a.txt", mimeType: "text/plain", text: TEXT } }] }) as McpResult,
+          scratch: () => { throw new Error("a peer's files never land in a session's scratch"); },
+          // The real writer, as the daemon wires it (BotService.peerFilesFor), over this computer's MOSS home.
+          peerFiles: (device: string) => {
+            const real = ensurePeerFolder(cluster.get(name).mossHome, device);
+            return { folder: `home/${name}/.moss/peer-files/${basename(real)}`, write: (n: string, f: { base64: boolean; data: string }) => writePeerFile(real, n, f) };
+          },
+        }),
+      },
+    });
+    const ctx = { session: "s_alpha", as: BOT as Caller, callId: "call_1", here: JUDGED };
+    const r = await studio.node.mcp!.run("blender", "Render", { scene: "a", computer: "Laptop1" }, ctx);
+    const said = r.result.content.map((c) => (c as { text?: string }).text ?? "");
+    const pathOf = (line: string) => line.replace(/^Saved an? (image|file) to /, "");
+    expect(said[0]).toBe("done");
+    const picture = pathOf(said[1]!);
+    const text = pathOf(said[2]!);
+    expect(picture).toMatch(/^home\/Laptop1\/\.moss\/peer-files\/peer-[0-9a-f]{24}\/call_1-0\.png$/);
+    // The caller's bot reads them back through the tree: a picture as bytes, a text file as text.
+    expect(await studio.node.tree.read(picture, { as: BOT, here: JUDGED, encoding: "base64" })).toEqual({ encoding: "base64", data: PNG });
+    expect(await studio.node.tree.read(text, { as: BOT, here: JUDGED })).toEqual({ encoding: "utf8", text: TEXT });
+    // And nothing else of Laptop1's MOSS home: its own settings folder, or the folder above this one.
+    expect(await code(studio.node.tree.list("home/Laptop1/.moss/peer-files", { as: BOT, here: JUDGED }))).toBe("fenced");
+    expect(existsSync(join(laptop.mossHome, "scratch"))).toBe(false);
+  });
 
   test("a local server on two computers gets a required computer field; a remote one an optional saveTo", () => {
     const tools = [{ name: "Render", inputSchema: { type: "object" as const, properties: { scene: { type: "string" } }, required: ["scene"] } }];

@@ -1,7 +1,9 @@
 // What another computer's calls saved (`<MOSS home>/peer-files/`, bots/peer-files.ts) is written by the engine alone: no runner
 // can create, rename, replace or remove anything under it, at any level (the fence has no level: the MOSS home is
 // write-denied to every runner and a bot's write rule opens only `scratch/<x>/` and `bots/<x>/memory/`); a read is allowed
-// as for the rest of the home.
+// as for the rest of the home. A paired computer's call is held to the MOSS home's read-deny here too, with ONE exception that
+// lives in the holder, not the fence: its own folder, read-only (tree/holder.ts `#peerOwnRead`, pinned both ways in
+// test/tree/peer-files-read.test.ts).
 import { describe, expect, test } from "bun:test";
 import { policyAllows } from "../../src/contracts/fence";
 import { MossFence } from "../../src/fence/fence";

@@ -47,6 +47,7 @@ import type { Clock } from "../contracts/clock";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { fenceContextFor, fencedOutText, judge as fenceJudge, nonAsciiAlias, windowsAlias, type Fence, type FenceOp, type FenceVerdict } from "../contracts/fence";
 import { isInside } from "../contracts/common";
+import { peerFilesDir } from "../bots/paths";
 import { splitTreePath, treeCallBinding, type TreeChange, type TreeData, type TreeReviewer } from "../contracts/tree";
 import { atOps, type AtOps } from "./at";
 import { checkSegment, foldName, foldPath, hostOs, mayBeShortName } from "./names";
@@ -1114,6 +1115,29 @@ export class LocalHolder implements Holder {
     }
   }
 
+  /** The ONLY place under the MOSS home a paired computer's call may read, and only its own: the files its earlier tool calls
+   *  returned, which the engine saved in `<MOSS home>/peer-files/peer-<hash of ITS device>/` (`bots/peer-files.ts`). Without it
+   *  the other computer's bot is handed the path of a result it cannot read (a peer's fence context has no open access, so
+   *  the MOSS home's read-deny applies to everything under it). The folder is computed here from the AUTHENTICATED caller's
+   *  device (`call.as.device`, the link's own), never from the path's text; the asked path (already a real path) must lie in
+   *  that one folder (compared folded, as the disk does), and the folder itself must be a real folder with no link on its way.
+   *  A read or a stat of a file in it, and a listing or a stat of the folder: never a write, a delete or a move, and nothing
+   *  else of `peer-files/` or of the MOSS home. Bots and sessions are not touched by this. */
+  #peerOwnRead(op: FenceOp, device: string): boolean {
+    if (op.op !== "read" && op.op !== "stat" && op.op !== "list") return false;
+    const home = realOrNearest(this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME)).real;
+    const folder = peerFilesDir(home, device);
+    try {
+      if (foldPath(realpathSync.native(folder), this.os) !== foldPath(folder, this.os)) return false;
+    } catch {
+      return false;
+    }
+    const p = foldPath(op.path, this.os);
+    const f = foldPath(folder, this.os);
+    if (p === f) return op.op !== "read";
+    return isInside(p, f) && !p.slice(f.length + 1).split("/").includes("..");
+  }
+
   /** The fence's verdict, as is and folded (review B1): refused when either refuses. */
   #check(op: FenceOp, as: Caller): FenceVerdict {
     // Another computer's call: never more than a bot here (fence/peer-floor.ts, the same rule its Bash is held to): no
@@ -1126,6 +1150,8 @@ export class LocalHolder implements Holder {
         // As the fence's own run-later kind (the verdict's closed list has no peer kind; `#fenced` says the real reason).
         if (why !== undefined) return { allowed: false, path: p, reason: "login-start" };
       }
+      // THE ONE exception to the MOSS home's read-deny for a peer (see `#peerOwnRead`): its own saved files.
+      if (this.#peerOwnRead(op, as.device)) return { allowed: true };
     }
     const fence = this.#o.fence;
     if (!fence) return { allowed: true };
