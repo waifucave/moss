@@ -163,9 +163,11 @@ export function planFromPolicy(fence: Pick<MossFence, "policy" | "mossHome" | "t
  *  every OS: never a dot-folder, AppData or the MOSS home's way). Any other root above the temp folder is dropped. */
 export function windowsRoots(roots: readonly string[], o: {
   home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[]; excluded?: readonly string[];
-  /** The person's PATH folders and tool homes (from the registry at this command), wherever they are: never a root, nor
-   *  inside one. */
+  /** The person's PATH folders (from the registry at this command), wherever they are: never a root themselves (a PATH
+   *  lookup isn't recursive, so a project folder inside one stays a root; the folder itself gets the standing deny). */
   homePath?: readonly string[];
+  /** The person's tool homes, wherever they are: never a root, nor inside one (their subfolders run). */
+  toolHomes?: readonly string[];
   /** Filled with the roots left out because they are, or lie in, one of `homePath` (for the session's note). */
   onPath?: string[];
   /** The run-later folders (`runLaterFolders`, with this computer's extras at the call site): never a root, nor inside
@@ -217,11 +219,13 @@ export function windowsRoots(roots: readonly string[], o: {
   //  - Lane PW: a folder of the person's PATH under their home (`homePath`) is never a write root nor inside one: a
   //    command would plant a program there that the person, or the next command, runs. A root that holds one keeps it
   //    write-denied by name (the bot sandbox's PATH folders, `hostPathFolders`).
-  const notOnPath = (r: string) => !(o.homePath ?? []).some((p) => winUnder(r, p));
+  const notOnPath = (r: string) => !(o.homePath ?? []).some((p) => fold(r) === fold(p)) && !(o.toolHomes ?? []).some((p) => winUnder(r, p));
   o.onPath?.push(...uniq(kept.filter((r) => !notOnPath(r))));
   const later = o.runLater ?? runLaterFolders(o.home);
   const notLater = (r: string) => !later.some((f) => winUnder(r, f));
   const all = uniq(withoutCredentialHolders(kept.filter(notOnPath), credentialPlaces(o.home, o.excluded ?? []), { list }))
+    // A volume's root (`D:\\`) is never a write root, whatever is on the PATH (the security reviewer's nit).
+    .filter((r) => win32.parse(r).root.replace(/[\\/]+$/, "").toLowerCase() !== win32.normalize(r).replace(/[\\/]+$/, "").toLowerCase())
     .filter((r) => notOnPath(r) && notLater(r) && noLinkOnTheWay(r, o.lstat));
   const capped = capRoots(all, [o.temp, ...(o.keep ?? [])]);
   o.dropped?.push(...capped.dropped);
@@ -461,7 +465,7 @@ export function onPathNote(caller: string, folders: readonly string[], home: str
   if (fresh.length === 0) return null;
   for (const f of fresh) onPathNoted.add(`${caller}|${fold(f)}`);
   const named = fresh.slice(0, 5).map((d) => (d.toLowerCase().startsWith(`${home.toLowerCase()}\\`) ? `~\\${d.slice(home.length + 1)}` : d)).join(", ");
-  return `moss: ${named}${fresh.length > 5 ? ", …" : ""} ${fresh.length === 1 ? "is" : "are"} on your PATH or hold${fresh.length === 1 ? "s" : ""} a tool's own files (what your shells run by name), so commands may not write there; the file tools still can, with the usual approval.\n`;
+  return `moss: ${named}${fresh.length > 5 ? ", …" : ""} ${fresh.length === 1 ? "is" : "are"} on your PATH or hold${fresh.length === 1 ? "s" : ""} a tool's own files (what your shells run by name), so commands may not write there; a file tool's change there asks you each time.\n`;
 }
 
 /** What the Windows leg needs from the machine; `windowsDeps` gives the real ones (tests pass fakes). */
@@ -1282,12 +1286,14 @@ export function winFencedSpawner(o: {
         // standing deny when a root holds it. Never one at or above the home, the MOSS home or the temp folder, nor a
         // volume's root: those would hold every root.
         const sane = (f: string) => win32.dirname(f) !== f && ![fence.home, fence.mossHome, fence.temp].some((x) => winUnder(x, f));
-        const neverRoots = uniq([...judgedPath, ...toolHomeFolders(personEnv, fence.home, { exists: person.exists, anywhere: true })]).filter(sane);
+        const pathNever = uniq(judgedPath).filter(sane);
+        const toolNever = toolHomeFolders(personEnv, fence.home, { exists: person.exists, anywhere: true }).filter(sane);
+        const neverRoots = uniq([...pathNever, ...toolNever]);
         const onPathRoots: string[] = [];
         const droppedRoots: string[] = [];
         // This computer's extras only on Windows itself (layout.ts `extrasHere`: a test elsewhere has none).
         const runLater = runLaterFolders(fence.home, process.platform === "win32" ? runLaterExtras("windows", fence.home) : {});
-        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: neverRoots, onPath: onPathRoots,
+        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: pathNever, toolHomes: toolNever, onPath: onPathRoots,
           runLater,
           homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: judgedPath }),
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once

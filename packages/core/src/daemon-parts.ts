@@ -50,7 +50,8 @@ import type { CloudCard } from "./computers/cloud";
 import { CloudPairer } from "./computers/cloud-join";
 import { cloudInit, imageDownloads, type Download } from "./computers/image";
 import { realpathSync } from "node:fs";
-import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
+import { envToolHomes, heldFolderOfAny, pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
+import { latestPersonToolHomes, TOOL_HOME_VARS } from "./fence/win-tool-env";
 import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
 import { fileRuleStore } from "./approvals/rule-store";
@@ -513,6 +514,15 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           home: realOrSelf(input.userHome), os: hostOs(), mossHome: realOrSelf(input.mossHome),
           pathFolders: pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
         }),
+        // A file change in one of the person's PATH folders or tool homes: a card at every level (`heldFolderOfAny`). The
+        // PATH as the bot sandbox reads it (`hostPathFolders`: the registry on Windows), the tool homes from the
+        // registry on Windows (the engine's own environment until a read answers) and the environment elsewhere.
+        heldFolder: (paths) => {
+          const os = hostOs();
+          const home = realOrSelf(input.userHome);
+          const toolHomes = (os === "windows" ? latestPersonToolHomes(home) : undefined) ?? envToolHomes(os, home, process.env, TOOL_HOME_VARS);
+          return heldFolderOfAny(paths, { os, pathFolders: hostPathFolders(os).map((f) => realOrSelf(f)), toolHomes: toolHomes.map((f) => realOrSelf(f)) });
+        },
         reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`)),
         log: (line) => log(`[approvals] ${line}`),
       });

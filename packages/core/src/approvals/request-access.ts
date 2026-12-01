@@ -249,7 +249,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
             },
           };
           const d = await deps.broker.request(req);
-          if (!d.allowed) return fail(`Write access to ${real} wasn't given (${d.by === "card" ? "the user declined it" : d.by === "fence" ? "that place is fenced on this computer" : d.by === "level" ? "this computer's level doesn't allow it" : "no one answered in time"}).`);
+          if (!d.allowed) return fail(`Write access to ${real} wasn't given (${d.by === "card" ? "the user declined it" : d.by === "fence" ? "that place is fenced on this computer" : d.by === "held" ? "that folder is on the person's PATH or a tool's own home, and nobody can answer its card in this turn" : d.by === "level" ? "this computer's level doesn't allow it" : "no one answered in time"}).`);
           deps.grants.grantFolder(ctx.sessionId, ctx.botId, real, d.remembered === true || d.by === "rule");
           granted.push(`write access to ${real}`);
         }

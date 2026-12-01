@@ -95,6 +95,51 @@ export function pathClass(path: string, o: OrdinaryPathsOptions): PathClass {
   return "ordinary";
 }
 
+/** A file tool's change in one of the person's held folders (the coordinator's ruling on the security reviewer's finding,
+ *  every OS): a card at EVERY level, fully automatic included, never an "always", refused where nobody can answer. */
+export interface HeldFolder { readonly path: string; readonly folder: string; readonly kind: "path" | "tool" }
+/** The held folder `path` changes, if any: one of the person's PATH folders when `path` is that folder or directly in
+ *  it (a PATH lookup isn't recursive: `D:\\dev\\app\\x` under a PATH entry `D:\\dev` runs nothing by name), or one of
+ *  their tool homes when `path` is at or anywhere inside it (rustup's toolchains, a JDK, an SDK: their subfolders run). */
+export function heldFolderOf(path: string, o: { os: Os; pathFolders?: readonly string[]; toolHomes?: readonly string[] }): HeldFolder | undefined {
+  const p = names(path, o.os);
+  if (p === null) return undefined;
+  for (const f of o.pathFolders ?? []) {
+    const folder = names(f, o.os);
+    if (folder === null || folder.length < 2) continue; // a volume's root is never one
+    if (within(p, folder) && p.length <= folder.length + 1) return { path, folder: f, kind: "path" };
+  }
+  for (const f of o.toolHomes ?? []) {
+    const folder = names(f, o.os);
+    if (folder === null || folder.length < 2) continue;
+    if (within(p, folder)) return { path, folder: f, kind: "tool" };
+  }
+  return undefined;
+}
+/** The first held folder any of `paths` changes. */
+export function heldFolderOfAny(paths: readonly string[] | undefined, o: Parameters<typeof heldFolderOf>[1]): HeldFolder | undefined {
+  for (const x of paths ?? []) { const h = heldFolderOf(x, o); if (h !== undefined) return h; }
+  return undefined;
+}
+/** The tool homes the person's environment names on macOS and Linux (and from the engine's own on Windows when the
+ *  registry is unread): `TOOL_HOME_VARS` as `toolHomeFolders` has them, and RUSTUP_HOME or `~/.rustup`, each an
+ *  existing folder, never the home itself or a volume's root. */
+export function envToolHomes(os: Os, home: string, env: Record<string, string | undefined>, vars: readonly string[], exists: (p: string) => boolean = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } }): string[] {
+  const p = os === "windows" ? win32 : posix;
+  const out: string[] = [];
+  const add = (v: string | undefined) => {
+    const x = v?.trim() ?? "";
+    if (x === "" || !p.isAbsolute(x) || !exists(x)) return;
+    const n = names(x, os);
+    const h = names(home, os);
+    if (n === null || n.length < 2 || (h !== null && within(h, n))) return; // never the home, nor above it
+    if (!out.some((y) => names(y, os)?.join("/") === n.join("/"))) out.push(x);
+  };
+  for (const v of vars) add(env[v] ?? env[v.toUpperCase()]);
+  add(env.RUSTUP_HOME ?? p.join(home, ".rustup"));
+  return out;
+}
+
 /** Whether a change to `path` is a change to an ordinary file of the user's. */
 export function isOrdinaryPath(path: string, o: OrdinaryPathsOptions): boolean {
   return pathClass(path, o) === "ordinary";

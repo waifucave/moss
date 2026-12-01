@@ -66,7 +66,7 @@ describe("the person's tools for a fenced command (registry)", () => {
     expect(e.CARGO_HOME).toBeUndefined();
   });
 
-  test("a PATH folder under the home is never a write root, nor anything inside it", () => {
+  test("a PATH folder under the home is never a write root (a folder inside .cargo\\bin is no root either: it is a run-later folder)", () => {
     // The home as listed; .cargo holds a credential name, so it is written out by its folders (win-credential-roots.ts).
     const list = (d: string) => d === HOME ? [{ name: "Documents", kind: "folder" as const }, { name: "bin", kind: "folder" as const }, { name: ".cargo", kind: "folder" as const }]
       : d === `${HOME}\\.cargo` ? [{ name: "bin", kind: "folder" as const }, { name: "registry", kind: "folder" as const }] : undefined;
@@ -80,7 +80,7 @@ describe("the person's tools for a fenced command (registry)", () => {
     expect(homes).toEqual([`${HOME}\\AppData\\Local\\pnpm`, `${HOME}\\.rustup`]);
     expect(toolHomeFolders(null, HOME)).toEqual([]);
     const list = (d: string) => (d === HOME ? [{ name: ".rustup", kind: "folder" as const }, { name: "Documents", kind: "folder" as const }] : undefined);
-    const o = { home: HOME, temp: `${HOME}\\AppData\\Local\\Temp`, sessionTemp: `${HOME}\\AppData\\Local\\Temp\\moss-s`, homeFolders: () => [], homePath: homes, list };
+    const o = { home: HOME, temp: `${HOME}\\AppData\\Local\\Temp`, sessionTemp: `${HOME}\\AppData\\Local\\Temp\\moss-s`, homeFolders: () => [], toolHomes: homes, list };
     const roots = windowsRoots([`${HOME}\\.rustup`, `${HOME}\\.rustup\\toolchains`, `${HOME}\\Documents`], o);
     expect(roots).toEqual([`${HOME}\\Documents`]);
     expect(childToolEnv(env, { home: HOME, writeRoots: roots, exists, processEnv: PROC }).vars.RUSTUP_HOME).toBe(`${HOME}\\.rustup`);
@@ -116,11 +116,13 @@ describe("the person's tools for a fenced command (registry)", () => {
     expect(toolHomeFolders(env, HOME, { exists, processEnv: PROC, anywhere: true })).toEqual(["C:\\hostedtoolcache\\jdk", `${HOME}\\AppData\\Local\\pnpm`, `${HOME}\\.rustup`]);
     const never = ["D:\\dev\\tools\\bin", "D:\\scripts"];
     const onPath: string[] = [];
-    const o = { home: HOME, temp: `${HOME}\\AppData\\Local\\Temp`, sessionTemp: `${HOME}\\AppData\\Local\\Temp\\moss-s`, homeFolders: () => [], homePath: never, onPath, list: () => [] };
-    expect(windowsRoots(["D:\\dev", "D:\\scripts", "D:\\scripts\\sub", "D:\\dev\\tools\\bin\\x"], o)).toEqual(["D:\\dev"]);
-    expect(onPath).toEqual(["D:\\scripts", "D:\\scripts\\sub", "D:\\dev\\tools\\bin\\x"]);
+    const o = { home: HOME, temp: `${HOME}\\AppData\\Local\\Temp`, sessionTemp: `${HOME}\\AppData\\Local\\Temp\\moss-s`, homeFolders: () => [], homePath: never, toolHomes: ["D:\\sdk"], onPath, list: () => [] };
+    // A PATH folder is never a root ITSELF (a PATH lookup isn't recursive: a project inside one stays a root); a tool
+    // home, nor anything inside it; a volume's root never, whatever is on the PATH.
+    expect(windowsRoots(["D:\\dev", "D:\\scripts", "D:\\scripts\\sub", "D:\\dev\\tools\\bin\\x", "D:\\sdk", "D:\\sdk\\x", "D:\\"], o)).toEqual(["D:\\dev", "D:\\scripts\\sub", "D:\\dev\\tools\\bin\\x"]);
+    expect(onPath).toEqual(["D:\\scripts", "D:\\sdk", "D:\\sdk\\x"]);
     const note = onPathNote("session:s1", ["D:\\scripts", `${HOME}\\bin`], HOME);
-    expect(note).toBe("moss: D:\\scripts, ~\\bin are on your PATH or hold a tool's own files (what your shells run by name), so commands may not write there; the file tools still can, with the usual approval.\n");
+    expect(note).toBe("moss: D:\\scripts, ~\\bin are on your PATH or hold a tool's own files (what your shells run by name), so commands may not write there; a file tool's change there asks you each time.\n");
     // Once per session and folder; another session is told too.
     expect(onPathNote("session:s1", ["D:\\scripts"], HOME)).toBeNull();
     expect(onPathNote("session:s2", ["D:\\scripts"], HOME)).toContain("D:\\scripts is on your PATH or holds a tool's own files");

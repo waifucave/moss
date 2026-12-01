@@ -132,6 +132,14 @@ export function latestPersonPathValue(systemRoot = process.env.SystemRoot ?? "C:
   const v = personLatest?.value;
   return v === undefined || v.env === null ? undefined : personPathFolders(v.env, { exists: v.exists }).join(";");
 }
+/** The person's tool homes from the latest read, wherever they are (`toolHomeFolders` anywhere), without waiting; a
+ *  read is started when it is stale. Undefined until a read has answered. */
+export function latestPersonToolHomes(home: string, systemRoot = process.env.SystemRoot ?? "C:\\Windows"): string[] | undefined {
+  if (personLatest === undefined || Date.now() - personLatest.at >= PERSON_ENV_FRESH_MS) void personEnvNow({ systemRoot, home }).catch(() => undefined);
+  const v = personLatest?.value;
+  return v === undefined || v.env === null ? undefined : toolHomeFolders(v.env, home, { exists: v.exists, anywhere: true });
+}
+
 /** The folders of the engine's own Path, for JUDGING only when the registry couldn't be read (never a command's PATH):
  *  a PATH folder at the home's top then still never becomes a write root. */
 export function enginePathFolders(processEnv: Record<string, string | undefined> = process.env): string[] {

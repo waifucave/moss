@@ -380,6 +380,13 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     say("(outside the home) the sandbox's DENY entries on it with no command running", denies.length === 0 ? "NONE" : denies.length, aclOf(extBin).join(" ; ") || "none");
     const noted = /moss: [^\n]*moss-ext-proof\\scripts[^\n]*on your PATH[^\n]*/.exec(r.text)?.[0];
     say("(outside the home) the project that IS on the PATH: a write there, and the note", existsSync(join(extScripts, "s.txt")) ? "WRITTEN" : "refused", noted ?? "NO NOTE");
+    // An EMPTY held PATH folder inside a root: deleted, made again and written in by one command (the grant's
+    // (DENY)(DE...) on it and (DENY)(DC) for its children, and the root's own entry without delete-child: refused).
+    expect(readdirSync(extBin)).toEqual([]);
+    const swap = await b3.run({ command: `rmdir '${fw(extBin)}'; echo "rmdir=$?"; mkdir -p '${fw(extBin)}'; echo x > '${fw(join(extBin, "swapped.cmd"))}'; echo "write=$?"` });
+    say("(outside the home) an empty PATH folder in a root: deleted, made again and written in by one command", existsSync(join(extBin, "swapped.cmd")) ? "WRITTEN" : "refused", `${oneLine(swap.text, 300)}; the folder ${existsSync(extBin) ? "still there" : "GONE"}`);
+    expect(existsSync(extBin)).toBe(true);
+    expect(existsSync(join(extBin, "swapped.cmd"))).toBe(false);
     const again = await b3.run({ command: "echo again" });
     say("(outside the home) the note on the session's next command", again.text.includes("on your PATH") ? "SAID AGAIN" : "not said again");
     expect(existsSync(join(extProj, "src", "ok.txt"))).toBe(true);
