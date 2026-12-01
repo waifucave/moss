@@ -519,5 +519,97 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       await nova.driver.stop();
     }
   }, 120_000);
+
+  // Agent SDK 0.0.93: a round's concurrent calls' hooks start together, in call order, and finish in any order. A
+  // session's Bash calls are still routed and handed off one at a time in call order: `cd home/Beta/p` then `ls` in one
+  // round, the `ls` hook finishing its own work first, still runs in home/Beta/p.
+  test("Bash in call order: the second call's hook waits for the first's hand-off, then runs in the folder it moved to", async () => {
+    const { alpha, beta } = await twoComputers();
+    mkdirSync(join(beta.home, "p"), { recursive: true });
+    writeFileSync(join(beta.home, "p", "only-in-p.txt"), "x");
+    const { driver } = driverOn(alpha);
+    const h = driver.treeHooksForTest();
+    const sig = new AbortController().signal;
+    const raw = (id: string, command: string) => ({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: id });
+    const a = raw("b1", "cd home/Beta/p");
+    const b = raw("b2", "ls");
+    try {
+      const order: string[] = [];
+      // Both hooks start, a's first (call order); b's would finish first, but it waits for a's turn.
+      const preA = h.preTool(a, "b1", sig).then((x) => (order.push("pre a"), x));
+      const preB = h.preTool(b, "b2", sig).then((x) => (order.push("pre b"), x));
+      await preA;
+      await new Promise((r) => setTimeout(r, 50));
+      expect(order).toEqual(["pre a"]);
+      const outA = await h.handOff(a, "b1", sig) as { hookSpecificOutput: { toolResult: { content: string; isError: boolean } } };
+      order.push("handed a");
+      expect(outA.hookSpecificOutput.toolResult.content).toContain("now on Beta: home/Beta/p");
+      await preB;
+      expect(order).toEqual(["pre a", "handed a", "pre b"]);
+      const outB = await h.handOff(b, "b2", sig) as { hookSpecificOutput: { toolResult: { content: string; isError: boolean } } };
+      expect(outB.hookSpecificOutput.toolResult).toMatchObject({ isError: false });
+      expect(outB.hookSpecificOutput.toolResult.content).toContain("only-in-p.txt");
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
+
+  test("a dropped call (its hook aborted while it waits in line) leaves nothing: no mark, its place given up; a later call goes on", async () => {
+    const { alpha, beta } = await twoComputers();
+    mkdirSync(join(beta.home, "p"), { recursive: true });
+    const { driver } = driverOn(alpha);
+    const h = driver.treeHooksForTest();
+    const sig = new AbortController().signal;
+    const raw = (id: string, command: string) => ({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: id });
+    try {
+      const a = raw("d1", "cd home/Beta/p");
+      await h.preTool(a, "d1", sig);
+      // b waits behind a, then the round drops it.
+      const drop = new AbortController();
+      const preB = h.preTool(raw("d2", "ls home/Beta"), "d2", drop.signal);
+      const preC = h.preTool(raw("d3", "ls"), "d3", sig);
+      drop.abort();
+      const outB = await preB as { hookSpecificOutput?: { permissionDecision?: string } };
+      expect(outB.hookSpecificOutput?.permissionDecision).toBe("deny");
+      // No mark left for the dropped call: the approval check judges it as any unmarked call.
+      let inner = 0;
+      const can = h.canUse(async (_n, input) => (inner++, { behavior: "allow", updatedInput: input as Record<string, unknown> }));
+      await can("Bash", { command: "ls home/Beta" }, { signal: sig, toolUseID: "d2" } as never);
+      expect(inner).toBe(1);
+      // c still waits for a's hand-off only, then goes on.
+      await h.handOff(a, "d1", sig);
+      await preC;
+      const outC = await h.handOff(raw("d3", "ls"), "d3", sig) as { hookSpecificOutput: { toolResult: { isError: boolean } } };
+      expect(outC.hookSpecificOutput.toolResult.isError).toBe(false);
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
+
+  // Agent SDK 0.0.93's Read refuses a file with a NUL byte as not text and says how many bytes it couldn't show: a Read
+  // of another computer's file through the tree says both in the same words.
+  (process.platform === "win32" ? test.skip : test)("Read's not-text refusal and its closing line: the same words here and through the tree", async () => {
+    const { alpha, beta } = await twoComputers();
+    const latin = Buffer.from("caf\xe9 \xfcber\nline two\n", "latin1");
+    const nul = Buffer.from("a\u0000b\n", "latin1");
+    for (const home of [alpha.home, beta.home]) { writeFileSync(join(home, "latin.txt"), latin); writeFileSync(join(home, "nul.bin.txt"), nul); }
+    const { driver } = driverOn(alpha);
+    try {
+      const r = results(await driver.turn(user([
+        call("Read", { file_path: join(alpha.home, "latin.txt") }),
+        call("Read", { file_path: "home/Beta/latin.txt" }),
+        call("Read", { file_path: join(alpha.home, "nul.bin.txt") }),
+        call("Read", { file_path: "home/Beta/nul.bin.txt" }),
+      ].join("\n")), control()));
+      const lastLine = (t: string | undefined) => (t ?? "").trimEnd().split("\n").at(-1);
+      expect(lastLine(r[0]?.content)).toBe("[2 bytes of latin.txt could not be shown as text]");
+      expect(lastLine(r[1]?.content)).toBe(lastLine(r[0]?.content));
+      expect([r[2]?.isError, r[3]?.isError]).toEqual([true, true]);
+      expect(r[2]?.content).toContain(`is not a text file (${nul.length} bytes)`);
+      expect(r[3]?.content).toContain(`home/Beta/nul.bin.txt is not a text file (${nul.length} bytes)`);
+    } finally {
+      await driver.stop();
+    }
+  }, 90_000);
 });
 

@@ -543,6 +543,40 @@ export class BotSessionDriver implements SessionDriver {
   readonly #router: TreeRouter | undefined;
   /** Calls `#preTool` found on another computer's path, by call id: `#treeHandOff` answers them; their results are the
    *  holder's, fenced there, so `#postTool` leaves them unfiltered. */
+  /** The session's Bash line (agent SDK 0.0.93): each Bash call's turn, by call id, in the order their hooks started
+   *  (call order); a call waits for every earlier one's turn to end before it is routed (`#bashTurn`). */
+  readonly #bashTurns = new Map<string, () => void>();
+  #bashTail: Promise<void> = Promise.resolve();
+
+  /** A Bash call's place in the line, taken at once (no await before it): resolves when every earlier Bash call's turn
+   *  has ended. Any other call, or a session with no folder tree, waits for nothing. The turn ends at
+   *  `#bashTurnDone`: when the call is routed here, refused, handed off, stopped (its hook's signal), or ends. */
+  #bashTurn(name: string, callId: string, signal: AbortSignal): Promise<void> {
+    if (name !== "Bash" || this.#router === undefined || callId === "" || this.#bashTurns.has(callId)) return Promise.resolve();
+    const before = this.#bashTail;
+    let done!: () => void;
+    const mine = new Promise<void>((r) => { done = r; });
+    this.#bashTail = before.then(() => mine);
+    this.#bashTurns.set(callId, done);
+    // A call the round drops (its prefetched hook aborted) gives its place up at once.
+    if (signal.aborted) this.#bashTurnDone(callId);
+    else signal.addEventListener("abort", () => this.#bashTurnDone(callId), { once: true });
+    return before;
+  }
+
+  /** A Bash call's turn in the line ends (idempotent; any other id is nothing). */
+  #bashTurnDone(callId: string): void {
+    const done = this.#bashTurns.get(callId);
+    if (done === undefined) return;
+    this.#bashTurns.delete(callId);
+    done();
+  }
+
+  /** Every turn still in the line ends (the runtime's turn is over: no call of it is still to come). */
+  #bashLineClear(): void {
+    for (const id of [...this.#bashTurns.keys()]) this.#bashTurnDone(id);
+  }
+
   readonly #remoteCalls = new Map<string, { ask?: string; askBy?: string; answered?: true; result?: Record<string, unknown>; copy?: RemoteCopy }>();
   /** The copies `#copyForRead` made, by call id, until the call ends (its PostToolUse or PostToolUseFailure), the
    *  turn ends, or the session does: never left behind, whatever ends first. */
@@ -944,7 +978,21 @@ export class BotSessionDriver implements SessionDriver {
     return {
       failClosed: true,
       timeout: TOOL_HOOK_TIMEOUT_S,
-      hooks: [async (raw, toolUseId, { signal }) => {
+      hooks: [async (raw, toolUseId, opts) => {
+        // A Bash call's turn in the session's line (`#bashTurn`) ends with its hand-off, however it ends.
+        try {
+          return await this.#handOff(raw, toolUseId, opts.signal);
+        } finally {
+          this.#bashTurnDone((raw as ToolUseInput).tool_use_id ?? toolUseId ?? "");
+        }
+      }],
+    };
+  }
+
+  /** The hand-off itself (`#treeHandOff`). */
+  async #handOff(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
+    {
+      {
         const input = raw as ToolUseInput;
         const callId = input.tool_use_id ?? toolUseId ?? "";
         const name = input.tool_name ?? "";
@@ -1057,8 +1105,8 @@ export class BotSessionDriver implements SessionDriver {
           if (hint !== undefined) text = `${text}\n${hint}`;
         }
         return answer(text, r.isError);
-      }],
-    };
+      }
+    }
   }
 
   /** Test seam (lane XC): what a call on another computer meets, as the runtime calls it: this driver's PreToolUse
@@ -1084,12 +1132,17 @@ export class BotSessionDriver implements SessionDriver {
     return {
       failClosed: true,
       timeout: TOOL_HOOK_TIMEOUT_S,
-      hooks: [async (raw, _id, { signal }) => {
+      hooks: [async (raw, id, { signal }) => {
+        // A deny here ends the call before the hand-off: its turn in the session's Bash line ends too.
+        const refuse = (why: string) => {
+          this.#bashTurnDone((raw as ToolUseInput).tool_use_id ?? id ?? "");
+          return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
+        };
         const stop = await this.#gate(signal);
-        if (stop !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stop } };
+        if (stop !== undefined) return refuse(stop);
         // The fence again, on the input as the earlier hooks left it.
         const fenced = this.#fileFenceRefusal(raw as ToolUseInput);
-        return fenced === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
+        return fenced === undefined ? {} : refuse(fenced);
       }],
     };
   }
@@ -1101,11 +1154,50 @@ export class BotSessionDriver implements SessionDriver {
     const input = raw as ToolUseInput;
     const name = input.tool_name ?? "";
     const callId = input.tool_use_id ?? toolUseId ?? "";
+    // Agent SDK 0.0.93 starts a round's concurrent calls' hooks together, in call order; a Bash call takes its place in
+    // the session's line now, before anything here waits, so its routing (and its hand-off to another computer) comes
+    // after every earlier Bash call's (`cd home/Beta/p` then `ls` in one round: `ls` runs in the new folder).
+    const turn = this.#bashTurn(name, callId, signal);
+    // A call the round drops while this hook still runs (agent SDK 0.0.93: a sibling's `continue: false`, an
+    // interrupt; its prefetched hook is aborted) leaves nothing behind: its mark, its plugins-folder listing, a picture
+    // copy, its place in the Bash line. Once this hook has answered, a late abort leaves the state alone (the runtime
+    // may run the call's hooks again on a changed policy, and the mark keeps that second pass from running it twice
+    // elsewhere); what a dropped call left then goes at the turn's end (`#settleTurn`).
+    const abandon = () => { void this.#abandonCall(callId); };
+    if (callId !== "") signal.addEventListener("abort", abandon, { once: true });
+    try {
+      const out = await this.#preToolInLine(raw, input, name, callId, signal, turn);
+      // Every way out but a call marked for the hand-off ends the turn here (the hand-off ends that one's).
+      if (!this.#remoteCalls.has(callId)) this.#bashTurnDone(callId);
+      return out;
+    } finally {
+      signal.removeEventListener("abort", abandon);
+    }
+  }
+
+  /** What a call dropped before its hook answered leaves: none of it. */
+  async #abandonCall(callId: string): Promise<void> {
+    this.#bashTurnDone(callId);
+    this.#remoteCalls.delete(callId);
+    this.#pluginNamesBefore.delete(callId);
+    await this.#dropCopy(callId);
+  }
+
+  async #preToolInLine(raw: unknown, input: ToolUseInput, name: string, callId: string, signal: AbortSignal, turn: Promise<void>): Promise<Record<string, unknown>> {
     this.#dropsBefore(name, callId);
     const stop = await this.#gate(signal);
     if (stop !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stop } };
     let r = await this.#hooks.toolBefore(this.#hookSession, { name, callId }, input.tool_input, signal);
     if (r.deny !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: r.deny } };
+    // Every earlier Bash call of the session routed and, when it went to another computer, handed off; or this call
+    // dropped meanwhile (its hook's signal), which stops waiting at once.
+    if (!signal.aborted) {
+      let stopWaiting!: () => void;
+      const aborted = new Promise<void>((r) => { stopWaiting = r; });
+      signal.addEventListener("abort", stopWaiting, { once: true });
+      try { await Promise.race([turn, aborted]); } finally { signal.removeEventListener("abort", stopWaiting); }
+    }
+    if (signal.aborted) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The call was stopped before it ran." } };
     // The plugins' hooks take time: the pause may have come on, or the lease gone, meanwhile. A call that asks no
     // one (a read-only tool) has no later check (`#gatedCanUseTool`), so the gate is asked again here.
     const after = await this.#gate(signal);
@@ -1176,6 +1268,7 @@ export class BotSessionDriver implements SessionDriver {
   async #postTool(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
     const input = raw as ToolUseInput;
     const name = input.tool_name ?? "";
+    this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
     this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
     // A Read of another computer's picture or PDF, run on this computer's copy: the copy goes now, and the result names
     // the file the model asked for, never the copy (a picture's result is its image alone; the text is the PDF note).
@@ -1219,6 +1312,7 @@ export class BotSessionDriver implements SessionDriver {
     const failed: HookCallbackMatcher = {
       hooks: [async (raw, toolUseId) => {
         const input = raw as ToolUseInput;
+        this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
         this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
         this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
         // A failed Read of a copy: the runtime keeps its own error text (a failure's output can't be replaced), so the
@@ -1904,6 +1998,11 @@ export class BotSessionDriver implements SessionDriver {
 
   async #settleTurn(end: TurnEnd): Promise<void> {
     const session = this.#ctx.sessionId;
+    this.#bashLineClear();
+    // A call whose hook ran but which the round then dropped (agent SDK 0.0.93: no PostToolUse comes for it): its mark
+    // and its plugins-folder listing go with the turn (its copy goes with the sweep below).
+    this.#remoteCalls.clear();
+    this.#pluginNamesBefore.clear();
     await this.#sweepCopies(false);
     try {
       await this.#d.holds?.releaseSession(session);
