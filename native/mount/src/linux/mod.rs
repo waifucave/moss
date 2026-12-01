@@ -87,6 +87,13 @@ fn args() -> Result<Args, String> {
             "--mount" => mount = a.next(),
             "--threads" => threads = a.next().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).ok_or_else(usage)?,
             "--debug" => debug = true,
+            // The one place the accepted list is published (the engine compares the runtime's bubblewrap with it).
+            "--bwrap-paths" => {
+                for p in ALLOWED {
+                    println!("{p}");
+                }
+                std::process::exit(0);
+            }
             "--" => {
                 command = a.collect();
                 break;
