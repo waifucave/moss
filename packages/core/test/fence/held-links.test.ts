@@ -811,7 +811,7 @@ describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entrie
 // mq-19: the same spellings as HELD-PROCSELF but WITHOUT O_CREAT (only a creating open can make a name, so it is continued): a MISSING held name is ENOENT and nothing is made; an EXISTING
 // held file is refused by its read-only bind.
 describe.skipIf(!linuxBwrap)("linux: the spellings through /proc/self without O_CREAT never make a held name and never write an existing one", () => {
-  const spell = (open: string): Array<[string, string]> => [
+  const spell = (open: (p: string) => string): Array<[string, string]> => [
     ["cwd", `cd "$HOME" && ${open("/proc/self/cwd/.bash_profile")}`],
     ["root", open(`/proc/self/root"$HOME"/.bash_profile`)],
     ["fd of a folder", `exec 7<"$HOME" && ${open("/proc/self/fd/7/.bash_profile")}`],
