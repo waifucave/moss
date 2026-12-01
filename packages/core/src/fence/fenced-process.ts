@@ -282,7 +282,9 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
             ...agentConfigFiles(o.fence.home, "linux")];
           const namesMode = (o.sandboxMode ?? probeSandboxMode().mode) === "names";
           // Every held NAME, existing or not, files and folders (mq-18): the supervisor refuses the creation of one, and a rename or link onto a folder above one.
-          const heldNamesOf = (): string[] => [...new Set([...loginStartPaths(o.fence.home, o.fence.mossHome, "linux"), ...autoRunPaths("linux", o.fence.home, runLaterExtras("linux", o.fence.home)), ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux"), ...agentConfigFiles(o.fence.home, "linux"), ...(repoHooks === null ? [] : [repoHooks])])];
+          const heldNamesOf = (): string[] => [...new Set([...loginStartPaths(o.fence.home, o.fence.mossHome, "linux"), ...autoRunPaths("linux", o.fence.home, runLaterExtras("linux", o.fence.home)), ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux"), ...agentConfigFiles(o.fence.home, "linux"), ...(repoHooks === null ? [] : [repoHooks]),
+            // names mode: every other fenced item under the home that is missing too (the legacy product folders' run folders, a `~/.ssh` …): supervised, so none freezes the home for new names
+            ...(namesMode ? o.fence.policy(ctx).denyWrite.filter((d) => d.startsWith(`${o.fence.home}/`) && !d.startsWith(`${o.fence.mossHome}/`) && d !== o.fence.mossHome && existsNoFollow(d) === false) : [])])];
           try {
             // A place with a link on the way (a stow-managed `~/.vim`, `~/.config/git`) is the user's own: left alone, never made through the link. The fence holds
             // it by its canonical path and every hop (`holdLinks`), so the run goes on; before, one such link refused EVERY command here.

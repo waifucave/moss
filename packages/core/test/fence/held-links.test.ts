@@ -272,7 +272,7 @@ const isOldHomeName = (n: string): boolean => {
   return OLD_HOMES.has(seg[0]!) || (seg[0] === ".config" && OLD_APPS.has(seg[1] ?? "")) || (seg[0] === "Library" && seg[1] === "Application Support" && OLD_APPS.has(seg[2] ?? ""));
 };
 // What the test's own tooling writes into the home (Bun's cache when a bun runs there), never the fence's.
-const isTooling = (n: string): boolean => n.startsWith(".bun/install/") || n.startsWith(".cache/");
+const isTooling = (n: string): boolean => n === ".bun/" || n.startsWith(".bun/install/") || n.startsWith(".cache/");
 
 describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes for new names`, () => {
   test("only existing targets: the folder holding them stays open; a dangling link's missing target, or a chain's middle hop, freezes its folder, and the refusal says why", async () => {

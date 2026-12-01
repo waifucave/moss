@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { fenceContextFor, policyAllows } from "../../src/contracts/fence";
 import { MossFence } from "../../src/fence/fence";
+import { probeSandboxMode } from "../../src/fence/linux-supervisor";
 import { CONFIG_READ_CAP, WATCH_REPO_BUDGET, fencedSpawner, includeTargets, reposUnder, mkdirNoLinks, ownRepoHooks, repoConfigFiles, revertPlantedGitKeys, writeLocked } from "../../src/fence/fenced-process";
 import { bwrapArgs, bwrapPlan, heldFolderNote } from "../../src/fence/linux-bwrap";
 import { unixSocketFilter } from "../../src/fence/seccomp";
@@ -1016,8 +1017,10 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a command under the fence, on the
       for (const f of [".bashrc", ".bash_profile", ".zshrc", ".zprofile", ".bash_logout", ".pam_environment", ".xprofile"]) {
         expect(ok(await w.run(`echo x > '${join(w.home, f)}'`))).toBe(false);
       }
-      expect(existsSync(join(w.home, ".bashrc"))).toBe(true); // pre-created empty at setup (ruling 2)
-      expect(readFileSync(join(w.home, ".bashrc"), "utf8")).toBe(""); // and the plant didn't land
+      if (probeSandboxMode().mode === "placeholders") {
+        expect(existsSync(join(w.home, ".bashrc"))).toBe(true); // the older mode pre-creates it empty at setup (ruling 2)
+        expect(readFileSync(join(w.home, ".bashrc"), "utf8")).toBe(""); // and the plant didn't land
+      } else expect(existsSync(join(w.home, ".bashrc"))).toBe(false); // mq-18: nothing is made; the supervisor refused every plant
       for (const d of [join(w.home, "bin"), join(w.home, ".local", "bin"), join(w.home, ".ssh")] ) {
         mkdirSync(d, { recursive: true });
         expect(ok(await w.run(`echo x > '${join(d, d.endsWith(".ssh") ? "config" : "evil")}'`))).toBe(false);
@@ -1155,6 +1158,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a command under the fence, on the
 
   test("a read-only bound login file cannot be renamed away (EBUSY), and openat2 is performed", async () => {
     if (here !== "linux" || process.arch !== "x64") return; // the Linux supervisor's answers
+    if (probeSandboxMode().mode !== "placeholders") return; // names mode binds nothing: there is no pre-made .bashrc to be busy (HELD-SUPERVISED covers the refusal)
     const w = world();
     const own = { caller: botCaller("luna", "s1") };
     // The setup pre-creates .bashrc empty and binds it read-only. A performed rename must report EBUSY —
@@ -1364,7 +1368,11 @@ const agent = (bot: string): Caller => ({ kind: "session", sessionId: "a1", sess
     if (!spawner.available) return;
     expect(out(await run('mkdir -p "$HOME/.config/gh" && echo made'))).toBe("made\n");
     expect(existsSync(join(home, ".config", "gh"))).toBe(true);
-    expect(out(await run('mv "$HOME/.config" "$HOME/.config.away" && echo moved'))).toBe("");
-    expect(existsSync(join(home, ".config.away"))).toBe(false);
+    // The older mode binds the folders above a held name as mount points, so they can't be renamed; names mode (mq-18) holds names, not folders: ~/.config may move, and nothing
+    // held is made through the move (HELD-SUPERVISED).
+    if (probeSandboxMode().mode === "placeholders") {
+      expect(out(await run('mv "$HOME/.config" "$HOME/.config.away" && echo moved'))).toBe("");
+      expect(existsSync(join(home, ".config.away"))).toBe(false);
+    }
   }, 120_000);
 });
