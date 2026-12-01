@@ -25,16 +25,16 @@ export type SrtWinArch = "x64" | "arm64";
 /**
  * The pinned launcher digests, one per architecture. Shape is load-bearing: lane M's build check parses this exact
  * constant (`parsePins` in `scripts/release/srt-win.ts`), so keep it a frozen object literal with `x64` and `arm64`.
- * Both are CI digests of the patched static-CRT build with patches 0001-0006 (per-principal records, Addendum 13;
+ * Both are CI digests of the patched static-CRT build with patches 0001-0007 (per-principal records, Addendum 13;
  * session 0's named objects; the network-open principal; the delete-child deny on a denied target's parent alone; a cwd seclogon refused on a local drive is cwd_unusable, not a mapped drive;
- * no placeholder folders in the person's profile), re-measured on 2026-12-01 (patch 0006, run 46610987576) by the windows-fence workflow (`scripts/ci/windows-fence/build-launcher.ps1`): x64 on
+ * no placeholder folders in the person's profile), re-measured on 2026-12-01 (patch 0007, run 46753225950) by the windows-fence workflow (`scripts/ci/windows-fence/build-launcher.ps1`): x64 on
  * windows-latest (Server 2025 26100), arm64 built natively on GitHub's `windows-11-arm` (Rust 1.98.1
  * aarch64-pc-windows-msvc). /BREPRO makes a build repeatable only on one toolchain: a release must ship the launcher
  * built on the toolchain that measured its pin (an arm64 launcher cross-built on x64 will not match this pin).
  */
 export const SRT_WIN_PINS = Object.freeze({
-  x64: "02c98b712d43884b197cbdf184488754be34e0df2442be3a719f19c98a939af0",
-  arm64: "06e95eba52a67dd20d6b23dc2276082b02ad76f80a944b37ff13b8dd111f3c10",
+  x64: "38ba67847e5f9fb933cc3cfd9121662a96cb693d20fcc9ccf22f612bc98fb11b",
+  arm64: "3a2d8403813ceafbdde57c517e1dcd1b005ad00489a07383a2ab7d101eadcae0",
 });
 
 /** The running process's launcher architecture. Windows on ARM reports `arm64`; everything else `x64`. */
