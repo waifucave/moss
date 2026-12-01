@@ -335,6 +335,7 @@
       "tree.stat",
       "tree.symlink",
       "tree.unwatch",
+      "tree.walk",
       "tree.watch",
       "tree.write",
       "tree.writeAt",
@@ -777,6 +778,7 @@
       "tree.stat",
       "tree.symlink",
       "tree.unwatch",
+      "tree.walk",
       "tree.watch",
       "tree.write",
       "tree.writeAt"

@@ -40,11 +40,52 @@
 // fifos (`EPERM`), and anything it can't express. It answers statfs and locks locally (locks are local-only: macOS
 // `locallocks`, FUSE without lock forwarding, WinFsp's own).
 //
-// CACHING. Attributes and directory entries may be cached for `MOUNT_CACHE.attrTtlMs`; a lookup that found nothing is
-// never cached (`negativeTtlMs: 0`), so a file made on the other computer shows at once. File data: close-to-open
-// (re-checked at each open by its attributes). The engine sends `mount.invalidate` for every path it knows changed
-// outside this mount (its own file tools, another mount, a `tree_changed` watch) and after each of this mount's own
-// changes, which the helper applies at once.
+// CACHING (1.1: speed; the targets at 20 ms a call, warm: `git status` on a 2,000-file repository under 3 s, a grep
+// over 2,000 small files under 20 s). hello's `watch` says what the engine watches on the holder:
+//   * "mount": the WHOLE mount (macOS FSEvents and Windows ReadDirectoryChangesW watch a home recursively at one cost).
+//     Everything may then be kept, data across opens too, for `cache.watchedMaxMs` as a backstop, until
+//     `mount.invalidate` names it. The helper invalidates the kernel's caches on each `mount.invalidate`.
+//   * "subtrees": a Linux holder (inotify: one watch per folder, so never a whole home), watching the subtrees
+//     `mount.tree` answered `watched: true` for; the rule below for those, the short lifetimes elsewhere.
+//   * "none": no watch could be had; the short lifetimes everywhere.
+//   A watch that fails or overflows (Windows' buffer, FSEvents' MustScanSubDirs, inotify's queue or watch limit) is
+//   `mount.unwatched` for its path (`""`: the whole mount) BEFORE anything else is answered, and what was kept under it is
+//   dropped: never stale data served silently. The engine arms a whole-mount watch again with backoff and says so by
+//   `mount.watching`.
+// The two kinds of place:
+//   * A WATCHED subtree (or under "mount", everywhere): one `mount.tree` answered `watched: true` for, because the engine armed a watch over it on the
+//     holder. Under it the helper keeps attributes, listings, misses (a name that isn't there) and file data (by `id`,
+//     size and mtime) until `mount.invalidate` names them or `mount.unwatched` drops the subtree, and re-checks at most
+//     every `MOUNT_CACHE.watchedMaxMs` as a backstop. The engine forwards every change the holder's watch reports.
+//   * Anywhere else: attributes and listings for `attrTtlMs`/`entryTtlMs`, misses never (`negativeTtlMs: 0`), file
+//     data close-to-open (re-checked at each open by its attributes).
+//   What a holder can watch: macOS FSEvents and Windows ReadDirectoryChangesW watch a subtree whole at one cost; Linux
+//   inotify needs one watch per folder (`fs.inotify.max_user_watches`: 8,192 on older kernels, about 1% of memory's
+//   worth since 5.11) and refuses past it, so a subtree with many folders may be answered `watched: false`. A holder
+//   watches at most `WATCH_BUDGET` (64) subtrees for one other computer and `WATCH_TOTAL` (256) in all; never a whole
+//   home (the mount's root is never watched: the subtree is the folder the command works in, or below). An overflowed
+//   or failed watch is `mount.unwatched`, and the subtree falls back to the short lifetimes.
+// The engine also sends `mount.invalidate` for every path it knows changed outside this mount (its own file tools,
+// another mount) and after each of this mount's own changes.
+//
+// CONCURRENCY (a rule, with a row in the fake holder's tests). Requests are answered CONCURRENTLY, in any order, matched
+// by JSON-RPC id: one slow request never holds the others back. The helper may keep up to `MOUNT_INFLIGHT` in flight. Reads may be issued ahead (`MOUNT_READAHEAD` per open file). The engine queues its own work per mount
+// and never answers a refusal for its own load (the link's bulk queue is the engine's to wait on, within the deadline).
+// `mount.open` brings a file's attributes and its first `MOUNT_OPEN_INLINE` bytes in one round trip; `mount.read` answers
+// with the file's attributes; `mount.readdir` with `inlineMax` brings small files' data with their entries (a cold grep
+// costs one call per folder); `mount.tree` a subtree's attributes to `depth` in pages of `MOUNT_TREE_MAX` entries.
+// Every entry of a bulk answer passes the holder's read judge as a single call would: an entry the fence hides from a
+// listing is left out; one it lists but won't let be read comes without `data` (`refused: true`).
+//
+// A request answered `ETIMEDOUT` or `EIO` may still have been carried out on the holder (a create, a rename, a write):
+// the helper never retries a request on its own; a program that retries a create-exclusive then sees `EEXIST`.
+//
+// WRITES. Every change is judged on the holder per request (fence, peer floor) and passes only under a write grant
+// settled before the command (lane XC's slice b). On Linux a mount lives in the command's own namespace, so the grant
+// is exactly "this command". On macOS and Windows a mount is held for the session and a request carries no command
+// identity: the grant is a window the engine opens at the command's start and closes at its end, and anything that
+// writes to the mount meanwhile rides it. `mount.writable` tells the helper when the window opens and closes; with it
+// closed a change is answered `EROFS` (the helper may answer it without asking).
 //
 // PATHS. Every path is relative to the mount's root (the other computer's `home/<Computer>/` in the folder tree),
 // `/`-separated, without `.`, `..`, empty or NUL parts; `""` is the root. A file's `id` is stable for the file's life on
@@ -52,7 +93,7 @@
 import { z } from "zod";
 
 /** The mount link's version, `major.minor`; a helper and an engine of different majors don't talk. */
-export const MOUNT_PROTOCOL = { major: 1, minor: 0 } as const;
+export const MOUNT_PROTOCOL = { major: 1, minor: 2 } as const;
 
 /** The deadlines above. */
 export const MOUNT_DEADLINE = {
@@ -65,7 +106,20 @@ export const MOUNT_DEADLINE = {
 } as const;
 
 /** What may be cached, and for how long. */
-export const MOUNT_CACHE = { attrTtlMs: 1000, entryTtlMs: 1000, negativeTtlMs: 0, data: "close-to-open" } as const;
+export const MOUNT_CACHE = { attrTtlMs: 1000, entryTtlMs: 1000, negativeTtlMs: 0, data: "close-to-open", watchedMaxMs: 300_000 } as const;
+
+/** Requests one helper may keep in flight. */
+export const MOUNT_INFLIGHT = 32;
+/** How far ahead of the program a helper may read one file. */
+export const MOUNT_READAHEAD = 4 * 1024 * 1024;
+/** The most bytes `mount.open` brings inline. */
+export const MOUNT_OPEN_INLINE = 128 * 1024;
+/** The most entries one `mount.tree` page carries. */
+export const MOUNT_TREE_MAX = 10_000;
+/** The most bytes one file may carry inline in `mount.readdir`, and the most inline bytes one page carries in all (a
+ *  page ends early rather than pass it). */
+export const MOUNT_READDIR_INLINE_MAX = 64 * 1024;
+export const MOUNT_READDIR_INLINE_TOTAL = 4 * 1024 * 1024;
 
 /** The most one read or write carries (a kernel request larger than this is split by the helper). */
 export const MOUNT_IO_MAX = 1024 * 1024;
@@ -120,20 +174,42 @@ export const MOUNT_METHODS = {
       computer: z.string().min(1).max(128),
       /** Whether any write may succeed (a settled grant, `MountGrant`); false: the helper may present the mount read-only. */
       writable: z.boolean(),
+      /** What the engine watches on the holder (CACHING above). */
+      watch: z.enum(["mount", "subtrees", "none"]),
       deadlineMs: z.number().int().positive(),
       ioMax: z.number().int().positive(),
-      cache: z.object({ attrTtlMs: z.number().int().nonnegative(), entryTtlMs: z.number().int().nonnegative(), negativeTtlMs: z.number().int().nonnegative() }),
+      cache: z.object({ attrTtlMs: z.number().int().nonnegative(), entryTtlMs: z.number().int().nonnegative(), negativeTtlMs: z.number().int().nonnegative(), watchedMaxMs: z.number().int().nonnegative() }),
+      inflight: z.number().int().positive(),
     }),
+  },
+  /** A subtree's metadata, depth first in name order, links not followed, fenced entries left out; `cookie` when there
+   *  are more. `watched`: the engine holds a watch over `path` on the holder (CACHING above). */
+  "mount.tree": {
+    params: z.object({ path: MountPath, depth: z.number().int().min(1).max(64).optional(), cookie: z.string().max(4096).optional(), limit: z.number().int().min(1).max(MOUNT_TREE_MAX).optional() }),
+    result: z.object({ entries: z.array(z.object({ path: MountPath, attr: MountAttr })), cookie: z.string().max(4096).optional(), watched: z.boolean() }),
+  },
+  /** A file's attributes and its first bytes, one round trip (an open, and most small files whole). */
+  "mount.open": {
+    params: z.object({ path: MountPath, length: z.number().int().min(0).max(MOUNT_OPEN_INLINE).optional() }),
+    result: z.object({ attr: MountAttr, data: z.string().max(Math.ceil(MOUNT_OPEN_INLINE / 3) * 4), eof: z.boolean() }),
   },
   "mount.getattr": { params: z.object({ path: MountPath }), result: z.object({ attr: MountAttr.nullable() }) },
   "mount.readdir": {
-    params: z.object({ path: MountPath, cookie: z.string().max(256).optional(), limit: z.number().int().min(1).max(MOUNT_READDIR_MAX).optional() }),
-    /** A page of entries (each with its attributes, `readdirplus`); `cookie` when there are more. */
-    result: z.object({ entries: z.array(z.object({ name: z.string().min(1).max(255), attr: MountAttr })), cookie: z.string().max(256).optional() }),
+    params: z.object({
+      path: MountPath, cookie: z.string().max(256).optional(), limit: z.number().int().min(1).max(MOUNT_READDIR_MAX).optional(),
+      /** Files up to this size come with their whole data (base64). */
+      inlineMax: z.number().int().min(0).max(MOUNT_READDIR_INLINE_MAX).optional(),
+    }),
+    /** A page of entries (each with its attributes, `readdirplus`); `cookie` when there are more. `data`: a small file's
+     *  whole content; `refused`: listed, but not to be read (no data). */
+    result: z.object({
+      entries: z.array(z.object({ name: z.string().min(1).max(255), attr: MountAttr, data: z.string().optional(), refused: z.literal(true).optional() })),
+      cookie: z.string().max(256).optional(),
+    }),
   },
   "mount.read": {
     params: z.object({ path: MountPath, offset: z.number().int().nonnegative(), length: z.number().int().min(1).max(MOUNT_IO_MAX) }),
-    result: z.object({ data: Data, eof: z.boolean() }),
+    result: z.object({ data: Data, eof: z.boolean(), attr: MountAttr }),
   },
   /** Writes `data` at `offset` (past the end: the gap reads as zeros); durable on the other computer when answered. */
   "mount.write": {
@@ -166,6 +242,12 @@ export type MountMethod = keyof typeof MOUNT_METHODS;
 export const MOUNT_NOTIFICATIONS = {
   /** Drop the cached attributes and entries of these paths (and, with `all`, of everything). */
   "mount.invalidate": z.object({ paths: z.array(MountPath).max(10_000), all: z.boolean().optional() }),
+  /** The watch over a subtree ended or overflowed: drop everything kept under it; it has the short lifetimes now. */
+  "mount.unwatched": z.object({ path: MountPath }),
+  /** A whole-mount watch is armed again after `mount.unwatched {path: ""}`: the long lifetimes apply from now. */
+  "mount.watching": z.object({}),
+  /** The write window opened or closed (WRITES above). */
+  "mount.writable": z.object({ writable: z.boolean() }),
   /** The mount ends (the command or session ended, the computer was unpaired, main moved): unmount and exit. */
   "mount.end": z.object({ reason: z.string().max(500) }),
 } as const;

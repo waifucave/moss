@@ -40,9 +40,12 @@ import { createHmac, randomBytes } from "node:crypto";
 import { constants as FS, promises as fsp, realpathSync, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import {
-  DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment,
-  type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TurnOrigin,
+  DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, TREE_WALK_INLINE_MAX, TREE_WALK_INLINE_TOTAL, TREE_WALK_MAX,
+  type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TreeWalkEntry, type TurnOrigin,
 } from "@waifucave/moss-protocol";
+
+/** The most entries one `walk` call looks at, shown or not (the page ends there, with a cookie). */
+const TREE_WALK_VISIT_MAX = 50_000;
 import type { AnswerDevices, AnswerLedger, CallCardRenderer } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -103,6 +106,9 @@ export interface Holder {
   writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat>;
   /** Tree 1.2: an empty file in an existing folder; `exclusive`: `conflict` when the name is taken (O_EXCL). */
   create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat>;
+  /** Tree 1.2, a mount's bulk read: a folder's subtree to `depth`, depth first in name order, paged by an opaque
+   *  `cookie`; with `inlineMax` small files' data. Each entry passes the read judge a single call would. */
+  walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }>;
   /** Tree 1.2: a file's size (truncate or extend with zeros), times (ms) and executable bit; a folder's times only. */
   setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat>;
   /** `exact` (tree 1.2): only this folder, its parent existing; `conflict` when the name is taken. */
@@ -539,6 +545,77 @@ export class LocalHolder implements Holder {
       await this.#mkdirs(r.root, r.real, path);
     }
     this.changedAt(r.real);
+  }
+
+  async walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }> {
+    this.#caller(call);
+    const r = await this.#resolve(path, call, { follow: true });
+    this.#fenced({ op: "list", path: r.real }, call);
+    await this.#sessionRead(call, [r.real]);
+    if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
+    if (!r.st?.isDirectory()) throw new ContractError("invalid", `${path} isn't a folder`, { errno: "ENOTDIR" });
+    const from = call.cookie === undefined ? 0 : Number(call.cookie);
+    if (!Number.isSafeInteger(from) || from < 0) throw new ContractError("invalid", "not a cookie of this walk");
+    const limit = Math.min(call.limit ?? TREE_WALK_MAX, TREE_WALK_MAX);
+    const depth = call.depth ?? 64;
+    const entries: TreeWalkEntry[] = [];
+    let seen = 0, visited = 0, inline = 0;
+    let more = false;
+    // Never into a link, a hidden folder or another file system (a mount on this computer, which might hang).
+    const walk = async (real: string, tree: string, level: number): Promise<void> => {
+      let names: string[];
+      try { names = (await fsp.readdir(real)).sort(); } catch { return; }
+      for (const name of names) {
+        if (++visited > TREE_WALK_VISIT_MAX) { more = true; return; }
+        const childReal = join(real, name), childTree = `${tree}/${name}`;
+        if (!this.#mayRead(childReal, call)) continue;
+        const st = await fsp.lstat(childReal).catch(() => null);
+        if (st === null) continue;
+        if (seen++ >= from) {
+          if (entries.length >= limit) { more = true; seen--; return; }
+          const stat = await this.#statOf(childTree, childReal, st);
+          let extra: { data?: string; refused?: true } = {};
+          if (call.inlineMax !== undefined && st.isFile() && st.size <= call.inlineMax) {
+            if (inline + st.size > TREE_WALK_INLINE_TOTAL && entries.length > 0) { more = true; seen--; return; }
+            extra = await this.#inlineData({ real: childReal, root: r.root, exists: true, st }, childTree, call);
+            if (extra.data !== undefined) inline += st.size;
+          }
+          entries.push({ ...stat, ...extra });
+        }
+        if (st.isDirectory() && level < depth && st.dev === r.st!.dev) {
+          await walk(childReal, childTree, level + 1);
+          if (more) return;
+        }
+      }
+    };
+    await walk(r.real, this.#treePath(path), 1);
+    return more ? { entries, cookie: String(seen) } : { entries };
+  }
+
+  /** A small file's whole data for a walk, judged as a single read: refused (no data) where a read would be. */
+  async #inlineData(r: Resolved, treePath: string, call: HolderCall): Promise<{ data?: string; refused?: true }> {
+    try {
+      this.#fenced({ op: "read", path: r.real }, call);
+      await this.#sessionRead(call, [r.real]);
+      const fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", treePath);
+      try {
+        const st = await fh.stat();
+        if (!st.isFile() || st.size > TREE_WALK_INLINE_MAX) return {};
+        const buf = Buffer.alloc(st.size);
+        let off = 0;
+        while (off < buf.length) {
+          const n = (await fh.read(buf, off, buf.length - off, off)).bytesRead;
+          if (n === 0) break;
+          off += n;
+        }
+        return { data: buf.subarray(0, off).toString("base64") };
+      } finally {
+        await fh.close();
+      }
+    } catch (e) {
+      if (e instanceof ContractError && (e.code === "fenced" || e.code === "refused")) return { refused: true };
+      return {}; // gone meanwhile, or unreadable: no data, the program's own read says why
+    }
   }
 
   async list(path: string, call: HolderCall): Promise<FileStat[]> {

@@ -9,10 +9,10 @@
 // every answer (a slow link); `--silent-after N` stops answering after N requests (a silent link: the helper's own
 // deadline must then answer the kernel). It never runs on a developer's computer for the mount work: CI only.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { lstat, mkdir, open, readdir, readlink, rename, rmdir, stat, symlink, truncate, unlink, utimes, chmod } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, readlink, rename, rmdir, stat, symlink, truncate, unlink, utimes, chmod } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { join } from "node:path";
-import { encodeLine, LineDecoder, MOUNT_CACHE, MOUNT_DEADLINE, MOUNT_IO_MAX, MOUNT_METHODS, MOUNT_PROTOCOL, MOUNT_READDIR_MAX, MountPath, type MountAttr, type MountErrno, type MountMethod } from "@waifucave/moss-protocol";
+import { encodeLine, LineDecoder, MOUNT_CACHE, MOUNT_DEADLINE, MOUNT_INFLIGHT, MOUNT_IO_MAX, MOUNT_METHODS, MOUNT_OPEN_INLINE, MOUNT_PROTOCOL, MOUNT_READDIR_INLINE_TOTAL, MOUNT_READDIR_MAX, MOUNT_TREE_MAX, MountPath, type MountAttr, type MountErrno, type MountMethod } from "@waifucave/moss-protocol";
 
 export interface FakeHolderOptions {
   root: string;
@@ -21,6 +21,10 @@ export interface FakeHolderOptions {
   readOnly?: boolean;
   /** A secret that keys the file ids (a real holder keeps one per computer). */
   idKey?: Buffer;
+  /** What `mount.tree` says of `watched`, and hello of `watch` (the fake watches nothing; a test sends the
+   *  notifications itself). */
+  watched?: boolean;
+  watch?: "mount" | "subtrees" | "none";
 }
 
 /** A refusal in the contract's shape. */
@@ -88,24 +92,76 @@ export class FakeHolder {
         this.#hello = true;
         return {
           mountId: "fake-mount-0001", computer: this.o.computer ?? "Fake", writable: this.o.readOnly !== true,
+          watch: this.o.watch ?? "none",
           deadlineMs: MOUNT_DEADLINE.engineMs, ioMax: MOUNT_IO_MAX,
-          cache: { attrTtlMs: MOUNT_CACHE.attrTtlMs, entryTtlMs: MOUNT_CACHE.entryTtlMs, negativeTtlMs: MOUNT_CACHE.negativeTtlMs },
+          cache: { attrTtlMs: MOUNT_CACHE.attrTtlMs, entryTtlMs: MOUNT_CACHE.entryTtlMs, negativeTtlMs: MOUNT_CACHE.negativeTtlMs, watchedMaxMs: MOUNT_CACHE.watchedMaxMs },
+          inflight: MOUNT_INFLIGHT,
         };
       }
       case "mount.getattr": {
         try { return { attr: this.attrOf(await lstat(this.#at(p["path"]))) }; } catch (e) { if ((e as { code?: string }).code === "ENOENT") return { attr: null }; throw e; }
       }
       case "mount.readdir": {
-        const { path, cookie, limit } = p as { path: string; cookie?: string; limit?: number };
+        const { path, cookie, limit, inlineMax } = p as { path: string; cookie?: string; limit?: number; inlineMax?: number };
         const dir = this.#at(path);
         const names = (await readdir(dir)).sort();
         const from = cookie === undefined ? 0 : Number(cookie);
         if (!Number.isInteger(from) || from < 0) throw new MountRefusal("EINVAL", "not a cookie of this folder");
         const page = names.slice(from, from + (limit ?? MOUNT_READDIR_MAX));
-        const entries = [];
-        for (const name of page) { try { entries.push({ name, attr: this.attrOf(await lstat(join(dir, name))) }); } catch { /* gone meanwhile */ } }
-        const next = from + page.length;
+        const entries: { name: string; attr: MountAttr; data?: string }[] = [];
+        let inline = 0;
+        let taken = 0;
+        for (const name of page) {
+          let st: Stats;
+          try { st = await lstat(join(dir, name)); } catch { taken++; continue; } // gone meanwhile
+          let data: string | undefined;
+          if (inlineMax !== undefined && st.isFile() && st.size <= inlineMax) {
+            // The page ends early rather than pass its inline total (the next one starts at this entry).
+            if (inline + st.size > MOUNT_READDIR_INLINE_TOTAL && entries.length > 0) break;
+            try { data = (await readFile(join(dir, name))).toString("base64"); inline += st.size; } catch { /* gone or unreadable: no data */ }
+          }
+          entries.push({ name, attr: this.attrOf(st), ...(data === undefined ? {} : { data }) });
+          taken++;
+        }
+        const next = from + taken;
         return next < names.length ? { entries, cookie: String(next) } : { entries };
+      }
+      case "mount.tree": {
+        // Depth first in name order. The cookie is opaque to the helper; here it is how many entries went before.
+        const { path, cookie, limit, depth } = p as { path: string; cookie?: string; limit?: number; depth?: number };
+        const from = cookie === undefined ? 0 : Number(cookie);
+        if (!Number.isSafeInteger(from) || from < 0) throw new MountRefusal("EINVAL", "not a cookie of this walk");
+        const max = limit ?? MOUNT_TREE_MAX;
+        const entries: { path: string; attr: MountAttr }[] = [];
+        let seen = 0;
+        let more = false;
+        const walk = async (rel: string, level: number): Promise<void> => {
+          for (const name of (await readdir(this.#at(rel))).sort()) {
+            const child = rel === "" ? name : `${rel}/${name}`;
+            let st: Stats;
+            try { st = await lstat(this.#at(child)); } catch { continue; }
+            if (seen++ >= from) {
+              if (entries.length >= max) { more = true; return; }
+              entries.push({ path: child, attr: this.attrOf(st) });
+            }
+            if (st.isDirectory() && (depth === undefined || level < depth)) { await walk(child, level + 1); if (more) return; }
+          }
+        };
+        await walk(path, 1);
+        const watched = this.o.watched === true;
+        return more ? { entries, cookie: String(from + entries.length), watched } : { entries, watched };
+      }
+      case "mount.open": {
+        const { path, length } = p as { path: string; length?: number };
+        const f = await open(this.#at(path), "r");
+        try {
+          const st = await f.stat();
+          if (st.isDirectory()) throw new MountRefusal("EISDIR", "a folder");
+          const want = Math.min(length ?? MOUNT_OPEN_INLINE, st.size);
+          const buf = Buffer.alloc(want);
+          const { bytesRead } = want === 0 ? { bytesRead: 0 } : await f.read(buf, 0, want, 0);
+          return { attr: this.attrOf(st), data: buf.subarray(0, bytesRead).toString("base64"), eof: bytesRead >= st.size };
+        } finally { await f.close(); }
       }
       case "mount.read": {
         const { path, offset, length } = p as { path: string; offset: number; length: number };
@@ -115,7 +171,7 @@ export class FakeHolder {
           if (st.isDirectory()) throw new MountRefusal("EISDIR", "a folder");
           const buf = Buffer.alloc(Math.max(0, Math.min(length, st.size - offset)));
           const { bytesRead } = buf.length === 0 ? { bytesRead: 0 } : await f.read(buf, 0, buf.length, offset);
-          return { data: buf.subarray(0, bytesRead).toString("base64"), eof: offset + bytesRead >= st.size };
+          return { data: buf.subarray(0, bytesRead).toString("base64"), eof: offset + bytesRead >= st.size, attr: this.attrOf(st) };
         } finally { await f.close(); }
       }
       case "mount.write": {
@@ -177,15 +233,34 @@ export class FakeHolder {
   }
 }
 
+/** A socket's writes in order, the rest kept until the socket drains (a large answer is written in parts). */
+export class SocketOut {
+  #queue: Uint8Array[] = [];
+  constructor(readonly s: { write(b: Uint8Array): number }) {}
+  write(bytes: Uint8Array): void {
+    this.#queue.push(bytes);
+    if (this.#queue.length === 1) this.drain();
+  }
+  drain(): void {
+    while (this.#queue.length > 0) {
+      const head = this.#queue[0]!;
+      const n = this.s.write(head);
+      if (n < head.length) { this.#queue[0] = head.subarray(Math.max(0, n)); return; }
+      this.#queue.shift();
+    }
+  }
+}
+
 /** Serves one helper on a Unix socket: one connection, NDJSON JSON-RPC; `delayMs` per answer, silent after `silentAfter`. */
 export function serveFakeHolder(o: FakeHolderOptions & { socket: string; delayMs?: number; silentAfter?: number }): { stop(): void } {
   const holder = new FakeHolder(o);
   let taken = false;
   let answered = 0;
-  const server = Bun.listen<{ decoder: LineDecoder }>({
+  const server = Bun.listen<{ decoder: LineDecoder; out: SocketOut }>({
     unix: o.socket,
     socket: {
-      open(s) { if (taken) { s.end(); return; } taken = true; s.data = { decoder: new LineDecoder() }; },
+      open(s) { if (taken) { s.end(); return; } taken = true; s.data = { decoder: new LineDecoder(), out: new SocketOut(s) }; },
+      drain(s) { s.data.out.drain(); },
       async data(s, chunk) {
         for (const line of s.data.decoder.push(chunk)) {
           let msg: { id?: number | string; method?: string; params?: unknown };
@@ -193,14 +268,17 @@ export function serveFakeHolder(o: FakeHolderOptions & { socket: string; delayMs
           if (msg.id === undefined || typeof msg.method !== "string") continue;
           if (o.silentAfter !== undefined && answered >= o.silentAfter) continue;
           answered++;
-          let reply: unknown;
-          try { reply = { jsonrpc: "2.0", id: msg.id, result: await holder.handle(msg.method, msg.params) }; }
-          catch (e) {
-            const r = e instanceof MountRefusal ? e : new MountRefusal("EIO", "failed");
-            reply = { jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: r.message, data: { errno: r.errno, message: r.message } } };
-          }
-          if (o.delayMs) await Bun.sleep(o.delayMs);
-          s.write(encodeLine(reply));
+          // Each request runs on its own and is answered when done, in any order (CONCURRENCY in the contract).
+          void (async () => {
+            let reply: unknown;
+            try { reply = { jsonrpc: "2.0", id: msg.id, result: await holder.handle(msg.method!, msg.params) }; }
+            catch (e) {
+              const r = e instanceof MountRefusal ? e : new MountRefusal("EIO", "failed");
+              reply = { jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: r.message, data: { errno: r.errno, message: r.message } } };
+            }
+            if (o.delayMs) await Bun.sleep(o.delayMs);
+            s.data.out.write(encodeLine(reply));
+          })();
         }
       },
     },
