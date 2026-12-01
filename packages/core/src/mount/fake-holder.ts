@@ -40,6 +40,8 @@ const ERRNO_OF_NODE: Readonly<Record<string, MountErrno>> = {
 /** The engine's half of one mount over a local folder: `handle(method, params)` answers one request. */
 export class FakeHolder {
   #hello = false;
+  /** What `mount.mounted` said, once it came (a test reads it). */
+  mounted: { mountPoint: string } | undefined;
   readonly #idKey: Buffer;
   constructor(readonly o: FakeHolderOptions) { this.#idKey = o.idKey ?? randomBytes(32); }
 
@@ -228,6 +230,12 @@ export class FakeHolder {
       }
       case "mount.readlink": return { target: await readlink(this.#at(p["path"])) };
       case "mount.fsync": return { ok: true };
+      // The launcher's word that its mount is made (Linux, 1.3): taken when it names this mount (`mountId` above).
+      case "mount.mounted": {
+        if (p["source"] !== "host-mount:fake-mount-0001") throw new MountRefusal("EINVAL", "not this mount's source");
+        this.mounted = { mountPoint: p["mountPoint"] as string };
+        return { ok: true };
+      }
     }
     throw new MountRefusal("ENOTSUP", "no such request");
   }

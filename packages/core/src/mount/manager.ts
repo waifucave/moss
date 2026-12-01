@@ -43,6 +43,8 @@ export type MountSupport = { scope: "session" | "command" } | { none: string };
 
 /** A session-scoped mount the engine holds (macOS, Windows). */
 export interface MountHandle {
+  /** The mount's id (unguessable; it names the mount's source, which `verify` reads back). */
+  readonly mountId: string;
   /** Settles once the mount is gone without being asked to end (the helper exited, its link was lost), with why. */
   readonly gone: Promise<string>;
   /** Ends it; settles once the kernel mount is really gone. */
@@ -84,9 +86,14 @@ export interface MountManagerOptions {
   live: LiveMounts;
   /** For "session" scope. Without one, a "session" scope has no live folder. */
   starter?: MountStarter;
-  /** After a session-scoped start: whether the mount really landed at `point` (lane FS; macOS reads statfs's
-   *  `f_mntonname`). False: the mount is ended and the place is unavailable. */
-  verify?: (point: string) => boolean;
+  /** After a session-scoped start, and before every later command: whether THIS mount is at `point`, read back by the
+   *  engine itself (macOS: the point's entry, `f_fstypename` `nfs` and `f_mntfromname` `localhost:/<export path>`
+   *  naming the handle's mount id, read from the mount table WITHOUT waiting (`getfsstat` with `MNT_NOWAIT`: a `statfs`
+   *  on the point could wait on the server, and the engine never makes a call that reaches a mount); Windows: lane FS's
+   *  WinFsp form). False: the mount is ended
+   *  and the place is unavailable. (Linux's command-scoped mounts are confirmed per command by the launcher's
+   *  `mount.mounted` on the link instead: the engine can't see into the command's namespace.) */
+  verify?: (point: string, handle: MountHandle) => boolean;
   fs?: PointFs;
   /** The person's uid (POSIX), which `home` and the point must be owned by; undefined on Windows. */
   uid?: number;
@@ -220,7 +227,7 @@ export class MountManager implements SessionMounts {
       if (e !== undefined && e.state.kind === "live") {
         // Checked again before every command: the bot may have renamed `home` or put a link where a folder was since
         // (a command mounts anew on Linux; on macOS the mount would have moved with its folder, out of `LiveMounts`).
-        const moved = this.#moved(place.scratch, c.name, e.state.point, "scope" in support ? support.scope : "command");
+        const moved = this.#moved(place.scratch, c.name, e.state.point, e.handle !== undefined ? "session" : "command", e.handle);
         if (moved === undefined) return;
         await this.#end(place, c.name, moved);
         place.computers.set(c.name, { state: { kind: "unavailable", why: moved } });
@@ -351,7 +358,7 @@ export class MountManager implements SessionMounts {
       await handle.end("ended while it started").catch(() => {});
       return;
     }
-    if (this.#o.verify !== undefined && !this.#o.verify(point)) {
+    if (this.#o.verify !== undefined && !this.#o.verify(point, handle)) {
       await handle.end("it didn't land at its folder").catch(() => {});
       entry.state = { kind: "unavailable", why: "the mount didn't land at its folder" };
       return;
@@ -396,16 +403,20 @@ export class MountManager implements SessionMounts {
   /** Why a live place's point is no longer where it was made (a part renamed, a link put in), or undefined. A
    *  session-scoped one must still be the mount (`verify`); a command-scoped one is checked as when it was made, minus
    *  emptiness (a command's own namespace may be mounting it right now, which the host doesn't see anyway). */
-  #moved(scratch: string, computer: string, point: string, scope: "session" | "command"): string | undefined {
-    const again = this.#point(scratch, computer, false);
+  #moved(scratch: string, computer: string, point: string, scope: "session" | "command", handle: MountHandle | undefined): string | undefined {
+    // A session-scoped point IS the mount: the engine never lstats it (a call on a mount root can wait on the link);
+    // only the folders above it are looked at, and `verify` reads the mount table without touching the mount.
+    const again = this.#point(scratch, computer, scope === "session" ? "above" : "recheck");
     if ("why" in again) return again.why;
     if (again.point !== point) return `home/${computer} in your scratch folder moved`;
-    if (scope === "session" && this.#o.verify !== undefined && !this.#o.verify(point)) return `the live folder for ${computer} is no longer at home/${computer} in your scratch folder`;
+    if (scope === "session" && this.#o.verify !== undefined && handle !== undefined && !this.#o.verify(point, handle)) return `the live folder for ${computer} is no longer at home/${computer} in your scratch folder`;
     return undefined;
   }
 
-  /** `<scratch>/home/<computer>` made, or why it can't be. Never through a link, never over the bot's files. */
-  #point(scratch: string, computer: string, emptyPoint = true): { point: string } | { why: string } {
+  /** `<scratch>/home/<computer>` made, or why it can't be. Never through a link, never over the bot's files. `make`:
+   *  every part made where missing and checked, the point empty; `recheck`: the same, the point's contents not looked
+   *  at; `above`: the point itself never touched (it is a live mount), only the folders above it. */
+  #point(scratch: string, computer: string, mode: "make" | "recheck" | "above" = "make"): { point: string } | { why: string } {
     const fs = this.#fs;
     let base: string;
     try {
@@ -417,7 +428,9 @@ export class MountManager implements SessionMounts {
     }
     const home = join(base, "home");
     const point = join(home, computer);
-    for (const [path, shown, mustBeEmpty] of [[home, "home/ in your scratch folder", false], [point, `home/${computer} in your scratch folder`, emptyPoint]] as const) {
+    const parts: [string, string, boolean][] = [[home, "home/ in your scratch folder", false]];
+    if (mode !== "above") parts.push([point, `home/${computer} in your scratch folder`, mode === "make"]);
+    for (const [path, shown, mustBeEmpty] of parts) {
       let st: ReturnType<PointFs["lstat"]> | undefined;
       try { st = fs.lstat(path); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") return { why: `${shown} can't be read` }; }
       if (st === undefined) {

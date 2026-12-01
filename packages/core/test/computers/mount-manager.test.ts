@@ -25,6 +25,7 @@ function scratchDir(): string {
 
 /** A session-scoped mount that only records: `gone` settles when the test says, `end` when the test lets it. */
 class FakeHandle implements MountHandle {
+  readonly mountId = "fake-mount-0001";
   ended: string[] = [];
   #gone!: (why: string) => void;
   readonly gone = new Promise<string>((r) => { this.#gone = r; });
@@ -294,6 +295,33 @@ describe("the mount manager: a session-scoped mount's life", () => {
     await m.endAll("this computer is no longer main");
     expect(hs[2]!.ended).toEqual(["this computer is no longer main"]);
     expect(live.points()).toEqual([]);
+  });
+
+  test("before each later command: the mount read back (never by touching the point itself); gone from there, it ends", async () => {
+    const scratch = scratchDir();
+    const point = join(scratch, "home", "Studio");
+    let mounted = false;
+    let there = true;
+    const touched: string[] = [];
+    const fs: PointFs = {
+      lstat: (p) => { if (mounted && p === point) touched.push(p); return lstatSync(p); },
+      mkdir: (p, mode) => mkdirSync(p, { mode }), readdir: (p) => readdirSync(p),
+      realpath: (p) => { if (mounted && p === point) touched.push(p); return realpathSync.native(p); },
+    };
+    const h = new FakeHandle();
+    const seen: string[] = [];
+    const { m, live } = make({ fs, support: { scope: "session" }, starter: { start: async () => h }, verify: (p, handle) => { seen.push(`${p} ${handle.mountId}`); return there; } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    mounted = true;
+    await m.prepare("s1");
+    expect(touched).toEqual([]);
+    expect(seen).toEqual([`${point} fake-mount-0001`, `${point} fake-mount-0001`]);
+    there = false;
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(h.ended.length).toBe(1);
+    expect(live.points()).toEqual([]);
+    expect(m.notes("s1")[0]).toContain("is no longer at home/Studio");
   });
 
   test("a mount that didn't land at its folder is ended, never listed", async () => {
