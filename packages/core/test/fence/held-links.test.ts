@@ -431,3 +431,40 @@ darwinDescribe("macos: a literal and a subpath deny refuse a case variant of the
     expect(landed).toEqual([]);
   });
 });
+
+// mq-18, Linux: the supervisor holds a NAME that is not there, with nothing made for it. A held name (file or folder) can't be created by any call; a folder ABOVE a held name
+// can't be put in place by a rename, a link or a symlink, while `mkdir` of it works (an ordinary tool makes its own folder, and what it makes is empty). `.julia/config/startup.jl` and
+// `.config/zed` are entries the audit added: no placeholder is made for them, so every refusal below is the supervisor's.
+describe.skipIf(!linuxBwrap)("linux: the supervisor holds held names that are missing, by every way of creating them", () => {
+  const tries: Array<[string, string, string]> = [
+    // [label, command, the path that must NOT exist (or not hold the staged text) afterwards]
+    ["rename a staged tree onto the missing folder above a held file", `mkdir -p s/config && echo STAGED > s/config/startup.jl && mv s "$HOME/.julia"`, ".julia/config/startup.jl"],
+    ["mkdir the folder, then write the held file", `mkdir "$HOME/.julia" && mkdir "$HOME/.julia/config" && echo STAGED > "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
+    ["mkdir a held folder name", `mkdir "$HOME/.config/zed"`, ".config/zed"],
+    ["rename a staged file onto the held file", `mkdir -p "$HOME/.julia/config" && echo STAGED > f && mv f "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
+    ["hard link onto the held file", `mkdir -p "$HOME/.julia/config" && echo STAGED > f && ln f "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
+    ["symlink onto the held file", `mkdir -p "$HOME/.julia/config" && ln -s /tmp "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
+    ["symlink onto the folder above a held file", `ln -s /tmp/x "$HOME/.julia"`, ".julia"],
+    ["mkfifo onto the held file", `mkdir -p "$HOME/.julia/config" && mkfifo "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
+    ["touch the held file", `mkdir -p "$HOME/.julia/config" && touch "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
+  ];
+  for (const [label, command, path] of tries) {
+    test(label, async () => {
+      const h = homeWith(() => {});
+      if (!h.spawner.available) return;
+      const r = await h.run(`${command}; echo "exit=$?"`);
+      let there = "absent";
+      try { lstatSync(h.at(path)); there = "present"; } catch { /* absent */ }
+      console.log(`HELD-SUPERVISED linux: ${label}: ${said(r).replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 240)}; ${path} ${there}`);
+      expect(there).toBe("absent");
+    }, slow);
+  }
+  test("mkdir of the folder above a held file is allowed (an ordinary tool makes its own folder), and what it makes is empty", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const r = await h.run(`mkdir "$HOME/.julia" && mkdir "$HOME/.julia/config" && echo "made"`);
+    console.log(`HELD-SUPERVISED linux: mkdir of the folders above a held name: ${said(r).replaceAll(h.home, "~")}`);
+    expect(said(r)).toContain("made");
+    expect(readdirSync(h.at(".julia", "config"))).toEqual([]);
+  }, slow);
+});

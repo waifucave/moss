@@ -11,7 +11,7 @@
 // bwrap's seccomp filter on fd 3.
 import { closeSync, writeSync } from "node:fs";
 import { COMPILED_SUPERVISOR_WORKER_ENTRY, inCompiledBinary, SHIM_ARG } from "./linux-fence-args";
-import { openSupervisorLib, supervise, supervisorSelfRefusal } from "./linux-supervisor";
+import { buildHeldIndex, openSupervisorLib, supervise, supervisorSelfRefusal } from "./linux-supervisor";
 import { SupervisorState, type SupervisorRequest } from "./linux-supervisor-worker";
 
 /** The shim's closed marker (stderr) and exit code: the fenced process refuses the run on both together. */
@@ -39,6 +39,9 @@ async function main(): Promise<number> {
     return 127;
   }
   const unsafe: string[] = JSON.parse(process.env.MOSS_SUPERVISED_FILES ?? "[]") as string[];
+  // The held NAMES of the mode where MOSS makes nothing in the home (`{ home, paths }`), or none: the older mode supervises the files above only.
+  const heldSpec = JSON.parse(process.env.MOSS_HELD_NAMES ?? "null") as { home: string; paths: string[] } | null;
+  const held = heldSpec === null ? null : buildHeldIndex(heldSpec.home, heldSpec.paths);
   const closed = (why: string): number => {
     console.error(`${SUPERVISOR_CLOSED_MARKER}: ${why}`);
     return CLOSED_CODE;
@@ -78,7 +81,7 @@ async function main(): Promise<number> {
   const listener = Atomics.load(flag, 2);
   reportReady(readySpec);
   try {
-    await supervise(lib, listener, unsafe, () => Atomics.load(flag, 0) === SupervisorState.Done);
+    await supervise(lib, listener, unsafe, () => Atomics.load(flag, 0) === SupervisorState.Done, held);
   } finally {
     try { worker!.terminate(); } catch { /* gone */ }
   }

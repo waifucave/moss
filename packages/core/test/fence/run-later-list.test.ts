@@ -217,6 +217,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
     console.log(`HELD-NEW-NAME ${here}: of ${rowsFor(here).length} added names that did not exist, ${created.length} could be CREATED (the known limit: ${here === "linux" ? "a missing entry is not held until it exists" : "an entry below a missing folder is not held until the folder exists"}): ${JSON.stringify(created)}`);
     expect(wrote).toContain("ordinary");
     for (const c of created) expect([c, predicted.includes(c)]).toEqual([c, true]); // nothing outside the limit
+    if (here === "linux") expect(created).toEqual([]); // mq-18: the supervisor holds every missing name, nothing is made for it
     if (here === "macos") for (const [, rel] of rowsFor(here)) if (rel.split("/").length === 1) expect([rel, created.includes(rel)]).toEqual([rel, false]); // directly in the home: refused by path
   }, 600_000);
 
@@ -229,6 +230,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: the sandbox holds each added entr
     const wrote = wroteList(await w.run(plantScript(w.home)));
     const created = wrote.filter((x) => x !== "ordinary").sort();
     console.log(`HELD-NEW-NAME-TYPICAL ${here}: of ${rowsFor(here).length} added names, ${created.length} could be CREATED in a typical home: ${JSON.stringify(created)}`);
+    if (here === "linux") expect(created).toEqual([]);
     expect(wrote).toContain("ordinary");
   }, 600_000);
 });

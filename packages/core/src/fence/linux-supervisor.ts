@@ -363,6 +363,67 @@ export function matchSupervised(parentFd: number, finalName: string, unsafe: rea
   return false;
 }
 
+/** Every held NAME of the fence on this computer, files and folders alike, by their folded final name: the sandbox's mode where MOSS makes nothing in the home
+ *  (mq-18). A held name that doesn't exist yet needs no placeholder: the supervisor refuses the creation that would make it, and the creation that would make
+ *  a folder above it by a rename (a staged tree renamed into place), while `mkdir` of such a folder stays allowed. Matching is by identity: the walked parent of
+ *  the final name must be the very folder the held name's own parent is today (device and inode, both read now), so a renamed folder or a link never matches by
+ *  spelling alone. */
+export interface HeldEntry { readonly parent: string; readonly kind: "exact" | "ancestor" }
+export type HeldIndex = ReadonlyMap<string, readonly HeldEntry[]>;
+
+/** Indexes `paths` (absolute, inside `home`): each path's own `(dirname, name)` as `exact`, and each folder strictly between the home and it as `ancestor`. */
+export function buildHeldIndex(home: string, paths: readonly string[]): HeldIndex {
+  const out = new Map<string, HeldEntry[]>();
+  const add = (path: string, kind: HeldEntry["kind"]): void => {
+    const slash = path.lastIndexOf("/");
+    if (slash <= 0) return;
+    const key = foldName(path.slice(slash + 1));
+    const list = out.get(key) ?? [];
+    const parent = path.slice(0, slash);
+    if (!list.some((e) => e.parent === parent && e.kind === kind)) list.push({ parent, kind });
+    out.set(key, list);
+  };
+  const base = home.replace(/\/+$/, "");
+  for (const p of paths) {
+    if (p.includes("*") || !p.startsWith(`${base}/`)) continue;
+    add(p, "exact");
+    for (let a = p.slice(0, p.lastIndexOf("/")); a.length > base.length && a.startsWith(`${base}/`); a = a.slice(0, a.lastIndexOf("/"))) add(a, "ancestor");
+  }
+  return out;
+}
+
+/** What the final name `(parentFd, name)` is among the held names: `exact` (a held name itself), `ancestor` (a folder above a held name, which may not exist), or null. */
+export function matchHeld(parentFd: number, finalName: string, held: HeldIndex | null): "exact" | "ancestor" | null {
+  if (held === null) return null;
+  const entries = held.get(foldName(finalName));
+  if (entries === undefined) return null;
+  const id = parentIdentity(parentFd);
+  if (id === null) return null;
+  let hit: "exact" | "ancestor" | null = null;
+  for (const e of entries) {
+    try {
+      const st = lstatSync(e.parent);
+      if (BigInt(st.dev) !== id.dev || BigInt(st.ino) !== id.ino) continue;
+      if (e.kind === "exact") return "exact";
+      hit = "ancestor";
+    } catch { /* that parent isn't there now: nothing to plant through it */ }
+  }
+  return hit;
+}
+
+/** The held names of this supervised run (set by `supervise`, one run per process); null in the older mode, which supervises files only. */
+let heldNow: HeldIndex | null = null;
+
+/** Whether creating `name` in `parentFd` by this kind of call must be refused: a held name for every kind of creation; a folder above a held name for every kind but
+ *  `mkdir` (a plain mkdir of it is how an ordinary tool makes its own folder, and what it makes is empty) and the creation of a regular file (a file where a folder
+ *  was due plants nothing). */
+export function heldRefuses(parentFd: number, name: string, how: "mkdir" | "file" | "other"): boolean {
+  const hit = matchHeld(parentFd, name, heldNow);
+  if (hit === null) return false;
+  if (hit === "exact") return true;
+  return how === "other";
+}
+
 // --- The user-notification plumbing (ioctl numbers from include/uapi/linux/seccomp.h) ---
 const NOTIF_RECV = 0xc0502100; // _IOR(0x21, 0, struct seccomp_notif[80])
 const NOTIF_SEND = 0xc0182101; // _IOWR(0x21, 1, struct seccomp_notif_resp[24])
@@ -547,7 +608,7 @@ function performOpen(lib: SupervisorLib, listener: number, id: bigint, procFd: n
   // the directory to create inside, and is handled below).
   if (fin.kind === "missing" && (f & O_CREAT) === 0 && (f & O_TMPFILE) === 0) return done(verdictErr(2));
   if (fin.kind !== "missing" && (f & O_CREAT) === 0 && !noCont) return done(VERDICT_CONT); // an existing file without O_CREAT may continue
-  if (matchSupervised(parentFd, name, unsafe)) return done(VERDICT_DENY);
+  if (matchSupervised(parentFd, name, unsafe) || heldRefuses(parentFd, name, "file")) return done(VERDICT_DENY);
   // O_TMPFILE names a directory to create an unnamed file in: every supervised entry is a file, so this
   // branch can never match one — it is kept (not removed) so the performed call still returns the kernel's
   // own result for ordinary uses rather than inventing an error.
@@ -579,12 +640,12 @@ function performOpen(lib: SupervisorLib, listener: number, id: bigint, procFd: n
  *  parent handle, and returns the real result or errno. Creation syscalls report EEXIST truthfully. The
  *  caller's umask is already the target's (switched per trap in `supervise`), so no chmod correction is
  *  needed — and none is done, so setgid inheritance and default ACLs behave exactly as the kernel does them. */
-function performMake(lib: SupervisorLib, procFd: number, dirfd: number, path: string, absolute: boolean, unsafe: readonly string[], mode: number, make: (parentFd: number, name: string) => number): SuperviseVerdict {
+function performMake(lib: SupervisorLib, procFd: number, dirfd: number, path: string, absolute: boolean, unsafe: readonly string[], mode: number, how: "mkdir" | "other", make: (parentFd: number, name: string) => number): SuperviseVerdict {
   const w = walkOne(lib, procFd, dirfd, path, absolute);
   if ("errno" in w) return verdictErr(w.errno);
   const { parentFd, name } = w;
   const done = (v: SuperviseVerdict): SuperviseVerdict => { try { closeSync(parentFd); } catch { /* answered */ } return v; };
-  if (matchSupervised(parentFd, name, unsafe)) return done(VERDICT_DENY);
+  if (matchSupervised(parentFd, name, unsafe) || heldRefuses(parentFd, name, how)) return done(VERDICT_DENY);
   const r = make(parentFd, name);
   if (r !== 0) return done(verdictErr(errNo(lib)));
   return done({ val: 0, error: 0, cont: false });
@@ -592,7 +653,7 @@ function performMake(lib: SupervisorLib, procFd: number, dirfd: number, path: st
 
 /** Performs a two-path mutating call (rename/link): walks both parents, refuses a supervised destination, runs
  *  it on the walked handles, and returns the real result or errno. */
-function performMove(lib: SupervisorLib, procFd: number, srcDirfd: number, srcPath: string, srcAbsolute: boolean, dstDirfd: number, dstPath: string, dstAbsolute: boolean, unsafe: readonly string[], move: (srcFd: number, srcName: string, dstFd: number, dstName: string) => number): SuperviseVerdict {
+function performMove(lib: SupervisorLib, procFd: number, srcDirfd: number, srcPath: string, srcAbsolute: boolean, dstDirfd: number, dstPath: string, dstAbsolute: boolean, unsafe: readonly string[], exchange: boolean, move: (srcFd: number, srcName: string, dstFd: number, dstName: string) => number): SuperviseVerdict {
   const src = walkOne(lib, procFd, srcDirfd, srcPath, srcAbsolute);
   if ("errno" in src) return verdictErr(src.errno);
   const dst = walkOne(lib, procFd, dstDirfd, dstPath, dstAbsolute);
@@ -602,7 +663,9 @@ function performMove(lib: SupervisorLib, procFd: number, srcDirfd: number, srcPa
     try { closeSync(dst.parentFd); } catch { /* gone */ }
     return v;
   };
-  if (matchSupervised(dst.parentFd, dst.name, unsafe)) return done(VERDICT_DENY);
+  if (matchSupervised(dst.parentFd, dst.name, unsafe) || heldRefuses(dst.parentFd, dst.name, "other")) return done(VERDICT_DENY);
+  // An exchange puts the source's name where the destination's was AND the other way round: the source's place is a destination too.
+  if (exchange && heldRefuses(src.parentFd, src.name, "other")) return done(VERDICT_DENY);
   // Mountpoints can never be renamed (the kernel reports EBUSY): a final name whose mount id differs from its
   // parent's lives on another mount — including same-filesystem bind mounts, which share the parent's device
   // and a dev+ino check would miss. Detected through the supervisor's own fds; fail closed when unreadable.
@@ -720,7 +783,7 @@ function dispatchTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
         const w = walkOne(lib, proc.fd, linkDirfd, link, link.startsWith("/"));
         if ("errno" in w) return verdictErr(w.errno);
         const done = (v: SuperviseVerdict): SuperviseVerdict => { try { closeSync(w.parentFd); } catch { /* answered */ } return v; };
-        if (matchSupervised(w.parentFd, w.name, unsafe)) return done(VERDICT_DENY);
+        if (matchSupervised(w.parentFd, w.name, unsafe) || heldRefuses(w.parentFd, w.name, "other")) return done(VERDICT_DENY);
         const target = readAt(at);
         if (target === null) return done(VERDICT_DENY);
         const r = lib.symlinkat(bufOf(target), w.parentFd, bufOf(w.name));
@@ -731,7 +794,8 @@ function dispatchTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
       // mknod's mode carries the file-type bits (S_IFIFO and friends) above the permission bits: keep them,
       // so a FIFO is still a FIFO. mkdir's mode is permissions only.
       const mode = spec.kind === "mutate" ? Number((n.args[at + 1] ?? 0o777n) & (isMknod ? 0o177777n : 0o7777n)) : 0;
-      return performMake(lib, proc.fd, dirfd, s, absolute, unsafe, mode, (parentFd, name) => {
+      const isMkdir = spec.nr === 83 || spec.nr === 258 || spec.nr === 34;
+      return performMake(lib, proc.fd, dirfd, s, absolute, unsafe, mode, isMkdir ? "mkdir" : "other", (parentFd, name) => {
         if (spec.nr === 83 || spec.nr === 258 || spec.nr === 34) return lib.mkdirat(parentFd, bufOf(name), mode >>> 0);
         const dev = isMknod ? Number(n.args[at + 2] ?? 0n) : 0;
         return lib.mknodat(parentFd, bufOf(name), mode >>> 0, dev);
@@ -749,7 +813,8 @@ function dispatchTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
       if (isLink) return lib.linkat(srcFd, bufOf(srcName), dstFd, bufOf(dstName), atFlags);
       return lib.renameat2(srcFd, bufOf(srcName), dstFd, bufOf(dstName), atFlags);
     };
-    return performMove(lib, proc.fd, dirfdOf(srcAt), src, src.startsWith("/"), dirfdOf(dstAt), dst, dst.startsWith("/"), unsafe, move);
+    const exchange = !isLink && (atFlags & 2) !== 0; // RENAME_EXCHANGE
+    return performMove(lib, proc.fd, dirfdOf(srcAt), src, src.startsWith("/"), dirfdOf(dstAt), dst, dst.startsWith("/"), unsafe, exchange, move);
 }
 
 /** Whether the listener has a notification waiting (milliseconds to wait). */
@@ -773,7 +838,8 @@ export type SupervisorLib = NonNullable<ReturnType<typeof openSupervisorLib>>;
  *  by design here — performed calls act with the supervisor's credentials on the supervisor's fds, not the
  *  target's. Confinement belongs in the mounts (read-only binds) and the identity checks, not in restricting
  *  this process. */
-export async function supervise(lib: SupervisorLib, listener: number, unsafe: readonly string[], isDone: () => boolean): Promise<void> {
+export async function supervise(lib: SupervisorLib, listener: number, unsafe: readonly string[], isDone: () => boolean, held: HeldIndex | null = null): Promise<void> {
+  heldNow = held;
   const selfRefusal = supervisorSelfRefusal();
   if (selfRefusal !== null) return; // fail closed: the shim maps a supervisor that never answers to refusal
   const me = lib.getpid() as number;

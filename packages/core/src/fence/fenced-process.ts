@@ -15,7 +15,8 @@ import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import { fenceContextFor } from "../contracts/fence";
+import { autoRunPaths, fenceContextFor } from "../contracts/fence";
+import { runLaterExtras } from "./run-later";
 import type { MossFence } from "./fence";
 import { pathWithin } from "./fold";
 import { bwrapPlan, heldFolderNote } from "./linux-bwrap";
@@ -25,7 +26,7 @@ import { unixSocketFilter } from "./seccomp";
 import { BROKER_LIMITS, type CredentialPolicy, type SecretBackend, serveSandboxBus, sessionBusSecrets, unixBusPath } from "./linux-secret-broker";
 import { BoundedPipeWriter, closeFd, linuxPipe, PipeReader, setNonBlocking } from "./relay-pipe";
 import { PROCESS_HOLDER_FILE } from "../build-kind";
-import { agentConfigDirs, agentConfigFiles, gitTemplateDir, globalHooksPathDirs, loginStartDirs, loginStartSafeFiles, loginStartUnsafeFiles, selfUpdateFiles } from "./layout";
+import { agentConfigDirs, agentConfigFiles, gitTemplateDir, globalHooksPathDirs, loginStartDirs, loginStartPaths, loginStartSafeFiles, loginStartUnsafeFiles, selfUpdateFiles } from "./layout";
 import { supervisorArch } from "./linux-supervisor";
 import { parseGitConfigWatched, revertWatchedGitChanges, watchedGitChanges } from "./git-config";
 import { macFenceProfile } from "./macos-profile";
@@ -301,7 +302,9 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const plan = bwrapPlan({ policy, mossHome: o.fence.mossHome, cwd: r.cwd, uid: process.getuid?.() ?? 0, seccompFd: 3, caller, repoHooks, supervised: supervisedFiles });
           // The supervisor watches the fenced files that don't exist yet (spec item 1116, #198 B1): it refuses
           // plants with EACCES. Its file list reaches the shim as JSON; the template dir rides GIT_TEMPLATE_DIR.
-          const shimEnv: Record<string, string> = { ...r.env, GIT_TEMPLATE_DIR: template, MOSS_SUPERVISED_FILES: JSON.stringify(supervisedFiles) };
+          // Every held NAME, existing or not, files and folders (mq-18): the supervisor refuses the creation of one, and a rename or link onto a folder above one.
+          const heldNames = [...new Set([...loginStartPaths(o.fence.home, o.fence.mossHome, "linux"), ...autoRunPaths("linux", o.fence.home, runLaterExtras("linux", o.fence.home)), ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux"), ...agentConfigFiles(o.fence.home, "linux"), ...(repoHooks === null ? [] : [repoHooks])])];
+          const shimEnv: Record<string, string> = { ...r.env, GIT_TEMPLATE_DIR: template, MOSS_SUPERVISED_FILES: JSON.stringify(supervisedFiles), MOSS_HELD_NAMES: JSON.stringify({ home: o.fence.home, paths: heldNames }) };
           // The credential broker (docs/linux-credential-broker.md): only when the run carries grants and the engine
           // has a session bus. The sandbox's mounts and filters are the same either way; the command then starts
           // under the bus relay, which reaches the engine through two pipes (the child's fds 4 and 5).
