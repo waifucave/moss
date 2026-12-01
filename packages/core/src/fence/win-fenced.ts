@@ -68,7 +68,7 @@ import {
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
   sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
 } from "./win-sandbox";
-import { credentialPlaces, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
+import { credentialPlaces, realList, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -158,16 +158,24 @@ export function planFromPolicy(fence: Pick<MossFence, "policy" | "mossHome" | "t
  *  Windows, a root that is the temp folder becomes the session's own folder inside it (the M1 floor's "temp folder per
  *  session"), and a root that is the home becomes the home's ordinary top-level folders (what "accept edits" writes on
  *  every OS: never a dot-folder, AppData or the MOSS home's way). Any other root above the temp folder is dropped. */
-export function windowsRoots(roots: readonly string[], o: { home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[] } & CredentialRootsOptions): string[] {
+export function windowsRoots(roots: readonly string[], o: { home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[]; excluded?: readonly string[] } & CredentialRootsOptions): string[] {
   const out: string[] = [];
   for (const r of roots) {
     if (fold(r) === fold(o.home)) { out.push(...o.homeFolders(), o.sessionTemp); continue; }
     if (winUnder(o.temp, r)) { if (fold(r) === fold(o.temp)) out.push(o.sessionTemp); continue; }
     out.push(r);
   }
-  // No root holds a credential name (lane PW): srt-win refuses a whole command whose write grant would be inherited by
-  // a path it excludes by name, existing or not; at fully automatic the home's entries are roots (`~\.cargo`, …).
-  return uniq(withoutCredentialHolders(out, credentialPlaces(o.home), o.list ? { list: o.list } : {}));
+  // At fully automatic the home is written out entry by entry (`sandboxSettingsOf`: the MOSS home is inside it), so its
+  // own entries arrive here as roots (lane PW, run 46572056795). On Windows:
+  //  - none of the home's own FILES is a root (`NTUSER.DAT` and its logs, `ntuser.ini`: the profile's registry hive,
+  //    held open by the system; accept edits never writes them either);
+  //  - no root holds a credential name: srt-win refuses a whole command whose write grant would be inherited by a path
+  //    it excludes by name, existing or not (`~\.cargo\credentials`), and its profile grant makes its own protected
+  //    folders (`.docker`, `.config`, …) when missing, so every account's home has some.
+  const list = o.list ?? realList;
+  const homeFiles = new Set((list(o.home) ?? []).filter((e) => e.kind !== "folder").map((e) => fold(win32.join(o.home, e.name))));
+  const kept = out.filter((r) => !homeFiles.has(fold(r)));
+  return uniq(withoutCredentialHolders(kept, credentialPlaces(o.home, o.excluded ?? []), { list }));
 }
 
 /** Where the heal's journal lives: MOSS's own folder under the user's AppData\Local (the daemon has no other per-user machine state on
@@ -1028,7 +1036,9 @@ export function winFencedSpawner(o: {
         const sessionTemp = win32.join(fence.temp, `moss-${session.replace(/[^A-Za-z0-9._-]/g, "_")}`);
         try { mkdirSync(sessionTemp, { recursive: true }); } catch { /* the grant below reports it */ }
         const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp,
-          homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: [] }) });
+          homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: [] }),
+          // What this fence asks srt-win to exclude (it keeps each one recorded once granted, existing or not).
+          excluded: profileExcludeCandidates(fence) });
         const plan: WinPlan = { ...drawn, writeRoots: mapped, denyReadExcept: uniq([...mapped, ...drawn.readGrants]) };
         // The caller's own folders exist before they are granted: a root must be on the disk to carry its ACE.
         for (const root of plan.writeRoots) {

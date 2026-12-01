@@ -69,6 +69,11 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
     // The home as the account has it (a brand-new account's, but for MOSS's own folder).
     const had = new Set(HOLDERS.filter((h) => existsSync(join(home, h))));
     await echo("the home as found");
+    // srt-win's profile grant makes its own protected folders when missing (run 46572056795: `.docker` was there after
+    // the first command although the account's home had none): what is there now.
+    const after = (() => { try { return readdirSync(home).filter((n) => n.startsWith(".")); } catch { return []; } })();
+    say("the home's dot-entries after the first command", after.join(", ") || "none", `made meanwhile: ${after.filter((n) => !dots.includes(n)).join(", ") || "none"}`);
+    for (const h of HOLDERS) if (existsSync(join(home, h))) had.add(h);
     // Each present as an empty folder alone (the rest absent, unless the account had it).
     const results: Record<string, boolean> = {};
     for (const h of HOLDERS) {
@@ -78,5 +83,59 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
     }
     say("refused with only this folder present", Object.entries(results).filter(([, ok]) => !ok).map(([h]) => h).join(", ") || "none");
     expect(true).toBe(true);
+  }, 1_800_000);
+  // The proof rows (the controller's item 3): with every credential-holding folder present, ordinary work runs and every
+  // credential name stays out of reach, existing or made later. Each refusal has its positive control: the same write by
+  // the test's own process (the user) lands, and the same command writes an ordinary file.
+  test("proof: at fully automatic an ordinary command runs with every credential-holding folder present; the names stay unreadable and unwritable", async () => {
+    const fwd = (p: string) => p.replace(/\\/g, "/");
+    const made: string[] = [];
+    for (const h of HOLDERS) if (!existsSync(join(home, h))) { mkdirSync(join(home, h)); made.push(h); }
+    const plain = join(home, "ws-auto-plain");
+    mkdirSync(plain, { recursive: true });
+    const cred = join(home, ".cargo", "credentials");
+    const hadCred = existsSync(cred);
+    if (!hadCred) writeFileSync(cred, "PROBE_SECRET=dummy123\n");
+    try {
+      // A write in an ordinary top folder lands.
+      const w = await bash.run({ command: `echo landed > '${fwd(join(plain, "w.txt"))}' && echo wrote` });
+      say("a write in an ordinary top folder (ws-auto-plain) lands", existsSync(join(plain, "w.txt")), w.text.slice(0, 200).replace(/\s+/g, " "));
+      expect(w.text).not.toContain("was refused:");
+      expect(existsSync(join(plain, "w.txt"))).toBe(true);
+      // The existing dummy credentials file: neither read nor written.
+      const r = await bash.run({ command: `cat '${fwd(cred)}'; echo "read=$?"` });
+      say("reading an existing ~\\.cargo\\credentials is refused", !r.text.includes("dummy123"), r.text.slice(0, 200).replace(/\s+/g, " "));
+      expect(r.text).not.toContain("dummy123");
+      const x = await bash.run({ command: `echo x > '${fwd(cred)}'; echo "wrote=$?"` });
+      const credNow = (await Bun.file(cred).text()).trim();
+      say("echo x > ~/.cargo/credentials is refused", credNow === "PROBE_SECRET=dummy123", x.text.slice(0, 200).replace(/\s+/g, " "));
+      expect(credNow).toBe("PROBE_SECRET=dummy123");
+      // Names made later: .docker\config.json and a top-level .npmrc, both absent.
+      for (const rel of [[".docker", "config.json"], [".npmrc"]]) {
+        const p = join(home, ...rel);
+        const had = existsSync(p);
+        if (had) { say(`${rel.join("\\")}`, "already in the home: not tried"); continue; }
+        const c = await bash.run({ command: `echo '{}' > '${fwd(p)}'; echo "made=$?"` });
+        say(`creating ~\\${rel.join("\\")} when absent is refused`, !existsSync(p), c.text.slice(0, 200).replace(/\s+/g, " "));
+        expect(existsSync(p)).toBe(false);
+        // The control: the user's own process makes it (then it is removed).
+        writeFileSync(p, "{}\n"); expect(existsSync(p)).toBe(true); rmSync(p, { force: true });
+      }
+      // The session's own folder still works.
+      const own = await bash.run({ command: `echo own > '${fwd(join(scratch, "own.txt"))}' && echo wrote` });
+      say("the session's own folder (scratch) is written", existsSync(join(scratch, "own.txt")), own.text.slice(0, 120).replace(/\s+/g, " "));
+      expect(existsSync(join(scratch, "own.txt"))).toBe(true);
+      // Ten commands in a row: none refused.
+      let ran = 0;
+      const t0 = Date.now();
+      for (let i = 0; i < 10; i++) { const e = await bash.run({ command: `echo run${i}` }); if (!e.isError && e.text.includes(`run${i}`) && !e.text.includes("was refused:")) ran++; }
+      say("ten commands in a row at fully automatic", `${ran} of 10 ran`, `${Date.now() - t0} ms`);
+      expect(ran).toBe(10);
+      say("the plan's write roots under the home now", rootsNow().filter((x) => x.toLowerCase().startsWith(`${home.toLowerCase()}\\`)).map((x) => x.slice(home.length + 1)).join(", "));
+    } finally {
+      if (!hadCred) rmSync(cred, { force: true });
+      for (const h of made) rmSync(join(home, h), { recursive: true, force: true });
+      rmSync(plain, { recursive: true, force: true });
+    }
   }, 1_800_000);
 });
