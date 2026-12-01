@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
-import { allowsSafeForBindMode, childSandboxConfigFor, codeSessionProjectKeys } from "../../src/runtime-sdk/mode-options";
+import { allowsSafeForBindMode, childSandboxConfigFor, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine } from "../../src/runtime-sdk/mode-options";
 import { deniedWithAllows } from "../helpers/sandbox-glob";
 
 const temps: string[] = [];
@@ -132,5 +132,22 @@ describe("the allows a coding session sends for the machine's bind mode (allowsS
     // Elsewhere: every one.
     expect(allowsSafeForBindMode(allows, ["/repo"], "path-recheck")).toEqual(allows);
     for (const mode of ["descriptor", undefined] as const) expect(allowsSafeForBindMode(allows, ["/u/me"], mode)).toEqual(allows);
+  });
+});
+
+describe("what a session and `moss doctor` are told about the bind mode", () => {
+  test("homeAllowsLeftOut: in path-recheck with the user's home as the working directory, every allow; elsewhere none", () => {
+    const { h } = setup();
+    const own = { outputsDir: join(h, "outputs", "s_1"), runDir: join(h, "cache", "runs", "run-own") };
+    const parentOfHome = join(h, "..");
+    expect(homeAllowsLeftOut(h, parentOfHome, [], own, "path-recheck").length).toBeGreaterThan(0);
+    expect(homeAllowsLeftOut(h, parentOfHome, [], own, "descriptor")).toEqual([]);
+    expect(homeAllowsLeftOut(h, "/repo-elsewhere", [], own, "path-recheck")).toEqual([]);
+  });
+  test("sandboxBindModeLine names the mode and, for path-recheck, the cause", () => {
+    expect(sandboxBindModeLine("descriptor", "linux")).toContain("descriptor");
+    expect(sandboxBindModeLine("path-recheck", "linux")).toContain("older than 0.10.0");
+    expect(sandboxBindModeLine(undefined, "linux")).toContain("no bubblewrap");
+    expect(sandboxBindModeLine(undefined, "darwin")).toContain("Seatbelt");
   });
 });

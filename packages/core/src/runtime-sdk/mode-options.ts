@@ -1269,6 +1269,21 @@ export function allowsSafeForBindMode(allowRead: readonly string[], writableRoot
   return allowRead.filter((a) => { const parent = dirname(resolve(a)); return !roots.some((r) => parent === r || strictlyInside(parent, r)); });
 }
 
+/** The allows a coding session's sandbox leaves out on this machine (`allowsSafeForBindMode`): the folders its Bash
+ *  can't read here, said to the daemon's log at the spawn. */
+export function homeAllowsLeftOut(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}, mode: "descriptor" | "path-recheck" | undefined = linuxAllowBindModeHere()): string[] {
+  const all = codeSessionHomeDenyRead(home, cwd, extraDirs, own).allowRead;
+  const kept = new Set(allowsSafeForBindMode(all, [...(cwd ? [cwd] : []), ...extraDirs], mode));
+  return all.filter((a) => !kept.has(a));
+}
+
+/** `moss doctor`'s line: how this machine binds a sandbox allow inside a denied folder (agent runtime 0.0.95). */
+export function sandboxBindModeLine(mode: "descriptor" | "path-recheck" | undefined = linuxAllowBindModeHere(), platform: NodeJS.Platform = process.platform): string {
+  if (mode === "descriptor") return "descriptor (bubblewrap binds each allowed folder by its descriptor)";
+  if (mode === "path-recheck") return "path-recheck (bubblewrap older than 0.10.0: an allowed folder is bound by path and re-checked; one whose parent a coding session's working directory holds is left out)";
+  return platform === "linux" ? "none (no bubblewrap found)" : "not used here (macOS's Seatbelt matches each allow when it is read)";
+}
+
 /** R.3 I-4: the `.moss/` kinds a later session loads from ANY directory on its walk — the four protected
  *  item dirs and the agent definitions. */
 const ANY_DEPTH_PROJECT_KINDS: readonly string[] = [...PROTECTED_ITEM_DIRS, "agents"];

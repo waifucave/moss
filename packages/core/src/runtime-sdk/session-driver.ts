@@ -70,7 +70,7 @@ import { renderNoCredentialHint } from "./handoff";
 import { neutralSelectionRefusal, refusalDetailCategoryFor } from "./refusal-copy";
 import { legForNewSession, sessionLegOf, type SessionLeg } from "./leg";
 import { attachWinterSession } from "./messaging";
-import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, permissionModeFor } from "./mode-options";
+import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor } from "./mode-options";
 import { providerFor, rowForTag, testProviderNameFor, toolsRefusedFor } from "./provider-selection";
 import { splitTag, UNSTATED_TAG, isModelTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
 import { mossSessions } from "./sessions";
@@ -1364,7 +1364,13 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         );
       try {
         // The run folder is the session's own now: its Bash reads it, and no other run's (`codeSessionHomeDenyRead`).
-        if (runHome !== undefined) options.sandbox = childSandboxConfigFor(home, cwd, extraDirs, { outputsDir: deps.outDirOf(sessionId), runDir: runHome.dir });
+        if (runHome !== undefined) {
+          const own = { outputsDir: deps.outDirOf(sessionId), runDir: runHome.dir };
+          options.sandbox = childSandboxConfigFor(home, cwd, extraDirs, own);
+          // An allow left out on a machine that binds by path (`allowsSafeForBindMode`): said, with its cause.
+          const left = homeAllowsLeftOut(home, cwd, extraDirs, own);
+          if (left.length > 0) log(`session ${sessionId}: its Bash can't read ${left.join(", ")} on this computer: its bubblewrap is older than 0.10.0 (an allowed folder is bound by path), and a working directory contains MOSS's own folder, where a command could swap one before the mount`);
+        }
         // Native Code keeps its canonical SDK settings/permissions/hooks. A Cowork storage
         // registration is never authority to add an outer floor or host process broker.
         return runHome === undefined ? options : withRunHome(options, runHome);
