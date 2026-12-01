@@ -144,7 +144,7 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
       - name: rpmbuild, for the rpm
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends rpm
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -204,7 +204,7 @@ jobs:
           bun-version-file: .bun-version
 
       - name: apt-ftparchive and createrepo_c
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends apt-utils createrepo-c
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends apt-utils createrepo-c
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
