@@ -41,12 +41,13 @@ describe("homeDenyRead", () => {
     for (const p of ["outputs/s_9/r.md", "sdk/projects/-later/t.jsonl", "later/x"]) expect([p, denied(p)]).toEqual([p, true]);
   });
 
-  test("the home kept whole: no home deny and no allow, only the named denials and the extras", () => {
+  test("the home kept whole: no home deny and no allow; a name inside a kept folder isn't denied (as before), the extras are", () => {
     const h = temp("moss-home-whole-");
-    const r = homeDenyRead({ home: h, platform: "linux", keep: [h] });
+    const r = homeDenyRead({ home: h, platform: "linux", keep: [h], deny: [`${h}/x.json`] });
     expect(r.denyRead).not.toContain(h);
     expect(r.allowRead).toEqual([]);
-    expect(deniedWithAllows(r.denyRead, r.allowRead, join(h, "secrets.enc"), "linux")).toBe(true);
+    expect(deniedWithAllows(r.denyRead, r.allowRead, join(h, "secrets.enc"), "linux")).toBe(false);
+    expect(deniedWithAllows(r.denyRead, r.allowRead, join(h, "x.json"), "linux")).toBe(true);
     expect(deniedWithAllows(r.denyRead, r.allowRead, join(h, "work", "x"), "linux")).toBe(false);
   });
 
