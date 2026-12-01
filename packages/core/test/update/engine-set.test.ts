@@ -129,6 +129,17 @@ describe("an optional sidecar (Windows' moss-conpty.exe)", () => {
     expect(read(outside)).toBe("not the engine's");
   });
 
+  test.skipIf(process.platform === "win32")("the stale step does nothing when the engine's own folder is a link, not a plain folder", () => {
+    const home = homeOf();
+    const outside = join(root, `outside${n++}`);
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, "moss-conpty.exe"), "not the engine's");
+    mkdirSync(join(home, "bin"), { recursive: true });
+    symlinkSync(outside, join(home, "bin", "daemon"));
+    try { place(home, bundle("1.1.0", "new", "win32", ["moss-conpty.exe"]), { release: "1.1.0" }, "win32"); } catch { /* whatever the placement does through the link, the stale step must not */ }
+    expect(read(join(outside, "moss-conpty.exe"))).toBe("not the engine's");
+  });
+
   test("a removal that is followed by a failed swap is put back", () => {
     const home = homeOf();
     const daemon = join(home, "bin", "daemon");

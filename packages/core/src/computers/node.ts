@@ -29,7 +29,7 @@ import type { PluginRegistry } from "../contracts/plugin-registry";
 import { CloudComputers, FileCloudStateStore, type CloudAnswer, type CloudCard } from "./cloud";
 import { CloudPoint, leaseAuthority, pluginProviders, providerIds } from "./cloud-point";
 import { HoldRouter, serveHolds } from "./holds";
-import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type McpFields, type McpInstaller, type McpServerPlacement } from "./mcp";
+import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type McpFields, type McpInstaller, type McpRouterOptions, type McpServerPlacement } from "./mcp";
 import { botServer, kindServed, RemoteMcpListings, servedKinds, serveMcpList, type KnownMcpPlugin, type McpListing, type McpScope } from "./mcp-listing";
 import { FileMcpTicks, mcpTicksPath, type McpTicks } from "./mcp-ticks";
 import type { BotMcpServer } from "../runtime-sdk/turn-loop/servers";
@@ -78,8 +78,8 @@ export interface ComputerNodeOptions {
     fields: (server: string, session: string, tool: string) => McpFields;
     call: McpCaller;
     scratch: (session: string) => string;
-    /** The folder another computer's MCP results are saved in here (`McpRouterOptions.peerScratch`). */
-    peerScratch?: (device: string) => string;
+    /** Where another computer's MCP results are saved here (`McpRouterOptions.peerFiles`). */
+    peerFiles?: McpRouterOptions["peerFiles"];
     /** How a mirrored server installs here. Left out, Mirror ticks the server on this computer (`mcp-ticks.ts`),
      *  when its plugin is here. */
     install?: McpInstaller;
@@ -407,7 +407,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
         const l = remoteListing(server, tool);
         return l === undefined ? o.mcp!.fields(server, session, tool) : placementFields(remotePlacement(server), l.tools).fields;
       },
-      call: o.mcp.call, scratch: o.mcp.scratch, ...(o.mcp.peerScratch ? { peerScratch: o.mcp.peerScratch } : {}),
+      call: o.mcp.call, scratch: o.mcp.scratch, ...(o.mcp.peerFiles ? { peerFiles: o.mcp.peerFiles } : {}),
       ...(o.askUser ? { ask: o.askUser } : {}),
     })
     : undefined;

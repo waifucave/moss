@@ -163,7 +163,9 @@ export function placeEngine(home: string, src: EngineSource, copy: EngineCopy, p
   // An optional sidecar an earlier copy installed that this bundle doesn't carry: named exactly (the known optional names of
   // this OS, in the engine's own folder), never found by a pattern, and only a regular file (a link planted there is left).
   const carried = new Set(sidecars.map((s) => s.file));
-  const stale = engineSidecars(platform).filter((x) => x.optional === true && !carried.has(x.file)).map((x) => join(dirname(bin), x.file));
+  // Only when the engine's folder itself is a plain folder (not a link to somewhere else).
+  const binDirPlain = ((): boolean => { try { return lstatSync(dirname(bin)).isDirectory(); } catch { return false; } })();
+  const stale = !binDirPlain ? [] : engineSidecars(platform).filter((x) => x.optional === true && !carried.has(x.file)).map((x) => join(dirname(bin), x.file));
   const clear = (suffix: string): void => { for (const d of staged) rmSync(`${d}${suffix}`, { recursive: true, force: true }); };
   clear(".new");
   clear(".old");

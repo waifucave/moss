@@ -148,7 +148,7 @@ export function savedFileName(callId: string, i: number, c: McpContent): string 
  *  instead. A session's (lane XC's C, the review's should-fix 1): the folder and every file are judged first as that
  *  bot's own Write of each (`here`, one judgement for the call, its one card), then written under that judgement; with
  *  no judgement nothing is written. Anyone else's are part of the call that was approved; the fence still applies. */
-export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false): Promise<McpResult> {
+export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false, sink?: (name: string, file: { base64: boolean; data: string }) => void | Promise<void>): Promise<McpResult> {
   const out: McpContent[] = [];
   let i = 0;
   const files = (result.content ?? []).filter((c) => c.type === "image" || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
@@ -177,8 +177,12 @@ export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf
       continue;
     }
     folder ??= typeof folderOf === "string" ? folderOf : folderOf();
-    const path = `${folder.replace(/\/+$/, "")}/${savedFileName(callId, i++, c)}`;
-    await holder.write(path, file.base64 ? { encoding: "base64", data: file.data } : { encoding: "utf8", text: file.data }, call);
+    const saved = savedFileName(callId, i++, c);
+    const path = `${folder.replace(/\/+$/, "")}/${saved}`;
+    // With a `sink` the engine itself writes the file (another computer's, into its own folder, `bots/peer-files.ts`); else
+    // the holder does, judged by the fence.
+    if (sink !== undefined) await sink(saved, file);
+    else await holder.write(path, file.base64 ? { encoding: "base64", data: file.data } : { encoding: "utf8", text: file.data }, call);
     out.push({ type: "text", text: `Saved ${c.type === "image" ? "an image" : "a file"} to ${path}` });
   }
   return { ...result, content: out };
@@ -200,9 +204,10 @@ export interface McpRouterOptions {
   call: McpCaller;
   /** A session's scratch folder, a tree folder on this computer (§6.4; lane D). */
   scratch: (session: string) => string;
-  /** The folder another computer's results are saved in here, one per paired device, made by the engine from the device
-   *  alone: a peer frame's session id never picks a folder (`serveHere`). */
-  peerScratch?: (device: string) => string;
+  /** Where another computer's results are saved here when its call names no folder: one folder per paired device, made by
+   *  the engine from the device alone and written only by it (`bots/peer-files.ts`); a peer frame's session id never picks
+   *  a folder (`serveHere`). */
+  peerFiles?: (device: string) => { folder: string; write: (name: string, file: { base64: boolean; data: string }) => void | Promise<void> };
   /** Shows the user another computer's card where its level needs their answer (R1). */
   /** This computer's fencing token, on every call it asks of another (`fencing.ts`). */
   fence?: ActFence;
@@ -305,13 +310,14 @@ export class McpRouter {
     if (field !== undefined) delete input[field];
     if (saveTo && this.#o.tree.resolve(saveTo).computer !== self) throw new ContractError("invalid", `${saveTo} isn't on ${self}`);
     const result = await this.#o.call({ server: name.server, tool: name.tool, input, as: p.as, session: p.session, signal: p.signal });
-    // The peer's own folder here, from its device: the session id in its frame is the PEER's claim and never names a local
-    // session's scratch folder.
-    const peerFolder = (): string => {
-      if (p.as.kind !== "peer" || this.#o.peerScratch === undefined) throw new ContractError("refused", "this computer has no folder for another computer's files, so none was saved");
-      return this.#o.peerScratch(p.as.device);
+    // With no `saveTo`: the peer's own folder here, from its device (the session id in its frame is the PEER's claim and never
+    // names a local session's folder), written by the engine and by no one else.
+    let own: ReturnType<NonNullable<McpRouterOptions["peerFiles"]>> | undefined;
+    const peerOwn = () => {
+      if (p.as.kind !== "peer" || this.#o.peerFiles === undefined) throw new ContractError("refused", "this computer has no folder for another computer's files, so none was saved");
+      return (own ??= this.#o.peerFiles(p.as.device));
     };
-    const saved = await saveFiles(this.#o.holder, result, () => saveTo ?? peerFolder(), p.callId, p.as);
+    const saved = await saveFiles(this.#o.holder, result, () => saveTo ?? peerOwn().folder, p.callId, p.as, undefined, false, saveTo === undefined ? (name, file) => peerOwn().write(name, file) : undefined);
     return { output: saved, isError: saved.isError === true };
   }
 }

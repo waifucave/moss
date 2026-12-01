@@ -464,6 +464,8 @@ describe("MCP tools across computers", () => {
     const servers = new Map([["blender", blender], ["figma", figma], ["sketch", figma]]);
     // `sketch`'s tool has a saveTo of its own, so the router's folder field is mossSaveTo for it.
     const ownSaveTo = [{ name: "x", inputSchema: { type: "object" as const, properties: { saveTo: { type: "string" } } } }];
+    // What the engine saved for another computer's call (its own folder, written by the engine, not through the holder).
+    const peerSaved = new Map<string, string>();
     const { studio, laptop } = await two({
       levels: { Laptop1: "automatic" },
       extra: {
@@ -472,7 +474,7 @@ describe("MCP tools across computers", () => {
           fields: (s) => placementFields(servers.get(s)!, s === "sketch" ? ownSaveTo : [{ name: "x", inputSchema: { type: "object" } }]).fields,
           call: host(name),
           scratch: () => `home/${name}/scratch`,
-          peerScratch: () => `home/${name}/scratch`,
+          peerFiles: () => ({ folder: `home/${name}/scratch`, write: (n: string, f: { base64: boolean; data: string }) => { peerSaved.set(`${name}/${n}`, f.data); } }),
         }),
       },
     });
@@ -482,7 +484,7 @@ describe("MCP tools across computers", () => {
     expect(calls).toEqual(['Laptop1 blender.Render {"scene":"a"} as peer']);
     expect(r.result.content[0]).toEqual({ type: "text", text: "done on Laptop1" });
     expect(r.result.content[1]).toEqual({ type: "text", text: "Saved an image to home/Laptop1/scratch/call_1-0.png" });
-    expect(readFileSync(join(laptop.home, "scratch", "call_1-0.png"), "base64")).toBe(PNG);
+    expect(peerSaved.get("Laptop1/call_1-0.png")).toBe(PNG);
     // The field is required, and checked against the live list.
     expect(await code(studio.node.mcp!.run("blender", "Render", { scene: "a" }, ctx))).toBe("invalid");
     expect(await code(studio.node.mcp!.run("blender", "Render", { scene: "a", computer: "Desktop9" }, ctx))).toBe("invalid");

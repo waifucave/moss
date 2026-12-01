@@ -54,7 +54,8 @@ import { mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { seedMemory } from "./memory";
 import { sweepOwnTempFiles } from "../fence/own-files";
-import { botPaths, botStateFile, homeTreePath, peerScratchDir, sessionScratchDir, type BotPaths } from "./paths";
+import { botPaths, botStateFile, homeTreePath, peerFilesDir, sessionScratchDir, type BotPaths } from "./paths";
+import { ensurePeerFolder, writePeerFile } from "./peer-files";
 import { outdirPath } from "../sessions/outdir";
 import { botEntries, loadPluginBot, type PluginBot } from "./plugin-bot";
 import { parseUserLayerPatch, userLayerFields, UserLayerStore, type UserLayer, type UserLayerField } from "./user-layer";
@@ -460,14 +461,14 @@ export class BotService {
     return tree;
   }
 
-  /** The folder another computer's MCP results are saved in here (made if missing), as a folder-tree path: one per paired
-   *  device, derived from the device alone (`peerScratchDir`), never a session's scratch. */
-  peerScratchFor(device: string): string {
-    const dir = peerScratchDir(this.#o.home, device);
+  /** Where another computer's MCP results are saved here: its folder in `<MOSS home>/peer-files/` (made if missing, written
+   *  only by the engine, never a session's scratch), as a folder-tree path, with the way to write a file into it. */
+  peerFilesFor(device: string): { folder: string; write: (name: string, file: { base64: boolean; data: string }) => void } {
+    const dir = peerFilesDir(this.#o.home, device);
     const tree = homeTreePath({ userHome: this.#o.userHome ?? homedir(), computer: this.#o.computer, dir });
     if (tree === undefined) throw new ContractError("invalid", "this computer can't save another computer's files here");
-    mkdirSync(dir, { recursive: true });
-    return tree;
+    const real = ensurePeerFolder(this.#o.home, device);
+    return { folder: tree, write: (name, file) => writePeerFile(real, name, file) };
   }
 
   get paused(): boolean {

@@ -42,10 +42,16 @@ export function sessionScratchDir(home: string, session: { id: string; bot?: str
   return session.bot === undefined ? join(home, "scratch", "_", sessionFileStem(session.id)) : botPaths(home, session.bot).scratch;
 }
 
-/** Where another computer's MCP results are saved here: `<home>/scratch/_/peer-<hash of its device id>/`, made by the engine
- *  for that paired device alone and never taken from a frame's session id (a hash, so no device id is a path). */
-export function peerScratchDir(home: string, device: string): string {
-  return join(home, "scratch", "_", `peer-${createHash("sha256").update(device).digest("hex").slice(0, 24)}`);
+/** `<home>/peer-files`: what another computer's tool calls saved here. Written only by the engine (`bots/peer-files.ts`):
+ *  the MOSS home is write-denied to every bot, tool and peer call. */
+export function peerFilesRoot(home: string): string {
+  return join(home, "peer-files");
+}
+
+/** One paired device's folder in it: `peer-<24 hex of sha256(device id)>`, made by the engine from the device alone (a hash,
+ *  so no device id is ever a path, and never a session's id). */
+export function peerFilesDir(home: string, device: string): string {
+  return join(peerFilesRoot(home), `peer-${createHash("sha256").update(device).digest("hex").slice(0, 24)}`);
 }
 
 /** A folder of this computer as a folder-tree path (§9.1): `home/<Computer>/` and its place under the user's home

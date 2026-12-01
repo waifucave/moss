@@ -106,7 +106,7 @@ import type { BotSessionContext } from "./bots/service";
 import { answerKeyMethods, brokerCardOpener } from "./devices/rpc";
 import { mayStartSessions } from "./contracts/device-registry";
 import type { FileDeviceRegistry } from "./devices/registry";
-import { PeerScratchKeeper } from "./bots/peer-scratch-keeper";
+import { PeerFilesKeeper } from "./bots/peer-files";
 import { agentDefinitionOf, GLOSSARY_TOOL_NAME } from "./runtime-sdk/turn-loop/glossary";
 import { partsServe } from "./runtime-sdk/turn-loop/only-backends";
 import { AgentStarts, agentStartPolicy } from "./agents/start-policy";
@@ -4159,7 +4159,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // starts with the parts, after the links), so a key registered on the app's first tries is in place before any card.
   // A replacement (a hand-over from the current key) shows its change card on the parts' broker once it is up.
   let ownDevices: FileDeviceRegistry | undefined;
-  let peerScratchKeeper: PeerScratchKeeper | undefined;
+  let peerFilesKeeper: PeerFilesKeeper | undefined;
   // Lane RT: one answer key per (device, program) (`device.programKey.set`); MOSS Code's is the device's single key.
   const programKeys = new ProgramKeyTable({
     file: join(dirs.home, "devices", "program-keys.json"),
@@ -4264,10 +4264,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (bots === undefined) throw new ContractError("not_found", "the bot side isn't running here");
       return bots.scratchFor(session);
     },
-    peerScratch: (device: string) => {
+    peerFiles: (device: string) => {
       const bots = daemonParts?.bots?.bots;
       if (bots === undefined) throw new ContractError("not_found", "the bot side isn't running here");
-      return bots.peerScratchFor(device);
+      return bots.peerFilesFor(device);
     },
   });
   // B-M2: the plugin registry and the plugin host start once the store answers, whatever the links do (a Mac with no
@@ -5120,8 +5120,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     daemonParts = undefined;
     activityTracker?.stop();
     activityTracker = undefined;
-    peerScratchKeeper?.stop();
-    peerScratchKeeper = undefined;
+    peerFilesKeeper?.stop();
+    peerFilesKeeper = undefined;
     stopFeedEvents();
     // The plugins' hooks went with the bot side: an in-process delegation still running is refused until they're back.
     agentTurnHooks = undefined;
@@ -5267,9 +5267,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       onRegistry: (r) => {
         ownDevices = r;
         // What paired computers' tool calls saved here stays small: swept at start and slowly after, and an unpaired computer's folder goes.
-        peerScratchKeeper?.stop();
-        peerScratchKeeper = new PeerScratchKeeper({ home: mossHome, log: (line) => console.error(line) });
-        peerScratchKeeper.start(r);
+        peerFilesKeeper?.stop();
+        peerFilesKeeper = new PeerFilesKeeper({ home: mossHome, log: (line) => console.error(line) });
+        peerFilesKeeper.start(r);
       },
       // MOSS's and the host's answer keys, to the paired computers (lane XC): a yes pressed in either counts there.
       programKeys,
