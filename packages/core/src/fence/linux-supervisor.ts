@@ -687,9 +687,8 @@ export function translateMagic(path: string, tid: number): MagicTarget | null {
   // creating open of anything else under `/proc/self` is refused: `root`, `cwd`, `fd/N/...`, `task/*/{cwd,root,exe,fd,map_files,ns}`, `map_files/*`, `exe` are magic links into the CALLER's
   // root, working folder and open folders, and the supervisor's `O_NOFOLLOW` covers only the last component. A list fails closed where a structural rule would fail open on a new kernel's link.
   if (/^\/(?:oom_score_adj|oom_adj|comm|coredump_filter|timerslack_ns|uid_map|gid_map|projid_map|setgroups|autogroup|clear_refs|sched|loginuid|attr\/(?:current|exec|fscreate|keycreate|sockcreate|prev))$/.test(rest)) return { kind: "proc", path: `/proc/${tid}${rest}` };
-  // Another thread of the caller's own process: the number is in the CALLER's pid namespace, so the path goes through the caller's own /proc (`@NSPID@` is its process's number there).
-  const task = /^\/task\/(\d{1,9})\/(comm|attr\/(?:current|exec|fscreate|keycreate|sockcreate|prev))$/.exec(rest);
-  if (task !== null) return { kind: "proc", path: `/proc/${tid}/root/proc/@NSPID@/task/${task[1]}/${task[2]}` };
+  // `task/<tid>/...` is NOT served for a creating open: it would need a path through the caller's own root (`/proc/<tid>/root/...`), resolved as a string in a mount tree the caller can
+  // reshape (a planted link in its own `/proc`). Non-creating writes to it are continued, so only a shell redirect to another thread's comm is refused.
   return { kind: "refuse" };
 }
 
@@ -707,14 +706,7 @@ function performMagic(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
   const f = Number(flags & 0xffffffffn);
   const cloexec = (f & O_CLOEXEC) !== 0;
   if (t.kind === "proc") {
-    let path = t.path;
-    if (path.includes("@NSPID@")) {
-      // `NSpid:` lists the process's number in each pid namespace, outermost first: the last is the caller's own view.
-      let ns: string | null = null;
-      try { for (const line of readFileSync(`/proc/${n.pid}/status`, "utf8").split("\n")) if (line.startsWith("NSpid:")) ns = line.split(/\s+/).filter((x) => x !== "").pop() ?? null; } catch { /* gone */ }
-      if (ns === null || !/^\d+$/.test(ns)) return VERDICT_DENY;
-      path = path.replace("@NSPID@", ns);
-    }
+    const path = t.path; // only ever `/proc/<tid>/<plain name>` in the supervisor's own procfs: no component of it comes from the caller
     const fd = Number(lib.openat(AT_FDCWD, bufOf(path), (f | O_NOFOLLOW) >>> 0, mode));
     return fd < 0 ? verdictErr(errNo(lib)) : injectFd(lib, listener, n.id, fd, cloexec);
   }

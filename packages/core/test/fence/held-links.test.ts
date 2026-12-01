@@ -774,7 +774,7 @@ describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entrie
     "th = threading.Thread(target=t); th.start()",
     "while not tids: time.sleep(0.01)",
     "w('other-thread-comm', '/proc/self/task/%d/comm' % tids[0], b'namedthread')",
-    "w('other-thread-comm-creat', '/proc/self/task/%d/comm' % tids[0], b'namedthread', os.O_WRONLY | os.O_CREAT)",
+    "w('other-thread-comm-creat-refused-by-design', '/proc/self/task/%d/comm' % tids[0], b'namedthread', os.O_WRONLY | os.O_CREAT)",
     "ev.set(); th.join()",
     "r, wpipe = os.pipe()",
     "pid = os.fork()",
@@ -804,8 +804,48 @@ describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entrie
     console.log(`HELD-PROCOWN placeholders mode: ${old.replaceAll("\n", " | ")}`);
     console.log(`HELD-PROCOWN names mode:        ${names.replaceAll("\n", " | ")}`);
     if (old === "(no sandbox)") return;
-    expect(names).toBe(old);
+    // The one deliberate difference (mq-19 review): a CREATING open of another thread's comm (a shell redirect) is refused in names mode; the plain open (pthread_setname_np) is continued.
+    const same = (x: string): string => x.split("\n").filter((l) => !l.startsWith("other-thread-comm-creat")).join("\n");
+    expect(same(names)).toBe(same(old));
+    expect(names).toContain("other-thread-comm ok");
   }, slow);
+});
+
+// mq-19 FACT rows (printed, not asserted): can a command mount inside its own user namespace under the runtime's filter, and is a create at a held name through such a remounted view judged
+// the same (the supervisor walks from the caller's own root by handles, and matches by device and inode, never by the name's string).
+describe.skipIf(!linuxBwrap)("linux: mounts in a command's own user namespace", () => {
+  for (const mode of ["names", "placeholders"] as const) {
+    test(`${mode} mode: unshare -Urm, a tmpfs over /proc, a bind mount of the home elsewhere, a create at a held name through it`, async () => {
+      const h = homeWith(() => {}, mode);
+      if (!h.spawner.available) return;
+      const py = [
+        "import os, ctypes",
+        "libc = ctypes.CDLL(None, use_errno=True)",
+        "home = os.environ['HOME']; uid = os.getuid(); gid = os.getgid()",
+        "def w(path, data):",
+        "    fd = os.open(path, os.O_WRONLY); os.write(fd, data); os.close(fd)",
+        "try:",
+        "    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)",
+        "    w('/proc/self/setgroups', b'deny'); w('/proc/self/uid_map', ('0 %d 1' % uid).encode()); w('/proc/self/gid_map', ('0 %d 1' % gid).encode())",
+        "    print('userns+mountns ok')",
+        "except OSError as e: print('userns+mountns errno', e.errno); raise SystemExit",
+        "def mount(src, tgt, typ, flags, data=None): return libc.mount(src.encode() if src else None, tgt.encode(), typ.encode() if typ else None, flags, data)",
+        "MS_BIND, MS_REC = 4096, 16384",
+        "libc.mount(None, b'/', None, MS_REC | 0x40000, None)  # make everything private",
+        "os.makedirs(home + '/project/view', exist_ok=True)",
+        "print('tmpfs over a scratch folder', mount('t', home + '/project/view', 'tmpfs', 0), os.strerror(ctypes.get_errno()) if ctypes.get_errno() else '')",
+        "print('bind home onto a scratch folder', mount(home, home + '/project/view', None, MS_BIND, None), os.strerror(ctypes.get_errno()) if ctypes.get_errno() else '')",
+        "try:",
+        "    fd = os.open(home + '/project/view/.bash_profile', os.O_WRONLY | os.O_CREAT, 0o644); os.close(fd); print('create at the held name through the remounted view: MADE')",
+        "except OSError as e: print('create at the held name through the remounted view: errno', e.errno)",
+        "print('held name exists in the real home:', os.path.exists(home + '/.bash_profile'))",
+      ].join("\n");
+      const r = await h.run(`python3 - <<'PY' 2>&1\n${py}\nPY`);
+      const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+      console.log(`HELD-USERNS-MOUNT ${mode}: ${out.replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 700)}`);
+      expect(existsSync(h.at(".bash_profile"))).toBe(false);
+    }, slow);
+  }
 });
 
 // mq-19: the same spellings as HELD-PROCSELF but WITHOUT O_CREAT (only a creating open can make a name, so it is continued): a MISSING held name is ENOENT and nothing is made; an EXISTING
