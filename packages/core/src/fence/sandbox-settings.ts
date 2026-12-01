@@ -28,7 +28,7 @@ import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmdirSyn
 import { posix, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
-import { BOT_READ_DENIED, HOME_PATH_FOLDERS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
+import { BOT_READ_DENIED, HOME_PATH_FOLDERS, NUGET_LOWERCASE_SPELLINGS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
 import { gitRunLaterPlaces, pathClass } from "../approvals/ordinary-paths";
 import { FIXED_PATH_FOLDERS } from "../approvals/held-folders";
 import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";
@@ -249,7 +249,9 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
   // The secret places are never changed either (a Write or an Edit there is refused the same way), nor read.
-  const secrets = secretReadPlaces(os, o.userHome).map((p) => p.path);
+  const secrets = [...secretReadPlaces(os, o.userHome).map((p) => p.path),
+    // NuGet's lowercase user-config spellings, a file of their own on Linux only (contracts/fence.ts).
+    ...(os === "linux" ? NUGET_LOWERCASE_SPELLINGS.map((rel) => posix.join(o.userHome, ...rel.split("/"))) : [])];
   // What's held under each root, under the folders only (a root that is a file holds nothing: `realNonFolder`).
   const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [] }), ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing

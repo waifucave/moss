@@ -381,7 +381,9 @@ export function profileDigest(home: string, zdotdirs: readonly string[], st: typ
     h.update(`${p}\0`);
     if (s === undefined) { h.update("-\0"); continue; }
     if (s.isDirectory()) { h.update("dir\0"); continue; }
-    if (s.size > 1_000_000) { h.update(`big:${s.ino}:${s.size}:${s.mtimeMs}\0`); continue; }
+    // Only a regular file is read (the security reviewer on 064e04fe2: a FIFO or a link to /dev/stdin has size 0 and
+    // a read would block the engine); anything else, and anything over 1 MB, counts by its stamp.
+    if (!s.isFile() || s.size > 1_000_000) { h.update(`stamp:${s.ino}:${s.size}:${s.mtimeMs}\0`); continue; }
     try { h.update(readFileSync(p)); } catch { h.update(`unread:${s.ino}:${s.size}:${s.mtimeMs}`); }
     h.update("\0");
   }
@@ -391,7 +393,7 @@ const realStat = {
   // Followed (a start file kept as a link to a dotfiles folder: its target's change counts; the fence holds the target
   // too) and the link itself (a link pointed elsewhere counts).
   stat(p: string) {
-    try { const s = statSync(p); const l = lstatSync(p); return { ino: s.ino, size: s.size, mtimeMs: Math.max(s.mtimeMs, l.mtimeMs), ctimeMs: Math.max(s.ctimeMs, l.ctimeMs), isDirectory: () => s.isDirectory() }; } catch { return undefined; }
+    try { const s = statSync(p); const l = lstatSync(p); return { ino: s.ino, size: s.size, mtimeMs: Math.max(s.mtimeMs, l.mtimeMs), ctimeMs: Math.max(s.ctimeMs, l.ctimeMs), isDirectory: () => s.isDirectory(), isFile: () => s.isFile() }; } catch { return undefined; }
   },
   list(p: string) { try { return readdirSync(p); } catch { return []; } },
 };

@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
-import { autoRunEntries, CREDENTIAL_FILES, NUGET_CONFIG_SPELLINGS, nugetConfigHoldsCredentials, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
+import { autoRunEntries, CREDENTIAL_FILES, NUGET_CONFIG_SPELLINGS, nugetConfigHoldsCredentials, nugetConfigSpellings, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
 import { forgetPlaces, secretPlaceOf, secretPlacesUnder, SKIPPED_NOTE } from "../../src/fence/secret-reads";
@@ -135,12 +135,21 @@ describe("NuGet's user config on macOS and Linux: always write-held, read-denied
   test("every spelling is on the run-later list (a command never writes it), whatever it holds (the security reviewer's blocker 2)", () => {
     for (const os of ["macos", "linux"] as const) {
       const entries = autoRunEntries(os, "/h");
-      for (const rel of NUGET_CONFIG_SPELLINGS) {
+      for (const rel of nugetConfigSpellings(os)) {
         const e = entries.find((x) => x.path === join("/h", ...rel.split("/")));
         expect([os, rel, e?.file]).toEqual([os, rel, /\.config$/i.test(rel)]);
       }
     }
     expect(NUGET_CONFIG_SPELLINGS).toEqual(expect.arrayContaining([".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".nuget/config"]));
+    // Where the file system folds case (macOS, Windows) the lowercase spelling IS NuGet.Config: listed once, never twice,
+    // and no fenced item or secret place differs from another only by case there.
+    for (const os of ["macos", "windows"] as const) {
+      expect(nugetConfigSpellings(os)).not.toContain(".nuget/NuGet/nuget.config");
+      for (const paths of [autoRunEntries(os, "/h").map((e) => e.path), secretReadPlaces(os, "/h").map((x) => x.path)]) {
+        const folded = paths.map((p) => p.toLowerCase());
+        expect([os, folded.filter((p, i) => folded.indexOf(p) !== i)]).toEqual([os, []]);
+      }
+    }
   });
 
   test("no file, the SDK's default file, each credential element, an unreadable file, a huge file", () => {

@@ -774,6 +774,12 @@ export const SHELL_FILES = [
   ".bash_logout", ".cshrc", ".tcshrc", ".login", ".kshrc", ".inputrc",
 ] as const;
 
+/** The version managers' files a shell start file sources (macOS and Linux), home-relative. */
+export const VERSION_MANAGER_SOURCED: readonly string[] = [
+  ".nvm/nvm.sh", ".nvm/bash_completion", ".sdkman/bin/sdkman-init.sh", ".asdf/asdf.sh", ".rvm/scripts/rvm",
+  ...["miniconda3", "anaconda3", ".conda", "miniforge3", "mambaforge"].map((h) => `${h}/etc/profile.d/conda.sh`),
+];
+
 /** Folders and files under `.config` that a shell, an editor or a tool runs from, on every OS. */
 const CONFIG_RUN_LATER = [
   ["fish"], ["zsh"], ["nushell"], ["nvim"], ["tmux"], ["git"], ["pip"],
@@ -832,7 +838,11 @@ export function moreRunLater(os: Os, f: (...parts: string[]) => void, d: (...par
   // `globalPackagesFolder` a command plants there is where the person's next `dotnet restore` takes MSBuild code from.
   // Held whether or not it holds a credential (its READ rule is `nugetConfigHoldsCredentials`'s). The lowercase name and
   // the `config` folders: NuGet's documented and case-sensitive spellings (NUGET_CONFIG_SPELLINGS).
-  for (const rel of NUGET_CONFIG_SPELLINGS) (/\.config$/i.test(rel) ? f : d)(...rel.split("/"));
+  for (const rel of nugetConfigSpellings(os)) (/\.config$/i.test(rel) ? f : d)(...rel.split("/"));
+  // The files a start file SOURCES from the version managers (the security reviewer on 064e04fe2): a line a command
+  // appends there runs in the person's next terminal and at the engine's next start. Only the files, never the folders
+  // (`.nvm/versions` and `.sdkman/candidates` stay writable: `nvm install` and `sdk install` write there, never these).
+  if (os !== "windows") for (const rel of VERSION_MANAGER_SOURCED) f(...rel.split("/"));
   // Cloud, container and database tools whose config names a program that runs (credential_process, credential helpers, exec plugins, a pager).
   f(".aws", "config"); f(".docker", "config.json"); d(".docker", "cli-plugins"); f(".kube", "config");
   f(".gnupg", "gpg-agent.conf"); f(".my.cnf");
@@ -991,6 +1001,15 @@ const nugetSeen = new Map<string, { stamp: string; holds: boolean }>();
  *  `~/.config/NuGet/config/*.config` (5.7 and later), and `NuGetDefaults.Config` in `$XDG_DATA_HOME` (its package
  *  sources; `~/.local/share`, and `~/.local/share/NuGet` until a runner settles which one NuGet reads). The lowercase `nuget.config` is NOT in that page (a case-sensitive file system): held
  *  anyway, unverified. */
+/** The lowercase spellings: a file of their own only on a case-sensitive file system (Linux). Never fenced items of
+ *  their own: the fence's check folds case on every system, so `NuGet.Config`'s item already refuses them for the file
+ *  tools, and a second item naming the same file folded would be named twice (the fence conformance). On Linux a bot's
+ *  shell write-denies them by their own spelling (`botSandboxSettings`). */
+export const NUGET_LOWERCASE_SPELLINGS: readonly string[] = [".nuget/NuGet/nuget.config", ".config/NuGet/nuget.config"];
+/** NuGet's spellings as fenced items (every system): without the lowercase ones. */
+export function nugetConfigSpellings(_os: Os): readonly string[] {
+  return NUGET_CONFIG_SPELLINGS.filter((p) => !NUGET_LOWERCASE_SPELLINGS.includes(p));
+}
 export const NUGET_CONFIG_SPELLINGS: readonly string[] = [
   ".nuget/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".config/NuGet/NuGet.Config", ".config/NuGet/nuget.config",
   ".nuget/config", ".config/NuGet/config", ".local/share/NuGetDefaults.Config", ".local/share/NuGet/NuGetDefaults.Config",
@@ -1056,10 +1075,14 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
   { path: ".m2/settings-security.xml", cls: "a package registry's token" },
   // NuGet's user config: on Windows always; on macOS and Linux only when it holds a credential (`nugetConfigHoldsCredentials`).
   // Its WRITE hold is the run-later list's, whatever it holds.
-  ...NUGET_CONFIG_SPELLINGS.flatMap((path): SecretPlace[] => [
-    { path, cls: "a package registry's token", os: ["windows"] },
-    { path, cls: "a package registry's token", os: ["macos", "linux"], when: nugetConfigHoldsCredentials },
-  ]),
+  ...NUGET_CONFIG_SPELLINGS.flatMap((path): SecretPlace[] => {
+    // A spelling that differs only by case is the same file where the file system folds case (macOS, Windows): Linux only.
+    const linuxOnly = NUGET_LOWERCASE_SPELLINGS.includes(path);
+    return [
+      ...(linuxOnly ? [] : [{ path, cls: "a package registry's token", os: ["windows"] } satisfies SecretPlace]),
+      { path, cls: "a package registry's token", os: linuxOnly ? ["linux"] : ["macos", "linux"], when: nugetConfigHoldsCredentials },
+    ];
+  }),
   { path: ".terraformrc", cls: "cloud credentials" },
   { path: "Library/Application Support/pip/pip.conf", cls: "a package registry's token", os: ["macos"] },
   // Windows: the same tools' places in AppData and the profile (srt-win's own protected list holds some of them for a

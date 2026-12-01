@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildMandatoryFloorProfile } from "@waifucave/clover-agent-sdk";
 import { MossFence } from "../../src/fence/fence";
-import { KEPT_FOLDER_PIN, sandboxEnvOf, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
+import { botSandboxSettings, KEPT_FOLDER_PIN, sandboxEnvOf, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { darwinDescribe } from "../helpers/darwin-only";
 
 const HOME = "/home/me";
@@ -243,5 +243,17 @@ describe("the runtime's stores, refused to a bot everywhere (BOT_READ_DENIED)", 
       const denied = !readable(fs, f) || fs.denyRead!.some((d) => d.includes("*") && new RegExp(`^${d.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`).test(f));
       expect([rel, denied]).toEqual([rel, true]);
     }
+  });
+});
+
+// NuGet's lowercase user-config spelling is a file of its own on Linux only: no fenced item (the fence's check folds
+// case), so a Linux bot's shell write-denies it by that spelling itself; macOS and Windows have no such second entry.
+describe("NuGet's lowercase spelling, in a bot's shell", () => {
+  test("Linux: denied by its own spelling; macOS: only NuGet.Config's", () => {
+    const pol = { allowWrite: ["/U/me"], denyWrite: [], denyRead: [] } as never;
+    const linux = botSandboxSettings(pol, { mossHome: "/U/me/.moss", userHome: "/U/me", level: "automatic", os: "linux", ownFolders: [], pathFolders: [] } as never).filesystem?.denyWrite ?? [];
+    expect(linux).toEqual(expect.arrayContaining(["/U/me/.nuget/NuGet/nuget.config", "/U/me/.config/NuGet/nuget.config"]));
+    const mac = botSandboxSettings(pol, { mossHome: "/U/me/.moss", userHome: "/U/me", level: "automatic", os: "macos", ownFolders: [], pathFolders: [] } as never).filesystem?.denyWrite ?? [];
+    expect(mac).not.toContain("/U/me/.nuget/NuGet/nuget.config");
   });
 });

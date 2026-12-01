@@ -163,6 +163,17 @@ describe("the re-run only when a start file changed (the security reviewer's blo
     expect(runs).toBe(2);
   });
 
+  test.skipIf(process.platform === "win32")("the content hash reads regular files only: a start file that is a FIFO never blocks it", () => {
+    const home = temp();
+    expect(Bun.spawnSync(["/usr/bin/mkfifo", join(home, ".zshrc")]).exitCode).toBe(0);
+    writeFileSync(join(home, ".bashrc"), "true\n");
+    const t0 = Date.now();
+    const a = profileDigest(home, []);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    appendFileSync(join(home, ".bashrc"), "# edited\n");
+    expect(profileDigest(home, [])).not.toBe(a);
+  });
+
   test("the LAST marker block is the answer (MOSS prints its own last); answers only grow within a run", async () => {
     const early = answer({ JAVA_HOME: "/fake" }, "/fake/bin");
     const real = answer({ JAVA_HOME: "/opt/jdk" }, "/a/bin:/usr/bin");
