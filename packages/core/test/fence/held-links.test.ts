@@ -257,6 +257,13 @@ function homeWith(prepare: (at: (...p: string[]) => string) => void) {
   return { home, at, run, spawner };
 }
 
+// What the fence made in an empty home BEFORE lane MQ's audit (the tip's lists, measured: macOS 43 empty folders; Linux 48 folders and 21 empty files). The entries the audit
+// added make nothing: one ordinary command may leave no name outside this set.
+const TIP_MADE: Record<string, readonly string[]> = {
+  macos: [".config/", ".clover/", ".clover/cache/", ".clover/sdk/", ".clover/sdk/cache/", ".norma/", ".norma/cache/", ".norma/sdk/", ".norma/sdk/cache/", ".gnupg/", ".local/", ".bun/", "Library/", "Library/Application Support/", "Library/Application Support/MOSS Code Dev/", "Library/Application Support/Clover/", "Library/Application Support/iTerm2/", "Library/Application Support/iTerm2/Scripts/", "Library/Application Support/Clover Dev/", "Library/Application Support/MOSS Code/", "Library/Preferences/", "Library/Workflows/", "Library/Workflows/Applications/", "Library/LaunchAgents/", ".cargo/", ".winter-dev/", ".winter-dev/cache/", ".winter-dev/sdk/", ".winter-dev/sdk/cache/", ".winter/", ".winter/cache/", ".winter/sdk/", ".winter/sdk/cache/", ".norma-dev/", ".norma-dev/cache/", ".norma-dev/sdk/", ".norma-dev/sdk/cache/", ".gradle/", ".clover-dev/", ".clover-dev/cache/", ".clover-dev/sdk/", ".clover-dev/sdk/cache/", ".oh-my-zsh/"],
+  linux: [".zshrc.d/", ".config/", ".config/hypr/", ".config/autostart-scripts/", ".config/autostart/", ".config/mimeapps.list", ".config/nvim/", ".config/systemd/", ".config/plasma-workspace/", ".config/plasma-workspace/shutdown/", ".config/plasma-workspace/env/", ".config/sway/", ".config/nushell/", ".config/pip/", ".config/tmux/", ".config/i3/", ".config/zsh/", ".config/openbox/", ".config/fish/", ".config/environment.d/", ".config/git/", ".pam_environment", ".vim/", ".gnupg/", ".gnupg/dirmngr.conf", ".gnupg/gpg-agent.conf", ".gnupg/gpg.conf", "bin/", ".bashrc", ".git-templates/", ".zshrc", ".local/", ".local/bin/", ".local/lib/", ".local/share/", ".local/share/systemd/", ".local/share/systemd/user/", ".local/share/applications/", ".xsessionrc", ".bun/", ".bun/bin/", ".zprofile", ".logout", ".bunfig.toml", ".ipython/", "Library/", "Library/Python/", ".xprofile", ".npmrc", ".emacs.d/", ".cargo/", ".cargo/bin/", ".cargo/config", ".cargo/config.toml", ".bash_aliases", ".zshenv", ".pip/", ".ssh/", ".profile", ".gradle/", ".gradle/init.d/", ".i3/", ".profile.d/", ".oh-my-zsh/", ".oh-my-zsh/custom/", ".gitconfig", ".bashrc.d/", ".zlogin", ".zlogout"],
+};
+
 describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes for new names`, () => {
   test("only existing targets: the folder holding them stays open; a dangling link's missing target, or a chain's middle hop, freezes its folder, and the refusal says why", async () => {
     const plain = homeWith((at) => {
@@ -309,10 +316,13 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
     expect(wrote(r)).toBe(true);
     const added = list(h.home).filter((x) => !before.has(x) && x !== "project/made.txt");
     console.log(`HELD-PLACEHOLDERS ${here}: a command that wrote one project file left ${added.length} other names in the home: ${JSON.stringify(added)}`);
+    const tip = new Set(TIP_MADE[here] ?? []);
     for (const a of added) {
       const abs = join(h.home, a);
       expect([a, a.endsWith("/") || statSync(abs).size === 0]).toEqual([a, true]); // only folders and EMPTY files
+      expect([a, tip.has(a)]).toEqual([a, true]); // and none the tip did not already make: the added entries make nothing
     }
+    console.log(`HELD-PLACEHOLDERS ${here}: ${added.length} names made, the tip's set is ${tip.size}; outside it: ${JSON.stringify(added.filter((a) => !tip.has(a)))}`);
   }, slow);
 });
 
@@ -320,20 +330,32 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
 // can be planted by building the tree elsewhere and renaming it into place; no profile rule tells that rename from the `mkdir` of the same name (both are one
 // create at the destination, and `(vnode-type DIRECTORY)` does not tell them apart: measured), so a missing parent is made first and denied itself.
 describe.skipIf(!mac && !linuxBwrap)(`${here}: a held name under a missing folder: the tree renamed into place`, () => {
-  test("without a holder folder the rename plants the held name (a bare profile, macOS only); with the holders the fence makes, it is refused", async () => {
+  test("an OLD entry (~/.cargo/config.toml): refused through the fence; a NEW entry (~/.julia/config/startup.jl): planted while its folder is missing (the known limit, logged), refused once the folder exists", async () => {
     if (mac) {
       const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-holder-case-")));
       mkdirSync(join(root, "project"), { recursive: true });
       const profile = `(version 1)(allow default)(deny file-write* (literal ${JSON.stringify(join(root, ".julia", "config", "startup.jl"))}))`;
       const r = Bun.spawnSync(["/usr/bin/sandbox-exec", "-p", profile, "/bin/sh", "-c", `cd '${join(root, "project")}' && mkdir -p s/config && echo x > s/config/startup.jl && mv s '${join(root, ".julia")}'`]);
       const planted = existsSync(join(root, ".julia", "config", "startup.jl"));
-      console.log(`HELD-HOLDER-CASE macos: with the name denied and its parent missing, the staged tree renamed into place: exit ${r.exitCode}, planted ${planted}`);
-      expect(planted).toBe(true); // the case holders exist for (if this ever fails, the profile can tell the two apart and holders can go)
+      console.log(`HELD-HOLDER-CASE macos: a bare profile with the name denied and its parent missing, the staged tree renamed into place: exit ${r.exitCode}, planted ${planted}`);
+      expect(planted).toBe(true); // why a holder folder exists at all
     }
     const h = homeWith(() => {});
     if (!h.spawner.available) return;
-    const r = await h.run(`mkdir -p s/config && echo x > s/config/startup.jl && mv s '${h.at(".julia")}' ; mv s '${h.at(".julia", "config")}'`);
-    console.log(`HELD-HOLDER-CASE ${here}: through the fence (holders made first): ${said(r).replaceAll(h.home, "~").slice(0, 300)}; planted ${existsSync(h.at(".julia", "config", "startup.jl"))}`);
-    expect(existsSync(h.at(".julia", "config", "startup.jl"))).toBe(false);
+    // OLD entry: its folders are made first (the tip's holders): the staged tree can't be renamed in.
+    const old = await h.run(`mkdir -p s && echo x > s/config.toml && mv s '${h.at(".cargo")}' ; mv s/config.toml '${h.at(".cargo", "config.toml")}'`);
+    console.log(`HELD-HOLDER-CASE ${here}: OLD entry ~/.cargo/config.toml through the fence: ${said(old).replaceAll(h.home, "~").slice(0, 200)}; planted ${existsSync(h.at(".cargo", "config.toml"))}`);
+    expect(existsSync(h.at(".cargo", "config.toml"))).toBe(false);
+    // NEW entry, its folder missing: nothing was made for it, so the plant lands (the known limit).
+    const lim = await h.run(`mkdir -p s/config && echo x > s/config/startup.jl && mv s '${h.at(".julia")}'`);
+    const landed = existsSync(h.at(".julia", "config", "startup.jl"));
+    console.log(`HELD-HOLDER-CASE ${here}: NEW entry ~/.julia/config/startup.jl, folder missing: ${said(lim).replaceAll(h.home, "~").slice(0, 120)}; planted ${landed} (the known limit: not held until its folder exists)`);
+    expect(landed).toBe(true);
+    // NEW entry, its folder existing: held as built.
+    const h2 = homeWith((at) => { mkdirSync(at(".julia", "config"), { recursive: true }); });
+    const held = await h2.run(`echo x > '${h2.at(".julia", "config", "startup.jl")}'; mkdir -p s && echo x > s/startup.jl && mv s/startup.jl '${h2.at(".julia", "config", "startup.jl")}'`);
+    const planted2 = existsSync(h2.at(".julia", "config", "startup.jl"));
+    console.log(`HELD-HOLDER-CASE ${here}: NEW entry ~/.julia/config/startup.jl, ~/.julia/config existing: ${said(held).replaceAll(h2.home, "~").slice(0, 200)}; planted ${planted2}`);
+    expect(planted2).toBe(false);
   }, slow);
 });

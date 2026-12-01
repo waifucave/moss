@@ -2,8 +2,8 @@ import { homedir, tmpdir } from "node:os";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { pluginLoadFoldersOf } from "./plugin-load-folders";
-import { agentConfigPaths, autoRunPaths, pluginLoadDenies } from "../contracts/fence";
-import { runLaterExtras } from "../fence/run-later";
+import { agentConfigPaths, pluginLoadDenies } from "../contracts/fence";
+import { autoRunEntriesNow, runLaterExtras } from "../fence/run-later";
 import { linksOnTheWay } from "../fence/canonical";
 import { linkHoldGlob } from "../fence/sandbox-settings";
 import { makeHolderFolders } from "../fence/holder-folders";
@@ -969,7 +969,7 @@ export function selfGrantDenyWrite(home: string, options?: HostStorageFenceOptio
  *  agents meet them as the fence's `login-start` and `agent-installs` items, refused outright. */
 export function persistencePaths(userHome: string = homedir(), platform: NodeJS.Platform = process.platform): string[] {
   const os = platform === "darwin" ? "macos" : platform === "win32" ? "windows" : "linux";
-  const listed = [...autoRunPaths(os, userHome, platform === process.platform ? runLaterExtras(os, userHome) : {}), ...agentConfigPaths(os, userHome)];
+  const listed = [...autoRunEntriesNow(os, userHome, platform === process.platform ? runLaterExtras(os, userHome) : {}).map((e) => e.path), ...agentConfigPaths(os, userHome)];
   if (platform !== process.platform) return listed; // another OS's list: strings only, nothing on this disk is read
   // Each by its real path too: a sandbox judges a write where it lands, so a dotfiles manager's linked `~/.gitconfig`
   // or `~/.gitconfig.local` is denied at its target as well (#392's review).
@@ -1006,7 +1006,7 @@ function sessionSandbox(input: MossOptionsInput): SandboxSettingsConfig {
   if (!underTest()) {
     const userHome = homedir();
     const os = process.platform === "darwin" ? "macos" : "linux";
-    try { makeHolderFolders(autoRunPaths(os, userHome, runLaterExtras(os, userHome)), [userHome], undefined, agentConfigPaths(os, userHome)); } catch { /* best effort: the deny stands either way */ }
+    try { makeHolderFolders(autoRunEntriesNow(os, userHome, runLaterExtras(os, userHome)).map((e) => e.path), [userHome], undefined, agentConfigPaths(os, userHome)); } catch { /* best effort: the deny stands either way */ }
   }
   return childSandboxConfigFor(input.home, input.cwd, input.extraDirs, input.outputsDir === undefined ? {} : { outputsDir: input.outputsDir });
 }

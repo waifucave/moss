@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import type { RunLaterEntry, RunLaterExtras } from "../contracts/fence";
+import { autoRunEntries, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
 import { otherInstallPlaces } from "../other-installs";
 
 export interface RunLaterSources {
@@ -330,3 +330,31 @@ export function runLaterExtras(os: Os, home: string): RunLaterExtras {
 /** Test seam: forget what was read. */
 export function __resetRunLaterExtrasForTests(): void { cache.clear(); documentsCache.clear(); }
 
+
+
+/** The entries this branch added (`added`), kept only while holding them needs nothing MOSS would make in the person's home, on this OS:
+ *  - Linux: an added entry is held while it EXISTS (a missing one would take a made folder, a made empty file or a frozen parent; it is not protected until it exists).
+ *  - macOS: an added entry is held by its path (Seatbelt refuses a name whether or not it exists), unless a folder on the way below the home is missing: a holder
+ *    folder would have to be made for it, and denying the missing folder instead would stop the tool that makes it (`mkdir ~/.julia`). Not protected until that folder exists.
+ *  The list before the audit is unchanged. Windows: unchanged. `exists` is an `lstat`, so a link counts. */
+export function heldNow(os: Os, home: string, entries: readonly RunLaterEntry[], exists: (path: string) => boolean): RunLaterEntry[] {
+  if (os === "windows") return [...entries];
+  return entries.filter((e) => {
+    if (e.added !== true) return true;
+    if (os === "linux") return exists(e.path);
+    if (!e.path.startsWith(`${home}/`)) return true;
+    const parts = e.path.slice(home.length + 1).split("/");
+    let at = home;
+    for (const part of parts.slice(0, -1)) { at = `${at}/${part}`; if (!exists(at)) return false; }
+    return true;
+  });
+}
+
+const lstatExists = (path: string): boolean => { try { lstatSync(path); return true; } catch { return false; } };
+
+/** `autoRunEntries` as the fence holds it NOW on this computer's disk (`heldNow`); another OS's list, which reads no disk, is whole. */
+export function autoRunEntriesNow(os: Os, home: string, extras: RunLaterExtras = {}, exists: (path: string) => boolean = lstatExists): RunLaterEntry[] {
+  const here: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
+  const all = autoRunEntries(os, home, extras);
+  return os === here ? heldNow(os, home, all, exists) : all;
+}

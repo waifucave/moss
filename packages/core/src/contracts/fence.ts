@@ -780,15 +780,23 @@ const CONFIG_RUN_LATER = [
 
 /** The folders under the user's home a shell finds commands in (a planted program runs by name): ONE list, owned here, used by the
  *  fence's run-later list below and by the settings path's PATH folders (`sandbox-settings.ts`). Relative to the home, `/` between names. */
+export const HOME_PATH_FOLDERS_BEFORE_AUDIT = 4;
 export const HOME_PATH_FOLDERS: readonly string[] = [
-  ".local/bin", "bin", ".cargo/bin", ".bun/bin", ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin", ".krew/bin",
+  ".local/bin", "bin", ".cargo/bin", ".bun/bin", // (the list before lane MQ's audit: the first four)
+  ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin", ".krew/bin",
   ".yarn/bin", ".dotnet/tools", ".ghcup/bin", ".cabal/bin", ".config/composer/vendor/bin",
   // NOT the version managers' shims (asdf's, mise's, pyenv's, rbenv's, nodenv's): an install ends in a reshim there, which a bot's
   // `asdf install` / `mise install` must be able to do, while the installs themselves stay open. NOT PNPM_HOME (its store sits beside its binaries).
 ];
 
 /** One entry of the list: a folder (everything inside it) or a single file. */
-export interface RunLaterEntry { readonly path: string; readonly file: boolean }
+export interface RunLaterEntry {
+  readonly path: string;
+  readonly file: boolean;
+  /** Added by lane MQ's audit (mq-17), not in the list the tip had: such an entry is held only while it can be held without MOSS making anything in the person's
+   *  home (`heldNow` in fence/run-later.ts): the places it names are never made for it. */
+  readonly added?: boolean;
+}
 
 /** The places added by lane MQ's audit of the run-later list (mq-17, the coordinator's rulings per entry): a path where a file written now
  *  runs code, or names a program that runs, later and OUTSIDE the sandbox as the person, and that an ordinary bot task never writes. Each is
@@ -860,12 +868,12 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
   // git: hooks, fsmonitor, the pager and `!` aliases in the global config; the templates every `git init` copies.
   f(".gitconfig"); d(".git-templates");
   // The folders on the PATH a user's shell finds commands in first (`HOME_PATH_FOLDERS`, the one list).
-  for (const rel of HOME_PATH_FOLDERS) d(...rel.split("/"));
+  HOME_PATH_FOLDERS.forEach((rel, i) => { if (i < HOME_PATH_FOLDERS_BEFORE_AUDIT) d(...rel.split("/")); else out.push({ path: underHome(os, home, rel.split("/")), file: false, added: true }); });
   // Package managers' configs (scripts, registries, init scripts) and Python's: a `.pth` or `usercustomize.py` in the
   // user site-packages runs at every Python start, so the whole user tree is held (`pip install --user` asks).
   f(".npmrc"); f(".yarnrc"); f(".yarnrc.yml"); f(".bunfig.toml"); f(".cargo", "config.toml"); f(".cargo", "config");
   d(".gradle", "init.d"); f(".gradle", "init.gradle"); d(".pip");
-  moreRunLater(os, f, d);
+  moreRunLater(os, (...p) => { out.push({ path: underHome(os, home, p), file: true, added: true }); }, (...p) => { out.push({ path: underHome(os, home, p), file: false, added: true }); });
   if (os === "macos") {
     d("Library", "LaunchAgents"); d("Library", "LaunchDaemons");
     d("Library", "Application Support", "com.apple.backgroundtaskmanagementagent");
@@ -895,10 +903,16 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
   for (const p of extras.envPaths ?? []) out.push({ path: p, file: false });
   for (const p of extras.envFiles ?? []) out.push({ path: p, file: true });
   for (const p of extras.otherInstalls ?? []) out.push({ path: p, file: false });
-  for (const p of extras.sourcedFiles ?? []) out.push({ path: p, file: true });
-  for (const e of extras.sshIncludes ?? []) out.push(e);
-  const seen = new Set<string>();
-  return out.filter((e) => (seen.has(e.path) ? false : (seen.add(e.path), true)));
+  for (const p of extras.sourcedFiles ?? []) out.push({ path: p, file: true, added: true });
+  for (const e of extras.sshIncludes ?? []) out.push({ ...e, added: true });
+  // One entry per path, in first-seen order; a path the list had before the audit stays unmarked even when an added entry names it too.
+  const first = new Map<string, RunLaterEntry>();
+  for (const e of out) {
+    const have = first.get(e.path);
+    if (have === undefined) first.set(e.path, e);
+    else if (have.added === true && e.added !== true) first.set(e.path, e);
+  }
+  return [...first.values()];
 }
 
 /** Where a file starts something later, outside any sandbox, under `home`. HKCU's `Run` and `RunOnce` keys aren't
