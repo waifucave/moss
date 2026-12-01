@@ -44,6 +44,8 @@ MOSS supports Ubuntu 26.04 LTS and current Fedora, on x64 and arm64.
 
 The `.deb` and `.rpm` are the ones to prefer: they also install the security profile that the app's sandbox needs on Ubuntu, which an AppImage can't. On Wayland, the island that shows cards at the top of the screen is an ordinary window, since Wayland doesn't let a window stay on top.
 
+An AppImage needs FUSE for MOSS's background helper (the part that shows the island and the tray icon). On a system without FUSE the helper doesn't start: MOSS tries a few times, stops, and tells you once that the island couldn't start. MOSS itself still works if you start the AppImage with `--appimage-extract-and-run`, with a bot's cards shown in the window while it is in front.
+
 ## Updates
 
 Both apps update themselves, on every system. They check the project's releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no switch to turn this off.
