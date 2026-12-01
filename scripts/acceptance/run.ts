@@ -7715,7 +7715,14 @@ try {
     const retried = late.filter(answered);
     const refused = all.filter((l) => /sealed: press on .*: fresh report covered after/.test(l) || /sealed: answer refused \((the button was covered|no visibility report)/.test(l) || (/sealed: press on .*: fresh report none in time after/.test(l) && !answered(l)));
     console.error(`acceptance: sealed presses with no fresh report in time, landed on the next press: ${retried.length}`);
-    if (refused.length > 0) { console.error(`acceptance: FAIL: ${refused.length} of the run's own presses on a sealed button were refused as covered or unchecked, e.g. ${refused[0]!.slice(0, 260)}`); code = code === 0 ? 1 : code; }
+    if (refused.length > 0) {
+      console.error(`acceptance: FAIL: ${refused.length} of the run's own presses on a sealed button were refused as covered or unchecked, e.g. ${refused[0]!.slice(0, 260)}`);
+      // What the app logged just before the refused press (a card placed, a layer drawn, a part hidden or shown over the island): kept in the line, because
+      // a rerun's artifact replaces this one's app.log, and a covered button is a product answer to be read, never one to press past.
+      const at = all.indexOf(refused[0]!);
+      if (at > 0) console.error(`acceptance: the app's log before that press:\n${all.slice(Math.max(0, at - 14), at + 1).map((l) => `  ${l.slice(0, 240)}`).join("\n")}`);
+      code = code === 0 ? 1 : code;
+    }
     else console.error("acceptance: sealed presses refused as covered or unchecked: 0");
   }
   // Nor any sound: every app this run started began muted ("audio: muted"), and none played unmuted.

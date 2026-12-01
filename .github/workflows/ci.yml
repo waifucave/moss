@@ -1599,7 +1599,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: acceptance-${{ matrix.unit }}
+          name: acceptance-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-${{ matrix.unit }}
           retention-days: 7
           if-no-files-found: warn
@@ -1683,7 +1683,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: acceptance-linux-${{ matrix.unit }}
+          name: acceptance-linux-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-linux-${{ matrix.unit }}
           retention-days: 7
           if-no-files-found: warn
@@ -1755,7 +1755,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: acceptance-windows-${{ matrix.unit }}
+          name: acceptance-windows-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-windows-${{ matrix.unit }}
           retention-days: 7
           if-no-files-found: warn

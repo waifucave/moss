@@ -226,9 +226,15 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     const hit = String(await cdp.evaluate(s, `(() => { const e = document.elementFromPoint(${btn.x}, ${btn.y}); return e && e.closest('${SEND}') ? 'send' : (e ? e.tagName.toLowerCase() + (e.className ? '.' + String(e.className).split(' ')[0] : '') : 'nothing'); })()`).catch((e: unknown) => `evaluate failed: ${String(e)}`));
     console.log(`acceptance: surface-copy: the copy pill's press at ${Math.round(btn.x)},${Math.round(btn.y)}: ${JSON.stringify({ ...settled, under: hit })}`);
     if (hit !== "send") fail(`the copy pill's Send circle is not under the point the press was aimed at (${Math.round(btn.x)},${Math.round(btn.y)}): that point holds ${hit}, the page is ${settled.size.join("x")} and the circle ${JSON.stringify(settled.circle)}: the pill's layout moved`);
+    // Only what the app logged AFTER this press tells why it sent nothing (an earlier "send: refused" is the page's own click, refused on purpose).
+    const logFrom = ctx.appLog().length;
     await cdp.click(s, btn.x, btn.y);
     await until("the user's words in the bot's conversation, sent by the copy pill", 40_000, async () => (JSON.stringify(await ctx.history(session)).includes(tag) ? true : undefined),
-      async () => `the app's log: ${ctx.appLog().split("\n").filter((l) => /send:/.test(l)).slice(-3).join(" | ")}`);
+      async () => {
+        const after = ctx.appLog().slice(logFrom).split("\n").filter((l) => /send:|press:|surface: pill bounds|sealed:/.test(l)).slice(-8).join(" | ");
+        const page = await cdp.evaluate(s, `(() => { const t = document.querySelector('${BOX}'); const c = document.querySelector('${SEND}'); const r = c && c.getBoundingClientRect(); return JSON.stringify({ size: [innerWidth, innerHeight], textLen: t ? t.value.length : null, circle: r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null, disabled: c ? c.disabled : null, role: c ? c.dataset.role : null }); })()`).catch((e: unknown) => `unreadable: ${String(e).slice(0, 60)}`);
+        return `the app's log after the press (${after.length > 0 ? after : "nothing"}); the pill's page now: ${String(page)}; the press was aimed at ${Math.round(btn.x)},${Math.round(btn.y)}`;
+      });
     said.push("the copy pill sent the user's words as the user on a real press, and sent nothing on a click the page made itself");
 
     // 7. user.send after a hold: a real press held for 6 s and released, the page sends 3 s later (no click of its own, no activation).

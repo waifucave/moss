@@ -67,7 +67,7 @@ export class Cdp {
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { method, resolve, reject });
       this.ws.send(JSON.stringify({ id, method, params, ...(session !== undefined ? { sessionId: session } : {}) }));
-      setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, 20_000);
+      setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, scaled(20_000));
     });
   }
 
