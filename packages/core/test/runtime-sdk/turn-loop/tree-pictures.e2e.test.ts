@@ -611,5 +611,60 @@ describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read
       await driver.stop();
     }
   }, 90_000);
+
+  // The review's should-fix on ea04e3f6a: a Bash call's hook that throws (it fails closed: the call is denied, and no
+  // PostToolUse of any kind comes for it) gives its place in the line up, so the round's next Bash call is routed at
+  // once instead of waiting out the hook timeout.
+  test("a Bash call whose hook throws gives its place up: the next one is routed at once", async () => {
+    const { alpha, beta } = await twoComputers();
+    mkdirSync(join(beta.home, "p"), { recursive: true });
+    const { ctx, driver } = driverOn(alpha);
+    const h = driver.treeHooksForTest();
+    const sig = new AbortController().signal;
+    const raw = (id: string, command: string) => ({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: id });
+    let throws = 1;
+    const mayAct = ctx.mayAct;
+    ctx.mayAct = () => { if (throws-- > 0) throw new Error("the gate broke"); return mayAct(); };
+    try {
+      const first = h.preTool(raw("t1", "cd home/Beta/p"), "t1", sig).then(() => "answered", (e: Error) => `threw: ${e.message}`);
+      const second = h.preTool(raw("t2", "cd home/Beta && ls"), "t2", sig);
+      expect(await first).toBe("threw: the gate broke");
+      const started = Date.now();
+      await second;
+      expect(Date.now() - started).toBeLessThan(5_000);
+      const out = await h.handOff(raw("t2", "cd home/Beta && ls"), "t2", sig) as { hookSpecificOutput: { toolResult: { content: string; isError: boolean } } };
+      expect(out.hookSpecificOutput.toolResult).toMatchObject({ isError: false });
+      expect(out.hookSpecificOutput.toolResult.content).toContain("p");
+    } finally {
+      ctx.mayAct = mayAct;
+      await driver.stop();
+    }
+  }, 60_000);
+
+  test("a second pass of a Bash call whose first pass had its turn isn't queued behind later calls", async () => {
+    const { alpha, beta } = await twoComputers();
+    mkdirSync(join(beta.home, "p"), { recursive: true });
+    const { driver } = driverOn(alpha);
+    const h = driver.treeHooksForTest();
+    const sig = new AbortController().signal;
+    const raw = (id: string, command: string) => ({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: id });
+    try {
+      const a = raw("r1", "cd home/Beta/p");
+      await h.preTool(a, "r1", sig);
+      const firstA = await h.handOff(a, "r1", sig);
+      // A later call takes the line and holds it (marked, not yet handed off).
+      await h.preTool(raw("r2", "ls"), "r2", sig);
+      // The runtime runs r1's hooks again (a changed policy): it doesn't wait for r2, and its answer is the kept one.
+      let done = false;
+      const again = h.preTool(a, "r1", sig).then(() => { done = true; });
+      await new Promise((r) => setTimeout(r, 200));
+      expect(done).toBe(true);
+      await again;
+      expect(await h.handOff(a, "r1", sig)).toEqual(firstA);
+      await h.handOff(raw("r2", "ls"), "r2", sig);
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
 });
 
