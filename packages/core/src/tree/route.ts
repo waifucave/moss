@@ -43,6 +43,9 @@ export interface TreeRouteDeps {
   resolve(path: string, as: Caller): { computer: string; path: string };
   /** The computers' names, for the refusal of a name no computer has. */
   names?(): readonly string[];
+  /** An absolute path under one of the engine's live mounts as its tree path (`LiveMounts.treePathOf`): a file tool
+   *  given the mount's real path goes to the computer that holds it, never through the kernel from the engine. */
+  mountTreePath?(path: string): string | undefined;
 }
 
 export type TreeRoute =
@@ -154,7 +157,7 @@ export class TreeRouter {
     const field = PATH_FIELD[tool];
     if (field === undefined) return LOCAL;
     const path = i[field];
-    if (typeof path === "string") return this.#fileRoute(i, field, path);
+    if (typeof path === "string") return this.#fileRoute(i, field, this.#d.mountTreePath?.(path) ?? path);
     // Glob and Grep with no path search the start folder; a pattern (Glob) or a `glob` (Grep) that begins with a
     // tree path names its folder: split it there, never search the start folder under that name.
     const key = tool === "Glob" ? "pattern" : tool === "Grep" ? "glob" : undefined;

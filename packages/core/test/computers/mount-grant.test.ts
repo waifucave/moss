@@ -123,6 +123,47 @@ describe("a mount's write grant, settled once on the holder", () => {
   });
 });
 
+describe("THE RULE: under a mount nothing is pattern-held locally, so the HOLDER refuses every run-later and secret place on each write, grant or not", () => {
+  test("with a write grant for F: .git/hooks, .envrc, .vscode/tasks.json, a start-up file and a planted .git are refused by the holder, untouched", async () => {
+    const w = await pair({ level: "automatic", reviewer: async () => "safe" });
+    if (!w) return;
+    const F = join(w.beta.home, "Projects", "app");
+    mkdirSync(join(F, ".git", "hooks"), { recursive: true });
+    mkdirSync(join(F, ".vscode"), { recursive: true });
+    writeFileSync(join(F, ".git", "hooks", "pre-commit"), "ORIGINAL");
+    writeFileSync(join(F, ".envrc"), "ORIGINAL");
+    writeFileSync(join(F, ".vscode", "tasks.json"), "ORIGINAL");
+    writeFileSync(join(F, ".bashrc"), "ORIGINAL");
+    const { holder, call } = w.remote();
+    const g = await holder.grant("home/Beta/Projects/app", "make", call);
+    const mount = { ...call, grant: g.grant, noCard: true };
+    const t = (rel: string) => `home/Beta/Projects/app/${rel}`;
+    const data = { encoding: "utf8" as const, text: "PLANTED" };
+    const refused: [string, string][] = [];
+    for (const rel of [".git/hooks/pre-commit", ".envrc", ".vscode/tasks.json", ".bashrc"]) {
+      refused.push([`writeAt ${rel}`, await code(holder.writeAt(t(rel), 0, data, mount))]);
+      refused.push([`setattr ${rel}`, await code(holder.setattr(t(rel), { ...mount, size: 0 }))]);
+      refused.push([`remove ${rel}`, await code(holder.remove(t(rel), { ...mount, kind: "file" }))]);
+      refused.push([`write ${rel}`, await code(holder.write(t(rel), data, mount))]);
+    }
+    refused.push(["create .git/hooks/post-checkout", await code(holder.create(t(".git/hooks/post-checkout"), { ...mount, exclusive: true }))]);
+    refused.push(["rename into .git/hooks", await code((async () => { await holder.create(t("x.sh"), { ...mount, exclusive: true }); await holder.move(t("x.sh"), t(".git/hooks/pre-push"), mount); })())]);
+    // `git init` through the mount in a subfolder: its first steps (mkdir .git, a config, hooks) are each refused.
+    await holder.mkdir(t("sub"), { ...mount, exact: true });
+    refused.push(["mkdir sub/.git", await code(holder.mkdir(t("sub/.git"), { ...mount, exact: true }))]);
+    refused.push(["create sub/.git/config", await code(holder.create(t("sub/.git/config"), { ...mount, exclusive: true }))]);
+    // A link in F to a hook may be made (as a command running there may make one), but nothing is written through it:
+    // the holder follows it and refuses the place it leads to.
+    await holder.symlink(t("link-hook"), ".git/hooks/pre-commit", mount);
+    refused.push(["writeAt through a link to the hook", await code(holder.writeAt(t("link-hook"), 0, data, mount))]);
+    refused.push(["setattr through a link to the hook", await code(holder.setattr(t("link-hook"), { ...mount, size: 0 }))]);
+    for (const [what, got] of refused) expect([what, /^(fenced|refused):/.test(got)]).toEqual([what, true]);
+    for (const f of [".git/hooks/pre-commit", ".envrc", ".vscode/tasks.json", ".bashrc"]) expect([f, readFileSync(join(F, f), "utf8")]).toEqual([f, "ORIGINAL"]);
+    const { existsSync } = await import("node:fs");
+    expect([existsSync(join(F, "sub", ".git")), existsSync(join(F, ".git", "hooks", "post-checkout")), existsSync(join(F, ".git", "hooks", "pre-push"))]).toEqual([false, false, false]);
+  });
+});
+
 describe("MountGrants on its own", () => {
   test("a hard expiry whatever the caller asks, a per-device cap, the device's grants dropped with its link", () => {
     let now = 1_000;

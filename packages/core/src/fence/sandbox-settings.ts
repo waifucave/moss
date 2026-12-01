@@ -23,6 +23,7 @@
 // reads and writes, so one made mid-run is denied too; a write-deny on a name inside each kept folder, so the
 // runtime's ancestor fence denies creating, removing or renaming the kept folder itself (its entry, not its insides:
 // #356's review); and no `.git/hooks` (nor `<name>.git/hooks`) anywhere under a write root, as the macOS profile has.
+import { liveMounts } from "./live-mounts";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { posix, win32 } from "node:path";
@@ -492,7 +493,8 @@ let scanCache: { key: string; at: number; places: string[]; complete: boolean } 
  *  is held and the rest isn't looked for (`scanComplete` says so): a hooks folder by another name deeper than that is
  *  the stated gap; `.husky` and `.githooks`, where `core.hooksPath` most often points, are held by name anyway. */
 function configNamed(roots: readonly string[], o: { userHome: string; os: Os }): string[] {
-  const key = `${o.os}\0${o.userHome}\0${[...roots].sort().join("\0")}`;
+  // The live mounts' revision too: a mount made or gone changes what the scan may enter (fence/live-mounts.ts).
+  const key = `${o.os}\0${o.userHome}\0${liveMounts.revision}\0${[...roots].sort().join("\0")}`;
   const now = Date.now();
   if (scanCache !== undefined && scanCache.key === key && now - scanCache.at < SCAN_TTL_MS) return scanCache.places;
   const budget = { left: SCAN_BUDGET };
