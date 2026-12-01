@@ -73,6 +73,13 @@ say semantics "$(inmount '
 say semantics.onFar "$(ls -l "$FAR" | tr -s ' ' | cut -d' ' -f1,5,9- | head -12)"
 say semantics.calls "$(calls)"
 say mountsLeftAfter "$(mounts_left)"
+# Form A, as the runtime's hook starts it: the link and the token handed down as descriptors. Neither may reach the
+# command: every descriptor the command has open, with what it points at.
+holder
+FDS='for f in /proc/self/fd/*; do printf "%s>%s " "${f##*/}" "$(readlink "$f")"; done; echo; cat '"$M"'/stat.txt'
+say formA.fds "$(printf '%s\n' "$TOKEN" | sudo -n -u "$A" -H timeout -k 5 30 python3 "$PWD/native/mount/ci/handdown.py" "$SOCK" -- "$MM" --mount "$M" -- $BW /bin/bash -c "$FDS" 2>&1; echo "rc=$?")"
+holder
+say direct.fds "$(inmount "$FDS" 30)"
 # The launcher from outside: not dumpable, so the same user can't trace it.
 holder
 ( inmount 'sleep 4' 20 >/dev/null ) &
