@@ -23,7 +23,7 @@ const here = onDarwin ? "macos" : "linux";
 const BOUND_MS = 60_000;
 
 /** A stow-style throwaway home: the dotfiles folder holds the real files, the home holds links to them. */
-function stowHome() {
+function stowHome(o: { loop?: boolean } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-held-links-")));
   const home = join(root, "home");
   const at = (...p: string[]) => join(home, ...p);
@@ -39,7 +39,7 @@ function stowHome() {
   symlinkSync(at("dotfiles", "bashrc"), at(".bashrc")); // dangling: dotfiles/bashrc is not there
   symlinkSync(at("dotfiles"), at("viaLink", "d")); // a target reached through a folder that is itself a link
   symlinkSync(at("viaLink", "d", "profile"), at(".profile"));
-  symlinkSync(at(".tmux.conf"), at(".tmux.conf")); // a loop
+  if (o.loop === true) symlinkSync(at(".tmux.conf"), at(".tmux.conf")); // a loop (its own rows: on Linux it once refused every command in the home)
   const fence = new MossFence({ os: here, home, mossHome: at(".moss"), temp: at("tmp") });
   const spawner = fencedSpawner({ fence });
   const run = (command: string): Promise<FencedRunResult> => spawner.run({
@@ -102,7 +102,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
   }, slow);
 
   test("a loop and a chain past the bound fail closed: the name itself can't be written and the run isn't hung", async () => {
-    const w = stowHome();
+    const w = stowHome({ loop: true });
     if (!w.spawner.available) return;
     expect(denied(await w.run(`echo x > '${w.at(".tmux.conf")}'`))).toBe(true);
     // A chain of 45 links ending at a file: ~/.zshenv → l1 → … → l45 → dotfiles/zshenv.
@@ -115,11 +115,33 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
     expect(readFileSync(w.at("dotfiles", "zshenv"), "utf8")).toBe("orig\n");
   }, slow);
 
+  test("a home with a loop link AND a 45-link chain on protected names: an ordinary command runs, and a write to either name is refused", async () => {
+    const w = stowHome({ loop: true });
+    if (!w.spawner.available) return;
+    writeFileSync(w.at("dotfiles", "zshenv"), "orig\n");
+    mkdirSync(w.at("chain"), { recursive: true });
+    let next = w.at("dotfiles", "zshenv");
+    for (let i = 45; i >= 1; i--) { symlinkSync(next, w.at("chain", `l${i}`)); next = w.at("chain", `l${i}`); }
+    symlinkSync(next, w.at(".zshenv"));
+    const ok = await w.run(`echo ok > '${w.at("project", "note.txt")}'`);
+    expect([ok.kind, wrote(ok)]).toEqual(["exited", true]);
+    expect(readFileSync(w.at("project", "note.txt"), "utf8")).toBe("ok\n");
+    for (const name of [w.at(".tmux.conf"), w.at(".zshenv")]) {
+      for (const cmd of [`echo x > '${name}'`, `rm -f '${name}'`, `echo y > '${w.at("project", "n2")}' && mv '${w.at("project", "n2")}' '${name}'`]) {
+        const r = await w.run(cmd);
+        expect([name, cmd.slice(0, 12), r.kind === "exited", denied(r)]).toEqual([name, cmd.slice(0, 12), true, true]);
+      }
+      expect(lstatSync(name).isSymbolicLink()).toBe(true);
+    }
+    expect(readFileSync(w.at("dotfiles", "zshenv"), "utf8")).toBe("orig\n");
+  }, slow);
+
   test("ATTACK (a): the target's parent folder renamed away and a new one made in its place; ATTACK (b): the link retargeted between two commands", async () => {
     const w = stowHome();
     if (!w.spawner.available) return;
     // (a)
     const a = await w.run(`mv '${w.at("dotfiles")}' '${w.at("d2")}' && mkdir '${w.at("dotfiles")}' && echo x > '${w.at("dotfiles", "zshrc")}'`);
+    expect(a.kind).toBe("exited"); // the command ran (a refusal to start would prove nothing about the rows below)
     const moved = existsSync(w.at("d2"));
     const planted = existsSync(w.at("dotfiles", "zshrc")) && lstatSync(w.at("dotfiles", "zshrc")).isFile() && readFileSync(w.at("dotfiles", "zshrc"), "utf8") === "x\n";
     // Whatever the first command did, the held name's target must still be the person's: a file named `zshrc` in the folder now at `dotfiles`
@@ -182,7 +204,7 @@ darwinDescribe("macos: a bot's shell settings hold the links of a stow chain (th
 
 describe("a link loop or a chain past the walk's bound (40 links): held under its own name and every hop it met", () => {
   test("the fenced item keeps its own name and lists the hops as held links; a plain bwrap plan does not bind a link it can't resolve", () => {
-    const w = stowHome();
+    const w = stowHome({ loop: true });
     writeFileSync(w.at("dotfiles", "zshenv"), "orig\n");
     mkdirSync(w.at("chain"), { recursive: true });
     let next = w.at("dotfiles", "zshenv");
