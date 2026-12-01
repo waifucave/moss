@@ -19,6 +19,7 @@ export * from "./approvals";
 export * from "./sessions";
 export * from "./devices";
 export * from "./computers";
+export * from "./mount";
 export * from "./agents";
 export * from "./app";
 export * from "./browser";
