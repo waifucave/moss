@@ -200,6 +200,9 @@ export interface McpRouterOptions {
   call: McpCaller;
   /** A session's scratch folder, a tree folder on this computer (§6.4; lane D). */
   scratch: (session: string) => string;
+  /** The folder another computer's results are saved in here, one per paired device, made by the engine from the device
+   *  alone: a peer frame's session id never picks a folder (`serveHere`). */
+  peerScratch?: (device: string) => string;
   /** Shows the user another computer's card where its level needs their answer (R1). */
   /** This computer's fencing token, on every call it asks of another (`fencing.ts`). */
   fence?: ActFence;
@@ -302,7 +305,13 @@ export class McpRouter {
     if (field !== undefined) delete input[field];
     if (saveTo && this.#o.tree.resolve(saveTo).computer !== self) throw new ContractError("invalid", `${saveTo} isn't on ${self}`);
     const result = await this.#o.call({ server: name.server, tool: name.tool, input, as: p.as, session: p.session, signal: p.signal });
-    const saved = await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(p.session), p.callId, p.as);
+    // The peer's own folder here, from its device: the session id in its frame is the PEER's claim and never names a local
+    // session's scratch folder.
+    const peerFolder = (): string => {
+      if (p.as.kind !== "peer" || this.#o.peerScratch === undefined) throw new ContractError("refused", "this computer has no folder for another computer's files, so none was saved");
+      return this.#o.peerScratch(p.as.device);
+    };
+    const saved = await saveFiles(this.#o.holder, result, () => saveTo ?? peerFolder(), p.callId, p.as);
     return { output: saved, isError: saved.isError === true };
   }
 }

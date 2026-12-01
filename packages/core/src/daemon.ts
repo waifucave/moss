@@ -4262,6 +4262,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (bots === undefined) throw new ContractError("not_found", "the bot side isn't running here");
       return bots.scratchFor(session);
     },
+    peerScratch: (device: string) => {
+      const bots = daemonParts?.bots?.bots;
+      if (bots === undefined) throw new ContractError("not_found", "the bot side isn't running here");
+      return bots.peerScratchFor(device);
+    },
   });
   // B-M2: the plugin registry and the plugin host start once the store answers, whatever the links do (a Mac with no
   // sidecar, a test daemon without links): plugins don't wait on the device links. The bot side takes this registry.

@@ -12,6 +12,7 @@
 //
 // `<bot>` is the bot's id with `/` written `--` (`pack--luna`, §5.1). The user layers' folder is part of the fenced
 // set (§9.1 "bots' user layers"): lane C's fence names `userLayersDir(home)`.
+import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { botSegment, sessionFileStem, transcriptsDir } from "../sessions/ids";
 
@@ -39,6 +40,12 @@ export function botPaths(home: string, botId: string): BotPaths {
  *  bot (a coding session the user started) one of its own, `<home>/scratch/_/<session>/`. Never synced. */
 export function sessionScratchDir(home: string, session: { id: string; bot?: string }): string {
   return session.bot === undefined ? join(home, "scratch", "_", sessionFileStem(session.id)) : botPaths(home, session.bot).scratch;
+}
+
+/** Where another computer's MCP results are saved here: `<home>/scratch/_/peer-<hash of its device id>/`, made by the engine
+ *  for that paired device alone and never taken from a frame's session id (a hash, so no device id is a path). */
+export function peerScratchDir(home: string, device: string): string {
+  return join(home, "scratch", "_", `peer-${createHash("sha256").update(device).digest("hex").slice(0, 24)}`);
 }
 
 /** A folder of this computer as a folder-tree path (§9.1): `home/<Computer>/` and its place under the user's home

@@ -472,6 +472,7 @@ describe("MCP tools across computers", () => {
           fields: (s) => placementFields(servers.get(s)!, s === "sketch" ? ownSaveTo : [{ name: "x", inputSchema: { type: "object" } }]).fields,
           call: host(name),
           scratch: () => `home/${name}/scratch`,
+          peerScratch: () => `home/${name}/scratch`,
         }),
       },
     });

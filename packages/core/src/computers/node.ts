@@ -78,6 +78,8 @@ export interface ComputerNodeOptions {
     fields: (server: string, session: string, tool: string) => McpFields;
     call: McpCaller;
     scratch: (session: string) => string;
+    /** The folder another computer's MCP results are saved in here (`McpRouterOptions.peerScratch`). */
+    peerScratch?: (device: string) => string;
     /** How a mirrored server installs here. Left out, Mirror ticks the server on this computer (`mcp-ticks.ts`),
      *  when its plugin is here. */
     install?: McpInstaller;
@@ -405,7 +407,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
         const l = remoteListing(server, tool);
         return l === undefined ? o.mcp!.fields(server, session, tool) : placementFields(remotePlacement(server), l.tools).fields;
       },
-      call: o.mcp.call, scratch: o.mcp.scratch,
+      call: o.mcp.call, scratch: o.mcp.scratch, ...(o.mcp.peerScratch ? { peerScratch: o.mcp.peerScratch } : {}),
       ...(o.askUser ? { ask: o.askUser } : {}),
     })
     : undefined;
