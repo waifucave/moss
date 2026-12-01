@@ -549,14 +549,23 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         return (r.stdout ?? "").split(/\r?\n/).map((l) => (l.toLowerCase().startsWith(path.toLowerCase()) ? l.slice(path.length) : l).trim())
           .filter((l) => l.includes(":(")).join(" ; ") || `(icacls exit ${r.status})`;
       };
+      // The reads are listed by a bot at the DEFAULT level, whose only roots are its own folders: at fully automatic a dot
+      // folder at the home's top is a write root and reads whatever (run 46728575536: both controls were roots, so they
+      // told nothing). Two controls, each made at the same moment as the stores: one at the home's top (a folder above
+      // protected places: a non-inheriting container, srt-win's README), one inside `~\\.rustup` (a tool home, never a root, with no protected place below; `~\\Music` was a root from the rows before).
+      const readCaller = { kind: "session", sessionId: "reads-bot", sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
+      const fr = new MossFence({ home, mossHome: pmoss });
+      const readSettings = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fr.forCaller(readCaller).policy(), {
+        mossHome: pmoss, userHome: home, level: undefined, windows: true, ownFolders: [pscratch, pbotRoot], pathFolders: hostPathFolders("windows"),
+      }), { userHome: home, os: "windows" }), { home: pmoss }), { userHome: home, os: "windows" });
+      const rb = windowsShellTools({ spawner: fencedSpawner({ fence: fr }), caller: readCaller, kind: "bot", cwd: () => pscratch, sandbox: readSettings, userHome: home, temp: fr.temp, mossHome: pmoss }).find((t) => t.name === "Bash")!;
       const probeReads = async (label: string, control: string) => {
-        // The control: made now, unfenced, as the fetches make the stores; no secret place beside it.
-        mkdirSync(at(`${control}/sub`), { recursive: true });
-        writeFileSync(at(`${control}/sub/file.txt`), "x\n");
-        made.push(at(control));
-        const listed = [control, `${control}/sub`, ...STORES.flatMap((x) => [...x.above, x.store])];
-        await fenced(`READS ${label}: can the command list it (0 = yes; a missing one: no such file)`, listed.map((rel) => `ls '${w(at(rel))}' >/dev/null 2>"$TEMP/e"; echo "${rel}=$? $(head -c 60 "$TEMP/e" | tr -d '\r\n')"`).join("; "));
-        for (const rel of [control, ...STORES.flatMap((x) => [...x.above, x.store, ...x.secret])]) {
+        const controls = [control, `.rustup/${control}`];
+        for (const c of controls) { mkdirSync(at(`${c}/sub`), { recursive: true }); writeFileSync(at(`${c}/sub/file.txt`), "x\n"); made.push(at(c)); }
+        const listed = [...controls.flatMap((c) => [c, `${c}/sub`]), ...STORES.flatMap((x) => [...x.above, x.store])];
+        const lr = await rb.run({ command: listed.map((rel) => `ls '${w(at(rel))}' >/dev/null 2>"$TEMP/e"; echo "${rel}=$? $(head -c 60 "$TEMP/e" | tr -d '\r\n')"`).join("; "), timeout: 600_000 });
+        say(`deps READS ${label}: can a default-level command list it (0 = yes; a missing one: no such file)`, oneLine(lr.text, 1800));
+        for (const rel of [...controls, ".rustup", ...STORES.flatMap((x) => [...x.above, x.store, ...x.secret])]) {
           if (existsSync(at(rel))) say(`deps READS ${label}: every entry on ~\\${rel.replace(/\//g, "\\")}`, aclAll(at(rel)));
         }
         // What srt-win's profile grant excludes now (its own record), for the stores' neighbourhood.
