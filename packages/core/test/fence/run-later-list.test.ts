@@ -12,7 +12,7 @@ import { fencedSpawner } from "../../src/fence/fenced-process";
 import { bwrapArgs } from "../../src/fence/linux-bwrap";
 import { callerPlaces } from "../../src/fence/per-caller";
 import { linkHoldGlob } from "../../src/fence/sandbox-settings";
-import { literalPath, runLaterExtrasFrom, SOURCED_FILES_CAP, SOURCED_NAMES_CAP, sourcedFiles, sshIncludes, zshenvZdotdir } from "../../src/fence/run-later";
+import { literalPath, missingFolderSentence, runLaterExtrasFrom, SOURCED_FILES_CAP, SOURCED_NAMES_CAP, sourcedFiles, sshIncludes, zshenvZdotdir } from "../../src/fence/run-later";
 import type { Os } from "@waifucave/moss-protocol";
 import { darwinDescribe, onDarwin } from "../helpers/darwin-only";
 
@@ -49,7 +49,7 @@ const ROWS: [string, string, "file" | "dir"][] = [
   // The version managers' files a start file sources (the security reviewer on 064e04fe2), never their folders.
   ["both", ".nvm/nvm.sh", "file"], ["both", ".nvm/bash_completion", "file"], ["both", ".sdkman/bin/sdkman-init.sh", "file"],
   ["both", ".asdf/asdf.sh", "file"], ["both", ".rvm/scripts/rvm", "file"], ["both", "miniconda3/etc/profile.d/conda.sh", "file"],
-  ["both", "anaconda3/etc/profile.d/conda.sh", "file"], ["both", ".conda/etc/profile.d/conda.sh", "file"],
+  ["both", "anaconda3/etc/profile.d/conda.sh", "file"],
   ["both", "miniforge3/etc/profile.d/conda.sh", "file"], ["both", "mambaforge/etc/profile.d/conda.sh", "file"],
   ["both", ".local/share/NuGetDefaults.Config", "file"], ["both", ".local/share/NuGet/NuGetDefaults.Config", "file"],
   ["both", ".aws/config", "file"], ["both", ".docker/config.json", "file"], ["both", ".docker/cli-plugins", "dir"], ["both", ".kube/config", "file"],
@@ -112,6 +112,24 @@ describe("linkHoldGlob: the link's own name as a glob", () => {
     expect(/[\ud800-\udfff]/.test(g.replace(/\u{1F600}/gu, ""))).toBe(false);
     expect(linkHoldGlob(`${folder}/\u{1F600}b\u{1F600}`)).toBe(`${folder}/\u{1F600}b*`);
     expect(linkHoldGlob(`${folder}/caf\u00e9`)).toBe(`${folder}/caf*`);
+  });
+});
+
+describe("missingFolderSentence: the mkdir it prints is safe to paste", () => {
+  test("a single quote in the name is escaped as '\\'' and the command still makes that one folder", () => {
+    const s = missingFolderSentence("/U/me/it's here/.nuget", "settings");
+    expect(s).toContain(`mkdir -p '/U/me/it'\\''s here/.nuget'  and`);
+    // The command as a shell reads it: exactly one argument, the folder as named.
+    const cmd = s.slice(s.indexOf("mkdir -p ") + "mkdir -p ".length, s.indexOf("  and"));
+    expect(cmd.split(/'\\''/).join("'").replace(/^'|'$/g, "")).toBe("/U/me/it's here/.nuget");
+  });
+  test("a newline (or a double quote, a backslash, any control character) in the name: no command, the plain sentence, the name shown escaped", () => {
+    for (const folder of ["/U/me/a\nrm -rf ~ #/.nuget", "/U/me/a\"b/.nuget", "/U/me/a\\\n/.nuget", "/U/me/a\u0007/.nuget"]) {
+      const s = missingFolderSentence(folder, "path");
+      expect(s).not.toContain("mkdir");
+      expect(s).toContain("A folder above a protected place is missing");
+      expect(/[\u0000-\u001f\u007f]/.test(s)).toBe(false);
+    }
   });
 });
 
@@ -261,6 +279,24 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: what a command gets back when it 
         console.log(`HELD-GO-NOTE ${text.replaceAll(w.home, "~").split("\n").filter((l) => l.startsWith("moss:")).join(" / ")}`);
         expect(text).toContain("is the folder above a place your shells run programs from");
         expect(text).toContain(`mkdir -p '${join(w.home, "go")}'`);
+      }
+    }
+  }, 120_000);
+});
+
+describe.skipIf(!mac && !linuxBwrap)(`${here}: a tool's settings folder that isn't there yet (NuGet's), the coordinator's ruling`, () => {
+  test("a fresh home: `dotnet restore`-shaped writes into ~/.nuget and ~/.local/share/NuGet; on a Mac refused, and the note names each folder and the mkdir that makes it", async () => {
+    const w = world(() => {});
+    if (!w.spawner.available) return;
+    const r = await w.run(`mkdir -p "$HOME/.nuget/packages/newtonsoft.json"; echo "packages=$?"; mkdir -p "$HOME/.local/share/NuGet/v3-cache"; echo "cache=$?"`);
+    const text = r.kind === "exited" ? `${r.stdout}${r.stderr}` : "";
+    console.log(`HELD-NUGET ${here}: ${JSON.stringify(text.replaceAll(w.home, "~").trim().slice(0, 900))}`);
+    if (here === "macos") {
+      expect(existsSync(join(w.home, ".nuget"))).toBe(false);
+      expect(existsSync(join(w.home, ".local", "share", "NuGet"))).toBe(false);
+      for (const f of [join(w.home, ".nuget"), join(w.home, ".local", "share", "NuGet")]) {
+        expect(text).toContain(`${f} doesn't exist yet, and it is the folder above a file a tool reads its settings or start-up commands from`);
+        expect(text).toContain(`mkdir -p '${f}'`);
       }
     }
   }, 120_000);

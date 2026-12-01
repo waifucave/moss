@@ -36,6 +36,10 @@ describe.skipIf(!onRunner)("FACT on the Linux runner: dotnet restore on a fresh 
       const fence = new MossFence({ os: "linux", home, mossHome: moss, temp: tmp });
       const settings = withSecretReads(botSandboxSettings(fence.forCaller(caller).policy(), {
         mossHome: moss, userHome: home, level, ownFolders: [scratch], pathFolders: [],
+        // The home writable at fully automatic, as a bot's shell has it on Linux (run 46694155072: without it the home was
+        // read-only at both levels, and dotnet stopped making ~/.dotnet before NuGet was reached). At the default level it
+        // stays read-only: dotnet's own first run then fails there whatever NuGet does.
+        ...(level === "automatic" ? { grantedWrite: [home] } : {}),
       }), { userHome: home, os: "linux" });
       const cfg = join(home, ".nuget", "NuGet", "NuGet.Config");
       say(`${level}: NuGet.Config on the drawn deny-write list`, (settings.filesystem?.denyWrite ?? []).includes(cfg));

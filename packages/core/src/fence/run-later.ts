@@ -8,8 +8,9 @@ import { spawnSync } from "node:child_process";
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import { autoRunEntries, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
+import { autoRunEntries, HOME_PATH_FOLDERS, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
 import { otherInstallPlaces } from "../other-installs";
+import { quoted } from "./quarantine-log";
 
 export interface RunLaterSources {
   env: Readonly<Record<string, string | undefined>>;
@@ -377,6 +378,23 @@ export function autoRunEntriesNow(os: Os, home: string, extras: RunLaterExtras =
 
 /** What a person is told when a command (or RequestAccess) meets a folder that doesn't exist yet and sits above a place their shells run programs from (macOS, mq-18): in their own
  *  words, with the literal command that makes it. Shared by the command's own note and RequestAccess's answer. */
-export function missingFolderSentence(folder: string): string {
-  return `${folder} doesn't exist yet, and it is the folder above a place your shells run programs from, so MOSS's commands can't make it. Make it yourself once: open Terminal and run  mkdir -p '${folder}'  and the command will then work.`;
+export function missingFolderSentence(folder: string, kind: "path" | "settings" = "path"): string {
+  // A name a pasted command can't carry as it reads (a double quote, a backslash, a newline or any other control or
+  // invisible character: `quoted` changes it) gets no command at all: the person is told only that a folder above a
+  // protected place is missing, the name shown escaped. Otherwise the name goes in single quotes, a `'` as `'\''`.
+  const shown = quoted(folder);
+  if (shown !== `"${folder}"`) {
+    return `A folder above a protected place is missing (${shown}), so MOSS's commands can't make it. Its name has characters a pasted command can't carry safely, so make it yourself once, in Finder, and the command will then work.`;
+  }
+  const above = kind === "path"
+    ? "it is the folder above a place your shells run programs from"
+    : "it is the folder above a file a tool reads its settings or start-up commands from (NuGet's, a version manager's)";
+  return `${folder} doesn't exist yet, and ${above}, so MOSS's commands can't make it. Make it yourself once: open Terminal and run  mkdir -p '${folder.replace(/'/g, "'\\''")}'  and the command will then work.`;
+}
+
+/** Which of the two a missing folder sits above (lane PW): one of the home's PATH folders, or only a tool's settings or
+ *  start file (NuGet's user config, a version manager's start file: `~/.nuget`, `~/.local/share/NuGet`, `~/.nvm`). */
+export function missingFolderKind(home: string, folder: string): "path" | "settings" {
+  const f = folder.replace(/\/+$/, "");
+  return HOME_PATH_FOLDERS.some((rel) => { const p = `${home}/${rel}`; return p === f || p.startsWith(`${f}/`); }) ? "path" : "settings";
 }

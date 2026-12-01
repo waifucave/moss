@@ -26,7 +26,7 @@ import type { SandboxGrants } from "./sandbox-grants";
 import { plainOf, shownCode } from "./strings";
 import { CONTROL } from "../fence/sandbox-settings";
 import { autoRunEntries } from "../contracts/fence";
-import { missingFolderSentence, runLaterExtras } from "../fence/run-later";
+import { missingFolderKind, missingFolderSentence, runLaterExtras } from "../fence/run-later";
 
 export const REQUEST_ACCESS_TOOL = "RequestAccess";
 /** What a network request is answered with while the runtime can't filter by host. */
@@ -235,7 +235,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       if (folder !== undefined) {
         const real = resolveSessionPath(folder, ctx.paths.scratch, deps.home);
         // A start-up place or a folder tools are run from: no grant opens it, so no card is raised for one; the answer names the way that works.
-        if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return fail(missingAboveHeld(real, deps) ? `RequestAccess can't open this yet: ${missingFolderSentence(real)} Or run that one command again with dangerouslyDisableSandbox: true; the user approves it on its own card.` : heldPlaceAnswer(real));
+        if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return fail(missingAboveHeld(real, deps) ? `RequestAccess can't open this yet: ${missingFolderSentence(real, missingFolderKind(deps.home, real))} Or run that one command again with dangerouslyDisableSandbox: true; the user approves it on its own card.` : heldPlaceAnswer(real));
         // A folder, or one not made yet: never a socket, a device or a file (`run/core.sock` is refused as MOSS's own
         // anyway; a socket is never connected to from the sandbox, whose network is denied).
         if (!folderOrNothing(real)) return fail(`${real} isn't a folder: RequestAccess gives shell commands write access to a folder.`);
