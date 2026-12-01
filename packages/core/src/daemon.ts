@@ -156,6 +156,7 @@ import { ClientBuilds } from "./registry/client-builds";
 import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
+import { windowsSessionEnded } from "./fence/win-fenced";
 import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
@@ -4720,7 +4721,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
         });
-        const offEnded = side.host.watch((view) => { if (view.status === "stopped" || view.status === "failed") shellGrants?.forgetSession(view.id); });
+        const offEnded = side.host.watch((view) => {
+          if (view.status !== "stopped" && view.status !== "failed") return;
+          shellGrants?.forgetSession(view.id);
+          // Windows (lane PW, should-fix c): the write grants its commands' current plan named, no other caller's, go.
+          if (process.platform === "win32") windowsSessionEnded(view.id, (line) => console.error(line));
+        });
         // The core's own updates for the notifiers (a bot's message, an agent's report, a routine's result, a card or a
         // question that waits), through the notify service (`notify/core-updates.ts`).
         const notices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, log: (line) => console.error(line) });

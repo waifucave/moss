@@ -46,12 +46,10 @@ describe("the plan", () => {
 
   test("roots srt-win can hold: the temp folder becomes the session's own folder in it, the home its ordinary folders", () => {
     // The home as listed (a home that can't be listed gives no root at its top: win-credential-roots.test).
-    // Documents holds the PowerShell profiles' folders (run-later places): it is written out around them.
-    const list = (d: string) => (d === "C:\\Users\\me" ? [{ name: "Documents", kind: "folder" as const }, { name: "src", kind: "folder" as const }, { name: "AppData", kind: "folder" as const }]
-      : d === "C:\\Users\\me\\Documents" ? [{ name: "PowerShell", kind: "folder" as const }, { name: "Notes", kind: "folder" as const }, { name: "todo.md", kind: "file" as const }] : undefined);
+    const list = (d: string) => (d === "C:\\Users\\me" ? [{ name: "Documents", kind: "folder" as const }, { name: "src", kind: "folder" as const }, { name: "AppData", kind: "folder" as const }] : undefined);
     const o = { home: "C:\\Users\\me", temp: "C:\\Users\\me\\AppData\\Local\\Temp", sessionTemp: "C:\\Users\\me\\AppData\\Local\\Temp\\moss-s1", homeFolders: () => ["C:\\Users\\me\\Documents", "C:\\Users\\me\\src"], list };
     expect(windowsRoots(["C:\\Users\\me\\.moss\\scratch\\luna", "C:\\Users\\me\\AppData\\Local\\TEMP"], o)).toEqual(["C:\\Users\\me\\.moss\\scratch\\luna", o.sessionTemp]);
-    expect(windowsRoots(["C:\\Users\\me"], o)).toEqual(["C:\\Users\\me\\Documents\\Notes", "C:\\Users\\me\\src", o.sessionTemp]);
+    expect(windowsRoots(["C:\\Users\\me"], o)).toEqual(["C:\\Users\\me\\Documents", "C:\\Users\\me\\src", o.sessionTemp]);
     // Above the temp folder but not the home (AppData, AppData\Local): never a root.
     expect(windowsRoots(["C:\\Users\\me\\AppData", "C:\\Users\\me\\AppData\\Local"], o)).toEqual([]);
     expect(windowsRoots(["C:\\Users\\me\\AppData\\Local\\Temp\\mine"], o)).toEqual(["C:\\Users\\me\\AppData\\Local\\Temp\\mine"]);

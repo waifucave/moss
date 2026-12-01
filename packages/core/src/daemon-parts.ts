@@ -32,7 +32,8 @@ import { fencedSpawner } from "./fence/fenced-process";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
 import { peerFolderSpawnerLinux } from "./fence/peer-folder-linux";
 import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
-import { forgetWindowsRoots } from "./fence/win-fenced";
+import { forgetWindowsRoots, forgetWindowsRootsAtStart, windowsDeps } from "./fence/win-fenced";
+import { currentUserSid } from "./platform/win-pipe";
 import { hostPathFolders } from "./agents/bot-child";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
@@ -362,7 +363,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // commands left on the person's folders are taken back at its stop, last (closers run in reverse), whatever parts
     // run (the bots' shells need no computer node); the next start grants each again at its first command that needs it
     // (fence/win-fenced.ts `forgetWindowsRoots`).
-    if (input.spawner !== false && hostOs() === "windows") closers.push(async () => { await forgetWindowsRoots("stop", { log: (line) => log(line) }); });
+    if (input.spawner !== false && hostOs() === "windows") {
+      // And at its start, before its first grant: whatever an earlier engine process left (a crash, a stop out of time).
+      void forgetWindowsRootsAtStart(windowsDeps(input.mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (line) => log(line));
+      closers.push(async () => { await forgetWindowsRoots("stop", { log: (line) => log(line) }); });
+    }
     let side: BotSide | undefined;
     let usageLedger: UsageLedger | undefined;
     const nodeLinks = links ? computerNodeLinks(links) : undefined;

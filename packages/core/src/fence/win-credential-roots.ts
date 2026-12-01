@@ -65,12 +65,28 @@ export function credentialPlaces(home: string, extra: readonly string[] = []): s
  *  shells' `.bashrc.d`, `.vim`, `bin`, `.local\bin`, `.cargo\bin`, the PowerShell profiles' folders in Documents, …,
  *  and the person's own from `extras`: git's hooks and templates folders): never a write root, nor inside one (the
  *  security reviewer's should-fix a on the fully automatic level). A persistent root's grant is inherited by
- *  everything in it, so one that held a run-later folder let a command plant what runs later there, guarded only by
- *  that command's per-command denies; written around like a credential name, none is ever a root. Its own files are
- *  then no root either (folder roots only): a root that holds one (Documents, `.local`, `.gradle`) is written out by
- *  its other folders. */
+ *  everything in it, so one that held a run-later folder let a process plant what runs later there, guarded only by
+ *  its command's per-command denies (lifted when the command ends): a root that holds one stays whole, and its grant
+ *  carries a standing deny on it (`standingDenies`). */
 export function runLaterFolders(home: string, extras: RunLaterExtras = {}): string[] {
   return autoRunEntries("windows", home, extras).filter((e) => !e.file).map((e) => e.path);
+}
+
+/** The run-later folders that EXIST strictly under one of `roots`, as plain folders reached through no link: the
+ *  persistent grant's own write denies (`sessionGrantInput`'s `denyWrite`, stamped for the sandbox group and kept with
+ *  the root until it is forgotten). One that doesn't exist yet, or is a link, is left to the per-command deny by name
+ *  and the put-away after the run. */
+export function standingDenies(roots: readonly string[], later: readonly string[], lstat: RootLstat = realLstat): string[] {
+  const out: string[] = [];
+  const under = (p: string, r: string) => { const a = segs(p), b = segs(r); return a.length > b.length && b.every((n, i) => a[i] === n); };
+  for (const f of later) {
+    if (!roots.some((r) => under(f, r))) continue;
+    let st: { isSymbolicLink(): boolean; isDirectory?(): boolean } | undefined;
+    try { st = lstat(f); } catch { continue; }
+    if (st === undefined || st.isSymbolicLink() || st.isDirectory?.() === false || !noLinkOnTheWay(f, lstat)) continue;
+    if (!out.some((x) => x.toLowerCase() === f.toLowerCase())) out.push(f);
+  }
+  return out;
 }
 
 export interface CredentialRootsOptions {

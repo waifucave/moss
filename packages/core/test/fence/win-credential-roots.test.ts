@@ -2,7 +2,7 @@
 // one are written out by their entries, down to the name, and the name is never a root.
 import { describe, expect, test } from "bun:test";
 import { win32 } from "node:path";
-import { credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, runLaterFolders, SRT_WIN_PROTECTED, WIN_ROOTS_MAX, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
+import { credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, runLaterFolders, standingDenies, SRT_WIN_PROTECTED, WIN_ROOTS_MAX, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
 import { windowsRoots } from "../../src/fence/win-fenced";
 import { SRT_WIN_COMMIT } from "../../src/fence/win-sandbox";
 
@@ -63,7 +63,7 @@ describe("withoutCredentialHolders", () => {
     expect(windowsRoots([j(".cargo"), j(".docker"), j("Projects"), j(".npmrc"), j("NTUSER.DAT"), j("ntuser.ini")], o)).toEqual([j(".cargo", "registry"), j("Projects")]);
   });
 
-  test("no root is, or holds, a run-later folder (.config\\git, .config\\fish, .config\\nvim, Documents' PowerShell folders, git's own hooks folder): each is written around", () => {
+  test("no root is a run-later folder nor inside one (.config\\git, .config\\fish, .vim, git's own hooks folder); a root that holds one stays whole, with a standing deny on each that exists", () => {
     const later = runLaterFolders(HOME, { gitDirs: [j("dev", "hooks")] });
     for (const rel of [".config\\git", ".config\\fish", ".config\\nvim", ".config\\zsh", ".bashrc.d", ".vim", "bin", ".local\\bin", ".cargo\\bin", "Documents\\PowerShell", "Documents\\WindowsPowerShell", "dev\\hooks"]) {
       expect(later.map((p) => p.toLowerCase())).toContain(j(rel).toLowerCase());
@@ -71,17 +71,23 @@ describe("withoutCredentialHolders", () => {
     // Only folders: the run-later FILES (.bashrc, .gitconfig, .ssh\\config) are no part of it.
     expect(later.map((p) => p.toLowerCase())).not.toContain(j(".bashrc").toLowerCase());
     const list = tree({
-      [HOME]: { ".config": "folder", Documents: "folder", dev: "folder", bin: "folder" },
-      [j(".config")]: { git: "folder", fish: "folder", nvim: "folder", htop: "folder" },
+      [HOME]: { ".config": "folder", Documents: "folder", dev: "folder", ".vim": "folder" },
+      [j(".config")]: { git: "folder", fish: "folder", htop: "folder" },
       [j(".config", "git")]: { hooks: "folder", config: "file" },
-      [j("Documents")]: { PowerShell: "folder", WindowsPowerShell: "folder", Notes: "folder", "todo.md": "file" },
-      [j("dev")]: { hooks: "folder", app: "folder" },
     });
-    const base = { home: HOME, temp: j("AppData", "Local", "Temp"), sessionTemp: j("AppData", "Local", "Temp", "moss-s"), homeFolders: () => [], list };
-    const got = windowsRoots([j(".config"), j("Documents"), j("dev"), j("bin"), j(".config", "git", "hooks"), j(".config", "fish")], { ...base, runLater: later });
-    expect(got).toEqual([j(".config", "htop"), j("Documents", "Notes"), j("dev", "app")]);
-    // The default is the shared list without extras: .config\\git and Documents' PowerShell folders all the same.
-    expect(windowsRoots([j(".config"), j("Documents")], base)).toEqual([j(".config", "htop"), j("Documents", "Notes")]);
+    const base = { home: HOME, temp: j("AppData", "Local", "Temp"), sessionTemp: j("AppData", "Local", "Temp", "moss-s"), homeFolders: () => [], list, lstat: () => undefined };
+    // Documents and dev stay whole roots; the run-later folders themselves, and what is inside them, are none.
+    const got = windowsRoots([j(".config"), j("Documents"), j("dev"), j(".vim"), j(".config", "git", "hooks"), j(".config", "fish"), j("Documents", "PowerShell", "Modules")], { ...base, runLater: later });
+    expect(got).toEqual([j(".config", "htop"), j("Documents"), j("dev")]);
+    // The default is the shared list without extras: Documents whole, its PowerShell folder no root.
+    expect(windowsRoots([j("Documents"), j("Documents", "WindowsPowerShell")], base)).toEqual([j("Documents")]);
+    // The standing denies: each run-later folder that exists as a plain folder strictly under a root; a missing one,
+    // a link, or one under no root is not one.
+    const exists = new Set([j("Documents", "PowerShell"), j("dev", "hooks"), j(".config", "git"), j("Documents"), j("dev")].map((p) => p.toLowerCase()));
+    const linked = j("Documents", "WindowsPowerShell").toLowerCase();
+    const lstat = (p: string) => (p.toLowerCase() === linked ? { isSymbolicLink: () => true, isDirectory: () => false }
+      : exists.has(p.toLowerCase()) ? { isSymbolicLink: () => false, isDirectory: () => true } : undefined);
+    expect(standingDenies([j("Documents"), j("dev"), j(".config", "htop")], later, lstat)).toEqual([j("Documents", "PowerShell"), j("dev", "hooks")]);
   });
 
   test("no root is a link or reached through one: a junction at the home's top pointing at .ssh is dropped, as is a root under a linked folder", () => {

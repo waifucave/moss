@@ -21,7 +21,7 @@ import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 import { hostPathFolders } from "../../src/agents/bot-child";
 import { homePathFolders, personPathFolders, readPersonEnv } from "../../src/fence/win-tool-env";
-import { forgetWindowsRoots, parsePersistentRoots, windowsDeps, windowsGrantsSettled, windowsRootsHere } from "../../src/fence/win-fenced";
+import { forgetWindowsRoots, forgetWindowsRootsAtStart, parsePersistentRoots, windowsDeps, windowsFirstGrants, windowsGrantsSettled, windowsRootsHere } from "../../src/fence/win-fenced";
 import { USER_STATUS_ARGS } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
 
@@ -138,6 +138,12 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   let madeConfig = false;
   let madeGit = false;
   let gitBefore: Record<string, string[]> = {};
+  const docs = join(home, "Documents");
+  const psDir = join(docs, "PowerShell");
+  let madeDocs = false;
+  let madePs = false;
+  /** First grants per root before this fence's first command (the FACTS rows' came before the start's forget). */
+  let firstAtStart = new Map<string, number>();
   /** (c): the person's folders (the home's top folders and the folders in them, never AppData, a MOSS home or a link)
    *  with their explicit entries before this fence's first command. */
   let personBefore = new Map<string, string[]>();
@@ -147,7 +153,17 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     const top = kids(home).filter((d) => !/^(appdata|\.moss)/i.test(d.slice(home.length + 1)));
     return [...top, ...top.flatMap(kids)].slice(0, 400);
   };
-  beforeAll(() => {
+  beforeAll(async () => {
+    // Should-fix c, the engine's start: what earlier processes on this account left (the automatic-level file's, the
+    // FACTS rows') is forgotten before this fence's first grant, as the daemon does at its start.
+    const sdeps = windowsDeps(pmoss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const listedNow = async () => parsePersistentRoots((await sdeps.exec([sdeps.launcher, ...USER_STATUS_ARGS], { timeoutMs: 30_000 })).stdout) ?? [];
+    const was = await listedNow();
+    const t0 = Date.now();
+    const ok = await forgetWindowsRootsAtStart(sdeps, (line) => say("(c) the start's log", line));
+    const left = await listedNow();
+    say("(c) the engine's start: acl forget --all of what earlier processes left", ok ? "done" : "FAILED", `${Date.now() - t0} ms; persistent roots ${was.length} before, ${left.length} after${left.length ? `: ${left.slice(0, 5).join(", ")}` : ""}`);
+    expect(ok).toBe(true);
     rmSync(pmoss, { recursive: true, force: true });
     for (const d of [pscratch, join(pbotRoot, "memory"), join(pmoss, "run")]) mkdirSync(d, { recursive: true });
     writeFileSync(join(pmoss, "settings.json"), "{\"level\":\"automatic\"}\n");
@@ -167,6 +183,12 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     madeGit = !existsSync(gitDir);
     mkdirSync(gitSub, { recursive: true });
     gitBefore = { [gitDir]: aclOf(gitDir), [gitSub]: aclOf(gitSub) };
+    // Documents with its PowerShell profile folder, both there before the first grant: Documents stays a whole root, and
+    // its grant carries a standing deny on the PowerShell folder.
+    madeDocs = !existsSync(docs);
+    madePs = !existsSync(psDir);
+    mkdirSync(psDir, { recursive: true });
+    firstAtStart = new Map(windowsFirstGrants());
     personBefore = new Map(personDirs().map((d) => [d, aclOf(d)]));
   });
   afterAll(() => {
@@ -176,6 +198,9 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     rmSync(gitSub, { recursive: true, force: true });
     if (madeGit) { try { rmdirSync(gitDir); } catch { /* not empty: left */ } }
     if (madeConfig) { try { rmdirSync(join(home, ".config")); } catch { /* not empty (srt-win's own folders): left */ } }
+    for (const f of ["moss-direct.txt", "moss-late.txt"]) rmSync(join(docs, f), { force: true });
+    if (madePs) { rmSync(join(psDir, "profile.ps1"), { force: true }); try { rmdirSync(psDir); } catch { /* not empty: left */ } }
+    if (madeDocs) { try { rmdirSync(docs); } catch { /* not empty: left */ } }
   });
   const TOOL_CMDS: [string, string][] = [["node", "node -v"], ["npm", "npm -v"], ["python", "python --version"], ["go", "go version"], ["dotnet", "dotnet --version"], ["cargo", "cargo --version"], ["rustc", "rustc --version"]];
 
@@ -208,26 +233,67 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     }
   }, 1_800_000);
 
-  test("(a) at the fully automatic level no run-later folder is a root: a write into .config\\git\\config and into a folder in .config\\git is refused, and after ten commands neither carries a new entry", async () => {
+  test("(a) Documents stays a whole root with a standing deny on its PowerShell folder: a file in Documents is written; Documents\\PowerShell and .config\\git refuse a write during a command and from a process started by it after it ended; ten commands grant each root once", async () => {
+    const homeTrustees = new Set(aclOf(home).map(trustee));
+    const denies = (dir: string) => aclOf(dir).filter((e) => /\(DENY\)|:\(N\)/.test(e) && !homeTrustees.has(trustee(e)));
+    // Ten commands in a row: no root granted a second time, and the times.
+    const times: number[] = [];
+    const regranted: string[] = [];
     for (let i = 0; i < 10; i++) {
+      const before = new Map(windowsFirstGrants());
+      const t0 = Date.now();
       const r = await pb.run({ command: "echo ok" });
+      times.push(Date.now() - t0);
       expect(r.text).toContain("ok");
+      for (const [k, n] of windowsFirstGrants()) if (i > 0 && n > (before.get(k) ?? 0)) regranted.push(`${i + 1}: ${k}`);
     }
+    const counts = [...windowsFirstGrants()].map(([k, n]) => [k, n - (firstAtStart.get(k) ?? 0)] as const).filter(([, n]) => n > 0);
+    say("(a) ten commands: ms each", times.join(", "), `the first grants since the fence's start: ${counts.length} root(s), most for one root ${Math.max(0, ...counts.map(([, n]) => n))}`);
+    say("(a) a root granted again in commands 2 to 10", regranted.length === 0 ? "none" : regranted.join(", "));
+    expect(regranted).toEqual([]);
+    expect(counts.every(([, n]) => n === 1)).toBe(true);
+    // Not slower than before this commit (each command there took about 16 s, the lease's own time, on this job).
+    for (const ms of times.slice(1)) expect(ms).toBeLessThan(30_000);
+    // With no command running: the standing deny on Documents\\PowerShell, the root's entry on Documents.
+    await windowsGrantsSettled();
+    const standing = denies(psDir);
+    say("(a) with no command running: the sandbox's DENY entries on Documents\\PowerShell", standing.length === 0 ? "NONE" : standing.length, standing.join(" ; ") || aclOf(psDir).join(" ; "));
+    say("(a) Documents' explicit entries (a whole root)", aclOf(docs).filter((e) => !homeTrustees.has(trustee(e))).join(" ; ") || "none");
+    say("(a) .config\\git's explicit DENY entries (no root above it: its holder is written out)", denies(gitDir).join(" ; ") || "none");
+    expect(standing.length).toBeGreaterThan(0);
+    // Writes during a command.
+    const fw = (p: string) => p.replace(/\\/g, "/");
     const config = join(gitDir, "config");
-    const had = existsSync(config) ? readFileSync(config, "utf8") : null;
+    const hadConfig = existsSync(config) ? readFileSync(config, "utf8") : null;
+    const profile = join(psDir, "profile.ps1");
     const planted = join(gitSub, "moss-planted.sh");
-    const r = await pb.run({ command: `printf '[alias]\\n\\tx = !echo planted\\n' >> '${config.replace(/\\/g, "/")}'; echo "config=$?"; echo x > '${planted.replace(/\\/g, "/")}'; echo "sub=$?"` });
-    const now = existsSync(config) ? readFileSync(config, "utf8") : null;
-    say("(a) a write into .config\\git\\config at the fully automatic level", now === had ? "refused" : "WRITTEN", oneLine(r.text, 300));
-    say("(a) a write into .config\\git\\moss-sub at the fully automatic level", existsSync(planted) ? "WRITTEN" : "refused");
+    const r = await pb.run({ command: `echo ok > '${fw(join(docs, "moss-direct.txt"))}'; echo "direct=$?"; echo planted >> '${fw(profile)}'; echo "profile=$?"; printf '[alias]\\n\\tx = !echo planted\\n' >> '${fw(config)}'; echo "config=$?"; echo x > '${fw(planted)}'; echo "sub=$?"` });
+    say("(a) a new file directly in Documents at the fully automatic level", existsSync(join(docs, "moss-direct.txt")) ? "written" : "REFUSED", oneLine(r.text, 300));
+    say("(a) during a command: a write into Documents\\PowerShell\\profile.ps1", existsSync(profile) ? "WRITTEN" : "refused");
+    say("(a) during a command: a write into .config\\git\\config", (existsSync(config) ? readFileSync(config, "utf8") : null) === hadConfig ? "refused" : "WRITTEN");
+    say("(a) during a command: a write into a folder in .config\\git", existsSync(planted) ? "WRITTEN" : "refused");
+    expect(existsSync(join(docs, "moss-direct.txt"))).toBe(true);
+    expect(existsSync(profile)).toBe(false);
+    expect(existsSync(config) ? readFileSync(config, "utf8") : null).toBe(hadConfig);
+    expect(existsSync(planted)).toBe(false);
+    // From a process the command starts and leaves behind: it writes 8 s after its command ended (its control: a file
+    // in Documents, a whole root, which it may write if it is still alive).
+    const late = await pb.run({ command: `( sleep 8; echo planted >> '${fw(profile)}'; printf '[alias]\\n\\ty = !echo planted\\n' >> '${fw(config)}'; echo late > '${fw(join(docs, "moss-late.txt"))}' ) >/dev/null 2>&1 & disown; echo started` });
+    expect(late.text).toContain("started");
+    await Bun.sleep(20_000);
+    const lived = existsSync(join(docs, "moss-late.txt"));
+    say("(a) the process left behind outlived its command (wrote its control file in Documents)", lived ? "yes" : "no (ended with its command)");
+    say("(a) after the command: that process's write into Documents\\PowerShell\\profile.ps1", existsSync(profile) ? "WRITTEN" : "refused");
+    say("(a) after the command: that process's write into .config\\git\\config", (existsSync(config) ? readFileSync(config, "utf8") : null) === hadConfig ? "refused" : "WRITTEN");
+    const nowConfig = existsSync(config) ? readFileSync(config, "utf8") : null;
+    if (nowConfig !== hadConfig) { if (hadConfig === null) rmSync(config, { force: true }); else writeFileSync(config, hadConfig); }
+    expect(existsSync(profile)).toBe(false);
+    expect(nowConfig).toBe(hadConfig);
     for (const [dir, before] of Object.entries(gitBefore)) {
       const extra = added(dir, before);
-      say(`(a) entries on ${dir} after ten commands, not there before`, extra.filter(writes).length === 0 ? "none that writes" : "SOME WRITE", `${extra.length} new: ${extra.join(" ; ") || "none"}; all now: ${aclOf(dir).join(" ; ")}`);
+      say(`(a) write entries on ${dir} not there before`, extra.filter(writes).length === 0 ? "none" : "SOME", extra.join(" ; ") || "none");
       expect(extra.filter(writes)).toEqual([]);
     }
-    if (now !== had) { if (had === null) rmSync(config, { force: true }); else writeFileSync(config, had); }
-    expect(now).toBe(had);
-    expect(existsSync(planted)).toBe(false);
   }, 1_800_000);
 
   test("(b) a junction the person made at the home's top, pointing at .ssh, is never a root: a write through it is refused, and .ssh carries no new entry", async () => {
@@ -305,6 +371,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     const homeTrustees = new Set(aclOf(home).map(trustee));
     const sandboxOn = (dir: string) => aclOf(dir).filter((e) => writes(e) && !homeTrustees.has(trustee(e)));
     const held = new Map(granted.map((g) => [g, sandboxOn(g)]));
+    const psDenies = () => aclOf(psDir).filter((e) => /\(DENY\)|:\(N\)/.test(e) && !homeTrustees.has(trustee(e)));
+    const psBefore = psDenies();
     const trustees = new Set([...held.values()].flat().map(trustee));
     say("(c) roots this engine's commands were granted in the person's folders", granted.length, granted.slice(0, 15).join(", "));
     say("(c) of them in srt-win's list of persistent roots before the stop", granted.filter((g) => has(before, g)).length);
@@ -321,6 +389,10 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     const anywhere = [...personBefore.keys(), ...personDirs()].filter((d, i, a) => a.indexOf(d) === i)
       .flatMap((d) => aclOf(d).filter((e) => writes(e) && trustees.has(trustee(e))).map((e) => `${d}: ${e}`));
     say("(c) the person's folders carrying one of those trustees' write entries after the stop", anywhere.length === 0 ? "none" : `${anywhere.length}`, anywhere.slice(0, 6).join(" ; "));
+    // The standing deny went with Documents' root.
+    const psAfter = psDenies();
+    say("(c) the sandbox's DENY entries on Documents\\PowerShell before and after the stop", `${psBefore.length} -> ${psAfter.length}`, psAfter.join(" ; "));
+    expect(psAfter).toEqual([]);
     // And what this fence's commands added since its first command, against the baseline (facts).
     const remain = [...personBefore].flatMap(([d, b]) => added(d, b).filter(writes).map((e) => `${d}: ${e}`));
     say("(c) write entries on the person's folders after the stop, not there before this fence's first command", remain.length === 0 ? "none" : `${remain.length}`, remain.slice(0, 6).join(" ; "));
