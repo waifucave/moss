@@ -173,3 +173,53 @@ describe("PillSurface", () => {
     expect(windows.at(-1)!.frame).toBe(true);
   });
 });
+
+describe("the pill's shape holds between a press and its release", () => {
+  const draft = "say hello from the copy pill";
+  test("a press on the Send circle that moves the focus into the field does not widen the pill under the pointer: the click lands, then it widens", async () => {
+    const { host, windows } = fakeHost();
+    const sent: string[] = [];
+    const { container } = render(<PillSurface environment={WINDOWS} host={host} target={{ id: "bot:alpha", name: "Alpha" }} reducedMotion draft={draft} onDraft={() => {}} onSend={(t) => { sent.push(t); return Promise.resolve(); }} />);
+    await act(async () => {});
+    const stage = container.querySelector(".clp-stage")!;
+    const circle = container.querySelector("button.clp-circle")!;
+    const field = container.querySelector("textarea")!;
+    expect(stage.getAttribute("data-presentation")).toBe("compact");
+    const compact = windows.at(-1)!.bounds;
+    // The press goes down on the circle, and the focus change it brings arrives while the pointer is still down (the resize in flight).
+    act(() => { fireEvent.pointerDown(circle); });
+    act(() => { fireEvent.focus(field); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    expect(stage.getAttribute("data-presentation")).toBe("compact");
+    expect(windows.at(-1)!.bounds).toEqual(compact);
+    // The release and the click: the circle is where the press aimed, and sends.
+    act(() => { fireEvent.pointerUp(circle); });
+    act(() => { fireEvent.click(circle); });
+    expect(sent).toEqual([draft]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  });
+
+  test("the widening a press asked for goes ahead after the release; with no press down it is at once", async () => {
+    const { host, windows } = fakeHost();
+    const { container } = render(<PillSurface environment={WINDOWS} host={host} target={{ id: "bot:alpha", name: "Alpha" }} reducedMotion />);
+    await act(async () => {});
+    const stage = container.querySelector(".clp-stage")!;
+    const field = container.querySelector("textarea")!;
+    act(() => { fireEvent.focus(field); });
+    await act(async () => {});
+    expect(stage.getAttribute("data-presentation")).toBe("expanded");
+    act(() => { fireEvent.blur(field); });
+    await act(async () => {});
+    expect(stage.getAttribute("data-presentation")).toBe("compact");
+    const before = windows.at(-1)!.bounds;
+    act(() => { fireEvent.pointerDown(field); });
+    act(() => { fireEvent.focus(field); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(stage.getAttribute("data-presentation")).toBe("compact");
+    expect(windows.at(-1)!.bounds).toEqual(before);
+    act(() => { fireEvent.pointerUp(field); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(stage.getAttribute("data-presentation")).toBe("expanded");
+    expect(windows.at(-1)!.bounds.width).toBeGreaterThan(before.width);
+  });
+});

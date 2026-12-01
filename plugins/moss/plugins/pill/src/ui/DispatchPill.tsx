@@ -131,6 +131,39 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [hovered, setHovered] = useState(false);
+  // The pill's shape never changes between a press and its release: a press on the Send circle also moves the focus (into or out of the
+  // field), and the focus handlers widen or fold the pill, which moves the circle from under the pointer before the click it was
+  // aimed at (the click lands on nothing and the words stay). A change the focus asks for while a pointer is down waits for the release
+  // and the click that comes with it, then goes ahead.
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const pointerHeld = useRef(false);
+  const afterRelease = useRef<(() => void)[]>([]);
+  const whenReleased = (change: () => void) => {
+    if (pointerHeld.current) afterRelease.current.push(change);
+    else change();
+  };
+  useEffect(() => {
+    const doc = stageRef.current?.ownerDocument;
+    const win = doc?.defaultView;
+    if (!doc || !win) return;
+    const down = () => { pointerHeld.current = true; };
+    const up = () => {
+      if (!pointerHeld.current) return;
+      pointerHeld.current = false;
+      // After the click that follows the release (a timer runs after it, in the same turn of the page's events).
+      setTimeout(() => { if (pointerHeld.current) return; const run = afterRelease.current.splice(0); for (const f of run) f(); }, 0);
+    };
+    doc.addEventListener("pointerdown", down, true);
+    doc.addEventListener("pointerup", up, true);
+    doc.addEventListener("pointercancel", up, true);
+    win.addEventListener("blur", up);
+    return () => {
+      doc.removeEventListener("pointerdown", down, true);
+      doc.removeEventListener("pointerup", up, true);
+      doc.removeEventListener("pointercancel", up, true);
+      win.removeEventListener("blur", up);
+    };
+  }, []);
   const cardHeights = useRef(new Map<string, number>());
   const [replyHeight, setReplyHeight] = useState<number | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -390,7 +423,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const shownPreview = drawn.startsWith("preview:") ? turnPreview(exchanges, Number(drawn.slice(8))) : null;
 
   return (
-    <div className="clp-stage" data-hovered={hovered && !reducedMotion ? "true" : undefined} data-presentation={presentation} data-running={running || undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <div ref={stageRef} className="clp-stage" data-hovered={hovered && !reducedMotion ? "true" : undefined} data-presentation={presentation} data-running={running || undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <div className="clp-stack">
         <Children
           items={agents}
@@ -443,10 +476,10 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
             onSend={send}
             onStop={props.onStop}
             onFocus={() => {
-              if (presentation === "compact" && !look.working) setPresentation("expanded");
+              if (presentation === "compact" && !look.working) whenReleased(() => setPresentation((p) => (p === "compact" ? "expanded" : p)));
             }}
             onBlur={() => {
-              if (draft.length === 0 && menu === null) setPresentation("compact");
+              if (draft.length === 0 && menu === null) whenReleased(() => setPresentation("compact"));
             }}
             onEscape={collapse}
             onOpen={() => {
