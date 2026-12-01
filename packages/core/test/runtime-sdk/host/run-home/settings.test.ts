@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { buildRunHome, escapeRulePath, fsRootAnchored } from "../../../../src/runtime-sdk/host/index";
 import { CLAUDE_SETTINGS_KEYS, mergeSettings, PROJECT_TIER_REFUSED_KEYS } from "../../../../src/runtime-sdk/host/run-home/settings";
 import { cleanupRunHomeBeds, inputFor, put, runHomeBed, type RunHomeBed } from "./support";
-import { runHomeReportSummary } from "../../../../src/runtime-sdk/run-home-support";
+import { droppedWorkFolderNotices, runHomeReportSummary } from "../../../../src/runtime-sdk/run-home-support";
 
 afterAll(cleanupRunHomeBeds);
 
@@ -599,6 +599,12 @@ describe("path anchoring (F17: `/x` is relative to the tier's own root; `//x` ab
     const dropped = runHome.report.droppedRules.filter((d) => d.rule.startsWith("permissions.additionalDirectories"));
     expect(dropped.map((d) => d.rule).sort()).toEqual([bed.home, join(bed.home, "levels"), join(bed.home, "plugins-state")].map((p) => `permissions.additionalDirectories: ${p}`).sort());
     expect(runHomeReportSummary(runHome)).toContain(`permissions.additionalDirectories: ${join(bed.home, "levels")}`);
+    // Told to the person as engine notices: one per entry and settings file.
+    const notices = droppedWorkFolderNotices(runHome);
+    expect(notices.map((n) => `${n.where.file} ${n.where.folder}`).sort()).toEqual([
+      `${join(root, ".winter", "settings.json")} ${bed.home}`, `${join(root, ".winter", "settings.json")} ${join(bed.home, "levels")}`, `${join(bed.sdk, "settings.json")} ${join(bed.home, "plugins-state")}`,
+    ].sort());
+    for (const n of notices) { expect(n.kind).toBe("settings-folder-not-applied"); expect(n.text).toContain("inside MOSS's own folder"); }
   });
 
   test("relative sandbox and additional-directory paths are made absolute against the tier's root", async () => {

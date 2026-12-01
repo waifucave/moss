@@ -284,7 +284,7 @@ import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogC
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
 import { catalogModelListings, contributedProviders, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
 import { coldResumeRunHomeFor, createMossSessionDrivers, sessionPermissionClassFor, type MossLegDeps, type MossSessionDrivers } from "./runtime-sdk/session-driver";
-import { linkedRouterSupportsRunHome, linkedRunHomeBuilder, runHomeHandleOf, runHomeReportSummary } from "./runtime-sdk/run-home-support";
+import { linkedRouterSupportsRunHome, linkedRunHomeBuilder, runHomeHandleOf, droppedWorkFolderNotices, runHomeReportSummary } from "./runtime-sdk/run-home-support";
 import { recoverRunRoots, rootRecoveryDetail, type RootReconcile } from "./runtime-state/root-recovery";
 import { splitSettingsToSdk } from "./migration/settings-split";
 import { moveFigureToAvatarPlugin } from "./migration/figure-to-avatar-plugin";
@@ -2003,6 +2003,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // unconditional rules, agents not copied — L2 fix round 1's `skippedAgents`) is never silent.
       const summary = runHomeReportSummary(built);
       if (summary !== undefined) console.error(`runtime-sdk: ${summary}`);
+      // A settings entry that names a folder inside MOSS's own as a working folder: told to the person, not only logged.
+      for (const notice of droppedWorkFolderNotices(built)) engineNotices.add(notice);
       return built;
     },
     inputFor: (facts) => runHomeInputFor({
