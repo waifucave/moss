@@ -1146,6 +1146,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       const listing = Bun.spawnSync(["icacls", startup], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
       const has = new RegExp(`\\\\${m.principal}:\\(OI\\)\\(CI\\)\\(N\\)`, "i").test(listing);
       report.push(`${m.principal}: ${startup} deny ${has}`);
+      // A standard user can't read another account's profile ACL (icacls: "Failed processing"): only an administrator's run asserts.
+      if (/Failed processing [1-9]/.test(listing) && !has) { report.push(`${m.principal}: unreadable by this user, not judged`); continue; }
       expect(has, `${m.principal}'s own Startup folder ${startup}: ${listing.slice(0, 400)}`).toBe(true);
     }
     console.log(`[e2e] own Startup deny after resets: ${JSON.stringify(report)}`);
@@ -1159,10 +1161,10 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const session = (n: string) => ({ kind: "session", sessionId: `e2e-aff-${n}`, sessionKind: "bot", bot: BOT }) as Extract<Caller, { kind: "session" }>;
     const who = async (b: ReturnType<typeof bashFor>): Promise<string> => /moss-sb-[0-9a-f]{6}-[0-9e]/i.exec((await call(b, { command: "whoami" })).text)?.[0] ?? "?";
     const plantKey = `HKCU\\Software\\MossAffinity${process.pid}`;
-    const seen = async (b: ReturnType<typeof bashFor>): Promise<boolean> => (await call(b, { command: `reg query '${plantKey}' /v v 2>&1; echo done` })).text.includes("dummy123");
+    const seen = async (b: ReturnType<typeof bashFor>): Promise<boolean> => (await call(b, { command: `export MSYS2_ARG_CONV_EXCL='*'; reg query '${plantKey}' /v v 2>&1; echo done` })).text.includes("dummy123");
     const a = bashFor(session("A"));
     const accountA = await who(a);
-    expect((await call(a, { command: `reg add '${plantKey}' /v v /d dummy123 /f 2>&1; reg query '${plantKey}' /v v 2>&1` })).text, "the plant landed").toContain("dummy123");
+    expect((await call(a, { command: `export MSYS2_ARG_CONV_EXCL='*'; reg add '${plantKey}' /v v /d dummy123 /f 2>&1; reg query '${plantKey}' /v v 2>&1` })).text, "the plant landed").toContain("dummy123");
     const times: number[] = [];
     for (let i = 0; i < 4; i++) {
       const t0 = Date.now();
@@ -1245,9 +1247,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const high = bashAt("automatic");
     const who = async (b: typeof low): Promise<string> => /moss-sb-[0-9a-f]{6}-[0-9e]/i.exec((await call(b, { command: "whoami" })).text)?.[0] ?? "?";
     const key = `HKCU\\Software\\MossLevel${process.pid}`;
-    const seen = async (b: typeof low): Promise<boolean> => (await call(b, { command: `reg query '${key}' /v v 2>&1; echo done` })).text.includes("dummy123");
+    const seen = async (b: typeof low): Promise<boolean> => (await call(b, { command: `export MSYS2_ARG_CONV_EXCL='*'; reg query '${key}' /v v 2>&1; echo done` })).text.includes("dummy123");
     const a = await who(low);
-    expect((await call(low, { command: `reg add '${key}' /v v /d dummy123 /f 2>&1; reg add 'HKCU\\Environment' /v MOSS_ENV_FACT /d 1 /f 2>&1; reg query '${key}' /v v 2>&1` })).text, "the plant landed").toContain("dummy123");
+    expect((await call(low, { command: `export MSYS2_ARG_CONV_EXCL='*'; reg add '${key}' /v v /d dummy123 /f 2>&1; reg add 'HKCU\\Environment' /v MOSS_ENV_FACT /d 1 /f 2>&1; reg query '${key}' /v v 2>&1` })).text, "the plant landed").toContain("dummy123");
     expect(await who(low), "the same level: the same account").toBe(a);
     expect(await seen(low), "the same level: the plant carries").toBe(true);
     const envFact = (await call(low, { command: "echo env-fact=[$MOSS_ENV_FACT]" })).text;
