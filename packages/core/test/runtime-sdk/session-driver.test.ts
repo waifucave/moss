@@ -769,7 +769,9 @@ describe("on a bubblewrap that binds by path, a session whose write root holds t
   test("its working directory holds the home: the paragraph in its system prompt, one engine notice; by descriptor: neither", async () => {
     for (const mode of ["path-recheck", "descriptor"] as const) {
       const notices: { kind: string }[] = [];
-      const t = table({ assembler: { assemble: () => "BASE PROMPT" }, notice: (n: { kind: string; text: string }) => { notices.push(n); } } as unknown as Partial<MossLegDeps>);
+      // Its outputs folder elsewhere (the table's default is the home itself, which would hold every allow).
+      const outputs = mkdtempSync(join(tmpdir(), "moss-note-outputs-"));
+      const t = table({ assembler: { assemble: () => "BASE PROMPT" }, outDirOf: () => outputs, notice: (n: { kind: string; text: string }) => { notices.push(n); } } as unknown as Partial<MossLegDeps>);
       setAllowBindModeForTests(mode);
       try {
         const cwd = dirname(t.home); // holds the MOSS home
