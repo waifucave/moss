@@ -533,14 +533,24 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
 
 // mq-18, Linux: io_uring does file I/O the traps never see, so `io_uring_setup` is answered ENOSYS in the filter (what a kernel without io_uring says: programs fall back).
 describe.skipIf(!linuxBwrap)("linux: io_uring_setup is refused in the sandbox and a program that can use it still works", () => {
-  test("io_uring_setup returns ENOSYS; a program found in the sandbox (bun) still runs", async () => {
+  test("outside: the control; inside: the errno; node and bun still read and write", async () => {
     const h = homeWith(() => {});
     if (!h.spawner.available) return;
-    const r = await h.run(`python3 -c 'import ctypes; l = ctypes.CDLL(None, use_errno=True); r = l.syscall(425, 1, 0); print("uring-ret", r, "errno", ctypes.get_errno())' 2>&1; (command -v bun >/dev/null && bun -e 'console.log("bun-ok")') || echo "bun-not-in-sandbox"`);
+    const probe = `import ctypes; l = ctypes.CDLL(None, use_errno=True); r = l.syscall(425, 1, 0); print("uring-ret", r, "errno", ctypes.get_errno())`;
+    const outside = spawnSync("python3", ["-c", probe], { encoding: "utf8" });
+    console.log(`HELD-IOURING control (outside the sandbox, on this VM, kernel ${spawnSync("uname", ["-r"], { encoding: "utf8" }).stdout.trim()}): ${outside.stdout.trim()}`);
+    const which = (c: string): string => { const r = spawnSync("sh", ["-c", `command -v ${c}`], { encoding: "utf8" }).stdout.trim(); return r; };
+    const node = which("node"), bun = process.execPath;
+    const rw = (exe: string, kind: "node" | "bun"): string => kind === "node"
+      ? `'${exe}' -e 'const fs=require("fs");fs.writeFileSync("rw-node.txt","x");console.log("node-rw-"+fs.readFileSync("rw-node.txt","utf8"))'`
+      : `'${exe}' -e 'await Bun.write("rw-bun.txt","y");console.log("bun-rw-"+await Bun.file("rw-bun.txt").text())'`;
+    const r = await h.run(`python3 -c '${probe}' 2>&1; ${node === "" ? "echo node-not-found" : `[ -x '${node}' ] && ${rw(node, "node")} 2>&1 || echo node-not-visible`}; [ -x '${bun}' ] && ${rw(bun, "bun")} 2>&1 || echo bun-not-visible`);
     const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
-    console.log(`HELD-IOURING linux: ${out.replaceAll("\n", " | ").slice(0, 300)}`);
-    expect(out).toMatch(/uring-ret -1 errno (38|1)\b/); // ENOSYS from our filter; a runner whose own container profile or sysctl answers first says EPERM (the filter itself is read by the BPF-interpreter rows)
-    expect(out.includes("bun-ok") || out.includes("bun-not-in-sandbox")).toBe(true);
+    console.log(`HELD-IOURING inside the sandbox: ${out.replaceAll("\n", " | ").slice(0, 400)}`);
+    // The long-standing bwrap filter (`unixSocketFilter`) already answers EPERM for io_uring_setup, and it is installed after (so it runs before) the supervisor's ENOSYS one: EPERM is what a sandboxed command sees.
+    expect(out).toMatch(/uring-ret -1 errno (38|1)\b/);
+    expect(out).toContain("node-rw-x");
+    expect(out).toContain("bun-rw-y");
   }, slow);
 });
 

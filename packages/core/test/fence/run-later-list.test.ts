@@ -245,6 +245,13 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: what a command gets back when it 
       // present or not there yet: refused either way (mq-18), the first use of `go install` in a home without `~/go` asks to run outside the sandbox
       expect(existsSync(join(w.home, "go", "bin", "tool"))).toBe(false);
       expect(existsSync(join(w.home, "go", "bin", "other"))).toBe(false);
+      // macOS: the folder above `~/go/bin` doesn't exist, so the command's own note says what to do in the person's words
+      if (here === "macos" && label === "go/bin not there yet") {
+        const text = r.kind === "exited" ? `${r.stdout}${r.stderr}` : "";
+        console.log(`HELD-GO-NOTE ${text.replaceAll(w.home, "~").split("\n").filter((l) => l.startsWith("moss:")).join(" / ")}`);
+        expect(text).toContain("is the folder above a place your shells run programs from");
+        expect(text).toContain(`mkdir -p '${join(w.home, "go")}'`);
+      }
     }
   }, 120_000);
 });

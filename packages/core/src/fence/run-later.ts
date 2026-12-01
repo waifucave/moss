@@ -374,3 +374,9 @@ export function autoRunEntriesNow(os: Os, home: string, extras: RunLaterExtras =
   const all = autoRunEntries(os, home, extras);
   return os === here ? heldNow(os, home, all, exists) : all;
 }
+
+/** What a person is told when a command (or RequestAccess) meets a folder that doesn't exist yet and sits above a place their shells run programs from (macOS, mq-18): in their own
+ *  words, with the literal command that makes it. Shared by the command's own note and RequestAccess's answer. */
+export function missingFolderSentence(folder: string): string {
+  return `${folder} doesn't exist yet, and it is the folder above a place your shells run programs from, so MOSS's commands can't make it. Make it yourself once: open Terminal and run  mkdir -p '${folder}'  and the command will then work.`;
+}
