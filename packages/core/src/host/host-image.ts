@@ -20,6 +20,7 @@
 // installed host known at all, a development build takes any peer (said once in the log). A stand-in gains nothing there: the
 // developer's own environment names the host, and the same user's process could start it as well. A release build never does: only
 // the installed host's file, by identity, and MOSS_HOST_COMMAND is not read.
+import { realpathSync } from "node:fs";
 import type { DaemonPlatform } from "../platform/transport";
 import { fileIdentity, foldWindowsPath, longPathName, peerImageIdentity } from "../platform/image-identity";
 import { hostExecutables } from "../platform/login/host-exe";
@@ -42,6 +43,7 @@ export interface HostImageInput {
   readonly installed?: () => readonly string[];
   readonly identityOf?: (path: string) => string | null;
   readonly longName?: (path: string) => string;
+  readonly finalName?: (path: string) => string;
   readonly log?: (line: string) => void;
 }
 
@@ -66,7 +68,17 @@ export function hostImageCheck(input: HostImageInput): (peerImageId: string | un
       return { ok: true };
     }
     if (peerImageId === undefined) return { ok: false, kind: "unknown", why: "the connection's program could not be identified" };
-    const sameName = (path: string): boolean => input.os !== "win32" || (peerImageName !== undefined && foldWindowsPath(peerImageName) === foldWindowsPath(longName(path)));
+    // The name the process was created under is the installed path in either spelling: as recorded (8.3 expanded), or its final path when
+    // the recorded one runs through a junction or link (the system resolves the link when it starts the image). A stand-in's own name is
+    // neither, and a name swapped for a link AFTER its start still reads as the stand-in's own.
+    const sameName = (path: string): boolean => {
+      if (input.os !== "win32") return true;
+      if (peerImageName === undefined) return false;
+      const have = foldWindowsPath(peerImageName);
+      const named = longName(path);
+      if (have === foldWindowsPath(named)) return true;
+      try { return have === foldWindowsPath((input.finalName ?? ((p: string) => realpathSync.native(p)))(named)); } catch { return false; }
+    };
     if (accepted.some((a) => identity(a) === peerImageId && (installed.includes(a) ? sameName(a) : true))) return { ok: true };
     return { ok: false, kind: "other", why: "its program is not the installed host's file" };
   };

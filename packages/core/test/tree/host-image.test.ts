@@ -73,8 +73,8 @@ describe("a host.ready is the installed host's own program", () => {
     // The installed host's path comes from the apps' record, as the engine's own start finds it.
     expect(hostExecutables(home, os).map((h) => fileIdentity(h.bin))).toEqual([fileIdentity(exe)]);
     const check = hostImageCheck({ home, os, dist: true, env: {} });
-    expect(check(hostId!)).toEqual({ ok: true });
-    expect(check(standInId!).ok).toBe(false);
+    expect(check(hostId!, peerImage(hostPid, os).name)).toEqual({ ok: true });
+    expect(check(standInId!, peerImage(standInPid, os).name).ok).toBe(false);
     expect(check(undefined).ok).toBe(false);
     // A pid that is gone names no program.
     expect(peerImageIdentity(2 ** 22 - 3, os)).toBeNull();
@@ -111,7 +111,8 @@ describe("a host.ready is the installed host's own program", () => {
     expect(lines).toHaveLength(1);
     // A development build with a host installed still refuses a stand-in that is not the installed one or the checkout's command.
     expect(hostImageCheck({ home, os, dist: false, env: {} })(standIn).ok).toBe(false);
-    expect(hostImageCheck({ home, os, dist: false, env: {} })(peerImageIdentity(await run(exe), os)!).ok).toBe(true);
+    const installedHost = peerImage(await run(exe), os);
+    expect(hostImageCheck({ home, os, dist: false, env: {} })(installedHost.id!, installedHost.name).ok).toBe(true);
   }, 30_000);
 
   test("the door refuses a stand-in's host.ready before anything is recorded, ends an old host that holds the place, and takes the real host", async () => {
@@ -139,10 +140,11 @@ describe("a host.ready is the installed host's own program", () => {
     let id = 1;
     // What the server keeps at the hello: the pid off the socket and the identity of the program it ran then.
     const conn = (peerPid: number | undefined): MossConn => {
-      const peerImageId = peerImageIdentity(peerPid, os);
+      const image = peerImage(peerPid, os);
+      const peerImageId = image.id;
       return {
         connId: id++, role: "app", caller: { kind: "user", client: "app" } as MossConn["caller"], features: [], clientName: "host", surface: "host", program: "host",
-        areas: new Set(), follows: new Map(), send: () => "1", notify: () => {}, ...(peerPid !== undefined ? { peerPid } : {}), ...(peerImageId !== null ? { peerImageId } : {}),
+        areas: new Set(), follows: new Map(), send: () => "1", notify: () => {}, ...(peerPid !== undefined ? { peerPid } : {}), ...(peerImageId !== null ? { peerImageId } : {}), ...(image.name !== undefined ? { peerImageName: image.name } : {}),
       };
     };
     const ready = { release: "1.111.1", bundlePath: "/x", safeMode: false, parts: { surfaces: 1, background: 0, tabs: [] } };
@@ -151,13 +153,13 @@ describe("a host.ready is the installed host's own program", () => {
     const before = supervisor.status().state;
     // The stand-in: refused, nothing recorded, nothing ended (it holds no place).
     await expect(call(conn(standInPid))).rejects.toThrow("installed host program's alone");
+    expect(supervisor.status().state).toBe(before);
     // An identity the engine could not read says nothing about the program: not refused as "another program" (the host would leave), but not
     // confirmed either: the person is told, nothing is recorded, nothing is ended.
     await expect(call(conn(undefined))).rejects.toThrow("could not confirm");
     expect(unconfirmed).toHaveLength(1);
     expect(door.hostConn()).toBeUndefined();
-    expect(supervisor.status().state).toBe(before);
-    expect(supervisor.status().state).not.toBe("running");
+    expect(supervisor.status()).toMatchObject({ state: "absent", gaveUp: true }); // no more starts in this run
     expect(lines.filter((l) => l.includes("was refused"))).toHaveLength(1);
     expect(lines.filter((l) => l.includes("could not be confirmed"))).toHaveLength(1);
     expect(ended).toEqual([]);
@@ -238,11 +240,11 @@ describe("a host.ready is the installed host's own program", () => {
     expect(await Promise.resolve().then(() => door.handlers["host.ready"]!(conn(current), ready))).toEqual({ ok: true });
   }, 30_000);
 
-  test("Windows, a junction in the profile path: the installed host under it is accepted (its name is the recorded path); a stand-in at another name with a junction to the install folder is refused", async () => {
+  test("Windows, a junction in the profile path: the installed host under it is accepted (its name is the recorded path); a stand-in whose own folder is swapped for a junction to the install folder after its start is refused", async () => {
     if (os !== "win32") return;
     const root = mkdtempSync(join(tmpdir(), "moss-host-junction-"));
     temps.push(root);
-    const real = join(root, "real"), link = join(root, "profile-link"), other = join(root, "elsewhere");
+    const real = join(root, "real"), link = join(root, "profile-link");
     mkdirSync(join(real, "install"), { recursive: true });
     copyFileSync(process.execPath, join(real, "install", "MOSS Code.exe"));
     symlinkSync(real, link, "junction"); // a profile folder moved to another place, a junction where it was
@@ -257,11 +259,14 @@ describe("a host.ready is the installed host's own program", () => {
     const host = peerImage(hostPid, os);
     expect(host.id).toBe(fileIdentity(installedPath));
     expect(check(host.id!, host.name)).toEqual({ ok: true });
-    // A stand-in started under another name that is a junction to the install folder: the same file, another name.
-    symlinkSync(join(real, "install"), other, "junction");
-    const standInPid = await run(join(other, "MOSS Code.exe"));
-    const standIn = peerImage(standInPid, os);
-    expect(standIn.id).toBe(host.id);
+    // A stand-in that started from its own folder, whose name is then swapped for a junction to the install folder (Windows will not rename a
+    // folder with a running image in it, so the swap is modelled: the identity read through the swapped name is the installed file's, the name
+    // the stand-in was created under is still its own): refused.
+    const standInFolder = join(root, "stand-in");
+    mkdirSync(standInFolder);
+    copyFileSync(process.execPath, join(standInFolder, "MOSS Code.exe"));
+    const standIn = peerImage(await run(join(standInFolder, "MOSS Code.exe")), os);
+    standIn.id = host.id; // what the swapped name now yields
     const verdict = check(standIn.id!, standIn.name);
     expect(verdict.ok).toBe(false);
     expect(!verdict.ok && verdict.kind).toBe("other");

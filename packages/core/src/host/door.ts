@@ -189,6 +189,9 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     [HOST_METHODS.hostMenu.name]: async (conn, raw) => {
       fromHost(conn, "host.menu");
       const p = HOST_METHODS.hostMenu.params.parse(raw);
+      // The menu acts (it opens an app, it quits everything): only the host the door accepted, never a host-surface connection that was not
+      // confirmed (or has not said ready).
+      if (host?.connId !== conn.connId) throw new MossRpcError(ERR.RETRY, "the host says it is ready first");
       if (p.action === "open-moss" || p.action === "open-code") {
         await deps.openApp(p.action === "open-moss" ? "moss" : "code");
         return { done: true };
