@@ -363,11 +363,17 @@ export async function startFakeDaemon(opts: FakeOptions): Promise<FakeDaemon> {
       send(s, { jsonrpc: "2.0", id, method, params });
     })));
 
-  const stopListening = () => new Promise<void>((resolve) => {
-    for (const s of sockets) s.destroy();
-    sockets.clear();
-    server.close(() => resolve());
-  });
+  // Once: a test that crashes the fake (`crash`) and a hook that closes it afterwards must not close the server twice. A second `server.close(cb)` on a server that is no longer
+  // listening is not guaranteed to call `cb` on every platform (a named pipe on Windows), which left the afterEach hook waiting out its 5 s bound.
+  let stopped: Promise<void> | undefined;
+  const stopListening = (): Promise<void> => {
+    stopped ??= new Promise<void>((resolve) => {
+      for (const s of sockets) s.destroy();
+      sockets.clear();
+      server.close(() => resolve());
+    });
+    return stopped;
+  };
 
   return {
     token,
