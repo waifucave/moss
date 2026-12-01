@@ -2,14 +2,14 @@
 // entry run with the real HOME, through `makeHolderFolders`). The three makers refuse it under the test preload, and the preload watches the real home at exit.
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureEmptyFile, mkdirNoLinks } from "../../src/fence/fenced-process";
 import { makeHolderFolders } from "../../src/fence/holder-folders";
-import { realHomeRefusal } from "../../src/fence/real-home-guard";
+import { accountHomeFolders, realHomeRefusal, setAccountHomeForTest } from "../../src/fence/real-home-guard";
 import { existing, newlyMade, watchedNames } from "../real-home-watch";
 
-const account = realpathSync(userInfo().homedir);
+const account = accountHomeFolders()[accountHomeFolders().length - 1]!;
 const probe = join(account, ".moss-guard-probe-never-made");
 const cleanup = () => { try { rmSync(probe, { recursive: true }); } catch { /* not there: good */ } };
 
@@ -53,5 +53,40 @@ describe("no maker creates anything in the account's real home under test", () =
     mkdirSync(join(home, ".oh-my-zsh"));
     mkdirSync(join(home, ".cargo"));
     expect(newlyMade(home, before)).toEqual([join(home, ".cargo"), join(home, ".oh-my-zsh")]);
+  });
+});
+
+// The acceptance failure, reproduced: Bun's `os.userInfo().homedir` follows `$HOME`, so the first guard took a peer's throwaway `$HOME` for the account's home and refused the
+// fence's own `<home>/.config`. These run a child exactly as the acceptance daemon's environment is (HOME a throwaway, the keychain and home markers set, NOT the unit-test preload).
+describe("the guard in the acceptance daemon's shape", () => {
+  const run = (env: Record<string, string>, code: string) => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-guard-beta-")));
+    const r = Bun.spawnSync([process.execPath, "-e", code], {
+      env: { PATH: process.env.PATH ?? "", HOME: home, MOSS_HOME: join(home, ".moss"), MOSS_TEST_KEYCHAIN: "/nonexistent", ...env },
+      cwd: join(import.meta.dir, "..", ".."),
+    });
+    return { home, out: `${r.stdout}${r.stderr}`, code: r.exitCode };
+  };
+  const body = `const { mkdirNoLinks, ensureEmptyFile } = await import("./src/fence/fenced-process"); const h = process.env.HOME; mkdirNoLinks(h + "/.config", h); ensureEmptyFile(h + "/.zshenv", h); console.log("MADE");`;
+
+  test("a daemon with a throwaway $HOME and the keychain markers but not the unit-test preload makes its fence's places (the failing shape)", () => {
+    const r = run({}, body);
+    expect([r.out.includes("MADE"), r.out.slice(0, 200)]).toEqual([true, expect.any(String)]);
+    expect(existsSync(join(r.home, ".config"))).toBe(true);
+  });
+  test("even carrying the unit-test marker, a throwaway $HOME is not the account's home: Bun's userInfo follows $HOME, the guard reads the password database", () => {
+    const r = run({ MOSS_UNIT_TEST_PRELOAD: "1" }, body);
+    expect(r.out).toContain("MADE");
+    expect(existsSync(join(r.home, ".config"))).toBe(true);
+  });
+  test("the account's home as a CI runner has it (/home/runner), a fence home under its work folder: not refused; the account's own home still is, in a unit-test process", () => {
+    try {
+      setAccountHomeForTest("/home/runner");
+      const beta = "/home/runner/work/_temp/clv-acc-X/beta-user";
+      expect(realHomeRefusal(join(beta, ".config"), beta, true)).toBeUndefined();
+      expect(realHomeRefusal("/home/runner/.config", "/home/runner", true)).toContain("real home");
+    } finally { setAccountHomeForTest(undefined); }
+    expect(process.env.MOSS_UNIT_TEST_PRELOAD).toBe("1"); // this process loaded the preload: the default is on
+    expect(realHomeRefusal(join(account, ".anything"), account)).toContain("real home");
   });
 });
