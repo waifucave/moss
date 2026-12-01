@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
-import { allowsSafeForBindMode, childSandboxConfigFor, codeSessionHomeWriteDenies, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
+import { childSandboxConfigFor, codeSessionHomeWriteDenies, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
 import { deniedBy as deniedWithAllowsWrite, deniedWithAllows } from "../helpers/sandbox-glob";
 import { sessionScratchDir } from "../../src/bots/paths";
 
@@ -120,21 +120,6 @@ describe("a coding session's Bash sandbox (childSandboxConfigFor)", () => {
     const cwd = temp("moss-code-keys-");
     const k = compatibilityKeys(cwd);
     expect(codeSessionProjectKeys(cwd)).toEqual(expect.arrayContaining(["_global", "_assistant", k.transcriptProjectKey, k.memoryProjectKey]));
-  });
-});
-
-describe("the allows a coding session sends for the machine's bind mode (allowsSafeForBindMode)", () => {
-  test("path-recheck: an allow whose parent lies in a working directory is left out; descriptor, or off Linux: all sent", () => {
-    const h = "/u/me/.moss";
-    const allows = [`${h}/sdk`, `${h}/outputs/s_1`, `${h}/sdk/projects/-k`, `${h}/cache/runs/run-own`, `${h}/work/project`];
-    // A working directory holding the MOSS home (the user's home): every allow's parent lies in it, so none is sent
-    // (the rule goes by working directory, whatever narrower write denies hold inside it).
-    expect(allowsSafeForBindMode(allows, ["/u/me"], "path-recheck")).toEqual([]);
-    // A working directory inside the home: only the allows whose parent is in it.
-    expect(allowsSafeForBindMode(allows, [`${h}/work`], "path-recheck")).toEqual(allows.filter((a) => a !== `${h}/work/project`));
-    // Elsewhere: every one.
-    expect(allowsSafeForBindMode(allows, ["/repo"], "path-recheck")).toEqual(allows);
-    for (const mode of ["descriptor", undefined] as const) expect(allowsSafeForBindMode(allows, ["/u/me"], mode)).toEqual(allows);
   });
 });
 

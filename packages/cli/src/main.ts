@@ -3244,7 +3244,7 @@ if (import.meta.main) {
       await printRuntimesSection();
       await printMigrationSection();
       await printAnthropicConsoleSection();
-      // How this machine's sandbox binds an allowed folder inside a denied one (agent runtime 0.0.95).
+      // How this machine's sandbox binds an allowed folder inside a denied one (agent runtime 0.0.97).
       try {
         const { sandboxBindModeLine } = await import("@waifucave/moss-core");
         console.log(`${AQUA}sandbox allow binding:${RESET} ${sandboxBindModeLine()}`);

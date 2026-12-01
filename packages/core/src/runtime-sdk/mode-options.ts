@@ -1257,7 +1257,6 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
   // The home's default-deny (`codeSessionHomeDenyRead`): one deny, already in the glob grammar, and the session's own
   // folders allowed inside it (plain paths: the runtime takes an allow only as one).
   const homeRead = codeSessionHomeDenyRead(home, cwd, extraDirs, own);
-  homeRead.allowRead = allowsSafeForBindMode(homeRead.allowRead, [...(cwd ? [cwd] : []), ...extraDirs], linuxAllowBindModeHere());
   // R.3 I-4: the ANY-DEPTH project fence — `<dir>/**/.moss/<kind>` for the five kinds a later session
   // loads (the protected item dirs and the agent definitions), for the cwd and each extra working
   // directory. A glob-shaped deny renders as a recursive regex on both runtimes (`**/` matches zero or
@@ -1296,23 +1295,6 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
       ...(fs.denyRead === undefined || homeRead.allowRead.length === 0 ? {} : { allowRead: [...new Set([...(fs.allowRead ?? []), ...homeRead.allowRead])] }),
     },
   };
-}
-
-/**
- * The allows a coding session's sandbox may send for how this machine binds them (agent runtime 0.0.95,
- * `linuxAllowBindModeHere`). On Linux with a bubblewrap that can't bind by descriptor (`path-recheck`), an allowed
- * folder is bound by path, re-checked just before the spawn: something that can write the folder's PARENT in that
- * moment could swap it for a link to a denied sibling. A coding session's commands write its working directories (and
- * its outputs folder, the session's temp folder: neither holds an allowed folder's parent), so a session whose working
- * directory holds the MOSS home (the user's home, `/`) can write the parents of its own allowed folders (the home itself,
- * `outputs/`, `sdk/projects/`). There each allow whose parent lies in a working directory is left out: that folder is
- * then unreadable to the session's Bash on that machine (fails closed). Everywhere else (macOS, Linux by descriptor) all
- * are sent.
- */
-export function allowsSafeForBindMode(allowRead: readonly string[], writableRoots: readonly string[], mode: "descriptor" | "path-recheck" | undefined): string[] {
-  if (mode !== "path-recheck") return [...allowRead];
-  const roots = writableRoots.map((r) => resolve(r));
-  return allowRead.filter((a) => { const parent = dirname(resolve(a)); return !roots.some((r) => parent === r || strictlyInside(parent, r)); });
 }
 
 /** What a coding session's shell may still write in the MOSS home when a working directory holds it
@@ -1364,18 +1346,29 @@ export function workDirInHomeRefusal(home: string, dirs: readonly string[], sess
   return undefined;
 }
 
-/** The allows a coding session's sandbox leaves out on this machine (`allowsSafeForBindMode`): the folders its Bash
- *  can't read here, said to the daemon's log at the spawn. */
+/** The allows the runtime leaves out of a coding session's shell on this machine (agent runtime 0.0.97: on a bubblewrap
+ *  that binds by path, `path-recheck`, an allowed folder with ANY ancestor in a write root under no write deny is not
+ *  mounted; the runtime names it per command, `allowReadLeftOut`): the folders its Bash can't read here, said to the
+ *  daemon's log at the spawn. Its working directories are its write roots; an ancestor write-denied whole is skipped
+ *  (the runtime's own test). The file tools and the source reads still read them. */
 export function homeAllowsLeftOut(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}, mode: "descriptor" | "path-recheck" | null | undefined = linuxAllowBindModeHere()): string[] {
+  if (mode !== "path-recheck") return [];
   const all = codeSessionHomeDenyRead(home, cwd, extraDirs, own).allowRead;
-  const kept = new Set(allowsSafeForBindMode(all, [...(cwd ? [cwd] : []), ...extraDirs], mode ?? undefined));
-  return all.filter((a) => !kept.has(a));
+  const roots = [...(cwd ? [cwd] : []), ...extraDirs].map((r) => resolve(r));
+  const denied = (childSandboxConfigFor(home, cwd, extraDirs, own).filesystem?.denyWrite ?? []).filter((d) => !/[*?[]/.test(d)).map((d) => resolve(d));
+  const writable = (p: string) => roots.some((r) => p === r || strictlyInside(p, r)) && !denied.some((d) => p === d || strictlyInside(p, d));
+  return all.filter((a) => {
+    for (let p = dirname(resolve(a)); ; p = dirname(p)) {
+      if (writable(p)) return true;
+      if (dirname(p) === p) return false;
+    }
+  });
 }
 
-/** `moss doctor`'s line: how this machine binds a sandbox allow inside a denied folder (agent runtime 0.0.95). */
+/** `moss doctor`'s line: how this machine binds a sandbox allow inside a denied folder (agent runtime 0.0.97). */
 export function sandboxBindModeLine(mode: "descriptor" | "path-recheck" | null | undefined = linuxAllowBindModeHere(), platform: NodeJS.Platform = process.platform): string {
   if (mode === "descriptor") return "descriptor (bubblewrap binds each allowed folder by its descriptor)";
-  if (mode === "path-recheck") return "path-recheck (bubblewrap older than 0.10.0: an allowed folder is bound by path and re-checked; one whose parent a coding session's working directory holds is left out)";
+  if (mode === "path-recheck") return "path-recheck (bubblewrap older than 0.10.0: an allowed folder is bound by path and re-checked; one with any folder above it that a command may write is left out of the shell)";
   return platform === "linux" ? "none (no bubblewrap found)" : "not used here (macOS's Seatbelt matches each allow when it is read)";
 }
 
@@ -1596,7 +1589,7 @@ export function buildMossOptions(input: MossOptionsInput): Options {
     // holding `[` as a glob since agent SDK round 11, so the literal list under a `[`-named home or project
     // would fence nothing.
     sandbox: sessionSandbox(input),
-    // Agent runtime 0.0.95: this sandbox is the host's own (MOSS built it), so its `allowRead` re-opens inside its denies.
+    // Agent runtime 0.0.95 and later: this sandbox is the host's own (MOSS built it), so its `allowRead` re-opens inside its denies.
     sandboxFromHost: true,
     // Agent SDK 0.0.16 defaults a spawn to BACKGROUND (claude's own default), which means a finished
     // child re-enters the model on a turn NOBODY PUSHED — a second `system/init`, an assistant

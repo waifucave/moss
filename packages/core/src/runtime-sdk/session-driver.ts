@@ -1373,7 +1373,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         if (runHome !== undefined) {
           const own = { outputsDir: deps.outDirOf(sessionId), runDir: runHome.dir, session: { id: sessionId } };
           options.sandbox = childSandboxConfigFor(home, cwd, extraDirs, own);
-          // An allow left out on a machine that binds by path (`allowsSafeForBindMode`): said, with its cause.
+          // An allow the runtime leaves out of the shell on a machine that binds by path (agent runtime 0.0.97, `homeAllowsLeftOut`): said, with its cause.
           const left = homeAllowsLeftOut(home, cwd, extraDirs, own);
           if (left.length > 0) log(`session ${sessionId}: its Bash can't read ${left.join(", ")} on this computer: its bubblewrap is older than 0.10.0 (an allowed folder is bound by path), and a working directory contains MOSS's own folder, where a command could swap one before the mount`);
         }
