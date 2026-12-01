@@ -97,11 +97,12 @@ export class MountLink {
     this.#o.send(encodeLine({ jsonrpc: "2.0", method, params: parsed.data }));
   }
 
-  /** The engine ends the mount: `mount.end`, then closed. */
-  end(reason: string): void {
+  /** The engine ends the mount: `mount.end`, then closed; `keepOpen`: left open for the helper to unmount (it may
+   *  still ask while it does), closed by `lost` when it has exited. */
+  end(reason: string, keepOpen = false): void {
     if (this.#closedWhy !== undefined) return;
     if (this.#hello) this.#o.send(encodeLine({ jsonrpc: "2.0", method: "mount.end", params: { reason: reason.slice(0, 500) } }));
-    this.lost(reason);
+    if (!keepOpen) this.lost(reason);
   }
 
   /** The connection is gone (the transport says so), or this side closes it. */
