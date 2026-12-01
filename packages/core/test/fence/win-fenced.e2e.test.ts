@@ -65,9 +65,10 @@ let tools: Record<string, CoreToolDef>;
 let sideTools: Record<string, CoreToolDef>;
 let bgTools: Record<string, CoreToolDef>;
 const wakes: { task: string; status: string; text: string }[] = [];
-const sandboxFor = (level: "automatic" | undefined = undefined) => {
+const sandboxFor = (level: "automatic" | undefined = undefined, extraRoots: readonly string[] = []) => {
   const settings = botSandboxSettings(fence.forCaller(CALLER).policy(), {
     mossHome: moss, userHome: home, level, windows: true, ownFolders: [scratch, botRoot], pathFolders: [],
+    ...(extraRoots.length > 0 ? { grantedWrite: extraRoots } : {}),
   });
   return botSandbox(withBotKeyReads(withSecretReads(settings, { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
 };
@@ -1240,11 +1241,14 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
   test("a change of the session's level ends its binding: what a lower level planted in the account's hive is not there at the raised level; the same level keeps it; does a user environment variable reach the next command", async () => {
     const spawner = fencedSpawner({ fence });
     const caller = { kind: "session", sessionId: "e2e-level", sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
-    const bashAt = (level: "automatic" | undefined) => Object.fromEntries(windowsShellTools({
-      spawner, caller, kind: "bot", cwd: () => scratch, sandbox: () => sandboxFor(level), userHome: home, temp: fence.temp, mossHome: moss,
+    // The raised level is one more write root (a card's grant): the "automatic" level's whole-home roots meet a runner's ~/.cargo\\credentials, which srt-win refuses under a write grant.
+    const raisedRoot = join(botRoot, `level-extra-${process.pid}`);
+    mkdirSync(raisedRoot, { recursive: true });
+    const bashAt = (raised: boolean) => Object.fromEntries(windowsShellTools({
+      spawner, caller, kind: "bot", cwd: () => scratch, sandbox: () => sandboxFor(undefined, raised ? [raisedRoot] : []), userHome: home, temp: fence.temp, mossHome: moss,
     }).map((t) => [t.name, t])).Bash!;
-    const low = bashAt(undefined);
-    const high = bashAt("automatic");
+    const low = bashAt(false);
+    const high = bashAt(true);
     const who = async (b: typeof low): Promise<string> => /moss-sb-[0-9a-f]{6}-[0-9e]/i.exec((await call(b, { command: "whoami" })).text)?.[0] ?? "?";
     const key = `HKCU\\Software\\MossLevel${process.pid}`;
     const seen = async (b: typeof low): Promise<boolean> => (await call(b, { command: `export MSYS2_ARG_CONV_EXCL='*'; reg query '${key}' /v v 2>&1; echo done` })).text.includes("dummy123");
@@ -1284,7 +1288,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       console.log(`[e2e] ten sequential commands of one session on ${account}: ${JSON.stringify(times)} ms; generation unchanged: ${genOf(account) === gen}`);
       expect(genOf(account), "no remake between the commands").toBe(gen);
       expect(lines.filter((l) => l.includes("session binding ended")), "no early end").toEqual([]);
-      for (const t of times) expect(t, "each command is quick after the first").toBeLessThan(3_000);
+      for (const t of times.slice(1)) expect(t, "each command is quick after the first").toBeLessThan(3_000);
       // Another process waits for the pool: it holds waiting.lock (the standard user can open it: setup made it).
       const w = store.tryLockEx!(win32.join(deps.leasesDir, "waiting.lock"));
       expect(w.guard !== null, `waiting.lock opens for the owner (${w.why ?? "ok"})`).toBe(true);

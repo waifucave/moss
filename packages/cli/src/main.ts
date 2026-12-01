@@ -2548,12 +2548,11 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         : wanted;
       const missing = pool === wanted ? 0 : wanted.filter((w) => !pool.some((m) => m.principal === w.principal)).length;
       const members: { principal: string; ready: boolean; reason: string | null }[] = [];
-      let firstUser: unknown = null;
-      for (const slot of pool) {
+      // Every member looked at at the same time (each child is capped at 30 s): serial, seven accounts took over two minutes on a slow runner.
+      const checks = pool.map(async (slot): Promise<{ member: { principal: string; ready: boolean; reason: string | null }; user: unknown }> => {
         const ust = await runS([...userStatusArgs(launcher, slot.principal)]);
         if (ust.code !== 0) {
-          members.push({ principal: slot.principal, ready: false, reason: `user status failed (exit ${ust.code})` });
-          continue;
+          return { member: { principal: slot.principal, ready: false, reason: `user status failed (exit ${ust.code})` }, user: null };
         }
         let user: unknown = null;
         let wfp: unknown = null;
@@ -2566,7 +2565,6 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             wfp = (JSON.parse(st.out) as { wfp?: unknown }).wfp ?? null;
           } catch { /* not ready below */ }
         }
-        if (members.length === 0) firstUser = user;
         const merged = JSON.stringify({ user, wfp });
         const base = parseSrtStatus(merged, { launcher, arch });
         // The owner-SID check (Addendum 9): the principal's description must name this user.
@@ -2591,8 +2589,11 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             verdict = parseSrtStatus(merged, { launcher, arch, profile, profileChecked: true });
           }
         }
-        members.push({ principal: slot.principal, ready: verdict.ready, reason: verdict.reason });
-      }
+        return { member: { principal: slot.principal, ready: verdict.ready, reason: verdict.reason }, user };
+      });
+      const checked = await Promise.all(checks);
+      for (const c of checked) members.push(c.member);
+      const firstUser: unknown = checked[0]?.user ?? null;
       // The COM block (win-dcom.ts) is part of "set up": the launch list carries the sandbox group's deny first, no policy value overrides it,
       // and setup's activation probe was refused. Read the way the engine reads it at every start.
       let comReason: string | null = null;
