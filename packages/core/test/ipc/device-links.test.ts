@@ -181,6 +181,24 @@ describe("the daemon's links (H-M1 wiring)", () => {
     expect(cleanName(defaultDeviceName("\u{E0041}\u{E0042}x.local"))).toBe(true);
   });
 
+  test("until the parts are up, the links tell a paired computer they are still starting (busy) for what no part serves; after, not_found (lane XC)", async () => {
+    const net = new MemoryNetwork();
+    const home = mkdtempSync(join(tmpdir(), "moss-int-starting-"));
+    const store = new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
+    let partsUp: (v?: unknown) => void = () => {};
+    const d = await startDaemonLinks({
+      home, store, clock, handlers: {}, binary: null, handshake: null, publicTime: null, mainComputer: { watchSleep: false },
+      self: { name: "Studio", os: "macos" }, wire: (key) => net.endpoint(key.publicKey), dispatch: async () => null, watch: () => () => {},
+      startingUntil: new Promise((r) => { partsUp = r; }),
+    });
+    stops.push(() => d.close());
+    const early = await d.links!.transport.serve("tree.read", {}, "dev_peer").catch((e: { code?: string; message?: string }) => e);
+    expect(early).toMatchObject({ code: "busy", message: "Studio is still starting; try again in a moment" });
+    partsUp();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await d.links!.transport.serve("tree.read", {}, "dev_peer").catch((e: { code?: string }) => e.code)).toBe("not_found");
+  });
+
   test("a host name too long for the registry still starts the links", async () => {
     const net = new MemoryNetwork();
     const home = mkdtempSync(join(tmpdir(), "moss-int-name-"));

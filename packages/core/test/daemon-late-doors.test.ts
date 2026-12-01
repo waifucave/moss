@@ -67,11 +67,6 @@ test("a door that joins after the socket listens is answered when it is in, neve
       agents: false,
     },
   });
-  // The links answer before the parts: a paired computer's call to what the parts serve (the folder tree) is told this
-  // computer is still starting, a retryable "busy", never "serves no" (lane XC, early mounts).
-  for (let i = 0; i < 500 && daemon.mossParts.links() === undefined; i++) await Bun.sleep(2);
-  const early = await daemon.mossParts.links()!.transport.serve("tree.read", {}, "dev_peer").catch((e: { code?: string; message?: string }) => e);
-  expect(early).toMatchObject({ code: "busy", message: expect.stringContaining("is still starting") });
   // The instant the socket answers: hello, then every door at once.
   const t0 = Date.now();
   const app = await rpc(daemon.socketPath);
@@ -96,9 +91,6 @@ test("a door that joins after the socket listens is answered when it is in, neve
   expect(bots.m["result"]).toBeDefined();
   // Once the parts are up, a method this daemon doesn't serve answers at once.
   await daemon.mossParts.ready;
-  // A paired computer's call over the links (lane XC, early mounts): what no part serves answers "not served" again.
-  const served = await daemon.mossParts.links()!.transport.serve("tree.nothing", {}, "dev_peer").catch((e: { code?: string }) => e.code);
-  expect(served).toBe("not_found");
   const t1 = Date.now();
   const unserved = await app.request("codeAgent.send", { text: "x" });
   expect(unserved["error"]).toBeDefined();
