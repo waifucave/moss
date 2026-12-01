@@ -985,12 +985,15 @@ export interface SecretPlace {
  *  and password). Fails closed: a file the engine can't read, that isn't a plain file, or is over 1 MB counts as holding
  *  one. No file: none. Read again only when its stamp (size, change time, file id) changed. */
 const nugetSeen = new Map<string, { stamp: string; holds: boolean }>();
-/** NuGet's user config, every spelling it reads on macOS and Linux, home-relative: `NuGet.Config` and the lowercase
- *  `nuget.config` (a case-sensitive file system; unverified for the user config, held anyway), in `~/.nuget/NuGet` and
- *  `~/.config/NuGet`, and the extra-config folders `~/.nuget/config` and `~/.config/NuGet/config` (their `*.config`). */
+/** NuGet's user config, every spelling it reads on macOS and Linux, home-relative. From NuGet's "Common NuGet
+ *  configurations" page (learn.microsoft.com, 2024-07-15): `NuGet.Config` in `~/.nuget/NuGet` (the .NET CLI) and
+ *  `~/.config/NuGet` (Mono, NuGet.exe), the additional user-wide configs `~/.nuget/config/*.config` and
+ *  `~/.config/NuGet/config/*.config` (5.7 and later), and `NuGetDefaults.Config` in `$XDG_DATA_HOME` (its package
+ *  sources; `~/.local/share`). The lowercase `nuget.config` is NOT in that page (a case-sensitive file system): held
+ *  anyway, unverified. */
 export const NUGET_CONFIG_SPELLINGS: readonly string[] = [
   ".nuget/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".config/NuGet/NuGet.Config", ".config/NuGet/nuget.config",
-  ".nuget/config", ".config/NuGet/config",
+  ".nuget/config", ".config/NuGet/config", ".local/share/NuGetDefaults.Config",
 ];
 export function nugetConfigHoldsCredentials(path: string): boolean {
   let stamp: string;

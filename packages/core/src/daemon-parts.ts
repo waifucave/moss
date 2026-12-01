@@ -50,7 +50,7 @@ import type { CloudCard } from "./computers/cloud";
 import { CloudPairer } from "./computers/cloud-join";
 import { cloudInit, imageDownloads, type Download } from "./computers/image";
 import { realpathSync } from "node:fs";
-import { heldFolderOfAny, pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
+import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
@@ -512,7 +512,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // R1: the user's PATH is the login shell's, merged into the daemon's own at start (`login-shell-path.ts`).
         pathClass: (paths) => pathsClassOnDisk(paths, {
           home: realOrSelf(input.userHome), os: hostOs(), mossHome: realOrSelf(input.mossHome),
-          pathFolders: pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
+          // One source (the security reviewer's should-fix 3): the held folders a bot's shell holds.
+          pathFolders: hostShellHeldFolders(hostOs(), input.userHome),
         }),
         // A file change in one of the person's PATH folders or tool homes: a card at every level (`heldFolderOfAny`). The
         // PATH as the bot sandbox reads it (`hostPathFolders`: the registry on Windows), the tool homes from the

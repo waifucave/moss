@@ -6,7 +6,7 @@
 // The rows with a real shell run on the CI runners only (a throwaway HOME whose profile sets a tool home and adds a
 // PATH folder after boot); here they are skipped.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -16,6 +16,8 @@ import {
 } from "../src/login-shell-path";
 import { personHeldFolders } from "../src/approvals/held-folders";
 import { botChildSandboxSettings, hostShellHeldFolders } from "../src/agents/bot-child";
+import { MossFence } from "../src/fence/fence";
+import { botSandboxSettings } from "../src/fence/sandbox-settings";
 
 const temps: string[] = [];
 const temp = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), "lane-pw-env-"))); temps.push(d); return d; };
@@ -119,6 +121,20 @@ describe("the re-run only when a start file changed (the security reviewer's blo
     expect(runs).toBe(2);
   });
 
+  test.skipIf(process.platform === "win32")("a start file linked into a write root: its target is write-denied for a bot's shell, so following the link in the stamps lets no bot cause a run", () => {
+    const home = temp();
+    const dots = join(home, "dotfiles"), moss = join(home, ".moss");
+    mkdirSync(dots); mkdirSync(moss);
+    writeFileSync(join(dots, "zshrc"), "true\n");
+    symlinkSync(join(dots, "zshrc"), join(home, ".zshrc"));
+    const os = process.platform === "darwin" ? "macos" as const : "linux" as const;
+    const fence = new MossFence({ os, home, mossHome: moss, temp: join(home, "tmp") });
+    const policy = fence.forCaller({ kind: "session", sessionId: "s", sessionKind: "bot", bot: "b" } as never).policy();
+    const drawn = botSandboxSettings(policy, { mossHome: moss, userHome: home, level: "automatic", grantedWrite: [dots], ownFolders: [], pathFolders: [] }).filesystem;
+    expect(drawn?.allowWrite ?? []).toContain(dots);
+    expect(drawn?.denyWrite ?? []).toContain(join(dots, "zshrc"));
+  });
+
   test("the LAST marker block is the answer (MOSS prints its own last); answers only grow within a run", async () => {
     const early = answer({ JAVA_HOME: "/fake" }, "/fake/bin");
     const real = answer({ JAVA_HOME: "/opt/jdk" }, "/a/bin:/usr/bin");
@@ -154,8 +170,17 @@ describe.skipIf(!onRunner)("PROOF on the runner: a profile that sets a tool home
       expect(latestLoginShell()?.toolHomes.JAVA_HOME).toBeUndefined();
       const bootPath = env.PATH;
 
+      // As shipped: the timer looks at the start files' stamps and runs the shell only when they changed.
+      const stamps = () => profileStamps(home, [home]);
+      const r = loginShellRefresher({ env, timeoutMs: 15_000 }, { stamps, since: stamps() });
+      // A file the profile sources (as `~/.nvm/nvm.sh` is) changed: nothing runs.
       writeFileSync(join(home, "later.sh"), `export JAVA_HOME="$HOME/jdk"\nPATH="$HOME/later-bin:$PATH"\n`);
-      expect(await refreshLoginShell({ env, timeoutMs: 15_000 })).toBe(true);
+      expect(await r.tick()).toBe("unchanged");
+      expect(latestLoginShell()?.path).not.toContain(later);
+      // The person edits their profile: one run, which sees the sourced file too.
+      appendFileSync(join(home, profile), "# edited\n");
+      expect(await r.tick()).toBe("answered");
+      expect(await r.tick()).toBe("unchanged");
       expect(env.PATH).toBe(bootPath);
       expect(latestLoginShell()?.path).toContain(later);
       expect(latestLoginShell()?.toolHomes.JAVA_HOME).toBe(jdk);
@@ -169,7 +194,9 @@ describe.skipIf(!onRunner)("PROOF on the runner: a profile that sets a tool home
 
       const good = latestLoginShell();
       writeFileSync(join(home, "later.sh"), `sleep 20\n`);
-      expect(await refreshLoginShell({ env, timeoutMs: 1_000 })).toBe(false);
+      appendFileSync(join(home, profile), "# edited again\n");
+      const slow = loginShellRefresher({ env, timeoutMs: 1_000 }, { stamps, since: "" });
+      expect(await slow.tick()).toBe("kept");
       expect(latestLoginShell()).toBe(good);
     }, 60_000);
   }

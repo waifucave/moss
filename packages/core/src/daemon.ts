@@ -1042,9 +1042,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let loginPathRetry: ReturnType<typeof loginShellPathRetrier> | undefined;
   let stopLoginShellRefresh: (() => void) | undefined;
   if (opts.loginShellPath !== false) {
-    // The start files' stamps before the boot run: the timer below runs the shell again only when they change.
-    const home = homedir();
-    const zdotdirs = () => [process.env.ZDOTDIR, zshenvZdotdir(home, (p) => { try { return readFileSync(p, "utf8"); } catch { return undefined; } })]
+    // The start files' stamps before the boot run: the timer below runs the shell again only when they change. The
+    // home and ZDOTDIR the shell itself gets (its environment), never another.
+    const shellEnv = (opts.loginShellPath ?? {}).env ?? process.env;
+    const home = shellEnv.HOME !== undefined && shellEnv.HOME.startsWith("/") ? shellEnv.HOME : opts.parts?.userHome ?? homedir();
+    const zdotdirs = () => [shellEnv.ZDOTDIR, zshenvZdotdir(home, (p) => { try { return readFileSync(p, "utf8"); } catch { return undefined; } })]
       .filter((d): d is string => d !== undefined && d.startsWith("/"));
     const stamps = () => profileStamps(home, zdotdirs());
     const since = process.platform === "win32" ? "" : stamps();
