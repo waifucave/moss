@@ -2,9 +2,9 @@
 // (every folder on the way to a run-later or agent-settings entry) exist; at exit, anything new is named on stderr and the
 // process exits 1, so a test that draws a sandbox against the real home fails the suite instead of leaving folders in a developer's home.
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
-import { userInfo } from "node:os";
 import { dirname } from "node:path";
 import { agentConfigPaths, autoRunPaths } from "../src/contracts/fence";
+import { accountHomeFolders } from "../src/fence/real-home-guard";
 
 export function watchedNames(home: string): string[] {
   const out = new Set<string>();
@@ -35,7 +35,7 @@ export function newlyMade(home: string, before: ReadonlySet<string>): string[] {
 
 export function watchRealHome(): void {
   let home: string;
-  try { home = realpathSync(userInfo().homedir); } catch { return; }
+  try { home = realpathSync(accountHomeFolders()[0] ?? ""); } catch { return; }
   if (home === "/" || home === "") return;
   const before = existing(watchedNames(home));
   process.on("exit", (code) => {
