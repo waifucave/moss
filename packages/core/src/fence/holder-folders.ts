@@ -33,7 +33,7 @@ export function makeHolderFolders(items: readonly string[], roots: readonly stri
       let st: ReturnType<typeof lstatSync> | undefined;
       try { st = lstatSync(p); } catch { st = undefined; }
       if (st === undefined) {
-        if (realHomeRefusal(p) !== undefined) break; // a test process makes nothing in the account's real home
+        if (realHomeRefusal(p, root) !== undefined) break; // a test process makes nothing in the account's real home
         try { mkdirSync(p); made.push(p); } catch { break; } // the user's umask: normal permissions
         continue;
       }

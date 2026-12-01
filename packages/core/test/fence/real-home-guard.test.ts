@@ -14,24 +14,28 @@ const probe = join(account, ".moss-guard-probe-never-made");
 const cleanup = () => { try { rmSync(probe, { recursive: true }); } catch { /* not there: good */ } };
 
 describe("no maker creates anything in the account's real home under test", () => {
-  test("the refusal: a path in the account's home is refused under test, a throwaway one and any path outside a test are not", () => {
-    expect(realHomeRefusal(join(account, ".anything"))).toContain("real home");
-    expect(realHomeRefusal(account)).toContain("real home");
-    expect(realHomeRefusal(join(tmpdir(), "x"))).toBeUndefined();
-    expect(realHomeRefusal(join(account, ".anything"), false)).toBeUndefined(); // not a test process
+  test("the refusal: judged by the HOME the maker works for: the account's own home refuses a path in it under test; any other home, and any process that is not a test, does not", () => {
+    expect(realHomeRefusal(join(account, ".anything"), account, true)).toContain("real home");
+    expect(realHomeRefusal(account, account, true)).toContain("real home");
+    expect(realHomeRefusal(join(tmpdir(), "x"), join(tmpdir(), "h"), true)).toBeUndefined();
+    expect(realHomeRefusal(join(account, ".anything"), account, false)).toBeUndefined(); // not a test process
+    expect(realHomeRefusal(join(account, ".anything"), undefined, true)).toBeUndefined(); // no home named: the generic helper is not guarded
   });
-  test("a throwaway home INSIDE the account's home (a CI runner's work folder) is not refused: only the real home's own places are", () => {
+  test("a throwaway home INSIDE the account's home (a CI runner's work folder under /home/runner) is another home: its places are not refused, whatever env the process carries (the first guard judged by path and refused a peer's commands)", () => {
     const inside = join(account, "work", "_temp", "clv-acc-X", "beta-user");
-    expect(realHomeRefusal(join(inside, ".config"), true, [join(account, "work", "_temp")])).toBeUndefined();
-    expect(realHomeRefusal(join(account, ".config"), true, [join(account, "work", "_temp")])).toContain("real home");
-    expect(realHomeRefusal(join(inside, ".config"), true, [])).toContain("real home"); // no throwaway root named: refused
+    expect(realHomeRefusal(join(inside, ".config"), inside, true)).toBeUndefined();
+    expect(realHomeRefusal(join(account, ".config"), account, true)).toContain("real home");
+    // and through the makers, in a real folder made inside a temp root that happens to be under the account home when it is:
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-guard-inside-")));
+    expect(() => mkdirNoLinks(join(root, ".config"), root)).not.toThrow();
+    expect(() => ensureEmptyFile(join(root, ".zshenv"), root)).not.toThrow();
   });
-  test("makeHolderFolders, mkdirNoLinks and ensureEmptyFile make nothing there", () => {
+  test("makeHolderFolders, mkdirNoLinks and ensureEmptyFile make nothing in the account's home when they work for it", () => {
     try {
       expect(makeHolderFolders([join(probe, "item")], [account])).toEqual([]);
       expect(existsSync(probe)).toBe(false);
-      expect(() => mkdirNoLinks(join(probe, "deep"))).toThrow(/real home/);
-      expect(() => ensureEmptyFile(join(probe, "f"))).toThrow(/real home/);
+      expect(() => mkdirNoLinks(join(probe, "deep"), account)).toThrow(/real home/);
+      expect(() => ensureEmptyFile(join(probe, "f"), account)).toThrow(/real home/);
       expect(existsSync(probe)).toBe(false);
     } finally { cleanup(); }
   });

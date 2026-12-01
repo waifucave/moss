@@ -248,7 +248,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           // fires later outside the sandbox. Other repos under the home are the known limit (bwrap can't match
           // patterns); the fence judges every tool call that reaches them.
           const repoHooks = ownRepoHooks(r.cwd, o.fence.home);
-          if (repoHooks !== null) { try { mkdirNoLinks(repoHooks); } catch { /* stays unbound: the belt still watches it */ } }
+          if (repoHooks !== null) { try { mkdirNoLinks(repoHooks, o.fence.home); } catch { /* stays unbound: the belt still watches it */ } }
           // Missing fenced login-start folders and safe files are made now, empty and link-free (ruling 1 and 2):
           // the sandbox then binds them read-only instead of holding their parents, so ordinary new names stay
           // writable. MOSS's own browser partitions count too. A folder or file that can't be made refuses the
@@ -283,8 +283,8 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
                 if (!linked) throw e;
               }
             };
-            for (const d of [...loginDirs, ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux")]) made(d, () => mkdirNoLinks(d));
-            for (const f of loginSafe) made(f, () => ensureEmptyFile(f));
+            for (const d of [...loginDirs, ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux")]) made(d, () => mkdirNoLinks(d, o.fence.home));
+            for (const f of loginSafe) made(f, () => ensureEmptyFile(f, o.fence.home));
           } catch (e) {
             return { kind: "refused", reason: `a fenced process can't be started here: a login-start place can't be made (${e instanceof Error ? e.message : String(e)})` };
           }
@@ -520,10 +520,10 @@ export function snapshotFiles(paths: readonly string[]): Map<string, string | nu
 
 /** Makes a link-free empty file, 0600: parents first, then O_CREAT|O_EXCL|O_NOFOLLOW. An existing file or link
  *  is the user's own: left alone. Anything else fails the run, so nothing plants through a half-made path. */
-export function ensureEmptyFile(path: string): void {
-  const refused = realHomeRefusal(path);
+export function ensureEmptyFile(path: string, home?: string): void {
+  const refused = realHomeRefusal(path, home);
   if (refused !== undefined) throw new Error(refused);
-  mkdirNoLinks(dirname(path));
+  mkdirNoLinks(dirname(path), home);
   let fd: number;
   try {
     fd = openSync(path, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW, 0o600);
@@ -865,7 +865,7 @@ export function includeTargets(text: string | null, baseDir: string, home: strin
 /** Makes `target` and any missing parents, refusing a link anywhere on the way down (like `makeBotFolders`):
  *  a planted link never redirects the creation. An existing non-folder is left alone (the read-only bind still
  *  covers it). Throws naming the offending link. */
-export function mkdirNoLinks(target: string): void {
+export function mkdirNoLinks(target: string, home?: string): void {
   const missing: string[] = [];
   let at = target;
   for (;;) {
@@ -883,7 +883,7 @@ export function mkdirNoLinks(target: string): void {
     break;
   }
   for (const p of missing) {
-    const refused = realHomeRefusal(p);
+    const refused = realHomeRefusal(p, home);
     if (refused !== undefined) throw new Error(refused);
     mkdirSync(p, { mode: 0o700 });
   }
