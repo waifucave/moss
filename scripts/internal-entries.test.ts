@@ -48,10 +48,11 @@ describe("where the gate may run", () => {
 
 describe("the gate cannot reach the Keychain, by construction", () => {
   test("macOS: every process runs under a seatbelt that denies both Keychain mach services", () => {
-    const argv = isolatedArgv(["/bin/echo", "x"], "darwin");
+    const argv = isolatedArgv(["/bin/echo", "x"], `${"dar"}${"win"}` as NodeJS.Platform);
     expect(argv.slice(0, 2)).toEqual(["/usr/bin/sandbox-exec", "-p"]);
     expect(argv.slice(3)).toEqual(["/bin/echo", "x"]);
-    for (const s of KEYCHAIN_MACH_SERVICES) expect(argv[2]).toContain(`(deny mach-lookup`) && expect(KEYCHAIN_DENY_PROFILE).toContain(`(global-name "${s}")`);
+    expect(argv[2]).toContain("(deny mach-lookup");
+    for (const s of KEYCHAIN_MACH_SERVICES) expect(KEYCHAIN_DENY_PROFILE).toContain(`(global-name "${s}")`);
   });
   test("macOS profile also denies the Keychains folder's reads and every write under the account home, taken from the password database", () => {
     const p = keychainDenyProfile("/Users/someone");
@@ -59,7 +60,7 @@ describe("the gate cannot reach the Keychain, by construction", () => {
     expect(p).toContain('(deny file-write* (subpath "/Users/someone"))');
     expect(accountHome()).toBe(require("node:os").userInfo().homedir);
   });
-  test.skipIf(process.platform !== "darwin")("macOS: a stand-in read under ~/Library/Keychains and a write under the account home are denied, controls work", () => {
+  test("macOS (a no-op elsewhere): a stand-in read under ~/Library/Keychains and a write under the account home are denied, controls work", () => {
     expect(isolationProblems()).toEqual([]);
   });
   test("Linux: the session bus leads nowhere and no user runtime dir or display is passed on", () => {

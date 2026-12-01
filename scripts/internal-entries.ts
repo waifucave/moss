@@ -158,7 +158,7 @@ export function internalEntryProblems(binary: string, root: string, env: NodeJS.
     const r = runIsolated([binary, entry], env, "", 8_000);
     const text = `${r.out}${r.err}`;
     const bad = BAD_OUTPUT.find((p) => text.includes(p));
-    if (r.code === 78) problems.push(`${entry}: the start-up audit refused it (exit 78), so it was not started: ${text.slice(0, 120).replace(/\s+/g, " ")}`);
+    if (text.includes("moss-core: refusing to start")) problems.push(`${entry}: the start-up audit refused it, so it was not started: ${text.slice(0, 120).replace(/\s+/g, " ")}`);
     else if (bad !== undefined) problems.push(`${entry}: ${bad}: ${text.slice(0, 120).replace(/\s+/g, " ")}`);
     else started.push(entry);
   }
