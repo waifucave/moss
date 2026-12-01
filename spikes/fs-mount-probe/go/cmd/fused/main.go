@@ -150,6 +150,14 @@ func (s slow) ReadDirPlus(c <-chan struct{}, i *fuse.ReadIn, o *fuse.DirEntryLis
 	s.w("readdirplus")
 	return s.RawFileSystem.ReadDirPlus(c, i, o)
 }
+func (s slow) Statx(c <-chan struct{}, i *fuse.StatxIn, o *fuse.StatxOut) fuse.Status {
+	s.w("statx")
+	st := s.RawFileSystem.Statx(c, i, o)
+	if s.own != nil && st == fuse.OK {
+		o.Statx.Uid, o.Statx.Gid = s.own.Uid, s.own.Gid
+	}
+	return st
+}
 func (s slow) StatFs(c <-chan struct{}, h *fuse.InHeader, o *fuse.StatfsOut) fuse.Status {
 	s.w("statfs")
 	return s.RawFileSystem.StatFs(c, h, o)
@@ -165,6 +173,7 @@ func main() {
 	ns := flag.Bool("ns", false, "launcher: make a user + mount namespace of our own, mount there by mount(2), run the command after -- in it, unmount when it ends")
 	nsmap := flag.String("nsmap", "self", "the namespace's one-id map: self (uid->same uid, CAP_SYS_ADMIN kept by an ambient capability for the mount only) or root (uid->0)")
 	owner := flag.Bool("owner", false, "report every node as owned by this process's own uid and gid")
+	debug := flag.Bool("debug", false, "log every kernel request and its answer to stderr")
 	flag.Parse()
 	if *root == "" || *mnt == "" {
 		flag.Usage()
@@ -182,7 +191,7 @@ func main() {
 	}
 	t := *ttl
 	o := &fs.Options{EntryTimeout: &t, AttrTimeout: &t, NegativeTimeout: &t}
-	o.MountOptions = fuse.MountOptions{FsName: "fsprobe", Name: "fsprobe", DirectMount: *direct, DirectMountStrict: *direct}
+	o.MountOptions = fuse.MountOptions{FsName: "fsprobe", Name: "fsprobe", DirectMount: *direct, DirectMountStrict: *direct, Debug: *debug}
 	var flags uintptr
 	for _, x := range strings.Split(*opts, ",") {
 		switch x {
