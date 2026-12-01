@@ -2,7 +2,7 @@
 // one are written out by their entries, down to the name, and the name is never a root.
 import { describe, expect, test } from "bun:test";
 import { win32 } from "node:path";
-import { credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, runLaterFolders, SRT_WIN_PROTECTED, WIN_ROOTS_MAX, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
+import { credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, runLaterFolders, SRT_WIN_PROTECTED, WIN_ROOTS_MAX, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
 import { windowsRoots } from "../../src/fence/win-fenced";
 import { SRT_WIN_COMMIT } from "../../src/fence/win-sandbox";
 
@@ -82,6 +82,30 @@ describe("withoutCredentialHolders", () => {
     expect(got).toEqual([j(".config", "htop"), j("Documents", "Notes"), j("dev", "app")]);
     // The default is the shared list without extras: .config\\git and Documents' PowerShell folders all the same.
     expect(windowsRoots([j(".config"), j("Documents")], base)).toEqual([j(".config", "htop"), j("Documents", "Notes")]);
+  });
+
+  test("no root is a link or reached through one: a junction at the home's top pointing at .ssh is dropped, as is a root under a linked folder", () => {
+    // What lstat says (folded path): the links; anything else a plain folder; `gone` missing; `shut` unreadable.
+    const links = new Set([j("ssh-link"), j("work")].map((p) => p.toLowerCase()));
+    const lstat = (p: string) => {
+      const k = p.toLowerCase();
+      if (k === j("shut").toLowerCase()) throw new Error("EACCES");
+      if (k.startsWith(j("gone").toLowerCase())) return undefined;
+      return { isSymbolicLink: () => links.has(k) };
+    };
+    expect(noLinkOnTheWay(j("ssh-link"), lstat)).toBe(false);
+    expect(noLinkOnTheWay(j("work", "app"), lstat)).toBe(false);
+    expect(noLinkOnTheWay(j("Projects", "app"), lstat)).toBe(true);
+    // A part not there yet is no link; one that can't be read fails closed.
+    expect(noLinkOnTheWay(j("gone", "new"), lstat)).toBe(true);
+    expect(noLinkOnTheWay(j("shut", "x"), lstat)).toBe(false);
+    // The volume's root is never judged; a trailing separator changes nothing.
+    expect(noLinkOnTheWay("C:\\", lstat)).toBe(true);
+    expect(noLinkOnTheWay(`${j("ssh-link")}\\`, lstat)).toBe(false);
+    // windowsRoots drops them even when the home's listing (taken earlier) called the junction a folder.
+    const list = tree({ [HOME]: { "ssh-link": "folder", work: "folder", Projects: "folder", ".ssh": "folder" } });
+    const o = { home: HOME, temp: j("AppData", "Local", "Temp"), sessionTemp: j("AppData", "Local", "Temp", "moss-s"), homeFolders: () => [], list, lstat };
+    expect(windowsRoots([j("ssh-link"), j("work", "app"), j("Projects"), j(".ssh")], o)).toEqual([j("Projects")]);
   });
 
   test("srt-win's own list is in: its dot-folders, its files under them, the registry hive by pattern", () => {

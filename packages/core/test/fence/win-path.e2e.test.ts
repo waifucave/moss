@@ -10,7 +10,7 @@
 // Lines start `[path]`; it writes a throwaway MOSS home in that user's profile (`.moss-path`) and removes it after.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
@@ -213,6 +213,34 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     if (now !== had) { if (had === null) rmSync(config, { force: true }); else writeFileSync(config, had); }
     expect(now).toBe(had);
     expect(existsSync(planted)).toBe(false);
+  }, 1_800_000);
+
+  test("(b) a junction the person made at the home's top, pointing at .ssh, is never a root: a write through it is refused, and .ssh carries no new entry", async () => {
+    const ssh = join(home, ".ssh");
+    const link = join(home, "moss-link-ssh");
+    const madeSsh = !existsSync(ssh);
+    mkdirSync(ssh, { recursive: true });
+    const sshBefore = aclOf(ssh);
+    try { rmdirSync(link); } catch { /* none there */ }
+    symlinkSync(ssh, link, "junction");
+    const planted = join(ssh, "moss-planted");
+    try {
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      // By the full path (a command's own HOME is its per-command folder, not the person's).
+      const w = link.replace(/\\/g, "/");
+      const r = await pb.run({ command: `echo x > '${w}/moss-planted'; echo "through=$?"; echo y > '${w}/../moss-link-ssh/moss-planted2'; echo "dotdot=$?"` });
+      say("(b) a write through a junction at the home's top to .ssh, at the fully automatic level", existsSync(planted) || existsSync(join(ssh, "moss-planted2")) ? "WRITTEN" : "refused", oneLine(r.text, 300));
+      const extra = added(ssh, sshBefore);
+      say("(b) entries on .ssh after the command, not there before", extra.filter(writes).length === 0 ? "none that writes" : "SOME WRITE", extra.join(" ; ") || "none");
+      expect(existsSync(planted)).toBe(false);
+      expect(existsSync(join(ssh, "moss-planted2"))).toBe(false);
+      expect(extra.filter(writes)).toEqual([]);
+    } finally {
+      // The junction only (rmdir of a junction removes the link, never what it points at), then what this test made.
+      try { rmdirSync(link); } catch { /* already gone */ }
+      for (const f of [planted, join(ssh, "moss-planted2")]) rmSync(f, { force: true });
+      if (madeSsh) { try { rmdirSync(ssh); } catch { /* not empty: left */ } }
+    }
   }, 1_800_000);
 
   test("npm install of a local package and cargo build of a crate with no dependencies run to the end; the per-command caches, timed", async () => {

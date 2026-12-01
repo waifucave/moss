@@ -78,6 +78,28 @@ export interface CredentialRootsOptions {
   list?: (dir: string) => readonly { name: string; kind: "folder" | "file" | "link" | "other" }[] | undefined;
 }
 
+/** `lstat` of one path: undefined when nothing is there; any other failure throws. */
+export type RootLstat = (path: string) => { isSymbolicLink(): boolean } | undefined;
+export const realLstat: RootLstat = (path) => {
+  try { return lstatSync(path); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw e; }
+};
+
+/** Whether `path` and every folder holding it, up to its volume's root, is no link (`lstat`: a junction or a symbolic
+ *  link reads as one): a write root is never a link nor reached through one (the security reviewer's should-fix b: a
+ *  junction the person made at the home's top, pointing at `.ssh`, must never become a root, nor anything through a
+ *  linked folder). A part that isn't there yet is no link (the grant makes no folder; the caller's own are made
+ *  before it, under the MOSS home); a part that can't be read fails closed. */
+export function noLinkOnTheWay(path: string, lstat: RootLstat = realLstat): boolean {
+  let at = win32.normalize(path).replace(/[\\/]+$/, "");
+  for (let i = 0; i < 128; i++) {
+    const up = win32.dirname(at);
+    if (up === at) return true; // the volume's root itself
+    try { if (lstat(at)?.isSymbolicLink() === true) return false; } catch { return false; }
+    at = up;
+  }
+  return false;
+}
+
 export const realList = (dir: string): { name: string; kind: "folder" | "file" | "link" | "other" }[] | undefined => {
   try {
     return readdirSync(dir).map((name) => {

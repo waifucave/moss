@@ -68,7 +68,7 @@ import {
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
   sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
 } from "./win-sandbox";
-import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, realList, runLaterFolders, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
+import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
 import { childToolEnv, homePathFolders, personPathFolders, readPersonEnv, type ChildToolEnv } from "./win-tool-env";
 
@@ -167,6 +167,8 @@ export function windowsRoots(roots: readonly string[], o: {
   /** The run-later folders (`runLaterFolders`, with this computer's extras at the call site): never a root, nor inside
    *  one; a root that holds one is written out around it. Default: the shared list without extras. */
   runLater?: readonly string[];
+  /** `lstat` of one path (tests pass a fake): a root that is a link, or is reached through one, is dropped. */
+  lstat?: RootLstat;
   /** The session's own places (the MOSS home): never dropped by the cap. */
   keep?: readonly string[];
   /** Filled with the roots left out past `WIN_ROOTS_MAX`, for the command's note. */
@@ -194,6 +196,8 @@ export function windowsRoots(roots: readonly string[], o: {
   //  - No root is, or holds, a run-later folder (`runLater`: `.config\git`, `.config\fish`, the PowerShell profiles' folders
   //    in Documents, …; the security reviewer's should-fix a): it is written around as a credential name is, so a
   //    persistent grant is never inherited by a place a planted file runs from later.
+  //  - No root is a link or reached through one (`noLinkOnTheWay`, every part `lstat`ed; the security reviewer's should-fix
+  //    b): a junction at the home's top pointing at `.ssh` is dropped, not judged by where it leads.
   //  - At most `WIN_ROOTS_MAX` roots; the rest are left out and said (`dropped`).
   const list = o.list ?? realList;
   const top = list(o.home);
@@ -208,7 +212,7 @@ export function windowsRoots(roots: readonly string[], o: {
   //    write-denied by name (the bot sandbox's PATH folders, `hostPathFolders`).
   const notOnPath = (r: string) => !(o.homePath ?? []).some((p) => winUnder(r, p));
   const places = [...credentialPlaces(o.home, o.excluded ?? []), ...(o.runLater ?? runLaterFolders(o.home))];
-  const all = uniq(withoutCredentialHolders(kept.filter(notOnPath), places, { list })).filter(notOnPath);
+  const all = uniq(withoutCredentialHolders(kept.filter(notOnPath), places, { list })).filter((r) => notOnPath(r) && noLinkOnTheWay(r, o.lstat));
   const capped = capRoots(all, [o.temp, ...(o.keep ?? [])]);
   o.dropped?.push(...capped.dropped);
   return capped.roots;
@@ -1106,7 +1110,9 @@ export function winFencedSpawner(o: {
         for (const root of plan.writeRoots) {
           if (winUnder(root, fence.mossHome)) { try { mkdirSync(root, { recursive: true }); } catch { /* the grant below reports it */ } }
         }
-        const roots = plan.writeRoots.filter((p) => existsSync(p));
+        // Each root `lstat`ed again just before its grant (the folders made above included): a link put in since the draw
+        // is no root (should-fix b).
+        const roots = plan.writeRoots.filter((p) => existsSync(p) && noLinkOnTheWay(p));
         const grantPlan = { ...plan, writeRoots: roots };
         const temp = r.env.TMPDIR !== undefined && roots.some((x) => winUnder(r.env.TMPDIR!, x)) ? r.env.TMPDIR : sessionTemp;
         // Rule 6: the command's home is a folder of its own inside its temp folder, made now and removed after it,
