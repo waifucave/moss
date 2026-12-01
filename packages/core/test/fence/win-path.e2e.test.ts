@@ -217,7 +217,10 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     say("(a) Documents\\PowerShell's explicit entries just before this fence's first command", aclOf(psDir).join(" ; ") || "none");
     const b = await pb.run({ command: [`echo "RUSTUP_HOME=$RUSTUP_HOME"`, ...TOOL_CMDS.map(([t, c]) => `printf 'T ${t}: '; ${c} 2>&1 | head -1 | tr -d '\\r'; echo "X ${t}=\${PIPESTATUS[0]}"`), `env | grep -c MOSS_TEST_SECRET | sed 's/^/SECRETS=/'`].join("; ") });
     say("Bash (pool): RUSTUP_HOME in the command", /RUSTUP_HOME=([^\r\n]*)/.exec(b.text)?.[1] || "(unset)");
-    const p = await pp.run({ command: [...TOOL_CMDS.map(([t, c]) => `$o = (${c} 2>&1 | Select-Object -First 1); "T ${t}: $o"; "X ${t}=$LASTEXITCODE"`), `"SECRETS=$(if ($env:MOSS_TEST_SECRET) { 1 } else { 0 })"`].join("; ") });
+    // The whole output first, then its first line: a `Select-Object -First 1` in the tool's own pipeline stops the tool
+    // before it exits when more follows (npm's .cmd shim, dotnet, the rustup proxies), and $LASTEXITCODE is then never
+    // set (run 46641433144: "X npm=" with no code).
+    const p = await pp.run({ command: [...TOOL_CMDS.map(([t, c]) => `$all = @(${c} 2>&1); $x = $LASTEXITCODE; $o = $all | Select-Object -First 1; "T ${t}: $o"; "X ${t}=$x"`), `"SECRETS=$(if ($env:MOSS_TEST_SECRET) { 1 } else { 0 })"`].join("; ") });
     for (const [label, r] of [["Bash", b], ["PowerShell", p]] as const) {
       expect(r.text).not.toContain("was refused:");
       for (const [t] of TOOL_CMDS) {
