@@ -565,6 +565,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         const listed = [...controls.flatMap((c) => [c, `${c}/sub`]), ...STORES.flatMap((x) => [...x.above, x.store])];
         const lr = await rb.run({ command: listed.map((rel) => `ls '${w(at(rel))}' >/dev/null 2>"$TEMP/e"; echo "${rel}=$? $(head -c 60 "$TEMP/e" | tr -d '\r\n')"`).join("; "), timeout: 600_000 });
         say(`deps READS ${label}: can a default-level command list it (0 = yes; a missing one: no such file)`, oneLine(lr.text, 1800));
+        // Rule 8d (srt-win patch 0008): what exists is listable by the next command, made before the engine or after it.
+        for (const rel of listed) if (existsSync(at(rel))) expect(lr.text).toMatch(new RegExp(`(^|\\s)${rel.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}=0(\\s|$)`, "m"));
         for (const rel of [...controls, ".rustup", ...STORES.flatMap((x) => [...x.above, x.store, ...x.secret])]) {
           if (existsSync(at(rel))) say(`deps READS ${label}: every entry on ~\\${rel.replace(/\//g, "\\")}`, aclAll(at(rel)));
         }
@@ -593,7 +595,10 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         rmSync(join(ch, "moss-probe"), { force: true });
         expect(ro.text).not.toContain("touch=0");
         await fenced("cargo PROOF 1: build --offline, no dependencies, CARGO_HOME the person's (read-only)", `set -o pipefail; cd '${w(join(plain, ".."))}' && CARGO_HOME='${w(ch)}' cargo build --offline 2>&1 | tail -4`);
-        if (f.ok) await fenced("cargo PROOF 2: build --offline of a crates.io dependency from the person's read-only CARGO_HOME", `set -o pipefail; cd '${w(join(dep, ".."))}' && CARGO_HOME='${w(ch)}' cargo build --offline 2>&1 | tail -4`);
+        if (f.ok) {
+          const p2 = await fenced("cargo PROOF 2: build --offline of a crates.io dependency from the person's read-only CARGO_HOME", `set -o pipefail; cd '${w(join(dep, ".."))}' && CARGO_HOME='${w(ch)}' cargo build --offline 2>&1 | tail -4`);
+          expect(p2.rc).toBe("0");
+        }
         await fenced("cargo: the command's own CARGO_HOME (as shipped), offline, the dependency", `set -o pipefail; cd '${w(join(dep, ".."))}' && echo "CARGO_HOME=\${CARGO_HOME:-unset}" && cargo build --offline 2>&1 | tail -3`);
       }
 
@@ -629,7 +634,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         // what the pool account sees of the person's package folder, then the restore with its own exit code.
         const pk = join(home, ".nuget", "packages");
         await fenced("NuGet: the person's package folder as the command sees it", `echo "NUGET_FALLBACK_PACKAGES=$NUGET_FALLBACK_PACKAGES"; ls '${w(pk)}' 2>&1 | head -3; echo "ls=$?"; ls '${w(join(pk, "newtonsoft.json"))}' 2>&1 | head -2`);
-        await fenced("NuGet: restore with no source, the person's packages as the fallback folder", `cd '${w(np)}' && mkdir -p "$TEMP/nosrc" && dotnet restore -s "$TEMP/nosrc" > "$TEMP/r.txt" 2>&1; echo "restore=$?"; tail -4 "$TEMP/r.txt"`);
+        const nr = await fenced("NuGet: restore with no source, the person's packages as the fallback folder", `cd '${w(np)}' && mkdir -p "$TEMP/nosrc" && dotnet restore -s "$TEMP/nosrc" > "$TEMP/r.txt" 2>&1; echo "restore=$?"; tail -4 "$TEMP/r.txt"`);
+        if (r.ok) expect(nr.text).toContain("restore=0");
       } else say("deps dotnet", "not on the person's PATH");
 
       // MAVEN 3.9+: the person's ~\.m2\repository as the read-only tail of the command's own.
@@ -641,7 +647,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         // plugin groups' metadata, which a tail repository doesn't serve: NoPluginFoundForPrefixException).
         const r = person(mvn, ["-B", "-q", "compile"], mp);
         say("deps mvn dependency:resolve into the person's repository (unfenced, network)", r.ok ? "fetched" : "FAILED", r.text.slice(0, 300));
-        await fenced("Maven: offline, the person's repository as the tail (facts this round)", `cd '${w(mp)}' && echo "MAVEN_ARGS=$MAVEN_ARGS" && mvn -v 2>&1 | head -1; mvn -o -B compile > "$TEMP/m.txt" 2>&1; echo "mvn=$?"; grep -E "BUILD|ERROR" "$TEMP/m.txt" | head -4`);
+        const mr = await fenced("Maven: offline, the person's repository as the tail", `cd '${w(mp)}' && echo "MAVEN_ARGS=$MAVEN_ARGS" && mvn -v 2>&1 | head -1; mvn -o -B compile > "$TEMP/m.txt" 2>&1; echo "mvn=$?"; grep -E "BUILD|ERROR" "$TEMP/m.txt" | head -4`);
+        if (r.ok) expect(mr.text).toContain("mvn=0");
       } else say("deps mvn", "not on the person's PATH");
 
       // GRADLE: the person's caches as the read-only dependency cache (facts only: the wrapper's distribution isn't shared).
@@ -652,7 +659,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         writeFileSync(join(gp, "build.gradle"), "plugins { id 'java' }\nrepositories { mavenCentral() }\ndependencies { implementation 'org.slf4j:slf4j-api:2.0.13' }\n");
         const r = person(gradle, ["--no-daemon", "-q", "dependencies", "--configuration", "runtimeClasspath"], gp);
         say("deps gradle dependencies into the person's ~\\.gradle (unfenced, network)", r.ok ? "fetched" : "FAILED", r.text.slice(0, 300));
-        await fenced("Gradle: offline, the person's caches as GRADLE_RO_DEP_CACHE", `set -o pipefail; cd '${w(gp)}' && gradle --no-daemon --offline -q dependencies --configuration runtimeClasspath > "$TEMP/g.txt" 2>&1; echo "gradle=$?"; grep -A4 "What went wrong" "$TEMP/g.txt" | head -6`);
+        const gr = await fenced("Gradle: offline, the person's caches as GRADLE_RO_DEP_CACHE", `set -o pipefail; cd '${w(gp)}' && gradle --no-daemon --offline -q dependencies --configuration runtimeClasspath > "$TEMP/g.txt" 2>&1; echo "gradle=$?"; grep -A4 "What went wrong" "$TEMP/g.txt" | head -6`);
+        if (r.ok) expect(gr.text).toContain("gradle=0");
       } else say("deps gradle", "not on the person's PATH");
 
       // PYTHON: a module in the person's user site imports; a --user install from the command is refused.
