@@ -13,6 +13,8 @@ export class FakeWinFs implements WinFs {
   /** Paths whose listing fails (a folder closed to the person), and paths whose lstat fails. */
   readonly unlistable = new Set<string>();
   readonly unstatable = new Set<string>();
+  /** Files whose names can't be read (`names` gives undefined). */
+  readonly unnamed = new Set<string>();
   /** A rename that throws (with this code) for these sources. */
   readonly failRename = new Map<string, string>();
   readonly renames: [string, string][] = [];
@@ -58,6 +60,13 @@ export class FakeWinFs implements WinFs {
     if (e === undefined) return undefined;
     const nlink = BigInt([...this.entries.values()].filter((x) => x.node === e.node).length);
     return { dev: e.node.dev, ino: e.node.ino, nlink, kind: e.node.kind };
+  }
+  names(p: string): string[] | undefined {
+    if (this.unnamed.has(fold(p))) return undefined;
+    const r = this.#resolve(p);
+    const e = r === undefined ? undefined : this.entries.get(fold(r));
+    if (e === undefined || e.node.kind !== "file") return undefined;
+    return [...this.entries.values()].filter((x) => x.node === e.node).map((x) => x.path);
   }
   list(d: string): { name: string; kind: WinEntry["kind"] }[] | undefined {
     if (this.unlistable.has(fold(d))) return undefined;

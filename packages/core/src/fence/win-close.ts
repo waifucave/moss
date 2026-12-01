@@ -8,6 +8,9 @@
 // walked here, never through a link, and each entry is opened ITSELF (`FILE_FLAG_OPEN_REPARSE_POINT`: a link is closed as
 // the link, never its target) and set through that handle (`SetSecurityInfo`, which changes that one object and nothing
 // below it). Bounded: past `limit` entries, what is left is said.
+//
+// And `fileNames`: every name a file has on its volume (`FindFirstFileNameW` / `FindNextFileNameW`), so the after-walk
+// moves a hard link aside only when one of its other names is held or outside the folder (the Windows reviewer's item 3).
 import { lstatSync, readdirSync } from "node:fs";
 import { win32 } from "node:path";
 import { ffiLib, ffiPtr } from "../platform/ffi";
@@ -85,4 +88,48 @@ export function closeToOthers(root: string, sid: string, o: { limit?: number; on
     }
   }
   return undefined;
+}
+
+function nameLibs() {
+  return ffiLib("win-names-k32", "kernel32.dll", {
+    GetVolumePathNameW: { args: ["ptr", "ptr", "u32"], returns: "i32" },
+    FindFirstFileNameW: { args: ["ptr", "u32", "ptr", "ptr"], returns: "u64" },
+    FindNextFileNameW: { args: ["u64", "ptr", "ptr"], returns: "i32" },
+    FindClose: { args: ["u64"], returns: "i32" },
+  });
+}
+
+/** Most names one file is asked for (NTFS allows 1,024 per file). */
+const NAMES_MAX = 2048;
+const NAME_CHARS = 32_768;
+const wide = (s: string) => Buffer.from(`${s}\0`, "utf16le");
+const unwide = (b: Buffer) => { const s = b.toString("utf16le"); const z = s.indexOf("\0"); return z === -1 ? s : s.slice(0, z); };
+
+/** Every name of the file at `path` (a drive-letter path), full paths on its volume; undefined when they can't be read
+ *  (the caller then fails closed). The cost: one volume lookup, one open of the name list, one call per further name. */
+export function fileNames(path: string): string[] | undefined {
+  if (!/^[A-Za-z]:\\/.test(path)) return undefined;
+  const l = nameLibs();
+  if (l === null) return undefined;
+  const vol = Buffer.alloc(2 * 1024);
+  if (l.GetVolumePathNameW!(ffiPtr(wide(path)), ffiPtr(vol), 1024) === 0) return undefined;
+  const root = unwide(vol).replace(/\\+$/, "");
+  if (!/^[A-Za-z]:/.test(root)) return undefined;
+  const buf = Buffer.alloc(2 * NAME_CHARS);
+  const len = new Uint32Array([NAME_CHARS]);
+  const h = BigInt(l.FindFirstFileNameW!(ffiPtr(wide(`\\\\?\\${path}`)), 0, ffiPtr(len), ffiPtr(buf)) as bigint | number);
+  if (h === 0n || h === 0xffff_ffff_ffff_ffffn) return undefined;
+  const out: string[] = [];
+  try {
+    for (;;) {
+      const n = unwide(buf);
+      if (n === "") return undefined;
+      out.push(win32.join(`${root}\\`, n.startsWith("\\") ? n.slice(1) : n));
+      if (out.length >= NAMES_MAX) break;
+      buf.fill(0);
+      len[0] = NAME_CHARS;
+      if (l.FindNextFileNameW!(h, ffiPtr(len), ffiPtr(buf)) === 0) break;
+    }
+  } finally { l.FindClose!(h); }
+  return out;
 }

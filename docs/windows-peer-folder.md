@@ -275,7 +275,7 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
 - **After the security reviewer's reading (lane PW, follow-ups):**
   - A name a command adds to any file (a hard link, to a file inside a held folder too) is found by its link count: every
     plain file's path and identity are recorded at the start, and after the run a file with more than one name at a path
-    that didn't hold it then is moved aside (the person's own names stay). srt-win's write deny already holds
+    that didn't hold it then is judged by its other names (below; the person's own names stay). srt-win's write deny already holds
     `FILE_WRITE_ATTRIBUTES` (`acl.rs`, `DenyMask::WriteDeny`), so no launcher change is needed; whether that deny alone
     refuses a hard link to a held file is proven on a runner (the probe's test 7).
   - At most 10,000 entries are moved aside in one after-walk; past that the folder goes on the unchecked list.
@@ -284,3 +284,15 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
     again by its path. The asking bot isn't told where it went; the person is (`peer-folder-moved-aside`, which also says
     that anything of theirs made there with a held name while the command ran is moved aside too).
   - The person's notice names the calling computer by its name, or "another computer", never a device id.
+- **After the Windows reviewer's second reading (lane PW):**
+  - Held names the command made, entries replaced while held, links at a held name and other names for a held file are
+    moved FIRST and never count against the move cap; the cap counts only the bulk kinds (new links, hard-linked files,
+    unreadable folders), so 10,001 junctions can't spend it before a planted hook.
+  - A new name of a multi-name file is judged by its other names (`FindFirstFileNameW` / `FindNextFileNameW`,
+    win-close.ts `fileNames`): moved aside when one is held or in a held folder (first, uncounted), or outside the folder
+    and the call's temp folder (bulk); left when every other name is in the folder and unheld (a package store in the
+    tree). Names that can't be read, or fewer than the link count, move it (fails closed). The cost per new multi-name
+    file: one volume lookup, one open of its name list and one call per further name.
+  - What is moved aside is closed to the PERSON and SYSTEM (`closedSddl`), so the person opens it, or moves it back,
+    without elevation; the notice says so in plain words. One `peer-folder-moved-aside` per folder per hour, as the
+    holder's notice; the engine's log line every time.

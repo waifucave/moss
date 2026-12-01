@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { PeerRoots, forgetDone } from "../../src/fence/peer-roots-windows";
-import { ownerTrusted, peerFolderSpawnerWindows, quarantineFor, quarantineSddlOk } from "../../src/fence/peer-folder-windows-spawner";
+import { MOVED_NOTICE_WINDOW_MS, ownerTrusted, PEER_FOLDER_MOVED_TEXT, peerFolderSpawnerWindows, quarantineFor, quarantineSddlOk } from "../../src/fence/peer-folder-windows-spawner";
+import { HOLDER_NOTICE_WINDOW_MS } from "../../src/computers/fenced-executor";
 import { moveAside } from "../../src/fence/peer-folder-windows";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 import { FakeWinFs } from "./win-fake-fs";
@@ -241,7 +242,7 @@ describe("the quarantine's place (§3b)", () => {
 describe("the spawner (peer-folder-windows-spawner.ts)", () => {
   const ROOT = "C:\\Users\\me\\proj";
   const PEER = { kind: "peer", device: "d_alpha" } as unknown as Caller;
-  function setup(o: { fsName?: string; plant?: (fs: FakeWinFs) => void; race?: (fs: FakeWinFs) => void; caller?: Caller } = {}) {
+  function setup(o: { fsName?: string; plant?: (fs: FakeWinFs) => void; race?: (fs: FakeWinFs) => void; caller?: Caller; noticed?: Map<string, number>; now?: () => number } = {}) {
     const fs = new FakeWinFs().mkdirp("C:\\Users\\me\\.moss").file(`${ROOT}\\.envrc`).file(`${ROOT}\\repo\\.git\\HEAD`).file(`${ROOT}\\a.txt`);
     const home = mkdtempSync(join(tmpdir(), "pw-spawn-"));
     mkdirSync(join(home, "run"), { recursive: true });
@@ -269,6 +270,7 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
       volume: () => ({ fs: o.fsName ?? "NTFS", serial: 7n }), spelling: { long: (p) => p },
       close: (p) => { closed.push(p); return undefined; }, notice: (n) => notices.push(n),
       computerName: (d) => (d === "d_alpha" ? "Alpha" : undefined),
+      ...(o.noticed ? { noticed: o.noticed } : {}), ...(o.now ? { now: o.now } : {}),
     });
     const run = () => sp.run({ command: "x", cwd: ROOT, env: {}, timeoutMs: 1000, who: { caller: o.caller ?? PEER } } as FencedRun);
     return { fs, roots, ran, run, closed, notices };
@@ -293,11 +295,33 @@ describe("the spawner (peer-folder-windows-spawner.ts)", () => {
     const s = setup({ plant: (fs) => fs.file(`${ROOT}\\new\\.git\\hooks\\post-checkout`) });
     const r = await s.run();
     expect(s.closed.length).toBe(1);
-    expect(s.notices).toEqual([{ kind: "peer-folder-moved-aside", text: expect.stringContaining("moved them aside into its quarantine"), where: { computer: "Alpha", folder: ROOT, file: "C:\\Users\\me\\.moss\\quarantine" } }]);
+    expect(s.notices).toEqual([{ kind: "peer-folder-moved-aside", text: PEER_FOLDER_MOVED_TEXT, where: { computer: "Alpha", folder: ROOT, file: "C:\\Users\\me\\.moss\\quarantine" } }]);
     expect(r.kind === "exited" && r.note).not.toContain("C:\\Users\\me\\.moss\\quarantine");
     const anon = setup({ caller: { kind: "peer", device: "dev_0123456789abcdef" } as unknown as Caller, plant: (fs) => fs.file(`${ROOT}\\x\\.envrc`) });
     await anon.run();
     expect(anon.notices[0]?.where.computer).toBe("another computer");
+    expect(JSON.stringify(anon.notices)).not.toContain("dev_0123456789abcdef");
+    // Plain words on who can open what was moved: the person and the system (win-close.ts `closedSddl`), within the
+    // notice's 400 characters.
+    expect(PEER_FOLDER_MOVED_TEXT).toContain("Only you and the system can open them there");
+    expect(PEER_FOLDER_MOVED_TEXT.length).toBeLessThanOrEqual(400);
+  });
+
+  test("one moved-aside notice per folder per hour, the same window as the holder's notice; the log line every time", async () => {
+    expect(MOVED_NOTICE_WINDOW_MS).toBe(HOLDER_NOTICE_WINDOW_MS);
+    const noticed = new Map<string, number>();
+    let t = 1_000;
+    const plant = (fs: FakeWinFs) => fs.file(`${ROOT}\\new${t}\\.envrc`);
+    const a = setup({ noticed, now: () => t, plant });
+    await a.run();
+    t += 60_000;
+    const b = setup({ noticed, now: () => t, plant });
+    await b.run();
+    expect(a.notices.length + b.notices.length).toBe(1);
+    t += MOVED_NOTICE_WINDOW_MS;
+    const c = setup({ noticed, now: () => t, plant });
+    await c.run();
+    expect(c.notices.length).toBe(1);
   });
 
   test("a volume that isn't NTFS: temp only, and the bot is told why in words", async () => {

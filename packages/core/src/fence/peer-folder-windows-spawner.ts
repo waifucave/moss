@@ -185,6 +185,9 @@ export interface PeerFolderWindowsOptions {
   readonly close?: (path: string) => string | undefined;
   /** The person's notice here (the engine's notices: shown in the apps). */
   readonly notice?: (n: { kind: string; text: string; where: { computer?: string; folder?: string; file?: string } }) => void;
+  /** When each folder's moved-aside notice was last given (shared by every call's spawner), and the clock (tests). */
+  readonly noticed?: Map<string, number>;
+  readonly now?: () => number;
   /** The calling computer's name from its device (this computer's registry); without it, or for an unknown device, plain words. */
   readonly computerName?: (device: string) => string | undefined;
   readonly log?: (line: string) => void;
@@ -225,7 +228,11 @@ export const computerOf = (c: Caller, computerName?: (device: string) => string 
 
 /** The person's notice when an after-walk moved something aside (the security reviewer's item 3): MOSS's fixed words; the
  *  computer, the folder and where it went only in `where`. */
-export const PEER_FOLDER_MOVED_TEXT = "A command from another computer made names in this folder that MOSS holds (a repository, an editor's or tool's settings, a link, a second name for a file). MOSS moved them aside into its quarantine, and anything of yours made there with such a name while the command ran goes there too. Look there before you use the folder.";
+export const PEER_FOLDER_MOVED_TEXT = "A command from another computer made names in this folder that MOSS holds (a repository, editor or tool settings, a link, a second name for a file). MOSS moved them into its quarantine, with anything of yours given such a name while it ran. Only you and the system can open them there, so you can look at them or move them back yourself. Check before you use the folder.";
+
+/** At most one moved-aside notice per folder in this window (the executor's `HOLDER_NOTICE_WINDOW_MS`, the same hour): a
+ *  peer can't raise one per command. The engine's log line is written every time. */
+export const MOVED_NOTICE_WINDOW_MS = 60 * 60_000;
 
 /** The note on a result, joined to what it says already. */
 function noted(r: FencedRunResult, extra: { note?: string; endProblems?: EndProblems }): FencedRunResult {
@@ -258,7 +265,10 @@ export function peerFolderSpawnerWindows(o: PeerFolderWindowsOptions): FencedSpa
         const close = o.close ?? (process.platform === "win32" && o.quarantine.sid !== null ? ((p: string) => closeToOthers(p, o.quarantine.sid!)) : undefined);
         const after = checkAfter(ready.start, { qdir: ready.q.qdir, qok: ready.q.qok, tempRoot: o.root, ...(close === undefined ? {} : { close }), ...(o.fs ? { fs: o.fs } : {}), ...(o.limits ?? {}) });
         if (after.moved.length > 0) {
-          try { o.notice?.({ kind: "peer-folder-moved-aside", text: PEER_FOLDER_MOVED_TEXT, where: { computer: computerOf(r.who.caller, o.computerName), folder, file: ready.q.qdir } }); } catch { /* a notice never fails the call */ }
+          const at = (o.now ?? Date.now)(), key = folder.toLowerCase(), last = o.noticed?.get(key);
+          const due = last === undefined || at - last >= MOVED_NOTICE_WINDOW_MS;
+          if (due) o.noticed?.set(key, at);
+          if (due) try { o.notice?.({ kind: "peer-folder-moved-aside", text: PEER_FOLDER_MOVED_TEXT, where: { computer: computerOf(r.who.caller, o.computerName), folder, file: ready.q.qdir } }); } catch { /* a notice never fails the call */ }
           o.log?.(`[peer-folder] a command from ${computerOf(r.who.caller, o.computerName)} had ${after.moved.length} entr${after.moved.length === 1 ? "y" : "ies"} in ${folder} moved aside into ${ready.q.qdir}`);
         }
         if (after.unchecked.length > 0) {
@@ -287,6 +297,7 @@ export function windowsPeerFolders(o: { fence: MossFence; userHome: string; moss
   const listener = (granted: readonly string[], caller: Caller) => roots.noteGrant(granted, caller);
   rootGrantListeners.add(listener);
   const homes = { userHome: o.userHome, mossHome: o.mossHome, os: "windows" as const };
+  const noticed = new Map<string, number>();
   return {
     spawner: (root, folder) => {
       const withFolder = peerFence(o.fence, root, homes, folder);
@@ -296,7 +307,7 @@ export function windowsPeerFolders(o: { fence: MossFence; userHome: string; moss
           ? winFencedSpawner({ fence: peerFence(o.fence, root, homes), deps })
           : winFencedSpawner({ fence: withFolder, deps, identityChecked: checked }),
         quarantine: { mossHome: o.mossHome, userHome: o.userHome, sid, systemRoot: deps.systemRoot, exec: runTool },
-        ...(o.notice ? { notice: o.notice } : {}),
+        ...(o.notice ? { notice: o.notice, noticed } : {}),
         ...(o.computerName ? { computerName: o.computerName } : {}),
         ...(o.log ? { log: o.log } : {}),
       });
