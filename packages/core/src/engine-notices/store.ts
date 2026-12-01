@@ -44,6 +44,10 @@ export interface EngineNoticeStoreOptions {
   minIntervalMs?: number;
 }
 
+/** Kinds that say a condition which holds until it ends (two relays are on), not an event that happened: the cap never
+ *  evicts one for the sake of per-event notices. */
+export const STANDING_KINDS: ReadonlySet<string> = new Set(["two-relays"]);
+
 const KIND = /^[a-z][a-z0-9._-]*$/;
 // Control, zero-width and bidirectional marks become a space: they draw nothing and could pad or reorder words.
 const UNSHOWN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\u2800\u3164\ufeff]+/g;
@@ -117,7 +121,8 @@ export class EngineNoticeStore {
         keys.add(key);
         kept.push(p.data);
       }
-      this.#list = kept.sort((a, b) => b.at - a.at).slice(0, this.#max);
+      this.#list = kept.sort((a, b) => b.at - a.at);
+      this.#trim();
     } catch {
       this.#log("[notices] the notices file didn't parse; starting with none");
     }
@@ -198,9 +203,23 @@ export class EngineNoticeStore {
       notice = { id: `n-${randomUUID().slice(0, 12)}`, kind, text, ...(where === undefined ? {} : { where }), first: now, at: now, count: 1, seen: false };
     }
     this.#list.unshift(notice);
-    const dropped = [...this.#foldComputer(notice), ...this.#list.splice(this.#max)];
+    const dropped = [...this.#foldComputer(notice), ...this.#trim()];
     this.#changed([notice], dropped);
     return notice;
+  }
+
+  /** Cuts the list to the cap. Dismissed ones are already gone; of the rest the oldest seen goes first, then the oldest
+   *  per-event notice, and a standing notice only when nothing else is left to drop. Returns the removed ones. */
+  #trim(): EngineNotice[] {
+    const removed: EngineNotice[] = [];
+    while (this.#list.length > this.#max) {
+      const oldest = (pick: (n: EngineNotice) => boolean) => { for (let i = this.#list.length - 1; i >= 0; i--) if (pick(this.#list[i]!)) return i; return -1; };
+      let i = oldest((n) => !STANDING_KINDS.has(n.kind) && n.seen);
+      if (i < 0) i = oldest((n) => !STANDING_KINDS.has(n.kind));
+      if (i < 0) i = this.#list.length - 1;
+      removed.push(...this.#list.splice(i, 1));
+    }
+    return removed;
   }
 
   /** One computer's notices of one kind: the newest `perComputer` stay apart, the older ones are removed and counted on the oldest

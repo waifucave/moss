@@ -141,6 +141,25 @@ describe("the engine's notices", () => {
     expect(changes.some((c) => c.gone)).toBe(true);
   });
 
+  test("the cap never evicts a standing notice for per-event ones: twelve computers past the cap, two relays still listed", () => {
+    const { store } = make(home(), { max: 20 });
+    store.add({ kind: "two-relays", text: "Two relays are on." });
+    for (let c = 0; c < 12; c++) for (let i = 0; i < 5; i++) store.add(unchecked(`Computer${c}`, `/f${i}`));
+    const { notices } = store.list();
+    expect(notices).toHaveLength(20);
+    expect(notices.some((n) => n.kind === "two-relays")).toBe(true);
+  });
+
+  test("past the cap the oldest seen per-event notice goes before an unseen one", () => {
+    const { store } = make(home(), { max: 3 });
+    store.add(unchecked("A", "/1"));
+    store.add(unchecked("B", "/2"));
+    store.add(unchecked("C", "/3"));
+    store.seen(store.list().notices.find((n) => n.where?.computer === "B")!.id);
+    store.add(unchecked("D", "/4"));
+    expect(store.list().notices.map((n) => n.where?.computer).sort()).toEqual(["A", "C", "D"]);
+  });
+
   test("a burst writes the file and tells the apps once per interval, then once more at the end", async () => {
     const h = home();
     const changes: { notices: EngineNotice[]; gone: boolean }[] = [];
