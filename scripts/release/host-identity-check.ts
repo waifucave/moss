@@ -7,6 +7,7 @@
 import { mkdtempSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { killTree } from "../acceptance/win";
 import { fileIdentity, peerImageIdentity } from "../../packages/core/src/platform/image-identity";
 
 const os = process.platform === "win32" ? "win32" : process.platform === "linux" ? "linux" : null;
@@ -37,7 +38,7 @@ export async function hostIdentityLine(label: string, exe: string): Promise<{ ye
     const yes = want !== null && seen === want;
     return { yes, line: `${label}: the process started from the installed executable has the installed file's identity: ${yes ? "yes" : "no"} (${os === "linux" ? `exe → ${exeNow}` : exe}${yes ? "" : `; ${how}`})` };
   } finally {
-    try { child.kill(); } catch { /* gone */ }
+    try { if (os === "win32") killTree(child.pid); else child.kill(); } catch { /* gone */ }
     await Promise.race([child.exited, Bun.sleep(5_000)]);
     try { rmSync(home, { recursive: true, force: true }); } catch { /* a locked image on Windows: left */ }
   }

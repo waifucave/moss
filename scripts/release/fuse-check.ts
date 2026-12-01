@@ -90,7 +90,11 @@ async function launch(exe: string, o: Launch): Promise<Outcome> {
   mkdirSync(join(o.home, "temp"), { recursive: true });
   const own = { MOSS_HOME: join(o.home, "moss"), TMPDIR: join(o.home, "temp"), TEMP: join(o.home, "temp"), TMP: join(o.home, "temp"),
     ...(process.platform === "win32" ? { APPDATA: join(o.home, "appdata"), LOCALAPPDATA: join(o.home, "localappdata"), USERPROFILE: o.home } : { HOME: o.home, XDG_CONFIG_HOME: join(o.home, "config") }) };
-  const child = Bun.spawn([exe, ...o.args, "--no-sandbox", "--use-mock-keychain", "--enable-logging=stderr"], {
+  // `--moss-headless` and an explicit `--user-data-dir` on EVERY launch: Windows reads the user data folder from the system, not from APPDATA,
+  // so without them each launch shared the person's own folder and single-instance lock, and a second instance (or an earlier launch's
+  // surviving helper) handed over to the first and exited 0 at once (MOSS Code.exe on the Windows runner: "exit 0; nothing printed").
+  const headless = o.args.includes("--moss-headless") ? [] : ["--moss-headless"];
+  const child = Bun.spawn([exe, ...o.args, ...headless, `--user-data-dir=${join(o.home, "user-data")}`, "--no-sandbox", "--use-mock-keychain", "--enable-logging=stderr"], {
     env: { ...process.env, ...own, ...o.env }, stdout: "pipe", stderr: "pipe", stdin: "ignore",
   });
   let text = "";
