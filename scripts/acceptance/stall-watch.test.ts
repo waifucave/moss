@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { processTree, runnerState, stallReportsDone, watchAppStall, watchPingLines } from "./stall-watch";
+import { processTree, runnerState, settleLoad, stallReportsDone, watchAppStall, watchPingLines } from "./stall-watch";
 
 test("an app whose target list never comes back is reported once, with a report file; one that answers is not", async () => {
   const dir = mkdtempSync(join(tmpdir(), "stall-watch-"));
@@ -50,3 +50,19 @@ test("the daemon's line about an app not answering app.ping looks at each runnin
     rmSync(dir, { recursive: true, force: true });
   }
 }, 20_000);
+
+test("the load wait ends when the load falls, is bounded, and never fails", async () => {
+  const said: string[] = [];
+  let t = 0;
+  const loads = [71, 40, 9, 3];
+  const base = { cpuCount: 3, sleep: async (ms: number) => { t += ms; }, now: () => t };
+  const r = await settleLoad((l) => said.push(l), { ...base, load: () => loads.shift() ?? 1 });
+  expect(r.load).toBe(3);
+  expect(r.waitedMs).toBe(15_000);
+  expect(said.at(-1)).toContain("at load 3.0");
+  t = 0;
+  const stuck = await settleLoad((l) => said.push(l), { ...base, maxMs: 20_000, load: () => 50 });
+  expect(stuck.waitedMs).toBe(20_000);
+  expect(said.at(-1)).toContain("still over the bar");
+  expect((await settleLoad(() => {}, { ...base, load: () => 0 })).waitedMs).toBe(0);
+});

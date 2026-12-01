@@ -15,7 +15,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadavg } from "node:os";
+import { cpus, loadavg } from "node:os";
 
 export const diagnosing = (): boolean => process.env.GITHUB_ACTIONS === "true" || process.env.MOSS_ACCEPT_DIAGNOSE === "1";
 
@@ -208,4 +208,20 @@ export function watchPingLines(o: { logs: string; apps(): { name: string; pid: n
   }, 500);
   timer.unref?.();
   return () => clearInterval(timer);
+}
+
+/** Before the first row: wait until the 1-minute load is under twice the CPU count, at most `maxMs`, and say how long it waited and the load
+ *  the rows start at. Never fails: a machine that stays busy is run on, with the wait on record (row 70 once failed on a start at load 71
+ *  with 3 CPUs). `load`, `cpuCount`, `sleep` and `now` are seams for the test; Windows has no load average (0), so it never waits. */
+export async function settleLoad(say: (line: string) => void, o: { maxMs?: number; load?: () => number; cpuCount?: number; sleep?: (ms: number) => Promise<void>; now?: () => number } = {}): Promise<{ waitedMs: number; load: number }> {
+  const maxMs = o.maxMs ?? 240_000, load = o.load ?? (() => loadavg()[0]!), now = o.now ?? Date.now;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const bar = 2 * (o.cpuCount ?? cpus().length);
+  const start = now();
+  let current = load();
+  if (current >= bar) say(`the load is ${current.toFixed(1)} (bar ${bar}, ${bar / 2} CPUs): waiting up to ${Math.round(maxMs / 1000)} s before the first row`);
+  while (current >= bar && now() - start < maxMs) { await sleep(5_000); current = load(); }
+  const waitedMs = now() - start;
+  say(`the rows start after ${(waitedMs / 1000).toFixed(0)} s of waiting, at load ${current.toFixed(1)} (bar ${bar})${current >= bar ? ": still over the bar, run on" : ""}`);
+  return { waitedMs, load: current };
 }
