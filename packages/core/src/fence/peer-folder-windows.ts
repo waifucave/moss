@@ -194,7 +194,14 @@ export interface StartRecord {
  *  stay far inside it. */
 export const AFTER_TIME_BUDGET_MS = 120_000;
 
-export interface WalkLimits { budget?: number; knownCeiling?: number; recordCap?: number; wholeLimit?: number; moveCap?: number; timeBudgetMs?: number }
+/** The held moves' own bound (the security reviewer's blocker on the time budget): past `AFTER_TIME_BUDGET_MS` the walk
+ *  and the bulk moves stop, but everything held the walk found before it (links at held names, the matches, other names
+ *  for held files, held entries moved out) is still moved, uncounted, until this bound from the walk's start; past it
+ *  the folder goes on the unchecked list. Ten minutes: the moves are a rename each, and a planted hook left in place
+ *  runs at the person's next `git commit`. */
+export const HELD_TIME_BUDGET_MS = 600_000;
+
+export interface WalkLimits { budget?: number; knownCeiling?: number; recordCap?: number; wholeLimit?: number; moveCap?: number; timeBudgetMs?: number; heldTimeBudgetMs?: number }
 
 /** The start's walk of `folder` (§2.2), or why the call gets no folder. */
 export function recordStart(folder: string, held: HeldMatcher, fs: WinFs = REAL_WIN_FS, lim: WalkLimits = {}): StartRecord | { why: string } {
@@ -361,14 +368,25 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   const tried = new Set<string>();
   let movesLeft = o.moveCap ?? MOVE_CAP;
   const now = o.now ?? Date.now;
-  const deadline = now() + (o.timeBudgetMs ?? AFTER_TIME_BUDGET_MS);
+  const started = now();
+  const deadline = started + (o.timeBudgetMs ?? AFTER_TIME_BUDGET_MS);
+  const heldDeadline = started + Math.max(o.heldTimeBudgetMs ?? HELD_TIME_BUDGET_MS, o.timeBudgetMs ?? AFTER_TIME_BUDGET_MS);
   let timedOut = false;
-  /** Past the time budget: said once (the folder goes on the unchecked list), and everything after it stops. */
+  let heldTimedOut = false;
+  /** Past the time budget: said once (the folder goes on the unchecked list); the walk and the BULK moves stop. */
   const late = (): boolean => {
     if (timedOut) return true;
     if (now() < deadline) return false;
     timedOut = true;
     unchecked.push(`the check after the command took longer than ${Math.round((o.timeBudgetMs ?? AFTER_TIME_BUDGET_MS) / 1000)} s: MOSS stopped checking ${s.root}`);
+    return true;
+  };
+  /** Past the held moves' own bound: said once; the held moves stop too. */
+  const lateHeld = (): boolean => {
+    if (heldTimedOut) return true;
+    if (now() < heldDeadline) return false;
+    heldTimedOut = true;
+    unchecked.push(`moving aside what the command made at held names in ${s.root} took longer than ${Math.round((heldDeadline - started) / 1000)} s: MOSS stopped`);
     return true;
   };
   const closed = (to: string): void => {
@@ -380,7 +398,8 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
    *  first, so a flood of bulk entries can't spend the cap before them (the Windows reviewer's item 1). */
   const aside = (path: string, id: string, why: string, bulk = false): void => {
     if (tried.has(fold(path)) || movedPaths.some((m) => under(path, m))) return;
-    if (late()) return;
+    // The walk's deadline stops the bulk moves only; the held ones go on until their own bound.
+    if (bulk ? late() : lateHeld()) return;
     tried.add(fold(path));
     if (bulk && movesLeft-- <= 0) {
       if (movesLeft === -1) unchecked.push(`more than ${o.moveCap ?? MOVE_CAP} entries to move aside: MOSS stopped moving them`);
@@ -510,13 +529,13 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   // 3. A held file whose link count grew: its other names in the folder (any name, held or not) are moved aside.
   // By identity: wherever the held file is now (at its path, or where the walk saw it), its link count against the record.
   const grew: { id: string; path: string; at: string; links: bigint }[] = [];
-  if (!late()) for (const h of s.held.values()) {
+  if (!lateHeld()) for (const h of s.held.values()) {
     if (h.kind !== "file") continue;
     const at = seenIds.get(h.id) ?? h.path;
     const now = lstatClean(at);
     if (now !== undefined && idOf(now) === h.id && now.nlink > h.nlink) grew.push({ id: h.id, path: h.path, at, links: now.nlink });
   }
-  if (grew.length > 0 && !late()) {
+  if (grew.length > 0 && !lateHeld()) {
     const want = new Map(grew.map((g) => [g.id, g.at] as const));
     const found = aliasesOf(s.root, want, fs, o.budget ?? WALK_BUDGET);
     // Names in the call's temp folder go with it (removed after the call): they count as found.
@@ -535,7 +554,8 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   const bulkLinked: { path: string; id: string; why: string }[] = [];
   const tempFinal = o.tempRoot === undefined ? undefined : fs.finalPath?.(o.tempRoot);
   for (const l of linked) {
-    if (late()) break;
+    // Judged past the walk's deadline too: one held is moved under the held bound; a bulk one isn't moved then.
+    if (lateHeld()) break;
     const v = judgeLinked(l.path, s, fs, [o.tempRoot, tempFinal].filter((x): x is string => x !== undefined));
     if (v === undefined) continue;
     if (v.held) aside(l.path, l.id, v.why); else bulkLinked.push({ ...l, why: v.why });
@@ -548,7 +568,7 @@ export function checkAfter(s: StartRecord, o: AfterOptions): AfterResult {
   // Held entries the folder no longer has: moved out (into the call's temp folder, which is removed after it: moved to
   // the quarantine there, never deleted), or gone.
   for (const h of s.held.values()) {
-    if (late()) break;
+    if (lateHeld()) break;
     if (seenIds.has(h.id)) continue;
     const at = lstatClean(h.path);
     if (at !== undefined && idOf(at) === h.id) continue; // in a folder held whole, or unchanged and not listed

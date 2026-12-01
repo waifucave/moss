@@ -1,7 +1,7 @@
 // The Windows peer folder's walks (lane PW, docs/windows-peer-folder.md §2, §3, §3b), on an in-memory Windows file system:
 // every fail-closed branch of the start record and the after-walk, and the move aside.
 import { describe, expect, test } from "bun:test";
-import { AFTER_TIME_BUDGET_MS, checkAfter, heldMatcher, MOVE_CAP, moveAside, peerEndOf, recordStart, verifyStart, type HeldMatcher, type StartRecord } from "../../src/fence/peer-folder-windows";
+import { AFTER_TIME_BUDGET_MS, checkAfter, HELD_TIME_BUDGET_MS, heldMatcher, MOVE_CAP, moveAside, peerEndOf, recordStart, verifyStart, type HeldMatcher, type StartRecord } from "../../src/fence/peer-folder-windows";
 import { FakeWinFs } from "./win-fake-fs";
 
 const ROOT = "C:\\Users\\me\\proj";
@@ -340,17 +340,31 @@ describe("the after-walk (§2.3, §3)", () => {
   });
 
   // The security reviewer's item 3: the uncounted kinds have a time budget instead of a cap.
-  test("past the after-walk's time budget: the walk stops, the folder goes unchecked, what is left stays (it blocks later calls)", () => {
-    expect(AFTER_TIME_BUDGET_MS).toBe(120_000);
+  // The time budget (the security reviewer's blocker): the walk's deadline stops the walk and the BULK moves; what is held
+  // and was found before it is still moved, under the held moves' own bound.
+  test("the clock past the budget during the walk: a held match already found is still moved, a bulk entry is not", () => {
+    expect([AFTER_TIME_BUDGET_MS, HELD_TIME_BUDGET_MS]).toEqual([120_000, 600_000]);
     const fs = world();
     const s = start(fs);
-    for (let i = 0; i < 20; i++) fs.file(`${ROOT}\\n${i}\\.envrc`);
-    let t = 0;
-    // Each move takes 30 ms on this clock: past the 100 ms budget the moves stop after the fourth.
-    const a = checkAfter(s, { qdir: Q, fs, timeBudgetMs: 100, now: () => t, close: () => { t += 30; return undefined; } });
-    expect(a.moved.length).toBe(4);
-    expect(fs.exists(`${ROOT}\\n19\\.envrc`) || fs.exists(`${ROOT}\\n0\\.envrc`)).toBe(true);
+    fs.file(`${ROOT}\\.vscode\\tasks.json`).link(`${ROOT}\\jx`, "C:\\Users\\me\\elsewhere").file(`${ROOT}\\deep\\a\\b\\.envrc`);
+    // The first two reads of the clock are inside the budget (the start, the root's read); every one after is past it.
+    let calls = 0;
+    const a = checkAfter(s, { qdir: Q, fs, timeBudgetMs: 100, heldTimeBudgetMs: 10_000, now: () => (++calls > 2 ? 1_000 : 0) });
+    expect(a.moved.map((m) => m.path)).toEqual([`${ROOT}\\.vscode`]);
+    expect(fs.exists(`${ROOT}\\jx`)).toBe(true); // bulk, not moved past the deadline
+    expect(fs.exists(`${ROOT}\\deep\\a\\b\\.envrc`)).toBe(true); // never reached: the folder goes unchecked
     expect(a.unchecked).toEqual([expect.stringContaining("took longer than 0 s")]);
+  });
+
+  test("past the held moves' own bound too: nothing more is moved, and that is said", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.file(`${ROOT}\\.vscode\\tasks.json`);
+    let calls = 0;
+    const a = checkAfter(s, { qdir: Q, fs, timeBudgetMs: 100, heldTimeBudgetMs: 500, now: () => (++calls > 2 ? 1_000 : 0) });
+    expect(a.moved).toEqual([]);
+    expect(fs.exists(`${ROOT}\\.vscode`)).toBe(true);
+    expect(a.unchecked).toEqual([expect.stringContaining("took longer than 0 s"), expect.stringContaining("moving aside what the command made at held names")]);
   });
 
   test("cap + 1 junctions, then a planted hook and .vscode\\tasks.json: the held names go first and never count against the cap", () => {
