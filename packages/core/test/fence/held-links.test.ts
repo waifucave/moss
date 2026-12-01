@@ -315,3 +315,25 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
     }
   }, slow);
 });
+
+// Why the holder folders are made (the case that needs one): a held name whose PARENT is missing (`~/.julia/config/startup.jl`, `~/.cargo/config.toml`, `~/.aws/config`)
+// can be planted by building the tree elsewhere and renaming it into place; no profile rule tells that rename from the `mkdir` of the same name (both are one
+// create at the destination, and `(vnode-type DIRECTORY)` does not tell them apart: measured), so a missing parent is made first and denied itself.
+describe.skipIf(!mac && !linuxBwrap)(`${here}: a held name under a missing folder: the tree renamed into place`, () => {
+  test("without a holder folder the rename plants the held name (a bare profile, macOS only); with the holders the fence makes, it is refused", async () => {
+    if (mac) {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-holder-case-")));
+      mkdirSync(join(root, "project"), { recursive: true });
+      const profile = `(version 1)(allow default)(deny file-write* (literal ${JSON.stringify(join(root, ".julia", "config", "startup.jl"))}))`;
+      const r = Bun.spawnSync(["/usr/bin/sandbox-exec", "-p", profile, "/bin/sh", "-c", `cd '${join(root, "project")}' && mkdir -p s/config && echo x > s/config/startup.jl && mv s '${join(root, ".julia")}'`]);
+      const planted = existsSync(join(root, ".julia", "config", "startup.jl"));
+      console.log(`HELD-HOLDER-CASE macos: with the name denied and its parent missing, the staged tree renamed into place: exit ${r.exitCode}, planted ${planted}`);
+      expect(planted).toBe(true); // the case holders exist for (if this ever fails, the profile can tell the two apart and holders can go)
+    }
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const r = await h.run(`mkdir -p s/config && echo x > s/config/startup.jl && mv s '${h.at(".julia")}' ; mv s '${h.at(".julia", "config")}'`);
+    console.log(`HELD-HOLDER-CASE ${here}: through the fence (holders made first): ${said(r).replaceAll(h.home, "~").slice(0, 300)}; planted ${existsSync(h.at(".julia", "config", "startup.jl"))}`);
+    expect(existsSync(h.at(".julia", "config", "startup.jl"))).toBe(false);
+  }, slow);
+});
