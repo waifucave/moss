@@ -65,6 +65,20 @@ done
 # The launcher's own command, no bwrap: what a command started by it holds.
 say launcherChildCaps "$(asA "$F -owner -- bash -c 'id -u; grep -E \"^(CapEff|CapPrm|CapAmb)\" /proc/self/status; umount $M 2>&1 && echo UMOUNTED'")"
 
+# ---- Why a write from inside bwrap fails with the self map: the mount as bwrap's command sees it, the errno, and
+# whether the CREATE reaches the server at all (the server's own request log).
+DIAG='grep fuse.fsprobe /proc/self/mountinfo; python3 -c "import os,errno
+for p in [\"'"$M"'/diag-root.txt\", \"'"$M"'/sub/diag-sub.txt\"]:
+  try: os.close(os.open(p, os.O_CREAT|os.O_WRONLY)); print(\"ok\", p)
+  except OSError as e: print(errno.errorcode[e.errno], p)"'
+for map in self root; do
+  say "diag.$map.launcherOnly" "$(asA "$F -nsmap $map -owner -- bash -c '$DIAG'")"
+  out="$(asA "$F -nsmap $map -owner -debug -- $MOSSBW bash -c '$DIAG'" 120)"
+  say "diag.$map.mossFence" "$(printf '%s\n' "$out" | grep -v -E '^[0-9/: .]*(rx|tx) ' )"
+  say "diag.$map.mossFence.serverSaw" "$(printf '%s\n' "$out" | grep -E -A1 'CREATE|MKNOD|"diag' | head -16)"
+  say "diag.$map.runtimeFence" "$(asA "$F -nsmap $map -owner -- $RTBW bash -c '$DIAG'")"
+done
+
 # ---- Outside, while the command runs; and nothing left after it.
 sudo -n -u "$A" -H bash -c "$F -owner -- sleep 8" >/tmp/fsprobe-bg.txt 2>&1 &
 sleep 3
