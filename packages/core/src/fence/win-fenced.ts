@@ -74,7 +74,7 @@ import {
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
-import { childToolEnv, enginePathFolders, personEnvNow, personPathFolders, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
+import { childStoreEnv, childToolEnv, enginePathFolders, personEnvNow, personPathFolders, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomesRegistryPath, registeredMossHomesWin, touchesRegisteredHome } from "./win-home-registry";
@@ -435,7 +435,7 @@ const WIN_CHILD_FIXED_KEYS = new Set(["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR",
 
 /** The child's environment (rule 6): the principal's profile as its home, the run's temp folder, a fixed PATH (then
  *  the person's PATH and tool homes, `tools`). */
-export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string; tools?: ChildToolEnv }): Record<string, string> {
+export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string; tools?: ChildToolEnv; stores?: Readonly<Record<string, string>> }): Record<string, string> {
   const sys = o.systemRoot;
   const fixed = [
     ...(o.gitRoot ? [win32.join(o.gitRoot, "cmd"), win32.join(o.gitRoot, "mingw64", "bin"), win32.join(o.gitRoot, "usr", "bin")] : []),
@@ -446,8 +446,11 @@ export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: 
   const tail = (o.tools?.path ?? []).filter((p) => !fixed.some((f) => fold(f) === fold(p)));
   const path = [...fixed, ...tail].join(";");
   const toolVars = Object.fromEntries(Object.entries(o.tools?.vars ?? {}).filter(([k]) => !WIN_CHILD_FIXED_KEYS.has(k.toUpperCase())));
+  // The person's dependency stores, read-only, and the command's own redirects (`childStoreEnv`, lane PW).
+  const stores = Object.fromEntries(Object.entries(o.stores ?? {}).filter(([k]) => STORE_VARS.includes(k)));
   return {
     ...toolVars,
+    ...stores,
     PATH: path,
     PATHEXT: o.tools?.pathext ?? ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC;.PS1",
     SystemRoot: sys, windir: sys, ComSpec: win32.join(sys, "System32", "cmd.exe"),
@@ -2106,7 +2109,8 @@ export function winFencedSpawner(o: {
             if (!there && missingFenced.size < 2_000) missingFenced.set(d, false);
           }
           const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
-          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots, exists: person.exists }) });
+          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots, exists: person.exists }),
+            stores: childStoreEnv(personEnv, { home: fence.home, runHome, exists: person.exists }) });
           // An account an earlier command of was cut off (a stop, a time limit, the daemon ending, the launcher crashing: its journal is
           // still there) is READ, and healed only if an explicit deny for it is found (`healPoolAccount`), while this command holds its
           // lease and before anything is stamped for this one; not healed, the account is out of the pool for this engine run.

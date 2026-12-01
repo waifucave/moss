@@ -495,6 +495,136 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     say("timings (ms)", `npm ${n1.ms}/${n2.ms}, cargo ${c1.ms}/${c2.ms}, go ${g1.ms}/${g2.ms}, pip ${p1.ms}`);
   }, 2_400_000);
 
+  // Lane PW, `pw-win-deps`: the person's dependency stores read by a fenced command (fence/win-tool-env.ts
+  // `childStoreEnv`), and first the two runner proofs the coordinator asked for: does cargo fail on its `.package-cache`
+  // lock in a CARGO_HOME it can only read, and does go build from a module cache it can only read with GOPROXY=off. The
+  // person's stores are this test user's own, filled here unfenced (with the network) under dot-folders, which are never
+  // write roots, so the fenced command can only read them. Each line starts `[path] deps`.
+  test("deps: the person's dependency stores, read-only, by each tool's own door; the cargo and go proofs", async () => {
+    const w = (p: string) => p.replace(/\\/g, "/");
+    const personEnv = readPersonEnv(process.env.SystemRoot ?? "C:\\Windows");
+    const folders = personEnv === null ? [] : personPathFolders(personEnv);
+    /** A tool of the person's by its full path (their machine and user PATH), or null. */
+    const tool = (name: string): string | null => {
+      for (const f of folders) for (const ext of [".exe", ".cmd", ".bat"]) { const p = join(f, `${name}${ext}`); if (existsSync(p)) return p; }
+      return null;
+    };
+    const cmdExe = join(sys32, "cmd.exe");
+    /** Unfenced, as the person (this test user), by full path and argv; a `.cmd` or `.bat` through cmd.exe. */
+    const person = (exe: string, args: string[], cwd: string, extra: Record<string, string> = {}) => {
+      const viaCmd = /\.(cmd|bat)$/i.test(exe);
+      const r = spawnSync(viaCmd ? cmdExe : exe, viaCmd ? ["/d", "/c", exe, ...args] : args, { cwd, encoding: "utf8", timeout: 600_000, env: { ...process.env, ...extra } });
+      return { ok: r.status === 0, text: oneLine(`${r.stdout ?? ""} ${r.stderr ?? ""}`, 600) };
+    };
+    const fenced = async (label: string, command: string) => {
+      const r = await pb.run({ command: `${command}; echo "rc=$?"`, timeout: 900_000 });
+      const rc = /rc=(\d+)/.exec(r.text)?.[1] ?? "?";
+      say(`deps ${label}`, rc === "0" ? "ran to the end" : `exit ${rc}`, oneLine(r.text, 900));
+      return { rc, text: r.text };
+    };
+    const made: string[] = [];
+    const dir = (p: string) => { mkdirSync(p, { recursive: true }); return p; };
+    const regGomodBefore = (() => { const r = spawnSync(regExe, ["query", "HKCU\\Environment", "/v", "GOMODCACHE"], { encoding: "utf8" }); return r.status === 0 ? /GOMODCACHE\s+REG_\w+\s+(.*)/.exec(r.stdout ?? "")?.[1]?.trim() ?? null : null; })();
+    try {
+      // The redirects, always: pnpm's store and bun's cache are the command's own.
+      await fenced("the redirects and the stores the command sees", `echo "store=$npm_config_store_dir bun=$BUN_INSTALL_CACHE_DIR goflags=$GOFLAGS"; echo "nuget=$NUGET_FALLBACK_PACKAGES gradle=$GRADLE_RO_DEP_CACHE maven=$MAVEN_ARGS"; echo "goproxy=$GOPROXY py=$PYTHONUSERBASE r=$R_LIBS_USER"; command -v pnpm >/dev/null && pnpm store path 2>&1 | tail -1; command -v bun >/dev/null && bun pm cache 2>&1 | tail -1; command -v yarn >/dev/null && yarn global dir 2>&1 | tail -1; true`);
+
+      // CARGO: a CARGO_HOME the command can only read (the proof), with a crates.io crate fetched into it unfenced.
+      const cargo = tool("cargo");
+      say("deps cargo by full path", cargo ?? "not on the person's PATH");
+      if (cargo !== null) {
+        const ch = made[made.push(join(home, ".moss-cargo")) - 1]!;
+        const plain = dir(join(pscratch, "cplain", "src")), dep = dir(join(pscratch, "cdep", "src"));
+        writeFileSync(join(plain, "..", "Cargo.toml"), "[package]\nname = \"cplain\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+        writeFileSync(join(plain, "main.rs"), "fn main() { println!(\"plain\"); }\n");
+        writeFileSync(join(dep, "..", "Cargo.toml"), "[package]\nname = \"cdep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nitoa = \"=1.0.11\"\n");
+        writeFileSync(join(dep, "main.rs"), "fn main() { println!(\"{}\", itoa::Buffer::new().format(42)); }\n");
+        const f = person(cargo, ["fetch"], join(dep, ".."), { CARGO_HOME: ch });
+        say("deps cargo fetch into the person's CARGO_HOME (unfenced, network)", f.ok ? "fetched" : "FAILED", f.text.slice(0, 300));
+        await fenced("cargo: the person's CARGO_HOME is read-only to the command", `touch '${w(ch)}/moss-probe' 2>&1; echo "touch=$?"`);
+        await fenced("cargo PROOF 1: build --offline, no dependencies, CARGO_HOME the person's (read-only)", `set -o pipefail; cd '${w(join(plain, ".."))}' && CARGO_HOME='${w(ch)}' cargo build --offline 2>&1 | tail -4`);
+        if (f.ok) await fenced("cargo PROOF 2: build --offline of a crates.io dependency from the person's read-only CARGO_HOME", `set -o pipefail; cd '${w(join(dep, ".."))}' && CARGO_HOME='${w(ch)}' cargo build --offline 2>&1 | tail -4`);
+        await fenced("cargo: the command's own CARGO_HOME (as shipped), offline, the dependency", `set -o pipefail; cd '${w(join(dep, ".."))}' && echo "CARGO_HOME=\${CARGO_HOME:-unset}" && cargo build --offline 2>&1 | tail -3`);
+      }
+
+      // GO: a module cache the command can only read, with GOPROXY=off (the proof); then the shipped way, the person's
+      // download cache as a file proxy into the command's own module cache.
+      const go = tool("go");
+      say("deps go by full path", go ?? "not on the person's PATH");
+      if (go !== null) {
+        const gm = made[made.push(join(home, ".moss-gomod")) - 1]!;
+        const q = dir(join(pscratch, "gq"));
+        writeFileSync(join(q, "go.mod"), "module gq\n\ngo 1.21\n\nrequire rsc.io/quote v1.5.2\n");
+        writeFileSync(join(q, "main.go"), "package main\n\nimport (\n\t\"fmt\"\n\t\"rsc.io/quote\"\n)\n\nfunc main() { fmt.Println(quote.Hello()) }\n");
+        const t = person(go, ["mod", "tidy"], q, { GOMODCACHE: gm, GOFLAGS: "-modcacherw" });
+        say("deps go mod tidy into the person's module cache (unfenced, network)", t.ok ? "fetched" : "FAILED", t.text.slice(0, 300));
+        spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "GOMODCACHE", "/t", "REG_SZ", "/d", gm, "/f"], { encoding: "utf8" });
+        await new Promise((r) => setTimeout(r, 2_500)); // the person's environment is read again after 2 s
+        await fenced("go PROOF: build with GOMODCACHE the person's (read-only) and GOPROXY=off", `set -o pipefail; cd '${w(q)}' && GOMODCACHE='${w(gm)}' GOPROXY=off GOFLAGS= go build -o q1.exe . 2>&1 | tail -4 && ./q1.exe`);
+        const shipped = await fenced("go as shipped: the person's download cache as a file proxy, then off (no network), into the command's own module cache", `set -o pipefail; cd '${w(q)}' && echo "GOPROXY=$GOPROXY" && GOPROXY="\${GOPROXY%%,*},off" go build -o q2.exe . 2>&1 | tail -4 && ./q2.exe`);
+        if (t.ok) expect(shipped.rc).toBe("0");
+      }
+
+      // NUGET: the person's package folder as a fallback folder; restore with no source at all.
+      const dotnet = tool("dotnet");
+      if (dotnet !== null) {
+        const np = dir(join(pscratch, "nproj"));
+        writeFileSync(join(np, "nproj.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>netstandard2.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" /></ItemGroup></Project>\n");
+        const r = person(dotnet, ["restore"], np);
+        say("deps dotnet restore into the person's ~\\.nuget\\packages (unfenced, network)", r.ok ? "fetched" : "FAILED", r.text.slice(0, 300));
+        rmSync(join(np, "obj"), { recursive: true, force: true });
+        const n = await fenced("NuGet: restore with no source, the person's packages as the fallback folder", `set -o pipefail; cd '${w(np)}' && mkdir -p "$TEMP/nosrc" && dotnet restore -s "$TEMP/nosrc" 2>&1 | tail -3 && grep -c -i 'nuget' obj/project.assets.json | sed 's/^/assets-nuget-lines=/'; grep -o -i '"[^"]*\\.nuget[^"]*packages[^"]*"' obj/project.assets.json | head -2`);
+        if (r.ok) expect(n.rc).toBe("0");
+      } else say("deps dotnet", "not on the person's PATH");
+
+      // MAVEN 3.9+: the person's ~\.m2\repository as the read-only tail of the command's own.
+      const mvn = tool("mvn");
+      if (mvn !== null) {
+        const mp = dir(join(pscratch, "mproj"));
+        writeFileSync(join(mp, "pom.xml"), "<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><modelVersion>4.0.0</modelVersion><groupId>moss</groupId><artifactId>mproj</artifactId><version>1</version><dependencies><dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId><version>2.0.13</version></dependency></dependencies></project>\n");
+        const r = person(mvn, ["-B", "-q", "dependency:resolve"], mp);
+        say("deps mvn dependency:resolve into the person's repository (unfenced, network)", r.ok ? "fetched" : "FAILED", r.text.slice(0, 300));
+        const m = await fenced("Maven: offline, the person's repository as the tail", `set -o pipefail; cd '${w(mp)}' && mvn -v 2>&1 | head -1 && mvn -o -B dependency:resolve 2>&1 | tail -4`);
+        if (r.ok) expect(m.rc).toBe("0");
+      } else say("deps mvn", "not on the person's PATH");
+
+      // GRADLE: the person's caches as the read-only dependency cache (facts only: the wrapper's distribution isn't shared).
+      const gradle = tool("gradle");
+      if (gradle !== null) {
+        const gp = dir(join(pscratch, "gproj"));
+        writeFileSync(join(gp, "settings.gradle"), "rootProject.name = 'gproj'\n");
+        writeFileSync(join(gp, "build.gradle"), "plugins { id 'java' }\nrepositories { mavenCentral() }\ndependencies { implementation 'org.slf4j:slf4j-api:2.0.13' }\n");
+        const r = person(gradle, ["--no-daemon", "-q", "dependencies", "--configuration", "runtimeClasspath"], gp);
+        say("deps gradle dependencies into the person's ~\\.gradle (unfenced, network)", r.ok ? "fetched" : "FAILED", r.text.slice(0, 300));
+        await fenced("Gradle: offline, the person's caches as GRADLE_RO_DEP_CACHE", `set -o pipefail; cd '${w(gp)}' && gradle --no-daemon --offline -q dependencies --configuration runtimeClasspath 2>&1 | tail -4`);
+      } else say("deps gradle", "not on the person's PATH");
+
+      // PYTHON: a module in the person's user site imports; a --user install from the command is refused.
+      const python = tool("python");
+      if (python !== null) {
+        const site = spawnSync(python, ["-c", "import site; print(site.getusersitepackages())"], { encoding: "utf8" }).stdout?.trim() ?? "";
+        if (site !== "" && site.toLowerCase().startsWith(home.toLowerCase())) {
+          mkdirSync(site, { recursive: true });
+          const mod = join(site, "mossprobe_user.py");
+          writeFileSync(mod, "X = \"from the person's user site\"\n");
+          made.push(mod);
+          const p = await fenced("Python: a module in the person's user site imports", `python -c "import mossprobe_user as m; print(m.X)" 2>&1 | tail -2`);
+          expect(p.rc).toBe("0");
+          await fenced("Python: pip install --user from the command (refused there)", `python -m pip install --user --no-index --no-deps mossprobe-none 2>&1 | tail -2`);
+        }
+      } else say("deps python", "not on the person's PATH");
+
+      // R, where installed.
+      if (tool("Rscript") !== null) await fenced("R: the library paths", `Rscript -e '.libPaths()' 2>&1 | tail -3`);
+      else say("deps R", "not on the person's PATH");
+    } finally {
+      if (regGomodBefore === null) spawnSync(regExe, ["delete", "HKCU\\Environment", "/v", "GOMODCACHE", "/f"], { encoding: "utf8" });
+      else spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "GOMODCACHE", "/t", "REG_SZ", "/d", regGomodBefore, "/f"], { encoding: "utf8" });
+      // Only what this test made, by its literal path.
+      for (const p of made) rmSync(p, { recursive: true, force: true });
+    }
+  }, 3_600_000);
+
   test("(c) after the engine's stop the person's folders carry no sandbox entry its commands left: every root they were granted is forgotten", async () => {
     const deps = windowsDeps(pmoss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
     const listed = async () => parsePersistentRoots((await deps.exec([deps.launcher, ...USER_STATUS_ARGS], { timeoutMs: 30_000 })).stdout) ?? [];
