@@ -1,5 +1,5 @@
 import { homedir, tmpdir } from "node:os";
-import { realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { sessionScratchDir } from "../bots/paths";
 import { basename, dirname, join, resolve } from "node:path";
 import { pluginLoadFoldersOf } from "./plugin-load-folders";
@@ -21,7 +21,7 @@ import { EXA_API_KEY_SECRET } from "../agent/exa-key";
 import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, storeProjectsDir, trustRecordFile } from "../agent/paths";
 import { memoryProjectKeyFor, repoRootFor } from "../agent/memory-dir";
 import { projectWalk } from "./project-walk";
-import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, homeNamedDenials, homeWriteExcept, ownHomeConfigDenies, strictlyInside, type HomeReadSandbox } from "./turn-loop/home-deny";
+import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, homeLinuxWriteDenies, homeNamedDenials, homeWriteExcept, ownHomeConfigDenies, strictlyInside, type HomeReadSandbox } from "./turn-loop/home-deny";
 import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { projectScopeRootFor, projectScopeTrusted } from "./run-home-input";
@@ -1203,13 +1203,31 @@ export function codeSessionProjectKeys(cwd?: string | null, home?: string): stri
  * home is denied whole and these folders allowed inside it (`homeDenyRead`): a sibling made later, during a command
  * too, is denied from the start.
  */
-export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): HomeReadSandbox {
+export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}, platform: NodeJS.Platform = process.platform): HomeReadSandbox {
   const store = storeHomeFor(home);
+  // Linux (the controller's ruling A on lane XC's run 46682368566): an allowed folder is bound back REAL, and inside a
+  // write root (a session started in the person's home) writable but for the write denies, which there hold only the
+  // names that exist when a command starts, so a name made in it during a command reached disk (`sdk/new-sdk`). So on
+  // Linux no folder on the way to the session's own places is allowed whole: `sdk/` is allowed entry by entry as it is
+  // at spawn (not `projects/`), and of `projects/` only each own key's `memory/` (its transcripts stay unread by
+  // Bash). Every folder on the way stays under the read mask, where a name made later lands in the throwaway tmpfs.
+  // The cost: a folder the runtime makes in `sdk/` during a session isn't readable by that session's Bash until its next
+  // spawn (the file tools read it). macOS: unchanged (its patterns hold names made later).
+  const linux = platform === "linux";
+  const sdkKeep = (dir: string): string[] => {
+    if (!linux) return [dir];
+    let names: string[] = [];
+    try { names = readdirSync(dir); } catch { /* not there yet */ }
+    return names.filter((n) => n !== "projects").map((n) => join(dir, n));
+  };
+  const keys = codeSessionProjectKeys(cwd, home);
   return homeDenyRead({
     home,
-    keep: [sdkHomeFor(home), store, homeCacheDir(home), join(home, "plugins"), ...(own.outputsDir ? [own.outputsDir] : []), ...(cwd ? [cwd] : []), ...extraDirs],
+    platform,
+    keep: [...new Set([...sdkKeep(sdkHomeFor(home)), ...sdkKeep(store)]), homeCacheDir(home), join(home, "plugins"), ...(own.outputsDir ? [own.outputsDir] : []), ...(cwd ? [cwd] : []), ...extraDirs,
+      ...(linux && store !== home ? keys.map((k) => join(store, "projects", k, "memory")) : [])],
     only: [
-      ...(store === home ? [] : [{ parent: join(store, "projects"), names: codeSessionProjectKeys(cwd, home) }]),
+      ...(store === home || linux ? [] : [{ parent: join(store, "projects"), names: keys }]),
       { parent: join(homeCacheDir(home), "runs"), names: own.runDir ? [basename(own.runDir)] : [] },
     ],
     // Every other run folder is denied whole above; its own run folder's config copies, and every staging root's.
@@ -1264,7 +1282,7 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
   // Computed for every coding session whatever its working directories and settings say (the security review of
   // d230d57a7: a write root MOSS doesn't see, a settings tier's `additionalDirectories`, must find the home denied too);
   // unused where no write root holds the home. The fenced set by name is always in it.
-  const homeOut = homeWriteExcept(home, codeSessionOwnWritePlaces(home, cwd, extraDirs, own));
+  const homeOut = codeSessionHomeWriteDenies(home, cwd, extraDirs, own);
   return {
     ...literal,
     filesystem: {
@@ -1308,6 +1326,19 @@ export function codeSessionOwnWritePlaces(home: string, cwd?: string | null, ext
   const named = homeNamedDenials(home);
   return [...(own.outputsDir ? [own.outputsDir] : []), ...keys.map((k) => join(storeProjectsDir(home), k, "memory")), ...inHome]
     .filter((p) => !named.some((n) => resolve(n) === resolve(p) || strictlyInside(resolve(p), resolve(n)) || strictlyInside(resolve(n), resolve(p))));
+}
+
+/**
+ * The MOSS home's write denies for a coding session's shell (drawn for every session: unused where no write root holds
+ * the home). macOS: every name but the way to the own places, as live patterns (`homeWriteExcept`). Linux: every folder
+ * on the way is under the read mask (`codeSessionHomeDenyRead`), so only what is bound back real and isn't an own place
+ * needs a write deny, literally (`homeLinuxWriteDenies`): no complement patterns for the per-command walk.
+ */
+export function codeSessionHomeWriteDenies(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}, platform: NodeJS.Platform = process.platform): string[] {
+  const ownPlaces = codeSessionOwnWritePlaces(home, cwd, extraDirs, own);
+  return platform === "linux"
+    ? homeLinuxWriteDenies(home, codeSessionHomeDenyRead(home, cwd, extraDirs, own, platform).allowRead, ownPlaces)
+    : homeWriteExcept(home, ownPlaces, platform);
 }
 
 /**

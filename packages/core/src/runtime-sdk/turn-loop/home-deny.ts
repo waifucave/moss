@@ -96,6 +96,27 @@ export function homeDenyRead(spec: HomeDenySpec): HomeReadSandbox {
 }
 
 /**
+ * Linux's form of `homeWriteExcept`: there the home is read-masked (a tmpfs per denied folder) but for the allowed
+ * folders, which are bound back real, so a write lands on disk only in an allowed folder. Each allowed folder in the home
+ * that isn't an own place (`keep`), or inside one, or on the way to one, is write-denied literally; plus the fenced set
+ * by name. No pattern, so nothing for the runtime's per-command walk. Sandbox glob grammar.
+ */
+export function homeLinuxWriteDenies(home: string, allowRead: readonly string[], keep: readonly string[]): string[] {
+  const root = resolve(home);
+  const named = homeNamedDenials(root, "linux");
+  const kept = [...new Set(keep.map((k) => resolve(k)))].filter((k) => strictlyInside(k, root))
+    .filter((k) => !named.some((n) => n === k || strictlyInside(k, n) || strictlyInside(n, k)));
+  const out: string[] = [];
+  for (const a of allowRead.map((x) => resolve(x))) {
+    if (a !== root && !strictlyInside(a, root)) continue;
+    if (kept.some((k) => k === a || strictlyInside(a, k) || strictlyInside(k, a))) continue;
+    out.push(escapeSandboxGlobPath(a));
+  }
+  out.push(...named.map(escapeSandboxGlobPath));
+  return [...new Set(out)];
+}
+
+/**
  * The MOSS home's write denies for a shell whose write root may hold the home (a coding session started in the person's
  * home, or `/`), the way a bot's write roots have the home taken out (`botSandboxSettings`' `except`): in each folder on
  * the way from the home to a kept place (`keep`: the session's own outputs folder, its own project keys' `memory`
@@ -106,9 +127,6 @@ export function homeDenyRead(spec: HomeDenySpec): HomeReadSandbox {
  * a fenced item is never kept. No kept place: the home whole. A folder on the way can't be renamed: it holds denied
  * paths (the runtime's ancestor-rename fence). Sandbox glob grammar.
  */
-/** The longest kept name `homeWriteExcept` writes in the pattern form on Linux (see there). */
-const LONG_KEPT_NAME = 24;
-
 export function homeWriteExcept(home: string, keep: readonly string[], platform: NodeJS.Platform = process.platform): string[] {
   const root = resolve(home);
   const named = homeNamedDenials(root, hostOsOf(platform));
@@ -133,16 +151,6 @@ export function homeWriteExcept(home: string, keep: readonly string[], platform:
     // A kept place that is itself on the way to another (a scratch holding nothing kept): its whole name stays kept.
     for (const [dir, names] of way) {
       if (kept.includes(dir)) continue;
-      // Linux, a kept name too long for the pattern form (a project key: a path spelled out, a hundred letters and more,
-      // four patterns a letter, each expanded at every command, past the runtime's per-command walk, which then drops
-      // the working directory as a write root): every name there now, literally. A name made later lands in the read
-      // mask's throwaway tmpfs there, never on disk (`sdk/projects` is read-denied but the session's own keys, so masked).
-      if (platform === "linux" && [...names].some((n) => n.length > LONG_KEPT_NAME)) {
-        let present: string[] = [];
-        try { present = readdirSync(dir); } catch { /* not there yet */ }
-        for (const n of present) if (!names.has(n)) out.push(escapeSandboxGlobPath(join(dir, n)));
-        continue;
-      }
       out.push(...patternsOtherThan(dir, [...names], platform));
     }
   }

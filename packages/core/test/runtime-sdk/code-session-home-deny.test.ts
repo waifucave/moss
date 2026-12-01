@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
-import { allowsSafeForBindMode, childSandboxConfigFor, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
+import { allowsSafeForBindMode, childSandboxConfigFor, codeSessionHomeWriteDenies, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
 import { deniedBy as deniedWithAllowsWrite, deniedWithAllows } from "../helpers/sandbox-glob";
 import { sessionScratchDir } from "../../src/bots/paths";
 
@@ -24,7 +24,7 @@ function setup() {
   const h = temp("moss-code-home-deny-");
   const cwd = temp("moss-code-home-deny-cwd-");
   const key = compatibilityKeys(cwd).transcriptProjectKey;
-  for (const d of ["sessions", `sdk/projects/${key}/memory`, "sdk/projects/-other-project", "sdk/plugins/p", "cache/runs/run-own", "cache/runs/run-other", "cache/views/v", "plugins/pack",
+  for (const d of ["sessions", "sdk/skills/a", `sdk/projects/${key}/memory`, "sdk/projects/-other-project", "sdk/plugins/p", "cache/runs/run-own", "cache/runs/run-other", "cache/views/v", "plugins/pack",
     "outputs/s_1", "outputs/s_2", "bots/pack--luna/memory", "scratch/pack--luna", "transcripts/pack--luna", "transcripts/_", "work/project", "work/other"]) mkdirSync(join(h, d), { recursive: true });
   writeFileSync(join(h, "secrets.enc"), "x");
   const fs = childSandboxConfigFor(h, cwd, [join(h, "work", "project")], { outputsDir: join(h, "outputs", "s_1"), runDir: join(h, "cache", "runs", "run-own") }).filesystem!;
@@ -36,7 +36,9 @@ const deniedBy = (list: readonly string[], path: string, allow: readonly string[
 describe("a coding session's Bash sandbox (childSandboxConfigFor)", () => {
   test("its own store entries, run folder, outputs and working directories are readable", () => {
     const { h, key, list, allow } = setup();
-    for (const p of [`sdk/projects/${key}/memory/MEMORY.md`, `sdk/projects/${key}/s.jsonl`, "sdk/projects/_global/memory/M.md", "sdk/projects/_assistant/memory/M.md", "sdk/plugins/p/skills/x/SKILL.md",
+    // Linux (ruling A): of an own key only its memory/ (its transcripts are left under the mask).
+    if (process.platform === "linux") expect(deniedBy(list, join(h, `sdk/projects/${key}/s.jsonl`), allow)).toBe(true);
+    for (const p of [`sdk/projects/${key}/memory/MEMORY.md`, ...(process.platform === "linux" ? [] : [`sdk/projects/${key}/s.jsonl`]), "sdk/projects/_global/memory/M.md", "sdk/projects/_assistant/memory/M.md", "sdk/plugins/p/skills/x/SKILL.md",
       "sdk/skills/a/run.sh", "cache/runs/run-own/settings.json", "cache/runs/run-own/plugins/x", "cache/views/v/SKILL.md", "plugins/pack/moss.json", "outputs/s_1/r.md", "work/project/a.ts"]) {
       expect([p, deniedBy(list, join(h, p), allow)]).toEqual([p, false]);
     }
@@ -188,6 +190,25 @@ describe("a working directory in MOSS's own folder (workDirInHomeRefusal) and wh
     mkdirSync(join(h, "levels"));
     const fs = childSandboxConfigFor(h, "/elsewhere-repo", []).filesystem!;
     expect(deniedWithAllowsWrite(fs.denyWrite ?? [], join(h, "levels", "x"))).toBe(true);
-    expect(deniedWithAllowsWrite(fs.denyWrite ?? [], join(h, "outputs", "s_9", "r.md"))).toBe(true);
+    // macOS: by the live patterns. Linux: outputs/ is under the read mask (a name there lands in the tmpfs), so the
+    // write denies name only what is bound back real.
+    if (process.platform !== "linux") expect(deniedWithAllowsWrite(fs.denyWrite ?? [], join(h, "outputs", "s_9", "r.md"))).toBe(true);
+  });
+});
+
+describe("the home's write denies stay few, for a realistic home on each system (a bound per system)", () => {
+  // Linux: literal denies only (the per-command walk expands any pattern), at most 200. macOS: the live patterns, no
+  // walk; measured 276 for a session in /Users/alex and 398 one level deeper (the two project keys' complements):
+  // at most 600.
+  const bound = { linux: 200, darwin: 600 } as const;
+  test("a session in /Users/alex or /Users/alex/code/my-project (home /Users/alex/.moss)", () => {
+    const home = "/Users/alex/.moss";
+    const own = { outputsDir: join(home, "outputs", "s_0123456789ab") };
+    for (const cwd of ["/Users/alex", "/Users/alex/code/my-project"]) {
+      for (const platform of ["darwin", "linux"] as const) {
+        const n = codeSessionHomeWriteDenies(home, cwd, [], own, platform).length;
+        expect([cwd, platform, n <= bound[platform]]).toEqual([cwd, platform, true]);
+      }
+    }
   });
 });

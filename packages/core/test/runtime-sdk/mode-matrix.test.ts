@@ -15,12 +15,11 @@ import { classifyPermissionMode } from "@waifucave/clover-agent-sdk/messaging";
 import { DISPATCH_CHILD_APPROVAL_TIMEOUT_MS, canUseToolFor, neverPromptsMessage, type BridgeLogger } from "../../src/runtime-sdk/approval-bridge";
 import { REVIEWER_ESCALATION_REASON, noteReviewerCleared, takeReviewerCleared } from "../../src/runtime-sdk/bridge-common";
 import {
-  buildMossOptions, codeSessionHomeDenyRead, codeSessionOwnWritePlaces, permissionModeFor, disallowedToolsFor, toolsFor, deferToolsFor, persistencePaths, persistenceLinkHolds,
+  buildMossOptions, codeSessionHomeDenyRead, codeSessionHomeWriteDenies, permissionModeFor, disallowedToolsFor, toolsFor, deferToolsFor, persistencePaths, persistenceLinkHolds,
   CAPABILITY_TOOL_MODES, CHAT_BUILTIN_TOOLS, DISPATCH_BUILTIN_TOOLS, DISPATCH_READ_ALLOW_RULES, GLOBAL_READ_ALLOW_RULES,
   WEB_BUILTIN_ALLOW_RULES, KNOWN_RUNTIME_BUILTINS, CAPABILITY_PLAIN_NAMES, LEGACY_TOOL_NAMES, toolSurfaceViolations,
   type ToolExposure, type MossOptionsInput,
 } from "../../src/runtime-sdk/mode-options";
-import { homeWriteExcept } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { MOSS_CAPABILITY_TOOLS, capabilityToolName, reservedMcpServerNames } from "../../src/capabilities/names";
 import { capabilityKeysOf } from "../../src/runtime-sdk/session-driver";
 import {
@@ -534,7 +533,7 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
   // project's MCP list, both claude settings tiers, agents and the four protected item directories.
   // Lane XC's STEP 2 and its security review: the MOSS home's write denies but the session's own places, for every
   // coding session (`homeWriteExcept`), last.
-  const homeOut = homeWriteExcept("/h", codeSessionOwnWritePlaces("/h", "/repo"));
+  const homeOut = codeSessionHomeWriteDenies("/h", "/repo");
   expect(sb.filesystem!.denyWrite).toEqual([...new Set([
     "/h/run", "/h/runtimes", "/h/cache", "/h/plugins", "/h/permissions",
     // #234's check 6: the plugin Bun's folder; it also holds a server's self-updating binary (M-M2).

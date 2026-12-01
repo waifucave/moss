@@ -786,6 +786,20 @@ describe("a session whose working directory is gone refuses typed, before any ch
     } finally { t.close(); rmSync(dir, { recursive: true, force: true }); }
   });
 
+  test("create: a working directory inside MOSS's own folder is refused typed, its sentence kept (workDirInHomeRefusal)", async () => {
+    const t = table();
+    try {
+      const dir = join(t.home, "levels");
+      mkdirSync(dir, { recursive: true });
+      const sid = t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd: dir });
+      const refused = await refusalOf(() => t.drivers.create(sid));
+      expect(refused.code).toBe("session_cwd_unavailable");
+      expect(refused.message).toContain("is MOSS's own folder");
+      expect(refused.message).toContain(dir);
+      expect(t.queries).toHaveLength(0);
+    } finally { t.close(); }
+  });
+
   test("resume: a cwd deleted while the session was resumable is refused at the next open — and restoring it resumes", async () => {
     const t = table();
     const dir = freshDir();

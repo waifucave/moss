@@ -1356,7 +1356,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       // Whose session: the store's id; a session this driver runs never belongs to a bot (the store has no bot for it).
       // The directories the session was GIVEN (its stored cwd and dirs); a workdir-less session's own temp folder is its own.
       const inHome = workDirInHomeRefusal(home, [...(primary ? [primary] : []), ...extraDirs], { id: sessionId });
-      if (inHome !== undefined) throw new Error(`the session can't start: ${inHome}`);
+      // A typed refusal the person sees as said (`session_cwd_unavailable`, reason `in_moss_home`), not a bare start failure.
+      if (inHome !== undefined) throw new MossLegRefusal("session_cwd_unavailable", `this session can't start: ${inHome}`, "in_moss_home");
       if (deps.runHome !== undefined)
         runHome = await deps.runHome.build(
           deps.runHome.inputFor({

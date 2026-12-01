@@ -1301,7 +1301,10 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
   // The security review of d230d57a7: also a write root MOSS doesn't see (as a settings tier's `additionalDirectories`
   // would add: the working directory elsewhere, the person's home a root of the runtime's own), and names made after the
   // spawn (a new project key's memory, another session's new outputs folder, a new top-level entry, a link).
-  for (const [homeName, how] of [[".moss", "cwd"], ["moss-custom-home", "cwd"], [".moss", "unseen-root"]] as const) {
+  // The bot driver runs its runtime in the bot's scratch folder, so only a write root given in the sandbox can hold the
+  // person's home here ("unseen-root"); the true coding-session path (the working directory itself the person's home)
+  // is home-write-e2e.test.ts.
+  for (const [homeName, how] of [[".moss", "unseen-root"], ["moss-custom-home", "unseen-root"]] as const) {
     test(`the person's home a write root (${how}, MOSS home ${homeName}): Bash writes nothing of the MOSS home but its own places`, async () => {
       const person = realpathSync(mkdtempSync(join(tmpdir(), "moss-person-")));
       temps.push(person);
@@ -1310,7 +1313,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       const ctx = context(home, "winter-test/calls");
       const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "moss-elsewhere-")));
       temps.push(elsewhere);
-      const cwd = how === "cwd" ? person : elsewhere;
+      const cwd = elsewhere;
       const key = compatibilityKeys(cwd).transcriptProjectKey;
       const projects = join(home, "sdk", "projects");
       const run = join(home, "cache", "runs", "run-own");
@@ -1365,7 +1368,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       const sandbox = () => {
         const s = childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: run, session: { id: ctx.sessionId, bot: ctx.botId } });
         // A root MOSS's lists don't name (as a settings tier's `additionalDirectories` would be): the person's home.
-        return how === "cwd" ? s : { ...s, filesystem: { ...s.filesystem, allowWrite: [...(s.filesystem?.allowWrite ?? []), person] } };
+        return { ...s, filesystem: { ...s.filesystem, allowWrite: [...(s.filesystem?.allowWrite ?? []), person] } };
       };
       const driver = new BotSessionDriver(ctx, deps(home, spawn, { sandbox }));
       try {
