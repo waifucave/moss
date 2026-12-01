@@ -168,7 +168,9 @@ export function holdFolders(paths: readonly string[]): (() => void) | undefined 
   const held: bigint[] = [];
   const release = () => { for (const h of held.splice(0)) l.CloseHandle!(h); };
   for (const p of paths) {
-    const h = BigInt(l.CreateFileW!(ffiPtr(wide(longName(p))), 0x80 /* FILE_READ_ATTRIBUTES */, 3 /* READ | WRITE, never DELETE */, null, 3, FLAGS.BACKUP_SEMANTICS | FLAGS.OPEN_REPARSE_POINT, null) as bigint | number);
+    // FILE_LIST_DIRECTORY (a data access): Windows records a handle's sharing only when it holds one, so a handle with
+    // FILE_READ_ATTRIBUTES alone blocks nothing (run 46568026298: the <SID> folder was renamed while "held").
+    const h = BigInt(l.CreateFileW!(ffiPtr(wide(longName(p))), 0x1 /* FILE_LIST_DIRECTORY */ | 0x80 /* FILE_READ_ATTRIBUTES */ | 0x10_0000 /* SYNCHRONIZE */, 3 /* READ | WRITE, never DELETE */, null, 3, FLAGS.BACKUP_SEMANTICS | FLAGS.OPEN_REPARSE_POINT, null) as bigint | number);
     if (h === 0n || h === 0xffff_ffff_ffff_ffffn) { release(); return undefined; }
     held.push(h);
   }

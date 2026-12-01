@@ -462,7 +462,7 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
     };
     tryRoot("junction", join(top, "jl", "proj"));
     // The 8.3 spelling, when the volume keeps short names (cmd's %~s).
-    const short = (spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe"), ["/d", "/c", `for %I in ("${real}") do @echo %~sI`], { encoding: "utf8" }).stdout ?? "").trim();
+    const short = (spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", "(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:P).ShortPath"], { encoding: "utf8", env: { ...process.env, P: real } }).stdout ?? "").trim();
     if (short !== "" && short.toLowerCase() !== real.toLowerCase() && existsSync(short)) tryRoot("8.3", short);
     else say("item 1 (8.3): this volume keeps no short name for the folder", short || "none");
     rmSync(top, { recursive: true, force: true });
