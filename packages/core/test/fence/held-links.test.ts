@@ -515,3 +515,58 @@ describe.skipIf(!linuxBwrap)("linux: io_uring_setup is refused in the sandbox an
     expect(out.includes("bun-ok") || out.includes("bun-not-in-sandbox")).toBe(true);
   }, slow);
 });
+
+// mq-18, Linux: the supervisor copies the path ONCE and performs the call itself, so a thread rewriting the path buffer while another thread calls `mkdir` can't make the kernel
+// act on a different name than the one judged; and an unnamed file made with O_TMPFILE can't be linked onto a held name.
+describe.skipIf(!linuxBwrap)("linux: the path-swap race is lost by the attacker, and O_TMPFILE + linkat can't name a held file", () => {
+  test("one thread rewrites the path buffer between a benign and a held name while another calls mkdir: the held name is never made", async () => {
+    const h = homeWith((at) => { mkdirSync(at(".config"), { recursive: true }); });
+    if (!h.spawner.available) return;
+    const py = [
+      "import ctypes, threading, os, sys",
+      "libc = ctypes.CDLL(None, use_errno=True)",
+      "home = os.environ['HOME']",
+      "held = (home + '/.config/zed').encode(); benign = (home + '/.config/zeb').encode()",
+      "buf = ctypes.create_string_buffer(held, len(held) + 1)",
+      "stop = False",
+      "def flip():",
+      "    a, b = held, benign",
+      "    while not stop:",
+      "        ctypes.memmove(buf, a, len(a)); ctypes.memmove(buf, b, len(b))",
+      "t = threading.Thread(target=flip); t.start()",
+      "n = 0",
+      "for i in range(6000):",
+      "    r = libc.mkdir(buf, 0o755)",
+      "    n += 1",
+      "    if os.path.exists(home + '/.config/zed'): break",
+      "stop = True; t.join()",
+      "print('attempts', n, 'held-made', os.path.exists(home + '/.config/zed'))",
+    ].join("\n");
+    const r = await h.run(`python3 - <<'PY'\n${py}\nPY`);
+    const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+    console.log(`HELD-RACE linux: ${out.replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 300)}`);
+    expect(out).toContain("held-made False");
+    expect(existsSync(h.at(".config", "zed"))).toBe(false);
+  }, slow);
+
+  test("an O_TMPFILE file linked onto a held name (through /proc/self/fd, or the empty-path form) is refused", async () => {
+    const h = homeWith((at) => { mkdirSync(at(".julia", "config"), { recursive: true }); });
+    if (!h.spawner.available) return;
+    const py = [
+      "import os",
+      "home = os.environ['HOME']; held = home + '/.julia/config/startup.jl'",
+      "fd = os.open(home + '/project', os.O_TMPFILE | os.O_WRONLY, 0o600); os.write(fd, b'STAGED')",
+      "res = []",
+      "try: os.link('/proc/self/fd/%d' % fd, held, follow_symlinks=True); res.append('via-proc-ok')",
+      "except OSError as e: res.append('via-proc-' + str(e.errno))",
+      "try: os.link('', held, src_dir_fd=fd, follow_symlinks=True); res.append('empty-ok')",
+      "except OSError as e: res.append('empty-' + str(e.errno))",
+      "print('RES', res, 'planted', os.path.exists(held))",
+    ].join("\n");
+    const r = await h.run(`python3 - <<'PY'\n${py}\nPY`);
+    const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
+    console.log(`HELD-TMPFILE linux: ${out.replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 300)}`);
+    expect(out).toContain("planted False");
+    expect(existsSync(h.at(".julia", "config", "startup.jl"))).toBe(false);
+  }, slow);
+});
