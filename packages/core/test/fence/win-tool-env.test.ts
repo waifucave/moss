@@ -1,7 +1,8 @@
 // The person's tools for a fenced command on Windows (lane PW): the PATH and tool homes read from the registry, never
 // the rest of the environment; the PATH folders under the home never write roots.
 import { describe, expect, test } from "bun:test";
-import { childToolEnv, expandEnv, homePathFolders, parseRegQuery, personPathFolders, readPersonEnv, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
+import { childToolEnv, enginePathFolders, expandEnv, homePathFolders, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
+import { standingDenies } from "../../src/fence/win-credential-roots";
 import { winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
 
 const HOME = "C:\\Users\\me";
@@ -83,5 +84,30 @@ describe("the person's tools for a fenced command (registry)", () => {
     const roots = windowsRoots([`${HOME}\\.rustup`, `${HOME}\\.rustup\\toolchains`, `${HOME}\\Documents`], o);
     expect(roots).toEqual([`${HOME}\\Documents`]);
     expect(childToolEnv(env, { home: HOME, writeRoots: roots, exists, processEnv: PROC }).vars.RUSTUP_HOME).toBe(`${HOME}\\.rustup`);
+  });
+
+  test("the read a command shares (awaited): both keys by reg.exe's argv, every folder they name stat'ed once with a bound; one that doesn't answer is left out and named once", async () => {
+    const calls: string[][] = [];
+    const exec = async (argv: readonly string[]) => { calls.push([...argv]); return { code: 0, stdout: argv[2]!.startsWith("HKLM") ? MACHINE : USER, stderr: "" }; };
+    const lines: string[] = [];
+    const slow = `${HOME}\\AppData\\Local\\Microsoft\\WindowsApps`;
+    const isFolder = async (p: string) => { if (p.toLowerCase() === slow.toLowerCase()) await new Promise((r) => setTimeout(r, 200)); return exists(p); };
+    const got = await readPersonEnvNow({ systemRoot: "C:\\Windows", home: HOME, exec, isFolder, statBoundMs: 50, log: (l) => lines.push(l), processEnv: PROC });
+    expect(calls).toEqual([["C:\\Windows\\System32\\reg.exe", "query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"], ["C:\\Windows\\System32\\reg.exe", "query", "HKCU\\Environment"]]);
+    expect(got.env).not.toBeNull();
+    expect(got.exists(`${HOME}\\.cargo\\bin`)).toBe(true);
+    expect(got.exists(slow)).toBe(false);
+    expect(lines.filter((l) => l.includes("WindowsApps")).length).toBe(1);
+    expect(personPathFolders(got.env!, { exists: got.exists, processEnv: PROC })).toEqual(personPathFolders(env, { exists: (p) => exists(p) && p.toLowerCase() !== slow.toLowerCase(), processEnv: PROC }));
+    // The machine key unread: no environment at all (the caller judges by the engine's own Path, never passing it on).
+    const none = await readPersonEnvNow({ systemRoot: "C:\\Windows", exec: async () => ({ code: 1, stdout: "", stderr: "" }) });
+    expect(none.env).toBeNull();
+  });
+
+  test("the registry unread: the engine's own Path for judging only; a PATH folder or a tool home inside a root is one of the grant's standing denies", () => {
+    expect(enginePathFolders({ Path: `C:\\Windows\\system32;${HOME}\\tools;;relative;"${HOME}\\tools\\";${HOME}\\bin\\` })).toEqual(["C:\\Windows\\system32", `${HOME}\\tools`, `${HOME}\\bin`]);
+    const bin = `${HOME}\\projA\\node_modules\\.bin`;
+    const folder = (p: string) => ({ isSymbolicLink: () => false, isDirectory: () => [bin, `${HOME}\\projA`, `${HOME}\\projA\\node_modules`].some((x) => x.toLowerCase() === p.toLowerCase()) });
+    expect(standingDenies([`${HOME}\\projA`], [bin, `${HOME}\\elsewhere\\bin`], folder)).toEqual([bin]);
   });
 });

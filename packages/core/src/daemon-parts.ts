@@ -364,8 +364,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // run (the bots' shells need no computer node); the next start grants each again at its first command that needs it
     // (fence/win-fenced.ts `forgetWindowsRoots`).
     if (input.spawner !== false && hostOs() === "windows") {
-      // And at its start, before its first grant: whatever an earlier engine process left (a crash, a stop out of time).
-      void forgetWindowsRootsAtStart(windowsDeps(input.mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (line) => log(line));
+      // And at its start, before its first grant: what an earlier engine process of this MOSS home left (a crash, a stop
+      // out of time), from its own record; never another MOSS home's roots.
+      void forgetWindowsRootsAtStart(windowsDeps(input.mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), input.mossHome, (line) => log(line));
       closers.push(async () => { await forgetWindowsRoots("stop", { log: (line) => log(line) }); });
     }
     let side: BotSide | undefined;

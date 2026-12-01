@@ -21,7 +21,7 @@ import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 import { hostPathFolders } from "../../src/agents/bot-child";
 import { homePathFolders, personPathFolders, readPersonEnv } from "../../src/fence/win-tool-env";
-import { forgetWindowsRoots, forgetWindowsRootsAtStart, parsePersistentRoots, windowsDeps, windowsFirstGrants, windowsGrantsSettled, windowsRootsHere } from "../../src/fence/win-fenced";
+import { forgetWindowsRoots, forgetWindowsRootsAtStart, parsePersistentRoots, readRootsRecord, windowsDeps, windowsFirstGrants, windowsGrantsSettled, windowsRootsHere } from "../../src/fence/win-fenced";
 import { USER_STATUS_ARGS } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
 
@@ -150,6 +150,15 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   let madePs = false;
   /** First grants per root before this fence's first command (the FACTS rows' came before the start's forget). */
   let firstAtStart = new Map<string, number>();
+  const projA = join(home, "moss-projA");
+  const projBin = join(projA, "node_modules", ".bin");
+  /** The person's user Path as stored before this file changed it (restored after), or null when there was none. */
+  let userPathBefore: string | null = null;
+  const regUserPath = (): string | null => {
+    const r = spawnSync(join(sys32, "reg.exe"), ["query", "HKCU\\Environment", "/v", "Path"], { encoding: "utf8" });
+    const m = /Path\s+REG_(?:EXPAND_)?SZ\s+(.*)/i.exec(r.stdout ?? "");
+    return r.status === 0 && m !== null ? m[1]!.trim() : null;
+  };
   /** (c): the person's folders (the home's top folders and the folders in them, never AppData, a MOSS home or a link)
    *  with their explicit entries before this fence's first command. */
   let personBefore = new Map<string, string[]>();
@@ -160,16 +169,25 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     return [...top, ...top.flatMap(kids)].slice(0, 400);
   };
   beforeAll(async () => {
-    // Should-fix c, the engine's start: what earlier processes on this account left (the automatic-level file's, the
-    // FACTS rows') is forgotten before this fence's first grant, as the daemon does at its start.
     const sdeps = windowsDeps(pmoss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
     const listedNow = async () => parsePersistentRoots((await sdeps.exec([sdeps.launcher, ...USER_STATUS_ARGS], { timeoutMs: 30_000 })).stdout) ?? [];
+    // Earlier files' engines on this account (no-placeholders, automatic-level, the FACTS rows above) leave persistent
+    // roots of their own MOSS homes: an engine's start forgets only its OWN home's record (the Windows reviewer's
+    // should-fix 1), so they stay. Documents among them would carry no standing deny for a PowerShell folder made after
+    // its first grant, so (a) starts from a fresh install's state: Documents forgotten here, as the test's own setup.
     const was = await listedNow();
-    const t0 = Date.now();
-    const ok = await forgetWindowsRootsAtStart(sdeps, (line) => say("(c) the start's log", line));
-    const left = await listedNow();
-    say("(c) the engine's start: acl forget --all of what earlier processes left", ok ? "done" : "FAILED", `${Date.now() - t0} ms; persistent roots ${was.length} before, ${left.length} after${left.length ? `: ${left.slice(0, 5).join(", ")}` : ""}`);
-    expect(ok).toBe(true);
+    say("persistent roots on the account before this fence (other MOSS homes' leftovers)", was.length, was.slice(0, 8).join(", "));
+    if (was.some((x) => x.toLowerCase() === docs.toLowerCase())) {
+      const r = await sdeps.exec([sdeps.launcher, "acl", "forget", "--json", docs], { timeoutMs: 600_000 });
+      say("setup: Documents, an earlier file's persistent root, forgotten", r.code === 0 ? "yes" : `NO (exit ${r.code})`);
+    }
+    // A PATH folder inside a root (the reviewer's should-fix 2): ~\\moss-projA\\node_modules\\.bin on the person's user
+    // Path, made before the first grant; ~\\moss-projA is a home folder, a root at the fully automatic level.
+    mkdirSync(projBin, { recursive: true });
+    mkdirSync(join(projA, "src"), { recursive: true });
+    userPathBefore = regUserPath();
+    spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", `${userPathBefore === null ? "" : `${userPathBefore.replace(/;+$/, "")};`}${projBin}`, "/f"], { encoding: "utf8" });
+    say("setup: the person's user Path now", regUserPath() ?? "(none)");
     rmSync(pmoss, { recursive: true, force: true });
     for (const d of [pscratch, join(pbotRoot, "memory"), join(pmoss, "run")]) mkdirSync(d, { recursive: true });
     writeFileSync(join(pmoss, "settings.json"), "{\"level\":\"automatic\"}\n");
@@ -201,6 +219,11 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   });
   afterAll(() => {
     spawnSync(regExe, ["delete", "HKCU\\Environment", "/v", "MOSS_TEST_SECRET", "/f"], { encoding: "utf8" });
+    // The person's user Path as it was.
+    if (userPathBefore === null) spawnSync(regExe, ["delete", "HKCU\\Environment", "/v", "Path", "/f"], { encoding: "utf8" });
+    else spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", userPathBefore, "/f"], { encoding: "utf8" });
+    for (const f of [join(projA, "src", "moss-ok.txt"), join(projBin, "moss-planted.exe"), join(projBin, "moss-late.exe")]) rmSync(f, { force: true });
+    for (const d of [join(projA, "src"), projBin, join(projA, "node_modules"), projA]) { try { rmdirSync(d); } catch { /* not empty: left */ } }
     rmSync(pmoss, { recursive: true, force: true });
     // Only what this file made, by its literal path; a folder it made goes only when empty (never recursively).
     rmSync(gitSub, { recursive: true, force: true });
@@ -313,6 +336,22 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     }
   }, 1_800_000);
 
+  test("a PATH folder inside a root (~\\moss-projA\\node_modules\\.bin on the user Path, ~\\moss-projA a root) carries the grant's standing deny: refused during a command and from a process it leaves; the rest of the root written", async () => {
+    const fw = (p: string) => p.replace(/\\/g, "/");
+    const r = await pb.run({ command: `echo ok > '${fw(join(projA, "src", "moss-ok.txt"))}'; echo "src=$?"; echo x > '${fw(join(projBin, "moss-planted.exe"))}'; echo "bin=$?"; ( sleep 8; echo x > '${fw(join(projBin, "moss-late.exe"))}' ) >/dev/null 2>&1 & disown` });
+    await Bun.sleep(15_000);
+    await windowsGrantsSettled();
+    const denies = aclOf(projBin).filter((e) => isDeny(e) && sandboxTrustee(e));
+    say("(PATH in a root) a write into ~\\moss-projA\\src", existsSync(join(projA, "src", "moss-ok.txt")) ? "written" : "REFUSED", oneLine(r.text, 300));
+    say("(PATH in a root) a write into its node_modules\\.bin, during the command", existsSync(join(projBin, "moss-planted.exe")) ? "WRITTEN" : "refused");
+    say("(PATH in a root) a write into it from a process the command left", existsSync(join(projBin, "moss-late.exe")) ? "WRITTEN" : "refused");
+    say("(PATH in a root) the sandbox's DENY entries on it with no command running", denies.length === 0 ? "NONE" : denies.length, aclOf(projBin).join(" ; ") || "none");
+    expect(existsSync(join(projA, "src", "moss-ok.txt"))).toBe(true);
+    expect(existsSync(join(projBin, "moss-planted.exe"))).toBe(false);
+    expect(existsSync(join(projBin, "moss-late.exe"))).toBe(false);
+    expect(denies.length).toBeGreaterThan(0);
+  }, 1_800_000);
+
   test("(b) a junction the person made at the home's top, pointing at .ssh, is never a root: a write through it is refused, and .ssh carries no new entry", async () => {
     const ssh = join(home, ".ssh");
     const link = join(home, "moss-link-ssh");
@@ -420,5 +459,53 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     expect(onRoots).toEqual([]);
     expect(remain).toEqual([]);
     expect(windowsRootsHere()).toEqual([]);
+  }, 1_800_000);
+  test("two MOSS homes on the account: this home's engine starting forgets only its own record's roots; the second home's running command keeps its write", async () => {
+    const pdeps = windowsDeps(pmoss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const listed = async () => parsePersistentRoots((await pdeps.exec([pdeps.launcher, ...USER_STATUS_ARGS], { timeoutMs: 30_000 })).stdout) ?? [];
+    const has = (list: readonly string[], p: string) => list.some((x) => x.toLowerCase() === p.toLowerCase());
+    // This home's engine grants its roots again (one command), then "crashes": no stop. Its record names them.
+    const a = await pb.run({ command: "echo again" });
+    expect(a.text).toContain("again");
+    const recorded = readRootsRecord(pmoss);
+    say("two homes: this home's record after a command", recorded.length, recorded.slice(0, 8).join(", "));
+    expect(recorded.length).toBeGreaterThan(0);
+    // A second MOSS home's bot, its one folder in the person's home granted (the level's default otherwise), runs a
+    // command that writes there 25 s after it starts.
+    const smoss = join(home, ".moss-second");
+    const sscratch = join(smoss, "scratch", BOT), sbotRoot = join(smoss, "bots", BOT);
+    const swork = join(home, "moss-second-work");
+    rmSync(smoss, { recursive: true, force: true });
+    for (const d of [sscratch, join(sbotRoot, "memory"), join(smoss, "run"), swork]) mkdirSync(d, { recursive: true });
+    const CALLER2 = { kind: "session", sessionId: "second-bot", sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
+    try {
+      const f2 = new MossFence({ home, mossHome: smoss });
+      const settings2 = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(f2.forCaller(CALLER2).policy(), {
+        mossHome: smoss, userHome: home, level: undefined, windows: true, ownFolders: [sscratch, sbotRoot], grantedWrite: [swork], pathFolders: hostPathFolders("windows"),
+      }), { userHome: home, os: "windows" }), { home: smoss }), { userHome: home, os: "windows" });
+      const b2 = windowsShellTools({ spawner: fencedSpawner({ fence: f2 }), caller: CALLER2, kind: "bot", cwd: () => sscratch, sandbox: settings2, userHome: home, temp: f2.temp, mossHome: smoss }).find((t) => t.name === "Bash")!;
+      const running = b2.run({ command: `sleep 25; echo late > '${swork.replace(/\\/g, "/")}/late.txt'; echo "late=$?"` });
+      // Until the second's command holds its grant.
+      for (let i = 0; i < 240 && !windowsRootsHere().some((x) => x.toLowerCase() === swork.toLowerCase()); i++) await Bun.sleep(500);
+      expect(windowsRootsHere().map((x) => x.toLowerCase())).toContain(swork.toLowerCase());
+      // This home's engine starts again.
+      const t0 = Date.now();
+      const start = await forgetWindowsRootsAtStart(pdeps, pmoss, (line) => say("two homes: the start's log", line));
+      const after = await listed();
+      say("two homes: this home's start", `${start.forgotten.length} forgotten, ${start.left.length} left`, `${Date.now() - t0} ms; still listed of its record: ${recorded.filter((x) => has(after, x)).join(", ") || "none"}; the second's folder listed: ${has(after, swork)}`);
+      const r2 = await running;
+      say("two homes: the second home's command wrote after this home's start", existsSync(join(swork, "late.txt")) ? "yes" : "NO", oneLine(r2.text, 300));
+      expect(start.left).toEqual([]);
+      expect(recorded.filter((x) => has(after, x))).toEqual([]);
+      expect(readRootsRecord(pmoss)).toEqual([]);
+      expect(existsSync(join(swork, "late.txt"))).toBe(true);
+      expect(r2.text).toContain("late=0");
+      // The second's own leftovers go at its stop (both engines share this process here: one stop for both).
+      await forgetWindowsRoots("stop", { waitMs: 600_000 });
+    } finally {
+      rmSync(join(swork, "late.txt"), { force: true });
+      try { rmdirSync(swork); } catch { /* not empty: left */ }
+      rmSync(smoss, { recursive: true, force: true });
+    }
   }, 1_800_000);
 });

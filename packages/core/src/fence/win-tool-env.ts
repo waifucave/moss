@@ -13,6 +13,7 @@
 // is write-denied by name agree.
 import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import { pathWithin } from "./fold";
 
@@ -62,6 +63,85 @@ export function readPersonEnv(systemRoot: string, o: { query?: (key: string) => 
   const u = query(USER_KEY) ?? "";
   const byName = (vals: RegValue[]) => new Map(vals.map((v) => [v.name.toUpperCase(), v] as const));
   return { machine: byName(parseRegQuery(m)), user: byName(parseRegQuery(u)) };
+}
+
+/** One run of a program, awaited (never on the engine's event loop): argv, a bound. */
+export type ToolExec = (argv: readonly string[], o?: { timeoutMs?: number }) => Promise<{ code: number; stdout: string; stderr: string }>;
+/** The default: Bun's own spawn, killed at its bound. */
+const spawnExec: ToolExec = async (argv, o = {}) => {
+  const p = Bun.spawn([...argv], { stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true });
+  const timer = setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, o.timeoutMs ?? 15_000);
+  try {
+    const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { code, stdout, stderr };
+  } finally { clearTimeout(timer); }
+};
+
+/** The person's environment as one command reads it (the reviewer's should-fix 3): both keys read by `reg.exe`
+ *  awaited, never on the engine's event loop, and every folder they name (the PATH entries, the tool homes) checked
+ *  with an awaited stat, each bounded (`statBoundMs`): an entry that doesn't answer in time (a UNC share that hangs)
+ *  counts as absent and is named once in the log. `exists` answers from those checks only. */
+export interface PersonEnvNow { readonly env: PersonEnv | null; readonly exists: (p: string) => boolean; readonly ms: number; readonly cached: boolean }
+const lateNamed = new Set<string>();
+export async function readPersonEnvNow(o: { systemRoot: string; home?: string; exec?: ToolExec; statBoundMs?: number; isFolder?: (p: string) => Promise<boolean>; log?: (line: string) => void; processEnv?: Record<string, string | undefined> }): Promise<PersonEnvNow> {
+  const t0 = Date.now();
+  if (process.platform !== "win32" && o.exec === undefined) return { env: null, exists: () => false, ms: 0, cached: false };
+  const exec = o.exec ?? spawnExec;
+  const reg = win32.join(o.systemRoot, "System32", "reg.exe");
+  const q = async (key: string) => { try { const r = await exec([reg, "query", key], { timeoutMs: 15_000 }); return r.code === 0 ? r.stdout : null; } catch { return null; } };
+  const [m, u] = await Promise.all([q(MACHINE_KEY), q(USER_KEY)]);
+  if (m === null) return { env: null, exists: () => false, ms: Date.now() - t0, cached: false };
+  const byName = (vals: RegValue[]) => new Map(vals.map((v) => [v.name.toUpperCase(), v] as const));
+  const env: PersonEnv = { machine: byName(parseRegQuery(m)), user: byName(parseRegQuery(u ?? "")) };
+  // Every folder it names, checked once, together.
+  const names = new Set<string>();
+  const add = (x: string) => { const v = x.trim().replace(/^"(.*)"$/, "$1"); if (v !== "" && win32.isAbsolute(v)) names.add(v); };
+  for (const v of [env.machine.get("PATH"), env.user.get("PATH")]) if (v !== undefined) for (const e of expandEnv(v.data, env, o.processEnv).split(";")) add(e);
+  for (const name of TOOL_HOME_VARS) { const v = env.user.get(name.toUpperCase()) ?? env.machine.get(name.toUpperCase()); if (v !== undefined) add(expandEnv(v.data, env, o.processEnv)); }
+  const rustup = env.user.get("RUSTUP_HOME") ?? env.machine.get("RUSTUP_HOME");
+  if (rustup !== undefined) add(expandEnv(rustup.data, env, o.processEnv));
+  else if (o.home !== undefined) add(win32.join(o.home, ".rustup"));
+  const isDir = o.isFolder ?? (async (p: string) => { try { return (await stat(p)).isDirectory(); } catch { return false; } });
+  const bound = o.statBoundMs ?? 2_000;
+  const existing = new Set<string>();
+  await Promise.all([...names].map(async (p) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((done) => { timer = setTimeout(() => done("late"), bound); });
+    const r = await Promise.race([isDir(p), late]).finally(() => clearTimeout(timer));
+    if (r === "late") { if (!lateNamed.has(fold(p))) { lateNamed.add(fold(p)); o.log?.(`[win-fence] the person's PATH or tool folder ${p} didn't answer within ${bound} ms: left out`); } return; }
+    if (r) existing.add(fold(p));
+  }));
+  return { env, exists: (p) => existing.has(fold(p)), ms: Date.now() - t0, cached: false };
+}
+
+/** The person's environment for this command: one read shared by every caller within `PERSON_ENV_FRESH_MS` (the
+ *  command's draw, its child's environment, the bot sandbox's PATH folders), concurrent asks joining the read in
+ *  flight. */
+const PERSON_ENV_FRESH_MS = 2_000;
+let personLatest: { at: number; value: PersonEnvNow } | undefined;
+let personPending: Promise<PersonEnvNow> | undefined;
+export function personEnvNow(o: Parameters<typeof readPersonEnvNow>[0]): Promise<PersonEnvNow> {
+  if (personLatest !== undefined && Date.now() - personLatest.at < PERSON_ENV_FRESH_MS) return Promise.resolve({ ...personLatest.value, cached: true });
+  personPending ??= readPersonEnvNow(o).then((value) => { personLatest = { at: Date.now(), value }; return value; }).finally(() => { personPending = undefined; });
+  return personPending;
+}
+/** The person's PATH as one value from the latest read, without waiting (the bot sandbox's draw is synchronous); a read
+ *  is started when it is stale. Undefined until a read has answered: the caller then judges by the engine's own. */
+export function latestPersonPathValue(systemRoot = process.env.SystemRoot ?? "C:\\Windows"): string | undefined {
+  if (personLatest === undefined || Date.now() - personLatest.at >= PERSON_ENV_FRESH_MS) void personEnvNow({ systemRoot }).catch(() => undefined);
+  const v = personLatest?.value;
+  return v === undefined || v.env === null ? undefined : personPathFolders(v.env, { exists: v.exists }).join(";");
+}
+/** The folders of the engine's own Path, for JUDGING only when the registry couldn't be read (never a command's PATH):
+ *  a PATH folder at the home's top then still never becomes a write root. */
+export function enginePathFolders(processEnv: Record<string, string | undefined> = process.env): string[] {
+  const out: string[] = [];
+  for (const raw of (processEnv.Path ?? processEnv.PATH ?? "").split(";")) {
+    const e = raw.trim().replace(/^"(.*)"$/, "$1");
+    if (e === "" || !win32.isAbsolute(e) || out.some((x) => fold(x) === fold(e))) continue;
+    out.push(win32.normalize(e).replace(/[\\/]+$/, "") || e);
+  }
+  return out;
 }
 
 /** `%NAME%` expanded from the person's user, then machine, then the engine's own environment (its USERPROFILE is the

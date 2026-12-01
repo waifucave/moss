@@ -3,7 +3,10 @@
 import { describe, expect, test } from "bun:test";
 import { win32 } from "node:path";
 import { credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, runLaterFolders, standingDenies, SRT_WIN_PROTECTED, WIN_ROOTS_MAX, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
-import { windowsRoots } from "../../src/fence/win-fenced";
+import { readRootsRecord, windowsRoots, windowsRootsRecordPath, writeRootsRecord } from "../../src/fence/win-fenced";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SRT_WIN_COMMIT } from "../../src/fence/win-sandbox";
 
 const HOME = "C:\\Users\\me";
@@ -159,5 +162,21 @@ describe("withoutCredentialHolders", () => {
     expect(homeTopRefusalNote("bash: C:/Users/me/.cargo/credentials: Permission denied", HOME, roots)).toBeNull();
     expect(homeTopRefusalNote("bash: C:/Users/me/Documents: Permission denied", HOME, roots)).toBeNull();
     expect(homeTopRefusalNote("ok", HOME, roots)).toBeNull();
+  });
+
+  test("this MOSS home's record of the person's-folder roots: added before a grant, pruned as each is forgotten, never another home's", () => {
+    const a = mkdtempSync(join(tmpdir(), "moss-roots-a-"));
+    const b = mkdtempSync(join(tmpdir(), "moss-roots-b-"));
+    try {
+      expect(readRootsRecord(a)).toEqual([]);
+      expect(writeRootsRecord(a, [j("Documents"), j("Desktop"), j("documents")])).toBe(true);
+      expect(readRootsRecord(a)).toEqual([j("Documents"), j("Desktop")]);
+      expect(readRootsRecord(b)).toEqual([]);
+      expect(writeRootsRecord(a, [], [j("DOCUMENTS")])).toBe(true);
+      expect(readRootsRecord(a)).toEqual([j("Desktop")]);
+      // A damaged record reads as empty (nothing forgotten that isn't named).
+      writeFileSync(windowsRootsRecordPath(a), "{not json");
+      expect(readRootsRecord(a)).toEqual([]);
+    } finally { rmSync(a, { recursive: true, force: true }); rmSync(b, { recursive: true, force: true }); }
   });
 });
