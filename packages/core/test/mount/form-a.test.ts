@@ -1,0 +1,88 @@
+// Form A, the handed-down link (src/mount/form-a.ts, lane XC's engine slice 2), with real descriptors in this process
+// (a socketpair and a pipe; no mount, no launcher): this test plays the launcher on the stage's descriptors. The token
+// only in the pipe; the stage's argv with the runtime's tokens; live only on `mount.mounted` naming exactly this mount;
+// nothing served before it; a link that ends without it is a failure with a plain reason.
+import { afterEach, describe, expect, test } from "bun:test";
+import { closeSync, readSync } from "node:fs";
+import { MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
+import { formALink, realFdOps, type FormALink } from "../../src/mount/form-a";
+
+const POSIX = process.platform !== "win32";
+const ends: { end(): void }[] = [];
+afterEach(() => { for (const e of ends.splice(0)) e.end(); });
+
+/** The launcher's side: the token from its pipe, then the link on its socketpair end. */
+async function launcher(l: FormALink) {
+  const [link, tokenFd] = l.stage.fds!;
+  const buf = Buffer.alloc(80);
+  const n = readSync(tokenFd!, buf, 0, 80, null);
+  closeSync(tokenFd!);
+  const token = buf.subarray(0, n).toString("utf8");
+  const got: { id?: number; result?: Record<string, unknown>; error?: { data: { errno: string } } }[] = [];
+  const s = await Bun.connect({ fd: link!, socket: { data(_s, d) { for (const line of new TextDecoder().decode(d).split("\n")) if (line !== "") got.push(JSON.parse(line)); } } });
+  ends.push(s);
+  let id = 0;
+  const ask = (method: string, params: unknown) => { const i = id++; s.write(`${JSON.stringify({ jsonrpc: "2.0", id: i, method, params })}\n`); return i; };
+  return { token, got, ask, end: () => s.end() };
+}
+const until = async (f: () => boolean, ms = 2000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error("timed out"); await Bun.sleep(5); } };
+
+function make(o: { startMs?: number } = {}) {
+  return formALink({
+    mossMount: "/usr/lib/moss/moss-mount", computer: "Studio", point: "/s/scratch/luna/home/Studio",
+    requests: async () => ({ attr: null }), writable: () => false, fds: realFdOps()!, ...(o.startMs === undefined ? {} : { startMs: o.startMs }),
+  });
+}
+
+describe("form A", () => {
+  test("the stage: the runtime's tokens, the mount point; the token only in its pipe", async () => {
+    if (!POSIX) return;
+    const l = await make();
+    expect(l.stage.argv).toEqual(["/usr/lib/moss/moss-mount", "--link-fd", "{fd:0}", "--token-fd", "{fd:1}", "--ready-fd", "{ready}", "--mount", "/s/scratch/luna/home/Studio"]);
+    expect(l.stage.ready).toBe(true);
+    expect(l.stage.fds!.length).toBe(2);
+    const k = await launcher(l);
+    expect(k.token).toMatch(/^[0-9a-f]{64}\n$/);
+    expect(l.stage.argv.join(" ")).not.toContain(k.token.trim());
+    l.end("done");
+  });
+
+  test("live on mount.mounted naming exactly this mount; nothing served before it", async () => {
+    if (!POSIX) return;
+    const l = await make();
+    const k = await launcher(l);
+    k.ask("mount.hello", { protocol: MOUNT_PROTOCOL, token: k.token.trim(), os: "linux", mechanism: "fuse" });
+    await until(() => k.got.length === 1);
+    expect(k.got[0]!.result!["mountId"]).toBe(l.mountId);
+    k.ask("mount.getattr", { path: "" });
+    await until(() => k.got.length === 2);
+    expect(k.got[1]!.error!.data.errno).toBe("EACCES");
+    k.ask("mount.mounted", { mountPoint: l.point, fstype: "fuse.host-mount", source: `host-mount:${l.mountId}` });
+    expect(await l.mounted).toBe(true);
+    k.ask("mount.getattr", { path: "" });
+    await until(() => k.got.length === 4);
+    expect(k.got[3]!.result).toEqual({ attr: null });
+    l.end("done");
+  });
+
+  test("another mount named: refused, never live; the link's end then says why", async () => {
+    if (!POSIX) return;
+    const l = await make();
+    const k = await launcher(l);
+    k.ask("mount.hello", { protocol: MOUNT_PROTOCOL, token: k.token.trim(), os: "linux", mechanism: "fuse" });
+    k.ask("mount.mounted", { mountPoint: "/elsewhere", fstype: "fuse.host-mount", source: `host-mount:${l.mountId}` });
+    await until(() => k.got.length === 2);
+    expect(k.got[1]!.error!.data.errno).toBe("EINVAL");
+    k.end();
+    expect(await l.mounted).toBe(false);
+    expect(l.failure()).toBe("the mount launcher reported another mount than the one asked for");
+  });
+
+  test("a launcher that never mounts: ended at the deadline, a plain reason", async () => {
+    if (!POSIX) return;
+    const l = await make({ startMs: 30 });
+    await launcher(l);
+    expect(await l.mounted).toBe(false);
+    expect(l.failure()).toBe("the mount launcher didn't mount in time");
+  });
+});
