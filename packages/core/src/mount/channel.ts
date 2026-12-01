@@ -140,6 +140,9 @@ export function openChannel(o: ChannelOptions): Channel | { why: string } {
               if (n < head.length) { conn.out[0] = head.subarray(Math.max(0, n)); return; }
               conn.out.shift();
             }
+            // A write made outside the socket's own callbacks (a notification, `mount.end`) is sent now, not at the
+            // next event on this socket.
+            s.flush();
           };
           conn.link = o.link({
             send: (bytes) => { conn.out.push(bytes); if (conn.out.length === 1) flush(); },
