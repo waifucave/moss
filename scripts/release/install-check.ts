@@ -110,6 +110,12 @@ export function checkWin(dist: string, version: string): void {
   const host = join(dirs.moss, "resources", HOST_TREE_DIR, hostExecutableName("win"));
   must("MOSS carries the host (resources/host/moss-host.exe)", existsSync(host) && statSync(host).size > 0);
   must("and it runs MOSS Code's own code", readFileSync(join(dirs.moss, "resources", HOST_TREE_DIR, "resources", "app.asar")).equals(readFileSync(join(dirs.code, "resources", "app.asar"))));
+  // The host as the task starts it (`MOSS Code.exe --moss-program=host`, and the one MOSS carries): the process that comes up has the installed
+  // file's identity by the engine's own code (QueryFullProcessImageNameW + the final-path rule), so a stub, a re-launch or a path spelling that
+  // breaks the match shows up here and not on a person's PC (scripts/release/host-identity-check.ts; fails on "no").
+  const hostRun = run([process.execPath, join(import.meta.dir, "host-identity-check.ts"), "win-host", join(dirs.code, `${APPS.code.product}.exe`), host]);
+  console.log(hostRun.out.trim());
+  must("the installed hosts' processes have the installed files' identity", hostRun.status === 0, hostRun.out);
   // Removing one app leaves the other working: MOSS first (MOSS Code stays), then MOSS Code. `_?=<dir>` makes the uninstaller
   // synchronous (it otherwise copies itself aside and returns at once); it leaves its own exe and folder behind.
   for (const key of ["moss", "code"] as const) {

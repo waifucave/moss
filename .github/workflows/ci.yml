@@ -615,6 +615,9 @@ jobs:
           test -x /opt/moss/resources/host/moss-host
           cmp /opt/moss/resources/host/resources/app.asar /opt/moss-code/resources/app.asar
           grep -q 'profile moss-app-host /opt/moss/resources/host/moss-host' /etc/apparmor.d/moss-app
+          # The host as the unit starts it (`<installed executable> --moss-program=host`): the process that comes up IS the installed file (no
+          # launcher or re-launch between), or a release engine refuses its host.ready (packages/core/src/host/host-image.ts). Fails on "no".
+          xvfb-run -a bun scripts/release/host-identity-check.ts deb-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host
           case "$(readlink -f /usr/bin/moss)" in /opt/moss-code/resources/daemon/moss-core|/opt/moss/resources/daemon/moss-core) ;; *) echo "::error::moss is not a daemon of ours"; exit 1;; esac
           MOSS_HOME="$(mktemp -d)" moss --version
           # Removing MOSS leaves MOSS Code, its `moss` command and its profile working.
@@ -721,6 +724,14 @@ jobs:
           docker run --rm -v "$PWD/apps/desktop/out/dist:/pkg:ro" fedora:42 bash -euxc '
             dnf install -y -q /pkg/moss-code-'"$version"'.'"$rpmarch"'.rpm /pkg/moss-'"$version"'.'"$rpmarch"'.rpm
             test -x /opt/moss-code/moss-code && test -x /opt/moss/moss-app && test -x /opt/moss/resources/host/moss-host
+            # The host as the unit starts it: the process that comes up has the installed file's identity (as the deb row proves with bun).
+            for exe in /opt/moss-code/moss-code /opt/moss/resources/host/moss-host; do
+              "$exe" --moss-program=host --moss-headless --no-sandbox >/dev/null 2>&1 & pid=$!
+              want=$(stat -c %d:%i "$exe"); seen=none
+              for i in $(seq 1 200); do seen=$(stat -L -c %d:%i /proc/$pid/exe 2>/dev/null || echo none); test "$seen" = "$want" && break; sleep 0.05; done
+              kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true
+              if [ "$seen" = "$want" ]; then echo "rpm-host: the process started from the installed executable has the installed file identity: yes (exe -> $exe)"; else echo "rpm-host: the process started from the installed executable has the installed file identity: no ($exe: saw $seen, want $want)"; exit 1; fi
+            done
             MOSS_HOME="$(mktemp -d)" moss --version
             rpm -e moss
             # rpm leaves a directory it did not list; what matters is that no file or link of the app is left.
