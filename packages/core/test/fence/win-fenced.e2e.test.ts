@@ -7,7 +7,14 @@
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1 (the windows-fence workflow, after setup; the launcher is the protected
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
+
+// The CI runs this file as two parallel jobs (`MOSS_E2E_PART` 0 and 1 of `MOSS_E2E_PARTS`): row n runs in the job whose part is n mod parts,
+// the others are skipped there. Without the variable every row runs.
+const E2E_PART = process.env.MOSS_E2E_PART === undefined ? null : Number(process.env.MOSS_E2E_PART);
+const E2E_PARTS = Number(process.env.MOSS_E2E_PARTS ?? "2");
+let rowNo = 0;
+const test = ((name: string, fn: () => unknown, timeout?: number) => ((E2E_PART === null || rowNo++ % E2E_PARTS === E2E_PART) ? bunTest : bunTest.skip)(name, fn as never, timeout)) as typeof bunTest;
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
