@@ -57,9 +57,14 @@ export interface HostDoorDeps {
   now(): number;
   /** The pid holding the host lock (the host's own process), when the OS has a lock. */
   lockPid(): number | null;
-  /** Whether a `host.ready`'s peer (the pid the server read from the socket) runs the installed host's program (`host-image.ts`:
+  /** Whether a `host.ready`'s peer (its program's file identity, read at its hello from the pid the server read off the socket) is the installed host's (`host-image.ts`:
    *  Windows and Linux; macOS's signed program is named at the hello). Left out: not checked (the tests'). */
-  hostImage?(peerPid: number | undefined): { ok: true } | { ok: false; why: string };
+  hostImage?(peerImageId: string | undefined): { ok: true } | { ok: false; why: string };
+  /** The pid of the host process that holds the host's place now (macOS: the lock's holder; elsewhere the pid the engine recorded when it
+   *  accepted a host), and the way to end it. A refused ready from that very pid is an old host (an update replaced its file): it is ended
+   *  so the current host can start, instead of the person waiting behind one that will never be accepted. */
+  heldHostPid?(): number | null;
+  endHost?(pid: number): void;
   ask(conn: MossConn, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
   /** What is mid-work now, for "quit everything". */
   midWork(): MidWork;
@@ -144,9 +149,11 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       const p = HOST_METHODS.hostReady.params.parse(raw);
       // A stand-in that holds the token and says hello as the host never takes the host's place: refused before anything is recorded, so the
       // real host's own `host.ready` is not turned away behind it and the supervisor's grace and start are not touched.
-      const image = deps.hostImage?.(conn.peerPid);
+      const image = deps.hostImage?.(conn.peerImageId);
       if (image !== undefined && !image.ok) {
-        log(`[host] a host.ready from pid ${conn.peerPid ?? "?"} was refused: ${image.why}`);
+        const old = conn.peerPid !== undefined && conn.peerPid > 0 && deps.heldHostPid?.() === conn.peerPid;
+        log(`[host] a host.ready from pid ${conn.peerPid ?? "?"} was refused: ${image.why}${old ? "; it holds the host's place, so it is ended for the current host to start" : ""}`);
+        if (old) { try { deps.endHost?.(conn.peerPid!); } catch { /* gone already */ } }
         throw new MossRpcError(MOSS_ERR.PROCESS_REFUSED, "host.ready is the installed host program's alone");
       }
       if (host !== undefined && host.connId !== conn.connId) {

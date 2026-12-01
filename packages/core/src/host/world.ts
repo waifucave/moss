@@ -326,6 +326,14 @@ export function engineHostWorld(input: EngineHostWorldInput): HostWorld & HostWo
   };
 }
 
+/** The pid the engine recorded when it accepted a host (`noteHost`; Windows and Linux, which have no host lock), or null. */
+export function recordedHostPid(home: string): number | null {
+  try {
+    const pid = Number(readFileSync(join(home, HOST_PID_FILE), "utf8").trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch { return null; }
+}
+
 /** A process's executable path (macOS `ps -o comm=`, the exec path the kernel holds; Linux `/proc/<pid>/exe`). */
 export function processImage(pid: number): string | undefined {
   try {

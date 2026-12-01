@@ -10,7 +10,7 @@ import type { MossProfile } from "../profile";
 import { hostDoor, type HostDoor } from "./door";
 import { EngineHostSupervisor } from "./supervisor";
 import { EngineTabFrames } from "./tab-frames";
-import { engineHostWorld, hostLockHolder, launchApp } from "./world";
+import { engineHostWorld, hostLockHolder, launchApp, recordedHostPid } from "./world";
 import { hostOwnsScreen } from "./mounts";
 import { hostImageCheck } from "./host-image";
 import { botSource } from "../bots/source";
@@ -94,6 +94,8 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     windowFront: () => input.windowFront?.() ?? false,
     lockPid: () => hostLockHolder(input.home, input.os),
     hostImage: hostImageCheck({ home: input.home, os: input.os, dist: input.dist, env: input.env, log }),
+    heldHostPid: () => (input.os === "darwin" ? hostLockHolder(input.home, input.os) : recordedHostPid(input.home)),
+    endHost: (pid) => { process.kill(pid); },
     midWork: () => midWorkOf(input.busy()),
     tab: (id) => input.tabs().find((t) => t.id === id),
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.
