@@ -123,6 +123,22 @@ describe("a mount's write grant, settled once on the holder", () => {
   });
 });
 
+describe("a mixed-case request against a grant (macOS, a case-insensitive volume)", () => {
+  test("a request spelled `App` and `APP/A.TXT` against a grant for `app` passes: the holder resolves to the volume's own spelling first", async () => {
+    if (process.platform !== "darwin") return;
+    const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
+    if (!w) return;
+    const { holder, call } = w.remote();
+    const g = await holder.grant("home/Beta/Projects/app", "make", call);
+    const mount = { ...call, grant: g.grant, noCard: true };
+    await holder.writeAt("home/Beta/Projects/App/a.txt", 0, { encoding: "utf8", text: "1" }, mount);
+    await holder.writeAt("home/Beta/projects/APP/A.TXT", 1, { encoding: "utf8", text: "2" }, mount);
+    expect(readFileSync(join(w.beta.home, "Projects", "app", "a.txt"), "utf8")).toBe("12");
+    // A sibling outside F stays outside whatever its case.
+    expect(await code(holder.writeAt("home/Beta/Projects/OTHER/b.txt", 0, { encoding: "utf8", text: "x" }, mount))).toBe("refused:EACCES");
+  });
+});
+
 describe("THE RULE: under a mount nothing is pattern-held locally, so the HOLDER refuses every run-later and secret place on each write, grant or not", () => {
   test("with a write grant for F: .git/hooks, .envrc, .vscode/tasks.json, a start-up file and a planted .git are refused by the holder, untouched", async () => {
     const w = await pair({ level: "automatic", reviewer: async () => "safe" });

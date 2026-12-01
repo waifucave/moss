@@ -21,7 +21,10 @@
 //      socketpair the engine has already connected and hands down; there is no listening socket and no pid check:
 //      possession of the descriptor is the proof. The token arrives on a descriptor the engine declares (the read end
 //      of a pipe holding it), or on stdin. The launcher and the helper are one process, outside the command's pid
-//      namespace and not dumpable, so the command can neither name nor trace it.
+//      namespace and not dumpable, so the command can neither name nor trace it. REQUIRED, with a runner row (lane FS's
+//      launcher, lane MQ's hook): inside the command `/proc/self/fd` holds neither the socketpair end nor the token pipe
+//      (both close-on-exec before the bubblewrap chain, and on none of bubblewrap's `--sync-fd`, `--info-fd` or
+//      passed-through descriptors).
 //   B. THE LISTENING CHANNEL (macOS's NFS helper, and Windows, where the engine spawns the helper itself):
 //      1. The engine makes the mount id (unguessable) and a 32-byte random token, spawns the helper, and writes the
 //         token (64 hex characters and a newline) to the helper's STDIN, then closes it. Never on argv, in the

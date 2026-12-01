@@ -348,7 +348,7 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
       }
       if (!e.dir || e.link || SCAN_SKIPPED.has(e.name)) continue;
       // A live mount point: not entered, nothing under it read (checked by path, before the disk).
-      if (liveMounts.isPoint(at)) continue;
+      if (liveMounts.isPoint(at, o.os)) continue;
       const head = p.join(at, "HEAD");
       if (existsSync(head) && existsSync(p.join(at, "objects")) && (existsSync(p.join(at, "config")) || existsSync(p.join(at, "refs")))) {
         // A git directory by its content, whatever its name (a bare repository not named `*.git`): held whole, as a
