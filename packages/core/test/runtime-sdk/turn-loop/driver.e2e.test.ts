@@ -1253,8 +1253,9 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     // The harness's folder (the bot's scratch, where the probe writes) is one of the session's working directories here.
     // Whose session: its scratch (an extra directory inside the home) is its own only for its own bot (`workDirInHomeRefusal`).
     const sandbox = () => childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: join(home, "cache", "runs", "run-own"), session: { id: ctx.sessionId, bot: ctx.botId } });
-    // How this runner binds the allows (agent runtime 0.0.95): "descriptor", or "path-recheck" on a bubblewrap older than
-    // 0.10.0 (stock Ubuntu 24.04's may be); undefined off Linux. Said per runner image, for the record.
+    // How this runner binds the allows (agent runtime 0.0.95 and later): "descriptor", or "path-recheck" on a bubblewrap
+    // without `--bind-fd` (the 2024 security update, backported into distributions' older bubblewraps); undefined off
+    // Linux. Said per runner image, for the record.
     const osName = (() => { try { return /^PRETTY_NAME="?([^"\n]*)/m.exec(readFileSync("/etc/os-release", "utf8"))?.[1] ?? "?"; } catch { return process.platform; } })();
     console.log(`[allowReadBind] ${osName} ${process.arch}: ${String(linuxAllowBindModeHere())}`);
     const driver = new BotSessionDriver(ctx, deps(home, spawn, { sandbox }));

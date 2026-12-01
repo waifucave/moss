@@ -20,7 +20,7 @@ export const CODING_AGENT_BINARY_VERSION = "0.0.55";
  *  the host marks its inline sandbox as its own (`sandboxFromHost: true`, set on every MOSS spawn). A coding session
  *  denies the MOSS home whole and allows its own folders (`homeDenyRead`); a session's folder of copies is allowed inside
  *  a whole `remote-reads/` deny (`withOwnRemoteReads`). Linux binds an allowed folder by its descriptor, or by path with
- *  a re-check on a bubblewrap older than 0.10.0 (`linuxAllowBindModeHere`).
+ *  a re-check on a bubblewrap without `--bind-fd`, the 2024 security update (`linuxAllowBindModeHere`).
  *  Earlier: bumped to 0.0.93 (2026-12-01): a round's concurrent calls start their PreToolUse hooks together (a call's hook can
  *  fire for a call the round then drops, and hooks of different calls overlap), every MCP tools/call carries its call id
  *  as `_meta["clover/toolUseId"]` (`servers.ts` takes it there), and Read refuses a file with a NUL byte as not text.

@@ -134,7 +134,7 @@ describe("what a session and `moss doctor` are told about the bind mode", () => 
   });
   test("sandboxBindModeLine names the mode and, for path-recheck, the cause", () => {
     expect(sandboxBindModeLine("descriptor", "linux")).toContain("descriptor");
-    expect(sandboxBindModeLine("path-recheck", "linux")).toContain("older than 0.10.0");
+    expect(sandboxBindModeLine("path-recheck", "linux")).toContain("without the 2024 security update");
     expect(sandboxBindModeLine(null, "linux")).toContain("no bubblewrap");
     expect(sandboxBindModeLine(null, "darwin")).toContain("Seatbelt");
   });
@@ -209,7 +209,7 @@ describe("what the model and the person are told when the shell can't use the se
     expect(note!.model).toContain("Use the Read tool there; write only in your outputs folder");
     expect(note!.model).toContain(own.outputsDir);
     expect(note!.notice.kind).toBe("shell-own-folders-unavailable");
-    expect(note!.notice.text).toContain("bubblewrap 0.10 or later");
+    expect(note!.notice.text).toContain("update bubblewrap");
     expect(shellLeftOutNote(homeAllowsLeftOut(h, parent, [], own, "descriptor"))).toBeUndefined();
     expect(shellLeftOutNote(homeAllowsLeftOut(h, "/repo-elsewhere", [], own, "path-recheck"))).toBeUndefined();
     expect(shellLeftOutNote(homeAllowsLeftOut(h, parent, [], own, null))).toBeUndefined();

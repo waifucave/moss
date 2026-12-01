@@ -1391,10 +1391,10 @@ export function settingsAdditionalDirectories(settings: Record<string, unknown> 
 export function shellLeftOutNote(leftOut: readonly string[], outputsDir?: string): { model: string; notice: { kind: string; text: string } } | undefined {
   if (leftOut.length === 0) return undefined;
   return {
-    model: `# The shell on this computer\nThis computer's sandbox (bubblewrap older than 0.10) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read tool there; write only in your outputs folder${outputsDir === undefined ? "" : ` (${outputsDir})`} and your memory, with the Write tool.`,
+    model: `# The shell on this computer\nThis computer's sandbox (a bubblewrap without the 2024 security update) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read tool there; write only in your outputs folder${outputsDir === undefined ? "" : ` (${outputsDir})`} and your memory, with the Write tool.`,
     notice: {
       kind: "shell-own-folders-unavailable",
-      text: "On this computer a session started in your home folder can't use its own folders from the shell: start it in a project folder, or install bubblewrap 0.10 or later.",
+      text: "On this computer a session started in your home folder can't use its own folders from the shell: start it in a project folder, or update bubblewrap (this one lacks its 2024 security update).",
     },
   };
 }
@@ -1402,7 +1402,7 @@ export function shellLeftOutNote(leftOut: readonly string[], outputsDir?: string
 /** `moss doctor`'s line: how this machine binds a sandbox allow inside a denied folder (agent runtime 0.0.97). */
 export function sandboxBindModeLine(mode: "descriptor" | "path-recheck" | null | undefined = linuxAllowBindModeHere(), platform: NodeJS.Platform = process.platform): string {
   if (mode === "descriptor") return "descriptor (bubblewrap binds each allowed folder by its descriptor)";
-  if (mode === "path-recheck") return "path-recheck (bubblewrap older than 0.10.0: an allowed folder is bound by path and re-checked; one with any folder above it that a command may write is left out of the shell)";
+  if (mode === "path-recheck") return "path-recheck (a bubblewrap without the 2024 security update, --bind-fd: an allowed folder is bound by path and re-checked; one with any folder above it that a command may write is left out of the shell)";
   return platform === "linux" ? "none (no bubblewrap found)" : "not used here (macOS's Seatbelt matches each allow when it is read)";
 }
 

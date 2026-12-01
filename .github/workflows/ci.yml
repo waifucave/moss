@@ -1496,6 +1496,15 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # For the record (not gating): the image's own bubblewrap, and Debian 12's stock package in a container, each with
+      # whether its help lists --bind-fd (the 2024 security update).
+      - name: The stock bubblewraps, measured
+        continue-on-error: true
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap
+          echo "ubuntu-24.04 image: $(/usr/bin/bwrap --version); --bind-fd: $(/usr/bin/bwrap --help 2>&1 | grep -c -- '--bind-fd')"
+          docker run --rm debian:12 sh -c 'for i in 1 2 3; do apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq --no-install-recommends bubblewrap >/dev/null 2>&1 && break; sleep 10; done; echo "debian 12: $(bwrap --version); --bind-fd: $(bwrap --help 2>&1 | grep -c -- --bind-fd)"'
+
       - name: bubblewrap 0.9.0 from upstream (no --bind-fd), in /usr/bin/bwrap
         run: |
           bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends meson ninja-build libcap-dev pkg-config gcc
