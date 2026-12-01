@@ -23,7 +23,7 @@
 import { realpathSync } from "node:fs";
 import type { DaemonPlatform } from "../platform/transport";
 import { fileIdentity, foldWindowsPath, imageIdParts, longPathName, peerImageIdentity } from "../platform/image-identity";
-import { hostExecutables } from "../platform/login/host-exe";
+import { hostExecutables, isAppImage } from "../platform/login/host-exe";
 import { parseHostCommand } from "./world";
 
 /** `other`: a DEFINITE different program (the connection's program is known, the installed hosts are known, none matches): the host that gets
@@ -57,7 +57,7 @@ export function hostImageCheck(input: HostImageInput): (peerImageId: string | un
   const identity = input.identityOf ?? fileIdentity;
   const longName = input.longName ?? ((p: string) => longPathName(p) ?? p);
   // The program itself, or (an AppImage runs from a mount of its own file) the file its program is mounted from.
-  const matches = (a: string, id: string): boolean => { const w = identity(a); if (w === null) return false; const p = imageIdParts(id); return w === p.exe || w === p.mountedFrom; };
+  const matches = (a: string, id: string): boolean => { const w = identity(a); if (w === null) return false; const p = imageIdParts(id); return w === p.exe || (isAppImage(a) && w === p.mountedFrom); };
   return (peerImageId, peerImageName) => {
     if (input.os !== "linux" && input.os !== "win32") return { ok: true }; // macOS: the signed program, named at the hello
     const installed = (input.installed ?? (() => hostExecutables(input.home, input.os).map((h) => h.bin)))();

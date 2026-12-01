@@ -21,7 +21,7 @@ const under = (os: "linux" | "win32", folder: string, ...parts: string[]): strin
   os === "win32" ? [folder.replace(/[\\/]+$/, ""), ...parts].join("\\") : [folder.replace(/\/+$/, ""), ...parts].join("/");
 
 /** A record's bundlePath that is the AppImage file itself (the app ran from `$APPIMAGE`). */
-const isAppImage = (bundlePath: string): boolean => /\.appimage$/i.test(bundlePath);
+export const isAppImage = (bundlePath: string): boolean => /\.appimage$/i.test(bundlePath);
 
 export interface HostExecutable { readonly bin: string; readonly program: "code" | "moss"; readonly release: string }
 

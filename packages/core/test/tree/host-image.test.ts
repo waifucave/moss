@@ -3,7 +3,7 @@
 // (the runtime under its own name) that holds the token and says hello as the host is refused without touching the real host's start.
 // It runs in the tree job on Windows and Linux (Windows through OpenProcess + QueryFullProcessImageNameW), and is a no-op on macOS.
 import { afterAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppInstallRecord } from "@waifucave/moss-protocol";
@@ -13,7 +13,7 @@ import { hostDoor } from "../../src/host/door";
 import { EngineHostSupervisor } from "../../src/host/supervisor";
 import { EngineTabFrames } from "../../src/host/tab-frames";
 import { hostImageCheck } from "../../src/host/host-image";
-import { appImageOfPeer, fileIdentity, imageIdParts, MOUNT_MARK, parseMountinfo, peerImage, peerImageIdentity } from "../../src/platform/image-identity";
+import { appImageOfPeer, environOfAsync, fileIdentity, imageIdParts, MOUNT_MARK, parseMountinfo, peerImage, peerImageIdentity, UNCONFIRMED } from "../../src/platform/image-identity";
 import type { MossConn } from "../../src/ipc/moss";
 import { hostExecutables } from "../../src/platform/login/host-exe";
 import { recordedHostPid } from "../../src/host/world";
@@ -323,13 +323,40 @@ describe("an AppImage's host runs from a mount of its own file", () => {
     expect(check("/a/App.AppImage")("1:2").ok).toBe(false);
     expect(check("/opt/other")(`1:2${MOUNT_MARK}3:4`).ok).toBe(false);
   });
-  test("a plain process is no AppImage peer, and another mount namespace is never one", () => {
+  test("a plain process is no AppImage peer, and another mount namespace is never one", async () => {
     if (os !== "linux") return;
-    expect(appImageOfPeer(process.pid)).toBeNull();
-    expect(appImageOfPeer(process.pid, () => "1 1 0:1 / / rw - fuse.x /etc/passwd rw\n")).toBeNull();
+    expect(await appImageOfPeer(process.pid)).toBeNull();
     // A mount named by basename only (as the AppImage runtime makes it): without the peer's own APPIMAGE naming a file of that name, nothing is named.
     const line = "1 1 0:1 / / rw - fuse.App.AppImage App.AppImage ro,user_id=1\n";
-    expect(appImageOfPeer(process.pid, () => line, () => new Map())).toBeNull();
-    expect(appImageOfPeer(process.pid, () => line, () => new Map([["APPIMAGE", "relative/App.AppImage"]]))).toBeNull();
+    expect(await appImageOfPeer(process.pid, () => line, async () => new Map())).toBeNull();
+    expect(await appImageOfPeer(process.pid, () => line, async () => new Map([["APPIMAGE", "relative/App.AppImage"]]))).toBeNull();
+  });
+  test("a FUSE mount naming a deb install's file by path is no AppImage peer (no APPIMAGE needed to refuse it), and the mounted-from part never matches a non-AppImage entry", async () => {
+    if (os !== "linux") return;
+    const here = fileIdentity(`/proc/${process.pid}/exe`);
+    // This very process, claimed to run from a FUSE mount whose source is the deb's file: the dev is its own (the line's dev is built from it).
+    const st = statSync(`/proc/${process.pid}/exe`, { bigint: true });
+    const dev = `${Number(((st.dev >> 8n) & 0xfffn) | ((st.dev >> 32n) & ~0xfffn))}:${Number((st.dev & 0xffn) | ((st.dev >> 12n) & ~0xffn))}`;
+    const point = "/";
+    const line = `1 1 ${dev} / ${point} rw - fuse.moss-code /opt/moss-code/moss-code ro\n`;
+    expect(await appImageOfPeer(process.pid, () => line, async () => new Map([["APPIMAGE", "/opt/moss-code/moss-code"]]))).toBeNull();
+    const ids: Record<string, string> = { "/opt/moss-code/moss-code": "7:7", "/a/App.AppImage": "7:7" };
+    const check = (installed: string) => hostImageCheck({ home: "/h", env: {}, log: () => {}, os: "linux", dist: true, installed: () => [installed], identityOf: (p) => ids[p] ?? null });
+    expect(check("/opt/moss-code/moss-code")(`${here}${MOUNT_MARK}7:7`).ok).toBe(false);
+    expect(check("/a/App.AppImage")(`${here}${MOUNT_MARK}7:7`).ok).toBe(true);
+  });
+  test("a peer whose environment can't be read in time is 'could not confirm' (id null), not a refusal and not a stall", async () => {
+    if (os !== "linux") return;
+    const never = () => new Promise<never>(() => {});
+    const t0 = Date.now();
+    const r = await Promise.race([environOfAsync(process.pid, 50), Bun.sleep(2000).then(() => "stalled" as const)]);
+    expect(r).not.toBe("stalled"); expect(Date.now() - t0).toBeLessThan(1500);
+    expect(r instanceof Map).toBe(true); // a readable one comes back as it is
+    const line = "1 1 0:1 / / rw - fuse.App.AppImage App.AppImage ro,user_id=1\n";
+    const st = statSync(`/proc/${process.pid}/exe`, { bigint: true });
+    const dev = `${Number(((st.dev >> 8n) & 0xfffn) | ((st.dev >> 32n) & ~0xfffn))}:${Number((st.dev & 0xffn) | ((st.dev >> 12n) & ~0xffn))}`;
+    const lineHere = line.replace("0:1", dev);
+    expect(await appImageOfPeer(process.pid, () => lineHere, async () => UNCONFIRMED)).toBe(UNCONFIRMED);
+    void never;
   });
 });

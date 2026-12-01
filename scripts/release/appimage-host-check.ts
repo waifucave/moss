@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hostExecutables } from "../../packages/core/src/platform/login/host-exe";
 import { hostImageCheck } from "../../packages/core/src/host/host-image";
-import { MOUNT_MARK, peerImageIdentity } from "../../packages/core/src/platform/image-identity";
+import { MOUNT_MARK, peerImageFull, peerImageIdentity } from "../../packages/core/src/platform/image-identity";
 
 const appimage = process.argv[2]!;
 let failed = false;
@@ -31,7 +31,7 @@ const peerOf = async (exe: string, until: (id: string) => boolean = () => true, 
   kids.push(c);
   let id: string | null = null;
   for (let i = 0; i < 600 && c.pid !== undefined; i++) {
-    const now = peerImageIdentity(c.pid, "linux");
+    const now = (await peerImageFull(c.pid, "linux")).id;
     if (now !== null && now !== self) { id = now; if (until(now)) break; }
     if (c.exitCode !== null) break;
     await Bun.sleep(50);
@@ -55,7 +55,7 @@ const xp = await peerOf(xmain);
 console.log("extracted run (no FUSE): peer image id", JSON.stringify(xp.id), "verdict", JSON.stringify(xp.id === null ? null : check(xp.id)));
 row(xp.id !== null && check(xp.id).ok === false, "the extracted program is refused (nothing ties it to the file by identity)");
 const sl = spawn("/bin/sleep", ["120"], { stdio: "ignore", env: { ...process.env, APPIMAGE: appimage } }); kids.push(sl);
-const sid = sl.pid === undefined ? null : peerImageIdentity(sl.pid, "linux");
+const sid = sl.pid === undefined ? null : (await peerImageFull(sl.pid, "linux")).id;
 row(sid !== null && !sid.includes(MOUNT_MARK) && check(sid).ok === false, "an unrelated program with APPIMAGE set is refused", JSON.stringify(sid));
 
 for (const k of kids) { try { k.kill(); } catch { /* gone */ } }

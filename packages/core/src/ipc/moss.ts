@@ -35,7 +35,7 @@ import { EngineProgramOpener } from "./program-opener";
 import { resolveMossProfile } from "../profile";
 import type { DaemonPair, PairStopReason } from "../platform/pair/policy";
 import type { DaemonPlatform } from "../platform/transport";
-import { peerImage } from "../platform/image-identity";
+import { peerImageFull } from "../platform/image-identity";
 import { deviceOfConn, sendCoreEvent, type CoreEventInput, type CoreEventOptions } from "./core-events";
 
 /** A thrown JSON-RPC error; the server's pump reads `code`, `message` and `data` off it. */
@@ -781,7 +781,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       // The release rule judges the caller once it is known (so a client that proves nothing learns no release).
       const verdict = bridge ? ({ kind: "unjudged" } as const) : releaseVerdict(h);
       // The program a host's pid runs, read now and kept with the connection (`host.ready` checks it on Windows and Linux).
-      const hostImage = h.role === "app" && h.surface === "host" && (os === "linux" || os === "win32") ? peerImage(peer.pid, os) : { id: null };
+      const hostImage = h.role === "app" && h.surface === "host" && (os === "linux" || os === "win32") ? await peerImageFull(peer.pid, os) : { id: null };
       const hostImageId = hostImage.id;
       const r = register(connId, h, caller, write, { ...(hostProcess ? { hostProcess } : {}), ...(bridge ? { bridgeConnection: bridge.connection } : {}), ...(peer.pid !== null ? { peerPid: peer.pid } : {}), ...(hostImageId !== null ? { peerImageId: hostImageId } : {}), ...(hostImage.name !== undefined ? { peerImageName: hostImage.name } : {}) }, signed, verdict);
       if (end) ends.set(connId, end);
