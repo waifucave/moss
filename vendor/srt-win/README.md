@@ -33,6 +33,12 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   person's home: MOSS makes nothing in a person's home to protect a name. A protected path made later
   is still unreadable (every folder on its way is a non-inheriting container) and no grant may sit
   above it; placeholders an older launcher made stay recorded, so `profile forget` removes them.
+  `0008-profile-grant-refresh-children.patch` adds `profile grant --refresh-children`: the grant in
+  force brought up to date with what is new in its containers (a folder made at the top of the home, a
+  tool's first store in `.cargo` or `AppData\Roaming`), one level each, without making it again and
+  while sessions run. Each new object gets the entry a full run would give it; only allows are written,
+  no exclusion or recorded path is touched, and an object owned by anyone but the user, Administrators
+  or SYSTEM is skipped. Recorded like a full run's entries, so `profile forget` removes them.
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed
