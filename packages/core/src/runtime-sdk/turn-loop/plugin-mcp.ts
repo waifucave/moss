@@ -315,13 +315,14 @@ function isLocal(entry: HostServerEntry): boolean {
 /** How long a bot's turn waits, at its start, for the first listing of a server just installed or enabled. */
 export const MCP_FIRST_LISTING_WAIT_MS = 5_000;
 
+/** How long a listing that failed with "closed" waits for the host to say why (a stop, a crash) before it reads the state. */
+const HOST_STATE_WAIT_MS = 250;
+
 /** How long a turn waits, at its start, for a plugin the host reports as still STARTING to list its tools, when nothing
  *  of it is being listed yet (its last listing failed on the way up, or its servers came with it): a couple of seconds,
  *  then the turn goes ahead without them (logged once per plugin) and the session is opened again with the tools when
  *  they arrive. This is a bound on the starting-plugin wait alone; the first-listing wait above keeps its own. No
  *  plugin starting, no wait. */
-/** How long a listing that failed with "closed" waits for the host to say why (a stop, a crash) before it reads the state. */
-const HOST_STATE_WAIT_MS = 250;
 export const MCP_STARTING_PLUGIN_WAIT_MS = 2_000;
 
 /** The plugins' `host` MCP servers for bots: listed, placed and called through the plugin host. */

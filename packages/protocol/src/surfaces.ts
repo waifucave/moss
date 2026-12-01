@@ -132,7 +132,7 @@ export type PresenceReport = z.infer<typeof PresenceReport>;
 
 /** A report holds this long without a new one; the program sends one on every change and at least every
  *  `PRESENCE_REFRESH_MS` while it has a window. */
-export const PRESENCE_TTL_MS = 10_000;
+export const PRESENCE_TTL_MS = 20_000;
 export const PRESENCE_REFRESH_MS = 3_000;
 
 // -------------------------------------------------------------------------------------------------

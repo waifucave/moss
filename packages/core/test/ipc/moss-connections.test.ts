@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MOSS_ERR, MOSS_PROTOCOL_VERSION, SESSIONS_METHODS, ConnWriter, encodeLine, ERR, LineDecoder, METHODS, PROTOCOL_VERSION, type PluginState, type WritableSocket } from "@waifucave/moss-protocol";
+import { MOSS_ERR, MOSS_PROTOCOL_VERSION, PRESENCE_TTL_MS, SESSIONS_METHODS, ConnWriter, encodeLine, ERR, LineDecoder, METHODS, PROTOCOL_VERSION, type PluginState, type WritableSocket } from "@waifucave/moss-protocol";
 import { startIpcServer } from "../../src/ipc/server";
 import { bridgeMethodHandlers, canonicalCallHash, createMossServer, laneMethodHandlers, type BridgeGate, type BridgeVerdict } from "../../src/ipc/moss";
 import { checkDaemonProof } from "../../src/platform/pair/run-files";
@@ -403,7 +403,7 @@ describe("MOSS connections (C-M1)", () => {
     // No window and no island drawer yet: a card would be elsewhere; MOSS's window reports, focused on bot A.
     await moss.request("events.subscribe", { areas: ["surfaces"] });
     const report = await moss.request("presence.report", { windows: [{ window: "moss", focused: true, visible: true, showing: { kind: "bot", id: "bot-a" } }] });
-    expect(report.result).toEqual({ ttlMs: 10_000 });
+    expect(report.result).toEqual({ ttlMs: PRESENCE_TTL_MS });
     b.moss.surfaces.router.pending({ id: "card_aaaaaa", bot: "bot-b" });
     b.moss.surfaces.router.pending({ id: "card_bbbbbb", bot: "bot-a" });
     expect((await moss.request("card.placement", {})).result.placements).toEqual([
@@ -444,7 +444,7 @@ describe("MOSS connections (C-M1)", () => {
     await code.request("card.placement", {});
     const before = code.fromDaemon.length;
     const r = await code.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
-    expect(r.result).toEqual({ ttlMs: 10_000 });
+    expect(r.result).toEqual({ ttlMs: PRESENCE_TTL_MS });
     // No wait: the move was written on the connection before the answer.
     const moved = code.fromDaemon.slice(before).filter((m) => m.method === "core.event" && m.params?.type === "card_placed").map((m) => m.params.place);
     expect(moved).toEqual([{ kind: "conversation", program: "code", window: "main" }]);

@@ -4077,6 +4077,7 @@ async function computersRun(): Promise<void> {
   // No app runs in this unit: its cards are answered over RPC as the app's sealed frame answers them (`approve`).
   const wasAppless = appless;
   appless = true;
+  let mossInFrontTimer: ReturnType<typeof setInterval> | undefined;
   try {
     // ── the two engines ──
     // Each engine's link on a port the run picked, so the reinstall row's restarts come back where the other knows it (no
@@ -4292,8 +4293,7 @@ async function computersRun(): Promise<void> {
     const mossInFrontReport = () => mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
     /** Reported again every `PRESENCE_REFRESH_MS` like the app's main process does: a report is dropped after
      *  `PRESENCE_TTL_MS`, and a card raised after a slow stretch on a loaded runner was placed on the island, where the
-     *  step's press from MOSS's window was refused ("this card is on the island now"). Stops when the connection does. */
-    let mossInFrontTimer: ReturnType<typeof setInterval> | undefined;
+     *  step's press from MOSS's window was refused ("this card is on the island now"). Cleared in the unit's `finally`, and when a report is refused. */
     const mossInFront = async () => {
       await mossInFrontReport();
       mossInFrontTimer ??= setInterval(() => {
@@ -4411,7 +4411,7 @@ async function computersRun(): Promise<void> {
       const at = Date.now();
       const signature = sign(null, Buffer.from(cardAnswerSigningInput({ id: card.id, hash: card.hash, option, at })), codeKey).toString("base64");
       const answered = await until("MOSS Code's yes on Alpha's card", 30_000, async () => {
-        await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });  // again on every try: a report lives 10 s
+        await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });  // again on every try: a report lives 20 s
         const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option, proof: { via: "device", device: alphaDevice, at, signature } });
         return r.accepted ? r : undefined;
       });
@@ -4629,6 +4629,7 @@ async function computersRun(): Promise<void> {
     for (const s of COMPUTERS_STEPS) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
   } finally {
     appless = wasAppless;
+    clearInterval(mossInFrontTimer);
     for (const cl of opened) cl.close();
     if (beta !== undefined && alive(beta.proc)) beta.proc.kill("SIGTERM");
   }
