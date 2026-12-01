@@ -59,7 +59,9 @@ export interface HostDoorDeps {
   lockPid(): number | null;
   /** Whether a `host.ready`'s peer (its program's file identity, read at its hello from the pid the server read off the socket) is the installed host's (`host-image.ts`:
    *  Windows and Linux; macOS's signed program is named at the hello). Left out: not checked (the tests'). */
-  hostImage?(peerImageId: string | undefined): { ok: true } | { ok: false; why: string };
+  hostImage?(peerImageId: string | undefined, peerImageName?: string): { ok: true } | { ok: false; why: string; kind: "other" | "unknown" };
+  /** The engine could not confirm a `host.ready`'s program (not a verdict on it): the person is told, once per reason. */
+  hostUnconfirmed?(why: string): void;
   /** The pid of the host process that holds the host's place now (macOS: the lock's holder; elsewhere the pid the engine recorded when it
    *  accepted a host), and the way to end it. A refused ready from that very pid is an old host (an update replaced its file): it is ended
    *  so the current host can start, instead of the person waiting behind one that will never be accepted. */
@@ -149,7 +151,14 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       const p = HOST_METHODS.hostReady.params.parse(raw);
       // A stand-in that holds the token and says hello as the host never takes the host's place: refused before anything is recorded, so the
       // real host's own `host.ready` is not turned away behind it and the supervisor's grace and start are not touched.
-      const image = deps.hostImage?.(conn.peerImageId);
+      const image = deps.hostImage?.(conn.peerImageId, conn.peerImageName);
+      if (image !== undefined && !image.ok && image.kind === "unknown") {
+        // Not a verdict on the program (it could not be read, or no installed host is known): the host is not sent away for the engine's
+        // doubt. It gets no place (nothing is recorded), the engine says so in the log and to the person, and the host stays running.
+        log(`[host] a host.ready from pid ${conn.peerPid ?? "?"} could not be confirmed: ${image.why}`);
+        try { deps.hostUnconfirmed?.(image.why); } catch { /* the notice is best effort */ }
+        throw new MossRpcError(MOSS_ERR.HOST_UNCONFIRMED, "the engine could not confirm this program is the installed host");
+      }
       if (image !== undefined && !image.ok) {
         const old = conn.peerPid !== undefined && conn.peerPid > 0 && deps.heldHostPid?.() === conn.peerPid;
         log(`[host] a host.ready from pid ${conn.peerPid ?? "?"} was refused: ${image.why}${old ? "; it holds the host's place, so it is ended for the current host to start" : ""}`);

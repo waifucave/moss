@@ -45,6 +45,8 @@ export interface HostSupervisionInput {
   screenChanged?(owns: boolean): void;
   /** Whether a window of the product is focused and visible now (the router's `front()`). */
   windowFront?(): boolean;
+  /** An engine notice for the person (`EngineNoticeStore.add`). */
+  notice?(n: { kind: string; text: string }): void;
   log?(line: string): void;
 }
 
@@ -64,6 +66,12 @@ export function midWorkOf(busy: readonly string[]): MidWork {
     return names.includes(name ?? "") ? n + (Number(c) || 0) : n;
   }, 0);
   return { turns: count(["turns", "bot-turns"]), agents: count(["agents", "workflows"]), routines: count(["routines"]) };
+}
+
+/** The one sentence the person reads when the engine could not confirm its own background program: what is off, what is still there, what to try. */
+export function hostUnconfirmedNotice(why: string): string {
+  const cause = why.includes("no installed host") ? "it cannot find where MOSS is installed (the install record is missing)" : "it cannot read which program connected";
+  return `MOSS couldn't confirm its own background program on this computer (${cause}), so background features (the menu-bar or tray icon, the pill and the island) are off. The app's windows work as usual. Opening MOSS Code or MOSS again writes the record, or reinstalling it fixes it.`;
 }
 
 export function startHostSupervision(input: HostSupervisionInput): HostSupervision {
@@ -94,6 +102,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     windowFront: () => input.windowFront?.() ?? false,
     lockPid: () => hostLockHolder(input.home, input.os),
     hostImage: hostImageCheck({ home: input.home, os: input.os, dist: input.dist, env: input.env, log }),
+    hostUnconfirmed: (why) => input.notice?.({ kind: "host-unconfirmed", text: hostUnconfirmedNotice(why) }),
     heldHostPid: () => (input.os === "darwin" ? hostLockHolder(input.home, input.os) : recordedHostPid(input.home)),
     endHost: (pid) => { process.kill(pid); },
     midWork: () => midWorkOf(input.busy()),

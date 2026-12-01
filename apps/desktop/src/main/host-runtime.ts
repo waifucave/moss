@@ -80,8 +80,11 @@ export async function sayHostReady(client: HostClient, d: Pick<HostRuntimeDeps, 
   } catch (err) {
     // The engine refuses a host that is not the installed program (an old one from before an update, whose file is replaced): it
     // gets no place, and a program that is refused for what it is stays refused. It leaves, and the engine starts the current one.
-    const stranger = (err as { code?: unknown } | null)?.code === MOSS_ERR.PROCESS_REFUSED;
-    d.log(`host: host.ready was refused (${err instanceof Error ? err.message.slice(0, 160) : "no answer"})${stranger ? "; this program is not the installed host, so it leaves" : ""}`);
+    // Only a DEFINITE "a different program" sends it away. "Could not confirm" (the engine could not read its program or knows no installed
+    // host) is the engine's doubt, not a verdict: it tells the person, and this host stays running (the windows are other processes).
+    const code = (err as { code?: unknown } | null)?.code;
+    const stranger = code === MOSS_ERR.PROCESS_REFUSED;
+    d.log(`host: host.ready was refused (${err instanceof Error ? err.message.slice(0, 160) : "no answer"})${stranger ? "; this program is not the installed host, so it leaves" : code === MOSS_ERR.HOST_UNCONFIRMED ? "; the engine could not confirm it and has told the person, so it stays" : ""}`);
     if (stranger) d.leave?.();
   }
 }

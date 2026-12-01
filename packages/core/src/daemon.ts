@@ -4130,6 +4130,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     quitEverything: () => { if (pairSide) pairSide.pair.quit("quit"); else if (!stopping) { server.stopAccepting(); setTimeout(() => resolvePairStopped("quit everything"), 50); } },
     // Lane RL's one source of the app that carries the host (its records, checked against the bundles, with its grace).
     source: () => releaseHome.hostSource(),
+    notice: (n) => void engineNotices.add(n),
     // The windows' mounts (and the router's island) and the pair follow the host's state.
     screenChanged: (owns) => mossServer?.hostScreen(owns),
     // R12: the host's surfaces are this computer's own windows, which a computer-use plugin must not act on.

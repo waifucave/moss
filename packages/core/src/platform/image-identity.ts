@@ -8,7 +8,7 @@
 //   Windows  the image path `QueryFullProcessImageNameW` gives (`processIdentity`, win-pipe.ts), opened by the engine and read as a file
 //            id (`stat` on Windows reports the volume serial and the file index, `GetFileInformationByHandle`'s).
 // The engine compares it with the same identity of each installed executable it stats itself.
-import { realpathSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import type { DaemonPlatform } from "./transport";
 import { longPathName, processIdentity } from "./win-pipe";
 
@@ -20,29 +20,29 @@ export function fileIdentity(path: string): string | null {
   } catch { return null; }
 }
 
-/** The identity of the program a pid runs (a process of this user), or null. */
-export function peerImageIdentity(pid: number | null | undefined, os: DaemonPlatform): string | null {
-  if (pid === null || pid === undefined || pid <= 0) return null;
-  if (os === "linux") return fileIdentity(`/proc/${pid}/exe`);
+/** The program a pid runs: its file identity (null when unreadable) and, on Windows, the NAME it was started under, 8.3 short names expanded
+ *  (which follows no link: `GetLongPathNameW`). The name is how the engine tells a stand-in (another name) from the installed host, also under
+ *  a profile folder that is a junction: it is compared with the installed host's path AS RECORDED, never with its own final path. */
+export function peerImage(pid: number | null | undefined, os: DaemonPlatform): { id: string | null; name?: string } {
+  if (pid === null || pid === undefined || pid <= 0) return { id: null };
+  if (os === "linux") return { id: fileIdentity(`/proc/${pid}/exe`) };
   if (os === "win32") {
     const image = processIdentity(pid)?.image;
-    if (image === undefined) return null;
-    // `QueryFullProcessImageNameW` gives the NAME the image had when the process was created, and a name can be made to point elsewhere
-    // afterwards (a folder renamed away and a junction put at its place). The name is taken only when opening it ends at the very same
-    // place: its final path (`GetFinalPathNameByHandleW`, what `realpathSync.native` returns) is the queried name, folded.
-    // The name comes back in the spelling the process was started with, 8.3 short names included (`RUNNER~1`): they are expanded first, which
-    // follows no link, and what is then compared is the folder and file names' own spelling against where opening them ends.
+    if (image === undefined) return { id: null };
     const named = longPathName(image) ?? image;
-    let real: string;
-    try { real = realpathSync.native(named); } catch { return null; }
-    if (!sameWindowsPath(real, named)) return null;
-    return fileIdentity(named);
+    return { id: fileIdentity(named), name: named };
   }
-  return null;
+  return { id: null };
 }
 
-/** Two Windows paths as the same place by spelling: `\\?\` prefix, slashes and case folded. */
-export function sameWindowsPath(a: string, b: string): boolean {
-  const fold = (p: string) => p.replace(/^\\\\\?\\/, "").replace(/\//g, "\\").toLowerCase();
-  return fold(a) === fold(b);
+/** The identity of the program a pid runs (a process of this user), or null. */
+export function peerImageIdentity(pid: number | null | undefined, os: DaemonPlatform): string | null {
+  return peerImage(pid, os).id;
 }
+
+/** A Windows path as a spelling to compare: `\\?\` prefix, slashes and case folded. */
+export function foldWindowsPath(p: string): string {
+  return p.replace(/^\\\\\?\\/, "").replace(/\//g, "\\").toLowerCase();
+}
+
+export { longPathName };

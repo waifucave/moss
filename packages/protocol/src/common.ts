@@ -313,6 +313,9 @@ export const MOSS_ERR = {
   /** The hello's client runs an older release than the engine (spec §3.1 "One release for everything"): it updates
    *  itself before it connects; `data` is `ReleaseRefusal` (release.ts). */
   RELEASE_REFUSED: -32022,
+  /** The engine could not confirm that the connection's program is the installed host's (its program could not be read, or no installed host is
+   *  known to compare with): not a verdict on the program. The host stays; the person is told (`host.ready`, packages/core/src/host/door.ts). */
+  HOST_UNCONFIRMED: -32023,
 } as const;
 
 /** The most child plugins a tree has (§5.6): the plugin SDK refuses a tree with more, so every list of a plugin's children

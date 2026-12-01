@@ -13,7 +13,7 @@ import { hostDoor } from "../../src/host/door";
 import { EngineHostSupervisor } from "../../src/host/supervisor";
 import { EngineTabFrames } from "../../src/host/tab-frames";
 import { hostImageCheck } from "../../src/host/host-image";
-import { fileIdentity, peerImageIdentity } from "../../src/platform/image-identity";
+import { fileIdentity, peerImage, peerImageIdentity } from "../../src/platform/image-identity";
 import type { MossConn } from "../../src/ipc/moss";
 import { hostExecutables } from "../../src/platform/login/host-exe";
 import { recordedHostPid } from "../../src/host/world";
@@ -128,12 +128,13 @@ describe("a host.ready is the installed host's own program", () => {
     const ask = async () => ({ ok: true });
     const lines: string[] = [];
     const ended: number[] = [];
+    const unconfirmed: string[] = [];
     let held: number | null = null;
     const door = hostDoor({
       supervisor, frames: new EngineTabFrames({ connections: () => conns, ask, viewport: () => undefined, now: () => 1 }), ask, now: () => 1, lockPid: () => null,
       emit: () => {}, midWork: () => ({ turns: 0, agents: 0, routines: 0 }), openApp: async () => {}, quitEverything: () => {}, tab: () => undefined, log: (l) => lines.push(l),
       hostImage: hostImageCheck({ home, os, dist: true, env: {} }),
-      heldHostPid: () => held, endHost: (pid) => { ended.push(pid); },
+      heldHostPid: () => held, endHost: (pid) => { ended.push(pid); }, hostUnconfirmed: (w) => unconfirmed.push(w),
     });
     let id = 1;
     // What the server keeps at the hello: the pid off the socket and the identity of the program it ran then.
@@ -150,11 +151,15 @@ describe("a host.ready is the installed host's own program", () => {
     const before = supervisor.status().state;
     // The stand-in: refused, nothing recorded, nothing ended (it holds no place).
     await expect(call(conn(standInPid))).rejects.toThrow("installed host program's alone");
-    await expect(call(conn(undefined))).rejects.toThrow("installed host program's alone");
+    // An identity the engine could not read says nothing about the program: not refused as "another program" (the host would leave), but not
+    // confirmed either: the person is told, nothing is recorded, nothing is ended.
+    await expect(call(conn(undefined))).rejects.toThrow("could not confirm");
+    expect(unconfirmed).toHaveLength(1);
     expect(door.hostConn()).toBeUndefined();
     expect(supervisor.status().state).toBe(before);
     expect(supervisor.status().state).not.toBe("running");
-    expect(lines.filter((l) => l.includes("was refused"))).toHaveLength(2);
+    expect(lines.filter((l) => l.includes("was refused"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("could not be confirmed"))).toHaveLength(1);
     expect(ended).toEqual([]);
     // An old host (its file replaced by an update) that holds the host's place is ended, once, with one log line.
     held = standInPid;
@@ -165,6 +170,28 @@ describe("a host.ready is the installed host's own program", () => {
     held = null;
     expect(await call(conn(hostPid))).toEqual({ ok: true });
     expect(supervisor.status().state).toBe("running");
+  }, 30_000);
+
+  test("a release build with no installed host known (a record that was never written): the real host's ready is not confirmed, the person is told, nothing is recorded or ended", async () => {
+    if (os === "darwin") return;
+    const { exe, home } = install();
+    const hostPid = await run(exe);
+    const supervisor = new EngineHostSupervisor({ clock: new FakeClock(), world: new FakeHostWorld() });
+    const ask = async () => ({ ok: true });
+    const told: string[] = [], ended: number[] = [];
+    const door = hostDoor({
+      supervisor, frames: new EngineTabFrames({ connections: () => [], ask, viewport: () => undefined, now: () => 1 }), ask, now: () => 1, lockPid: () => null,
+      emit: () => {}, midWork: () => ({ turns: 0, agents: 0, routines: 0 }), openApp: async () => {}, quitEverything: () => {}, tab: () => undefined, log: () => {},
+      hostImage: hostImageCheck({ home: join(home, "no-records"), os, dist: true, env: {} }),
+      hostUnconfirmed: (w) => told.push(w), heldHostPid: () => hostPid, endHost: (pid) => { ended.push(pid); },
+    });
+    const image = peerImage(hostPid, os);
+    const conn = { connId: 1, role: "app", caller: { kind: "user", client: "app" }, features: [], clientName: "host", surface: "host", program: "host", areas: new Set(), follows: new Map(), send: () => "1", notify: () => {}, peerPid: hostPid, peerImageId: image.id!, ...(image.name !== undefined ? { peerImageName: image.name } : {}) } as unknown as MossConn;
+    const ready = { release: "1.111.1", bundlePath: "/x", safeMode: false, parts: { surfaces: 1, background: 0, tabs: [] } };
+    await expect(Promise.resolve().then(() => door.handlers["host.ready"]!(conn, ready))).rejects.toThrow("could not confirm");
+    expect(told).toEqual(["no installed host is known to compare with"]);
+    expect(ended).toEqual([]);
+    expect(door.hostConn()).toBeUndefined();
   }, 30_000);
 
   test("an update in place on Linux: the old host (its file replaced) reconnects to the restarted engine, is refused and ended; the current host is taken", async () => {
@@ -202,20 +229,33 @@ describe("a host.ready is the installed host's own program", () => {
     expect(await Promise.resolve().then(() => door.handlers["host.ready"]!(conn(current), ready))).toEqual({ ok: true });
   }, 30_000);
 
-  test("a name that was queried is not a place it was moved to: a program whose image folder is now a link elsewhere has no identity (Windows: a junction)", async () => {
+  test("Windows, a junction in the profile path: the installed host under it is accepted (its name is the recorded path); a stand-in at another name with a junction to the install folder is refused", async () => {
     if (os !== "win32") return;
-    const { exe, folder, root } = install();
-    const pid = await run(exe);
-    const direct = peerImageIdentity(pid, os);
-    expect(direct).toBe(fileIdentity(exe));
-    // Swap the folder: the running program's name now leads, through a junction, to another file; the image NAME still reads the old path.
-    const away = join(root, "away");
-    const other = join(root, "other");
-    mkdirSync(other, { recursive: true });
-    copyFileSync(process.execPath, join(other, "MOSS Code.exe"));
-    renameSync(folder, away);
-    symlinkSync(other, folder, "junction");
-    expect(peerImageIdentity(pid, os)).toBeNull();
+    const root = mkdtempSync(join(tmpdir(), "moss-host-junction-"));
+    temps.push(root);
+    const real = join(root, "real"), link = join(root, "profile-link"), other = join(root, "elsewhere");
+    mkdirSync(join(real, "install"), { recursive: true });
+    copyFileSync(process.execPath, join(real, "install", "MOSS Code.exe"));
+    symlinkSync(real, link, "junction"); // a profile folder moved to another place, a junction where it was
+    const installedPath = join(link, "install", "MOSS Code.exe");
+    const home = join(root, "home");
+    mkdirSync(join(home, "apps"), { recursive: true });
+    const rec: AppInstallRecord = { record: 1, program: "code", bundlePath: join(link, "install"), release: "1.111.1", carries: { engine: true, host: true }, seenAt: 1 };
+    writeFileSync(join(home, "apps", "code.json"), JSON.stringify(rec));
+    const check = hostImageCheck({ home, os, dist: true, env: {} });
+    // The host started through the junction, as the task starts it from the record.
+    const hostPid = await run(installedPath);
+    const host = peerImage(hostPid, os);
+    expect(host.id).toBe(fileIdentity(installedPath));
+    expect(check(host.id!, host.name)).toEqual({ ok: true });
+    // A stand-in started under another name that is a junction to the install folder: the same file, another name.
+    symlinkSync(join(real, "install"), other, "junction");
+    const standInPid = await run(join(other, "MOSS Code.exe"));
+    const standIn = peerImage(standInPid, os);
+    expect(standIn.id).toBe(host.id);
+    const verdict = check(standIn.id!, standIn.name);
+    expect(verdict.ok).toBe(false);
+    expect(!verdict.ok && verdict.kind).toBe("other");
   }, 30_000);
 
   test("the verdicts, with identities given (every OS runs this row): macOS is the signed program's, Linux and Windows the installed file's", () => {
@@ -225,9 +265,17 @@ describe("a host.ready is the installed host's own program", () => {
     expect(linux("1:100")).toEqual({ ok: true });
     // The same name at another place, a deleted-and-replaced file, a bind-mounted stand-in: another identity, refused.
     expect([linux("1:101").ok, linux("2:100").ok, linux(undefined).ok]).toEqual([false, false, false]);
-    const win = hostImageCheck({ ...base, os: "win32", dist: true, installed: () => ["C:\\Apps\\MOSS Code\\MOSS Code.exe"] });
-    expect(win("7:200")).toEqual({ ok: true });
-    expect(win("7:201").ok).toBe(false);
+    // A DEFINITE different program is "other" (the host leaves); what the engine cannot tell is "unknown" (the person is told, the host stays).
+    const kind = (v: { ok: boolean; kind?: string }) => (v.ok ? "ok" : v.kind);
+    expect([kind(linux("1:101")), kind(linux("2:100")), kind(linux(undefined))]).toEqual(["other", "other", "unknown"]);
+    expect(kind(hostImageCheck({ ...base, os: "linux", dist: true, installed: () => [] })("1:100"))).toBe("unknown");
+    const win = hostImageCheck({ ...base, os: "win32", dist: true, installed: () => ["C:\\Apps\\MOSS Code\\MOSS Code.exe"], longName: (p) => p });
+    expect(win("7:200", "C:\\Apps\\MOSS Code\\MOSS Code.exe")).toEqual({ ok: true });
+    expect(win("7:200", "c:/apps/moss code/moss code.exe")).toEqual({ ok: true }); // spelling: case and slashes
+    // The same file under another name (a junction to the install folder), no name at all, another file: refused as another program.
+    expect(win("7:200", "C:\\Users\\x\\elsewhere\\MOSS Code.exe").ok).toBe(false);
+    expect(win("7:200").ok).toBe(false);
+    expect(win("7:201", "C:\\Apps\\MOSS Code\\MOSS Code.exe").ok).toBe(false);
     // A development build takes the checkout's host command too; a release build does not.
     const env = { MOSS_HOST_COMMAND: JSON.stringify(["/checkout/electron", "host.js"]) };
     expect(hostImageCheck({ ...base, env, os: "linux", dist: false, installed: () => ["/opt/moss-code/moss-code"] })("1:300")).toEqual({ ok: true });

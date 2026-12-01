@@ -21,11 +21,15 @@
 // developer's own environment names the host, and the same user's process could start it as well. A release build never does: only
 // the installed host's file, by identity, and MOSS_HOST_COMMAND is not read.
 import type { DaemonPlatform } from "../platform/transport";
-import { fileIdentity, peerImageIdentity } from "../platform/image-identity";
+import { fileIdentity, foldWindowsPath, longPathName, peerImageIdentity } from "../platform/image-identity";
 import { hostExecutables } from "../platform/login/host-exe";
 import { parseHostCommand } from "./world";
 
-export type HostImageVerdict = { ok: true; why?: string } | { ok: false; why: string };
+/** `other`: a DEFINITE different program (the connection's program is known, the installed hosts are known, none matches): the host that gets
+ *  it leaves. `unknown`: the engine cannot tell (the program could not be read, or no installed host is known to compare with): nothing is
+ *  said about the program; the engine tells the person and the host stays (a legitimate host must never be sent away by a record that failed
+ *  to be written or a path the system spells oddly). */
+export type HostImageVerdict = { ok: true; why?: string } | { ok: false; why: string; kind: "other" | "unknown" };
 
 export { peerImageIdentity };
 
@@ -37,28 +41,33 @@ export interface HostImageInput {
   /** Test seams. */
   readonly installed?: () => readonly string[];
   readonly identityOf?: (path: string) => string | null;
+  readonly longName?: (path: string) => string;
   readonly log?: (line: string) => void;
 }
 
 /** The door's check of a `host.ready`'s peer: `peerImageId` is the identity of the peer's program, read when its connection said hello
  *  (`MossConn.peerImageId`, from the pid the server read off the socket), kept with the connection, never read again here. It is compared
- *  with the identity of each installed host executable, which the engine stats itself. */
-export function hostImageCheck(input: HostImageInput): (peerImageId: string | undefined) => HostImageVerdict {
+ *  with the identity of each installed host executable, which the engine stats itself. On Windows the NAME the peer was started under
+ *  (`peerImageName`, 8.3 names expanded) must also be the installed host's path as recorded, case-folded: a stand-in has its own name, and a
+ *  junction in the profile path (a moved profile folder, a redirected AppData) is the same spelling on both sides, so it passes. */
+export function hostImageCheck(input: HostImageInput): (peerImageId: string | undefined, peerImageName?: string) => HostImageVerdict {
   let saidNone = false;
   const identity = input.identityOf ?? fileIdentity;
-  return (peerImageId) => {
+  const longName = input.longName ?? ((p: string) => longPathName(p) ?? p);
+  return (peerImageId, peerImageName) => {
     if (input.os !== "linux" && input.os !== "win32") return { ok: true }; // macOS: the signed program, named at the hello
     const installed = (input.installed ?? (() => hostExecutables(input.home, input.os).map((h) => h.bin)))();
     const command = input.dist ? undefined : parseHostCommand(input.env.MOSS_HOST_COMMAND)?.[0];
     const accepted = [...installed, ...(command === undefined ? [] : [command])];
-    if (input.dist && accepted.length === 0) return { ok: false, why: "no installed host is known to compare with" };
+    if (input.dist && accepted.length === 0) return { ok: false, kind: "unknown", why: "no installed host is known to compare with" };
     if (!input.dist && (command !== undefined || accepted.length === 0)) {
       if (peerImageId !== undefined && accepted.some((a) => identity(a) === peerImageId)) return { ok: true };
       if (!saidNone) { saidNone = true; input.log?.(command !== undefined ? "[host] MOSS_HOST_COMMAND names the host (a development build; its first word can be a launcher): any peer's host.ready is taken" : "[host] no installed host to compare a host.ready's program with (a development build): any peer is taken"); }
       return { ok: true };
     }
-    if (peerImageId === undefined) return { ok: false, why: "the connection's program could not be identified" };
-    if (accepted.some((a) => identity(a) === peerImageId)) return { ok: true };
-    return { ok: false, why: "its program is not the installed host's file" };
+    if (peerImageId === undefined) return { ok: false, kind: "unknown", why: "the connection's program could not be identified" };
+    const sameName = (path: string): boolean => input.os !== "win32" || (peerImageName !== undefined && foldWindowsPath(peerImageName) === foldWindowsPath(longName(path)));
+    if (accepted.some((a) => identity(a) === peerImageId && (installed.includes(a) ? sameName(a) : true))) return { ok: true };
+    return { ok: false, kind: "other", why: "its program is not the installed host's file" };
   };
 }

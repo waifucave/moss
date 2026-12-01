@@ -61,6 +61,11 @@ test("a host.ready the engine refuses as not the installed program leaves; any o
   const refused = { request: async () => { throw Object.assign(new Error("host.ready is the installed host program's alone"), { code: -32020 }); } };
   await sayHostReady(refused as never, t.d);
   expect(t.left).toEqual(["left"]);
+  // The engine could not confirm its program (not a verdict on it): the host stays, and says so.
+  const unconfirmed = deps();
+  const doubt = { request: async () => { throw Object.assign(new Error("the engine could not confirm this program is the installed host"), { code: -32023 }); } };
+  await sayHostReady(doubt as never, unconfirmed.d);
+  expect(unconfirmed.left).toEqual([]);
   const other = deps();
   const failed = { request: async () => { throw Object.assign(new Error("busy"), { code: -32000 }); } };
   await sayHostReady(failed as never, other.d);

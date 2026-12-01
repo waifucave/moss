@@ -35,7 +35,7 @@ import { EngineProgramOpener } from "./program-opener";
 import { resolveMossProfile } from "../profile";
 import type { DaemonPair, PairStopReason } from "../platform/pair/policy";
 import type { DaemonPlatform } from "../platform/transport";
-import { peerImageIdentity } from "../platform/image-identity";
+import { peerImage } from "../platform/image-identity";
 import { deviceOfConn, sendCoreEvent, type CoreEventInput, type CoreEventOptions } from "./core-events";
 
 /** A thrown JSON-RPC error; the server's pump reads `code`, `message` and `data` off it. */
@@ -74,6 +74,8 @@ export interface MossConn {
   /** An `app` connection that said it is the host: the identity (volume and file number) of the program its pid ran when it said hello, on
    *  Windows and Linux (`platform/image-identity.ts`); kept, so a pid reused later names nothing. Never a field the client sends. */
   readonly peerImageId?: string;
+  /** On Windows, the name the peer's program was started under, 8.3 names expanded (read with `peerImageId`). */
+  readonly peerImageName?: string;
   /** Areas this connection subscribed to (`events.subscribe`). */
   readonly areas: Set<string>;
   /** Send the client a request from the daemon (`app.quit`, `app.show`, `pluginHost.invoke`…); its id. */
@@ -528,7 +530,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   // the connection's signed program is refused (`signed`, macOS); an older second copy of a program stops. It picks the
   // mount list only; it grants no method.
   const SURFACE_WHY = { "not-app": "surface is the app role's alone", "second-host": "a background host is already live for this home", "program-mismatch": "this connection's signature is another program's", "older-copy": "a newer copy of this program is running" } as const;
-  const register = (connId: number, h: MossHelloParams, caller: Caller, write: (bytes: Uint8Array) => void, extra: Pick<MossConn, "hostProcess" | "bridgeConnection" | "peerPid" | "peerImageId">, signed?: Program, verdict: HelloVerdict = { kind: "unjudged" }): { conn: MossConn; result: MossHelloResult } => {
+  const register = (connId: number, h: MossHelloParams, caller: Caller, write: (bytes: Uint8Array) => void, extra: Pick<MossConn, "hostProcess" | "bridgeConnection" | "peerPid" | "peerImageId" | "peerImageName">, signed?: Program, verdict: HelloVerdict = { kind: "unjudged" }): { conn: MossConn; result: MossHelloResult } => {
     if (conns.has(connId)) throw new MossRpcError(ERR.INVALID_REQUEST, "that connection already said hello");
     // An app AHEAD of the engine holds the release door only and is kept out of the surface door's live set (release-door.ts `inertAdmission`).
     const admitted = verdict.kind === "door" ? inertAdmission({ role: h.role, surface: h.surface, signed }) : door.admit({ connId, role: h.role, ...(h.surface !== undefined ? { surface: h.surface } : {}), ...(signed !== undefined ? { signed } : {}), ...(h.release !== undefined ? { release: h.release } : {}) });
@@ -779,8 +781,9 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       // The release rule judges the caller once it is known (so a client that proves nothing learns no release).
       const verdict = bridge ? ({ kind: "unjudged" } as const) : releaseVerdict(h);
       // The program a host's pid runs, read now and kept with the connection (`host.ready` checks it on Windows and Linux).
-      const hostImageId = h.role === "app" && h.surface === "host" && (os === "linux" || os === "win32") ? peerImageIdentity(peer.pid, os) : null;
-      const r = register(connId, h, caller, write, { ...(hostProcess ? { hostProcess } : {}), ...(bridge ? { bridgeConnection: bridge.connection } : {}), ...(peer.pid !== null ? { peerPid: peer.pid } : {}), ...(hostImageId !== null ? { peerImageId: hostImageId } : {}) }, signed, verdict);
+      const hostImage = h.role === "app" && h.surface === "host" && (os === "linux" || os === "win32") ? peerImage(peer.pid, os) : { id: null };
+      const hostImageId = hostImage.id;
+      const r = register(connId, h, caller, write, { ...(hostProcess ? { hostProcess } : {}), ...(bridge ? { bridgeConnection: bridge.connection } : {}), ...(peer.pid !== null ? { peerPid: peer.pid } : {}), ...(hostImageId !== null ? { peerImageId: hostImageId } : {}), ...(hostImage.name !== undefined ? { peerImageName: hostImage.name } : {}) }, signed, verdict);
       if (end) ends.set(connId, end);
       // The pair (`pair.*`, the heartbeat and the kill of a hung app) is today's one app, MOSS Code's window: a `moss` or
       // `host` connection is never taken for it (lanes RT, then HS and RL, retire the pair).
