@@ -82,6 +82,7 @@ import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keych
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
+import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { MossClient, RpcError, hello } from "./client";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
@@ -4288,7 +4289,20 @@ async function computersRun(): Promise<void> {
     };
     /** MOSS's window in front showing the bot, as MOSS reports it (apps/moss presence.ts): the router places the bot's
      *  cards there, and only a press from MOSS's own connection answers them. */
-    const mossInFront = () => mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
+    const mossInFrontReport = () => mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
+    /** Reported again every `PRESENCE_REFRESH_MS` like the app's main process does: a report is dropped after
+     *  `PRESENCE_TTL_MS`, and a card raised after a slow stretch on a loaded runner was placed on the island, where the
+     *  step's press from MOSS's window was refused ("this card is on the island now"). Stops when the connection does. */
+    let mossInFrontTimer: ReturnType<typeof setInterval> | undefined;
+    const mossInFront = async () => {
+      await mossInFrontReport();
+      mossInFrontTimer ??= setInterval(() => {
+        mossInFrontReport().catch(() => {
+          clearInterval(mossInFrontTimer);
+        });
+      }, PRESENCE_REFRESH_MS);
+      mossInFrontTimer.unref();
+    };
     const carded = (kind: "approve" | "deny") => {
       const shown: Card[] = [];
       const answer = async (card: Card) => {
