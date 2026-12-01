@@ -23,6 +23,9 @@ for line in f:
         res = {"mountId": "mini-mount-0001", "computer": "Mini", "writable": False, "watch": "none", "deadlineMs": 1500,
                "ioMax": 1048576, "cache": {"attrTtlMs": 1000, "entryTtlMs": 1000, "negativeTtlMs": 0, "watchedMaxMs": 300000}, "inflight": 32}
         out = {"jsonrpc": "2.0", "id": msg["id"], "result": res}
+    elif m == "mount.mounted" and p.get("source") == "host-mount:mini-mount-0001" and p.get("fstype") == "fuse.host-mount":
+        print("mini-holder: mounted at " + str(p.get("mountPoint")), flush=True)
+        out = {"jsonrpc": "2.0", "id": msg["id"], "result": {"ok": True}}
     elif m == "mount.getattr" and p.get("path") == "":
         out = {"jsonrpc": "2.0", "id": msg["id"], "result": {"attr": attr}}
     elif m == "mount.readdir" and p.get("path") == "":
