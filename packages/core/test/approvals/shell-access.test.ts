@@ -59,13 +59,21 @@ describe("RequestAccess for a held place", () => {
     broker.watch((e) => { if (e.type === "requested") cards.push(e.card.id); });
     const grants = new SandboxGrants({ isOrdinary: (f) => w.classOf([f]) === "ordinary" });
     const tool = requestAccessTool({ broker, grants, pathClass: w.classOf, home: w.user, levelOf: () => "ask-risky", os: "macos" }, w.ctx, () => "user");
-    for (const folder of ["~/go/bin/x", "~/.zshrc", "~/go/bin", "~/go", "~/.config/zed/settings.json"]) {
+    for (const folder of ["~/go/bin/x", "~/.zshrc", "~/go/bin", "~/.config/zed/settings.json"]) {
       const r = await tool.run({ folder, why: "to install a tool" });
       expect([folder, r.isError]).toEqual([folder, true]);
       expect(r.text).toContain("dangerouslyDisableSandbox: true");
       expect(r.text).toContain("the user approves each such command on its own card");
       expect(r.text).not.toContain("Write or Edit");
     }
+    expect(cards).toEqual([]);
+    // mq-18: the folder ABOVE a held place that is not there yet gets the person's own words and the command that makes it
+    const go = await tool.run({ folder: "~/go", why: "to install a tool" });
+    console.log(`HELD-GO-SENTENCE ${go.text}`);
+    expect(go.isError).toBe(true);
+    expect(go.text).toContain("doesn't exist yet");
+    expect(go.text).toContain("the folder above a place your shells run programs from");
+    expect(go.text).toContain(`mkdir -p '${w.user}/go'`);
     expect(cards).toEqual([]);
     const card = answerNext(broker, "deny");
     await tool.run({ folder: "~/Documents", why: "to save the report" });

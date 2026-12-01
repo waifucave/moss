@@ -26,7 +26,7 @@ import type { SandboxGrants } from "./sandbox-grants";
 import { plainOf, shownCode } from "./strings";
 import { CONTROL } from "../fence/sandbox-settings";
 import { autoRunEntries } from "../contracts/fence";
-import { runLaterExtras } from "../fence/run-later";
+import { missingFolderSentence, runLaterExtras } from "../fence/run-later";
 
 export const REQUEST_ACCESS_TOOL = "RequestAccess";
 /** What a network request is answered with while the runtime can't filter by host. */
@@ -157,6 +157,8 @@ export function heldPlaceAnswer(real: string): string {
 }
 
 /** The default `heldPlace`: an entry of the run-later list for this computer's home, or a place inside a folder entry. */
+function existsAt(p: string): boolean { try { lstatSync(p); return true; } catch { return false; } }
+
 function heldByList(real: string, deps: Pick<RequestAccessDeps, "home" | "os">): boolean {
   const os = deps.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
   const fold = (x: string) => (os === "linux" ? x : x.toLowerCase());
@@ -165,7 +167,19 @@ function heldByList(real: string, deps: Pick<RequestAccessDeps, "home" | "os">):
   try { entries = autoRunEntries(os, deps.home, os === (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux") ? runLaterExtras(os, deps.home) : {}); } catch { return false; }
   const home = fold(deps.home);
   // mq-18: also the folder ABOVE a held name (`~/go` above `~/go/bin`): with the first missing folder above a held name denied, a grant of it would be a dead end too.
-  return entries.some((e) => { const p = fold(e.path); return r === p || (!e.file && r.startsWith(`${p}/`)) || (r !== home && p.startsWith(`${r}/`)); });
+  // A folder ABOVE a held name counts only while it is missing (mq-18, macOS: its first missing folder is denied); one that exists is the person's to grant.
+  return entries.some((e) => { const p = fold(e.path); return r === p || (!e.file && r.startsWith(`${p}/`)) || (os === "macos" && r !== home && p.startsWith(`${r}/`) && !existsAt(real)); });
+}
+
+/** A folder that is missing and sits above a held place (macOS: its first missing folder is denied, so nothing can make it from inside). */
+function missingAboveHeld(real: string, deps: Pick<RequestAccessDeps, "home" | "os">): boolean {
+  const os = deps.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  if (os !== "macos" || real === deps.home || existsAt(real)) return false;
+  let entries: ReturnType<typeof autoRunEntries> = [];
+  try { entries = autoRunEntries(os, deps.home, os === (process.platform === "darwin" ? "macos" : "linux") ? runLaterExtras(os, deps.home) : {}); } catch { return false; }
+  const r = real.toLowerCase();
+  const inside = entries.some((e) => { const p = e.path.toLowerCase(); return r === p || (!e.file && r.startsWith(`${p}/`)); });
+  return !inside && entries.some((e) => e.path.toLowerCase().startsWith(`${r}/`));
 }
 
 function fail(text: string): { text: string; isError: true } {
@@ -221,7 +235,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       if (folder !== undefined) {
         const real = resolveSessionPath(folder, ctx.paths.scratch, deps.home);
         // A start-up place or a folder tools are run from: no grant opens it, so no card is raised for one; the answer names the way that works.
-        if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return fail(heldPlaceAnswer(real));
+        if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return fail(missingAboveHeld(real, deps) ? `RequestAccess can't open this yet: ${missingFolderSentence(real)} Or run that one command again with dangerouslyDisableSandbox: true; the user approves it on its own card.` : heldPlaceAnswer(real));
         // A folder, or one not made yet: never a socket, a device or a file (`run/core.sock` is refused as MOSS's own
         // anyway; a socket is never connected to from the sandbox, whose network is denied).
         if (!folderOrNothing(real)) return fail(`${real} isn't a folder: RequestAccess gives shell commands write access to a folder.`);
