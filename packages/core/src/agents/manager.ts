@@ -69,7 +69,8 @@ import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
-import { runLaterByName } from "../fence/sandbox-settings";
+import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
+import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND } from "../contracts/agent-backend";
 import { titleWithName } from "../approvals/title-name";
 
@@ -882,6 +883,16 @@ export class AgentManager {
     return entry;
   }
 
+  /** Whether every path is inside the folders the agent's sandbox writes (`writable`: its policy's, or its root), by real
+   *  paths. Fails closed: false when they can't be worked out. */
+  #insideWriteRoots(e: Entry, paths: readonly string[]): boolean {
+    try {
+      const real = (p: string) => { try { return realpathSync.native(p); } catch { return p; } };
+      const roots = writable(agentPolicyOf(this.#o.fence.policy()), e.rootPath).map(real);
+      return paths.length > 0 && paths.every((p) => rootCovered(p, roots, hostOsOf()));
+    } catch { return false; }
+  }
+
   /** The level the session's permission requests are judged at: the stricter of its own (a routine's) and its
    *  computer's level now. A routine started at `automatic` drops with its computer (INT, #292 review S1): another
    *  computer's routine level, and this computer's own, count only when they aren't above the computer's (remote.ts). */
@@ -1429,8 +1440,12 @@ export class AgentManager {
     // bot holds the child's root (a grant covering it), asked now: a grant withdrawn mid-run cards again. Fails closed.
     // A built-in tool the in-process backend can't classify: a card every time, for every agent (never "other").
     const alwaysCard = ask.toolKind === UNCLASSIFIED_TOOL_KIND || (e.bot !== undefined && effect === "execute" && !this.#childCommandsHeld(e));
-    const req: ApprovalRequest & { pathsUnresolved?: boolean; pathsUnlisted?: boolean; cardAlways?: boolean } = {
+    // At accept edits a coding session's file edit is free only where its sandbox writes (the owner's ruling, 2026-12-01):
+    // a path outside those folders asks on a card (the broker, `outsideWriteRoots`). A bot's agent keeps what it had.
+    const outsideRoots = effect === "edit" && !unlisted && ask.paths.length > 0 && e.bot === undefined && this.#levelOf(e) === "accept-edits" && !this.#insideWriteRoots(e, ask.paths);
+    const req: ApprovalRequest & { pathsUnresolved?: boolean; pathsUnlisted?: boolean; cardAlways?: boolean; outsideWriteRoots?: boolean } = {
       ...(unlisted ? { pathsUnresolved: true, pathsUnlisted: true } : {}),
+      ...(outsideRoots ? { outsideWriteRoots: true } : {}),
       ...(alwaysCard ? { cardAlways: true } : {}),
       kind: "agent-permission",
       session: e.id,

@@ -91,7 +91,7 @@ function checked(policy: SandboxPolicy): SandboxPolicy {
 }
 
 /** The writable folders: the policy's, or the session's root where the policy names none (as moss-code does). */
-function writable(policy: SandboxPolicy, root: string): string[] {
+export function writable(policy: SandboxPolicy, root: string): string[] {
   return policy.allowWrite.length > 0 ? policy.allowWrite.map(trimEnd) : [root];
 }
 

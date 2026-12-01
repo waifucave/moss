@@ -864,6 +864,18 @@ export function botApprovalCheck(
         return { behavior: "allow", updatedInput: input };
       }
     }
+    // The file tools at accept edits write freely only where the bot's shell does (the owner's ruling, 2026-12-01; lane XC's
+    // finding of 11-30): a path outside the shell's drawn write roots (`shellRoots`: at this level the home's ordinary
+    // top-level folders, the temp and the bot's own folders, what `RequestAccess` granted) goes to the broker marked, and
+    // asks on a small card. The run-later places, the secret places, the MOSS home's fence and the held folders above
+    // (and the broker's own rules for them) keep what they had. Roots that can't be read: every path is outside.
+    if (builtin && BUILTIN_EFFECTS.get(tool) === "edit" && !req.pathsUnresolved && req.paths !== undefined && req.paths.length > 0 && opts.shellRoots !== undefined
+      && (ctx.level ?? opts.levelOf?.(ctx.computer)) === "accept-edits") {
+      let roots: string[] | undefined;
+      try { roots = opts.shellRoots(ctx).map(realFolder); } catch { roots = undefined; }
+      const os = hostOsOf();
+      if (roots === undefined || req.paths.some((p) => !rootCovered(p, roots!, os))) req.outsideWriteRoots = true;
+    }
     let decision: Awaited<ReturnType<typeof broker.request>> | undefined;
     try {
       decision = await broker.request(req, { signal: call.signal });
