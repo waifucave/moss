@@ -14,7 +14,6 @@ const NO_NETWORK: readonly RegExp[] = [
   /\b(?:ENOTFOUND|EAI_AGAIN)\b/,
   /no such host is known/i,
   /the remote name could not be resolved/i,
-  /unable to access '[^']*': (?:could not resolve|failed to connect)/i,
 ];
 /** Connection failures: not said of a line that names the command's own machine, where it is a service that is not running there. */
 const CONNECT: readonly RegExp[] = [
@@ -41,11 +40,16 @@ export function showsNoNetwork(output: string): boolean {
 }
 
 export const NO_NETWORK_HINT = "moss: this command ran in the sandbox, which has no network. If it needs one, ask to run this one command outside the sandbox.";
+/** For a session that cannot ask to leave the sandbox (a side thread, an agent, a coding session): it tells the person instead. */
+export const NO_NETWORK_TELL_HINT = "moss: this command ran in the sandbox, which has no network. Tell the person that this command needs the network.";
 
 /** The line for a failed Bash call, or undefined: only a command that ran in the sandbox (`dangerouslyDisableSandbox` not set), that
- *  failed, and whose output shows the network was missing. */
-export function noNetworkHint(toolInput: unknown, output: string, failed: boolean): string | undefined {
-  if (!failed) return undefined;
+ *  failed, and whose output shows the network was missing. `canAsk`: the session may ask to run one command outside the sandbox
+ *  (a bot's own conversation, `BOT_CONVERSATION_SANDBOX`); any other session is told to tell the person. `remote`: another
+ *  computer ran it, so no line. */
+export function noNetworkHint(toolInput: unknown, output: string, failed: boolean, canAsk = true, remote = false): string | undefined {
+  // A call another computer answered ran under that computer's own sandbox: nothing here is known of it.
+  if (!failed || remote) return undefined;
   if ((toolInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true) return undefined;
-  return showsNoNetwork(output) ? NO_NETWORK_HINT : undefined;
+  return showsNoNetwork(output) ? (canAsk ? NO_NETWORK_HINT : NO_NETWORK_TELL_HINT) : undefined;
 }

@@ -1425,3 +1425,46 @@ test("a first turn with no bundled plugin unlisted is not held", async () => {
     mcp.close();
   }
 }, 15_000);
+
+test("a bundled plugin switched off never costs the first turn its wait (its entry off, or its record disabled)", async () => {
+  for (const [label, entries, records] of [
+    ["entry off", [entry("moss/web", "web", { type: "host" }, "off")], {}],
+    ["record disabled", [entry("moss/web", "web", { type: "host" })], { "moss/web": { enabled: false, state: "off" } }],
+  ] as const) {
+    const registry = fakeRegistry([...entries], { "moss/web": "/nonexistent" }, {}, records as Record<string, Record<string, unknown>>);
+    const fake = fakeHost();
+    fake.gate((_p, server) => (server === "web" ? new Promise<void>((r) => setTimeout(r, 5_000)) : undefined));
+    const lines: string[] = [];
+    const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 10_000 });
+    try {
+      const t0 = Date.now();
+      await mcp.settled(5_000);
+      expect([label, Date.now() - t0 < 300]).toEqual([label, true]);
+      expect(lines.filter((l) => l.includes("first turn after the start"))).toEqual([]);
+    } finally {
+      mcp.close();
+    }
+  }
+}, 15_000);
+
+test("the first turn's own refresh failing is logged, never an unhandled rejection", async () => {
+  const registry = fakeRegistry([entry("moss/web", "web", { type: "host" })], { "moss/web": "/nonexistent" });
+  const fake = fakeHost();
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 10_000 });
+  const unhandled: unknown[] = [];
+  const on = (e: unknown) => { unhandled.push(e); };
+  process.on("unhandledRejection", on);
+  try {
+    (mcp as unknown as { refresh: () => Promise<void> }).refresh = () => Promise.reject(new Error("boom"));
+    const t0 = Date.now();
+    await mcp.settled(200);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(lines.filter((l) => l.includes("the first turn's listing failed: boom"))).toHaveLength(1);
+    expect(unhandled).toEqual([]);
+    expect(Date.now() - t0).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS + 1_500);
+  } finally {
+    process.off("unhandledRejection", on);
+    mcp.close();
+  }
+}, 15_000);

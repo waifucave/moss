@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { NO_NETWORK_HINT, noNetworkHint, showsNoNetwork } from "../../../src/runtime-sdk/turn-loop/network-hint";
+import { NO_NETWORK_HINT, NO_NETWORK_TELL_HINT, noNetworkHint, showsNoNetwork } from "../../../src/runtime-sdk/turn-loop/network-hint";
 
 const sandboxed = { command: "curl https://example.com" };
 
@@ -45,4 +45,22 @@ test("a command that did not fail, or already ran outside the sandbox, gets none
   expect(noNetworkHint({ ...sandboxed, dangerouslyDisableSandbox: true }, out, true)).toBeUndefined();
   expect(noNetworkHint({ ...sandboxed, dangerouslyDisableSandbox: false }, out, true)).toBe(NO_NETWORK_HINT);
   expect(noNetworkHint(undefined, out, true)).toBe(NO_NETWORK_HINT);
+});
+
+test("a git failure against the command's own machine gets no line; against a far host it does", () => {
+  expect(showsNoNetwork("fatal: unable to access 'http://localhost:3000/r.git/': Failed to connect to localhost port 3000 after 1 ms: Couldn't connect to server")).toBe(false);
+  expect(showsNoNetwork("fatal: unable to access 'http://127.0.0.1:8080/r.git/': Failed to connect to 127.0.0.1 port 8080: Connection refused")).toBe(false);
+  expect(showsNoNetwork("fatal: unable to access 'https://github.com/x/y.git/': Failed to connect to github.com port 443 after 3 ms")).toBe(true);
+  expect(showsNoNetwork("fatal: unable to access 'https://github.com/x/y.git/': Could not resolve host: github.com")).toBe(true);
+});
+
+test("a session that cannot ask to leave the sandbox is told to tell the person; another computer's call gets nothing", () => {
+  const out = "curl: (6) Could not resolve host: example.com";
+  expect(noNetworkHint(sandboxed, out, true, true)).toBe(NO_NETWORK_HINT);
+  const told = noNetworkHint(sandboxed, out, true, false);
+  expect(told).toBe(NO_NETWORK_TELL_HINT);
+  expect(told).toContain("Tell the person that this command needs the network");
+  expect(told).not.toContain("outside the sandbox");
+  expect(noNetworkHint(sandboxed, out, true, true, true)).toBeUndefined();
+  expect(noNetworkHint(sandboxed, out, true, false, true)).toBeUndefined();
 });

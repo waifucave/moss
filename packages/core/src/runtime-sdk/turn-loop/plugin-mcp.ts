@@ -819,7 +819,8 @@ export class PluginMcp {
     for (const { key, c } of served) {
       if (this.#listed.has(key) || this.#failed.has(key) || !this.#runsHere(key, c) || this.#notServed(key, c)) continue;
       const record = this.#o.registry.get(c.pluginId);
-      if (record === undefined || !isBundledMoss(record)) continue;
+      // A plugin switched off (or not running) lists nothing and never costs a turn its wait.
+      if (record === undefined || !isBundledMoss(record) || record.enabled === false) continue;
       out.push({ key, pluginId: c.pluginId });
     }
     return out;
@@ -829,7 +830,7 @@ export class PluginMcp {
   async #bundledFirstTurn(boundMs: number, signal?: AbortSignal): Promise<void> {
     if (this.#closed || boundMs <= 0 || this.#bundledUnlisted().length === 0) return;
     // A server not wanted yet (the first refresh has not run) starts listing now; one already listing is joined.
-    if (this.#bundledUnlisted().some(({ key }) => !this.#want.has(key))) void this.refresh();
+    if (this.#bundledUnlisted().some(({ key }) => !this.#want.has(key))) this.refresh().catch((err: unknown) => this.#o.log?.(`plugin MCP: the first turn's listing failed: ${err instanceof Error ? err.message : String(err)}`));
     let timer: ReturnType<typeof setTimeout> | undefined;
     let offs: Unsubscribe[] = [];
     await new Promise<void>((resolve) => {

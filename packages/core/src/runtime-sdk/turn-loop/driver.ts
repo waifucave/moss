@@ -1180,7 +1180,7 @@ export class BotSessionDriver implements SessionDriver {
       // Every way out but a call marked for the hand-off ends its turn in the line here, a throw included (the hook
       // fails closed and no PostToolUse of any kind comes for it: kept, the place would hold every later Bash call of
       // the round until the hook timeout). The hand-off ends a marked call's.
-      if (!this.#remoteCalls.has(callId)) this.#bashTurnDone(callId);
+      if (!remote) this.#bashTurnDone(callId);
     }
   }
 
@@ -1299,7 +1299,7 @@ export class BotSessionDriver implements SessionDriver {
     // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
-    const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true) : undefined].filter((l): l is string => l !== undefined);
+    const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined);
     const hint = lines.length > 0 ? lines.join("\n") : undefined;
     if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
     if (result === input.tool_response) return stop;
@@ -1326,13 +1326,13 @@ export class BotSessionDriver implements SessionDriver {
         const input = raw as ToolUseInput;
         this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
         this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
-        this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
+        const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
         // A failed Read of a copy: the runtime keeps its own error text (a failure's output can't be replaced), so the
         // model is told which file the copy stood for.
         const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
         if (copy === undefined) {
           const said = (raw as { error?: unknown }).error;
-          const lines = input.tool_name === "Bash" ? [this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true) : undefined].filter((l): l is string => l !== undefined) : [];
+          const lines = input.tool_name === "Bash" ? [this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
           const hint = lines.length > 0 ? lines.join("\n") : undefined;
           return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
         }
