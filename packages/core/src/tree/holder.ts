@@ -707,6 +707,7 @@ export class LocalHolder implements Holder {
     await this.#judge(call, treeCallBinding("tree.move", call.replace === true ? { from, to, replace: true } : { from, to }), "move", [src.real, dst.real]);
     if (!src.exists) throw new ContractError("not_found", `${from} doesn't exist`);
     const sameName = this.os !== "linux" && foldName(src.real, this.os) === foldName(dst.real, this.os);
+    let replacedEmptyDir: string | undefined;
     if (dst.exists && !sameName) {
       if (call.replace !== true) throw new ContractError("conflict", `${to} already exists`, { errno: "EEXIST" });
       // POSIX rename's replace: the same kind only; a folder only when empty (the OS's own rename checks that too).
@@ -718,7 +719,11 @@ export class LocalHolder implements Holder {
         const inside = await fsp.readdir(dst.real).catch((e) => { throw diskError(e, to); });
         if (inside.length > 0) throw new ContractError("invalid", `${to} isn't empty`, { errno: "ENOTEMPTY" });
         // Windows' rename never replaces a folder: the empty one goes first (not atomic there; it is empty).
-        if (this.os === "windows") await fsp.rmdir(dst.real).catch((e) => { throw diskError(e, to); });
+        if (this.os === "windows") {
+          await fsp.rmdir(dst.real).catch((e) => { throw diskError(e, to); });
+          // The rename below failing would leave the replaced folder gone: it is made again then (empty, as it was).
+          replacedEmptyDir = dst.real;
+        }
       }
       // Replacing a file with other names (a hard link) would change what the other names show: refused as a write is.
       if (!dstDir && dst.st !== undefined && dst.st.nlink > 1 && call.as.kind !== "user" && call.as.kind !== "core") {
@@ -731,6 +736,9 @@ export class LocalHolder implements Holder {
     await this.#mkdirs(dst.root, dirname(dst.real), to);
     try {
       await this.#rename(src, dst, from);
+    } catch (e) {
+      if (replacedEmptyDir !== undefined) await fsp.mkdir(replacedEmptyDir).catch(() => {});
+      throw e;
     } finally {
       this.changedAt(src.real);
       this.changedAt(dst.real);

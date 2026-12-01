@@ -1,7 +1,7 @@
 // The engine's live mounts (src/fence/live-mounts.ts, lane XC's slice c): no walker the engine depends on enters one,
 // and a file tool given a mount's real path goes to the computer that holds it.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitRunLaterPlaces } from "../../src/approvals/ordinary-paths";
@@ -26,6 +26,27 @@ describe("live mounts", () => {
     const r0 = m.revision;
     m.remove("/s/bot/home/Studio");
     expect([m.revision > r0, m.points()]).toEqual([true, []]);
+  });
+
+  test("a path that reaches a mount through a link, or (macOS) in another case, is still its tree path; nothing under the mount is looked at", () => {
+    if (process.platform === "win32") return;
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "live-mounts-")));
+    dirs.push(root);
+    const point = join(root, "scratch", "home", "Studio");
+    mkdirSync(point, { recursive: true });
+    symlinkSync(join(root, "scratch", "home"), join(root, "via"));
+    const m = new LiveMounts();
+    m.add({ point, computer: "Studio", session: "s1" });
+    const seen: string[] = [];
+    const fs = { lstat: (p: string) => (seen.push(p), (require("node:fs") as typeof import("node:fs")).lstatSync(p)), readlink: (p: string) => (require("node:fs") as typeof import("node:fs")).readlinkSync(p) };
+    expect(m.treePathOf(join(root, "via", "Studio", "a", "b.txt"), hostOs(), fs)).toBe("home/Studio/a/b.txt");
+    expect(seen.some((p) => p.startsWith(point))).toBe(false);
+    if (hostOs() === "macos") {
+      expect(m.treePathOf(join(root, "scratch", "HOME", "studio", "x"), "macos")).toBe("home/Studio/x");
+      expect(m.isPoint(join(root, "scratch", "home", "STUDIO"), "macos")).toBe(true);
+    }
+    expect(m.isPoint(join(root, "scratch", "home", "STUDIO"), "linux")).toBe(false);
+    expect(m.treePathOf(join(root, "scratch", "other.txt"), hostOs())).toBeUndefined();
   });
 
   test("the repository-config scan never enters a live mount point (a repo inside it is not looked at); without the mount, it is", () => {

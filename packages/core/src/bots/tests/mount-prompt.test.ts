@@ -11,6 +11,7 @@ describe("the other computers' files in the bot's prompt", () => {
     expect(line).toContain("`cd home/…` into another computer runs on that computer");
     expect(line).toContain("only in the folder that command was let write");
     expect(line).not.toContain("only `cp` and `mv` move files between computers");
+    expect(line).toContain("`cd home/<Computer>/x && git init`");
   });
 
   test("without one: as before, cp and mv carry files between computers", () => {
