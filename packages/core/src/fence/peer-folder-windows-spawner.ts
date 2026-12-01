@@ -18,7 +18,7 @@ import type { SpellingOptions } from "./spelling";
 import { minimalChildEnv } from "./win-sandbox";
 import { checkAfter, heldMatcher, idOf, judgeable, peerEndOf, recordStart, REAL_WIN_FS, verifyStart, type StartRecord, type WalkLimits, type WinFs } from "./peer-folder-windows";
 import { peerFence, type PeerWriteFolder } from "./peer-floor";
-import { closeToOthers } from "./win-close";
+import { closeToOthers, holdFolders } from "./win-close";
 import { PeerRoots } from "./peer-roots-windows";
 import type { MossFence } from "./fence";
 import { openedInFlight, rootGrantListeners, windowsDeps, winFencedSpawner } from "./win-fenced";
@@ -79,6 +79,8 @@ export interface QuarantineOptions {
   readonly fs?: WinFs;
   /** The call's write roots: a quarantine at a volume's root is refused when one of them is that root. */
   readonly writeRoots: readonly string[];
+  /** Holds folders open so none can be renamed (win-close.ts `holdFolders`; tests pass a fake): its release, or undefined. */
+  readonly holdOpen?: (paths: readonly string[]) => (() => void) | undefined;
 }
 
 /** The owner part of an SDDL string is the user, SYSTEM or Administrators (a parent another user made isn't). */
@@ -87,8 +89,10 @@ export function ownerTrusted(sddl: string, sid: string): boolean {
   return owner !== undefined && (owner.toUpperCase() === sid.toUpperCase() || (owner === "LA" && /-500$/.test(sid)) || ["SY", "BA", "S-1-5-18", "S-1-5-32-544"].includes(owner));
 }
 
-/** A quarantine and its check right before each rename: each level still the plain folder (the same object) it was. */
-export interface Quarantine { readonly qdir: string; readonly qok: () => string | undefined }
+/** A quarantine and its check right before each rename: each level still the plain folder (the same object) it was.
+ *  `hold` (the drive-root one): its folders held open for the whole after-walk so none can be renamed in the instant
+ *  between `qok` and a rename; the release, or why they can't be held (nothing is then moved there). */
+export interface Quarantine { readonly qdir: string; readonly qok: () => string | undefined; readonly hold?: () => (() => void) | { why: string } }
 
 /** Makes the folders from `base` (which must be a plain folder on `dev`) down to `q`, never through a link; their ids. */
 function plainChain(base: string, q: string, dev: bigint, fs: WinFs): { ids: [string, string][] } | { why: string } {
@@ -142,7 +146,17 @@ export async function quarantineFor(folder: string, dev: bigint, o: QuarantineOp
   const sys32 = win32.join(o.systemRoot, "System32");
   const icacls = win32.join(sys32, "icacls.exe");
   let b = fs.lstat(base);
-  if (b === undefined) { try { fs.mkdir(base); } catch { /* checked below */ } b = fs.lstat(base); }
+  if (b === undefined) {
+    try { fs.mkdir(base); } catch { /* checked below */ }
+    b = fs.lstat(base);
+    // Only on the folder this engine just made: a protected access list (no entry inherited from the drive's root, whose
+    // Authenticated Users may change any folder made there, rename included). The person, SYSTEM and Administrators in
+    // full; every signed-in account may list it and make its own `<SID>` folder in it (this folder only), never more.
+    if (b !== undefined && b.kind === "folder") {
+      const g = await o.exec([icacls, base, "/inheritance:r", "/grant:r", `*${o.sid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-11:(RX,AD)"], { timeoutMs: 30_000 });
+      if (g.code !== 0) return { why: `${base}'s access list couldn't be set (icacls exit ${g.code})` };
+    }
+  }
   if (b === undefined || b.kind !== "folder") return { why: `${base} isn't a plain folder` };
   let st = fs.lstat(q);
   if (st === undefined) {
@@ -163,7 +177,19 @@ export async function quarantineFor(folder: string, dev: bigint, o: QuarantineOp
   if (qSddl === undefined || !quarantineSddlOk(qSddl, o.sid)) return { why: `${q} isn't MOSS's own (made by someone else first, or changed), so it isn't used` };
   const b2 = fs.lstat(base), q2 = fs.lstat(q);
   if (b2 === undefined || q2 === undefined || idOf(b2) !== idOf(b) || idOf(q2) !== idOf(st)) return { why: `${q} changed while it was checked` };
-  return { qdir: q, qok: recheck([[base, idOf(b)], [q, idOf(st)]], fs) };
+  const qok = recheck([[base, idOf(b)], [q, idOf(st)]], fs);
+  const holdOpen = o.holdOpen ?? (process.platform === "win32" ? holdFolders : undefined);
+  return {
+    qdir: q, qok,
+    hold: () => {
+      const release = holdOpen?.([base, q]);
+      if (release === undefined) return { why: `${q} couldn't be held open for the check` };
+      // Held now: checked once more, so the held objects are the ones the checks read.
+      const bad = qok();
+      if (bad !== undefined) { release(); return { why: bad }; }
+      return release;
+    },
+  };
 }
 
 export interface PeerFolderWindowsOptions {
@@ -228,7 +254,7 @@ export const computerOf = (c: Caller, computerName?: (device: string) => string 
 
 /** The person's notice when an after-walk moved something aside (the security reviewer's item 3): MOSS's fixed words; the
  *  computer, the folder and where it went only in `where`. */
-export const PEER_FOLDER_MOVED_TEXT = "A command from another computer made names in this folder that MOSS holds (a repository, editor or tool settings, a link, a second name for a file). MOSS moved them into its quarantine, with anything of yours given such a name while it ran. Only you and the system can open them there, so you can look at them or move them back yourself. Check before you use the folder.";
+export const PEER_FOLDER_MOVED_TEXT = "A command from another computer made names in this folder that MOSS holds (a repository, tool settings, a link, a second name for a file). MOSS moved them, and anything of yours given such a name meanwhile, into its quarantine, which only you and the system can open. They can run code when you use the folder (git hooks, editor tasks, direnv): move back only what you recognise and have looked at.";
 
 /** At most one moved-aside notice per folder in this window (the executor's `HOLDER_NOTICE_WINDOW_MS`, the same hour): a
  *  peer can't raise one per command. The engine's log line is written every time. */
@@ -263,7 +289,14 @@ export function peerFolderSpawnerWindows(o: PeerFolderWindowsOptions): FencedSpa
         const res = await o.inner({ root: folder, stamped: ready.start.stamped, verify: () => verifyStart(ready.start, fs) }).run(r);
         if (res.kind === "refused") return res;
         const close = o.close ?? (process.platform === "win32" && o.quarantine.sid !== null ? ((p: string) => closeToOthers(p, o.quarantine.sid!)) : undefined);
-        const after = checkAfter(ready.start, { qdir: ready.q.qdir, qok: ready.q.qok, tempRoot: o.root, ...(close === undefined ? {} : { close }), ...(o.fs ? { fs: o.fs } : {}), ...(o.limits ?? {}) });
+        // The drive-root quarantine held open for the whole walk (none of its folders can be renamed meanwhile); when it
+        // can't be, nothing is moved there (each move is refused, and the folder goes unchecked).
+        const hold = ready.q.hold?.();
+        const qok = hold !== undefined && typeof hold !== "function" ? () => hold.why : ready.q.qok;
+        let after: ReturnType<typeof checkAfter>;
+        try {
+          after = checkAfter(ready.start, { qdir: ready.q.qdir, qok, tempRoot: o.root, ...(close === undefined ? {} : { close }), ...(o.fs ? { fs: o.fs } : {}), ...(o.limits ?? {}) });
+        } finally { if (typeof hold === "function") hold(); }
         if (after.moved.length > 0) {
           const at = (o.now ?? Date.now)(), key = folder.toLowerCase(), last = o.noticed?.get(key);
           const due = last === undefined || at - last >= MOVED_NOTICE_WINDOW_MS;

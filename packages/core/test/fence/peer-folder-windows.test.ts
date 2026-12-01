@@ -1,7 +1,7 @@
 // The Windows peer folder's walks (lane PW, docs/windows-peer-folder.md §2, §3, §3b), on an in-memory Windows file system:
 // every fail-closed branch of the start record and the after-walk, and the move aside.
 import { describe, expect, test } from "bun:test";
-import { checkAfter, heldMatcher, MOVE_CAP, moveAside, peerEndOf, recordStart, verifyStart, type HeldMatcher, type StartRecord } from "../../src/fence/peer-folder-windows";
+import { AFTER_TIME_BUDGET_MS, checkAfter, heldMatcher, MOVE_CAP, moveAside, peerEndOf, recordStart, verifyStart, type HeldMatcher, type StartRecord } from "../../src/fence/peer-folder-windows";
 import { FakeWinFs } from "./win-fake-fs";
 
 const ROOT = "C:\\Users\\me\\proj";
@@ -287,6 +287,72 @@ describe("the after-walk (§2.3, §3)", () => {
 
   // The reviewer's case at a cap of 50 (cap + 1 junctions, then the held names): the same code as at MOVE_CAP's 10,000, which
   // the in-memory file system walks in about a minute.
+  // The security reviewer's item 1: a hard link judged by the file's identity first, and its names against the root's final
+  // path. `moveCap: 0` proves each is moved first and uncounted (a bulk move would be refused at once).
+  const startAt = (root: string, fs: FakeWinFs): StartRecord => {
+    const m = heldMatcher(root, [`${root}\\**\\*.[gG][iI][tT]`, `${root}\\**\\.[eE][nN][vV][rR][cC]`]);
+    if ("why" in m) throw new Error(m.why);
+    const r = recordStart(root, m, fs);
+    if ("why" in r) throw new Error(r.why);
+    return r;
+  };
+  const REAL = "C:\\Users\\me\\real\\proj";
+  const realWorld = () => new FakeWinFs().mkdirp(Q).file(`${REAL}\\.envrc`).file(`${REAL}\\repo\\.git\\HEAD`).file(`${REAL}\\src\\a.ts`);
+
+  test("a folder granted through a junction: other names come back on the real path; held ones go first, in-tree ones stay", () => {
+    const fs = realWorld().link("C:\\Users\\me\\jl", "C:\\Users\\me\\real");
+    const root = "C:\\Users\\me\\jl\\proj";
+    const s = startAt(root, fs);
+    expect(s.final).toBe(REAL);
+    fs.hardlink(`${REAL}\\x-head`, `${REAL}\\repo\\.git\\HEAD`);
+    fs.hardlink(`${REAL}\\x-env`, `${REAL}\\.envrc`);
+    fs.hardlink(`${REAL}\\src\\b.ts`, `${REAL}\\src\\a.ts`);
+    const a = checkAfter(s, { qdir: Q, fs, moveCap: 0 });
+    expect(a.moved.map((m) => [m.path, m.why]).sort()).toEqual([
+      [`${root}\\x-env`, `a hard link to ${root}\\.envrc`],
+      [`${root}\\x-head`, `a hard link to ${REAL}\\repo\\.git\\HEAD, a held name`],
+    ]);
+    expect(a.unchecked).toEqual([]);
+    expect(fs.exists(`${REAL}\\src\\b.ts`)).toBe(true);
+  });
+
+  test("a folder granted by its 8.3 spelling: the names (long) are matched against the final path", () => {
+    const fs = realWorld().short("C:\\Users\\me\\real\\PROJ~1", REAL);
+    const root = "C:\\Users\\me\\real\\PROJ~1";
+    const s = startAt(root, fs);
+    expect(s.final).toBe(REAL);
+    fs.hardlink(`${REAL}\\x-head`, `${REAL}\\repo\\.git\\HEAD`);
+    fs.hardlink(`${REAL}\\src\\b.ts`, `${REAL}\\src\\a.ts`);
+    const a = checkAfter(s, { qdir: Q, fs, moveCap: 0 });
+    expect(a.moved.map((m) => m.path)).toEqual([`${root}\\x-head`]);
+    expect(a.unchecked).toEqual([]);
+    expect(fs.exists(`${REAL}\\src\\b.ts`)).toBe(true);
+  });
+
+  test("a held folder renamed during the run (.git to g2): a new name for a file in it is held by the folder's identity", () => {
+    const fs = world();
+    const s = start(fs);
+    fs.rename(`${ROOT}\\repo\\.git`, `${ROOT}\\repo\\g2`);
+    fs.hardlink(`${ROOT}\\x`, `${ROOT}\\repo\\g2\\hooks\\pre-commit.sample`);
+    const a = checkAfter(s, { qdir: Q, fs, moveCap: 0 });
+    expect(a.moved.map((m) => [m.path, m.why])).toEqual([[`${ROOT}\\x`, `a hard link to ${ROOT}\\repo\\g2\\hooks\\pre-commit.sample, in ${ROOT}\\repo\\.git (held, now at ${ROOT}\\repo\\g2)`]]);
+    expect(a.unchecked).toEqual([]);
+  });
+
+  // The security reviewer's item 3: the uncounted kinds have a time budget instead of a cap.
+  test("past the after-walk's time budget: the walk stops, the folder goes unchecked, what is left stays (it blocks later calls)", () => {
+    expect(AFTER_TIME_BUDGET_MS).toBe(120_000);
+    const fs = world();
+    const s = start(fs);
+    for (let i = 0; i < 20; i++) fs.file(`${ROOT}\\n${i}\\.envrc`);
+    let t = 0;
+    // Each move takes 30 ms on this clock: past the 100 ms budget the moves stop after the fourth.
+    const a = checkAfter(s, { qdir: Q, fs, timeBudgetMs: 100, now: () => t, close: () => { t += 30; return undefined; } });
+    expect(a.moved.length).toBe(4);
+    expect(fs.exists(`${ROOT}\\n19\\.envrc`) || fs.exists(`${ROOT}\\n0\\.envrc`)).toBe(true);
+    expect(a.unchecked).toEqual([expect.stringContaining("took longer than 0 s")]);
+  });
+
   test("cap + 1 junctions, then a planted hook and .vscode\\tasks.json: the held names go first and never count against the cap", () => {
     const CAP = 50;
     expect(MOVE_CAP).toBe(10_000);

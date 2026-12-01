@@ -13,6 +13,8 @@ export class FakeWinFs implements WinFs {
   /** Paths whose listing fails (a folder closed to the person), and paths whose lstat fails. */
   readonly unlistable = new Set<string>();
   readonly unstatable = new Set<string>();
+  /** 8.3 spellings: a short path (folded) to the long one it names. */
+  readonly shortNames = new Map<string, string>();
   /** Files whose names can't be read (`names` gives undefined). */
   readonly unnamed = new Set<string>();
   /** A rename that throws (with this code) for these sources. */
@@ -26,9 +28,16 @@ export class FakeWinFs implements WinFs {
   #put(p: string, node: Inode): void { this.entries.set(fold(p), { path: win32.normalize(p), node }); }
   #node(kind: WinEntry["kind"], dev = this.dev, target?: string): Inode { this.#next += 1n; return { ino: this.#next, kind, dev, ...(target ? { target } : {}) }; }
 
+  /** A short spelling's long path. */
+  short(shortPath: string, longPath: string): this { this.shortNames.set(fold(shortPath), win32.normalize(longPath)); return this; }
+  #canon(p: string): string {
+    const f = fold(p);
+    for (const [s, l] of this.shortNames) if (f === s || f.startsWith(`${s}\\`)) return l + win32.normalize(p).slice(s.length);
+    return win32.normalize(p);
+  }
   /** The path with every link on the way (not the last name) replaced by its target. */
   #resolve(p: string): string | undefined {
-    const parts = win32.normalize(p).split("\\").filter((x) => x !== "");
+    const parts = this.#canon(p).split("\\").filter((x) => x !== "");
     let at = `${parts[0]}\\`;
     for (let i = 1; i < parts.length; i++) {
       const next = win32.join(at, parts[i]!);
@@ -76,7 +85,19 @@ export class FakeWinFs implements WinFs {
     if (self === undefined || self.node.kind !== "folder") return undefined;
     return [...this.entries.values()].filter((e) => fold(win32.dirname(e.path)) === fold(dir!) && fold(e.path) !== fold(dir!)).map((e) => ({ name: win32.basename(e.path), kind: e.node.kind }));
   }
-  rename(from: string, to: string): void {
+  /** The path with every link (the last name too) resolved, in its stored spelling. */
+  finalPath(p: string): string | undefined {
+    let r = this.#resolve(p);
+    for (let i = 0; r !== undefined && i < 8; i++) {
+      const e = this.entries.get(fold(r));
+      if (e === undefined) return undefined;
+      if (e.node.kind !== "link") return e.path;
+      r = this.#resolve(e.node.target!);
+    }
+    return undefined;
+  }
+  rename(rawFrom: string, rawTo: string): void {
+    const from = this.#resolve(rawFrom) ?? rawFrom, to = this.#resolve(rawTo) ?? rawTo;
     const code = this.failRename.get(fold(from));
     if (code !== undefined) throw Object.assign(new Error(code), { code });
     const src = fold(from);
@@ -89,7 +110,8 @@ export class FakeWinFs implements WinFs {
       this.#put(moved, e.node);
     }
   }
-  mkdir(p: string): void {
+  mkdir(raw: string): void {
+    const p = this.#resolve(raw) ?? raw;
     if (this.entries.has(fold(p))) throw Object.assign(new Error("EEXIST"), { code: "EEXIST" });
     if (!this.entries.has(fold(win32.dirname(p)))) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     this.#put(p, this.#node("folder"));

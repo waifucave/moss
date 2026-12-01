@@ -96,6 +96,9 @@ function nameLibs() {
     FindFirstFileNameW: { args: ["ptr", "u32", "ptr", "ptr"], returns: "u64" },
     FindNextFileNameW: { args: ["u64", "ptr", "ptr"], returns: "i32" },
     FindClose: { args: ["u64"], returns: "i32" },
+    CreateFileW: { args: ["ptr", "u32", "u32", "ptr", "u32", "u32", "ptr"], returns: "u64" },
+    GetFinalPathNameByHandleW: { args: ["u64", "ptr", "u32", "u32"], returns: "u32" },
+    CloseHandle: { args: ["u64"], returns: "i32" },
   });
 }
 
@@ -105,19 +108,40 @@ const NAME_CHARS = 32_768;
 const wide = (s: string) => Buffer.from(`${s}\0`, "utf16le");
 const unwide = (b: Buffer) => { const s = b.toString("utf16le"); const z = s.indexOf("\0"); return z === -1 ? s : s.slice(0, z); };
 
-/** Every name of the file at `path` (a drive-letter path), full paths on its volume; undefined when they can't be read
- *  (the caller then fails closed). The cost: one volume lookup, one open of the name list, one call per further name. */
-export function fileNames(path: string): string[] | undefined {
-  if (!/^[A-Za-z]:\\/.test(path)) return undefined;
+const longName = (p: string) => (p.startsWith("\\\\?\\") ? p : `\\\\?\\${p}`);
+
+/** `path` as its volume names it (`GetFinalPathNameByHandleW`, normalized, with its drive letter): links on the way, an
+ *  8.3 spelling and a `\\?\` prefix resolved. Undefined when it can't be read or isn't on a lettered drive. */
+export function finalPathOf(path: string): string | undefined {
   const l = nameLibs();
   if (l === null) return undefined;
+  const h = BigInt(l.CreateFileW!(ffiPtr(wide(longName(path))), 0x80 /* FILE_READ_ATTRIBUTES */, 7, null, 3, FLAGS.BACKUP_SEMANTICS, null) as bigint | number);
+  if (h === 0n || h === 0xffff_ffff_ffff_ffffn) return undefined;
+  try {
+    const buf = Buffer.alloc(2 * NAME_CHARS);
+    const n = l.GetFinalPathNameByHandleW!(h, ffiPtr(buf), NAME_CHARS, 0) as number;
+    if (n === 0 || n >= NAME_CHARS) return undefined;
+    const got = unwide(buf);
+    const plain = got.startsWith("\\\\?\\") ? got.slice(4) : got;
+    return /^[A-Za-z]:\\/.test(plain) ? plain : undefined;
+  } finally { l.CloseHandle!(h); }
+}
+
+/** Every name of the file at `path`, full paths on its volume as the volume names them (its final path's drive);
+ *  undefined when they can't be read (the caller then fails closed). The cost: one open for its final path, one volume
+ *  lookup, one open of the name list, one call per further name. */
+export function fileNames(path: string): string[] | undefined {
+  const l = nameLibs();
+  if (l === null) return undefined;
+  const real = finalPathOf(path);
+  if (real === undefined) return undefined;
   const vol = Buffer.alloc(2 * 1024);
-  if (l.GetVolumePathNameW!(ffiPtr(wide(path)), ffiPtr(vol), 1024) === 0) return undefined;
+  if (l.GetVolumePathNameW!(ffiPtr(wide(real)), ffiPtr(vol), 1024) === 0) return undefined;
   const root = unwide(vol).replace(/\\+$/, "");
   if (!/^[A-Za-z]:/.test(root)) return undefined;
   const buf = Buffer.alloc(2 * NAME_CHARS);
   const len = new Uint32Array([NAME_CHARS]);
-  const h = BigInt(l.FindFirstFileNameW!(ffiPtr(wide(`\\\\?\\${path}`)), 0, ffiPtr(len), ffiPtr(buf)) as bigint | number);
+  const h = BigInt(l.FindFirstFileNameW!(ffiPtr(wide(longName(real))), 0, ffiPtr(len), ffiPtr(buf)) as bigint | number);
   if (h === 0n || h === 0xffff_ffff_ffff_ffffn) return undefined;
   const out: string[] = [];
   try {
@@ -132,4 +156,21 @@ export function fileNames(path: string): string[] | undefined {
     }
   } finally { l.FindClose!(h); }
   return out;
+}
+
+/** Opens each folder ITSELF (never through a link) and keeps it open WITHOUT `FILE_SHARE_DELETE`, so no account can rename
+ *  or remove it while the handles are held (the drive-root quarantine during an after-walk: the security reviewer's item
+ *  2). Entries renamed INTO it still go in (that opens the folder to add a file, which the sharing allows). The release, or
+ *  undefined when one can't be opened (none is then held). */
+export function holdFolders(paths: readonly string[]): (() => void) | undefined {
+  const l = nameLibs();
+  if (l === null) return undefined;
+  const held: bigint[] = [];
+  const release = () => { for (const h of held.splice(0)) l.CloseHandle!(h); };
+  for (const p of paths) {
+    const h = BigInt(l.CreateFileW!(ffiPtr(wide(longName(p))), 0x80 /* FILE_READ_ATTRIBUTES */, 3 /* READ | WRITE, never DELETE */, null, 3, FLAGS.BACKUP_SEMANTICS | FLAGS.OPEN_REPARSE_POINT, null) as bigint | number);
+    if (h === 0n || h === 0xffff_ffff_ffff_ffffn) { release(); return undefined; }
+    held.push(h);
+  }
+  return release;
 }

@@ -296,3 +296,17 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
   - What is moved aside is closed to the PERSON and SYSTEM (`closedSddl`), so the person opens it, or moves it back,
     without elevation; the notice says so in plain words. One `peer-folder-moved-aside` per folder per hour, as the
     holder's notice; the engine's log line every time.
+- **After the security reviewer's second reading (lane PW):**
+  - A hard link is judged by the file's IDENTITY first: a held file, or another name whose folder on the way is a held
+    one (`.git` renamed to `g2` during the run), is held, moved first and uncounted, whatever the spelling. The other
+    names are compared with the root's final path too (`GetFinalPathNameByHandleW`, kept in the start record), so a root
+    granted through a junction, by an 8.3 spelling or with `\\?\` doesn't read the tree's own names as outside it.
+  - The drive-root quarantine's two folders are held open without `FILE_SHARE_DELETE` for the whole after-walk (and
+    checked again once held), so neither can be renamed between `qok` and a rename; the base the engine makes gets a
+    protected access list (the person, SYSTEM and Administrators in full; signed-in accounts list it and make their own
+    `<SID>` folder, this folder only).
+  - The after-walk has a time budget, `AFTER_TIME_BUDGET_MS` (two minutes, the default time a command gets): past it the
+    walk stops and the folder goes on the unchecked list, which blocks later calls from other computers and tells the
+    person. The uncounted kinds keep no count cap.
+  - The notice says what was moved can run code when the folder is used (git hooks, editor tasks, direnv): move back only
+    what you recognise and have looked at.
