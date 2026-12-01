@@ -215,6 +215,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       // and the folder it runs in, when the service gave it (step 3b) and it is still that folder now.
       let peerRoot: string | undefined;
       let note: string | undefined = ctx.write !== undefined && "why" in ctx.write ? ctx.write.why : undefined;
+      let ready: ReturnType<typeof prepare> | undefined;
       try {
         let spawner = o.spawner;
         let tmp: string | undefined;
@@ -223,7 +224,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
           const parent = peerFolderParent(o.temp, o.mossHome);
           mkdirNoLinks(parent);
           peerRoot = mkdtempSync(join(parent, "peer-"));
-          const ready = wants === undefined ? undefined : prepare(wants);
+          ready = wants === undefined ? undefined : prepare(wants);
           if (ready !== undefined && "why" in ready) note = ready.why;
           const folder = ready !== undefined && "folder" in ready ? ready.folder : undefined;
           spawner = folder === undefined ? o.peerSpawner(peerRoot) : o.peerSpawner(peerRoot, folder);
@@ -240,7 +241,10 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       // The sandbox's own word on the run's end (what it moved aside, a folder it couldn't fully check) joins the note,
       // never the command's output: a command can't print it, and its output can't push it out.
       const runNote = r.kind !== "refused" ? r.note : undefined;
-      const allNotes = [note, runNote].filter((n): n is string => n !== undefined && n.length > 0).join("\n");
+      // The folder granted is the one the command started in, never more (the owner's ruling, kept narrow): a command
+      // that met a refused write is told which folder that was, and how to ask for another one.
+      const granted = ready !== undefined && "folder" in ready && r.kind === "exited" && r.code !== 0 && WRITE_REFUSED.test(r.stderr) ? grantedOnlyNote(ctx.treeCwd) : undefined;
+      const allNotes = [note, runNote, granted].filter((n): n is string => n !== undefined && n.length > 0).join("\n");
       const noted = allNotes.length === 0 ? {} : { note: allNotes };
       if (r.kind === "refused") return { output: { error: `refused: ${r.reason}`, ...noted }, isError: true };
       // A peer's folder the end couldn't fully check, or a path in it it couldn't move aside: the PERSON here is told (the
@@ -260,4 +264,15 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       if (r.kind === "timeout") return { output: { stdout: r.stdout, stderr, code: null, timedOut: true, aborted: ctx.signal.aborted, ...noted }, isError: true };
       return { output: { stdout: r.stdout, stderr, code: r.code, aborted: ctx.signal.aborted, ...noted, ...(notClean ? { notClean: true } : {}) }, isError: r.code !== 0 || ctx.signal.aborted || notClean };
   }
+}
+
+/** What a sandbox says of a write it refused (Seatbelt and most tools: "Operation not permitted"; bubblewrap's
+ *  read-only binds: "Read-only file system"; a file's own mode or Windows: "Permission denied", "Access is denied"). */
+export const WRITE_REFUSED = /Operation not permitted|Read-only file system|Permission denied|Access is denied/i;
+
+/** The line a peer's command gets when a write it tried was refused while it had its folder: which folder the card's
+ *  yes granted (the one it started in, by its tree path) and how to ask for another (a command started in that one,
+ *  which raises this computer's card for it). No folder is ever widened on its own. */
+export function grantedOnlyNote(treeCwd: string): string {
+  return `This command could write only in ${treeCwd}, the folder it was started in (never a .git or a setting that runs later there); a write anywhere else is refused. To write in another folder, start a command in that folder (cd <that folder> && …): this computer then asks for that folder.`;
 }

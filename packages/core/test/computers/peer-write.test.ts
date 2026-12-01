@@ -5,11 +5,11 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { createHash } from "node:crypto";
 import { callCardRenderer } from "../../src/computers/call-cards";
-import { fencedExecutor } from "../../src/computers/fenced-executor";
+import { fencedExecutor, grantedOnlyNote } from "../../src/computers/fenced-executor";
 import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { filterOf } from "../../src/fence/macos-profile";
@@ -267,7 +267,7 @@ async function pair(o: { level: Level; reviewer?: PeerReviewer; deny?: boolean; 
   const project = realpathSync.native(join(beta.home, "Projects", "app"));
   const ctx = { session: "s_alpha", sessionKind: "bot" as const, cwd: "home/Studio" };
   let n = 0;
-  const run = (command: string) => studio.node.tools.run("Bash", { command: `cd home/Beta/Projects/app && ${command}` }, { ...ctx, callId: `c${++n}` });
+  const run = (command: string, folder = "home/Beta/Projects/app") => studio.node.tools.run("Bash", { command: `cd ${folder} && ${command}` }, { ...ctx, callId: `c${++n}` });
   return { phone, got, reviewed, run, project };
 }
 
@@ -301,7 +301,23 @@ describe("on the tree service: the read-only rule, the card for the folder, auto
   test("the card for a command says what a yes does now", () => {
     const render = callCardRenderer((t) => createHash("sha256").update(t).digest("hex"));
     const card = render({ computer: "Beta", method: "tool.run", params: { tool: "Bash", input: { command: "npm install", cwd: "home/Beta/Projects/app" } } });
-    expect(JSON.stringify(card?.fields.what)).toContain("Run this command? It can change files in the folder below, but never its .git or settings that run later.");
+    expect(JSON.stringify(card?.fields.what)).toContain("Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later.");
+  });
+
+  test("the owner's ruling: the grant stays the folder the command starts in; the parent is asked for by starting a command there, with a card naming it", async () => {
+    if (process.platform === "win32") return;
+    const { phone, got, run, project } = await pair({ level: "ask-risky", reviewer: async () => "risky" });
+    expect((await run("npm install")).isError).toBe(false);
+    expect(got.at(-1)).toEqual({ folder: project });
+    // The parent: its own card, naming exactly the parent, and its yes gives the parent alone.
+    expect((await run("npm install", "home/Beta/Projects")).isError).toBe(false);
+    expect(phone.shown.map((c) => c.method)).toEqual(["tool.run", "tool.run"]);
+    expect(got.at(-1)).toEqual({ folder: dirname(project) });
+    // The holder's own card for that call names exactly the folder it opens: the parent, not the folder inside it.
+    const render = callCardRenderer((t) => createHash("sha256").update(t).digest("hex"));
+    const paths = JSON.stringify(render({ computer: "Beta", method: "tool.run", params: { tool: "Bash", input: { command: "npm install", cwd: "home/Beta/Projects" } } })?.fields.paths);
+    expect(paths).toContain('"home/Beta/Projects"');
+    expect(paths).not.toContain("home/Beta/Projects/app");
   });
 
   test("ask for risky actions: the person's no to the folder's card runs nothing", async () => {
@@ -410,6 +426,20 @@ darwinDescribe("a peer's command writing its folder on the real fenced process (
     expect(readFileSync(join(w.home, ".zshrc"), "utf8")).toBe("ORIGINAL-RC\n");
     // A planted .git made by a rename into place is refused too: `staged` stays as it was.
     expect(existsSync(join(w.project, "bare.git"))).toBe(false);
+  });
+
+  test("a write outside the folder it started in: refused, and the result says which folder was granted and how to ask for another", async () => {
+    const w = world();
+    const e = exec(w);
+    const outside = join(dirname(w.project), "beside.txt");
+    const r = await e.run("Bash", { command: `echo x > ${JSON.stringify(outside)}` }, ctxOf(w.project, { folder: w.project }));
+    expect(r.isError).toBe(true);
+    expect(existsSync(outside)).toBe(false);
+    expect((r.output as { note?: string }).note).toContain(grantedOnlyNote("home/Beta/Projects/app"));
+    expect(grantedOnlyNote("home/Beta/Projects/app")).toBe("This command could write only in home/Beta/Projects/app, the folder it was started in (never a .git or a setting that runs later there); a write anywhere else is refused. To write in another folder, start a command in that folder (cd <that folder> && …): this computer then asks for that folder.");
+    // A write that went through says nothing of it.
+    const ok = await e.run("Bash", { command: "echo x > in.txt" }, ctxOf(w.project, { folder: w.project }));
+    expect((ok.output as { note?: string }).note ?? "").not.toContain("could write only");
   });
 
   test("the folder itself can't be renamed away, and a secret isn't read; a folder that moved meanwhile gives no access", async () => {

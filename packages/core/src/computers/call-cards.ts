@@ -147,7 +147,7 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
       if (p.tool === "Bash" && typeof input.command === "string") {
         return { kind: "tool", fields: {
           // A yes lets the command write the folder it runs in (lane XC step 3b, fence/peer-floor.ts), the card says so.
-          title: text("Run a command from another computer"), what: text("Run this command? It can change files in the folder below, but never its .git or settings that run later."), computer: on,
+          title: text("Run a command from another computer"), what: text("Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later."), computer: on,
           ...codeOr(input.command, "Command"), ...(typeof input.cwd === "string" ? { paths: pathsField([input.cwd]) } : {}),
         } };
       }
