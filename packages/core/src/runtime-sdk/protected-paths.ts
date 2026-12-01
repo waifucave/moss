@@ -145,6 +145,36 @@ function targetSpellings(path: string, cwd: string): string[] {
 }
 
 /**
+ * The MOSS home is MOSS's own folder: a session's write-class tools (Write, Edit, NotebookEdit, and the rest
+ * `WRITE_CLASS_TOOL_NAMES` names) write nothing in it but the session's own places (`own`: its outputs folder, its own
+ * project keys' memory folders, a working directory of its own inside the home), at every level and from every working
+ * directory (lane XC's trace: before this, at fully automatic a Write reached `levels/`, `plugins-state/`,
+ * `connectors/`, `devices/`, `credentials/`, `user-layers/`, `transcripts/` and every bot's folder). The protected
+ * kinds (`protected`: skills, commands, rules, output styles, MOSS.md) are left to their card
+ * (`protectedWriteDecision`). Judged on every spelling of the target (literal, links resolved, case folded) against
+ * every spelling of the home; a target that can't be judged is refused. Returns the refusal, or `undefined`.
+ */
+export function homeWriteDenial(toolName: string, input: unknown, ctx: { home: string; cwd?: string; own: readonly string[]; protected: readonly string[] }): string | undefined {
+  if (!WRITE_CLASS_TOOL_NAMES.has(toolName)) return undefined;
+  const homes = spellings(ctx.home);
+  const own = ctx.own.flatMap((o) => spellings(o));
+  const { dirs, files } = targetsOf(ctx.protected);
+  const prot = [...dirs.flatMap((d) => spellings(d)).map((d) => ({ d, dir: true })), ...files.flatMap((f) => spellings(f)).map((d) => ({ d, dir: false }))];
+  const under = (t: string, d: string) => t === d || t.startsWith(`${d}/`);
+  for (const p of writeTargetPathsIn(input)) {
+    for (const t of targetSpellings(p, ctx.cwd ?? "")) {
+      if (t === UNJUDGEABLE) return `${toolName} was not run — ${p} is a spelling that can't be judged against MOSS's own folder, so it is refused.`;
+      if (!homes.some((h) => under(t, h))) continue;
+      if (own.some((o) => under(t, o))) continue;
+      if (prot.some(({ d, dir }) => (dir ? under(t, d) : t === d))) continue;
+      const mine = ctx.own.length === 0 ? "nothing" : ctx.own.join(", ");
+      return `${toolName} was not run — ${p} is inside MOSS's own folder (${ctx.home}), which this session's tools don't write; there it may write only ${mine}.`;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Spec §7.1's `sdk/projects/**` row, hook half: the runtimes' transcript store is written by the runtimes
  * only — a write-class tool naming anything at or under `<home>/sdk/projects` is denied in every mode and
  * under every policy, EXCEPT `<home>/sdk/projects/<key>/memory/**` (the MEMDIR the model maintains with

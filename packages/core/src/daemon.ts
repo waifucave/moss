@@ -294,7 +294,7 @@ import { MigrationCRefused, finishMigrationC, markCurrentLayout, migrationCManif
 import { convertLegacyPluginsForMigration } from "./plugins/convert-legacy";
 import { localScopeKeyFor, projectScopeRootFor, projectScopeTrust, projectScopeTrusted, runHomeInputFor } from "./runtime-sdk/run-home-input";
 import { reservedMcpServerNames } from "./capabilities/names";
-import { projectScopeAllowRulesFor, mossGateRulesFromSdk } from "./runtime-sdk/mode-options";
+import { codeSessionOwnWritePlaces, projectScopeAllowRulesFor, mossGateRulesFromSdk } from "./runtime-sdk/mode-options";
 import { configuredMcpServersFor, pluginMcpServersFor } from "./runtime-sdk/external-mcp";
 import { planBridgeFor, type PlanBridge } from "./runtime-sdk/plan-bridge";
 import { importEngineEraSession } from "./runtime-sdk/import-legacy";
@@ -2442,6 +2442,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // tier is protected only while the project is trusted (read live, like every trust decision).
       mode: session.mode,
       cwd: session.cwd,
+      // The MOSS home: this session's write tools write only its own places there (`homeWriteDenial`).
+      ownWritePlaces: () => codeSessionOwnWritePlaces(mossHome, session.cwd, session.roots.slice(1), session.outDir === undefined ? {} : { outputsDir: session.outDir }),
       // R.3 I-1: the SAME root and trust the run home's project tier uses (`runHomeInputFor`).
       trustedProjectRoot: () => (projectScopeTrusted(session.cwd, trustStore) ? projectScopeRootFor(session.cwd) : null),
       // WS-26: the connector-permission floor (every mode; `hooks.ts`'s `connectorPermissionHook`).

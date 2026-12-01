@@ -70,7 +70,7 @@ import { REVIEWER_ESCALATION_REASON, noteReviewerCleared } from "./bridge-common
 import { ESCAPE_FENCED_FILENAMES, PROJECT_FENCED_SEGMENTS, homeFenceFor, homeFencedDirs, homeFencedFiles, isHomeWriteOnly } from "./home-fence";
 import { controlPlaneDenialMessage, controlPlaneTargetForCall, homeFenceTarget, hostStorageReadTarget } from "./control-plane";
 import { HOME_RUNTIME_STATE_DIRS, persistencePaths } from "./mode-options";
-import { protectedPathsFor, protectedReadDenial, protectedWriteDecision, storeWriteDenial } from "./protected-paths";
+import { homeWriteDenial, protectedPathsFor, protectedReadDenial, protectedWriteDecision, storeWriteDenial } from "./protected-paths";
 import { baseName, COMMAND_PREFIXES, inPlaceFiles, nestedCommandStrings, quotedOperatorsAsText, shellSegments, shellWords } from "./shell-words";
 export { shellSegments } from "./shell-words";
 import type { Mode as SessionMode } from "../agent/tools/registry";
@@ -159,6 +159,10 @@ export interface SessionHooksDeps {
    */
   mode?: SessionMode;
   cwd?: string;
+  /** What this session's write tools may write inside the MOSS home (`homeWriteDenial`): its outputs folder, its own
+   *  project keys' memory, its working directories inside the home (`codeSessionOwnWritePlaces`). Absent: nothing
+   *  but the protected kinds' card. */
+  ownWritePlaces?: () => readonly string[];
   trustedProjectRoot?: () => string | null;
 
   /**
@@ -1228,6 +1232,13 @@ function pathFenceHook(deps: SessionHooksDeps): HookCallback {
     const cwd = deps.cwd ?? deps.roots[0] ?? "";
     const fenced = controlPlaneTargetForCall(toolName, toolInput, cwd, homeFenceFor(home));
     if (fenced) return deny(controlPlaneDenialMessage(toolName, fenced.path, fenced.home));
+    // The MOSS home is MOSS's own folder: nothing in it but the session's own places (and the protected kinds, carded
+    // below), at every level, before the level is consulted (`homeWriteDenial`).
+    let trusted: string | null = null;
+    try { trusted = deps.trustedProjectRoot?.() ?? null; } catch { trusted = null; }
+    const own = (() => { try { return deps.ownWritePlaces?.() ?? []; } catch { return []; } })();
+    const homeWrite = homeWriteDenial(toolName, toolInput, { home, cwd, own, protected: protectedPathsFor(home, trusted, { cwd }) });
+    if (homeWrite !== undefined) return deny(homeWrite);
     const store = storeWriteDenial(toolName, toolInput, { home, cwd });
     if (store !== undefined) return deny(store);
     const read = protectedReadDenial(toolName, toolInput, { home, cwd });
