@@ -473,6 +473,7 @@ export const CALL_CARD_METHODS: readonly { method: string; params: unknown }[] =
   { method: "mcp.mirror", params: { server: "github", config: {} } },
   { method: "computer.setLevel", params: { level: "automatic" } },
   { method: "tool.run", params: { tool: "mcp__github__create_issue", input: {} } },
+  { method: "tree.grant", params: { folder: "home/Studio/project", command: "make build" } },
 ];
 
 /** Whether a card's binding names this computer for this call: the one that runs it; for `tree.transfer` (R15) either

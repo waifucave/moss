@@ -110,6 +110,8 @@ const ViaPeer = {
   answer: SignedCardAnswer.optional(),
   /** The sending main's fencing token; a receiver refuses a stale one (`isStaleFence`). */
   fence: FencingToken.optional(),
+  /** Tree 1.2, a mount's change: the write grant it rides (`tree.grant`); judged by the grant, never by a card. */
+  grant: utf16(64, 1).optional(),
 };
 
 /** `noFollow` on `tree.stat` and `tree.read` (lane J's `tree/nofollow.ts`, #225): the holder follows no link anywhere on
@@ -146,7 +148,8 @@ export function treeProtocolOf(features: readonly string[] | undefined): { major
  *  `tree.read`, else 1.0. */
 export function treeCallNeeds(method: string, params: unknown): { major: number; minor: number } {
   const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
-  if (method === "tree.writeAt" || method === "tree.create" || method === "tree.setattr" || method === "tree.walk") return { major: 1, minor: 2 };
+  if (["tree.writeAt", "tree.create", "tree.setattr", "tree.walk", "tree.grant", "tree.ungrant"].includes(method)) return { major: 1, minor: 2 };
+  if ((params as { grant?: unknown } | null)?.grant !== undefined) return { major: 1, minor: 2 };
   if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
   if (method === "tree.remove" && (p as { kind?: unknown } | null)?.kind !== undefined) return { major: 1, minor: 2 };
   const noFollow = (method === "tree.stat" || method === "tree.read") && p?.noFollow === true;
@@ -267,6 +270,21 @@ export const COMPUTERS_METHODS = {
     name: "tree.create", owner: "J", ...Files,
     params: z.object({ ...ViaPeer, path: TreePath, exclusive: z.boolean(), executable: z.boolean().optional() }), result: z.object({ stat: FileStat }),
     doc: "Makes an empty file in an existing folder; `exclusive`: refused (conflict) when the name is taken, else an existing file is kept as it is.",
+  }),
+  treeGrant: defineMethod({
+    name: "tree.grant", owner: "J", roles: ["peer"],
+    params: z.object({
+      ...ViaPeer, folder: TreePath, command: utf16(100_000, 1),
+      /** How long the command may run; the holder caps it (`MOUNT_GRANT_MAX_MS`). */
+      ttlMs: z.number().int().positive().max(3_600_000).optional(),
+    }),
+    result: z.object({ grant: utf16(64, 1), folder: TreePath, expiresAt: Timestamp }),
+    doc: "A mount's write grant (tree 1.2): writes under `folder` on this computer for the session's one command, judged once as `tool.run` with that command would be judged running in that folder here (level, reviewer, or the person's signed yes to this computer's card). Refused for a read-only command (nothing to grant) and wherever the command running here would not be let write the folder.",
+  }),
+  treeUngrant: defineMethod({
+    name: "tree.ungrant", owner: "J", roles: ["peer"],
+    params: z.object({ grant: utf16(64, 1), fence: FencingToken.optional() }), result: Ok,
+    doc: "Ends a write grant at its command's end; only the computer it was given to can end it.",
   }),
   treeWalk: defineMethod({
     name: "tree.walk", owner: "J", ...Files,

@@ -22,13 +22,14 @@ export interface TreeChangedNotice {
 }
 
 /** What travels with every call: whose session it is for, and for a change, the level and the answer. */
-export function viaPeer(call: HolderCall): { session?: string; level?: HolderCall["level"]; answer?: HolderCall["answer"] } {
+export function viaPeer(call: HolderCall): { session?: string; level?: HolderCall["level"]; answer?: HolderCall["answer"]; grant?: string } {
   const as = call.as;
   const session = as.kind === "session" ? as.sessionId : as.kind === "peer" ? as.sessionId : undefined;
   return {
     ...(session === undefined ? {} : { session }),
     ...(call.level === undefined ? {} : { level: call.level }),
     ...(call.answer === undefined ? {} : { answer: call.answer }),
+    ...(call.grant === undefined ? {} : { grant: call.grant }),
   };
 }
 
@@ -216,6 +217,16 @@ export class RemoteHolder implements Holder {
   // A kernel waits on each, so none raises a card or waits for an answer (no ask context).
   async writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat> {
     return (await this.#call<{ stat: FileStat }>("tree.writeAt", { ...viaPeer(call), path, offset, data }, "files")).stat;
+  }
+
+  /** A mount's write grant for one command (`tree.grant`): settled BEFORE the command, so this is where the holder's
+   *  card may be shown and answered (an ask context), never during a kernel request. */
+  async grant(folder: string, command: string, call: HolderCall & { ttlMs?: number }): Promise<{ grant: string; folder: string; expiresAt: number }> {
+    return this.#call("tree.grant", { ...viaPeer(call), folder, command, ...(call.ttlMs === undefined ? {} : { ttlMs: call.ttlMs }) }, "control", askContextOf(call));
+  }
+
+  async ungrant(grant: string): Promise<void> {
+    await this.#call("tree.ungrant", { grant }, "control");
   }
 
   async walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }> {
