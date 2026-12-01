@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
-import { CREDENTIAL_FILES, nugetConfigHoldsCredentials, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
+import { autoRunEntries, CREDENTIAL_FILES, NUGET_CONFIG_SPELLINGS, nugetConfigHoldsCredentials, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
 import { forgetPlaces, secretPlaceOf, secretPlacesUnder, SKIPPED_NOTE } from "../../src/fence/secret-reads";
@@ -131,7 +131,18 @@ describe("the one list", () => {
   });
 });
 
-describe("NuGet's user config on macOS and Linux: denied only when it holds a credential", () => {
+describe("NuGet's user config on macOS and Linux: always write-held, read-denied when it holds a credential", () => {
+  test("every spelling is on the run-later list (a command never writes it), whatever it holds (the security reviewer's blocker 2)", () => {
+    for (const os of ["macos", "linux"] as const) {
+      const entries = autoRunEntries(os, "/h");
+      for (const rel of NUGET_CONFIG_SPELLINGS) {
+        const e = entries.find((x) => x.path === join("/h", ...rel.split("/")));
+        expect([os, rel, e?.file]).toEqual([os, rel, /\.config$/i.test(rel)]);
+      }
+    }
+    expect(NUGET_CONFIG_SPELLINGS).toEqual(expect.arrayContaining([".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".nuget/config"]));
+  });
+
   test("no file, the SDK's default file, each credential element, an unreadable file, a huge file", () => {
     const d = realpathSync(mkdtempSync(join(tmpdir(), "lane-pw-nuget-")));
     temps.push(d);
@@ -155,6 +166,14 @@ describe("NuGet's user config on macOS and Linux: denied only when it holds a cr
     expect(nugetConfigHoldsCredentials(f)).toBe(false);
     writeFileSync(f, "<configuration><packageSources /><apikeys /></configuration>");
     expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    // A text the raw check can't read (the security reviewer's should-fix 5): UTF-16 either way, UTF-32, a NUL byte, all
+    // fail closed; a UTF-8 byte-order mark is read as text.
+    for (const [bytes, holds] of [
+      [Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("<configuration />", "utf16le")]), true],
+      [Buffer.from([0xfe, 0xff, 0x00, 0x3c]), true], [Buffer.from([0x00, 0x00, 0xfe, 0xff, 0, 0, 0, 0x3c]), true],
+      [Buffer.from("<configuration>\u0000</configuration>"), true],
+      [Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("<configuration><packageSources /></configuration>")]), false],
+    ] as const) { writeFileSync(f, bytes); expect([bytes.subarray(0, 4).toString("hex"), nugetConfigHoldsCredentials(f)]).toEqual([bytes.subarray(0, 4).toString("hex"), holds]); }
     // Huge: fails closed without reading it.
     writeFileSync(f, `<configuration>${" ".repeat(1_100_000)}</configuration>`);
     expect(nugetConfigHoldsCredentials(f)).toBe(true);

@@ -43,12 +43,17 @@ describe.skipIf(process.platform === "win32")("held folders on macOS and Linux",
     expect(heldDenies({ pathFolders: [w.proj], toolHomes: [] }, os, w.home, [w.proj])).toEqual([w.proj]);
   });
 
-  test("ComputerV2: a download into a PATH folder inside the session's folder is refused (the held folders join its deny-write list)", () => {
+  test("ComputerV2: a download into a PATH folder or tool home inside the session's folder is refused, by name, in any case on macOS", () => {
     const w = world();
-    const denyWrite = heldDenies(personHeldFolders(os, w.home, w.env), os, w.home, [w.proj]);
-    const roots = { cwd: w.proj, tmpDir: join(w.home, "tmp"), home: join(w.home, ".moss"), denyWrite };
-    expect(() => planDownload("tools/bin/git", "x", roots)).toThrow();
+    const held = heldDenies(personHeldFolders(os, w.home, w.env), os, w.home, [w.proj]);
+    const roots = { cwd: w.proj, tmpDir: join(w.home, "tmp"), home: join(w.home, ".moss"), denyWrite: [], held };
+    expect(() => planDownload("tools/bin/git", "x", roots)).toThrow(/a folder your shells run programs from \(on your PATH\) or a tool's own folder/);
     expect(() => planDownload("src/", "x", roots)).not.toThrow();
+    // The working directory the home: `BIN/x` is `~/bin/x` on a case-insensitive disk (the security reviewer's should-fix 6).
+    const atHome = { ...roots, cwd: w.home, held: heldDenies(personHeldFolders(os, w.home, w.env), os, w.home, [w.home]) };
+    expect(() => planDownload("bin/x", "x", atHome)).toThrow(/run programs from/);
+    if (process.platform === "darwin") expect(() => planDownload("BIN/x", "x", atHome)).toThrow(/run programs from/);
+    expect(() => planDownload("jdk/x", "x", atHome)).toThrow(/a tool's own folder/);
   });
 
   test("an agent's own deny rules (writerDenials: Claude Code's settings, Codex's profile) carry the PATH folders and tool homes", () => {

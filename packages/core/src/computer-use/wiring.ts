@@ -73,6 +73,8 @@ export interface ComputerUseInjection {
 
 export interface ComputerUseRuntimeDeps {
   home: string;
+  /** The person's home as the engine has it (the held folders' own), when not the process's. */
+  userHome?: string;
   profile: MossProfile;
   /** The daemon's live settings holder. */
   settings(): Settings | null | undefined;
@@ -369,8 +371,9 @@ export function createComputerUseRuntime(deps: ComputerUseRuntimeDeps): Computer
       const sandbox = sandboxConfigFor(deps.home, cwd).filesystem;
       // The person's PATH folders and tool homes too (lane PW): a download has no card, so one into them is refused.
       const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
-      const held = heldDenies(personHeldFolders(os, homedir()), os, homedir(), cwd ? [cwd] : []);
-      return { tmpDir: sessionTmpDirPath(sessionId), denyWrite: [...(sandbox?.denyWrite ?? []), ...held], denyRead: sandbox?.denyRead ?? [] };
+      const userHome = deps.userHome ?? homedir();
+      const held = heldDenies(personHeldFolders(os, userHome), os, userHome, cwd ? [cwd] : []);
+      return { tmpDir: sessionTmpDirPath(sessionId), denyWrite: sandbox?.denyWrite ?? [], denyRead: sandbox?.denyRead ?? [], held };
     },
     screenshotMaxDim: () => computerUseScreenshotMaxDimFrom(settings()),
     // A real install only: a copy in the Trash, a cache (Playwright's Chrome for Testing), a translocated or temp copy

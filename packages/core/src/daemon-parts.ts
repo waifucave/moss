@@ -34,7 +34,7 @@ import { peerFolderSpawnerLinux } from "./fence/peer-folder-linux";
 import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
 import { forgetWindowsRoots, forgetWindowsRootsAtStart, windowsDeps } from "./fence/win-fenced";
 import { currentUserSid } from "./platform/win-pipe";
-import { hostPathFolders } from "./agents/bot-child";
+import { hostShellHeldFolders } from "./agents/bot-child";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
 import { browserAppHandlers } from "./browser/app-port";
@@ -437,7 +437,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer });
           }),
           // Step 3b: the folder a peer's command runs in, judged as a bot's grant here (its PATH read at each call).
-          peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostPathFolders(hostOs()) },
+          peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostShellHeldFolders(hostOs(), input.userHome) },
           // The calling computer's name for the holder's notice (the peer caller carries only its device).
           computerName: (device: string) => node?.registry.byDevice(device)?.name,
         } }),

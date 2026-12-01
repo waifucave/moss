@@ -7,7 +7,7 @@ import { buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stagedBo
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
 import { botPaths } from "./bots/paths";
-import { botShellWriteRoots, grantsCover, hostPathFolders, hostShellHeldFolders } from "./agents/bot-child";
+import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
@@ -18,7 +18,7 @@ import { createCoworkNativeWiring, type CoworkNativeWiring, type CoworkNativeWir
 import { CoworkRepository } from "./cowork/repository";
 import { CoworkWorkspaceService, type CoworkHostPorts } from "./cowork/service";
 import { isAbsolute, join } from "node:path";
-import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
 import { randomBytes } from "node:crypto";
@@ -326,7 +326,8 @@ import type { Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } fro
 import type { TurnInput } from "./contracts/session-host";
 import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
-import { applyLoginShellPath, describeLoginShellPath, loginShellPathRetrier, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
+import { applyLoginShellPath, describeLoginShellPath, loginShellPathRetrier, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
+import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
 
 export { CORE_VERSION } from "./version";
@@ -1041,13 +1042,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let loginPathRetry: ReturnType<typeof loginShellPathRetrier> | undefined;
   let stopLoginShellRefresh: (() => void) | undefined;
   if (opts.loginShellPath !== false) {
+    // The start files' stamps before the boot run: the timer below runs the shell again only when they change.
+    const home = homedir();
+    const zdotdirs = () => [process.env.ZDOTDIR, zshenvZdotdir(home, (p) => { try { return readFileSync(p, "utf8"); } catch { return undefined; } })]
+      .filter((d): d is string => d !== undefined && d.startsWith("/"));
+    const stamps = () => profileStamps(home, zdotdirs());
+    const since = process.platform === "win32" ? "" : stamps();
     const outcome = await applyLoginShellPath(opts.loginShellPath ?? {});
     if (outcome.source !== "disabled") console.error(describeLoginShellPath(outcome));
     // A lookup that fell back is tried again when a bot's sandbox is drawn (its PATH folders are held from it).
     loginPathRetry = loginShellPathRetrier(outcome, opts.loginShellPath ?? {}, { log: (line) => console.error(line) });
     // The person's shell asked again every ten minutes for their PATH and tool homes (lane PW): what a profile adds after
     // boot is held (`personHeldFolders`); a command's own PATH stays what boot gave it. Off the command's path, unref'd.
-    if (outcome.source !== "disabled" && process.platform !== "win32") stopLoginShellRefresh = startLoginShellRefresh(opts.loginShellPath ?? {}, { log: (line) => console.error(line) });
+    if (outcome.source !== "disabled" && process.platform !== "win32") stopLoginShellRefresh = startLoginShellRefresh(opts.loginShellPath ?? {}, { stamps, since, log: (line) => console.error(line) });
   }
 
   const store = new SessionStore(dirs.home, { presentProviders, effortStaleFor: (effort, model, mode) => effortRefusalFor(effort, model, mode) !== undefined });
@@ -1745,6 +1752,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // closures below do.
   const computerUseRuntime = createComputerUseRuntime({
     home: mossHome,
+    ...(opts.parts?.userHome === undefined ? {} : { userHome: opts.parts.userHome }),
     profile,
     settings: () => settings,
     settingsPath: join(mossHome, "settings.json"),
@@ -4849,7 +4857,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The person's tool homes too on macOS and Linux (`hostShellHeldFolders`, lane PW): never granted to a shell.
         const folderClass = (paths: readonly string[]) => pathsClassOnDisk(paths, {
           home: realOrSelfPath(userHome), os: hostOs(), mossHome: realOrSelfPath(mossHome),
-          pathFolders: hostOs() === "windows" ? pathFolders(process.env.Path ?? process.env.PATH, hostOs()) : hostShellHeldFolders(hostOs(), userHome),
+          // One source on every system (the security reviewer's should-fix 3): Windows' registry read, as the card's and the draw's.
+          pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
         const grants = new SandboxGrants({ home: mossHome, isOrdinary: (f) => folderClass([f]) === "ordinary", log: (line) => console.error(line) });
         shellGrants = grants;
@@ -4891,7 +4900,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           void loginPathRetry?.poke();
           return botShellWriteRoots(fence.forCaller({ kind: "session", sessionId: session, sessionKind: "bot", bot } as BotSessionContext["caller"]).policy(), {
             mossHome: fence.mossHome, userHome: fence.home, os: hostOs(), level, grants: grants.folders(session, bot), ownFolders: [paths.scratch, paths.root],
-            pathFolders: () => hostOs() === "windows" ? pathFolders(process.env.Path ?? process.env.PATH, hostOs()) : hostShellHeldFolders(hostOs(), fence.home),
+            pathFolders: () => hostShellHeldFolders(hostOs(), fence.home),
           });
         };
         // Each conversation's running background commands and monitors (the driver's count), for the link race's interim.

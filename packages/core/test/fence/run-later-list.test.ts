@@ -42,6 +42,9 @@ const ROWS: [string, string, "file" | "dir"][] = [
   ["both", ".config/zed/settings.json", "file"], ["both", ".config/zed/tasks.json", "file"], ["both", ".config/zed/keymap.json", "file"],
   ["both", ".vscode/extensions", "dir"], ["both", ".cursor/extensions", "dir"],
   ["both", ".config/pnpm/rc", "file"], ["both", ".condarc", "file"], ["both", ".gradle/gradle.properties", "file"], ["both", ".m2/settings.xml", "file"],
+  // NuGet's user config, every spelling (the security reviewer's blocker 2): held whatever it holds.
+  ["both", ".nuget/NuGet/NuGet.Config", "file"], ["both", ".nuget/NuGet/nuget.config", "file"], ["both", ".config/NuGet/NuGet.Config", "file"],
+  ["both", ".config/NuGet/nuget.config", "file"], ["both", ".nuget/config", "dir"], ["both", ".config/NuGet/config", "dir"],
   ["both", ".aws/config", "file"], ["both", ".docker/config.json", "file"], ["both", ".docker/cli-plugins", "dir"], ["both", ".kube/config", "file"],
   ["both", ".gnupg/gpg-agent.conf", "file"], ["both", ".my.cnf", "file"], ["both", ".ssh/config.d", "dir"],
   ["macos", "Library/Preferences/com.apple.Terminal.plist", "file"], ["macos", "Library/Preferences/com.googlecode.iterm2.plist", "file"],

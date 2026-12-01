@@ -99,7 +99,7 @@ export interface BrowserEngineDeps {
   uploadRoots?(sessionId: string, cwd: string | null | undefined): { tmpDir?: string; denyRead: readonly string[] };
   /** Downloads: the session's temp directory AS SPELLED (`sessionTmpDirPath`), and the sandbox's deny-write and
    *  deny-read lists for the session. */
-  downloadRoots?(sessionId: string, cwd: string | null | undefined): { tmpDir: string; denyWrite: readonly string[]; denyRead: readonly string[] };
+  downloadRoots?(sessionId: string, cwd: string | null | undefined): { tmpDir: string; denyWrite: readonly string[]; denyRead: readonly string[]; held?: readonly string[] };
   /** `computerUse.screenshotMaxDim` (read live). */
   screenshotMaxDim?(): number | undefined;
   /** Is an app with this bundle id installed (a LaunchServices lookup, never a launch)? */
@@ -2064,7 +2064,7 @@ export class BrowserEngine {
     const cwd = this.cwdOf(sid);
     const r = this.deps.downloadRoots?.(sid, cwd);
     if (r === undefined) throw new Error("downloads are not available in this MOSS");
-    const roots: DownloadRoots = { cwd, tmpDir: r.tmpDir, home: this.deps.home, denyWrite: r.denyWrite };
+    const roots: DownloadRoots = { cwd, tmpDir: r.tmpDir, home: this.deps.home, denyWrite: r.denyWrite, ...(r.held === undefined ? {} : { held: r.held }) };
     // A destination that can't be used fails before anything is fetched.
     planDownload(args.to, "download", roots);
     const runKey = `${sid}\u0000${scope.runId}`;

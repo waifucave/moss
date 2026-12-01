@@ -40,8 +40,9 @@
 // LOGGING. One line, from `describeLoginShellPath`: the source, the shell, and the directories it
 // ADDED. PATH entries are directory names; no other environment value and none of the shell's own
 // output is ever logged.
-import { existsSync } from "node:fs";
-import { basename, isAbsolute } from "node:path";
+import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
+import { START_FILES } from "./fence/run-later";
 import { TOOL_HOME_VARS } from "./fence/win-tool-env";
 
 /** The env seam: `off` / `0` / `false` (any case) disables resolution (the test preloads set it). */
@@ -105,7 +106,9 @@ export interface LoginShellPathOutcome {
 /** The tool homes between their markers (`NAME=value`, set and absolute only), or `undefined` when the markers aren't
  *  there (a shell this module prints none for). */
 export function parseMarkedToolHomes(stdout: string): Record<string, string> | undefined {
-  const start = stdout.indexOf(LOGIN_SHELL_TOOLS_START);
+  // The LAST block (the security reviewer's should-fix 4): MOSS prints its own last, so one a profile printed earlier
+  // never stands for it.
+  const start = stdout.lastIndexOf(LOGIN_SHELL_TOOLS_START);
   if (start < 0) return undefined;
   const from = start + LOGIN_SHELL_TOOLS_START.length;
   const end = stdout.indexOf(LOGIN_SHELL_TOOLS_END, from);
@@ -124,11 +127,25 @@ export function parseMarkedToolHomes(stdout: string): Record<string, string> | u
  *  good answer is kept through a failed or slow one. Undefined until a shell has answered. */
 let latestAnswer: { path: string[]; toolHomes: Record<string, string>; at: number } | undefined;
 export function latestLoginShell(): { readonly path: readonly string[]; readonly toolHomes: Readonly<Record<string, string>> } | undefined { return latestAnswer; }
+/** An answer kept GROW-ONLY within one engine run (the security reviewer's should-fix 4): a folder held a minute ago
+ *  stays held after a later answer drops it; a tool-home variable whose value changed keeps its old value too (under
+ *  `NAME#n`, which the held folders read by value). */
+function remember(pathValue: string, tools: Record<string, string>): void {
+  const path = [...new Set([...pathValue.split(":").filter((p) => isAbsolute(p)), ...(latestAnswer?.path ?? [])])];
+  const toolHomes: Record<string, string> = { ...tools };
+  for (const [k, v] of Object.entries(latestAnswer?.toolHomes ?? {})) {
+    if (Object.values(toolHomes).includes(v)) continue;
+    let key = k, n = 1;
+    while (toolHomes[key] !== undefined) key = `${k.split("#")[0]}#${n++}`;
+    toolHomes[key] = v;
+  }
+  latestAnswer = { path, toolHomes, at: Date.now() };
+}
 /** Tests: forget the last answer. */
 export function forgetLoginShellAnswer(): void { latestAnswer = undefined; }
 
 export function parseMarkedPath(stdout: string): string | undefined {
-  const start = stdout.indexOf(LOGIN_SHELL_PATH_START);
+  const start = stdout.lastIndexOf(LOGIN_SHELL_PATH_START);
   if (start < 0) return undefined;
   const from = start + LOGIN_SHELL_PATH_START.length;
   const end = stdout.indexOf(LOGIN_SHELL_PATH_END, from);
@@ -175,6 +192,9 @@ function shellInvocation(env: Record<string, string | undefined>): { shell: stri
   return { shell, args: ["-l", "-c", `${sourceRc}${printTools}${printPath}`] };
 }
 
+/** After a marked block, how long with no more output before it is taken (the shell still running, a job holding the
+ *  pipe): a later block replaces it. */
+const MARKER_QUIET_MS = 500;
 /** After the shell exits, how long its last output may take to come through a pipe something else still holds. */
 const EXIT_GRACE_MS = 2_000;
 
@@ -212,13 +232,19 @@ export const spawnShellRunner: ShellRunner = (shell, args, timeoutMs, env) =>
     let stdout = "";
     const decoder = new TextDecoder();
     let ended = false;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
     const read = (async () => {
       try {
         for (;;) {
           const { value, done: eof } = await reader.read();
           if (eof) break;
           if (stdout.length < MAX_STDOUT_BYTES) stdout += decoder.decode(value, { stream: true });
-          if (parseMarkedPath(stdout) !== undefined) { done({ kind: "ok", stdout }); return; }
+          // A block seen is answered after a quiet spell (or at the exit), so a later block (MOSS's own, printed last)
+          // replaces one a profile printed before it.
+          if (parseMarkedPath(stdout) !== undefined) {
+            clearTimeout(quiet);
+            quiet = setTimeout(() => done({ kind: "ok", stdout }), MARKER_QUIET_MS);
+          }
         }
       } catch { /* cancelled, or the pipe failed */ }
       ended = true;
@@ -262,7 +288,7 @@ export async function applyLoginShellPath(deps: LoginShellPathDeps = {}): Promis
   let reason: string | undefined;
   if (loginPath !== undefined) {
     source = "login-shell";
-    latestAnswer = { path: loginPath.split(":").filter((p) => isAbsolute(p)), toolHomes: result.kind === "ok" ? parseMarkedToolHomes(result.stdout) ?? {} : {}, at: Date.now() };
+    remember(loginPath, result.kind === "ok" ? parseMarkedToolHomes(result.stdout) ?? {} : {});
     // Relative entries (`.`, `bin`) are never merged: the daemon's cwd is arbitrary, so they would
     // resolve against whatever directory a spawn happens to run in.
     merged = mergePathLists(loginPath.split(":").filter((p) => isAbsolute(p)), inherited);
@@ -304,22 +330,64 @@ export async function refreshLoginShell(deps: LoginShellPathDeps = {}): Promise<
   catch { return false; }
   const path = result.kind === "ok" ? parseMarkedPath(result.stdout) : undefined;
   if (path === undefined || result.kind !== "ok") return false;
-  latestAnswer = { path: path.split(":").filter((p) => isAbsolute(p)), toolHomes: parseMarkedToolHomes(result.stdout) ?? {}, at: Date.now() };
+  remember(path, parseMarkedToolHomes(result.stdout) ?? {});
   return true;
 }
 
-/** The slow timer (`LOGIN_SHELL_REFRESH_MS`), never keeping the process up; one run at a time. The undo stops it. */
-export function startLoginShellRefresh(deps: LoginShellPathDeps = {}, o: { everyMs?: number; log?: (line: string) => void } = {}): () => void {
-  let running = false;
-  let said: boolean | undefined;
-  const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    void refreshLoginShell(deps).then((ok) => {
-      // Once per change of outcome: whether the person's shell answers.
-      if (ok !== said) { said = ok; o.log?.(ok ? "env: the person's shell answered again (PATH and tool homes)" : "env: the person's shell didn't answer this time; keeping its last answer"); }
-    }).finally(() => { running = false; });
-  }, o.everyMs ?? LOGIN_SHELL_REFRESH_MS);
+/** The system's start files and folders a login shell reads (macOS and Linux): only root changes them. */
+export const SYSTEM_PROFILE_PLACES: readonly string[] = ["/etc/profile", "/etc/zprofile", "/etc/zshrc", "/etc/zshenv", "/etc/zlogin", "/etc/bash.bashrc", "/etc/bashrc", "/etc/paths", "/etc/paths.d", "/etc/profile.d"];
+
+/** The stamp of every start file a login shell reads (the person's in the home and ZDOTDIR, `START_FILES`, the ones the
+ *  fence holds; the system's, `SYSTEM_PROFILE_PLACES`, a folder by its own stamp and each entry's): only the person or
+ *  root can change them, so only they can change it. Read, never run. */
+export function profileStamps(home: string, zdotdirs: readonly string[], st: { stat(p: string): { ino: number; size: number; mtimeMs: number; ctimeMs: number; isDirectory(): boolean } | undefined; list(p: string): string[] } = realStat): string {
+  const one = (p: string): string => {
+    const s = st.stat(p);
+    return s === undefined ? `${p}:-` : `${p}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+  };
+  const out: string[] = [];
+  for (const base of [home, ...zdotdirs]) for (const name of START_FILES) out.push(one(join(base, name)));
+  for (const p of SYSTEM_PROFILE_PLACES) {
+    out.push(one(p));
+    if (st.stat(p)?.isDirectory()) for (const name of st.list(p).sort().slice(0, 500)) out.push(one(join(p, name)));
+  }
+  return out.join("\n");
+}
+const realStat = {
+  // Followed (a start file kept as a link to a dotfiles folder: its target's change counts; the fence holds the target
+  // too) and the link itself (a link pointed elsewhere counts).
+  stat(p: string) {
+    try { const s = statSync(p); const l = lstatSync(p); return { ino: s.ino, size: s.size, mtimeMs: Math.max(s.mtimeMs, l.mtimeMs), ctimeMs: Math.max(s.ctimeMs, l.ctimeMs), isDirectory: () => s.isDirectory() }; } catch { return undefined; }
+  },
+  list(p: string) { try { return readdirSync(p); } catch { return []; } },
+};
+
+/** The person's shell asked again only when a start file changed (the security reviewer's blocker 1 on 79792fadf): the
+ *  slow timer (`LOGIN_SHELL_REFRESH_MS`) only READS the start files' stamps (`profileStamps`), and runs the shell once
+ *  when they differ from those of the last run. Nothing a bot can write (a file a profile sources by a variable, such as
+ *  `~/.nvm/nvm.sh`) makes it run; no change, no run. `tick()` is one look (tests). */
+export function loginShellRefresher(deps: LoginShellPathDeps, o: { stamps: () => string; since: string; log?: (line: string) => void }): { tick(): Promise<"unchanged" | "answered" | "kept"> } {
+  let last = o.since;
+  let running: Promise<"answered" | "kept"> | undefined;
+  return {
+    async tick() {
+      if (running !== undefined) return running;
+      const now = o.stamps();
+      if (now === last) return "unchanged";
+      last = now;
+      running = refreshLoginShell(deps).then((ok) => {
+        o.log?.(ok ? "env: a start file changed; the person's shell answered again (PATH and tool homes)" : "env: a start file changed, but the person's shell didn't answer; keeping its last answer");
+        return ok ? "answered" as const : "kept" as const;
+      }).finally(() => { running = undefined; });
+      return running;
+    },
+  };
+}
+
+/** The slow timer, never keeping the process up. The undo stops it. */
+export function startLoginShellRefresh(deps: LoginShellPathDeps, o: { stamps: () => string; since: string; everyMs?: number; log?: (line: string) => void }): () => void {
+  const r = loginShellRefresher(deps, o);
+  const timer = setInterval(() => { void r.tick(); }, o.everyMs ?? LOGIN_SHELL_REFRESH_MS);
   (timer as { unref?: () => void }).unref?.();
   return () => clearInterval(timer);
 }

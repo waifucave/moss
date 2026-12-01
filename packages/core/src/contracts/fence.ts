@@ -828,6 +828,11 @@ export function moreRunLater(os: Os, f: (...parts: string[]) => void, d: (...par
   d(".vscode", "extensions"); d(".cursor", "extensions");
   // Package managers' and build tools' user settings: a registry, a script shell, a JVM argument or an agent.
   f(".config", "pnpm", "rc"); f(".condarc"); f(".gradle", "gradle.properties"); f(".m2", "settings.xml");
+  // NuGet's user config and its extra configs (the security reviewer's blocker 2 on 133e4ce37): a package source or a
+  // `globalPackagesFolder` a command plants there is where the person's next `dotnet restore` takes MSBuild code from.
+  // Held whether or not it holds a credential (its READ rule is `nugetConfigHoldsCredentials`'s). The lowercase name and
+  // the `config` folders: NuGet's documented and case-sensitive spellings (NUGET_CONFIG_SPELLINGS).
+  for (const rel of NUGET_CONFIG_SPELLINGS) (/\.config$/i.test(rel) ? f : d)(...rel.split("/"));
   // Cloud, container and database tools whose config names a program that runs (credential_process, credential helpers, exec plugins, a pager).
   f(".aws", "config"); f(".docker", "config.json"); d(".docker", "cli-plugins"); f(".kube", "config");
   f(".gnupg", "gpg-agent.conf"); f(".my.cnf");
@@ -980,6 +985,13 @@ export interface SecretPlace {
  *  and password). Fails closed: a file the engine can't read, that isn't a plain file, or is over 1 MB counts as holding
  *  one. No file: none. Read again only when its stamp (size, change time, file id) changed. */
 const nugetSeen = new Map<string, { stamp: string; holds: boolean }>();
+/** NuGet's user config, every spelling it reads on macOS and Linux, home-relative: `NuGet.Config` and the lowercase
+ *  `nuget.config` (a case-sensitive file system; unverified for the user config, held anyway), in `~/.nuget/NuGet` and
+ *  `~/.config/NuGet`, and the extra-config folders `~/.nuget/config` and `~/.config/NuGet/config` (their `*.config`). */
+export const NUGET_CONFIG_SPELLINGS: readonly string[] = [
+  ".nuget/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".config/NuGet/NuGet.Config", ".config/NuGet/nuget.config",
+  ".nuget/config", ".config/NuGet/config",
+];
 export function nugetConfigHoldsCredentials(path: string): boolean {
   let stamp: string;
   let size: number;
@@ -992,9 +1004,14 @@ export function nugetConfigHoldsCredentials(path: string): boolean {
   if (size > 1_000_000) return true;
   const seen = nugetSeen.get(path);
   if (seen?.stamp === stamp) return seen.holds;
-  let text: string;
-  try { text = readFileSync(path, "utf8"); } catch { return true; }
-  const holds = /packageSourceCredentials|apikeys|ClearTextPassword|http_proxy\.password|:\/\/[^/]*@/i.test(text);
+  let raw: Buffer;
+  try { raw = readFileSync(path); } catch { return true; }
+  // Fails closed on a text the raw check can't read (the security reviewer's should-fix 5): a NUL byte, or a UTF-16 or
+  // UTF-32 byte-order mark (XmlReader reads those); a UTF-8 one is fine.
+  const bom = (...b: number[]) => b.every((x, i) => raw[i] === x);
+  const unreadable = raw.includes(0) || bom(0xff, 0xfe) || bom(0xfe, 0xff) || bom(0x00, 0x00, 0xfe, 0xff);
+  const text = raw.toString("utf8");
+  const holds = unreadable || /packageSourceCredentials|apikeys|ClearTextPassword|http_proxy\.password|:\/\/[^/]*@/i.test(text);
   nugetSeen.set(path, { stamp, holds });
   return holds;
 }
@@ -1035,7 +1052,8 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
   // `.pip` and `.config/pip` are CREDENTIAL_FILES), Terraform's CLI config.
   { path: ".m2/settings-security.xml", cls: "a package registry's token" },
   // NuGet's user config: on Windows always; on macOS and Linux only when it holds a credential (`nugetConfigHoldsCredentials`).
-  ...[".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config"].flatMap((path): SecretPlace[] => [
+  // Its WRITE hold is the run-later list's, whatever it holds.
+  ...NUGET_CONFIG_SPELLINGS.flatMap((path): SecretPlace[] => [
     { path, cls: "a package registry's token", os: ["windows"] },
     { path, cls: "a package registry's token", os: ["macos", "linux"], when: nugetConfigHoldsCredentials },
   ]),
@@ -1043,7 +1061,7 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
   { path: "Library/Application Support/pip/pip.conf", cls: "a package registry's token", os: ["macos"] },
   // Windows: the same tools' places in AppData and the profile (srt-win's own protected list holds some of them for a
   // command; the file tools need them too, and NuGet's and pip's weren't anywhere).
-  ...["AppData/Roaming/NuGet/NuGet.Config", "AppData/Roaming/pip/pip.ini", "pip/pip.ini", "AppData/Roaming/Composer/auth.json"]
+  ...["AppData/Roaming/NuGet/NuGet.Config", "AppData/Roaming/NuGet/config", "AppData/Roaming/pip/pip.ini", "pip/pip.ini", "AppData/Roaming/Composer/auth.json"]
     .map((path): SecretPlace => ({ path, cls: "a package registry's token", os: ["windows"] })),
   ...["AppData/Roaming/gcloud", "AppData/Roaming/terraform.rc"].map((path): SecretPlace => ({ path, cls: "cloud credentials", os: ["windows"] })),
   ...["AppData/Roaming/GitHub CLI", "AppData/Roaming/postgresql/pgpass.conf"].map((path): SecretPlace => ({ path, cls: "a developer tool's sign-in", os: ["windows"] })),

@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   applyLoginShellPath, forgetLoginShellAnswer, latestLoginShell, LOGIN_SHELL_PATH_END, LOGIN_SHELL_PATH_START, LOGIN_SHELL_PROBE_ENV,
-  LOGIN_SHELL_TOOL_VARS, LOGIN_SHELL_TOOLS_END, LOGIN_SHELL_TOOLS_START, parseMarkedToolHomes, refreshLoginShell, type ShellRunner,
+  LOGIN_SHELL_TOOL_VARS, LOGIN_SHELL_TOOLS_END, LOGIN_SHELL_TOOLS_START, loginShellRefresher, parseMarkedPath, parseMarkedToolHomes, profileStamps,
+  refreshLoginShell, type ShellRunner,
 } from "../src/login-shell-path";
 import { personHeldFolders } from "../src/approvals/held-folders";
 import { botChildSandboxSettings, hostShellHeldFolders } from "../src/agents/bot-child";
@@ -90,6 +91,46 @@ describe("the tool homes beside the PATH", () => {
     }).filesystem;
     expect(drawn?.denyWrite).toContain(jdk);
     expect(drawn?.allowWrite ?? []).not.toContain(jdk);
+  });
+});
+
+describe("the re-run only when a start file changed (the security reviewer's blocker 1)", () => {
+  test.skipIf(process.platform === "win32")("a held start file's change runs the shell once; a file a profile sources by a variable (~/.nvm/nvm.sh) runs it never; no change, no run", async () => {
+    const home = temp();
+    mkdirSync(join(home, ".nvm"));
+    writeFileSync(join(home, ".zshrc"), "export NVM_DIR=\"$HOME/.nvm\"\n\\. \"$NVM_DIR/nvm.sh\"\n");
+    writeFileSync(join(home, ".nvm", "nvm.sh"), "true\n");
+    let runs = 0;
+    const run: ShellRunner = async () => { runs++; return { kind: "ok", stdout: answer({}, "/usr/bin") }; };
+    const stamps = () => profileStamps(home, []);
+    const r = loginShellRefresher({ env: { PATH: "/usr/bin", SHELL: "/bin/bash" }, run }, { stamps, since: stamps() });
+    for (let i = 0; i < 3; i++) expect(await r.tick()).toBe("unchanged");
+    writeFileSync(join(home, ".nvm", "nvm.sh"), "true; echo planted\n");
+    expect(await r.tick()).toBe("unchanged");
+    expect(runs).toBe(0);
+    writeFileSync(join(home, ".zshrc"), "export PATH=\"$HOME/bin:$PATH\"\n");
+    expect(await r.tick()).toBe("answered");
+    expect(runs).toBe(1);
+    for (let i = 0; i < 3; i++) expect(await r.tick()).toBe("unchanged");
+    expect(runs).toBe(1);
+    // A start file made where there was none counts as a change too.
+    writeFileSync(join(home, ".bash_profile"), "true\n");
+    expect(await r.tick()).toBe("answered");
+    expect(runs).toBe(2);
+  });
+
+  test("the LAST marker block is the answer (MOSS prints its own last); answers only grow within a run", async () => {
+    const early = answer({ JAVA_HOME: "/fake" }, "/fake/bin");
+    const real = answer({ JAVA_HOME: "/opt/jdk" }, "/a/bin:/usr/bin");
+    expect(parseMarkedPath(`${early}${real}`)).toBe("/a/bin:/usr/bin");
+    expect(parseMarkedToolHomes(`${early}${real}`)).toEqual({ JAVA_HOME: "/opt/jdk" });
+    const env = { PATH: "/usr/bin", SHELL: "/bin/bash" };
+    await refreshLoginShell({ env, run: runner(real) });
+    await refreshLoginShell({ env, run: runner(answer({ JAVA_HOME: "/opt/jdk2" }, "/b/bin")) });
+    const now = latestLoginShell()!;
+    expect(now.path).toEqual(expect.arrayContaining(["/a/bin", "/b/bin", "/usr/bin"]));
+    expect(Object.values(now.toolHomes)).toEqual(expect.arrayContaining(["/opt/jdk", "/opt/jdk2"]));
+    expect(now.toolHomes.JAVA_HOME).toBe("/opt/jdk2");
   });
 });
 

@@ -70,6 +70,9 @@ export interface DownloadRoots {
   home: string;
   /** The sandbox's deny-write list for the session (`sandboxConfigFor(home, cwd).filesystem.denyWrite`). */
   denyWrite: readonly string[];
+  /** The person's PATH folders and tool homes (approvals/held-folders.ts, lane PW): a download is refused in them, by
+   *  name, as a download has no card. */
+  held?: readonly string[];
 }
 
 /** Where a download will go: a root, the directories below it, and the file name. Checked; nothing created yet. */
@@ -84,6 +87,10 @@ export interface DownloadPlan {
 
 const real = (p: string): string | undefined => { try { return realpathSync(p); } catch { return undefined; } };
 const inside = (child: string, root: string): boolean => child === root || child.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
+/** `inside`, case-folded where the file system is (macOS and Windows; the security reviewer's should-fix 6: `BIN/x` with
+ *  the working directory the home is `~/bin/x` there). */
+const foldsCase = process.platform === "darwin" || process.platform === "win32";
+const insideFolded = (child: string, root: string): boolean => foldsCase ? inside(child.toLowerCase(), root.toLowerCase()) : inside(child, root);
 const refused = (message: string): AutomationFailure => new AutomationFailure("NotAllowed", message);
 
 function tmpRootOf(tmpDir: string): string {
@@ -136,10 +143,15 @@ export function planDownload(to: unknown, suggestedName: string, roots: Download
   if (FENCED_NAMES.has(name.toLowerCase())) throw refused(`${shown}: a download can't be named ${name} (a settings file) — give { to } another name`);
   const finalPath = join(hit.path, ...dirs, name);
   const home = [resolve(roots.home), real(roots.home)].filter((h): h is string => h !== undefined);
-  if (home.some((h) => inside(finalPath, h))) throw refused(`${shown} is inside MOSS's own home — a download can't go there`);
+  if (home.some((h) => insideFolded(finalPath, h))) throw refused(`${shown} is inside MOSS's own home — a download can't go there`);
+  for (const d of roots.held ?? []) {
+    for (const spelled of new Set([resolve(d), real(d) ?? resolve(d)])) {
+      if (insideFolded(finalPath, spelled)) throw refused(`${shown} is in ${d}, a folder your shells run programs from (on your PATH) or a tool's own folder — a download can't go there`);
+    }
+  }
   for (const d of roots.denyWrite) {
     for (const spelled of new Set([resolve(d), real(d) ?? resolve(d)])) {
-      if (inside(finalPath, spelled)) throw refused(`${shown} is on the sandbox's protected list — a download can't go there`);
+      if (insideFolded(finalPath, spelled)) throw refused(`${shown} is on the sandbox's protected list — a download can't go there`);
     }
   }
   return { root: hit.root, rootPath: hit.path, dirs, name };

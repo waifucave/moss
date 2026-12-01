@@ -27,7 +27,7 @@ export function personHeldFolders(
   const path = os === "windows" ? (process.platform === "win32" ? latestPersonPathValue() : undefined) ?? env.Path ?? env.PATH : env.PATH;
   const fixed = os === "windows" ? [] : [...FIXED_PATH_FOLDERS, ...HOME_PATH_FOLDERS.map((rel) => join(userHome, ...rel.split("/")))];
   const toolHomes = (os === "windows" && process.platform === "win32" ? latestPersonToolHomes(userHome) : undefined) ?? envToolHomes(os, userHome, env, TOOL_HOME_VARS);
-  const fromShell = shell === undefined ? [] : envToolHomes(os, userHome, shell.toolHomes, TOOL_HOME_VARS).filter((t) => !toolHomes.includes(t));
+  const fromShell = shell === undefined ? [] : envToolHomes(os, userHome, shell.toolHomes, Object.keys(shell.toolHomes)).filter((t) => !toolHomes.includes(t));
   return {
     pathFolders: [...new Set([...pathFolders(path, os), ...pathFolders(shell?.path.join(":"), os), ...fixed])],
     toolHomes: [...toolHomes, ...fromShell],
