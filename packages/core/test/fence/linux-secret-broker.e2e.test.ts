@@ -244,7 +244,8 @@ describe.skipIf(!ready)("linux: the credential broker inside the real fence", ()
       'rm -f own-fds.txt',
       '[ -e /proc/$$/fd/4 ] && extra="$extra fd4"; [ -e /proc/$$/fd/5 ] && extra="$extra fd5"',
       'echo "own-extra=[${extra}]"',
-      'n=0; for f in /proc/$kid/fd/*; do readlink "$f" >/dev/null 2>&1 && n=$((n+1)); done; echo "control=$n"',
+      // The control is read until the child has settled (a child still in its exec answers nothing for a moment); a dead one is said so.
+      'n=0; i=0; while [ $i -lt 20 ] && [ $n -eq 0 ]; do for f in /proc/$kid/fd/*; do readlink "$f" >/dev/null 2>&1 && n=$((n+1)); done; i=$((i+1)); [ $n -eq 0 ] && { kill -0 $kid 2>/dev/null || { echo "control-child-gone"; break; }; sleep 0.1; }; done; echo "control=$n"; grep -m1 "^State" /proc/$kid/status 2>&1',
       "kill $kid",
       "secret-tool lookup service gh:github.com username octo",
     ].join("\n");
