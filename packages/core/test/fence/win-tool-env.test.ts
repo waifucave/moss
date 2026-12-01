@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { childToolEnv, enginePathFolders, expandEnv, homePathFolders, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
 import { standingDenies } from "../../src/fence/win-credential-roots";
-import { winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
+import { onPathNote, winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
 
 const HOME = "C:\\Users\\me";
 const MACHINE = [
@@ -109,5 +109,20 @@ describe("the person's tools for a fenced command (registry)", () => {
     const bin = `${HOME}\\projA\\node_modules\\.bin`;
     const folder = (p: string) => ({ isSymbolicLink: () => false, isDirectory: () => [bin, `${HOME}\\projA`, `${HOME}\\projA\\node_modules`].some((x) => x.toLowerCase() === p.toLowerCase()) });
     expect(standingDenies([`${HOME}\\projA`], [bin, `${HOME}\\elsewhere\\bin`], folder)).toEqual([bin]);
+  });
+
+  test("the person's PATH folders and tool homes WHEREVER they are: never a root nor inside one; the session told once which folder and why", () => {
+    // JAVA_HOME at C:\\hostedtoolcache\\jdk is outside the home: with `anywhere` it counts too.
+    expect(toolHomeFolders(env, HOME, { exists, processEnv: PROC, anywhere: true })).toEqual(["C:\\hostedtoolcache\\jdk", `${HOME}\\AppData\\Local\\pnpm`, `${HOME}\\.rustup`]);
+    const never = ["D:\\dev\\tools\\bin", "D:\\scripts"];
+    const onPath: string[] = [];
+    const o = { home: HOME, temp: `${HOME}\\AppData\\Local\\Temp`, sessionTemp: `${HOME}\\AppData\\Local\\Temp\\moss-s`, homeFolders: () => [], homePath: never, onPath, list: () => [] };
+    expect(windowsRoots(["D:\\dev", "D:\\scripts", "D:\\scripts\\sub", "D:\\dev\\tools\\bin\\x"], o)).toEqual(["D:\\dev"]);
+    expect(onPath).toEqual(["D:\\scripts", "D:\\scripts\\sub", "D:\\dev\\tools\\bin\\x"]);
+    const note = onPathNote("session:s1", ["D:\\scripts", `${HOME}\\bin`], HOME);
+    expect(note).toBe("moss: D:\\scripts, ~\\bin are on your PATH or hold a tool's own files (what your shells run by name), so commands may not write there; the file tools still can, with the usual approval.\n");
+    // Once per session and folder; another session is told too.
+    expect(onPathNote("session:s1", ["D:\\scripts"], HOME)).toBeNull();
+    expect(onPathNote("session:s2", ["D:\\scripts"], HOME)).toContain("D:\\scripts is on your PATH or holds a tool's own files");
   });
 });

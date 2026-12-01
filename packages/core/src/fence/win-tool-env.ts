@@ -214,13 +214,15 @@ export function childToolEnv(env: PersonEnv | null, o: { home: string; writeRoot
  *  What runs from them runs for the person too (rustup's toolchains, a JDK, an SDK), and `childToolEnv` passes a tool
  *  home on only when it lies in no write root: at the fully automatic level `.rustup` was a root, so a command's
  *  RUSTUP_HOME was its per-command folder and `cargo` by name found no toolchain. */
-export function toolHomeFolders(env: PersonEnv | null, home: string, o: { exists?: (p: string) => boolean; processEnv?: Record<string, string | undefined> } = {}): string[] {
+export function toolHomeFolders(env: PersonEnv | null, home: string, o: { exists?: (p: string) => boolean; processEnv?: Record<string, string | undefined>; anywhere?: boolean } = {}): string[] {
   if (env === null) return [];
   const exists = o.exists ?? isFolder;
   const out: string[] = [];
   const add = (value: string) => {
     const v = value.trim();
-    if (v === "" || !win32.isAbsolute(v) || !exists(v) || !pathWithin(v, home, "windows") || fold(v) === fold(home)) return;
+    // `anywhere`: wherever it is (the security reviewer's should-fix: a Scoop or pyenv folder on another drive, inside a
+    // project's root, is the person's as much as one under the home).
+    if (v === "" || !win32.isAbsolute(v) || !exists(v) || (o.anywhere !== true && !pathWithin(v, home, "windows")) || fold(v) === fold(home)) return;
     if (!out.some((x) => fold(x) === fold(v))) out.push(v);
   };
   for (const name of TOOL_HOME_VARS) {

@@ -151,6 +151,12 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   /** First grants per root before this fence's first command (the FACTS rows' came before the start's forget). */
   let firstAtStart = new Map<string, number>();
   const projA = join(home, "moss-projA");
+  // Outside the home (the security reviewer's should-fix on lane/pw-win-path): a project with a PATH folder in it, and a
+  // project that IS on the PATH.
+  const ext = "C:\\moss-ext-proof";
+  const extProj = join(ext, "proj");
+  const extBin = join(extProj, "tools", "bin");
+  const extScripts = join(ext, "scripts");
   const projBin = join(projA, "node_modules", ".bin");
   /** The person's user Path as stored before this file changed it (restored after), or null when there was none. */
   let userPathBefore: string | null = null;
@@ -185,8 +191,10 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     // Path, made before the first grant; ~\\moss-projA is a home folder, a root at the fully automatic level.
     mkdirSync(projBin, { recursive: true });
     mkdirSync(join(projA, "src"), { recursive: true });
+    rmSync(ext, { recursive: true, force: true });
+    for (const d of [extBin, join(extProj, "src"), extScripts]) mkdirSync(d, { recursive: true });
     userPathBefore = regUserPath();
-    spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", `${userPathBefore === null ? "" : `${userPathBefore.replace(/;+$/, "")};`}${projBin}`, "/f"], { encoding: "utf8" });
+    spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", `${userPathBefore === null ? "" : `${userPathBefore.replace(/;+$/, "")};`}${projBin};${extBin};${extScripts}`, "/f"], { encoding: "utf8" });
     say("setup: the person's user Path now", regUserPath() ?? "(none)");
     rmSync(pmoss, { recursive: true, force: true });
     for (const d of [pscratch, join(pbotRoot, "memory"), join(pmoss, "run")]) mkdirSync(d, { recursive: true });
@@ -224,6 +232,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     else spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", userPathBefore, "/f"], { encoding: "utf8" });
     for (const f of [join(projA, "src", "moss-ok.txt"), join(projBin, "moss-planted.exe"), join(projBin, "moss-late.exe")]) rmSync(f, { force: true });
     for (const d of [join(projA, "src"), projBin, join(projA, "node_modules"), projA]) { try { rmdirSync(d); } catch { /* not empty: left */ } }
+    // The outside folder this file made, by its literal path.
+    rmSync(ext, { recursive: true, force: true });
     rmSync(pmoss, { recursive: true, force: true });
     // Only what this file made, by its literal path; a folder it made goes only when empty (never recursively).
     rmSync(gitSub, { recursive: true, force: true });
@@ -350,6 +360,50 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     expect(existsSync(join(projBin, "moss-planted.exe"))).toBe(false);
     expect(existsSync(join(projBin, "moss-late.exe"))).toBe(false);
     expect(denies.length).toBeGreaterThan(0);
+  }, 1_800_000);
+
+  test("a PATH folder OUTSIDE the home inside a project root (C:\\moss-ext-proof\\proj\\tools\\bin): refused during and after a command, the standing deny with no command running, the rest of the root written; a project that IS on the PATH is told why, once", async () => {
+    const fw = (p: string) => p.replace(/\\/g, "/");
+    const f3 = new MossFence({ home, mossHome: pmoss });
+    const CALLER3 = { kind: "session", sessionId: "ext-bot", sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
+    const settings3 = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(f3.forCaller(CALLER3).policy(), {
+      mossHome: pmoss, userHome: home, level: undefined, windows: true, ownFolders: [pscratch, pbotRoot], grantedWrite: [extProj, extScripts], pathFolders: hostPathFolders("windows"),
+    }), { userHome: home, os: "windows" }), { home: pmoss }), { userHome: home, os: "windows" });
+    const b3 = windowsShellTools({ spawner: fencedSpawner({ fence: f3 }), caller: CALLER3, kind: "bot", cwd: () => pscratch, sandbox: settings3, userHome: home, temp: f3.temp, mossHome: pmoss }).find((t) => t.name === "Bash")!;
+    const r = await b3.run({ command: `echo ok > '${fw(join(extProj, "src", "ok.txt"))}'; echo "src=$?"; echo x > '${fw(join(extBin, "git.cmd"))}'; echo "bin=$?"; echo x > '${fw(join(extScripts, "s.txt"))}'; echo "scripts=$?"; ( sleep 8; echo x > '${fw(join(extBin, "late.cmd"))}' ) >/dev/null 2>&1 & disown` });
+    await Bun.sleep(15_000);
+    await windowsGrantsSettled();
+    const denies = aclOf(extBin).filter((e) => isDeny(e) && sandboxTrustee(e));
+    say("(outside the home) a write into the project's src", existsSync(join(extProj, "src", "ok.txt")) ? "written" : "REFUSED", oneLine(r.text, 500));
+    say("(outside the home) a write into the project's tools\\bin (on the PATH), during the command", existsSync(join(extBin, "git.cmd")) ? "WRITTEN" : "refused");
+    say("(outside the home) a write into it from a process the command left", existsSync(join(extBin, "late.cmd")) ? "WRITTEN" : "refused");
+    say("(outside the home) the sandbox's DENY entries on it with no command running", denies.length === 0 ? "NONE" : denies.length, aclOf(extBin).join(" ; ") || "none");
+    const noted = /moss: [^\n]*moss-ext-proof\\scripts[^\n]*on your PATH[^\n]*/.exec(r.text)?.[0];
+    say("(outside the home) the project that IS on the PATH: a write there, and the note", existsSync(join(extScripts, "s.txt")) ? "WRITTEN" : "refused", noted ?? "NO NOTE");
+    const again = await b3.run({ command: "echo again" });
+    say("(outside the home) the note on the session's next command", again.text.includes("on your PATH") ? "SAID AGAIN" : "not said again");
+    expect(existsSync(join(extProj, "src", "ok.txt"))).toBe(true);
+    expect(existsSync(join(extBin, "git.cmd"))).toBe(false);
+    expect(existsSync(join(extBin, "late.cmd"))).toBe(false);
+    expect(denies.length).toBeGreaterThan(0);
+    expect(existsSync(join(extScripts, "s.txt"))).toBe(false);
+    expect(noted).toBeDefined();
+    expect(again.text).not.toContain("on your PATH");
+  }, 1_800_000);
+
+  test("a run-later folder made AFTER its root's first grant (Documents\\WindowsPowerShell): the next grant puts the standing deny on it", async () => {
+    const wps = join(docs, "WindowsPowerShell");
+    const made = !existsSync(wps);
+    mkdirSync(wps, { recursive: true });
+    const before = aclOf(wps).filter((e) => isDeny(e) && sandboxTrustee(e));
+    const r = await pb.run({ command: "echo next" });
+    expect(r.text).toContain("next");
+    await windowsGrantsSettled();
+    const after = aclOf(wps).filter((e) => isDeny(e) && sandboxTrustee(e));
+    say("(a, later) the sandbox's DENY entries on Documents\\WindowsPowerShell, made after Documents' first grant: before the next command, with no command running after it", `${before.length} -> ${after.length}`, aclOf(wps).join(" ; ") || "none");
+    say("(a, later) between the folder's making and the next grant", "open to a process an earlier command left behind (it holds Documents' capability SID; only its own command's per-command stamps applied, and they were lifted): stated, not closed here");
+    expect(after.length).toBeGreaterThan(0);
+    if (made) { try { rmdirSync(wps); } catch { /* not empty: left */ } }
   }, 1_800_000);
 
   test("(b) a junction the person made at the home's top, pointing at .ssh, is never a root: a write through it is refused, and .ssh carries no new entry", async () => {

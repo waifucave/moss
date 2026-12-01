@@ -71,7 +71,7 @@ import {
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
-import { childToolEnv, enginePathFolders, homePathFolders, personEnvNow, personPathFolders, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
+import { childToolEnv, enginePathFolders, personEnvNow, personPathFolders, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -163,8 +163,11 @@ export function planFromPolicy(fence: Pick<MossFence, "policy" | "mossHome" | "t
  *  every OS: never a dot-folder, AppData or the MOSS home's way). Any other root above the temp folder is dropped. */
 export function windowsRoots(roots: readonly string[], o: {
   home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[]; excluded?: readonly string[];
-  /** The person's PATH folders under their home (from the registry at this command): never a root, nor inside one. */
+  /** The person's PATH folders and tool homes (from the registry at this command), wherever they are: never a root, nor
+   *  inside one. */
   homePath?: readonly string[];
+  /** Filled with the roots left out because they are, or lie in, one of `homePath` (for the session's note). */
+  onPath?: string[];
   /** The run-later folders (`runLaterFolders`, with this computer's extras at the call site): never a root, nor inside
    *  one. A root that holds one stays whole: the grant carries a standing deny on each that exists (`standingDenies`).
    *  Default: the shared list without extras. */
@@ -215,6 +218,7 @@ export function windowsRoots(roots: readonly string[], o: {
   //    command would plant a program there that the person, or the next command, runs. A root that holds one keeps it
   //    write-denied by name (the bot sandbox's PATH folders, `hostPathFolders`).
   const notOnPath = (r: string) => !(o.homePath ?? []).some((p) => winUnder(r, p));
+  o.onPath?.push(...uniq(kept.filter((r) => !notOnPath(r))));
   const later = o.runLater ?? runLaterFolders(o.home);
   const notLater = (r: string) => !later.some((f) => winUnder(r, f));
   const all = uniq(withoutCredentialHolders(kept.filter(notOnPath), credentialPlaces(o.home, o.excluded ?? []), { list }))
@@ -445,6 +449,19 @@ export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: 
     // Git Bash: no login profile, no Windows paths rewritten into a command's arguments.
     CHERE_INVOKING: "1",
   };
+}
+
+/** Folders already named to a caller by `onPathNote`: once per session. */
+const onPathNoted = new Set<string>();
+/** The command's note when a folder it was to write in is, or lies in, one of the person's PATH folders or tool homes
+ *  (the security reviewer's should-fix 2: a scripts repo the person put on their PATH and opened in MOSS Code): which
+ *  folder, why, and that the file tools still can; once per session and folder, under the home or anywhere else. */
+export function onPathNote(caller: string, folders: readonly string[], home: string): string | null {
+  const fresh = folders.filter((f) => !onPathNoted.has(`${caller}|${fold(f)}`));
+  if (fresh.length === 0) return null;
+  for (const f of fresh) onPathNoted.add(`${caller}|${fold(f)}`);
+  const named = fresh.slice(0, 5).map((d) => (d.toLowerCase().startsWith(`${home.toLowerCase()}\\`) ? `~\\${d.slice(home.length + 1)}` : d)).join(", ");
+  return `moss: ${named}${fresh.length > 5 ? ", …" : ""} ${fresh.length === 1 ? "is" : "are"} on your PATH or hold${fresh.length === 1 ? "s" : ""} a tool's own files (what your shells run by name), so commands may not write there; the file tools still can, with the usual approval.\n`;
 }
 
 /** What the Windows leg needs from the machine; `windowsDeps` gives the real ones (tests pass fakes). */
@@ -1260,11 +1277,17 @@ export function winFencedSpawner(o: {
         // JUDGING only (never the child's PATH): the registry unread, the engine's own Path stands in, so a PATH folder
         // at the home's top still never becomes a root (the reviewer's should-fix 2).
         const judgedPath = personEnv === null ? enginePathFolders() : personPath;
-        const neverRoots = [...homePathFolders(judgedPath, fence.home), ...toolHomeFolders(personEnv, fence.home, { exists: person.exists })];
+        // Every one of the person's PATH folders (the machine's too) and tool homes, WHEREVER it is (the security reviewer's
+        // should-fix: `D:\\dev\\tools\\bin` on the Path inside a project root `D:\\dev`): never a root nor inside one, and a
+        // standing deny when a root holds it. Never one at or above the home, the MOSS home or the temp folder, nor a
+        // volume's root: those would hold every root.
+        const sane = (f: string) => win32.dirname(f) !== f && ![fence.home, fence.mossHome, fence.temp].some((x) => winUnder(x, f));
+        const neverRoots = uniq([...judgedPath, ...toolHomeFolders(personEnv, fence.home, { exists: person.exists, anywhere: true })]).filter(sane);
+        const onPathRoots: string[] = [];
         const droppedRoots: string[] = [];
         // This computer's extras only on Windows itself (layout.ts `extrasHere`: a test elsewhere has none).
         const runLater = runLaterFolders(fence.home, process.platform === "win32" ? runLaterExtras("windows", fence.home) : {});
-        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: neverRoots,
+        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: neverRoots, onPath: onPathRoots,
           runLater,
           homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: judgedPath }),
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
@@ -1548,7 +1571,7 @@ export function winFencedSpawner(o: {
           }
           const after = gitPlaces(beltRoots);
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
-          const notes = [readNote === null ? null : `moss: ${readNote}\n`, droppedRootsNoteWin(droppedRoots, fence.home),
+          const notes = [readNote === null ? null : `moss: ${readNote}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
             homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
             quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
           mark("belt");
