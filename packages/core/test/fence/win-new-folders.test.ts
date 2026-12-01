@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
-import { winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
-import { diskChildrenFs, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "../../src/fence/win-new-folders";
+import { lateDeniesUnder, winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
+import { diskChildrenFs, NEW_FOLDER_TRIES, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "../../src/fence/win-new-folders";
 import { formatInstallMarker, type LeaseStore } from "../../src/fence/win-sandbox";
 
 const made: string[] = [];
@@ -35,14 +35,16 @@ describe("srt-win's record, from `profile status --paths`", () => {
   });
 });
 
-describe("the watch: each container's change time, one level listed only when it changed", () => {
+describe("the watch: a few containers' change times, one level listed only when one changed", () => {
+  /** srt-win's recorded paths, as `parseRecordedPaths` keys them. */
+  const rk = (...p: string[]) => new Set(p.map((x) => x.replace(/\//g, "\\").toLowerCase()));
   const counting = () => {
     const lists: string[] = [];
     const fs: ChildrenFs = { stamp: diskChildrenFs.stamp, list: (d) => { lists.push(d); return diskChildrenFs.list(d); } };
     return { fs, lists };
   };
 
-  test("at the first look: what srt-win hasn't recorded is new, less a link, a file at the top and what it leaves ungranted", () => {
+  test("at the first look: what srt-win hasn't recorded is new, less a link, a file at the top and what it leaves ungranted", async () => {
     const home = temp();
     for (const d of ["Documents", "made-after-the-plan", "Temp", ".cargo"]) mkdirSync(join(home, d));
     writeFileSync(join(home, "notes.txt"), "x");
@@ -50,46 +52,92 @@ describe("the watch: each container's change time, one level listed only when it
     symlinkSync(join(home, "Documents"), join(home, "a-link"));
     const w = new NewFolderWatch(home);
     expect(w.seeded).toBe(false);
-    const fresh = w.seed({ containers: [home, join(home, ".cargo")], recorded: new Set([join(home, "Documents").toLowerCase(), join(home, ".cargo").toLowerCase()]), ungranted: [join(home, "Temp")] });
+    const fresh = await w.seed({ containers: [home, join(home, ".cargo")], recorded: rk(join(home, "Documents"), join(home, ".cargo")), ungranted: [join(home, "Temp")] });
     expect(fresh.sort()).toEqual([join(home, ".cargo", "config.toml"), join(home, "made-after-the-plan")].sort());
     expect(w.seeded).toBe(true);
     expect(w.size).toBe(2);
   });
 
-  test("nothing changed: no listing at all; a new folder at the top or a new file below it is new once; a new link never", () => {
+  test("only the home's top and the stores' and tool homes' folders are watched: never an `AppData\\Local\\<app>` container", async () => {
+    const home = temp();
+    for (const d of ["AppData/Local/SomeApp", "AppData/Roaming", ".m2", "projects"]) mkdirSync(join(home, ...d.split("/")), { recursive: true });
+    const { fs, lists } = counting();
+    const w = new NewFolderWatch(home, fs);
+    await w.seed({ containers: [home, join(home, "AppData"), join(home, "AppData", "Local"), join(home, "AppData", "Local", "SomeApp"), join(home, "AppData", "Roaming"), join(home, ".m2"), join(home, "projects")], recorded: rk(), ungranted: [] });
+    expect(lists.sort()).toEqual([home, join(home, ".m2"), join(home, "AppData"), join(home, "AppData", "Roaming")].sort());
+    expect(w.watches(join(home, "AppData", "Local", "SomeApp"))).toBe(false);
+    expect(w.watches(join(home, "AppData", "Local"))).toBe(false);
+    expect(w.watches(join(home, "go", "pkg"))).toBe(true);
+  });
+
+  test("nothing changed: no listing at all; a new folder at the top or a new file below it is new once; a new link never", async () => {
     const home = temp();
     mkdirSync(join(home, ".cargo"));
     const { fs, lists } = counting();
     const w = new NewFolderWatch(home, fs);
-    w.seed({ containers: [home, join(home, ".cargo")], recorded: new Set([join(home, ".cargo").toLowerCase()]), ungranted: [] });
+    await w.seed({ containers: [home, join(home, ".cargo")], recorded: rk(join(home, ".cargo")), ungranted: [] });
     lists.length = 0;
-    expect(w.check()).toEqual([]);
+    expect(await w.check()).toEqual([]);
     expect(lists).toEqual([]);
     mkdirSync(join(home, ".rustup"));
     mkdirSync(join(home, ".cargo", "registry"));
     writeFileSync(join(home, ".cargo", "credentials.toml"), "x");
     writeFileSync(join(home, "top.txt"), "x");
     symlinkSync(join(home, ".cargo"), join(home, "cargo-link"));
-    expect(w.check().sort()).toEqual([join(home, ".cargo", "credentials.toml"), join(home, ".cargo", "registry"), join(home, ".rustup")].sort());
-    expect(w.check()).toEqual([]);
+    expect((await w.check()).sort()).toEqual([join(home, ".cargo", "credentials.toml"), join(home, ".cargo", "registry"), join(home, ".rustup")].sort());
+    expect(await w.check()).toEqual([]);
     // A name removed and made again is not new (the next engine start grants it).
     rmSync(join(home, ".rustup"), { recursive: true });
     mkdirSync(join(home, ".rustup"));
-    expect(w.check()).toEqual([]);
+    expect(await w.check()).toEqual([]);
     w.reset();
     expect(w.seeded).toBe(false);
     expect(w.size).toBe(0);
   });
 
-  test("a container that is gone is skipped; made again, it and what is in it are new (srt-win names it replaced and grants nothing in it)", () => {
+  test("a name whose refresh failed is looked at again, NEW_FOLDER_TRIES times in all; one past the cap is owed without a try", async () => {
+    const home = temp();
+    const w = new NewFolderWatch(home);
+    await w.seed({ containers: [home], recorded: rk(), ungranted: [] });
+    mkdirSync(join(home, "newproj"));
+    const first = await w.check();
+    expect(first).toEqual([join(home, "newproj")]);
+    for (let i = 1; i < NEW_FOLDER_TRIES; i++) { expect(w.owe(first)).toEqual([]); expect(await w.check()).toEqual(first); }
+    expect(w.owe(first)).toEqual(first);
+    expect(await w.check()).toEqual([]);
+    mkdirSync(join(home, "capped"));
+    const capped = await w.check();
+    w.defer(capped);
+    expect(await w.check()).toEqual(capped);
+    w.settled(capped);
+    expect(await w.check()).toEqual([]);
+  });
+
+  test("a container that is gone is skipped; made again, it and what is in it are new (srt-win names it replaced and grants nothing in it)", async () => {
     const home = temp();
     mkdirSync(join(home, ".m2"));
     const w = new NewFolderWatch(home);
-    w.seed({ containers: [home, join(home, ".m2")], recorded: new Set([join(home, ".m2").toLowerCase()]), ungranted: [] });
+    await w.seed({ containers: [home, join(home, ".m2")], recorded: rk(join(home, ".m2")), ungranted: [] });
     rmSync(join(home, ".m2"), { recursive: true });
-    expect(w.check()).toEqual([]);
+    expect(await w.check()).toEqual([]);
     mkdirSync(join(home, ".m2", "repository"), { recursive: true });
-    expect(w.check().sort()).toEqual([join(home, ".m2"), join(home, ".m2", "repository")].sort());
+    expect((await w.check()).sort()).toEqual([join(home, ".m2"), join(home, ".m2", "repository")].sort());
+  });
+});
+
+describe("the running commands' denies inside a new folder (stamped for them before the refresh grants it)", () => {
+  // Windows paths against a fake disk: `C:\h\newproj` new, with what the fence holds there by name and by pattern.
+  const disk = new Set(["C:\\h", "C:\\h\\newproj", "C:\\h\\newproj\\keys", "C:\\h\\newproj\\keys\\a.pem", "C:\\h\\newproj\\deep", "C:\\h\\newproj\\deep\\x",
+    "C:\\h\\newproj\\deep\\x\\b.pem", "C:\\h\\.clover", "C:\\h\\.clover\\projects", "C:\\h\\.clover\\projects\\p", "C:\\h\\.clover\\projects\\p\\s.provider-state.jsonl", "C:\\h\\old", "C:\\h\\old\\c.pem"]);
+  const o = {
+    exists: (p: string) => disk.has(p),
+    isDir: (p: string) => disk.has(p) && !/\.[a-z]+$/.test(p),
+    list: (d: string) => [...disk].filter((p) => win32.dirname(p) === d && p !== d).map((p) => win32.basename(p)),
+  };
+  test("a literal deny inside it, a glob whose fixed part is inside it, a `**` glob re-based on it; nothing outside it", () => {
+    const got = lateDeniesUnder(["C:\\h\\newproj\\keys\\a.pem", "C:\\h\\old\\c.pem", "C:\\h\\**\\*.pem", "C:\\h\\.clover\\projects\\*\\*.provider-state.jsonl"], ["C:\\h\\newproj", "C:\\h\\.clover"], o);
+    expect(got.sort()).toEqual(["C:\\h\\.clover\\projects\\p\\s.provider-state.jsonl", "C:\\h\\newproj\\deep\\x\\b.pem", "C:\\h\\newproj\\keys\\a.pem"].sort());
+    expect(lateDeniesUnder(["C:\\h\\old\\c.pem", "C:\\h\\other\\*\\x"], ["C:\\h\\newproj"], o)).toEqual([]);
   });
 });
 
@@ -143,7 +191,7 @@ describe("the Windows spawner: srt-win's refresh only when something is new, and
     expect(m.refreshes()).toHaveLength(0);
     mkdirSync(join(m.home, ".nuget"));
     await m.run();
-    expect(m.refreshes()).toEqual([["C:\\srt-win.exe", "profile", "grant", "--refresh-children", "--quiet", "--json", "--only", join(m.home, ".nuget")]]);
+    expect(m.refreshes()).toEqual([["C:\\srt-win.exe", "profile", "grant", "--refresh-children", "--quiet", "--json", "--skip", join(m.home, ".moss"), "--only", join(m.home, ".nuget")]]);
     const refreshAt = m.execs.findIndex((a) => a.includes("--refresh-children"));
     const grantAt = m.execs.findIndex((a, i) => i > refreshAt && a[1] === "acl" && a[2] === "grant");
     expect(grantAt).toBeGreaterThan(refreshAt);

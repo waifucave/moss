@@ -1,18 +1,26 @@
 // What is new in the profile read grant's containers (lane PW, srt-win patch 0008). srt-win's profile read grant is
 // made once per engine start: the home's top and every folder on the way to a protected path are containers (a
-// non-inheriting list entry, children granted one by one), so a folder made in one later (a tool's first package
-// store in `.cargo` or `AppData\Roaming`, a new folder at the top of the home) carries no grant. At a command's start
-// the engine looks at each container's change time, lists one level only a container that changed, and when a child
-// is new asks srt-win to grant what is new (`profile grant --refresh-children`): srt-win judges every child (an
-// exclusion, a link, someone else's object), the engine only notices that something is there to judge.
-//  - The containers are srt-win's own record (`profile status --paths`, kind `container`), read once per grant.
-//  - New: a name the last listing didn't have; at the first listing, a folder srt-win has not recorded (made between
-//    the grant's plan and that listing), less what the grant leaves ungranted on purpose (the temporary folder).
+// non-inheriting list entry, children granted one by one), so a folder made in one later carries no grant. At a
+// command's start the engine looks at a FEW of those containers (the home's top, and the folders the tools' package
+// stores and homes live in: `.cargo`, `.m2`, `.gradle`, `.nuget`, `go`, `AppData\Roaming`… `WATCHED_FOLDERS`), lists
+// one level only a container whose change time moved, and when a child is new asks srt-win to grant what is new
+// (`profile grant --refresh-children`): srt-win judges every child (an exclusion, a link, someone else's object), the
+// engine only notices that something is there to judge. The other containers (every `AppData\Local\<app>` folder on the
+// way to a browser's data, hundreds on a real machine, their logs and caches changing all the time) are not watched:
+// a folder made there is readable after the engine's next start, as before (the Windows reviewer's ruling).
+//  - The containers are srt-win's own record (`profile status --paths`, kind `container`), read once per grant, less
+//    those not watched.
+//  - New: a name the last listing didn't have; at the first look, a folder srt-win has not recorded (made between the
+//    grant's plan and that look), less what the grant leaves ungranted on purpose (the temporary folder).
 //  - What counts: a folder (not a link: srt-win never grants through one), or a file in a container below the top (a
 //    full run grants files there; at the top only a few named ones, all there when the grant was made).
-//  - A name removed and made again is the same name: not new (the next engine start grants it again).
-import { lstatSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+//  - A name is done once its refresh succeeded. One that failed, met another profile operation, or was past the cap is
+//    looked at again at the next command, `NEW_FOLDER_TRIES` times in all.
+//  - A name removed and made again is the same name: not new (a deleted and remade `.cargo\registry` waits for the
+//    engine's next start).
+//  - Every look is off the event loop (`fs/promises`).
+import { lstat, readdir } from "node:fs/promises";
+import { join, win32 } from "node:path";
 
 export interface ChildEntry {
   readonly name: string;
@@ -22,24 +30,38 @@ export interface ChildEntry {
 
 export interface ChildrenFs {
   /** The folder's change time (its last-write time: an entry made, removed or renamed in it changes it), or null. */
-  stamp(dir: string): number | null;
+  stamp(dir: string): Promise<number | null>;
   /** The folder's entries, one level, links not followed; null when it can't be listed. */
-  list(dir: string): readonly ChildEntry[] | null;
+  list(dir: string): Promise<readonly ChildEntry[] | null>;
 }
 
 export const diskChildrenFs: ChildrenFs = {
-  stamp(dir) {
-    try { const st = lstatSync(dir); return st.isDirectory() ? st.mtimeMs : null; } catch { return null; }
+  async stamp(dir) {
+    try { const st = await lstat(dir); return st.isDirectory() ? st.mtimeMs : null; } catch { return null; }
   },
-  list(dir) {
+  async list(dir) {
     try {
-      return readdirSync(dir, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory(), link: e.isSymbolicLink() }));
+      return (await readdir(dir, { withFileTypes: true })).map((e) => ({ name: e.name, dir: e.isDirectory(), link: e.isSymbolicLink() }));
     } catch { return null; }
   },
 };
 
+/** The folders under the home whose new children are looked at (with the home itself): where the tools' package stores
+ *  and homes live, each one only when srt-win made it a container. Paths relative to the home, `/`-separated. */
+export const WATCHED_FOLDERS: readonly string[] = [
+  // The stores' parents: Cargo's registry, Maven's repository, Gradle's caches, NuGet's packages, Go's module cache,
+  // pip's user base (`AppData\Roaming\Python`) and the folders on the way to them.
+  ".cargo", ".m2", ".gradle", ".nuget", "go", "go/pkg", "AppData", "AppData/Roaming",
+  // The tool homes MOSS knows by name (`WELL_KNOWN_TOOL_HOMES`, win-tool-env.ts).
+  ".rustup", ".dotnet", ".bun", ".nvm", ".pyenv", ".volta", ".deno", ".jdks", ".sdkman", ".conda", ".pnpm-store", "scoop",
+  "anaconda3", "miniconda3",
+];
+
+/** How many looks a new name gets when its refresh doesn't succeed (a failure, srt-win busy, past the cap). */
+export const NEW_FOLDER_TRIES = 3;
+
 const plain = (p: string) => p.replace(/^\\\\\?\\/, "");
-const key = (p: string) => plain(p).replace(/[\\/]+$/, "").toLowerCase();
+const key = (p: string) => plain(p).replace(/[\\/]+$/, "").replace(/\//g, "\\").toLowerCase();
 
 /** srt-win's record, from `profile status --paths`: its containers, every path it recorded and what it leaves
  *  ungranted on purpose. Null unless the grant is `current`. */
@@ -61,26 +83,35 @@ export function parseRecordedPaths(stdout: string): { containers: string[]; reco
   } catch { return null; }
 }
 
-/** One engine's view of the containers: each one's change time and names when last listed. */
+/** One engine's view of the watched containers: each one's change time and the names it has seen. */
 export class NewFolderWatch {
   private readonly seen = new Map<string, { path: string; stamp: number | null; names: Set<string> }>();
+  /** New names whose refresh is still owed, by their folded path: how many looks they had. */
+  private readonly pending = new Map<string, { path: string; tries: number }>();
+  private readonly watched: Set<string>;
   private seededOnce = false;
 
-  constructor(private readonly home: string, private readonly fs: ChildrenFs = diskChildrenFs) {}
+  constructor(private readonly home: string, private readonly fs: ChildrenFs = diskChildrenFs) {
+    this.watched = new Set([key(home), ...WATCHED_FOLDERS.map((f) => key(win32.join(home, ...f.split("/"))))]);
+  }
 
   get seeded(): boolean { return this.seededOnce; }
 
   /** Forget every container (the grant was made again): the next `seed` starts over. */
-  reset(): void { this.seen.clear(); this.seededOnce = false; }
+  reset(): void { this.seen.clear(); this.pending.clear(); this.seededOnce = false; }
 
-  /** Take srt-win's record: list each container not seen yet, and say what is in one that srt-win hasn't recorded. */
-  seed(rec: { containers: readonly string[]; recorded: ReadonlySet<string>; ungranted: readonly string[] }): string[] {
+  /** Whether srt-win's container `dir` is one this watch looks at. */
+  watches(dir: string): boolean { return this.watched.has(key(dir)); }
+
+  /** Take srt-win's record: list each watched container not seen yet, and say what is in one that srt-win hasn't
+   *  recorded (with what is still owed). */
+  async seed(rec: { containers: readonly string[]; recorded: ReadonlySet<string>; ungranted: readonly string[] }): Promise<string[]> {
     const skip = new Set(rec.ungranted.map(key));
     const fresh: string[] = [];
     for (const c of rec.containers) {
-      if (this.seen.has(key(c))) continue;
-      const stamp = this.fs.stamp(c);
-      const entries = this.fs.list(c);
+      if (!this.watches(c) || this.seen.has(key(c))) continue;
+      const stamp = await this.fs.stamp(c);
+      const entries = await this.fs.list(c);
       if (entries === null) continue;
       this.seen.set(key(c), { path: c, stamp, names: new Set(entries.map((e) => e.name.toLowerCase())) });
       for (const e of entries) {
@@ -89,27 +120,53 @@ export class NewFolderWatch {
       }
     }
     this.seededOnce = true;
-    return fresh;
+    return this.withPending(fresh);
   }
 
-  /** At a command's start: each container's change time; one that changed is listed again, and its new names that
-   *  count are returned. */
-  check(): string[] {
+  /** At a command's start: each watched container's change time; one that changed is listed again, and its new names
+   *  that count are returned, with what is still owed. */
+  async check(): Promise<string[]> {
     const fresh: string[] = [];
     for (const [k, c] of this.seen) {
-      const stamp = this.fs.stamp(c.path);
+      const stamp = await this.fs.stamp(c.path);
       if (stamp !== null && stamp === c.stamp) continue;
-      const entries = stamp === null ? null : this.fs.list(c.path);
+      const entries = stamp === null ? null : await this.fs.list(c.path);
       if (entries === null) { this.seen.set(k, { ...c, stamp: null }); continue; }
       const names = new Set(entries.map((e) => e.name.toLowerCase()));
       for (const e of entries) if (!c.names.has(e.name.toLowerCase()) && this.counts(c.path, e)) fresh.push(join(c.path, e.name));
       this.seen.set(k, { path: c.path, stamp, names });
     }
-    return fresh;
+    return this.withPending(fresh);
   }
+
+  /** The refresh of `paths` didn't succeed (or they were past the cap): each is looked at again at the next look,
+   *  `NEW_FOLDER_TRIES` times in all. Returns the ones given up on (readable after the engine's next start). */
+  owe(paths: readonly string[]): string[] {
+    const given: string[] = [];
+    for (const p of paths) {
+      const tries = (this.pending.get(key(p))?.tries ?? 0) + 1;
+      if (tries >= NEW_FOLDER_TRIES) { this.pending.delete(key(p)); given.push(p); } else this.pending.set(key(p), { path: p, tries });
+    }
+    return given;
+  }
+
+  /** `paths` were past one refresh's cap: owed to the next look, without counting a try. */
+  defer(paths: readonly string[]): void {
+    for (const p of paths) this.pending.set(key(p), { path: p, tries: this.pending.get(key(p))?.tries ?? 0 });
+  }
+
+  /** The refresh of `paths` succeeded: nothing more is owed for them. */
+  settled(paths: readonly string[]): void { for (const p of paths) this.pending.delete(key(p)); }
 
   /** How many containers are watched. */
   get size(): number { return this.seen.size; }
+
+  private withPending(fresh: readonly string[]): string[] {
+    const out = new Map<string, string>();
+    for (const p of this.pending.values()) out.set(key(p.path), p.path);
+    for (const p of fresh) out.set(key(p), p);
+    return [...out.values()];
+  }
 
   private counts(container: string, e: ChildEntry): boolean {
     if (e.link) return false;
