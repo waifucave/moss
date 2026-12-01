@@ -1881,53 +1881,84 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       }
       // One install per pool member: each principal gets its own account, WFP filters (per-slot
       // sublayer), warm-up logon, resolved profile and locked-down Startup folders.
-      const members: { principal: string; principalSid: string; sublayer: string; network?: boolean }[] = [];
-      let failed = false;
-      for (const slot of pool) {
+      type Member = { principal: string; principalSid: string; sublayer: string; network?: boolean };
+      // The accounts are installed up to SETUP_PARALLEL at a time (the first logon and the profile's making are the slow part, and per
+      // account: about 2 minutes each one after another). The launcher's own `setup` call runs ONE AT A TIME (it may write the machine-wide
+      // record every install shares); everything after it is per account (`--user`, the account's own SID and folders). An account's
+      // failure is its own: the others finish, and setup ends with the accounts that succeeded.
+      const SETUP_PARALLEL = 3;
+      let setupTurn: Promise<unknown> = Promise.resolve();
+      const alone = <T,>(f: () => Promise<T>): Promise<T> => { const p = setupTurn.then(f, f); setupTurn = p.catch(() => undefined); return p; };
+      const installOne = async (slot: (typeof pool)[number]): Promise<{ ok: true; member: Member } | { ok: false; why: string }> => {
         const { principal, sublayer } = slot;
-        const fail = (msg: string) => { console.error(`sandbox setup: ${principal}: ${msg}`); process.exitCode = 1; failed = true; };
+        const bad = (msg: string) => ({ ok: false as const, why: msg });
         // The escape account gets the network but the cloud metadata address (srt-win patch 0003, `escapeMember`).
         // A command that ended seconds ago still has its stamps on the account until its reset (20-30 s): srt-win answers busy (22/24)
         // and setup waits, up to a minute, for it.
-        const { result: { code, out } } = await retryWhileBusy(
+        const { result: { code, out } } = await alone(() => retryWhileBusy(
           () => run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true }), ...(force ? ["--force"] : [])]),
-          { say: (line) => console.error(`sandbox setup: ${principal}: ${line}`) });
+          { say: (line) => console.error(`sandbox setup: ${principal}: ${line}`) }));
         const message = setupExitMessage(code);
-        if (message !== null) { fail(`${message}${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}`); break; }
+        if (message !== null) return bad(`${message}${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}`);
         // Finish the profile work in the same call (brief item 5): stamp the owner SID, warm up
         // (first logon creates the profile), resolve by SID, lock down Startup.
         const stamp = await run([...setDescriptionArgs(principal, ownerSid)]);
-        if (stamp.code !== 0) { fail(`stamping the owner SID failed (exit ${stamp.code})${stamp.out.trim() ? `\n${stamp.out.trim().slice(0, 2000)}` : ""}`); break; }
+        if (stamp.code !== 0) return bad(`stamping the owner SID failed (exit ${stamp.code})${stamp.out.trim() ? `\n${stamp.out.trim().slice(0, 2000)}` : ""}`);
         // A profile left from before (a setup run again over commands' profiles) goes first, so the warm-up's logon
         // makes a fresh one: the pool starts with every principal remade and unused (its generation, below).
         const before = await memberSid(launcher, principal);
         if (before.sid !== null) {
           const gone = await run([...deleteProfileArgs(before.sid)]);
-          if (gone.code !== 0) { fail(`its old profile couldn't be deleted (exit ${gone.code}); a command may be running as it`); break; }
+          if (gone.code !== 0) return bad(`its old profile couldn't be deleted (exit ${gone.code}); a command may be running as it`);
         }
         const warm = await run([...warmUpArgs({ launcher, systemRoot, user: principal })]);
-        if (warm.code !== 0) { fail(`the first logon failed (exit ${warm.code})${warm.out.trim() ? `\n${warm.out.trim().slice(0, 2000)}` : ""}`); break; }
+        if (warm.code !== 0) return bad(`the first logon failed (exit ${warm.code})${warm.out.trim() ? `\n${warm.out.trim().slice(0, 2000)}` : ""}`);
         const { sid: principalSid } = await memberSid(launcher, principal);
-        if (principalSid === null) { fail("the principal's SID isn't reported; set up again"); break; }
+        if (principalSid === null) return bad("the principal's SID isn't reported; set up again");
         const profileRoot = await memberProfile(principalSid);
         const check = profileLaunchCheck(profileRoot === null ? null : { sid: principalSid, path: profileRoot });
-        if (!check.ok) { fail(`${check.reason}; set up again`); break; }
+        if (!check.ok) return bad(`${check.reason}; set up again`);
         const allStartups = startupFolders({ profileRoot: profileRoot!, realUserProfile, commonStartup });
         const startups = realUserProfile !== profileRoot ? allStartups : [allStartups[0]!, allStartups[2]!];
-        for (const path of startups) {
-          const made = await run([...mkdirArgs(path)]);
-          if (made.code !== 0) { fail(`creating ${path} failed (exit ${made.code})${made.out.trim() ? `\n${made.out.trim().slice(0, 2000)}` : ""}`); break; }
+        // The Startup folders include the common one every account denies itself on: their access lists are changed one account at a time.
+        const startupWork = await alone(async (): Promise<string | null> => {
+          for (const path of startups) {
+            const made = await run([...mkdirArgs(path)]);
+            if (made.code !== 0) return (`creating ${path} failed (exit ${made.code})${made.out.trim() ? `\n${made.out.trim().slice(0, 2000)}` : ""}`);
+          }
+          for (const path of startups) {
+            const deny = await run([...icaclsDenyArgs(path, principalSid)]);
+            if (deny.code !== 0) return (`denying ${path} failed (exit ${deny.code})${deny.out.trim() ? `\n${deny.out.trim().slice(0, 2000)}` : ""}`);
+          }
+          return null;
+        });
+        if (startupWork !== null) return bad(startupWork);
+        return { ok: true, member: { principal, principalSid, sublayer, ...(slot.network === true ? { network: true } : {}) } };
+      };
+      const outcomes: ({ ok: true; member: Member } | { ok: false; why: string })[] = new Array(pool.length);
+      const t0 = Date.now();
+      let next = 0;
+      let finished = 0;
+      await Promise.all(Array.from({ length: Math.min(SETUP_PARALLEL, pool.length) }, async () => {
+        for (;;) {
+          const i = next++;
+          if (i >= pool.length) return;
+          const slot = pool[i]!;
+          let r: { ok: true; member: Member } | { ok: false; why: string };
+          try { r = await installOne(slot); } catch (e) { r = { ok: false, why: e instanceof Error ? e.message : String(e) }; }
+          outcomes[i] = r;
+          finished++;
+          console.log(`sandbox setup: ${slot.principal} ${r.ok ? "ready" : "FAILED"} (${finished} of ${pool.length} done, ${Math.round((Date.now() - t0) / 1000)} s)`);
         }
-        if (failed) break;
-        for (const path of startups) {
-          const deny = await run([...icaclsDenyArgs(path, principalSid)]);
-          if (deny.code !== 0) { fail(`denying ${path} failed (exit ${deny.code})${deny.out.trim() ? `\n${deny.out.trim().slice(0, 2000)}` : ""}`); break; }
-        }
-        if (failed) break;
-        members.push({ principal, principalSid, sublayer, ...(slot.network === true ? { network: true } : {}) });
-        phase(`account ${principal}`);
-      }
-      if (failed) return;
+      }));
+      phase("accounts");
+      console.log(`sandbox setup: ${pool.length} accounts in ${Math.round((Date.now() - t0) / 1000)} s`);
+      const members: Member[] = [];
+      const failures: string[] = [];
+      outcomes.forEach((o, i) => { if (o.ok) members.push(o.member); else { failures.push(pool[i]!.principal); console.error(`sandbox setup: ${pool[i]!.principal}: ${o.why}`); } });
+      // Ready with the accounts that succeeded: at least one ordinary account (not the escape account) is needed for any command.
+      if (!members.some((m) => m.network !== true)) { process.exitCode = 1; return; }
+      if (failures.length > 0) console.error(`sandbox setup: ${failures.length} of ${pool.length} accounts failed (${failures.join(", ")}); the pool is installed with the others. Run setup again to add them.`);
       // The pool's state (`poolStateDir`): administrators' folder, the owner may only read it and read or write the
       // files made here (no file of its own, no link). Each principal starts remade and unused: its profile is the
       // warm-up's, fresh, under a new generation.
