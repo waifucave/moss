@@ -9,7 +9,7 @@ import { isContractError } from "../../src/contracts/common";
 import { computersApiRoutes } from "../../src/computers/api";
 import { placementFields, type McpResult, type McpServerPlacement } from "../../src/computers/mcp";
 import type { PeerReviewer } from "../../src/tree/judge";
-import { OUTPUT_BYTES_PER_SECOND, outputPacer, PASTE_NOT_CONFIRMED, type TerminalOutput } from "../../src/tree/terminals";
+import { OUTPUT_BYTES_PER_SECOND, outputPacer, PASTE_NOT_CONFIRMED, PASTE_WITHDRAWN, type TerminalOutput } from "../../src/tree/terminals";
 import { answersFor, makePhone, type Phone } from "./answer-support";
 import { Cluster, until, type ClusterOptions } from "./cluster-support";
 import { JUDGED } from "./here-support";
@@ -367,6 +367,70 @@ describe("the terminal panel (R4)", () => {
     ok = true;
     await studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: { kind: "user", client: "app" } as const });
     await until(() => seen.includes("200~"), 3000, "the bracketed paste to echo");
+    await studio.node.terminals.close(t.terminalId);
+  });
+});
+
+describe("a paste's card on the computer that holds the terminal comes down with the paste", () => {
+  const APP = { kind: "user", client: "app" } as const;
+  /** Laptop1 holds the terminal; its card waits for an answer the test gives (or never), and records its signal. */
+  async function pasteSetup() {
+    const cards: { signal?: AbortSignal; answer: (yes: boolean) => void }[] = [];
+    const cat = (name: string) => (name !== "Laptop1" ? undefined : {
+      launch: () => ({ cmd: ["/bin/sh", "-c", "exec cat"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", TERM: "xterm" } }),
+      confirmPaste: (_text: string, _id: string, signal?: AbortSignal) => new Promise<boolean>((r) => { cards.push({ ...(signal ? { signal } : {}), answer: r }); }),
+    });
+    const { studio, laptop } = await two({ levels: { Laptop1: "automatic", Studio: "automatic" }, extra: { terminals: cat } });
+    let seen = "";
+    studio.node.terminals.onOutput((o) => { seen += o.data; });
+    const t = await studio.node.terminals.open({ computer: "Laptop1", cols: 80, rows: 24 });
+    return { studio, laptop, cards, t, seen: () => seen };
+  }
+  const posixPty = posix && typeof Bun.Terminal === "function";
+
+  test("the terminal closed: the card is withdrawn, and a late yes pastes nothing", async () => {
+    if (!posixPty) return;
+    const { studio, cards, t, seen } = await pasteSetup();
+    const pasted = studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: APP }).catch((e: Error) => e);
+    await until(() => cards.length === 1, 3000, "the card on Laptop1");
+    expect(cards[0]!.signal?.aborted).toBe(false);
+    await studio.node.terminals.close(t.terminalId);
+    await until(() => cards[0]!.signal?.aborted === true, 3000, "the card to be withdrawn");
+    cards[0]!.answer(true);
+    expect(((await pasted) as Error).message).toBe(PASTE_WITHDRAWN);
+    await Bun.sleep(100);
+    expect(seen().includes("two")).toBe(false);
+  });
+
+  test("the link to the calling computer lost: the card is withdrawn, a late yes pastes nothing", async () => {
+    if (!posixPty) return;
+    const { studio, laptop, cards, t } = await pasteSetup();
+    const pasted = studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: APP }).catch((e: Error) => e);
+    await until(() => cards.length === 1, 3000, "the card on Laptop1");
+    cluster!.net.partition(studio.device, laptop.device);
+    await until(() => cards[0]!.signal?.aborted === true, 5000, "the card to be withdrawn");
+    cards[0]!.answer(true);
+    expect(await pasted).toBeInstanceOf(Error);
+  });
+
+  test("the caller cancels: the card is withdrawn there; an uncancelled paste still waits for its answer", async () => {
+    if (!posixPty) return;
+    const { studio, cards, t, seen } = await pasteSetup();
+    const cancel = new AbortController();
+    const pasted = studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: APP, signal: cancel.signal }).catch((e: Error) => e);
+    await until(() => cards.length === 1, 3000, "the card on Laptop1");
+    cancel.abort();
+    await until(() => cards[0]!.signal?.aborted === true, 3000, "the card to be withdrawn");
+    cards[0]!.answer(true);
+    expect(((await pasted) as Error).message).toBe(PASTE_WITHDRAWN);
+    // Another paste, not cancelled: its own card, which the answer lets through.
+    const second = studio.node.terminals.write(t.terminalId, "three\nfour\n", { paste: true, as: APP });
+    await until(() => cards.length === 2, 3000, "the second card");
+    expect(cards[1]!.signal?.aborted).toBe(false);
+    cards[1]!.answer(true);
+    await second;
+    await until(() => seen().includes("four"), 3000, "the second paste to echo");
+    expect(seen().includes("two")).toBe(false);
     await studio.node.terminals.close(t.terminalId);
   });
 });

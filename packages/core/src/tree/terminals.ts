@@ -77,6 +77,10 @@ interface Open {
   resize(cols: number, rows: number): void;
   close(): void;
   bracketed: boolean;
+  /** Aborted when the terminal ends (closed, its shell exited, its device's link lost): takes down its paste cards. */
+  ended?: AbortController;
+  /** The paste cards waiting for this terminal, each with its own abort (a caller's cancel takes down its own). */
+  pastes?: Set<AbortController>;
 }
 
 /** Who a terminal is for: the device that opened it (null for this computer's own app) and its session. */
@@ -91,6 +95,9 @@ const owns = (t: Open, o: Owner) => (o.device === null && t.device === null) || 
 /** Why a paste of several lines wasn't pasted, for the terminal panel to show (never dropped silently). */
 export const PASTE_CANT_ASK = "Nothing was pasted: a paste of several lines needs your OK, and this computer can't ask for it yet. Paste one line at a time.";
 export const PASTE_NOT_CONFIRMED = "Nothing was pasted: the paste of several lines wasn't confirmed.";
+/** A paste whose card was taken down before its answer counted (the terminal closed, the link to the calling computer
+ *  was lost, or the caller cancelled): nothing is pasted, a late yes included. */
+export const PASTE_WITHDRAWN = "Nothing was pasted: the paste's card was withdrawn (its terminal closed, the other computer's link was lost, or the paste was cancelled).";
 
 /** Said once in the engine's log when a Windows terminal runs its shell on pipes instead of a pseudo-console. */
 export const PIPES_NOTE = "[terminal] a Windows terminal runs its shell on pipes, without a pseudo-console (no colours, cursor control or interactive programs)";
@@ -115,7 +122,7 @@ function pipeShell(cmd: string[], cwd: string, env: Record<string, string>, emit
 export class LocalTerminals {
   readonly #open = new Map<string, Open>();
   readonly #launch: ShellLauncher;
-  readonly #confirmPaste: ((text: string, terminalId: string) => Promise<boolean>) | undefined;
+  readonly #confirmPaste: ((text: string, terminalId: string, signal?: AbortSignal) => Promise<boolean>) | undefined;
   readonly #conpty: string | null | undefined;
   readonly #log: (line: string) => void;
   #saidPipes = false;
@@ -125,7 +132,7 @@ export class LocalTerminals {
    *  without it, such a paste is refused with a reason that says so. On Windows, `conpty` is the pseudo-console helper
    *  (by default the one beside the engine's executable; null: none, the shell runs on pipes), and `log` takes the one
    *  line said when a terminal falls back to pipes (by default the engine's log, through stderr). */
-  constructor(opts: { launch?: ShellLauncher; confirmPaste?: (text: string, terminalId: string) => Promise<boolean>; conpty?: string | null; log?: (line: string) => void } = {}) {
+  constructor(opts: { launch?: ShellLauncher; confirmPaste?: (text: string, terminalId: string, signal?: AbortSignal) => Promise<boolean>; conpty?: string | null; log?: (line: string) => void } = {}) {
     this.#launch = opts.launch ?? userShell;
     this.#confirmPaste = opts.confirmPaste;
     this.#conpty = opts.conpty;
@@ -194,6 +201,7 @@ export class LocalTerminals {
     };
     const done = (code: number | null) => {
       if (!this.#open.delete(id)) return;
+      entry.ended?.abort();
       output({ terminalId: id, data: "", exited: { code }, ...mark() });
     };
     if (hostOs() !== "windows" && typeof Bun.Terminal === "function") {
@@ -220,11 +228,16 @@ export class LocalTerminals {
       entry.resize = (c, r) => shell.resize(c, r);
       entry.close = () => shell.close();
     }
+    entry.ended = new AbortController();
+    entry.pastes = new Set();
     this.#open.set(id, entry);
     return id;
   }
 
-  async write(id: string, data: string, opts: { paste?: boolean; owner?: Owner } = {}): Promise<void> {
+  /** `signal`: the caller's own cancel of a paste (a peer's `terminal.cancelPaste`, the app's). A paste of several lines
+   *  raises a card; it is taken down when the terminal ends (closed, its shell exited, its device's link lost) or the
+   *  caller cancels, and then nothing is pasted, whatever the answer says later. */
+  async write(id: string, data: string, opts: { paste?: boolean; owner?: Owner; signal?: AbortSignal } = {}): Promise<void> {
     const t = this.#mine(id, opts.owner ?? HERE);
     if (data.length > TERMINAL_WRITE_MAX) throw new ContractError("invalid", `a write carries at most ${TERMINAL_WRITE_MAX} characters`);
     if (!opts.paste) {
@@ -233,9 +246,27 @@ export class LocalTerminals {
     }
     if (/[\r\n]/.test(data.replace(/[\r\n]+$/, ""))) {
       if (!this.#confirmPaste) throw new ContractError("refused", PASTE_CANT_ASK);
-      if (!(await this.#confirmPaste(data, id))) throw new ContractError("refused", PASTE_NOT_CONFIRMED);
+      const mine = new AbortController();
+      t.pastes?.add(mine);
+      const signal = AbortSignal.any([mine.signal, ...(t.ended ? [t.ended.signal] : []), ...(opts.signal ? [opts.signal] : [])]);
+      try {
+        if (signal.aborted) throw new ContractError("refused", PASTE_WITHDRAWN);
+        const yes = await this.#confirmPaste(data, id, signal);
+        // A yes that came after the card was taken down counts for nothing.
+        if (signal.aborted || !this.#open.has(id)) throw new ContractError("refused", PASTE_WITHDRAWN);
+        if (!yes) throw new ContractError("refused", PASTE_NOT_CONFIRMED);
+      } finally {
+        t.pastes?.delete(mine);
+      }
     }
     t.write(t.bracketed ? `\u001b[200~${data}\u001b[201~` : data);
+  }
+
+  /** The caller takes down its own pending paste cards for a terminal (a peer's `terminal.cancelPaste`). */
+  cancelPastes(id: string, owner: Owner = HERE): void {
+    const t = this.#open.get(id);
+    if (!t || !owns(t, owner)) return;
+    for (const p of [...(t.pastes ?? [])]) p.abort();
   }
 
   resize(id: string, cols: number, rows: number, owner: Owner = HERE): void {
@@ -245,6 +276,7 @@ export class LocalTerminals {
   close(id: string, owner: Owner = HERE): void {
     const t = this.#open.get(id);
     if (!t || !owns(t, owner)) return;
+    t.ended?.abort();
     t.close();
   }
 
@@ -260,6 +292,7 @@ export class LocalTerminals {
     let n = 0;
     for (const t of [...this.#open.values()]) {
       if (t.session !== session || (device !== undefined && t.device !== device)) continue;
+      t.ended?.abort();
       t.close();
       n++;
     }
@@ -268,11 +301,11 @@ export class LocalTerminals {
 
   /** Closes every terminal a device opened (its link went down). */
   closeDevice(device: string): void {
-    for (const t of [...this.#open.values()]) if (t.device === device) t.close();
+    for (const t of [...this.#open.values()]) if (t.device === device) { t.ended?.abort(); t.close(); }
   }
 
   closeAll(): void {
-    for (const t of [...this.#open.values()]) t.close();
+    for (const t of [...this.#open.values()]) { t.ended?.abort(); t.close(); }
   }
 
   #mine(id: string, owner: Owner): Open {
@@ -292,6 +325,7 @@ const PeerOpen = z.object({ cwd: TreePath, cols: z.number().int().min(2).max(100
 const PeerWrite = z.object({ terminalId: TerminalId, data: z.string().max(TERMINAL_WRITE_MAX), paste: z.boolean().optional(), session: SessionId.optional(), ...Fence });
 const PeerResize = z.object({ terminalId: TerminalId, cols: z.number().int().min(2).max(1000), rows: z.number().int().min(1).max(1000), session: SessionId.optional(), ...Fence });
 const PeerClose = z.object({ terminalId: TerminalId, session: SessionId.optional(), ...Fence });
+const PeerCancelPaste = z.object({ terminalId: TerminalId, session: SessionId.optional() });
 
 /** The most terminals one other computer keeps open here. */
 export const TERMINALS_PER_DEVICE = 8;
@@ -426,6 +460,13 @@ export function serveTerminals(o: {
     await o.terminals.write(p.terminalId, p.data, { paste: p.paste === true, owner: { device: from, session: p.session } });
     return { ok: true };
   }));
+  // The calling computer cancelled its paste (its own call was cancelled): its card here comes down.
+  offs.push(t.onNotify("terminal.cancelPaste", (raw, from) => {
+    if (!o.mayCall(from)) return;
+    const p = PeerCancelPaste.safeParse(raw);
+    if (!p.success) return;
+    o.terminals.cancelPastes(p.data.terminalId, { device: from, session: p.data.session });
+  }));
   offs.push(t.handle("terminal.resize", (raw, from) => {
     guard(from);
     const p = parse(PeerResize, raw, "terminal.resize");
@@ -522,11 +563,23 @@ export class TerminalRouter {
   }
 
   /** `as`: who writes; a session never does (a terminal takes the person's key presses and pastes alone). */
-  async write(terminalId: string, data: string, opts: { paste?: boolean; as: Caller }): Promise<void> {
+  /** `signal`: the caller cancels (a paste's card, here or on the computer that holds the terminal, comes down). */
+  async write(terminalId: string, data: string, opts: { paste?: boolean; as: Caller; signal?: AbortSignal }): Promise<void> {
     if (opts.as.kind === "session") throw new ContractError("refused", "a session writes into no terminal; it takes the person's own key presses and pastes");
     const r = this.#remote.get(terminalId);
-    if (!r) return this.#o.local.terminals.write(terminalId, data, opts.paste === true ? { paste: true } : {});
-    await this.#request(r, "terminal.write", { terminalId, data, ...(opts.paste ? { paste: true } : {}), ...(r.session ? { session: r.session } : {}) });
+    if (!r) return this.#o.local.terminals.write(terminalId, data, { ...(opts.paste === true ? { paste: true } : {}), ...(opts.signal ? { signal: opts.signal } : {}) });
+    const cancel = () => {
+      void this.#o.transport.connect(r.device).then((l) => l.notify("terminal.cancelPaste", { terminalId, ...(r.session ? { session: r.session } : {}) }), () => {});
+    };
+    if (opts.paste && opts.signal !== undefined) {
+      if (opts.signal.aborted) throw new ContractError("refused", PASTE_WITHDRAWN);
+      opts.signal.addEventListener("abort", cancel, { once: true });
+    }
+    try {
+      await this.#request(r, "terminal.write", { terminalId, data, ...(opts.paste ? { paste: true } : {}), ...(r.session ? { session: r.session } : {}) });
+    } finally {
+      opts.signal?.removeEventListener("abort", cancel);
+    }
   }
 
   async resize(terminalId: string, cols: number, rows: number): Promise<void> {

@@ -71,8 +71,9 @@ export function pasteCardRequest(text: string, o: { computer: string; terminalId
 }
 
 /** The terminals' `confirmPaste` through the broker: true only when the person approved the card. */
-export function confirmPasteVia(broker: Pick<ApprovalBroker, "request">, computer: () => string): (text: string, terminalId: string) => Promise<boolean> {
-  return async (text, terminalId) => (await broker.request(pasteCardRequest(text, { computer: computer(), terminalId }))).allowed;
+export function confirmPasteVia(broker: Pick<ApprovalBroker, "request">, computer: () => string): (text: string, terminalId: string, signal?: AbortSignal) => Promise<boolean> {
+  // The card comes down with `signal` (the terminal ended, the link lost, the caller cancelled).
+  return async (text, terminalId, signal) => (await broker.request(pasteCardRequest(text, { computer: computer(), terminalId }), signal === undefined ? undefined : { signal })).allowed;
 }
 
 /** What the reviewer needs: the daemon's `BashReviewer` (agent/reviewer.ts), or anything with its `review`. */

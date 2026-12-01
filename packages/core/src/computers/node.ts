@@ -101,7 +101,7 @@ export interface ComputerNodeOptions {
    *  change here once it is on disk, so it reaches the other computers now, or when they are back. */
   memoryChanged?: (bot: string, rel: string) => void;
   /** The terminal panel's shells here (R4): how a shell starts, and the card for a paste of several lines. */
-  terminals?: { launch?: ShellLauncher; confirmPaste?: (text: string, terminalId: string) => Promise<boolean> };
+  terminals?: { launch?: ShellLauncher; confirmPaste?: (text: string, terminalId: string, signal?: AbortSignal) => Promise<boolean> };
   /** This computer's lease (lane H): its fencing token goes on every act this computer asks of another, and every act
    *  asked of it is judged against it (`fencing.ts`). Required: `null` says, explicitly, that there is no group yet,
    *  and then nothing is carried or judged (logged once at start). */
