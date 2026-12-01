@@ -1386,7 +1386,8 @@ jobs:
       # rather than skipping them.
       - name: Fetch the pinned ant
         if: ${{ !cancelled() && env.VERIFY == 'true' }}
-        run: for i in 1 2 3; do bun run scripts/fetch-ant.ts && exit 0; echo "fetch-ant: try $i of 3 failed, trying again"; sleep 20; done; exit 1
+        run: |
+          for i in 1 2 3; do bun run scripts/fetch-ant.ts && exit 0; echo "fetch-ant: try $i of 3 failed, trying again"; sleep 20; done; exit 1
 
       - name: verify:runtimes
         if: ${{ !cancelled() && env.VERIFY == 'true' }}
