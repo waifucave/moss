@@ -120,6 +120,8 @@ export async function readPersonEnvNow(o: { systemRoot: string; home?: string; e
   const rustup = env.user.get("RUSTUP_HOME") ?? env.machine.get("RUSTUP_HOME");
   if (rustup !== undefined) add(expandEnv(rustup.data, env, o.processEnv));
   if (home !== undefined) { add(win32.join(home, ".rustup")); for (const n of WELL_KNOWN_TOOL_HOMES) add(win32.join(home, ...n.split("/"))); }
+  // The person's dependency stores (`childStoreEnv`), checked with the rest.
+  if (home !== undefined) for (const p of Object.values(storeCandidates(env, home, o.processEnv))) add(p);
   const isDir = o.isFolder ?? (async (p: string) => { try { return (await stat(p)).isDirectory(); } catch { return false; } });
   const bound = o.statBoundMs ?? 2_000;
   const existing = new Set<string>();
@@ -209,6 +211,87 @@ export function personPathFolders(env: PersonEnv, o: { exists?: (p: string) => b
 export function personPathValue(systemRoot = process.env.SystemRoot ?? "C:\\Windows"): string | undefined {
   const env = readPersonEnv(systemRoot);
   return env === null ? undefined : personPathFolders(env).join(";");
+}
+
+/** The person's dependency stores a fenced command reads (lane PW, `pw-win-deps`): each tool pointed at the person's
+ *  own store READ-ONLY, by the tool's own read-only door, so a build finds what the person already fetched without a
+ *  command ever writing their store (the profile read grant lets it read the home; no store is a write root). What a
+ *  command fetches new goes to its own per-command folders, as before.
+ *   - NuGet: NUGET_FALLBACK_PACKAGES, the person's package folder (NUGET_PACKAGES or `~\.nuget\packages`): a fallback
+ *     folder is only read.
+ *   - Gradle: GRADLE_RO_DEP_CACHE, the person's `caches` (GRADLE_USER_HOME or `~\.gradle`), when it holds `modules-2`.
+ *     The wrapper's distribution isn't shared: a `gradlew` whose version isn't in the command's own home downloads it.
+ *   - Maven 3.9 and later: MAVEN_ARGS `-Dmaven.repo.local.tail=` the person's `~\.m2\repository`, a read-only tail
+ *     (left out when the path holds a space, a quote or a `%`: MAVEN_ARGS is split on spaces). Their settings.xml stays
+ *     read-denied (a secret place), so a `localRepository` it moves isn't followed.
+ *   - Go: GOPROXY led by the person's module download cache as a file proxy (`file:///…/pkg/mod/cache/download`), then
+ *     the person's own GOPROXY (or Go's default): modules they fetched come from their cache into the command's own.
+ *   - Python: PYTHONUSERBASE, the person's user base (`%APPDATA%\Python`): what they installed with `--user` imports; a
+ *     `pip install --user` from a command is refused there (use a virtual environment).
+ *   - R: R_LIBS_USER, the person's user library (`%LOCALAPPDATA%\R\win-library` or `Documents\R\win-library`, `%v` for
+ *     R's version), or theirs as set.
+ *   - Yarn's global folder needs nothing: it is under the person's AppData, read through the profile grant, and its
+ *     `bin` is on their PATH.
+ *  And two redirects to the command's own folders: pnpm's store (`npm_config_store_dir`: with PNPM_HOME passed on, its
+ *  store would be in the person's tool home; across drives, at the project's volume root) and bun's install cache
+ *  (`BUN_INSTALL_CACHE_DIR`: with BUN_INSTALL passed on, in the person's tool home), and GOFLAGS `-modcacherw` for the
+ *  command's own module cache. Never CARGO_HOME: see the runner
+ *  proofs (win-path.e2e). */
+export const STORE_VARS: readonly string[] = ["NUGET_FALLBACK_PACKAGES", "GRADLE_RO_DEP_CACHE", "MAVEN_ARGS", "GOPROXY", "GOFLAGS", "PYTHONUSERBASE", "R_LIBS_USER", "npm_config_store_dir", "BUN_INSTALL_CACHE_DIR"];
+
+const regValue = (env: PersonEnv, name: string, processEnv?: Record<string, string | undefined>): string | undefined => {
+  const v = env.user.get(name.toUpperCase()) ?? env.machine.get(name.toUpperCase());
+  if (v === undefined) return undefined;
+  const x = expandEnv(v.data, env, processEnv).trim().replace(/^"(.*)"$/, "$1");
+  return x === "" ? undefined : x;
+};
+
+/** The folders `childStoreEnv` checks (statted with the PATH's, bounded, off the command's thread): each store's
+ *  marker folder. */
+export function storeCandidates(env: PersonEnv, home: string, processEnv?: Record<string, string | undefined>): { nuget: string; gradle: string; maven: string; goDownload: string; python: string; rLocal: string; rDocs: string } {
+  const gopath = (regValue(env, "GOPATH", processEnv) ?? win32.join(home, "go")).split(";")[0]!.trim();
+  const modcache = regValue(env, "GOMODCACHE", processEnv) ?? win32.join(gopath, "pkg", "mod");
+  return {
+    nuget: regValue(env, "NUGET_PACKAGES", processEnv) ?? win32.join(home, ".nuget", "packages"),
+    gradle: win32.join(regValue(env, "GRADLE_USER_HOME", processEnv) ?? win32.join(home, ".gradle"), "caches", "modules-2"),
+    maven: win32.join(home, ".m2", "repository"),
+    goDownload: win32.join(modcache, "cache", "download"),
+    python: regValue(env, "PYTHONUSERBASE", processEnv) ?? win32.join(home, "AppData", "Roaming", "Python"),
+    rLocal: win32.join(home, "AppData", "Local", "R", "win-library"),
+    rDocs: win32.join(home, "Documents", "R", "win-library"),
+  };
+}
+
+/** A path as a `file://` URL for GOPROXY (`file:///C:/Users/me/go/pkg/mod/cache/download`), or undefined for one that
+ *  isn't a plain drive path or holds a comma or a pipe (GOPROXY's separators). */
+export function goFileProxy(path: string): string | undefined {
+  const p = win32.normalize(path).replace(/[\\/]+$/, "");
+  if (!/^[A-Za-z]:\\/.test(p) || /[,|%#?]/.test(p)) return undefined;
+  return `file:///${p.replace(/\\/g, "/").split("/").map((seg, i) => (i === 0 ? seg : encodeURIComponent(seg))).join("/")}`;
+}
+
+/** The variables a fenced command gets for the person's dependency stores and its own redirects (`STORE_VARS`). */
+export function childStoreEnv(env: PersonEnv | null, o: { home: string; runHome: string; exists?: (p: string) => boolean; processEnv?: Record<string, string | undefined> }): Record<string, string> {
+  const out: Record<string, string> = {
+    npm_config_store_dir: win32.join(o.runHome, "AppData", "Local", "pnpm", "store"),
+    BUN_INSTALL_CACHE_DIR: win32.join(o.runHome, ".bun", "install", "cache"),
+    // The command's own module cache is thrown away with its run folder: writable, so nothing read-only is left behind.
+    GOFLAGS: "-modcacherw",
+  };
+  if (env === null) return out;
+  const exists = o.exists ?? isFolder;
+  const c = storeCandidates(env, o.home, o.processEnv);
+  if (exists(c.nuget)) out.NUGET_FALLBACK_PACKAGES = c.nuget;
+  if (exists(c.gradle)) out.GRADLE_RO_DEP_CACHE = win32.dirname(c.gradle);
+  if (exists(c.maven) && !/[\s"'%]/.test(c.maven)) out.MAVEN_ARGS = `-Dmaven.repo.local.tail=${c.maven}`;
+  const proxy = exists(c.goDownload) ? goFileProxy(c.goDownload) : undefined;
+  if (proxy !== undefined) out.GOPROXY = `${proxy},${regValue(env, "GOPROXY", o.processEnv) ?? "https://proxy.golang.org,direct"}`;
+  if (exists(c.python)) out.PYTHONUSERBASE = c.python;
+  const rSet = regValue(env, "R_LIBS_USER", o.processEnv);
+  if (rSet !== undefined) out.R_LIBS_USER = rSet;
+  else if (exists(c.rLocal)) out.R_LIBS_USER = `${c.rLocal}\\%v`;
+  else if (exists(c.rDocs)) out.R_LIBS_USER = `${c.rDocs}\\%v`;
+  return out;
 }
 
 /** What a fenced command adds to its fixed environment from the person's: the PATH tail (minus every entry at or inside

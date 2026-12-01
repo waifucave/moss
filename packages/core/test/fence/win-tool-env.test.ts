@@ -1,7 +1,7 @@
 // The person's tools for a fenced command on Windows (lane PW): the PATH and tool homes read from the registry, never
 // the rest of the environment; the PATH folders under the home never write roots.
 import { describe, expect, test } from "bun:test";
-import { childToolEnv, enginePathFolders, expandEnv, homePathFolders, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
+import { childStoreEnv, childToolEnv, enginePathFolders, expandEnv, goFileProxy, homePathFolders, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, storeCandidates, STORE_VARS, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
 import { standingDenies } from "../../src/fence/win-credential-roots";
 import { onPathNote, planFromSettings, winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
@@ -157,5 +157,64 @@ describe("a granted root that is a PATH folder reaches the Windows leg, which dr
     expect(roots).not.toContain(ext);
     expect(onPath).toEqual([ext]);
     expect(onPathNote("bot:test-ext", onPath, HOME)).toContain("C:\\moss-ext-proof\\scripts is on your PATH");
+  });
+});
+
+// Lane PW, `pw-win-deps`: the person's dependency stores, read-only by each tool's own read-only door, and two
+// redirects to the command's own folders.
+describe("the person's dependency stores for a fenced command", () => {
+  const RUN = "C:\\ProgramData\\srt\\run\\p1";
+  const stores = new Set([`${HOME}\\.nuget\\packages`, `${HOME}\\.gradle\\caches\\modules-2`, `${HOME}\\.m2\\repository`,
+    `${HOME}\\go\\pkg\\mod\\cache\\download`, `${HOME}\\AppData\\Roaming\\Python`, `${HOME}\\Documents\\R\\win-library`].map((p) => p.toLowerCase()));
+  const all = (p: string) => stores.has(p.replace(/[\\/]+$/, "").toLowerCase());
+
+  test("each store the person has, by its tool's read-only variable; the redirects always", () => {
+    expect(childStoreEnv(env, { home: HOME, runHome: RUN, exists: all, processEnv: PROC })).toEqual({
+      npm_config_store_dir: `${RUN}\\AppData\\Local\\pnpm\\store`,
+      BUN_INSTALL_CACHE_DIR: `${RUN}\\.bun\\install\\cache`,
+      GOFLAGS: "-modcacherw",
+      NUGET_FALLBACK_PACKAGES: `${HOME}\\.nuget\\packages`,
+      GRADLE_RO_DEP_CACHE: `${HOME}\\.gradle\\caches`,
+      MAVEN_ARGS: `-Dmaven.repo.local.tail=${HOME}\\.m2\\repository`,
+      GOPROXY: "file:///C:/Users/me/go/pkg/mod/cache/download,https://proxy.golang.org,direct",
+      PYTHONUSERBASE: `${HOME}\\AppData\\Roaming\\Python`,
+      R_LIBS_USER: `${HOME}\\Documents\\R\\win-library\\%v`,
+    });
+    for (const k of Object.keys(childStoreEnv(env, { home: HOME, runHome: RUN, exists: all, processEnv: PROC }))) expect(STORE_VARS).toContain(k);
+  });
+
+  test("none there: only the redirects; the registry read: nothing; the person's own variables are followed", () => {
+    expect(Object.keys(childStoreEnv(env, { home: HOME, runHome: RUN, exists: () => false, processEnv: PROC })).sort()).toEqual(["BUN_INSTALL_CACHE_DIR", "GOFLAGS", "npm_config_store_dir"]);
+    expect(Object.keys(childStoreEnv(null, { home: HOME, runHome: RUN })).sort()).toEqual(["BUN_INSTALL_CACHE_DIR", "GOFLAGS", "npm_config_store_dir"]);
+    const own = readPersonEnv("C:\\Windows", { query: (k) => (k.startsWith("HKLM") ? MACHINE : [
+      "HKEY_CURRENT_USER\\Environment",
+      "    GOMODCACHE    REG_SZ    D:\\gomod", "    GOPROXY    REG_SZ    https://corp.example/go,off",
+      "    NUGET_PACKAGES    REG_SZ    D:\\nuget", "    GRADLE_USER_HOME    REG_SZ    D:\\gradle", "    R_LIBS_USER    REG_SZ    D:\\rlib\\%v", "",
+    ].join("\r\n")) })!;
+    const c = storeCandidates(own, HOME, PROC);
+    expect([c.goDownload, c.nuget, c.gradle]).toEqual(["D:\\gomod\\cache\\download", "D:\\nuget", "D:\\gradle\\caches\\modules-2"]);
+    const there = new Set(["d:\\gomod\\cache\\download", "d:\\nuget", "d:\\gradle\\caches\\modules-2"]);
+    const out = childStoreEnv(own, { home: HOME, runHome: RUN, exists: (p) => there.has(p.toLowerCase()), processEnv: PROC });
+    expect(out.GOPROXY).toBe("file:///D:/gomod/cache/download,https://corp.example/go,off");
+    expect(out.NUGET_FALLBACK_PACKAGES).toBe("D:\\nuget");
+    expect(out.GRADLE_RO_DEP_CACHE).toBe("D:\\gradle\\caches");
+    expect(out.R_LIBS_USER).toBe("D:\\rlib\\%v");
+  });
+
+  test("MAVEN_ARGS is left out for a path it can't carry; GOPROXY's file URL escapes and refuses its separators", () => {
+    const spaced = "C:\\Users\\Mo Ss";
+    const there = (p: string) => p.toLowerCase() === `${spaced}\\.m2\\repository`.toLowerCase();
+    expect(childStoreEnv(env, { home: spaced, runHome: RUN, exists: there, processEnv: PROC }).MAVEN_ARGS).toBeUndefined();
+    expect(goFileProxy("C:\\Users\\Mo Ss\\go\\pkg\\mod\\cache\\download")).toBe("file:///C:/Users/Mo%20Ss/go/pkg/mod/cache/download");
+    expect(goFileProxy("C:\\a,b\\x")).toBeUndefined();
+    expect(goFileProxy("\\\\server\\share\\x")).toBeUndefined();
+  });
+
+  test("the child's environment carries them, and nothing else rides in under a store's name", () => {
+    const e = winChildEnv({ profileRoot: RUN, temp: "C:\\t", systemRoot: "C:\\Windows", gitRoot: null, gitTemplate: "C:\\g",
+      stores: { GOPROXY: "file:///C:/x,off", PATH: "C:\\evil", OPENAI_API_KEY: "dummy123" } });
+    expect(e.GOPROXY).toBe("file:///C:/x,off");
+    expect(e.PATH).not.toContain("evil");
+    expect(e.OPENAI_API_KEY).toBeUndefined();
   });
 });
