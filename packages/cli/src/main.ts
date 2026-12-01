@@ -2397,7 +2397,6 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       // daemon takes it again only then. SYSTEM opens only the pool's own files, in administrators' folder (the owner
       // reads and writes those files, never makes one or a link). A profile Windows still has loaded is left for the
       // next pass. Passes repeat while one remade something (a command that ended during a pass is caught), at most 10.
-      let failed = 0;
       const poolDir = poolStateDir(programData, targetSid);
       let store: ReturnType<typeof createWindowsLockStore>;
       try { store = createWindowsLockStore(poolDir, { poolState: true }); } catch (e) {
@@ -2410,6 +2409,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       // The members are remade at most `RESET_PARALLEL` at a time: each is its own profile and its own lock, and a command that
       // waits for a free account waits for the slowest one in line (design/windows-pool-burst-2026-11-30.md). Each member's time is said.
       const RESET_PARALLEL = 3;
+      // An account counts as failed only if its LAST try failed: three remakes at once can collide on Windows' profile list (CreateProfile
+      // 0x800700B7, a CIM object already gone), and the next pass remakes it.
+      const failedNow = new Set<string>();
       for (let pass = 0; pass < 10; pass++) {
         let remade = 0;
         const one = async (m: (typeof marker.members)[number]): Promise<void> => {
@@ -2430,24 +2432,26 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             if (!(await endAccountUntilGone(run, m.principal, { say }))) { failed++; say(`${m.principal}: a process of it still runs, the account is not handed over`); continue; }
             const r = await run([...remakeProfileArgs(m.principalSid, m.principal)]);
             if (r.code === PROFILE_IN_USE_EXIT) { say(`${m.principal}: its profile is still loaded, left for the next pass`); return; }
-            if (r.code !== 0) { failed++; say(`${m.principal}: its profile couldn't be remade (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); return; }
+            if (r.code !== 0) { failedNow.add(m.principal); say(`${m.principal}: its profile couldn't be remade (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); return; }
             // The remade profile has no Startup folder of its own and so none of setup's deny on it: made and denied again before the new
             // generation is written (the account is not leased until then); the real user's and the common Startup keep theirs.
             const root = await memberProfile(m.principalSid);
-            if (root === null) { failed++; say(`${m.principal}: its remade profile isn't found, left unused`); return; }
+            if (root === null) { failedNow.add(m.principal); say(`${m.principal}: its remade profile isn't found, left unused`); return; }
             const ownStartup = startupFolders({ profileRoot: root, realUserProfile: root, commonStartup: root })[0]!;
             const madeStartup = await run([...mkdirArgs(ownStartup)]);
             const deniedStartup = madeStartup.code === 0 ? await run([...icaclsDenyArgs(ownStartup, m.principalSid)]) : madeStartup;
-            if (deniedStartup.code !== 0) { failed++; say(`${m.principal}: its Startup folder couldn't be made and denied again (exit ${deniedStartup.code}), left unused`); return; }
+            if (deniedStartup.code !== 0) { failedNow.add(m.principal); say(`${m.principal}: its Startup folder couldn't be made and denied again (exit ${deniedStartup.code}), left unused`); return; }
             await writeFile(files.gen, await newGeneration());
+            failedNow.delete(m.principal);
             remade++;
             say(`${m.principal}: reset in ${((Date.now() - began) / 1000).toFixed(1)} s`);
           } finally { guard.release(); }
         };
         for (let i = 0; i < marker.members.length; i += RESET_PARALLEL) await Promise.all(marker.members.slice(i, i + RESET_PARALLEL).map(one));
-        if (remade === 0) break;
+        if (remade === 0 && (failedNow.size === 0 || pass >= 2)) break;
+        if (remade === 0) await Bun.sleep(3_000);
       }
-      process.exitCode = failed === 0 ? SANDBOX_EXIT.OK : SANDBOX_EXIT.FAILED;
+      process.exitCode = failedNow.size === 0 ? SANDBOX_EXIT.OK : SANDBOX_EXIT.FAILED;
       await keepLog(); return;
     }
     case "reap": {
