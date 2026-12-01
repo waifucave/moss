@@ -2563,6 +2563,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     log: (line) => console.error(`mcp-apps: ${line}`),
   });
   const mossDrivers: MossSessionDrivers = createMossSessionDrivers({
+    // What the person is told outside a chat (a session's own folders the shell can't use on this computer).
+    notice: (n) => engineNotices.add(n),
     // M-M2: no new turn while the update gate closes for a restart (`updateGate` is set further down, before any turn).
     updateClosing: () => updateGate.closed,
     home: mossHome,

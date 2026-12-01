@@ -70,7 +70,7 @@ import { renderNoCredentialHint } from "./handoff";
 import { neutralSelectionRefusal, refusalDetailCategoryFor } from "./refusal-copy";
 import { legForNewSession, sessionLegOf, type SessionLeg } from "./leg";
 import { attachWinterSession } from "./messaging";
-import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, workDirInHomeRefusal } from "./mode-options";
+import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, shellLeftOutNote, workDirInHomeRefusal } from "./mode-options";
 import { providerFor, rowForTag, testProviderNameFor, toolsRefusedFor } from "./provider-selection";
 import { splitTag, UNSTATED_TAG, isModelTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
 import { mossSessions } from "./sessions";
@@ -443,6 +443,8 @@ export interface MossLegDeps {
    */
   dangerousDomainsAdded?: (cwd?: string) => string[] | undefined;
   log?: (line: string) => void;
+  /** The engine's notices (`EngineNoticeStore.add`): what the person is told outside a chat (`shellLeftOutNotice`). */
+  notice?: (n: { kind: string; text: string }) => void;
   /**
    * P8c-14 (integration round 2): lane 2's `planBridgeFor(...)` module — this file never imports
    * it, only threads a value of this shape through to both legs' `CanUseToolDeps.planBridge`
@@ -1106,7 +1108,12 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       // WS-21 (L4 request 2): the daemon hands no skills or plugin views to a child any more — the run
       // folder carries the skills and both runtimes load plugins natively (`enabledPlugins`); the old
       // skills-only plugin-view handover (`SkillStore.childSkillSurface`) is retired.
-      const systemPrompt = deps.assembler === undefined ? undefined : mossSystemPromptFor(deps.assembler, {
+      // On a bubblewrap that binds by path, with the MOSS home in a working directory, the runtime leaves the session's own
+      // folders out of its shell (`homeAllowsLeftOut`): the model is told once in its standing instructions, and the
+      // person through an engine notice (`shellLeftOutNote`).
+      const leftOutNote = shellLeftOutNote(homeAllowsLeftOut(home, primary, extraDirs, { outputsDir: deps.outDirOf(sessionId) }), deps.outDirOf(sessionId));
+      if (leftOutNote !== undefined) deps.notice?.(leftOutNote.notice);
+      const basePrompt = deps.assembler === undefined ? undefined : mossSystemPromptFor(deps.assembler, {
         mode, origin: live.origin, primary, cwd: primary ?? deps.tmpDirOf(sessionId),
         outDir: deps.outDirOf(sessionId), extraDirs, effort: live.effort,
         // THE SECOND READER of this one probe, and the reason it is threaded rather than re-derived:
@@ -1120,6 +1127,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         // WS-21 (L3.4): the run folder carries the instructions, the output style and the code memory.
         ...(runHomeApplied ? { runHomeApplied: true } : {}),
       });
+      const systemPrompt = basePrompt === undefined || leftOutNote === undefined ? basePrompt : `${basePrompt}\n\n${leftOutNote.model}`;
       // P8b-36 obligation: any other server merged into the same record must not shadow a
       // daemon-owned one. Since the fix wave the configured user/project MCP servers ARE merged
       // here, so the guard is live: a `settings.mcpServers` key spelled `moss__browser` refuses

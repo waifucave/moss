@@ -1216,6 +1216,8 @@ export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extra
   const linux = platform === "linux";
   const sdkKeep = (dir: string): string[] => {
     if (!linux) return [dir];
+    // A store that IS the home (a router without run homes): its entries would be the whole home's top. None.
+    if (resolve(dir) === resolve(home)) return [];
     let names: string[] = [];
     try { names = readdirSync(dir); } catch { /* not there yet */ }
     return names.filter((n) => n !== "projects").map((n) => join(dir, n));
@@ -1363,6 +1365,21 @@ export function homeAllowsLeftOut(home: string, cwd?: string | null, extraDirs: 
       if (dirname(p) === p) return false;
     }
   });
+}
+
+/** What the model and the person are told when the runtime leaves a coding session's own folders out of its shell
+ *  (`homeAllowsLeftOut` non-empty: a bubblewrap that binds by path, the MOSS home in a working directory): the model
+ *  once, in its standing instructions; the person in one engine notice (the same notice said again is the same one).
+ *  Undefined when nothing is left out. */
+export function shellLeftOutNote(leftOut: readonly string[], outputsDir?: string): { model: string; notice: { kind: string; text: string } } | undefined {
+  if (leftOut.length === 0) return undefined;
+  return {
+    model: `# The shell on this computer\nThis computer's sandbox (bubblewrap older than 0.10) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read and Write tools for files there${outputsDir === undefined ? "" : `, including your outputs folder ${outputsDir}`}.`,
+    notice: {
+      kind: "shell-own-folders-unavailable",
+      text: "On this computer a session started in your home folder can't use its own folders from the shell: start it in a project folder, or install bubblewrap 0.10 or later.",
+    },
+  };
 }
 
 /** `moss doctor`'s line: how this machine binds a sandbox allow inside a denied folder (agent runtime 0.0.97). */

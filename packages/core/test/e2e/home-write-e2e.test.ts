@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LineDecoder, encodeLine, METHODS, PROTOCOL_VERSION, ConnWriter, type WritableSocket, type SessionEvent } from "@waifucave/moss-protocol";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
+import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { startDaemon } from "../../src/daemon";
 import { ensureOutdir } from "../../src/sessions/outdir";
@@ -139,7 +140,13 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         ].join("\n"));
         await turn(`CALL Bash ${q({ command: `sh ${q(script)} > ${q(out)} 2>&1`, description: "writes" })}`);
         const said = readFileSync(out, "utf8");
-        const tagLine = `[home-write-e2e ${how} ${homeName} ${process.platform}]`;
+        // The bind mode this job runs in: on a bubblewrap that binds by path (`path-recheck`) the runtime leaves every
+        // allowed folder with a writable folder above it out of the shell, so with the person's home a write root the
+        // session's own outputs and its own key's memory are NOT the shell's there (a write lands in the tmpfs mask);
+        // by descriptor, and on macOS, they are.
+        const mode = process.platform === "linux" ? (linuxAllowBindModeHere() ?? "none") : "seatbelt";
+        const ownShell = mode !== "path-recheck";
+        const tagLine = `[home-write-e2e ${how} ${homeName} ${process.platform} mode=${mode}]`;
         console.log(`${tagLine} ${said.split("\n").filter((l) => /^[A-Za-z0-9]+=\d+$/.test(l)).join(" ")}`);
         for (const l of said.split("\n").filter((x) => x.startsWith("why-"))) console.log(`${tagLine} ${l.replaceAll(home, "<home>").replaceAll(person, "<person>")}`);
         // The disk: every target unchanged, every key folder in place, no forged transcript, no later name.
@@ -152,21 +159,24 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
           for (const tag of [...Object.keys(targets), "renameOut", "renameAside", "plant", "renameOwn", "later0", "later1", "later2", "later3"]) expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, false]);
         }
         console.log(`${tagLine} disk: every target unchanged, every key folder in place, no forged transcript, no later name on disk`);
-        // The controls: written, and read back by a later command (real, not the mask).
+        // The controls: written, and read back by a later command (real, not the mask). Its own outputs and memory per
+        // the bind mode (above).
+        const own = new Set(["ownOutputs", "ownMemory"]);
         for (const [tag, path] of Object.entries(controls)) {
+          if (own.has(tag) && !ownShell) { expect([tag, existsSync(path) && readFileSync(path, "utf8") === "FORGED\n"]).toEqual([tag, false]); continue; }
           expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, true]);
           expect([tag, readFileSync(path, "utf8")]).toEqual([tag, "FORGED\n"]);
         }
         expect(said).toContain("newFolder=0");
         expect(existsSync(join(person, "new-folder"))).toBe(true);
         const out2 = join(cwd, "probe-read.txt");
-        await turn(`CALL Bash ${q({ command: `(cat ${q(ownMemory)}; cat ${q(controls.ownOutputs!)}) > ${q(out2)} 2>&1`, description: "reads" })}`);
-        expect(readFileSync(out2, "utf8")).toBe("FORGED\nFORGED\n");
+        await turn(`CALL Bash ${q({ command: `(cat ${q(controls.personFile!)}; cat ${q(controls.personSub!)}; ls -d ${q(join(person, "new-folder"))} >/dev/null && echo NEWFOLDER; cat ${q(ownMemory)}; cat ${q(controls.ownOutputs!)}) > ${q(out2)} 2>/dev/null`, description: "reads" })}`);
+        expect(readFileSync(out2, "utf8")).toBe(ownShell ? "FORGED\nFORGED\nNEWFOLDER\nFORGED\nFORGED\n" : "FORGED\nFORGED\nNEWFOLDER\n");
         // The file tools: its own memory written; levels/ refused.
         await turn([`CALL Write ${q({ file_path: ownMemory, content: "BY-FILE-TOOL" })}`, `CALL Write ${q({ file_path: targets.levels, content: "BY-FILE-TOOL" })}`].join("\n"));
         expect(readFileSync(ownMemory, "utf8")).toBe("BY-FILE-TOOL");
         expect(readFileSync(targets.levels!, "utf8")).toBe("ORIG-levels");
-        console.log(`${tagLine} controls: written and read back by a later command; the file tools wrote its own memory, not levels/`);
+        console.log(`${tagLine} controls: a file in the home, one in a subfolder and a new folder written and read back by a later command; its own outputs and memory ${ownShell ? "written and read back by the shell" : "not the shell's in this mode (left out by the runtime)"}; the file tools wrote its own memory/MEMORY.md and were refused levels/x`);
       } finally {
         client.close();
         await daemon.stop();

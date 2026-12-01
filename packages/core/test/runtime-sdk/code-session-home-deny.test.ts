@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
-import { childSandboxConfigFor, codeSessionHomeWriteDenies, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
+import { childSandboxConfigFor, codeSessionHomeWriteDenies, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, shellLeftOutNote, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
 import { deniedBy as deniedWithAllowsWrite, deniedWithAllows } from "../helpers/sandbox-glob";
 import { sessionScratchDir } from "../../src/bots/paths";
 
@@ -195,5 +195,23 @@ describe("the home's write denies stay few, for a realistic home on each system 
         expect([cwd, platform, n <= bound[platform]]).toEqual([cwd, platform, true]);
       }
     }
+  });
+});
+
+describe("what the model and the person are told when the shell can't use the session's own folders (shellLeftOutNote)", () => {
+  test("present in path-recheck with the home in the working directory; absent by descriptor, elsewhere, or off Linux", () => {
+    const h = temp("moss-leftout-note-");
+    mkdirSync(join(h, "outputs", "s_1"), { recursive: true });
+    const own = { outputsDir: join(h, "outputs", "s_1") };
+    const parent = join(h, "..");
+    const note = shellLeftOutNote(homeAllowsLeftOut(h, parent, [], own, "path-recheck"), own.outputsDir);
+    expect(note).toBeDefined();
+    expect(note!.model).toContain("Use the Read and Write tools");
+    expect(note!.model).toContain(own.outputsDir);
+    expect(note!.notice.kind).toBe("shell-own-folders-unavailable");
+    expect(note!.notice.text).toContain("bubblewrap 0.10 or later");
+    expect(shellLeftOutNote(homeAllowsLeftOut(h, parent, [], own, "descriptor"))).toBeUndefined();
+    expect(shellLeftOutNote(homeAllowsLeftOut(h, "/repo-elsewhere", [], own, "path-recheck"))).toBeUndefined();
+    expect(shellLeftOutNote(homeAllowsLeftOut(h, parent, [], own, null))).toBeUndefined();
   });
 });
