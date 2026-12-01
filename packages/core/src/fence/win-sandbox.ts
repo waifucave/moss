@@ -608,6 +608,9 @@ export interface LeaseStore {
   /** Open (creating) `lockPath` and take its exclusive lock WITHOUT waiting: the guard on
    *  success, `null` when another holder owns it. Never throws for a busy lock. */
   tryLock(lockPath: string): PoolLockGuard | null;
+  /** As `tryLock`, but says WHY there is no guard: `held` (another holder owns the lock) or `unavailable` (the file can't be opened:
+   *  missing and not creatable by this user, or denied). A store without it reads every refusal as `held`. */
+  tryLockEx?(lockPath: string): { guard: PoolLockGuard; why?: undefined } | { guard: null; why: "held" | "unavailable" };
 }
 
 /** Acquire one pool principal exclusively (controller ruling 3): the first member whose lock
@@ -736,13 +739,13 @@ export function createWindowsLockStore(leasesDir: string, o: { poolState?: boole
     });
     if (problem !== null) throw new Error(`refusing untrusted leases dir ${leasesDir}: ${problem}`);
   }
-  return {
-    tryLock(lockPath: string): PoolLockGuard | null {
+  const take = (lockPath: string): { guard: PoolLockGuard; why?: undefined } | { guard: null; why: "held" | "unavailable" } => {
+    {
       const k = K32();
       const path = Buffer.from(`${lockPath}\0`, "utf16le");
       // `BigInt()` normalises the u64 return either way; INVALID_HANDLE_VALUE never validates.
       const handle = BigInt(k.CreateFileW(path, GENERIC_READ_WRITE, FILE_SHARE_LOCK, null, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, null) as never);
-      if (handle === INVALID_HANDLE_VALUE) return null;
+      if (handle === INVALID_HANDLE_VALUE) return { guard: null, why: "unavailable" };
       // OVERLAPPED, zeroed: lock 1 byte at offset 0. hEvent NULL + FAIL_IMMEDIATELY never waits.
       const region = new Uint8Array(32);
       let locked = false;
@@ -755,23 +758,26 @@ export function createWindowsLockStore(leasesDir: string, o: { poolState?: boole
         try {
           k.CloseHandle(handle);
         } catch { /* ignore */ }
-        return null;
+        return { guard: null, why: "held" };
       }
       let released = false;
       return {
-        release(): void {
-          if (released) return;
-          released = true;
-          try {
-            k.UnlockFileEx(handle, 0, 1, 0, new Uint8Array(32));
-          } catch { /* ignore */ }
-          try {
-            k.CloseHandle(handle);
-          } catch { /* ignore */ }
+        guard: {
+          release(): void {
+            if (released) return;
+            released = true;
+            try {
+              k.UnlockFileEx(handle, 0, 1, 0, new Uint8Array(32));
+            } catch { /* ignore */ }
+            try {
+              k.CloseHandle(handle);
+            } catch { /* ignore */ }
+          },
         },
       };
-    },
+    }
   };
+  return { tryLock: (lockPath) => take(lockPath).guard, tryLockEx: take };
 }
 
 /** The trust inputs for a leases dir: who runs, who owns it, and whom it lets in. */

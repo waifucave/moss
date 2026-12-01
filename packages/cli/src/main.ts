@@ -1954,6 +1954,14 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         if (r2.code !== 0) { console.error(`sandbox setup: ${df} can't be opened to its owner (exit ${r2.code})`); process.exitCode = 1; return; }
       }
       phase("reap and word files");
+      // `waiting.lock`: the lock a caller waiting for the pool holds, so an engine with an idle session binding lets it go early. Made on
+      // every setup (an install from before it gets it when setup runs again), the owner's to open and lock like each member's `.lock`.
+      {
+        const waitingFile = poolStateFiles(poolDir, "waiting").lock;
+        try { await writeFile(waitingFile, "", { flag: "a" }); } catch (e) { console.error(`sandbox setup: ${waitingFile} can't be written (${(e as Error).message})`); process.exitCode = 1; return; }
+        const r = await run([...poolFileAclArgs(waitingFile, ownerSid, true)]);
+        if (r.code !== 0) { console.error(`sandbox setup: ${waitingFile} can't be opened to its owner (exit ${r.code})`); process.exitCode = 1; return; }
+      }
       for (const m of members) {
         const files = poolStateFiles(poolDir, m.principal);
         try {

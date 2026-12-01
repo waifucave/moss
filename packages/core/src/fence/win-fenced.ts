@@ -1596,10 +1596,25 @@ export function winFencedSpawner(o: {
       // The command's level: a fingerprint of the sandbox it is drawn under. What a command leaves in an account's own profile and hive
       // (an AutoRun value, a COM override, a PowerShell profile) runs later under whatever level the later command has, so a change of
       // level ENDS the binding like a stop does: the account is let go and reset, and this command takes a fresh one.
-      const print = ((): string => { try { return String(Bun.hash(JSON.stringify(r.sandbox !== undefined ? planFromSettings(r.sandbox) : planFromPolicy(fence, r.who.caller, r.cwd, { ...(o.bots ? { bots: o.bots() } : {}) })))); } catch { return `?${Date.now()}`; } })();
+      const print = ((): string => {
+        try {
+          const d = r.sandbox !== undefined ? planFromSettings(r.sandbox) : planFromPolicy(fence, r.who.caller, r.cwd, { ...(o.bots ? { bots: o.bots() } : {}) });
+          const sessionName = r.who.caller.kind === "session" ? r.who.caller.sessionId : "shared";
+          const tempOf = win32.join(fence.temp, `moss-${sessionName.replace(/[^A-Za-z0-9._-]/g, "_")}`);
+          const mapped = windowsRoots(d.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp: tempOf, homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: [] }) });
+          // What the command is given: the plan as the grant sees it (mapped write roots, read grants, every read deny). Not which roots exist yet:
+          // the first command makes the session's own folders, which would read as a change.
+          return String(Bun.hash(JSON.stringify({ ...d, writeRoots: mapped })));
+        } catch { return `?${Date.now()}`; }
+      })();
       let kept = affinityKey === null ? undefined : bindings.get(bindingKey(affinityKey));
       if (kept !== undefined && !kept.busy && kept.print !== print) {
         console.error(`[win-fence] ${kept.principal}: the session's level changed; its binding ended, the account is reset`);
+        endBinding(kept);
+        kept = undefined;
+      }
+      if (kept !== undefined && !kept.busy && (leftOut.has(kept.principal) || !members.some((m) => m.principal === kept!.principal))) {
+        // Its account was left out of the pool (a failed heal) or is no longer a member: the binding ends here, not at its idle time.
         endBinding(kept);
         kept = undefined;
       }
@@ -2019,8 +2034,9 @@ export function winFencedSpawner(o: {
           const watch = leases;
           b.poll = setInterval(() => {
             if (b.busy) return;
-            const g = watch.tryLock(waitingLockPath(deps.leasesDir));
-            if (g !== null) { g.release(); return; }
+            const t = lockWhy(watch, waitingLockPath(deps.leasesDir));
+            if (t.guard !== null) { t.guard.release(); return; }
+            if (t.why !== "held") return; // can't be opened: no one can have signalled
             console.error(`[win-fence] ${b.principal}: session binding ended early (another engine waits for the pool); it is reset`);
             endBinding(b);
           }, 3_000);
@@ -2125,7 +2141,12 @@ export function askReset(deps: Pick<WinFencedDeps, "exec" | "ownerSid">): void {
 }
 
 interface Binding { session: string; print: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null; poll: ReturnType<typeof setInterval> | null }
-/** The lock a waiting caller holds in the pool folder (see `leasePoolAccount`). */
+/** `tryLock` with the reason: a store that can't say reads a refusal as another holder. */
+const lockWhy = (leases: LeaseStore, path: string): { guard: PoolLockGuard | null; why?: "held" | "unavailable" } =>
+  leases.tryLockEx !== undefined ? leases.tryLockEx(path) : (() => { const g = leases.tryLock(path); return g === null ? { guard: null, why: "held" as const } : { guard: g }; })();
+/** The lock a waiting caller holds in the pool folder (see `leasePoolAccount`). Setup makes the file with the owner's read and write
+ *  (the folder lets the owner create nothing); where it can't be opened (an install from before it, or one run by a user it is not
+ *  made for) nobody can signal a wait, and an idle binding is left alone: "can't open" is never read as "someone waits". */
 const waitingLockPath = (leasesDir: string): string => win32.join(leasesDir, "waiting.lock");
 const bindingsByPool = new Map<string, Map<string, Binding>>();
 function poolBindings(leasesDir: string): Map<string, Binding> {
@@ -2279,7 +2300,7 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
       guard.release();
     }
     // Every account is held and none waits for its reset: an idle account kept for a session is let go, one at a time (it is then reset).
-    if (stale === 0 && onWait?.() !== true && waiting === null) waiting = leases.tryLock(waitingLockPath(deps.leasesDir));
+    if (stale === 0 && onWait?.() !== true && waiting === null) waiting = lockWhy(leases, waitingLockPath(deps.leasesDir)).guard;
     if (stale > 0 && Date.now() - asked >= 3_000) { asked = Date.now(); const r = await deps.exec(runResetTaskArgs(ownerSid), { timeoutMs: 30_000 }); noteReset(r); }
     if (Date.now() >= deadline) {
       return { ok: false, reason: stale > 0

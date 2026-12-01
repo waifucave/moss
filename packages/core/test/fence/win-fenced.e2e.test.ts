@@ -10,7 +10,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { dcomEditArgs, type DcomState } from "../../src/fence/win-dcom";
@@ -28,7 +28,7 @@ import type { BotSessionContext } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
 import { forgetWindowsRootsAtStart, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
-import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
+import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, poolStateFiles, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { resolveEndpoint } from "../../src/platform/transport";
@@ -1248,6 +1248,50 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(await seen(high), "the raised level: the plant is not there").toBe(false);
     console.log(`[e2e] level: low ran on ${a}; the raised level ran on ${await who(high)}`);
     Bun.spawnSync(["reg", "delete", key, "/f"], { stdout: "pipe", stderr: "pipe" });
+  }, 900_000);
+
+  test("session bindings on the installed pool: ten sequential commands share one account with no early end and no remake, each quick after the first; a process waiting for the pool makes an idle binding end early and leaves a busy one alone", async () => {
+    const deps = windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const store = deps.leases();
+    const spawner = fencedSpawner({ fence });
+    const bashOf = (id: string) => Object.fromEntries(windowsShellTools({
+      spawner, caller: { kind: "session", sessionId: id, sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>, kind: "bot", cwd: () => scratch, sandbox: sandboxFor, userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((t) => [t.name, t])).Bash!;
+    const who = async (b: ReturnType<typeof bashOf>): Promise<string> => /moss-sb-[0-9a-f]{6}-[0-9e]/i.exec((await call(b, { command: "whoami" })).text)?.[0] ?? "?";
+    const genOf = (account: string): string => (deps.readFile(poolStateFiles(deps.leasesDir, account).gen) ?? "").trim();
+    const lines: string[] = [];
+    const was = console.error;
+    console.error = (...a: unknown[]) => { lines.push(a.join(" ")); was(...a); };
+    try {
+      const ten = bashOf("e2e-ten");
+      const account = await who(ten);
+      const gen = genOf(account);
+      const times: number[] = [];
+      for (let i = 0; i < 10; i++) {
+        const t0 = Date.now();
+        expect(await who(ten), `command ${i + 2} is on ${account}`).toBe(account);
+        times.push(Date.now() - t0);
+      }
+      console.log(`[e2e] ten sequential commands of one session on ${account}: ${JSON.stringify(times)} ms; generation unchanged: ${genOf(account) === gen}`);
+      expect(genOf(account), "no remake between the commands").toBe(gen);
+      expect(lines.filter((l) => l.includes("session binding ended")), "no early end").toEqual([]);
+      for (const t of times) expect(t, "each command is quick after the first").toBeLessThan(3_000);
+      // Another process waits for the pool: it holds waiting.lock (the standard user can open it: setup made it).
+      const w = store.tryLockEx!(win32.join(deps.leasesDir, "waiting.lock"));
+      expect(w.guard !== null, `waiting.lock opens for the owner (${w.why ?? "ok"})`).toBe(true);
+      try {
+        const busy = bashOf("e2e-busy");
+        const busyAccount = await who(busy);
+        const busyGen = genOf(busyAccount);
+        const out = await call(busy, { command: "sleep 8; echo busy-done" });
+        expect(out.text, "a command running while another process waits is left alone").toContain("busy-done");
+        expect(genOf(busyAccount), "the busy binding was not reset").toBe(busyGen);
+        for (let i = 0; i < 40 && genOf(account) === gen; i++) await Bun.sleep(3_000);
+        console.log(`[e2e] the idle binding of ${account}: generation ${genOf(account) === gen ? "unchanged" : "changed (reset after the early end)"}`);
+        expect(lines.some((l) => l.includes(`${account}: session binding ended early`)), "the idle binding ended early").toBe(true);
+        expect(genOf(account)).not.toBe(gen);
+      } finally { w.guard?.release(); }
+    } finally { console.error = was; }
   }, 900_000);
 
   test.skipIf(!FACTS)("runner probes: BITS (a job with a notify command), DCOM (a LocalServer from a pool command) and CREATE_BREAKAWAY_FROM_JOB: does anything run as the pool account after its command was stopped", async () => {

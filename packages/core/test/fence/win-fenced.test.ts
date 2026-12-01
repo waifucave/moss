@@ -1888,6 +1888,27 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     for (const g of held) g?.release();
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: where waiting.lock can't be opened (an install from before it, or one the owner can't create it in) nobody has signalled a wait: an idle binding stays", async () => {
+    const h = healing();
+    const store = h.m.deps.leases();
+    const noFile: typeof store = { tryLock: (p) => (p.endsWith("waiting.lock") ? null : store.tryLock(p)), tryLockEx: (p) => (p.endsWith("waiting.lock") ? { guard: null, why: "unavailable" } : { guard: store.tryLock(p) } as ReturnType<NonNullable<typeof store.tryLockEx>>) };
+    const s = affine(h, scriptedLauncher(h.dir, ["ok"]), { leases: () => noFile });
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    await Bun.sleep(3_600); // longer than one poll
+    expect(resetsAsked(h.m)).toBe(0); // the binding is still held
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test("every shell the engine starts as a pool account is started with `cmd /d` and `powershell -NoProfile` (no AutoRun, no profile): the exceptions are listed", () => {
+    const src = ["win-fenced.ts", "win-sandbox.ts"].map((f) => readFileSync(join(import.meta.dir, "../../src/fence", f), "utf8")).join("\n");
+    // Every cmd.exe the engine puts in an argv: its first switch is /d.
+    const cmds = [...src.matchAll(/"cmd\.exe"\),\s*"(\/[a-z])"/g)].map((m) => m[1]);
+    expect(cmds.length).toBeGreaterThan(1);
+    expect(cmds.every((x) => x === "/d")).toBe(true);
+    // The PowerShell argv the tool uses.
+    expect(shellArgv("powershell", "powershell.exe", "x")).toContain("-NoProfile");
+    // Exceptions, by design: Git Bash (`bash -c`, no cmd start), and a child a command starts itself (its own switches; ComSpec points at
+    // cmd.exe, which a tool may start without /d: what that can run is the run-later holds' and the level fingerprint's concern).
+  });
   test("rule 8c's decision (lane WS8): a new protected root ends the command; a new match of a protected pattern is stamped for its account, live", () => {
     const sidecar = "C:\\h\\.moss\\projects\\p\\s9.provider-state.jsonl";
     expect(lateFenceStep({ freshReads: [], excludesGrew: false, sid: "S-1-5-21-9" })).toEqual({ kind: "none" });
