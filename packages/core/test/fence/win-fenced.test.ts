@@ -704,6 +704,35 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     expect(calls).toEqual(["restore S-1-5-21-1001", "restore S-1-5-21-1002"]);
     dropStandingStamps();
   }, 30_000);
+  test("the engine's stop restores the standing stamps before the roots are forgotten, bounded in time", () => {
+    const src = readFileSync(join(import.meta.dir, "../../src/daemon-parts.ts"), "utf8");
+    const at = src.indexOf("await stopStandingStamps(");
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(src.indexOf('await forgetWindowsRoots("stop"'));
+    expect(src.slice(at, at + 40)).toMatch(/stopStandingStamps\(\d+_?\d*\)/);
+  });
+  test.skipIf(process.platform === "win32")("a stop that cannot wait for a slow restore returns at its deadline", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const exec = m.deps.exec;
+    let slow = false;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 600_000, async exec(argv, o) {
+      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+      if (slow && argv[1] === "acl" && argv[2] === "restore") await new Promise((r) => setTimeout(r, 3000));
+      return exec(argv, o);
+    } };
+    await winFencedSpawner({ fence: m.fence, deps, grantAhead: false }).run(coding(cwd));
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32);
+    slow = true;
+    const t0 = Date.now();
+    const err = console.error; console.error = () => undefined;
+    try { await stopStandingStamps(400); } finally { console.error = err; }
+    expect(Date.now() - t0).toBeLessThan(1500);
+    dropStandingStamps();
+  }, 30_000);
   test.skipIf(process.platform === "win32")("a graceful stop lifts the standing stamps through the same queue, only of an account whose reset is confirmed and that no command holds; the rest are said and left to the next start", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });
