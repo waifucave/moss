@@ -1,6 +1,6 @@
 import { homedir, tmpdir } from "node:os";
 import { realpathSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pluginLoadFoldersOf } from "./plugin-load-folders";
 import { agentConfigPaths, pluginLoadDenies } from "../contracts/fence";
 import { autoRunEntriesNow, runLaterExtras } from "../fence/run-later";
@@ -20,7 +20,8 @@ import { EXA_API_KEY_SECRET } from "../agent/exa-key";
 import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, trustRecordFile } from "../agent/paths";
 import { memoryProjectKeyFor, repoRootFor } from "../agent/memory-dir";
 import { projectWalk } from "./project-walk";
-import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, ownHomeConfigDenies, type HomeReadSandbox } from "./turn-loop/home-deny";
+import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, ownHomeConfigDenies, strictlyInside, type HomeReadSandbox } from "./turn-loop/home-deny";
+import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { projectScopeRootFor, projectScopeTrusted } from "./run-home-input";
 import { parseRule } from "../agent/permission-rules";
@@ -1225,6 +1226,7 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
   // The home's default-deny (`codeSessionHomeDenyRead`): one deny, already in the glob grammar, and the session's own
   // folders allowed inside it (plain paths: the runtime takes an allow only as one).
   const homeRead = codeSessionHomeDenyRead(home, cwd, extraDirs, own);
+  homeRead.allowRead = allowsSafeForBindMode(homeRead.allowRead, [...(cwd ? [cwd] : []), ...extraDirs], linuxAllowBindModeHere());
   // R.3 I-4: the ANY-DEPTH project fence — `<dir>/**/.moss/<kind>` for the five kinds a later session
   // loads (the protected item dirs and the agent definitions), for the cwd and each extra working
   // directory. A glob-shaped deny renders as a recursive regex on both runtimes (`**/` matches zero or
@@ -1248,6 +1250,23 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
       ...(fs.denyRead === undefined || homeRead.allowRead.length === 0 ? {} : { allowRead: [...new Set([...(fs.allowRead ?? []), ...homeRead.allowRead])] }),
     },
   };
+}
+
+/**
+ * The allows a coding session's sandbox may send for how this machine binds them (agent runtime 0.0.95,
+ * `linuxAllowBindModeHere`). On Linux with a bubblewrap that can't bind by descriptor (`path-recheck`), an allowed
+ * folder is bound by path, re-checked just before the spawn: something that can write the folder's PARENT in that
+ * moment could swap it for a link to a denied sibling. A coding session's commands write its working directories (and
+ * its outputs folder, the session's temp folder: neither holds an allowed folder's parent), so a session whose working
+ * directory holds the MOSS home (the user's home, `/`) can write the parents of its own allowed folders (the home itself,
+ * `outputs/`, `sdk/projects/`). There each allow whose parent lies in a working directory is left out: that folder is
+ * then unreadable to the session's Bash on that machine (fails closed). Everywhere else (macOS, Linux by descriptor) all
+ * are sent.
+ */
+export function allowsSafeForBindMode(allowRead: readonly string[], writableRoots: readonly string[], mode: "descriptor" | "path-recheck" | undefined): string[] {
+  if (mode !== "path-recheck") return [...allowRead];
+  const roots = writableRoots.map((r) => resolve(r));
+  return allowRead.filter((a) => { const parent = dirname(resolve(a)); return !roots.some((r) => parent === r || strictlyInside(parent, r)); });
 }
 
 /** R.3 I-4: the `.moss/` kinds a later session loads from ANY directory on its walk — the four protected

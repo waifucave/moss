@@ -17,6 +17,7 @@ import { MossFence } from "../../../src/fence/fence";
 import { botSandboxSettings } from "../../../src/fence/sandbox-settings";
 import { connect, createServer } from "node:net";
 import { childSandboxConfigFor } from "../../../src/runtime-sdk/mode-options";
+import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { TASK_NOTIFICATION_FRAME } from "../../../src/runtime-sdk/turn-loop/input";
 import type { CoreToolDef, BotMcpServer, McpRunner } from "../../../src/runtime-sdk/turn-loop/servers";
@@ -1245,6 +1246,10 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const out = join(ctx.paths.scratch, "probe");
     // The harness's folder (the bot's scratch, where the probe writes) is one of the session's working directories here.
     const sandbox = () => childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: join(home, "cache", "runs", "run-own") });
+    // How this runner binds the allows (agent runtime 0.0.95): "descriptor", or "path-recheck" on a bubblewrap older than
+    // 0.10.0 (stock Ubuntu 24.04's may be); undefined off Linux. Said per runner image, for the record.
+    const osName = (() => { try { return /^PRETTY_NAME="?([^"\n]*)/m.exec(readFileSync("/etc/os-release", "utf8"))?.[1] ?? "?"; } catch { return process.platform; } })();
+    console.log(`[allowReadBind] ${osName} ${process.arch}: ${String(linuxAllowBindModeHere())}`);
     const driver = new BotSessionDriver(ctx, deps(home, spawn, { sandbox }));
     try {
       const q = JSON.stringify;
