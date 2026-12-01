@@ -1361,7 +1361,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         ] : []),
       ].join("\n"));
       const sandbox = () => {
-        const s = childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: run });
+        const s = childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: run, session: { id: "s_1", bot: "winter-test/calls" } });
         // A root MOSS's lists don't name (as a settings tier's `additionalDirectories` would be): the person's home.
         return how === "cwd" ? s : { ...s, filesystem: { ...s.filesystem, allowWrite: [...(s.filesystem?.allowWrite ?? []), person] } };
       };

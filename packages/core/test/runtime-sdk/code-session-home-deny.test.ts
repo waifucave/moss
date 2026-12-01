@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { allowsSafeForBindMode, childSandboxConfigFor, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
 import { deniedBy as deniedWithAllowsWrite, deniedWithAllows } from "../helpers/sandbox-glob";
+import { sessionScratchDir } from "../../src/bots/paths";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -153,17 +154,30 @@ describe("what a session and `moss doctor` are told about the bind mode", () => 
 });
 
 describe("a working directory in MOSS's own folder (workDirInHomeRefusal) and what a session may write there", () => {
-  test("refused at or inside the home, but its scratch folders; holding it is fine; a fenced item is never an own place", () => {
+  test("refused at or inside the home, but the session's OWN scratch; another's scratch too; holding it is fine; a fenced item is never an own place", () => {
     const h = temp("moss-workdir-home-");
-    for (const d of ["levels", "plugins-state", "bots/x", "scratch/b_luna", "scratch/_/s_1", "credentials"]) mkdirSync(join(h, d), { recursive: true });
-    for (const d of [h, join(h, "levels"), join(h, "plugins-state"), join(h, "bots", "x"), join(h, "credentials")]) expect([d, workDirInHomeRefusal(h, [d]) !== undefined]).toEqual([d, true]);
-    for (const d of [join(h, "scratch", "b_luna"), join(h, "scratch", "_", "s_1"), join(h, ".."), "/elsewhere"]) expect([d, workDirInHomeRefusal(h, [d])]).toEqual([d, undefined]);
+    const me = { id: "s_1" };
+    const mine = sessionScratchDir(h, me);
+    const botMine = sessionScratchDir(h, { id: "s_2", bot: "pack/luna" });
+    for (const d of ["levels", "plugins-state", "bots/x", "credentials"]) mkdirSync(join(h, d), { recursive: true });
+    for (const d of [mine, botMine, sessionScratchDir(h, { id: "s_3" })]) mkdirSync(d, { recursive: true });
+    // Refused: the home, its places, another session's scratch, a bot's scratch for a session not that bot's, and
+    // any scratch when the caller doesn't say whose session it is.
+    for (const d of [h, join(h, "levels"), join(h, "plugins-state"), join(h, "bots", "x"), join(h, "credentials"), sessionScratchDir(h, { id: "s_3" }), botMine]) {
+      expect([d, workDirInHomeRefusal(h, [d], me) !== undefined]).toEqual([d, true]);
+    }
+    expect(workDirInHomeRefusal(h, [mine])).toBeDefined();
+    // Allowed: its own scratch (and inside it), a bot's session in its bot's, a folder holding the home, elsewhere.
+    for (const d of [mine, join(mine, "sub"), join(h, ".."), "/elsewhere"]) expect([d, workDirInHomeRefusal(h, [d], me)]).toEqual([d, undefined]);
+    expect(workDirInHomeRefusal(h, [botMine], { id: "s_2", bot: "pack/luna" })).toBeUndefined();
+    expect(workDirInHomeRefusal(h, [botMine], { id: "s_2", bot: "pack/nova" })).toBeDefined();
     // A link to the home is judged where it leads.
     const l = join(temp("moss-workdir-link-"), "l");
     symlinkSync(join(h, "levels"), l);
-    expect(workDirInHomeRefusal(h, [l])).toBeDefined();
-    const own = codeSessionOwnWritePlaces(h, join(h, "levels"), [join(h, "credentials"), join(h, "scratch", "b_luna")], { outputsDir: join(h, "outputs", "s_1") });
-    expect(own).toContain(join(h, "scratch", "b_luna"));
+    expect(workDirInHomeRefusal(h, [l], me)).toBeDefined();
+    const own = codeSessionOwnWritePlaces(h, join(h, "levels"), [join(h, "credentials"), mine, botMine], { outputsDir: join(h, "outputs", "s_1"), session: me });
+    expect(own).toContain(mine);
+    expect(own).not.toContain(botMine);
     expect(own).toContain(join(h, "outputs", "s_1"));
     expect(own).not.toContain(join(h, "levels"));
     expect(own).not.toContain(join(h, "credentials"));

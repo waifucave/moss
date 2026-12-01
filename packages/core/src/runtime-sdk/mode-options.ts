@@ -1,5 +1,6 @@
 import { homedir, tmpdir } from "node:os";
 import { realpathSync } from "node:fs";
+import { sessionScratchDir } from "../bots/paths";
 import { basename, dirname, join, resolve } from "node:path";
 import { pluginLoadFoldersOf } from "./plugin-load-folders";
 import { agentConfigPaths, pluginLoadDenies } from "../contracts/fence";
@@ -1168,6 +1169,9 @@ export function sandboxConfigFor(home: string, cwd?: string | null, options?: Ho
 export interface CodeSessionOwnFolders {
   outputsDir?: string;
   runDir?: string;
+  /** Who the session is, for the one place inside the MOSS home it may work in: its own scratch folder
+   *  (`sessionScratchDir`: a bot's session its bot's, any other `scratch/_/<id>`). */
+  session?: { id: string; bot?: string };
 }
 
 /** The project keys a coding session's store entries are under (`<store>/projects/<key>`): its transcripts' (the cwd's)
@@ -1300,7 +1304,7 @@ export function codeSessionOwnWritePlaces(home: string, cwd?: string | null, ext
   const keys = codeSessionProjectKeys(cwd, home).filter((k) => k !== "_global" && k !== "_assistant");
   // A working directory inside the home counts only where work is meant to happen (`workDirInHomeRefusal`); never a
   // fenced item, or a folder holding one (`homeWriteExcept` and `homeWriteDenial` filter those again).
-  const inHome = [...(cwd ? [cwd] : []), ...extraDirs].filter((d) => strictlyInside(resolve(d), resolve(home)) && workDirInHomeRefusal(home, [d]) === undefined);
+  const inHome = [...(cwd ? [cwd] : []), ...extraDirs].filter((d) => strictlyInside(resolve(d), resolve(home)) && workDirInHomeRefusal(home, [d], own.session) === undefined);
   const named = homeNamedDenials(home);
   return [...(own.outputsDir ? [own.outputsDir] : []), ...keys.map((k) => join(storeProjectsDir(home), k, "memory")), ...inHome]
     .filter((p) => !named.some((n) => resolve(n) === resolve(p) || strictlyInside(resolve(p), resolve(n)) || strictlyInside(resolve(n), resolve(p))));
@@ -1308,20 +1312,22 @@ export function codeSessionOwnWritePlaces(home: string, cwd?: string | null, ext
 
 /**
  * A coding session's working directory or extra directory at or inside the MOSS home is refused (the security review
- * of d230d57a7), except where work is meant to happen there: the scratch folders (`<home>/scratch/…`: a bot's, or a
- * session's own `scratch/_/<session>`), told apart by place. A directory HOLDING the home is fine (its commands get
- * `homeWriteExcept`). Returns the refusal, or undefined.
+ * of d230d57a7), except the one place there meant for its work: its OWN scratch folder (`sessionScratchDir`: a bot's
+ * session its bot's `scratch/<bot>`, any other session `scratch/_/<id>`; never another bot's or session's). Whose
+ * session it is comes from the caller (`session`: the store's id, and its bot where it has one); without it nothing in
+ * the home is a place to work. A directory HOLDING the home is fine (its commands get `homeWriteExcept`). Judged on the
+ * literal and the real spelling. Returns the refusal, or undefined.
  */
-export function workDirInHomeRefusal(home: string, dirs: readonly string[]): string | undefined {
+export function workDirInHomeRefusal(home: string, dirs: readonly string[], session?: { id: string; bot?: string }): string | undefined {
   const h = resolve(home);
-  const scratch = join(h, "scratch");
+  const mine = session === undefined ? undefined : resolve(sessionScratchDir(h, session));
   for (const d of dirs) {
     const spellings = [resolve(d)];
     try { spellings.push(realpathSync(d)); } catch { /* not there yet */ }
     for (const s of spellings) {
       if (s !== h && !strictlyInside(s, h)) continue;
-      if (strictlyInside(s, scratch)) continue;
-      return `${d} is MOSS's own folder (${home}), not a place to work in: a coding session works in a folder of yours, or in its scratch folder under ${scratch}`;
+      if (mine !== undefined && (s === mine || strictlyInside(s, mine))) continue;
+      return `${d} is MOSS's own folder (${home}), not a place to work in: a coding session works in a folder of yours${mine === undefined ? "" : `, or in its own scratch folder ${mine}`}`;
     }
   }
   return undefined;

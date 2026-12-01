@@ -2443,7 +2443,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       mode: session.mode,
       cwd: session.cwd,
       // The MOSS home: this session's write tools write only its own places there (`homeWriteDenial`).
-      ownWritePlaces: () => codeSessionOwnWritePlaces(mossHome, session.cwd, session.roots.slice(1), session.outDir === undefined ? {} : { outputsDir: session.outDir }),
+      ownWritePlaces: () => codeSessionOwnWritePlaces(mossHome, session.cwd, session.roots.slice(1), { ...(session.outDir === undefined ? {} : { outputsDir: session.outDir }), session: { id: session.sessionId } }),
       // R.3 I-1: the SAME root and trust the run home's project tier uses (`runHomeInputFor`).
       trustedProjectRoot: () => (projectScopeTrusted(session.cwd, trustStore) ? projectScopeRootFor(session.cwd) : null),
       // WS-26: the connector-permission floor (every mode; `hooks.ts`'s `connectorPermissionHook`).

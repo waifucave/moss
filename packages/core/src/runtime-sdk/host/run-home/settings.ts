@@ -516,12 +516,14 @@ function anchorSandboxPath(path: unknown, anchor: string, allowShaped: boolean):
   return `${escapeSandboxGlobPath(base)}${absolute.slice(base.length)}`;
 }
 
-/** Whether `dir` (`~` meaning `userHome`) is at, inside or holds `mossHome`, by every spelling (literal and real). */
+/** Whether `dir` (`~` meaning `userHome`) is at or inside `mossHome`, by every spelling (literal and real). One that
+ *  HOLDS it (the person's `~`) is kept: the coding session's always-drawn write denies (`homeWriteExcept`) and the
+ *  file tools' fence (`homeWriteDenial`) keep the home out of it. */
 function touchesMossHome(dir: string, mossHome: string, userHome: string): boolean {
   const expanded = dir === "~" ? userHome : dir.startsWith("~/") ? join(userHome, dir.slice(2)) : dir;
   const spell = (p: string): string[] => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } return [...out]; };
   const within = (a: string, b: string) => a === b || a.startsWith(b.endsWith(sep) ? b : `${b}${sep}`);
-  return spell(expanded).some((d) => spell(mossHome).some((h) => within(d, h) || within(h, d)));
+  return spell(expanded).some((d) => spell(mossHome).some((h) => within(d, h)));
 }
 
 function anchorTier(settings: Record<string, unknown>, anchor: string, dropped: (rule: string, reason: string) => void = () => undefined, home?: { mossHome: string; userHome: string }): Record<string, unknown> {
@@ -547,10 +549,10 @@ function anchorTier(settings: Record<string, unknown>, anchor: string, dropped: 
     }
     if (Array.isArray(next["additionalDirectories"])) {
       next["additionalDirectories"] = (next["additionalDirectories"] as unknown[]).map((path) => anchorPath(path, anchor)).flatMap((path) => {
-        // A working directory at, inside or holding the MOSS home would make MOSS's own folder a write root of the
-        // session (lane XC's trace, the security review of d230d57a7): dropped, said in the build's report.
+        // A working directory at or inside the MOSS home would make MOSS's own folder a write root of the session
+        // (lane XC's trace, the security review of d230d57a7): dropped, said in the build's report.
         if (home !== undefined && typeof path === "string" && path.length > 0 && touchesMossHome(path, home.mossHome, home.userHome)) {
-          dropped(`permissions.additionalDirectories: ${path}`, `it is at, inside or holds MOSS's own folder (${home.mossHome}), which a session's commands never write`);
+          dropped(`permissions.additionalDirectories: ${path}`, `it is at or inside MOSS's own folder (${home.mossHome}), which a session never works in`);
           return [];
         }
         return [path];

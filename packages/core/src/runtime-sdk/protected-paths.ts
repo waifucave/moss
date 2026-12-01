@@ -157,7 +157,18 @@ function targetSpellings(path: string, cwd: string): string[] {
 export function homeWriteDenial(toolName: string, input: unknown, ctx: { home: string; cwd?: string; own: readonly string[]; protected: readonly string[] }): string | undefined {
   if (!WRITE_CLASS_TOOL_NAMES.has(toolName)) return undefined;
   const homes = spellings(ctx.home);
-  const own = ctx.own.flatMap((o) => spellings(o));
+  // The own places compared in the file system's own case: folded only on macOS (case-insensitive), so on Linux a
+  // write to `OUTPUTS/s_1` is not the session's own `outputs/s_1`.
+  const fold = process.platform === "darwin";
+  const exact = (p: string): string[] => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } try { out.add(canonicalizeForWrite(resolve(p))); } catch { /* ditto */ } return [...out]; };
+  const own = fold ? ctx.own.flatMap((o) => spellings(o)) : ctx.own.flatMap(exact);
+  const ownTargets = (p: string): string[] => {
+    if (fold) return targetSpellings(p, ctx.cwd ?? "");
+    const raw = isAbsolute(p) ? resolve(p) : resolve(ctx.cwd || "/", p);
+    const out = new Set([raw]);
+    try { out.add(canonicalizeForWrite(resolveLeafSymlinks(raw))); } catch { /* the raw spelling stands */ }
+    return [...out];
+  };
   const { dirs, files } = targetsOf(ctx.protected);
   const prot = [...dirs.flatMap((d) => spellings(d)).map((d) => ({ d, dir: true })), ...files.flatMap((f) => spellings(f)).map((d) => ({ d, dir: false }))];
   const under = (t: string, d: string) => t === d || t.startsWith(`${d}/`);
@@ -165,7 +176,8 @@ export function homeWriteDenial(toolName: string, input: unknown, ctx: { home: s
     for (const t of targetSpellings(p, ctx.cwd ?? "")) {
       if (t === UNJUDGEABLE) return `${toolName} was not run — ${p} is a spelling that can't be judged against MOSS's own folder, so it is refused.`;
       if (!homes.some((h) => under(t, h))) continue;
-      if (own.some((o) => under(t, o))) continue;
+      // Own only when every spelling of the target lies in an own place.
+      if (ownTargets(p).every((u) => own.some((o) => under(u, o)))) continue;
       if (prot.some(({ d, dir }) => (dir ? under(t, d) : t === d))) continue;
       const mine = ctx.own.length === 0 ? "nothing" : ctx.own.join(", ");
       return `${toolName} was not run — ${p} is inside MOSS's own folder (${ctx.home}), which this session's tools don't write; there it may write only ${mine}.`;

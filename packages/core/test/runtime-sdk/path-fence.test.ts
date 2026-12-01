@@ -113,6 +113,22 @@ describe("the bridge never auto-allows a protected write (spec §7.2, layer 3)",
     });
   }
 
+  // The controller's ask: the MOSS home's own protected kinds (`sdk/skills`, `sdk/MOSS.md`: loaded into the next session)
+  // at fully automatic and every level below it: a card, never run without one.
+  for (const policy of ["bypass", "auto", "accept-edits", "ask"] as const) {
+    test(`${policy}: a write tool's write to the home's sdk/skills or sdk/MOSS.md raises a card`, async () => {
+      for (const file_path of [join(home, "sdk", "skills", "x", "SKILL.md"), join(home, "sdk", "MOSS.md")]) {
+        const { canUse, approvals } = bridge(policy);
+        const pending = canUse("Write", { file_path, content: "x" }, ctx());
+        await new Promise((r) => setTimeout(r, 10));
+        const listed = approvals.list("s_1");
+        expect([policy, file_path, listed.length]).toEqual([policy, file_path, 1]);
+        approvals.resolve("s_1", listed[0]!.callId, false, "test");
+        expect((await pending)?.behavior).toBe("deny");
+      }
+    });
+  }
+
   test("dont-ask declines it; a dispatch child's is a card (relayed to its coordinator), never an allow", async () => {
     expect((await bridge("dont-ask").canUse("Write", protectedInput, ctx()))?.behavior).toBe("deny");
     const child = bridge("bypass", { origin: "dispatch-child" });
@@ -653,5 +669,16 @@ describe("the MOSS home is MOSS's own folder: a session's write tools write only
     if (process.platform === "darwin") expect(decisionOf(await call(hook, "Write", { file_path: join(person, ".MOSS", "LEVELS", "x"), content: "x" }))).toBe("deny");
     // An ordinary file outside the home: not this fence's.
     expect(decisionOf(await call(hook, "Write", { file_path: join(cwd, "a.ts"), content: "x" }))).toBe("none");
+  });
+});
+
+describe("the home fence's own places keep the file system's case", () => {
+  test("on Linux a write to OUTPUTS/s_1 is not the own outputs/s_1; on macOS the same folder is", async () => {
+    const person = real("moss-fence-case-");
+    const home = join(person, ".moss");
+    mkdirSync(join(home, "outputs", "s_1"), { recursive: true });
+    const hook = fenceOf({ home, cwd: person, mode: "code", policy: () => "bypass", ownWritePlaces: () => [join(home, "outputs", "s_1")] });
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "outputs", "s_1", "r.md"), content: "x" }))).toBe("none");
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "OUTPUTS", "s_1", "r.md"), content: "x" }))).toBe(process.platform === "darwin" ? "none" : "deny");
   });
 });

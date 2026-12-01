@@ -1353,7 +1353,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       // when the incarnation ends (or at once, if the open fails before the child iterates).
       let runHome: RunHome | undefined;
       // A working directory inside MOSS's own folder is refused, but its scratch folders (`workDirInHomeRefusal`).
-      const inHome = workDirInHomeRefusal(home, [...(cwd ? [cwd] : []), ...extraDirs]);
+      // Whose session: the store's id; a session this driver runs never belongs to a bot (the store has no bot for it).
+      const inHome = workDirInHomeRefusal(home, [...(cwd ? [cwd] : []), ...extraDirs], { id: sessionId });
       if (inHome !== undefined) throw new Error(`the session can't start: ${inHome}`);
       if (deps.runHome !== undefined)
         runHome = await deps.runHome.build(
@@ -1368,7 +1369,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       try {
         // The run folder is the session's own now: its Bash reads it, and no other run's (`codeSessionHomeDenyRead`).
         if (runHome !== undefined) {
-          const own = { outputsDir: deps.outDirOf(sessionId), runDir: runHome.dir };
+          const own = { outputsDir: deps.outDirOf(sessionId), runDir: runHome.dir, session: { id: sessionId } };
           options.sandbox = childSandboxConfigFor(home, cwd, extraDirs, own);
           // An allow left out on a machine that binds by path (`allowsSafeForBindMode`): said, with its cause.
           const left = homeAllowsLeftOut(home, cwd, extraDirs, own);
