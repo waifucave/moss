@@ -7,6 +7,7 @@
 //   (b) the link retargeted by the person between two commands (picked up at the next command).
 import { probeSandboxMode } from "../../src/fence/linux-supervisor";
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -508,7 +509,15 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
     const r = await h.run(script);
     const out = r.kind === "exited" ? `${r.stdout}\n${r.stderr}` : said(r);
     console.log(`HELD-MAGIC linux: ${said(r).replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 500)}`);
-    for (const m of ["ERRTEXT", "step-1-ok", "step-2-ok", "step-3-ok", "step-4-rc=0", "PROCFD1", "step-5-ok", "TEE", "step-6-ok", "step-7-ok", "step-8-ok", "step-9-ok"]) expect([m, out.includes(m)]).toEqual([m, true]);
+    // The same script run by the same shell with no sandbox is the reference: every line the plain shell prints, the supervised one prints too (a shell's own quirks, such as dash
+    // closing a descriptor before it opens `/proc/self/fd/1`, are the shell's and not the supervisor's).
+    const dir = mkdtempSync(join(tmpdir(), "moss-magic-ref-"));
+    const ref = spawnSync("/bin/sh", ["-c", script.replaceAll('"$PWD/', `"${dir}/`)], { cwd: dir, encoding: "utf8" });
+    const lines = (x: string): string[] => x.split("\n").filter((l) => l !== "").sort();
+    const want = lines(`${ref.stdout}\n${ref.stderr}`);
+    console.log(`HELD-MAGIC linux: reference ${JSON.stringify(want)}`);
+    for (const m of ["ERRTEXT", "step-1-ok", "step-2-ok", "step-3-ok", "step-5-ok", "TEE", "step-6-ok", "step-7-ok", "step-8-ok", "step-9-ok"]) expect([m, out.includes(m)]).toEqual([m, true]);
+    expect(lines(out.replace(/^\n/, ""))).toEqual(want);
   }, slow);
 
   test("a create under another process's /proc entry is refused, a rewrite never reaches the supervisor's own descriptors", async () => {
@@ -654,12 +663,14 @@ describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after
     const r = await h.run(`python3 -c "${py}"`);
     const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
     console.log(`HELD-SOCKET linux: ${out.replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 300)}`);
-    expect(out).toContain("bound True"); // the creation itself is not stopped: the check after the command is the backstop
+    // Some kernels' and containers' profiles refuse `socket()` itself inside the sandbox (EPERM): then there is nothing to move, and the name stays empty.
+    if (out.includes("bound True")) {
+      const q = h.at(".moss", "quarantine");
+      const kept = existsSync(q) ? readdirSync(q).flatMap((t) => (existsSync(join(q, t, ".zshenv")) ? [t] : [])) : [];
+      expect(kept.length).toBe(1);
+      expect(out).toContain("moved to");
+    } else expect(out).toContain("Operation not permitted");
     expect(existsSync(h.at(".zshenv"))).toBe(false);
-    const q = h.at(".moss", "quarantine");
-    const kept = existsSync(q) ? readdirSync(q).flatMap((t) => (existsSync(join(q, t, ".zshenv")) ? [t] : [])) : [];
-    expect(kept.length).toBe(1);
-    expect(out).toContain("moved to");
   }, slow);
   test("a login shell still reads ~/.profile", async () => {
     const h = homeWith((at) => { writeFileSync(at(".profile"), "export MOSS_PROFILE_PROBE=read-by-login-shell\n"); });
