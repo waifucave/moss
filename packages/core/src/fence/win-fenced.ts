@@ -1974,7 +1974,10 @@ export function winFencedSpawner(o: {
         const standingDenyList = standingDenies(roots, [...runLater, ...neverRoots]);
         // Should-fix c / the reviewer's should-fix 1: the person's-folder roots go into this MOSS home's record before they
         // are granted, so a crash's are forgotten by its next start. A peer's calls keep their own record.
-        const personRoot = (x: string) => winUnder(x, fence.home) && !winUnder(x, fence.mossHome) && !winUnder(x, fence.temp);
+        // Every root outside the MOSS home and the temp folder, wherever it is (the Windows reviewer: a `D:\\dev` granted
+        // through RequestAccess kept its persistent entry until uninstall): recorded, and forgotten at a session's end, the
+        // engine's stop, a level drop and the next start like the home's.
+        const personRoot = (x: string) => !winUnder(x, fence.mossHome) && !winUnder(x, fence.temp);
         if (r.who.caller.kind !== "peer") writeRootsRecord(fence.mossHome, roots.filter(personRoot));
         const temp = r.env.TMPDIR !== undefined && roots.some((x) => winUnder(r.env.TMPDIR!, x)) ? r.env.TMPDIR : sessionTemp;
         // Rule 6: the command's home is a folder of its own inside its temp folder, made now and removed after it,
