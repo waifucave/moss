@@ -696,17 +696,23 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
   test("the pause holds a tool call until the user resumes; a computer that stops running the bots refuses it", async () => {
     const home = tempHome();
     let may = false;
-    let resume: () => void = () => {};
+    // `resume` is only the real one once the driver holds the call (it is made in `whenMayAct`), and it lets EVERY waiter go: a fixed
+    // sleep before it called the placeholder on a slow runner, and the hold that began after it waited for ever.
+    let holding = false;
+    const waiters: (() => void)[] = [];
+    const resume = () => { may = true; for (const w of waiters.splice(0)) w(); };
     const ctx = context(home, "winter-test/calls", {
       mayAct: () => may,
-      whenMayAct: () => new Promise<void>((r) => { resume = () => { may = true; r(); }; }),
+      whenMayAct: () => new Promise<void>((r) => { holding = true; waiters.push(r); }),
     });
     const ran: string[] = [];
     const core: CoreToolDef[] = [{ name: "ListAgents", description: "List agents.", inputSchema: { type: "object", properties: {} }, run: async () => { ran.push("ListAgents"); return { text: "none", isError: false }; } }];
     const driver = new BotSessionDriver(ctx, deps(home, spawn, { coreTools: () => core }));
     try {
       const p = driver.turn(user("CALL ListAgents {}"), control());
-      await Bun.sleep(1_500);
+      for (let i = 0; i < 400 && !holding; i++) await Bun.sleep(100);
+      expect(holding).toBe(true);
+      await Bun.sleep(500);
       expect(ran).toEqual([]);
       resume();
       const end = await p;
@@ -1433,9 +1439,11 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const home = tempHome();
     let may = false;
     let resume: () => void = () => {};
+    let holding = false;
     const ctx = context(home, "winter-test/echo", {
       mayAct: () => may,
       whenMayAct: (signal) => new Promise<void>((r, j) => {
+        holding = true;
         resume = () => { may = true; r(); };
         signal?.addEventListener("abort", () => j(new Error("aborted")), { once: true });
       }),
@@ -1445,7 +1453,9 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     try {
       const ctl = control();
       const p = driver.turn(user("held hello"), ctl);
-      await Bun.sleep(2_000);
+      for (let i = 0; i < 400 && !holding; i++) await Bun.sleep(100);
+      expect(holding).toBe(true);
+      await Bun.sleep(500);
       ctl.abort();
       const end = await p;
       expect(end.reason).toBe("interrupted");
@@ -1475,10 +1485,13 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
   test("the pause that comes on during the plugins' tool.before holds a read-only call (no approval to check it again)", async () => {
     const home = tempHome();
     let may = true;
-    let resume: () => void = () => {};
+    // As in the test above: held once `whenMayAct` was called, and the resume lets every waiter go.
+    let holding = false;
+    const waiters: (() => void)[] = [];
+    const resume = () => { may = true; for (const w of waiters.splice(0)) w(); };
     const ctx = context(home, "winter-test/calls", {
       mayAct: () => may,
-      whenMayAct: () => new Promise<void>((r) => { resume = () => { may = true; r(); }; }),
+      whenMayAct: () => new Promise<void>((r) => { holding = true; waiters.push(r); }),
     });
     const ran: number[] = [];
     const hooks: TurnHooks = {
@@ -1492,7 +1505,9 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const driver = new BotSessionDriver(ctx, deps(home, spawn, { hooks }));
     try {
       const p = driver.turn(user(`CALL Read ${JSON.stringify({ file_path: file })}`), control());
-      await Bun.sleep(1_500);
+      for (let i = 0; i < 400 && !holding; i++) await Bun.sleep(100);
+      expect(holding).toBe(true);
+      await Bun.sleep(500);
       expect(ran).toEqual([]);
       const resumedAt = Date.now();
       resume();
