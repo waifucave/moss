@@ -1287,7 +1287,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       }
       console.log(`[e2e] ten sequential commands of one session on ${account}: ${JSON.stringify(times)} ms; generation unchanged: ${genOf(account) === gen}`);
       expect(genOf(account), "no remake between the commands").toBe(gen);
-      expect(lines.filter((l) => l.includes("session binding ended")), "no early end").toEqual([]);
+      expect(lines.filter((l) => l.includes("session binding ended") && l.includes(account)), `no early end of ${account}`).toEqual([]); // an earlier row's idle binding on another account may be evicted by LRU: not this row's
       for (const t of times.slice(1)) expect(t, "each command is quick after the first").toBeLessThan(3_000);
       // Another process waits for the pool: it holds waiting.lock (the standard user can open it: setup made it).
       const w = store.tryLockEx!(win32.join(deps.leasesDir, "waiting.lock"));
