@@ -1471,16 +1471,18 @@ jobs:
       - name: Core · test
         run: scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --shard ${{ matrix.shard }}/3 --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10 ${{ matrix.shard == 1 && '--check-known-failures' || '' }}
 
-  # A coding session started in the person's home on a bubblewrap OLDER than 0.10.0 (stock Ubuntu 22.04's), where the
-  # runtime binds an allowed folder by path and leaves out of the shell every one with a writable folder above it
-  # (`path-recheck`): the home rows run for real in that mode (MOSS_EXPECT_BIND_MODE makes a runner that binds by
-  # descriptor fail instead of passing for one). The job's first line is the bubblewrap version it measured.
+  # A coding session started in the person's home on a bubblewrap WITHOUT `--bind-fd`, where the runtime binds an
+  # allowed folder by path and leaves out of the shell every one with a writable folder above it (`path-recheck`): the
+  # home rows run for real in that mode (MOSS_EXPECT_BIND_MODE makes a runner that binds by descriptor fail instead of
+  # passing for one). Distributions backported `--bind-fd` into their old bubblewraps for CVE-2024-42472 (Ubuntu
+  # 22.04's 0.6.1 has it: measured in run 46714565052), so the stock one won't do: upstream 0.9.0, built here, replaces
+  # /usr/bin/bwrap (where the runtime looks). The job's first lines are the version and the help's bind-fd check.
   core-linux-old-bwrap:
-    name: core · linux · bubblewrap before 0.10 (path-recheck)
+    name: core · linux · bubblewrap without bind-fd (path-recheck)
     needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
       GIT_AUTHOR_NAME: MOSS CI
       GIT_AUTHOR_EMAIL: ci@moss.invalid
@@ -1494,13 +1496,16 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      - name: The stock bubblewrap, measured
+      - name: bubblewrap 0.9.0 from upstream (no --bind-fd), in /usr/bin/bwrap
         run: |
-          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap
-          v="$(/usr/bin/bwrap --version | awk '{print $2}')"
-          echo "bubblewrap on $(. /etc/os-release && echo "$PRETTY_NAME"): $v"
-          # Older than 0.10.0, or this job proves nothing.
-          [ "$(printf '%s\n0.10.0\n' "$v" | sort -V | head -1)" = "$v" ] && [ "$v" != "0.10.0" ] || { echo "::error::bubblewrap $v is not older than 0.10.0"; exit 1; }
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends meson ninja-build libcap-dev pkg-config gcc
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          git clone -q --depth 1 --branch v0.9.0 https://github.com/containers/bubblewrap.git "$RUNNER_TEMP/bwrap"
+          cd "$RUNNER_TEMP/bwrap" && meson setup -q _build -Dc_std=gnu11 -Dman=disabled -Dtests=false && ninja -C _build
+          sudo install -m 0755 _build/bwrap /usr/bin/bwrap
+          echo "bubblewrap: $(/usr/bin/bwrap --version)"
+          if /usr/bin/bwrap --help 2>&1 | grep -q -- "--bind-fd"; then echo "::error::this bubblewrap has --bind-fd"; exit 1; fi
+          echo "no --bind-fd: path-recheck"
           /usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net /bin/true && echo "it starts a sandbox here"
 
       - name: Install dependencies
@@ -1950,7 +1955,7 @@ jobs:
   lane-gate:
     name: lane gate
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard]
+    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -2097,7 +2102,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard]
+    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
