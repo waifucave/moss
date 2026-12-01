@@ -121,7 +121,7 @@
 import { z } from "zod";
 
 /** The mount link's version, `major.minor`; a helper and an engine of different majors don't talk. */
-export const MOUNT_PROTOCOL = { major: 1, minor: 2 } as const;
+export const MOUNT_PROTOCOL = { major: 1, minor: 3 } as const;
 
 /** The deadlines above. */
 export const MOUNT_DEADLINE = {
@@ -263,6 +263,18 @@ export const MOUNT_METHODS = {
   "mount.readlink": { params: z.object({ path: MountPath }), result: z.object({ target: z.string().max(4096) }) },
   /** Every answered write is already durable; answered at once. */
   "mount.fsync": { params: z.object({ path: MountPath }), result: Ok },
+  /** 1.3, LINUX ONLY (Form A): the launcher's word that the mount is made, sent once, after the hello and before it
+   *  execs bubblewrap, right after its OWN read of `/proc/self/mountinfo` shows exactly the mount point with type
+   *  `fuse.host-mount` and source `host-mount:<mountId>`. The engine can't read the mount back itself (it lives in the
+   *  command's private namespace, and the launcher isn't dumpable), so a command's mount is live on this request, its
+   *  three fields matching what the engine asked for, within the start deadline; otherwise the bot gets the plain line.
+   *  It is the helper's word, over the link only this launcher holds: a false one could mislead only its own command.
+   *  macOS needs none (the engine reads the mount back with `statfs`: `f_fstypename` `nfs`, `f_mntfromname`
+   *  `localhost:/<the one-time export path>`, which carries the mount id); Windows' form is lane FS's WinFsp slice. */
+  "mount.mounted": {
+    params: z.object({ mountPoint: z.string().min(1).max(4096), fstype: z.literal("fuse.host-mount"), source: z.string().regex(/^host-mount:[A-Za-z0-9_-]{8,64}$/) }),
+    result: Ok,
+  },
 } as const;
 export type MountMethod = keyof typeof MOUNT_METHODS;
 
