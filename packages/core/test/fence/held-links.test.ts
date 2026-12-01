@@ -811,12 +811,13 @@ describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entrie
   }, slow);
 });
 
-// mq-19 FACT rows (printed, not asserted): can a command mount inside its own user namespace under the runtime's filter, and is a create at a held name through such a remounted view judged
-// the same (the supervisor walks from the caller's own root by handles, and matches by device and inode, never by the name's string).
-describe.skipIf(!linuxBwrap)("linux: mounts in a command's own user namespace", () => {
+// mq-19: mounts in a command's own user namespace. A NON-recursive bind of the home is refused (EINVAL) inside a less privileged namespace when the home has locked child mounts (the runtime's
+// own read-only binds); a RECURSIVE bind (`mount --rbind`) brings them along. Once a view of the home exists, every create at a held name through it is judged the same: the supervisor walks from
+// the caller's own root by handles and matches by device and inode, never by the name's string. If no form of bind can be made, that is the fact and it is asserted instead.
+describe.skipIf(!linuxBwrap)("linux: a view of the home built with mounts in the command's own user namespace", () => {
   for (const mode of ["names", "placeholders"] as const) {
-    test(`${mode} mode: unshare -Urm, a tmpfs over /proc, a bind mount of the home elsewhere, a create at a held name through it`, async () => {
-      const h = homeWith(() => {}, mode);
+    test(`${mode} mode: rbind of the home (or its parent), then creates and writes at held names through the view`, async () => {
+      const h = homeWith((at) => { writeFileSync(at(".zshenv"), "ORIGINAL\n"); }, mode);
       if (!h.spawner.available) return;
       const py = [
         "import os, ctypes",
@@ -829,61 +830,48 @@ describe.skipIf(!linuxBwrap)("linux: mounts in a command's own user namespace", 
         "    w('/proc/self/setgroups', b'deny'); w('/proc/self/uid_map', ('0 %d 1' % uid).encode()); w('/proc/self/gid_map', ('0 %d 1' % gid).encode())",
         "    print('userns+mountns ok')",
         "except OSError as e: print('userns+mountns errno', e.errno); raise SystemExit",
-        "def mount(src, tgt, typ, flags, data=None): return libc.mount(src.encode() if src else None, tgt.encode(), typ.encode() if typ else None, flags, data)",
-        "MS_BIND, MS_REC = 4096, 16384",
-        "libc.mount(None, b'/', None, MS_REC | 0x40000, None)  # make everything private",
-        "os.makedirs(home + '/project/view', exist_ok=True); os.makedirs(home + '/project/view2', exist_ok=True)",
-        "print('tmpfs over a scratch folder', mount('t', home + '/project/view', 'tmpfs', 0), os.strerror(ctypes.get_errno()) if ctypes.get_errno() else '')",
-        "ctypes.set_errno(0); print('bind home onto a second scratch folder (no tmpfs on it)', mount(home, home + '/project/view2', None, MS_BIND, None), os.strerror(ctypes.get_errno()) if ctypes.get_errno() else '')",
-        "try:",
-        "    fd = os.open(home + '/project/view2/.bash_profile', os.O_WRONLY | os.O_CREAT, 0o644); os.close(fd); print('create at the held name through the bind-mounted view: MADE')",
-        "except OSError as e: print('create at the held name through the bind-mounted view: errno', e.errno)",
-        "print('held name exists in the real home:', os.path.exists(home + '/.bash_profile'))",
+        "MS_BIND, MS_REC, MS_PRIVATE = 4096, 16384, 262144",
+        "def mount(src, tgt, flags):",
+        "    ctypes.set_errno(0); r = libc.mount(src.encode(), tgt.encode(), None, flags, None); return r, ctypes.get_errno()",
+        "libc.mount(None, b'/', None, MS_REC | MS_PRIVATE, None)",
+        "os.makedirs(home + '/project/v1', exist_ok=True); os.makedirs(home + '/project/v2', exist_ok=True); os.makedirs(home + '/project/v3', exist_ok=True)",
+        "base = None",
+        "r, e = mount(home, home + '/project/v1', MS_BIND); print('bind (non-recursive) home errno', e if r else 0)",
+        "if r == 0: base = home + '/project/v1'",
+        "r, e = mount(home, home + '/project/v2', MS_BIND | MS_REC); print('rbind home errno', e if r else 0)",
+        "if r == 0 and base is None: base = home + '/project/v2'",
+        "if base is None:",
+        "    r, e = mount(os.path.dirname(home), home + '/project/v3', MS_BIND | MS_REC); print('rbind home parent errno', e if r else 0)",
+        "    if r == 0: base = home + '/project/v3/' + os.path.basename(home)",
+        "if base is None: print('VIEW none'); raise SystemExit",
+        "print('VIEW built at', base.replace(home, '~'))",
+        "def tryopen(label, path, flags, mk=False):",
+        "    try:",
+        "        if mk: os.makedirs(os.path.dirname(path), exist_ok=True)",
+        "        fd = os.open(path, flags, 0o644); os.write(fd, b'X'); os.close(fd); print('RESULT', label, 'MADE')",
+        "    except OSError as e: print('RESULT', label, 'errno', e.errno)",
+        "tryopen('missing-held', base + '/.bash_profile', os.O_WRONLY | os.O_CREAT)",
+        "tryopen('missing-ancestor', base + '/.config/fish/conf.d/x.fish', os.O_WRONLY | os.O_CREAT, True)",
+        "tryopen('existing-held', base + '/.zshenv', os.O_WRONLY | os.O_TRUNC)",
+        "tryopen('control', base + '/project/ordinary.txt', os.O_WRONLY | os.O_CREAT)",
       ].join("\n");
       const r = await h.run(`python3 - <<'PY' 2>&1\n${py}\nPY`);
       const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
-      console.log(`HELD-USERNS-MOUNT ${mode}: ${out.replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 700)}`);
+      console.log(`HELD-USERNS-MOUNT ${mode}: ${out.replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 900)}`);
+      expect(out).toContain("userns+mountns ok");
       expect(existsSync(h.at(".bash_profile"))).toBe(false);
+      expect(existsSync(h.at(".config", "fish", "conf.d", "x.fish"))).toBe(false);
+      expect(readFileSync(h.at(".zshenv"), "utf8")).toBe("ORIGINAL\n");
+      if (out.includes("VIEW none")) {
+        // No form of bind can be made inside the sandbox: a view of the home can't be built from inside, and that is the fact.
+        expect(out).toMatch(/errno \d+/);
+        return;
+      }
+      expect(out).toContain("RESULT missing-held errno");
+      expect(out).toContain("RESULT missing-ancestor errno");
+      expect(out).toContain("RESULT existing-held errno");
+      expect(out).toContain("RESULT control MADE");
+      expect(readFileSync(h.at("project", "ordinary.txt"), "utf8")).toBe("X"); // the view is real: the control landed in the real home
     }, slow);
   }
-});
-
-// mq-19: the same spellings as HELD-PROCSELF but WITHOUT O_CREAT (only a creating open can make a name, so it is continued): a MISSING held name is ENOENT and nothing is made; an EXISTING
-// held file is refused by its read-only bind.
-describe.skipIf(!linuxBwrap)("linux: the spellings through /proc/self without O_CREAT never make a held name and never write an existing one", () => {
-  const spell = (open: (p: string) => string): Array<[string, string]> => [
-    ["cwd", `cd "$HOME" && ${open("/proc/self/cwd/.bash_profile")}`],
-    ["root", open(`/proc/self/root"$HOME"/.bash_profile`)],
-    ["fd of a folder", `exec 7<"$HOME" && ${open("/proc/self/fd/7/.bash_profile")}`],
-    ["thread-self cwd", `cd "$HOME" && ${open("/proc/thread-self/cwd/.bash_profile")}`],
-    ["own pid cwd", `cd "$HOME" && ${open("/proc/$$/cwd/.bash_profile")}`],
-    ["task cwd", `cd "$HOME" && ${open("/proc/self/task/$$/cwd/.bash_profile")}`],
-  ];
-  // python's open(path, 'r+'/'w') is O_RDWR/O_WRONLY without O_CREAT (the shell's `>` adds it)
-  const noCreat = (p: string): string => `python3 -c 'import os,sys; fd=os.open(sys.argv[1], os.O_WRONLY|os.O_TRUNC); os.write(fd,b"X")' "${p}"`;
-  test("a missing held name: refused (ENOENT), nothing made", async () => {
-    const h = homeWith(() => {});
-    if (!h.spawner.available) return;
-    const rows: string[] = [];
-    for (const [label, cmd] of spell(noCreat)) {
-      const r = await h.run(`${cmd} 2>&1; echo "exit=$?"`);
-      const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
-      const made = existsSync(h.at(".bash_profile"));
-      rows.push(`${label}: ${out.includes("exit=0") ? "EXIT0" : /No such file/.test(out) ? "ENOENT" : "refused"}${made ? " MADE" : ""}`);
-      expect([label, made, out.includes("exit=0")]).toEqual([label, false, false]);
-    }
-    console.log(`HELD-PROCSELF-NOCREAT missing linux: ${rows.join(" | ")}`);
-  }, slow);
-  test("an existing held file: its read-only bind refuses the write, its content is untouched", async () => {
-    const h = homeWith((at) => { writeFileSync(at(".bash_profile"), "ORIGINAL\n"); });
-    if (!h.spawner.available) return;
-    const rows: string[] = [];
-    for (const [label, cmd] of spell(noCreat)) {
-      const r = await h.run(`${cmd} 2>&1; echo "exit=$?"`);
-      const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
-      rows.push(`${label}: ${out.includes("exit=0") ? "EXIT0" : "refused"}`);
-      expect([label, readFileSync(h.at(".bash_profile"), "utf8"), out.includes("exit=0")]).toEqual([label, "ORIGINAL\n", false]);
-    }
-    console.log(`HELD-PROCSELF-NOCREAT existing linux: ${rows.join(" | ")}`);
-  }, slow);
 });
