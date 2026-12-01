@@ -636,6 +636,61 @@ function performOpen(lib: SupervisorLib, listener: number, id: bigint, procFd: n
   return done(v);
 }
 
+/** What a create-open's copied path means when it names the CALLER's own descriptors or `/proc` entries: the supervisor performs the open in its own process, where `/proc/self`,
+ *  `/dev/stdout` and `/dev/fd/N` would name the SUPERVISOR's, so they are rewritten first (`translateMagic`). `fd`: the caller's own descriptor N (served by taking that descriptor with
+ *  `pidfd_getfd` and reopening it through the supervisor's own `/proc/self/fd` with the caller's flags); `proc`: a path under the caller's own `/proc/<tid>/`, performed as written (a
+ *  redirect into `/proc/self/oom_score_adj` keeps working); `refuse`: a create under ANOTHER process's `/proc/<n>/`, which can't be told from the caller's own across the two pid
+ *  namespaces. */
+export type MagicTarget = { readonly kind: "fd"; readonly fd: number } | { readonly kind: "proc"; readonly path: string } | { readonly kind: "refuse" };
+
+/** Rewrites the copied path of a create-open: `/proc/self/…` and `/proc/thread-self/…` to the caller's `/proc/<tid>/…`, `/dev/fd/N` and `/dev/stdin|stdout|stderr` to the caller's fd. Null: an
+ *  ordinary path, walked as before. `tid` is the notification's pid (the supervisor's own view of the calling thread; its descriptors are the process's). */
+export function translateMagic(path: string, tid: number): MagicTarget | null {
+  const dev = /^\/dev\/(?:fd\/(\d{1,9})|(stdin|stdout|stderr))\/?$/.exec(path);
+  if (dev !== null) return { kind: "fd", fd: dev[1] !== undefined ? Number(dev[1]) : ({ stdin: 0, stdout: 1, stderr: 2 } as const)[dev[2] as "stdin" | "stdout" | "stderr"] };
+  const m = /^\/proc\/(self|thread-self|(\d+))(\/.*)?$/.exec(path);
+  if (m === null) return null;
+  if (m[2] !== undefined) return { kind: "refuse" }; // another process's number (or our own spelled out: unknowable across the pid namespaces)
+  const rest = m[3] ?? "";
+  if (/(^|\/)\.\.(\/|$)/.test(rest)) return { kind: "refuse" }; // no climbing out of the caller's own /proc entry
+  const fd = /^\/fd\/(\d{1,9})\/?$/.exec(rest);
+  if (fd !== null) return { kind: "fd", fd: Number(fd[1]) };
+  return { kind: "proc", path: `/proc/${tid}${rest}` };
+}
+
+/** The thread-group id of a thread (the process `pidfd_open` wants), through its `/proc/<tid>/status`. Null when unreadable. */
+function tgidOf(tid: number): number | null {
+  try {
+    for (const line of readFileSync(`/proc/${tid}/status`, "utf8").split("\n")) if (line.startsWith("Tgid:")) return Number(line.split(/\s+/)[1]);
+  } catch { /* gone */ }
+  return null;
+}
+
+/** Performs a create-open whose path is magic (see `MagicTarget`), with the caller's own flags, and answers with the new descriptor. */
+function performMagic(lib: SupervisorLib, listener: number, n: SupervisorNotif, flags: bigint, mode: number, t: MagicTarget): SuperviseVerdict {
+  if (t.kind === "refuse") return VERDICT_DENY;
+  const f = Number(flags & 0xffffffffn);
+  const cloexec = (f & O_CLOEXEC) !== 0;
+  if (t.kind === "proc") {
+    const fd = Number(lib.openat(AT_FDCWD, bufOf(t.path), (f | O_NOFOLLOW) >>> 0, mode));
+    return fd < 0 ? verdictErr(errNo(lib)) : injectFd(lib, listener, n.id, fd, cloexec);
+  }
+  const tgid = tgidOf(n.pid);
+  if (tgid === null) return VERDICT_DENY;
+  const SYS_PIDFD_OPEN = 434, SYS_PIDFD_GETFD = 438; // the same on x86-64 and arm64
+  const pidfd = Number(lib.syscall(SYS_PIDFD_OPEN, tgid, 0, null));
+  if (pidfd < 0) return verdictErr(errNo(lib) === 38 ? 38 : EACCES);
+  let ours: number;
+  try { ours = Number(lib.syscall(SYS_PIDFD_GETFD, pidfd, t.fd, null)); } finally { try { closeSync(pidfd); } catch { /* gone */ } }
+  if (ours < 0) return verdictErr(errNo(lib));
+  try {
+    // A new open file description with the caller's flags (a file, a pipe, a terminal): never the caller's own, never created.
+    const reopenFlags = (f & ~(O_CREAT | O_EXCL | O_TMPFILE | O_NOFOLLOW)) >>> 0;
+    const fd = Number(lib.openat(AT_FDCWD, bufOf(`/proc/self/fd/${ours}`), reopenFlags, 0));
+    return fd < 0 ? verdictErr(errNo(lib)) : injectFd(lib, listener, n.id, fd, cloexec);
+  } finally { try { closeSync(ours); } catch { /* gone */ } }
+}
+
 /** Performs a single-path mutating call (mkdir/mknod): walks, refuses supervised finals, runs it on the walked
  *  parent handle, and returns the real result or errno. Creation syscalls report EEXIST truthfully. The
  *  caller's umask is already the target's (switched per trap in `supervise`), so no chmod correction is
@@ -766,6 +821,11 @@ function dispatchTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
       const at = spec.paths[0]!;
       const s = readAt(at);
       if (s === null) return VERDICT_DENY; // unreadable: fail closed
+      // `> /dev/stderr`, `> /proc/self/fd/1`, a redirect into `/proc/self/oom_score_adj`: names that mean the CALLER's own descriptors and /proc entries, not ours.
+      if (openWrites(flags)) {
+        const magic = translateMagic(s, n.pid);
+        if (magic !== null) return performMagic(lib, listener, n, flags, mode, magic);
+      }
       return performOpen(lib, listener, n.id, proc.fd, dirfdOf(at), s, s.startsWith("/"), flags, mode, unsafe, isOpenAt2);
     }
     if (spec.paths.length === 1) {
