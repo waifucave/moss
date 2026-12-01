@@ -335,6 +335,8 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
       expect([a, a.endsWith("/") || statSync(abs).size === 0]).toEqual([a, true]); // only folders and EMPTY files
     }
     expect(outside).toEqual([]); // none the tip did not already make: the added entries make nothing
+    // mq-18, Linux (names mode): the supervisor holds every held name, present or not, so a fresh home's listing is the one before the command.
+    if (here === "linux") expect(own).toEqual([]);
   }, slow);
 });
 
@@ -366,8 +368,8 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a held name under a missing folde
     // NEW entry, its folder missing: nothing was made for it, so the plant lands (the known limit).
     const lim = await h.run(`mkdir -p s/config && echo x > s/config/startup.jl && mv s '${h.at(".julia")}'`);
     const landed = existsSync(h.at(".julia", "config", "startup.jl"));
-    console.log(`HELD-HOLDER-CASE ${here}: NEW entry ~/.julia/config/startup.jl, folder missing: ${said(lim).replaceAll(h.home, "~").slice(0, 120)}; planted ${landed} (the known limit: not held until its folder exists)`);
-    expect(landed).toBe(true);
+    console.log(`HELD-HOLDER-CASE ${here}: NEW entry ~/.julia/config/startup.jl, folder missing: ${said(lim).replaceAll(h.home, "~").slice(0, 120)}; planted ${landed}${here === "macos" ? " (the known limit: not held until its folder exists)" : " (the supervisor refuses a rename onto a folder above a held name)"}`);
+    expect(landed).toBe(here === "macos"); // Linux (mq-18): refused outright; macOS: the stated limit until its profile gets the missing-ancestor rule
     // NEW entry, its folder existing: held as built.
     // (macOS: the file is missing and its folder exists, held by path. Linux: held once the file exists, so the person's own file is there.)
     const h2 = homeWith((at) => { mkdirSync(at(".julia", "config"), { recursive: true }); if (here === "linux") writeFileSync(at(".julia", "config", "startup.jl"), "ORIGINAL\n"); });

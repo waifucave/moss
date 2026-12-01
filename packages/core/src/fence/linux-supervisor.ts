@@ -144,6 +144,30 @@ export function splitParent(path: string): { dir: string; name: string } {
   return { dir: t.slice(0, i), name: t.slice(i + 1) };
 }
 
+/** Which mode this kernel's sandbox runs in, decided by PROBING (never by a version string): `names` when the supervisor can do everything the nothing-made-in-the-home mode needs
+ *  (`pidfd_open` and `pidfd_getfd` for the caller's own descriptors; the add-descriptor ioctl the supervisor's performed opens already depend on is older than neither of them), else
+ *  `placeholders`: the older mode, exactly as before (holder folders, empty start files, read-only binds, decide-only traps). The probe runs once per engine. */
+export interface SandboxMode { readonly mode: "names" | "placeholders"; readonly why: string }
+let probedMode: SandboxMode | undefined;
+export function probeSandboxMode(): SandboxMode {
+  if (probedMode !== undefined) return probedMode;
+  const old = (why: string): SandboxMode => (probedMode = { mode: "placeholders", why });
+  try {
+    const lib = openSupervisorLib();
+    if (lib === null) return old("no libc through ffi");
+    const SYS_PIDFD_OPEN = 434, SYS_PIDFD_GETFD = 438;
+    const pidfd = Number(lib.syscall(SYS_PIDFD_OPEN, lib.getpid() as number, 0, null));
+    if (pidfd < 0) return old(errNo(lib) === 38 ? "this kernel has no pidfd_open" : `pidfd_open failed (errno ${errNo(lib)})`);
+    try {
+      const r = Number(lib.syscall(SYS_PIDFD_GETFD, pidfd, 0, null)); // our own stdin: any answer but ENOSYS means the call exists
+      if (r >= 0) { try { closeSync(r); } catch { /* probe fd */ } } else if (errNo(lib) === 38) return old("this kernel has no pidfd_getfd");
+    } finally { try { closeSync(pidfd); } catch { /* probe fd */ } }
+    return (probedMode = { mode: "names", why: "pidfd_open and pidfd_getfd are there" });
+  } catch (e) {
+    return old(`the probe failed (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
 /** Opens the directory holding the final name, component by component: each step opens with O_PATH|O_NOFOLLOW
  *  (never following a link, never blocking) and checks it is a directory, refusing anything else. The walk uses only our own fds pinned before the target can change anything; the
  *  kernel still applies the target's mounts at every step, so the view matches the target's own (verified: a

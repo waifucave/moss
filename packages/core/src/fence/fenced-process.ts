@@ -27,7 +27,7 @@ import { BROKER_LIMITS, type CredentialPolicy, type SecretBackend, serveSandboxB
 import { BoundedPipeWriter, closeFd, linuxPipe, PipeReader, setNonBlocking } from "./relay-pipe";
 import { PROCESS_HOLDER_FILE } from "../build-kind";
 import { agentConfigDirs, agentConfigFiles, gitTemplateDir, globalHooksPathDirs, loginStartDirs, loginStartPaths, loginStartSafeFiles, loginStartUnsafeFiles, selfUpdateFiles } from "./layout";
-import { supervisorArch } from "./linux-supervisor";
+import { probeSandboxMode, supervisorArch } from "./linux-supervisor";
 import { parseGitConfigWatched, revertWatchedGitChanges, watchedGitChanges } from "./git-config";
 import { macFenceProfile } from "./macos-profile";
 import { makeHolderFolders } from "./holder-folders";
@@ -47,6 +47,9 @@ export interface FencedProcessOptions {
   readonly perUserTemp?: () => string | null;
   /** Linux: bubblewrap's path (default `/usr/bin/bwrap`, never a PATH search). */
   readonly bwrap?: string;
+  /** Linux: `names` makes nothing in the person's home (the supervisor holds every held name, present or not); `placeholders` is the older mode (holder folders, empty
+   *  start files). Default: probed (`probeSandboxMode`: pidfd_open and pidfd_getfd are there). A test forces `placeholders` to keep that path exercised. */
+  readonly sandboxMode?: "names" | "placeholders";
   /** Windows: the launcher, the owner's install and the shells (`windowsDeps`, the machine's own, by default). */
   readonly windows?: WinFencedDeps;
 }
@@ -274,6 +277,9 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           // missing `~/.claude.json` never holds the home either.
           const supervisedFiles = [...loginStartUnsafeFiles(o.fence.home, "linux"), ...selfUpdateFiles(o.fence.mossHome, "linux"), ...loadDenies,
             ...agentConfigFiles(o.fence.home, "linux")];
+          const namesMode = (o.sandboxMode ?? probeSandboxMode().mode) === "names";
+          // Every held NAME, existing or not, files and folders (mq-18): the supervisor refuses the creation of one, and a rename or link onto a folder above one.
+          const heldNamesOf = (): string[] => [...new Set([...loginStartPaths(o.fence.home, o.fence.mossHome, "linux"), ...autoRunPaths("linux", o.fence.home, runLaterExtras("linux", o.fence.home)), ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux"), ...agentConfigFiles(o.fence.home, "linux"), ...(repoHooks === null ? [] : [repoHooks])])];
           try {
             // A place with a link on the way (a stow-managed `~/.vim`, `~/.config/git`) is the user's own: left alone, never made through the link. The fence holds
             // it by its canonical path and every hop (`holdLinks`), so the run goes on; before, one such link refused EVERY command here.
@@ -284,8 +290,11 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
                 if (!linked) throw e;
               }
             };
-            for (const d of [...loginDirs, ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux")]) made(d, () => mkdirNoLinks(d, o.fence.home));
-            for (const f of loginSafe) made(f, () => ensureEmptyFile(f, o.fence.home));
+            // `names` mode: nothing is made in the home. The supervisor refuses the creation of every held name that is missing, so there is no placeholder to bind.
+            if (!namesMode) {
+              for (const d of [...loginDirs, ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux")]) made(d, () => mkdirNoLinks(d, o.fence.home));
+              for (const f of loginSafe) made(f, () => ensureEmptyFile(f, o.fence.home));
+            }
           } catch (e) {
             return { kind: "refused", reason: `a fenced process can't be started here: a login-start place can't be made (${e instanceof Error ? e.message : String(e)})` };
           }
@@ -298,12 +307,12 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
             return { kind: "refused", reason: `a fenced process can't be started here: no user-notification supervisor on ${process.arch} (fail closed)` };
           }
           const policy = o.fence.policy(ctx);
-          makeHolders(o.fence, policy); // #392's review
-          const plan = bwrapPlan({ policy, mossHome: o.fence.mossHome, cwd: r.cwd, uid: process.getuid?.() ?? 0, seccompFd: 3, caller, repoHooks, supervised: supervisedFiles });
+          if (!namesMode) makeHolders(o.fence, policy); // #392's review
+          // `heldNames` below is computed first: a held name that is missing is supervised (never made, never held), so it freezes no folder.
+          const plan = bwrapPlan({ policy, mossHome: o.fence.mossHome, cwd: r.cwd, uid: process.getuid?.() ?? 0, seccompFd: 3, caller, repoHooks, supervised: [...supervisedFiles, ...heldNamesOf()] });
           // The supervisor watches the fenced files that don't exist yet (spec item 1116, #198 B1): it refuses
           // plants with EACCES. Its file list reaches the shim as JSON; the template dir rides GIT_TEMPLATE_DIR.
-          // Every held NAME, existing or not, files and folders (mq-18): the supervisor refuses the creation of one, and a rename or link onto a folder above one.
-          const heldNames = [...new Set([...loginStartPaths(o.fence.home, o.fence.mossHome, "linux"), ...autoRunPaths("linux", o.fence.home, runLaterExtras("linux", o.fence.home)), ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux"), ...agentConfigFiles(o.fence.home, "linux"), ...(repoHooks === null ? [] : [repoHooks])])];
+          const heldNames = heldNamesOf();
           const shimEnv: Record<string, string> = { ...r.env, GIT_TEMPLATE_DIR: template, MOSS_SUPERVISED_FILES: JSON.stringify(supervisedFiles), MOSS_HELD_NAMES: JSON.stringify({ home: o.fence.home, paths: heldNames }) };
           // The credential broker (docs/linux-credential-broker.md): only when the run carries grants and the engine
           // has a session bus. The sandbox's mounts and filters are the same either way; the command then starts
