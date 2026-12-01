@@ -682,6 +682,23 @@ describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after
     } else expect(out).toContain("Operation not permitted");
     expect(existsSync(h.at(".zshenv"))).toBe(false);
   }, slow);
+  test("a link made under the supervisor points where the command says, and a link whose target is a held name is refused before it exists", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const text = (r: Awaited<ReturnType<typeof h.run>>): string => (r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r));
+    // (1) An ordinary link reads back as its target (it once read back as its own name: every link was a self-loop).
+    const ok = await h.run(`mkdir -p real && ln -s "$PWD/real" "$HOME/project/ok.lnk" && readlink "$HOME/project/ok.lnk" && ln -s ../real "$HOME/project/rel.lnk" && readlink "$HOME/project/rel.lnk" && cd "$HOME/project/ok.lnk" && pwd -P`);
+    console.log(`HELD-LINK-TARGET linux: ${text(ok).replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 300)}`);
+    expect(text(ok)).toContain(`${h.at("project", "real")}\n../real\n${h.at("project", "real")}`);
+    // (2) A link at an ordinary name to a held name (`~/.zshenv`), directly, relative, and through another link: refused, nothing made.
+    const bad = await h.run(`ln -s "$HOME/.zshenv" "$HOME/project/run.sh"; echo a=$?; ln -s ../.zshenv "$HOME/project/rel.sh"; echo b=$?; ln -s "$HOME/project/ok.lnk" "$HOME/project/x.lnk"; echo c=$?; ln -s "$HOME/project/rel.lnk" "$HOME/project/y.lnk"; echo d=$?`);
+    console.log(`HELD-LINK-TO-HELD linux: ${text(bad).replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 400)}`);
+    expect(text(bad)).toMatch(/a=1/);
+    expect(text(bad)).toMatch(/b=1/);
+    for (const n of ["run.sh", "rel.sh"]) expect(existsSync(h.at("project", n))).toBe(false);
+    expect(() => lstatSync(h.at("project", "run.sh"))).toThrow();
+    expect(() => lstatSync(h.at("project", "rel.sh"))).toThrow();
+  }, slow);
   test("a login shell still reads ~/.profile", async () => {
     const h = homeWith((at) => { writeFileSync(at(".profile"), "export MOSS_PROFILE_PROBE=read-by-login-shell\n"); });
     if (!h.spawner.available) return;

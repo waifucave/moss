@@ -14,7 +14,8 @@
 ///     not a proof).
 // Where user-notify is unavailable (a kernel or arch this build doesn't cover: only x86-64 today) the sandbox runs
 // without the supervisor and the belt below still quarantines anything planted.
-import { closeSync, constants as fsConstants, existsSync, fchmodSync, fstatSync, lstatSync, readFileSync } from "node:fs";
+import { closeSync, constants as fsConstants, existsSync, fchmodSync, fstatSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 
 /** This machine's supervisor arch, or null where there is none (x86-64 measured live; arm64 by table). */
@@ -438,6 +439,22 @@ export function matchHeld(parentFd: number, finalName: string, held: HeldIndex |
     } catch { /* that parent isn't there now: nothing to plant through it */ }
   }
   return hit;
+}
+
+/** Whether a link made in `parentFd` with this target text would lead to a held name (the final name itself, after the folders and links on the way are resolved; a dangling
+ *  target is resolved as far as it goes). A command can make a link at an ordinary name that points at `~/.bashrc`; the sandbox refuses writes through it, but a program of the person's
+ *  that later writes that name outside the sandbox would edit the held file. */
+export function heldTargetRefuses(target: string, parentFd: number): boolean {
+  if (heldNow === null || target === "") return false;
+  try {
+    const base = target.startsWith("/") ? "/" : readlinkSync(`/proc/self/fd/${parentFd}`);
+    let full = resolvePath(base, target);
+    try { full = realpathSync(full); } catch { try { full = join(realpathSync(dirname(full)), basename(full)); } catch { /* dangling above: the lexical path */ } }
+    const entries = heldNow.get(foldName(basename(full)));
+    if (entries === undefined) return false;
+    const dir = dirname(full);
+    return entries.some((e) => e.kind === "exact" && ((): boolean => { try { return realpathSync(e.parent) === dir; } catch { return e.parent === dir; } })());
+  } catch { return false; }
 }
 
 /** The held names of this supervised run (set by `supervise`, one run per process); null in the older mode, which supervises files only. */
@@ -889,8 +906,9 @@ function dispatchTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
         if ("errno" in w) return verdictErr(w.errno);
         const done = (v: SuperviseVerdict): SuperviseVerdict => { try { closeSync(w.parentFd); } catch { /* answered */ } return v; };
         if (matchSupervised(w.parentFd, w.name, unsafe) || heldRefuses(w.parentFd, w.name, "other")) return done(VERDICT_DENY);
-        const target = readAt(at);
+        const target = readAt(0); // the TARGET is argument 0 of symlink and symlinkat; `at` is the walked linkpath, and reading it made every link point at its own name
         if (target === null) return done(VERDICT_DENY);
+        if (heldTargetRefuses(target, w.parentFd)) return done(VERDICT_DENY); // a link whose target IS a held name: a program of the person's writing through it later (outside this sandbox) would edit the held file
         const r = lib.symlinkat(bufOf(target), w.parentFd, bufOf(w.name));
         if (r !== 0) return done(verdictErr(errNo(lib)));
         return done({ val: 0, error: 0, cont: false });
