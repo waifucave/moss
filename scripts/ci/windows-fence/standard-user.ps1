@@ -65,6 +65,14 @@ function Invoke-AsUserHere([string]$Label, [string[]]$Lines, [int]$Seconds = 180
 $probe = "powershell -NoProfile -Command `"'session: ' + (Get-Process -Id `$PID).SessionId + ' admin: ' + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')`""
 $code = Invoke-AsUser "whoami" @("whoami", $probe) 300
 if ($code -ne 0) { throw "the user's first task failed ($code)" }
+# Lane PW (srt-win patch 0006): the home's own listing at each stage; MOSS makes nothing in it to protect a name. The
+# registry hive's files (ntuser*) change names on their own and are left out.
+function Home-Listing {
+  @(Get-ChildItem -LiteralPath "C:\Users\$name" -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^ntuser' } |
+    ForEach-Object { if ($_.PSIsContainer) { "$($_.Name)\" } else { $_.Name } } | Sort-Object) -join ", "
+}
+$homeBefore = Home-Listing
+Write-Output "[nph] the home before setup: $homeBefore"
 
 # The user's protected copy, set up by the administrator (lane M's installer does this with UAC).
 $prot = Join-Path ([Environment]::GetFolderPath("ProgramFiles")) "MOSS Sandbox\$ownerSid"
@@ -80,6 +88,9 @@ if ($text -notmatch "needs elevation" -or $text -notmatch "exit=2") { throw "an 
 
 $code = Invoke-Limited "setup for $name, by the administrator" $ucore @("sandbox", "setup") 900
 if ($code -ne 0) { throw "setup for the standard user exited $code" }
+$homeAfterSetup = Home-Listing
+Write-Output "[nph] the home after setup: $homeAfterSetup"
+if ($homeAfterSetup -ne $homeBefore) { throw "setup changed the user's home: before [$homeBefore], after [$homeAfterSetup]" }
 # The pool's state as the owner sees it (`poolStateDir`): it may read a generation and write its used record, and may
 # neither write a generation nor make a file of its own (no link can be planted where the SYSTEM reset opens files).
 $pool1 = (Get-LocalUser | Where-Object Name -like "moss-sb-*" | Sort-Object Name | Select-Object -First 1).Name
@@ -101,6 +112,9 @@ $e2e = @(
   "set MOSS_WIN_FENCE_E2E=1",
   "set MOSS_WIN_FENCE_TIMING=1",
   $probe,
+  # Lane PW: no placeholder folders in the home (srt-win patch 0006), first, on the home as setup left it.
+  "`"$bun`" test --timeout 1800000 test/fence/win-no-placeholders.e2e.test.ts",
+  "echo no-placeholders=%ERRORLEVEL%",
   # Lane PW: a bot's Bash at the fully automatic level, first, on the account as it is (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-automatic-level.e2e.test.ts",
   "echo automatic-level=%ERRORLEVEL%",
@@ -132,6 +146,11 @@ if ($Pass -ne "interactive") {
 $null = Invoke-AsUser "forget" @("`"$ucore`" sandbox forget", "echo exit=%ERRORLEVEL%", "`"$prot\srt-win.exe`" user status") 300
 $forgot = Get-Content (Join-Path $ci "forget.log") -Raw
 $removeCode = Invoke-Limited "remove for $name, by the administrator" $ucore @("sandbox", "remove") 900
+$homeAfterRemove = Home-Listing
+Write-Output "[nph] the home after forget and remove: $homeAfterRemove"
+# What the suite itself wrote there (its own folders and dummies) is not the sandbox's: each name that differs is said.
+$was = @($homeBefore -split ", "); $now = @($homeAfterRemove -split ", ")
+Write-Output "[nph] names the home gained since before setup: $(@($now | Where-Object { $_ -and $_ -notin $was }) -join ', '); lost: $(@($was | Where-Object { $_ -and $_ -notin $now }) -join ', ')"
 $left = @()
 if ($forgot -notmatch "exit=0") { $left += "the user's forget failed" }
 if ($forgot -notmatch '"persistent_grants":\{[^}]*"state":"none"') { $left += "the user's persistent grants" }
@@ -158,6 +177,7 @@ if ($Pass -ne "session0") { Assert-FailedClosed $here "in the administrator's in
 if ($Pass -ne "interactive") {
   if ($text -notmatch "session: 0") { throw "the user's task didn't run in Session 0" }
   if ($text -notmatch "exit=0") { throw "the fenced suite failed as the standard user in Session 0 (a password startup task)" }
+  if ($text -notmatch "no-placeholders=0") { throw "the home's no-placeholder rows failed as the standard user in Session 0 (win-no-placeholders.e2e.test.ts)" }
   if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
   Write-Output "the fenced suite passed as the standard user in Session 0"
 }
