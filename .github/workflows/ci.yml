@@ -1477,6 +1477,13 @@ jobs:
         if: matrix.shard == 1
         run: bun scripts/release/fence-sockets-check.ts
 
+      # The inner socket shim can't be controlled by its command (mq-24): the rows run at the WEAKEST ptrace setting, where a same-user process may attach to another.
+      - name: ptrace_scope 0 for the inner shim rows
+        if: matrix.shard == 1
+        run: |
+          sudo sysctl -w kernel.yama.ptrace_scope=0 || true
+          echo "ptrace_scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo none)"
+
       - name: Core · test
         run: scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --shard ${{ matrix.shard }}/3 --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10 ${{ matrix.shard == 1 && '--check-known-failures' || '' }}
 

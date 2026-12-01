@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { runtimeSocketSettings } from "../../src/fence/runtime-sockets";
+import { botSandbox, BOT_SANDBOX } from "../../src/runtime-sdk/turn-loop/driver";
 
 const shim = ["/opt/moss/moss-core", "__linux-sandbox-shim"];
 describe("a runtime session's own Unix sockets: what is added to its sandbox settings", () => {
@@ -19,5 +20,14 @@ describe("a runtime session's own Unix sockets: what is added to its sandbox set
   });
   test("macOS: the roots go to the Seatbelt rule", () => {
     expect(runtimeSocketSettings({ os: "macos", roots: ["/Users/u/.moss/scratch/luna", "/Users/u/.moss/scratch/luna"] })).toEqual({ unixSocketRoots: ["/Users/u/.moss/scratch/luna"] });
+  });
+  test("a bot-side session's sandbox says allowUnsandboxedCommands: false EXPLICITLY, whatever the host's settings (and the socket settings) say: the session's own override path runs before any per-command call", () => {
+    const withSockets = { ...runtimeSocketSettings({ os: "linux", roots: ["/s"], shimArgv: shim, namesMode: true, arch: "x64" }), allowUnsandboxedCommands: true, excludedCommands: ["git"] };
+    const final = botSandbox(withSockets as never);
+    expect(final.allowUnsandboxedCommands).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(final, "allowUnsandboxedCommands")).toBe(true);
+    expect(final.enabled).toBe(true);
+    expect(botSandbox({} as never).allowUnsandboxedCommands).toBe(false); // omitted by the host: still set, not left to the runtime's default (which honours the override)
+    expect(BOT_SANDBOX.allowUnsandboxedCommands).toBe(false);
   });
 });
