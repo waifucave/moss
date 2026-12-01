@@ -254,7 +254,10 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [] }), ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
-  const covered = (out.filesystem?.allowWrite ?? []).filter((r) => !rootCovered(r, runLater, os) && !holdsFolded(r, o.mossHome, os));
+  // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
+  // the Windows leg drops it itself (`windowsRoots`' `onPath`) and tells the command why (`onPathNote`); its deny stays.
+  const coverDenies = o.windows ? runLater.filter((d) => !(o.pathFolders ?? []).some((f) => fold(f) === fold(d))) : runLater;
+  const covered = (out.filesystem?.allowWrite ?? []).filter((r) => !rootCovered(r, coverDenies, os) && !holdsFolded(r, o.mossHome, os));
   // Linux: every root is handed; the agent runtime (0.0.90) drops, for that command, the ones its walk can't finish,
   // largest first, and says so (the owner's ruling, 2026-11-27: the whole home stays the shell's reach at fully
   // automatic, the largest may drop per command, the bot is told: driver.ts `droppedRootsNote`).

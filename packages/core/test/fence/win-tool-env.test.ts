@@ -3,7 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { childToolEnv, enginePathFolders, expandEnv, homePathFolders, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
 import { standingDenies } from "../../src/fence/win-credential-roots";
-import { onPathNote, winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
+import { onPathNote, planFromSettings, winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
+import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 
 const HOME = "C:\\Users\\me";
 const MACHINE = [
@@ -138,5 +139,23 @@ describe("the person's tools for a fenced command (registry)", () => {
     // Once per session and folder; another session is told too.
     expect(onPathNote("session:s1", ["D:\\scripts"], HOME)).toBeNull();
     expect(onPathNote("session:s2", ["D:\\scripts"], HOME)).toContain("D:\\scripts is on your PATH or holds a tool's own files");
+  });
+});
+
+// Run 46661513296: a granted folder that IS on the PATH (outside the home) was refused but never said. The bot sandbox
+// left it out silently (its own deny covered it), so the Windows leg never saw it to drop it and say why.
+describe("a granted root that is a PATH folder reaches the Windows leg, which drops it and says so", () => {
+  test("kept in the drawn roots with its deny; dropped by windowsRoots into onPath; the note names it", () => {
+    const ext = "C:\\moss-ext-proof\\scripts";
+    const drawn = botSandboxSettings({ allowWrite: [], denyWrite: [], denyRead: [] } as never, {
+      mossHome: `${HOME}\\.moss`, userHome: HOME, level: undefined, windows: true, grantedWrite: [ext], ownFolders: [], pathFolders: [ext],
+    });
+    expect(drawn.filesystem?.allowWrite ?? []).toContain(ext);
+    expect(drawn.filesystem?.denyWrite ?? []).toContain(ext);
+    const onPath: string[] = [];
+    const roots = windowsRoots(planFromSettings(drawn).writeRoots, { home: HOME, temp: `${HOME}\\T`, sessionTemp: `${HOME}\\T\\s`, homeFolders: () => [], homePath: [ext], onPath, list: () => [] });
+    expect(roots).not.toContain(ext);
+    expect(onPath).toEqual([ext]);
+    expect(onPathNote("bot:test-ext", onPath, HOME)).toContain("C:\\moss-ext-proof\\scripts is on your PATH");
   });
 });

@@ -232,7 +232,9 @@ export function childToolEnv(env: PersonEnv | null, o: { home: string; writeRoot
   }
   const rustupSet = env.user.get("RUSTUP_HOME") ?? env.machine.get("RUSTUP_HOME");
   const rustup = rustupSet === undefined ? win32.join(o.home, ".rustup") : expandEnv(rustupSet.data, env, o.processEnv).trim();
-  if (rustup !== "" && win32.isAbsolute(rustup) && exists(rustup) && !inRoot(rustup)) vars.RUSTUP_HOME = rustup;
+  // The default `~\.rustup` judged by its own stat when the shared read has no answer for it (run 46661513296:
+  // "RUSTUP_HOME in the command: (unset)").
+  if (rustup !== "" && win32.isAbsolute(rustup) && (exists(rustup) || (rustupSet === undefined && isFolder(rustup))) && !inRoot(rustup)) vars.RUSTUP_HOME = rustup;
   return { path, ...(pathext === undefined || pathext === "" ? {} : { pathext }), vars };
 }
 
@@ -242,24 +244,30 @@ export function childToolEnv(env: PersonEnv | null, o: { home: string; writeRoot
  *  home on only when it lies in no write root: at the fully automatic level `.rustup` was a root, so a command's
  *  RUSTUP_HOME was its per-command folder and `cargo` by name found no toolchain. */
 export function toolHomeFolders(env: PersonEnv | null, home: string, o: { exists?: (p: string) => boolean; processEnv?: Record<string, string | undefined>; anywhere?: boolean } = {}): string[] {
-  if (env === null) return [];
   const exists = o.exists ?? isFolder;
   const out: string[] = [];
-  const add = (value: string) => {
+  // The home's own tool folders are judged by a stat of their own when the shared read has no answer for them (a read
+  // late or failed: the coordinator's ruling on run 46661513296, a tool home is never a root because a read was late).
+  const add = (value: string, local = false) => {
     const v = value.trim();
+    if (local && v !== "" && win32.isAbsolute(v) && !exists(v) && isFolder(v)) { if (!out.some((x) => fold(x) === fold(v))) out.push(v); return; }
     // `anywhere`: wherever it is (the security reviewer's should-fix: a Scoop or pyenv folder on another drive, inside a
     // project's root, is the person's as much as one under the home).
     if (v === "" || !win32.isAbsolute(v) || !exists(v) || (o.anywhere !== true && !pathWithin(v, home, "windows")) || fold(v) === fold(home)) return;
     if (!out.some((x) => fold(x) === fold(v))) out.push(v);
   };
-  for (const name of TOOL_HOME_VARS) {
-    const v = env.user.get(name.toUpperCase()) ?? env.machine.get(name.toUpperCase());
-    if (v !== undefined) add(expandEnv(v.data, env, o.processEnv));
+  if (env !== null) {
+    for (const name of TOOL_HOME_VARS) {
+      const v = env.user.get(name.toUpperCase()) ?? env.machine.get(name.toUpperCase());
+      if (v !== undefined) add(expandEnv(v.data, env, o.processEnv));
+    }
   }
-  const rustupSet = env.user.get("RUSTUP_HOME") ?? env.machine.get("RUSTUP_HOME");
-  add(rustupSet === undefined ? win32.join(home, ".rustup") : expandEnv(rustupSet.data, env, o.processEnv));
-  // The tools' well-known folders under the home, whether or not a variable names them.
-  for (const n of WELL_KNOWN_TOOL_HOMES) add(win32.join(home, ...n.split("/")));
+  const rustupSet = env === null ? undefined : env.user.get("RUSTUP_HOME") ?? env.machine.get("RUSTUP_HOME");
+  if (rustupSet === undefined || env === null) add(win32.join(home, ".rustup"), true);
+  else add(expandEnv(rustupSet.data, env, o.processEnv));
+  // The tools' well-known folders under the home, whether or not a variable names them, and whether or not the
+  // registry could be read.
+  for (const n of WELL_KNOWN_TOOL_HOMES) add(win32.join(home, ...n.split("/")), true);
   return out;
 }
 
