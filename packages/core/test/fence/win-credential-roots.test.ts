@@ -2,7 +2,7 @@
 // one are written out by their entries, down to the name, and the name is never a root.
 import { describe, expect, test } from "bun:test";
 import { win32 } from "node:path";
-import { credentialPlaces, SRT_WIN_PROTECTED, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
+import { credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, SRT_WIN_PROTECTED, WIN_ROOTS_MAX, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
 import { windowsRoots } from "../../src/fence/win-fenced";
 import { SRT_WIN_COMMIT } from "../../src/fence/win-sandbox";
 
@@ -25,7 +25,8 @@ describe("withoutCredentialHolders", () => {
 
   test("~\\.cargo as a root: written out by its entries, the credential names never roots (existing or not)", () => {
     const list = tree({ [j(".cargo")]: { registry: "folder", bin: "folder", "config.toml": "file", credentials: "file", "credentials.toml": "file" } });
-    expect(withoutCredentialHolders([j(".cargo")], places, { list })).toEqual([j(".cargo", "registry"), j(".cargo", "bin"), j(".cargo", "config.toml")]);
+    // Folder roots only (the Windows reviewer's ruling 2): .cargo's own files are never roots.
+    expect(withoutCredentialHolders([j(".cargo")], places, { list })).toEqual([j(".cargo", "registry"), j(".cargo", "bin")]);
     // An empty .cargo: no root at all (a credentials file made later is under no root).
     expect(withoutCredentialHolders([j(".cargo")], places, { list: tree({ [j(".cargo")]: {} }) })).toEqual([]);
   });
@@ -39,8 +40,7 @@ describe("withoutCredentialHolders", () => {
       [j(".local", "share", "uv")]: { python: "folder", credentials: "folder" },
     });
     expect(withoutCredentialHolders([j(".config"), j(".local")], places, { list }).sort()).toEqual([
-      j(".config", "git", "config"), j(".config", "git", "ignore"), j(".config", "nvim"), j(".config", "settings.json"),
-      j(".local", "share", "fonts"), j(".local", "share", "uv", "python"), j(".local", "state"),
+      j(".config", "nvim"), j(".local", "share", "fonts"), j(".local", "share", "uv", "python"), j(".local", "state"),
     ].sort());
   });
 
@@ -72,5 +72,41 @@ describe("withoutCredentialHolders", () => {
     // The fence's own exclusions join them (srt-win keeps each recorded once granted).
     const extra = credentialPlaces(HOME, [j("work", "secret.env")]);
     expect(withoutCredentialHolders([j("work")], extra, { list: tree({ [j("work")]: { "secret.env": "file", src: "folder" } }) })).toEqual([j("work", "src")]);
+  });
+
+  test("AppData is never a root, nor anything in it but the command's own temp folders; the home unreadable: no top-level root", () => {
+    const list = tree({ [HOME]: { AppData: "folder", Projects: "folder", ".cargo": "folder" }, [j(".cargo")]: { bin: "folder" } });
+    const o = { home: HOME, temp: j("AppData", "Local", "Temp"), sessionTemp: j("AppData", "Local", "Temp", "moss-s"), homeFolders: () => [], list, keep: [j(".moss")] };
+    expect(windowsRoots([j("AppData", "Roaming"), j("AppData", "Roaming", "npm"), j("AppData", "LocalLow"), j("AppData", "Local", "Temp", "peer-1"), j("Projects"), j(".moss", "scratch", "b")], o))
+      .toEqual([j("AppData", "Local", "Temp", "peer-1"), j("Projects"), j(".moss", "scratch", "b")]);
+    // The home can't be listed: no root at its top (its own places stay).
+    const blind = { ...o, list: (d: string) => (d.toLowerCase() === HOME.toLowerCase() ? undefined : list(d)) };
+    expect(windowsRoots([j("Projects"), j(".cargo"), j("Projects", "app"), j(".moss", "scratch", "b")], blind)).toEqual([j("Projects", "app"), j(".moss", "scratch", "b")]);
+  });
+
+  test("at most WIN_ROOTS_MAX roots: the session's own kept first, the rest in order, what is left out returned and said", () => {
+    const many = Array.from({ length: 70 }, (_, i) => j(".config", `app${String(i).padStart(2, "0")}`));
+    const list = tree({ [HOME]: { ".config": "folder" }, [j(".config")]: { gh: "folder", ...Object.fromEntries(many.map((m) => [win32.basename(m), "folder" as const])) } });
+    const dropped: string[] = [];
+    const o = { home: HOME, temp: j("AppData", "Local", "Temp"), sessionTemp: j("AppData", "Local", "Temp", "moss-s"), homeFolders: () => [], list, keep: [j(".moss")], dropped };
+    const got = windowsRoots([j(".moss", "scratch", "b"), j(".config"), j("AppData", "Local", "Temp")], o);
+    expect(WIN_ROOTS_MAX).toBe(64);
+    expect(got.length).toBe(64);
+    expect(got).toContain(j(".moss", "scratch", "b"));
+    expect(got).toContain(o.sessionTemp);
+    expect(dropped).toEqual(many.slice(62));
+    expect(droppedRootsNoteWin(dropped, HOME)).toBe(`moss: 8 folder(s) weren't writable for this command (more than 64 write roots): ~\\.config\\app62, ~\\.config\\app63, ~\\.config\\app64, ~\\.config\\app65, ~\\.config\\app66, …. Run it in one of them, or ask to run it outside the sandbox.\n`);
+    expect(droppedRootsNoteWin([], HOME)).toBeNull();
+  });
+
+  test("a refused write at the home's top or in AppData gets one line saying why; one inside a root or a credential folder doesn't", () => {
+    const roots = [j("Documents"), j(".cargo", "bin")];
+    const note = "moss: at this level a command writes inside the home's existing folders, never at the home's top or in its AppData; work inside an existing folder, or ask to run this command outside the sandbox.\n";
+    expect(homeTopRefusalNote("/usr/bin/bash: line 1: C:/Users/me/new.txt: Permission denied", HOME, roots)).toBe(note);
+    expect(homeTopRefusalNote("mkdir: cannot create directory 'C:/Users/me/newdir': Permission denied", HOME, roots)).toBe(note);
+    expect(homeTopRefusalNote("Access to the path 'C:\\Users\\me\\AppData\\Roaming\\x.json' is denied.", HOME, roots)).toBe(note);
+    expect(homeTopRefusalNote("bash: C:/Users/me/.cargo/credentials: Permission denied", HOME, roots)).toBeNull();
+    expect(homeTopRefusalNote("bash: C:/Users/me/Documents: Permission denied", HOME, roots)).toBeNull();
+    expect(homeTopRefusalNote("ok", HOME, roots)).toBeNull();
   });
 });
