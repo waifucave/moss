@@ -1269,8 +1269,11 @@ export function winFencedSpawner(o: {
   // 7 of design/windows-pool-burst-2026-11-30.md). Any other end (a stop, a time limit, a launch refusal, exit 27, a failed heal, this
   // process ending) ends the binding BEFORE another lease: the lock is let go and the reset task asked for (invariant 3); an idle one
   // is evicted LRU when another caller can get no account, and after `bindIdleMs` (invariants 4, 5).
-  interface Binding { session: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null }
-  const bindings = new Map<string, Binding>();
+  // The map is shared by every spawner of this process on the same pool folder (an engine builds one; tests build many): a binding one
+  // spawner left holds a lock that only an eviction can free, and eviction must see it. Keyed by session and MOSS home, so a session
+  // of another home never reuses an account stamped for the first.
+  const bindings = poolBindings(deps.leasesDir);
+  const bindingKey = (session: string): string => `${session}\0${fence.mossHome}`;
   const endBinding = (b: Binding): void => {
     if (b.timer !== null) clearTimeout(b.timer);
     b.timer = null;
@@ -1593,7 +1596,7 @@ export function winFencedSpawner(o: {
       const affinityKey = deps.affinity !== false && r.who.caller.kind === "session" && r.network !== true && r.onFenceGrew === undefined ? r.who.caller.sessionId : null;
       let bound: Binding | null = null;
       let lease: Awaited<ReturnType<typeof leaseFresh>>;
-      const kept = affinityKey === null ? undefined : bindings.get(affinityKey);
+      const kept = affinityKey === null ? undefined : bindings.get(bindingKey(affinityKey));
       if (kept !== undefined && !kept.busy && !leftOut.has(kept.principal) && members.some((m) => m.principal === kept.principal)) {
         // This session's own account, as its last command left it: no reset, no new lease (the lock is still held).
         if (kept.timer !== null) clearTimeout(kept.timer);
@@ -1603,9 +1606,9 @@ export function winFencedSpawner(o: {
         lease = { ok: true, principal: kept.principal, release: () => { /* a bound account's lock is let go by endBinding */ }, proof: kept.proof };
       } else {
         lease = await leaseFresh(leases, { ...got.marker, members }, deps.ownerSid!, evictIdleBinding);
-        if (lease.ok && affinityKey !== null && !bindings.has(affinityKey)) {
-          bound = { session: affinityKey, principal: lease.principal, release: lease.release, proof: lease.proof, busy: true, idleSince: Date.now(), timer: null };
-          bindings.set(affinityKey, bound);
+        if (lease.ok && affinityKey !== null && !bindings.has(bindingKey(affinityKey))) {
+          bound = { session: bindingKey(affinityKey), principal: lease.principal, release: lease.release, proof: lease.proof, busy: true, idleSince: Date.now(), timer: null };
+          bindings.set(bound.session, bound);
         }
       }
       const leasedAt = Date.now();
@@ -2100,6 +2103,14 @@ const noteReset = (r: { code: number; stderr: string }): void => {
 /** Asks the reset task for a pass (rule 9) and says so, once, when it can't be started. */
 export function askReset(deps: Pick<WinFencedDeps, "exec" | "ownerSid">): void {
   void deps.exec(runResetTaskArgs(deps.ownerSid!), { timeoutMs: 30_000 }).then(noteReset, () => noteReset({ code: -1, stderr: "the call failed" }));
+}
+
+interface Binding { session: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null }
+const bindingsByPool = new Map<string, Map<string, Binding>>();
+function poolBindings(leasesDir: string): Map<string, Binding> {
+  let m = bindingsByPool.get(leasesDir);
+  if (m === undefined) { m = new Map(); bindingsByPool.set(leasesDir, m); }
+  return m;
 }
 
 declare const leaseBrand: unique symbol;

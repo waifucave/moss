@@ -336,16 +336,21 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(a.text.trim()).not.toBe(b.text.trim());
   }, 900_000);
 
-  test("nothing carries over: what a command leaves in its account's real profile and hive is gone when that account runs again", async () => {
+  test("nothing carries over to a caller that is not bound to a session: what a command leaves in its account's real profile and hive is gone when that account runs again", async () => {
+    // A peer's commands are never bound (the session ruling keeps an account's state between ONE session's own commands only), so every
+    // one of them takes a freshly reset account.
+    const peerTools = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence }), caller: { kind: "peer", device: "e2e-carry-peer" } as unknown as Extract<Caller, { kind: "session" }>, kind: "bot", cwd: () => scratch, sandbox: sandboxFor, userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((t) => [t.name, t]));
     // The account's real profile, by its SID in ProfileList (past the command's own HOME), and its hive
     // (HKCU\\Environment, which a later logon would load into the next command's environment).
     const realProfile = "$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $p = (Get-ItemProperty \"HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\$sid\").ProfileImagePath";
-    const plant = await call(tools.PowerShell!, { command: `${realProfile}; Set-Content -LiteralPath (Join-Path $p 'carry.txt') -Value planted; [Environment]::SetEnvironmentVariable('MOSS_CARRY', 'planted', 'User'); 'as=' + [Environment]::UserName + ' in ' + $p` });
+    const plant = await call(peerTools.PowerShell!, { command: `${realProfile}; Set-Content -LiteralPath (Join-Path $p 'carry.txt') -Value planted; [Environment]::SetEnvironmentVariable('MOSS_CARRY', 'planted', 'User'); 'as=' + [Environment]::UserName + ' in ' + $p` });
     const who = /as=(moss-sb-\S+)/.exec(plant.text)?.[1];
     expect(who).toBeDefined();
     let seen = false;
     for (let i = 0; i < 10 && !seen; i++) {
-      const look = await call(tools.PowerShell!, { command: `${realProfile}; 'user=' + [Environment]::UserName + ' file=' + (Test-Path -LiteralPath (Join-Path $p 'carry.txt')) + ' env=' + [Environment]::GetEnvironmentVariable('MOSS_CARRY', 'User') + ' process=' + $env:MOSS_CARRY` });
+      const look = await call(peerTools.PowerShell!, { command: `${realProfile}; 'user=' + [Environment]::UserName + ' file=' + (Test-Path -LiteralPath (Join-Path $p 'carry.txt')) + ' env=' + [Environment]::GetEnvironmentVariable('MOSS_CARRY', 'User') + ' process=' + $env:MOSS_CARRY` });
       console.log(`[e2e] after the plant by ${who}: ${look.text.trim()}`);
       expect(look.text).toContain("file=False");
       expect(look.text).not.toContain("planted");

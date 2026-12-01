@@ -169,6 +169,7 @@ const GEN1 = "1".repeat(32), GEN2 = "2".repeat(32);
 
 /** Fake machine: a launcher that is (or isn't) pinned, a marker, the pool's state files (each principal's generation
  *  and used record; by default both remade since their last command) and an in-memory lease store. */
+let machineSeq = 0;
 function machine(o: { pinned?: boolean; marker?: string | null; files?: Record<string, string>; roots?: string[] } = {}) {
   const root = mkdtempSync(join(tmpdir(), "moss-winfenced-"));
   const home = join(root, "home");
@@ -189,7 +190,7 @@ function machine(o: { pinned?: boolean; marker?: string | null; files?: Record<s
     systemRoot: "C:\\Windows",
     shells: { bash: "C:\\Program Files\\Git\\bin\\bash.exe", powershell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" },
     leases: () => leases,
-    leasesDir: `C:\\ProgramData\\MOSS Sandbox\\pool\\S-1-5-21-1-${root.split(/[\\/]/).pop()}`,  // one per machine: the stamps this process holds are kept by pool folder
+    leasesDir: `C:\\ProgramData\\MOSS Sandbox\\pool\\S-1-5-21-1\\m${++machineSeq}`, // one per machine: session bindings and held stamps are shared by the spawners of one pool
     async exec(argv) {
       execs.push(argv);
       if (argv[0] === "reg" && argv[2] === "HKLM\\SOFTWARE\\sandbox-runtime") return { code: 0, stdout: "    SandboxUserSid    REG_SZ    S-1-5-21-1002\r\n", stderr: "" };
