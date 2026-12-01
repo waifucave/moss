@@ -105,11 +105,15 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
   return { type: "sdk", name: CORE_TOOLS_SERVER, instance, toolNames };
 }
 
-/** The call id and abort of the call the runtime is making now, which the driver's tool hook records (the runtime's
- *  `tool_use_id`), so a routed call carries the id its approval and its files are keyed by. */
-export interface CallIds {
-  /** The id of the call to `mcp__<server>__<tool>` that is starting, taken once. */
-  take(server: string, tool: string): string | undefined;
+/** The key the agent runtime (0.0.93) puts the call's own id under in a tool call's `_meta`: the `tool_use_id` its
+ *  PreToolUse hook saw, so a routed call carries the id its approval and its files are keyed by, whatever order a
+ *  round's calls (whose hooks now start together) reach the server in. */
+export const TOOL_USE_ID_META = "clover/toolUseId";
+
+/** The call's id from `extra._meta`, or undefined when the runtime gave none. */
+export function toolUseIdOf(extra: { _meta?: Record<string, unknown> } | undefined): string | undefined {
+  const id = extra?._meta?.[TOOL_USE_ID_META];
+  return typeof id === "string" && id !== "" ? id : undefined;
 }
 
 /** A plugin's MCP server as an in-process server whose calls lane J's router runs. */
@@ -119,7 +123,6 @@ export function routedMcpServer(o: {
   session: string;
   as: Caller;
   epoch?: () => number | undefined;
-  callIds?: CallIds;
   /** Called once a routed call answers, with the computer that ran it. */
   onRan?(call: { server: string; tool: string; computer: string }): void;
   /** This computer's judgement for where the call saves files here (lane XC's C, the driver's). */
@@ -143,7 +146,8 @@ export function routedMcpServer(o: {
     })),
     async callTool(name, args, extra) {
       if (!names.has(name)) return text(`unknown tool: ${name}`, true);
-      const callId = o.callIds?.take(server.server, name) ?? `mcp-${crypto.randomUUID()}`;
+      // The runtime's own id for this very call (`_meta`, agent SDK 0.0.93): never inferred from arrival order.
+      const callId = toolUseIdOf(extra) ?? `mcp-${crypto.randomUUID()}`;
       const epoch = o.epoch?.();
       try {
         const here = o.here?.(`mcp__${server.server}__${name}`, extra?.signal);
