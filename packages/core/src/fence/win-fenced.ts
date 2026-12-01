@@ -1750,7 +1750,7 @@ export function winFencedSpawner(o: {
           await usableJournal();
           // The stamps an earlier command of this process left on this account (kept until its reset): taken off first, by holder. The heal
           // below is for a journal with NO such record (an engine that was killed, a launcher cut off): never a command's ordinary path.
-          const hadStanding = standing.has(standKey(lease.principal));
+          const hadStanding = standingStamps.has(standKey(lease.principal));
           if (hadStanding) { await restoreStanding(lease.principal); clearJournal(lease.principal); }
           const leftover = hadStanding ? null : readJournal(lease.principal);
           if (leftover !== null) {
@@ -1779,7 +1779,7 @@ export function winFencedSpawner(o: {
           };
           const checkedFirst = o.identityChecked;
           // The paths about to carry this account's stamps, kept until they are taken off.
-          await writeJournal(lease.principal, [...new Set([...(standing.get(standKey(lease.principal))?.paths ?? []), ...checkedFirst?.stamped ?? [], ...denyRead, ...denyWrite])].slice(0, MAX_STAMPED_PATHS));
+          await writeJournal(lease.principal, [...new Set([...(standingStamps.get(standKey(lease.principal))?.paths ?? []), ...checkedFirst?.stamped ?? [], ...denyRead, ...denyWrite])].slice(0, MAX_STAMPED_PATHS));
           if (checkedFirst?.verify !== undefined && checkedFirst.stamped.length > 0) {
             const st = await stampNow([], checkedFirst.stamped);
             if (st.code !== 0) return refuse(`the held places in ${checkedFirst.root} couldn't be stamped before the command (srt-win acl stamp exited ${st.code})`);
@@ -1836,7 +1836,7 @@ export function winFencedSpawner(o: {
                 if (step.kind === "none") return;
                 // Noted (and journaled) BEFORE the stamp, as at the command's start: a stamp that half happened is known and taken off. Past the cap it ends the command, as a failed stamp does.
                 if (!noteStanding(lease.principal, memberSid!, step.paths, [])) return end();
-                await writeJournal(lease.principal, [...(standing.get(standKey(lease.principal))?.paths ?? [])]);
+                await writeJournal(lease.principal, [...(standingStamps.get(standKey(lease.principal))?.paths ?? [])]);
                 const stamped = await holderOp(() => deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", memberSid!],
                   { stdin: JSON.stringify({ denyRead: step.paths, denyWrite: [] }), timeoutMs: 60_000 }));
                 if (stamped.code !== 0) return end();
@@ -1886,7 +1886,7 @@ export function winFencedSpawner(o: {
             homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
             quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
           mark("belt");
-          const standEntry = standing.get(standKey(lease.principal));
+          const standEntry = standingStamps.get(standKey(lease.principal));
           if (standEntry !== undefined) {
             // Late (after the account's reset, up to a minute on): what the person made in that time is theirs, so only a path OWNED by this very
             // account is put away (a survivor of the command made it); a path whose owner can't be read stays, as does anything the person made.
