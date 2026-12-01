@@ -88,3 +88,98 @@ describe("the mount link's fake holder", () => {
     expect(mountErrnoOf("invalid", { errno: "nonsense" })).toBe("EINVAL");
   });
 });
+
+describe("the mount link 1.1 (speed): a subtree's metadata, an open with its first bytes, many requests at once", () => {
+  test("mount.tree pages a subtree depth first; mount.open brings the first bytes inline", async () => {
+    const { root, h } = await ready();
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(join(root, "r", "a"), { recursive: true });
+    for (let i = 0; i < 5; i++) writeFileSync(join(root, "r", "a", `f${i}`), `x${i}`);
+    writeFileSync(join(root, "r", "b"), "b");
+    const all: string[] = [];
+    let cookie: string | undefined;
+    do {
+      const page = await h.handle("mount.tree", { path: "r", limit: 3, ...(cookie === undefined ? {} : { cookie }) }) as { entries: { path: string }[]; cookie?: string; watched: boolean };
+      expect(MOUNT_METHODS["mount.tree"].result.safeParse(page).success).toBe(true);
+      all.push(...page.entries.map((e) => e.path));
+      cookie = page.cookie;
+    } while (cookie !== undefined);
+    expect(all).toEqual(["r/a", "r/a/f0", "r/a/f1", "r/a/f2", "r/a/f3", "r/a/f4", "r/b"]);
+    const o = await h.handle("mount.open", { path: "r/a/f3" }) as { attr: { size: number }; data: string; eof: boolean };
+    expect([o.attr.size, Buffer.from(o.data, "base64").toString(), o.eof]).toEqual([2, "x3", true]);
+    const shallow = await h.handle("mount.tree", { path: "r", depth: 1 }) as { entries: { path: string }[] };
+    expect(shallow.entries.map((e) => e.path)).toEqual(["r/a", "r/b"]);
+    // Small files' data in the listing; a bigger one without it; read answers with the attributes.
+    writeFileSync(join(root, "r", "a", "big"), "y".repeat(100));
+    const d = await h.handle("mount.readdir", { path: "r/a", inlineMax: 10 }) as { entries: { name: string; data?: string }[] };
+    expect(MOUNT_METHODS["mount.readdir"].result.safeParse(d).success).toBe(true);
+    expect(d.entries.map((e) => [e.name, e.data === undefined ? null : Buffer.from(e.data, "base64").toString()])).toEqual([["big", null], ["f0", "x0"], ["f1", "x1"], ["f2", "x2"], ["f3", "x3"], ["f4", "x4"]]);
+    const r = await h.handle("mount.read", { path: "r/b", offset: 0, length: 10 }) as { attr: { size: number } };
+    expect(r.attr.size).toBe(1);
+  });
+
+  test("requests are answered concurrently, in any order, matched by id: 16 at 100 ms each take about 100 ms, not 1.6 s", async () => {
+    const { serveFakeHolder } = await import("../../src/mount/fake-holder");
+    const { encodeLine, LineDecoder } = await import("@waifucave/moss-protocol");
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-fake-holder-")));
+    temps.push(root);
+    const socket = join(root, "s.sock");
+    const server = serveFakeHolder({ socket, root, token, delayMs: 100 });
+    try {
+      const pending = new Map<number, (v: unknown) => void>();
+      const order: number[] = [];
+      const decoder = new LineDecoder();
+      const conn = await Bun.connect({ unix: socket, socket: { data(_s, chunk) { for (const line of decoder.push(chunk)) { const m = JSON.parse(line); order.push(m.id); pending.get(m.id)?.(m); } } } });
+      let next = 1;
+      const call = (method: string, params: unknown) => new Promise((res) => { const id = next++; pending.set(id, res); conn.write(encodeLine({ jsonrpc: "2.0", id, method, params })); });
+      await call("mount.hello", { protocol: MOUNT_PROTOCOL, token, os: "linux", mechanism: "fuse" });
+      const t0 = performance.now();
+      await Promise.all(Array.from({ length: 16 }, () => call("mount.getattr", { path: "" })));
+      const took = performance.now() - t0;
+      expect(took).toBeLessThan(800);
+      expect(order.length).toBe(17);
+      conn.end();
+    } finally {
+      server.stop();
+    }
+  });
+
+  test("throughput over the socket: a 100 MB write and read in 1 MiB requests, 8 in flight (base64 in NDJSON)", async () => {
+    const { serveFakeHolder } = await import("../../src/mount/fake-holder");
+    const { encodeLine, LineDecoder } = await import("@waifucave/moss-protocol");
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-fake-holder-")));
+    temps.push(root);
+    const socket = join(root, "s.sock");
+    const files = join(root, "files");
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(files);
+    const server = serveFakeHolder({ socket, root: files, token });
+    try {
+      const pending = new Map<number, (v: { result?: unknown; error?: unknown }) => void>();
+      const decoder = new LineDecoder();
+      const { SocketOut } = await import("../../src/mount/fake-holder");
+      let out: InstanceType<typeof SocketOut> | undefined;
+      const conn = await Bun.connect({ unix: socket, socket: { drain() { out?.drain(); }, data(_s, chunk) { for (const line of decoder.push(chunk)) { const m = JSON.parse(line); pending.get(m.id)?.(m); pending.delete(m.id); } } } });
+      out = new SocketOut(conn);
+      let next = 1;
+      const call = (method: string, params: unknown) => new Promise<{ result?: unknown; error?: unknown }>((res) => { const id = next++; pending.set(id, res); out!.write(encodeLine({ jsonrpc: "2.0", id, method, params })); });
+      await call("mount.hello", { protocol: MOUNT_PROTOCOL, token, os: "linux", mechanism: "fuse" });
+      await call("mount.create", { path: "big", exclusive: true });
+      const MiB = 1024 * 1024, total = 100;
+      const chunk = Buffer.alloc(MiB, 7).toString("base64");
+      const inFlight = async (n: number, fn: (i: number) => Promise<unknown>) => { let i = 0; await Promise.all(Array.from({ length: 8 }, async () => { while (i < n) await fn(i++); })); };
+      let t0 = performance.now();
+      await inFlight(total, async (i) => { const r = await call("mount.write", { path: "big", offset: i * MiB, data: chunk }); if (r.error) throw new Error(JSON.stringify(r.error)); });
+      const writeMBs = total / ((performance.now() - t0) / 1000);
+      t0 = performance.now();
+      let bytes = 0;
+      await inFlight(total, async (i) => { const r = await call("mount.read", { path: "big", offset: i * MiB, length: MiB }); bytes += Buffer.from((r.result as { data: string }).data, "base64").length; });
+      const readMBs = total / ((performance.now() - t0) / 1000);
+      console.log(`[throughput] base64 NDJSON over a Unix socket, 1 MiB requests, 8 in flight: write ${writeMBs.toFixed(0)} MB/s, read ${readMBs.toFixed(0)} MB/s`);
+      expect(bytes).toBe(total * MiB);
+      conn.end();
+    } finally {
+      server.stop();
+    }
+  }, 120_000);
+});

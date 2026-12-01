@@ -5,7 +5,7 @@
 //
 // A computer that is off answers `computer_offline` at once: the link fails a request fast when no path reaches the
 // peer, and a request in flight when the link drops fails the same way, never after a hang.
-import type { FileStat } from "@waifucave/moss-protocol";
+import type { FileStat, TreeWalkEntry } from "@waifucave/moss-protocol";
 import { fenceParam, type ActFence } from "./fencing";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkPriority, LinkTransport } from "../contracts/link-transport";
@@ -216,6 +216,12 @@ export class RemoteHolder implements Holder {
   // A kernel waits on each, so none raises a card or waits for an answer (no ask context).
   async writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat> {
     return (await this.#call<{ stat: FileStat }>("tree.writeAt", { ...viaPeer(call), path, offset, data }, "files")).stat;
+  }
+
+  async walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }> {
+    const extra: Record<string, unknown> = {};
+    for (const k of ["depth", "cookie", "limit", "inlineMax"] as const) if (call[k] !== undefined) extra[k] = call[k];
+    return this.#call("tree.walk", { ...viaPeer(call), path, ...extra }, "files");
   }
 
   async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {

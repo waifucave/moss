@@ -45,6 +45,7 @@ export const TREE_PEER_PARAMS = {
   "tree.writeAt": M.treeWriteAt.params,
   "tree.create": M.treeCreate.params,
   "tree.setattr": M.treeSetattr.params,
+  "tree.walk": M.treeWalk.params,
   "tree.glob": M.treeGlob.params,
   "tree.grep": M.treeGrep.params.extend({ ignoreCase: z.boolean().optional() }),
   "tree.mkdir": z.object({ ...Via, path: TreePath, exact: z.boolean().optional() }),
@@ -59,7 +60,7 @@ export const TREE_PEER_PARAMS = {
 /** Bulk calls one computer runs here at once, and how many more may wait. */
 export const BULK_PER_DEVICE = 4;
 const BULK_QUEUE = 32;
-const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.writeAt", "tree.glob", "tree.grep"]);
+const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.writeAt", "tree.walk", "tree.glob", "tree.grep"]);
 /** The longest base64 text one write may carry. */
 const WRITE_BASE64_MAX = Math.ceil(TREE_IO_MAX / 3) * 4;
 
@@ -218,6 +219,10 @@ export class TreeService {
       }
       return { stat: await h.writeAt(p.path, p.offset, p.data, call) };
     });
+    serve("tree.walk", (p, call) => h.walk(p.path, {
+      ...call, ...(p.depth === undefined ? {} : { depth: p.depth }), ...(p.cookie === undefined ? {} : { cookie: p.cookie }),
+      ...(p.limit === undefined ? {} : { limit: p.limit }), ...(p.inlineMax === undefined ? {} : { inlineMax: p.inlineMax }),
+    }));
     serve("tree.create", async (p, call) => ({ stat: await h.create(p.path, { ...call, exclusive: p.exclusive, ...(p.executable === undefined ? {} : { executable: p.executable }) }) }));
     serve("tree.setattr", async (p, call) => ({
       stat: await h.setattr(p.path, {

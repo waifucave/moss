@@ -144,3 +144,33 @@ describe("the file-id key from the store (tree 1.2)", () => {
     expect((await locked.stat("home/Studio/w/a", USER))!.id).toBeUndefined();
   });
 });
+
+describe("tree.walk, a mount's bulk read (tree 1.2)", () => {
+  test("a subtree depth first, paged, to a depth; small files inline; a peer never gets a fenced entry's data", async () => {
+    const { h, home, t } = setup();
+    mkdirSync(join(home, "work", "r", "a"), { recursive: true });
+    for (let i = 0; i < 4; i++) writeFileSync(join(home, "work", "r", "a", `f${i}`), `x${i}`);
+    writeFileSync(join(home, "work", "r", "big"), "y".repeat(50));
+    const all: string[] = [];
+    let cookie: string | undefined;
+    do {
+      const page = await h.walk(t("work", "r"), { ...USER, limit: 2, ...(cookie === undefined ? {} : { cookie }) });
+      all.push(...page.entries.map((e) => e.path.slice(t("work", "r").length + 1)));
+      cookie = page.cookie;
+    } while (cookie !== undefined);
+    expect(all).toEqual(["a", "a/f0", "a/f1", "a/f2", "a/f3", "big"]);
+    expect((await h.walk(t("work", "r"), { ...USER, depth: 1 })).entries.map((e) => e.path.split("/").pop())).toEqual(["a", "big"]);
+    const inl = await h.walk(t("work", "r"), { ...USER, inlineMax: 10 });
+    expect(inl.entries.map((e) => [e.path.split("/").pop(), e.data === undefined ? null : Buffer.from(e.data, "base64").toString()])).toEqual([["a", null], ["f0", "x0"], ["f1", "x1"], ["f2", "x2"], ["f3", "x3"], ["big", null]]);
+    // A peer's walk of the home: the MOSS home's secrets never come with data (left out, or listed as refused).
+    const peer = await h.walk(t(), { ...PEER, inlineMax: 1000 });
+    const secret = peer.entries.find((e) => e.path.endsWith("secrets.enc"));
+    expect(secret === undefined || (secret.data === undefined)).toBe(true);
+    expect(peer.entries.every((e) => !e.path.includes("/.moss/") || e.data === undefined)).toBe(true);
+    // A file with other names comes without data to a peer, as its read is refused.
+    writeFileSync(join(home, "work", "orig"), "o");
+    linkSync(join(home, "work", "orig"), join(home, "work", "alias"));
+    const w = await h.walk(t("work"), { ...PEER, depth: 1, inlineMax: 10 });
+    expect(w.entries.find((e) => e.path.endsWith("/alias"))?.data).toBeUndefined();
+  });
+});

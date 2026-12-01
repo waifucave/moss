@@ -80,6 +80,15 @@ export const FileStat = z.object({
 });
 export type FileStat = z.infer<typeof FileStat>;
 
+/** The most entries one `tree.walk` page carries, the most bytes one file brings inline, and the most inline bytes a page
+ *  carries in all (the page ends early rather than pass it). */
+export const TREE_WALK_MAX = 10_000;
+export const TREE_WALK_INLINE_MAX = 64 * 1024;
+export const TREE_WALK_INLINE_TOTAL = 4 * 1024 * 1024;
+/** One entry of `tree.walk`: its stat; `data` (base64) for a small file read whole; `refused` when listed but not readable. */
+export const TreeWalkEntry = FileStat.extend({ data: z.string().optional(), refused: z.literal(true).optional() });
+export type TreeWalkEntry = z.infer<typeof TreeWalkEntry>;
+
 export const GrepMatch = z.object({ path: TreePath, line: z.number().int().positive(), text: utf16(4000) });
 
 /** Encodings a tree read or write carries. Bytes travel base64 on JSON-RPC; large files move on a link stream. */
@@ -113,7 +122,7 @@ const NoFollow = z.boolean().optional();
 /** The folder tree's protocol between computers, `major.minor`. A daemon names it in `peer.hello`'s `features` as
  *  `tree/<major>.<minor>` (`treeFeature`); a peer that names none speaks 1.0. 1.1 adds `noFollow`. 1.2 adds what a mount
  *  needs (`mount.ts`): `tree.writeAt`, `tree.create`, `tree.setattr`, `replace` on `tree.move`, `exact` on
- *  `tree.mkdir`, `kind` on `tree.remove`, and `id` in `FileStat`. */
+ *  `tree.mkdir`, `kind` on `tree.remove`, `tree.walk`, and `id` in `FileStat`. */
 export const TREE_PROTOCOL = { major: 1, minor: 2 } as const;
 
 /** The `peer.hello` feature naming a tree protocol version. */
@@ -137,7 +146,7 @@ export function treeProtocolOf(features: readonly string[] | undefined): { major
  *  `tree.read`, else 1.0. */
 export function treeCallNeeds(method: string, params: unknown): { major: number; minor: number } {
   const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
-  if (method === "tree.writeAt" || method === "tree.create" || method === "tree.setattr") return { major: 1, minor: 2 };
+  if (method === "tree.writeAt" || method === "tree.create" || method === "tree.setattr" || method === "tree.walk") return { major: 1, minor: 2 };
   if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
   if (method === "tree.remove" && (p as { kind?: unknown } | null)?.kind !== undefined) return { major: 1, minor: 2 };
   const noFollow = (method === "tree.stat" || method === "tree.read") && p?.noFollow === true;
@@ -258,6 +267,15 @@ export const COMPUTERS_METHODS = {
     name: "tree.create", owner: "J", ...Files,
     params: z.object({ ...ViaPeer, path: TreePath, exclusive: z.boolean(), executable: z.boolean().optional() }), result: z.object({ stat: FileStat }),
     doc: "Makes an empty file in an existing folder; `exclusive`: refused (conflict) when the name is taken, else an existing file is kept as it is.",
+  }),
+  treeWalk: defineMethod({
+    name: "tree.walk", owner: "J", ...Files,
+    params: z.object({
+      ...ViaPeer, path: TreePath, depth: z.number().int().min(1).max(64).optional(), cookie: utf16(64).optional(),
+      limit: z.number().int().min(1).max(TREE_WALK_MAX).optional(), inlineMax: z.number().int().min(0).max(TREE_WALK_INLINE_MAX).optional(),
+    }),
+    result: z.object({ entries: z.array(TreeWalkEntry), cookie: utf16(64).optional() }),
+    doc: "A folder's subtree, depth first in name order, to `depth`, paged: each entry's stat, and with `inlineMax` a small file's data. Every entry passes the read judge a single call would; one listed but not readable comes with `refused`, never data.",
   }),
   treeSetattr: defineMethod({
     name: "tree.setattr", owner: "J", ...Files,
