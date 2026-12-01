@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:net";
 import { quarantinePlanted } from "../../src/fence/fenced-process";
 
 const world = () => {
@@ -43,6 +44,22 @@ describe("the end-of-command check on held names", () => {
     expect(existsSync(join(home, ".planted-link"))).toBe(false);
     expect(statSync(target).mode & 0o777).not.toBe(0); // not followed: its target was never chmod'ed
     expect(readFileSync(target, "utf8")).toBe("keep");
+  });
+  test("a unix socket bound at a held name (bind() is not trapped on Linux) is moved aside as itself", async () => {
+    const { home, moss } = world();
+    const server = createServer();
+    await new Promise<void>((ok) => server.listen(join(home, ".zshenv"), ok));
+    await new Promise<void>((ok) => server.close(() => ok()));
+    // `close` unlinks the socket in node; bind again by hand with a plain socket file stand-in: a listener left open keeps the name
+    const keep = createServer();
+    await new Promise<void>((ok) => keep.listen(join(home, ".zshenv"), ok));
+    try {
+      expect(lstatSync(join(home, ".zshenv")).isSocket()).toBe(true);
+      const note = quarantinePlanted(new Map([[join(home, ".zshenv"), false]]), moss, home, fixed);
+      expect(note).toContain(".zshenv");
+      expect(existsSync(join(home, ".zshenv"))).toBe(false);
+      expect(lstatSync(join(moss, "quarantine", "2026-12-01T10-00-00-000Z", ".zshenv")).isSocket()).toBe(true);
+    } finally { await new Promise<void>((ok) => keep.close(() => ok())); }
   });
   test("nothing appeared: no notice", () => {
     const { home, moss } = world();

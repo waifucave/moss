@@ -245,7 +245,7 @@ describe.skipIf(!ready)("linux: the credential broker inside the real fence", ()
       '[ -e /proc/$$/fd/4 ] && extra="$extra fd4"; [ -e /proc/$$/fd/5 ] && extra="$extra fd5"',
       'echo "own-extra=[${extra}]"',
       // The control is read until the child has settled (a child still in its exec answers nothing for a moment); a dead one is said so.
-      'n=0; i=0; while [ $i -lt 20 ] && [ $n -eq 0 ]; do for f in /proc/$kid/fd/*; do readlink "$f" >/dev/null 2>&1 && n=$((n+1)); done; i=$((i+1)); [ $n -eq 0 ] && { kill -0 $kid 2>/dev/null || { echo "control-child-gone"; break; }; sleep 0.1; }; done; echo "control=$n"; grep -m1 "^State" /proc/$kid/status 2>&1',
+      'n=0; i=0; while [ $i -lt 20 ] && [ $n -eq 0 ]; do for f in /proc/$kid/fd/*; do readlink "$f" >/dev/null 2>&1 && n=$((n+1)); done; i=$((i+1)); [ $n -eq 0 ] && { kill -0 $kid 2>/dev/null || { echo "control-child-gone"; break; }; sleep 0.1; }; done; echo "control=$n"; grep -m1 "^State" /proc/$kid/status 2>&1; [ $n -eq 0 ] && { echo "diag: $(ls -l /proc/$kid/fd 2>&1 | head -4 | tr \"\\n\" \"|\") readlink0=$(readlink /proc/$kid/fd/0 2>&1) readlink1=$(readlink /proc/$kid/fd/1 2>&1) self=$(readlink /proc/self/fd/0 2>&1) cmd=$(tr \"\\0\" \" \" < /proc/$kid/cmdline 2>&1) $(grep -E \"^(Uid|NoNewPrivs|Seccomp):\" /proc/$kid/status | tr \"\\n\" \" \")"; }',
       "kill $kid",
       "secret-tool lookup service gh:github.com username octo",
     ].join("\n");
