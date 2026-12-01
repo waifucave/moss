@@ -206,6 +206,39 @@ Two ways to mount were probed, both with go-fuse's loopback over the far folder:
     this is not bwrap: a plain `touch` in the namespace, as its root (uid 0, the files shown as owned by 0), was
     refused the same way. The cause, in the probe's server or in the kernel's checks for a mount owned by a user
     namespace, is not isolated. **Writes through A are unproven.**
+  - **Settled on 2026-12-01** (lane/fs-mount-helper; runs 46754750250, 46755442801, 46756236195; ubuntu-24.04 and
+    26.04, the restriction left at 1 throughout).
+    - **The EACCES has two causes, both in owner ids, and both are fixed in the helper.** The kernel refuses a write
+      into a folder whose owner it can't map into the mount's user namespace. The namespace maps one id.
+      - **Cause 1.** The far folder's group was root, which the server reported as overflow 65534: `root
+        1002:65534`. A create there got EACCES, and in a folder owned by the user it passed (`write.noOverride`).
+        **Fix:** the helper reports every node as owned by the namespace's own ids (`-owner`). A real helper does this
+        by construction, since the holder's `FileStat` carries no owner.
+      - **Cause 2.** With the user mapped to itself, the kernel's root inode starts with owner 0, which that namespace
+        can't name, until a GETATTR replaces it. A create at the mount root got EACCES with no stat before it
+        (`diag.self.launcherOnly`).
+        - **Fix:** the launcher stats the mount root once it is mounted (`-statroot`).
+        - **Result, the two fixes together:** creates at the mount root and in a folder passed (`fix.selfStatRoot`).
+          So did an offset write, truncate, rename, an exclusive create that refuses an existing name, mkdir and delete
+          (`write.shapes`).
+    - **The map is the user to itself, not to 0.** In the root map, MOSS's fence (bwrap with no `--unshare-user`, run as
+      the namespace's root) left the command `CapEff 000001ffffffffff`. Only the bwrap AppArmor stack stopped those
+      capabilities from being used, and a system without that profile has nothing in its place. In the self map the
+      launcher holds CAP_SYS_ADMIN as an ambient capability for the mount only, and clears it on every thread before it
+      starts anything. Under both fences the command then had `CapEff 0` and `NoNewPrivs 1`, its `umount` of the mount
+      was refused, and it read and wrote the mount (`fix.selfStatRoot.mossFence` and `runtimeFence`).
+    - **The AppArmor entry.** With none, the launcher's `clone(CLONE_NEWUSER)` got `permission denied` (`noProfile`).
+      - With `profile … <launcher> flags=(unconfined) { userns, }` (the shape of MOSS's Electron entry), it mounted
+        and served on both images.
+      - Under it, the bwrap the launcher starts takes bwrap's own profile: `moss-bwrap//&moss-unpriv-bwrap` on 24.04,
+        where the packages' script installed it; Ubuntu's `bwrap//&unpriv_bwrap` on 26.04.
+    - **What the unconfined entry passes down.** A program the launcher starts DIRECTLY inherits the entry, and gets a
+      user namespace with every capability (`leak.directChildUserns`: `CapEff 000001ffffffffff`). Under bwrap that is
+      closed (`leak.underBwrapUserns`: `unshare … Operation not permitted`). So the launcher must start nothing but
+      bwrap.
+      - A confined entry that may start only bwrap (`probe/fsprobe-mount-c.apparmor`) loaded, but its launcher's
+        namespace clone was refused, and the kernel log showed no denial to read. That entry is unfinished: it goes to
+        the launcher slice, with the security reviewer.
 
 ### Rule 3: failure (the server frozen 30 s under blocked readers, then resumed or killed)
 - **C, observed every 1–6 s for 30 s:**
@@ -480,7 +513,7 @@ refused at the holder, not by Seatbelt.
 | macOS | NFSv3 hard (default) | no admin | as above | every caller blocked until `umount`; another user's `df` hung the whole time | yes | passes | as above | |
 | macOS | WebDAV | no admin | as NFS | `stat` hung 30 s; the mount removed itself | cache | **fails**: +200 MB read, write spooled | not run | cache bound and lifetime |
 | macOS | FSKit | **fails**: System Settings switch, signed extension | | | S6: no | | | |
-| Linux | FUSE in a private user + mount namespace | **one elevated step at setup**: an AppArmor entry, riding the profile MOSS's package already installs; no admin where the restriction is off | only the command's namespace; the user's own programs through `/proc/<pid>/root`; not other users or root | inside: hung until resumed; outside: nothing hung / ECONNABORTED at once | yes (reads) | passes (C's numbers; same kernel client) | as C | the AppArmor entry; **writes**: every write inside A got EACCES, even without bwrap |
+| Linux | FUSE in a private user + mount namespace | **one elevated step at setup**: an AppArmor entry, riding the profile MOSS's package already installs; no admin where the restriction is off | only the command's namespace; the user's own programs through `/proc/<pid>/root`; not other users or root | inside: hung until resumed; outside: nothing hung / ECONNABORTED at once | yes (reads) | passes (C's numbers; same kernel client) | as C | writes settled 2026-12-01 (owner override + root stat, self map); a confined AppArmor entry (the unconfined one works but passes a capable userns to anything the launcher starts directly) |
 | Linux | FUSE through fusermount3 | no admin | every program of the user; `/proc/mounts` lists it to all; not other users or root | the user's `df`, `ls -l` and `find ~` hung; other users fine; lazy unmount 20 ms / ENOTCONN, `fusermount3 -u`; with root's `fs.fuse` timeout at 10 s, the reader got ECONNABORTED at 15 s and the whole mount died | yes | passes: 0 MB | git status 2.2–6.4 s, grep 114 s | |
 | Windows | ProjFS | one elevated step (the optional feature, where it is off; on by default on the runner) | everything with NTFS access, Explorer included | one hung file blocks only its reader; killed: "provider … unavailable" | **no**: stale after the first read | **fails**: a 1 MiB read hydrated all 200 MB, kept until deleted | not run | |
 | Windows | WinFsp | one elevated step (a kernel driver MSI) | drive letter: its logon session only; UNC volume: every session | in the session that has the drive, every new PowerShell process hung (drive enumeration), as did `type` and `DriveInfo`, while `cmd` was fine; with the drive in a pool session, the person's session was unaffected / the volume vanished | yes (S6) | none of its own (S6) | S6: git status 2.5 s | the IRP timeout |
