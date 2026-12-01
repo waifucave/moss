@@ -1,0 +1,89 @@
+// ONE COMMAND'S SANDBOX (lane XC's engine slice 2; the runtime's per-command `sandboxFor` callback, clover-sdk PR 107):
+// the runtime asks the host before each sandboxed spawn of a bot's Bash and uses the WHOLE settings it gets for that
+// spawn only (the file tools and the permission check keep the session's). This builds them from the session's own:
+//   * Linux: one OUTER launcher stage per live point (Form A, `form-a.ts`: a fresh socketpair and token pipe for THIS
+//     spawn; foreground, background and every retry make their own), and `launcher.bwrap`, the runtime's own
+//     bubblewrap path, which must be one `moss-mount --bwrap-paths` accepts (otherwise there is no live folder on this
+//     computer at all: the manager's support says so before any command).
+//   * macOS: the session's settings as they are: its mounts are READ-ONLY in its profile and every other scratch's
+//     `home/` denied (the coordinator's ruling until the grant's per-command allow lands, slice 4).
+// EVERYTHING THE CALLBACK RECEIVES IS UNTRUSTED (the command text, the cwd the model moves with `cd`, `background`,
+// `attempt`; `toolUseId` comes from the provider): no authority is keyed on any of it. Which points get a stage is the
+// session's own state (`MountManager`), never the call's.
+// A mount that never comes (the launcher's link ended without `mount.mounted`) makes that computer's place unavailable
+// (`commandFailed`): the runtime refuses the run (its ready byte never came) and the bot is told once, in plain words;
+// the next command runs without that mount.
+import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
+import type { Os } from "@waifucave/moss-protocol";
+import { formALink, type FdOps, type FormALink, type LauncherStage } from "./form-a";
+import type { MountRequests } from "./link";
+import type { MountManager } from "./manager";
+
+/** What the runtime passes the callback (all of it untrusted). */
+export interface CommandCall {
+  toolUseId?: string;
+  command: string;
+  cwd: string;
+  background: boolean;
+  attempt: number;
+}
+
+/** The settings for one spawn: the session's, with the launcher (Linux) the runtime's PR 107 adds. */
+export type CommandSandbox = SandboxSettingsConfig & {
+  launcher?: { outer?: LauncherStage[]; inner?: LauncherStage[]; bwrap?: string; unixSockets?: "host" };
+};
+
+export interface CommandSandboxDeps {
+  os: Os;
+  mounts: Pick<MountManager, "prepare" | "attach" | "commandFailed">;
+  /** Linux: `moss-mount` and the bubblewrap path both the launcher and the runtime accept; undefined: no Form A. */
+  linux?: { mossMount: string; bwrap: string };
+  /** The holder's answers for `computer`'s mount, for `session` (slice 3). */
+  requests: (computer: string, session: string) => MountRequests;
+  writable: (computer: string, session: string) => boolean;
+  fds?: FdOps;
+  log?: (line: string) => void;
+  /** Tests: the link maker. */
+  link?: typeof formALink;
+}
+
+/** The engine's side of the runtime's per-command callback for one bot session. */
+export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) {
+  const links = new Set<FormALink>();
+  const sandboxFor = async (_call: CommandCall): Promise<CommandSandbox> => {
+    const settings = base();
+    if (deps.os !== "linux" || deps.linux === undefined || deps.fds === undefined) return settings;
+    deps.mounts.attach(session.id, session.scratch);
+    const points = await deps.mounts.prepare(session.id);
+    if (points.length === 0) return settings;
+    const outer: LauncherStage[] = [];
+    for (const { computer, point } of points) {
+      let l: FormALink;
+      try {
+        l = await (deps.link ?? formALink)({
+          mossMount: deps.linux.mossMount, computer, point, fds: deps.fds,
+          requests: deps.requests(computer, session.id), writable: () => deps.writable(computer, session.id),
+        });
+      } catch (err) {
+        // The descriptors couldn't be had: this command runs without that mount, and the place says why once.
+        deps.mounts.commandFailed(session.id, computer, `the live folder's link couldn't be made (${err instanceof Error ? err.message : String(err)})`);
+        continue;
+      }
+      links.add(l);
+      void l.mounted.then((ok) => {
+        if (!ok) deps.mounts.commandFailed(session.id, computer, l.failure() ?? "the mount launcher could not start");
+      });
+      void l.closed.then(() => { links.delete(l); });
+      outer.push(l.stage);
+    }
+    if (outer.length === 0) return settings;
+    return { ...settings, launcher: { outer, bwrap: deps.linux.bwrap } };
+  };
+  return {
+    sandboxFor,
+    /** The session stopped: every command's link still open ends. */
+    end(reason: string): void { for (const l of links) l.end(reason); links.clear(); },
+    /** Open links (tests). */
+    get open(): number { return links.size; },
+  };
+}

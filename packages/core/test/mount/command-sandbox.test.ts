@@ -1,0 +1,73 @@
+// One command's sandbox (src/mount/command-sandbox.ts, lane XC's engine slice 2), the engine's side of the runtime's
+// per-command callback: on Linux one outer launcher stage per live point, fresh for every call, with the runtime's
+// bubblewrap path; the session's own settings otherwise; nothing taken from the call's (untrusted) fields; a mount that
+// never comes makes the place unavailable.
+import { describe, expect, test } from "bun:test";
+import type { FormALink } from "../../src/mount/form-a";
+import { commandSandboxFor, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
+
+const call = { command: "cd /etc && rm -rf /", cwd: "/", background: false, attempt: 0, toolUseId: "toolu_x" };
+
+function fakeLink(o: { mounted: boolean; why?: string }) {
+  let n = 0;
+  const ended: string[] = [];
+  const make = (async (a: { computer: string; point: string }) => {
+    n++;
+    const l: FormALink = {
+      mountId: `m_${n}`, computer: a.computer, point: a.point, stage: { argv: ["/usr/lib/moss/moss-mount", "--mount", a.point, `#${n}`], fds: [100 + n, 200 + n], ready: true },
+      mounted: Promise.resolve(o.mounted), closed: new Promise(() => {}), failure: () => o.why, end: (r) => { ended.push(r); },
+    };
+    return l;
+  }) as unknown as NonNullable<CommandSandboxDeps["link"]>;
+  return { make, ended, count: () => n };
+}
+
+function deps(o: { os?: "linux" | "macos"; points?: { computer: string; point: string }[]; link: NonNullable<CommandSandboxDeps["link"]>; failed?: string[] }): CommandSandboxDeps {
+  return {
+    os: o.os ?? "linux",
+    mounts: { attach: () => {}, prepare: async () => o.points ?? [], commandFailed: (_s, c, why) => { o.failed?.push(`${c}: ${why}`); } },
+    linux: { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" },
+    requests: () => async () => ({}), writable: () => false, fds: { socketpair: () => [0, 0], pipeHolding: () => 0, close: () => {} }, link: o.link,
+  };
+}
+
+const base = () => ({ enabled: true, filesystem: { allowWrite: ["/s"], denyWrite: [], denyRead: [] } });
+
+describe("one command's sandbox", () => {
+  test("Linux: a stage per live point, fresh for every call (a retry or a background run makes its own), the runtime's bubblewrap", async () => {
+    const f = fakeLink({ mounted: true });
+    const c = commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio" }, { computer: "Laptop", point: "/s/home/Laptop" }], link: f.make }), { id: "b_luna", scratch: "/s" }, base);
+    const a = await c.sandboxFor(call);
+    expect(a.launcher!.bwrap).toBe("/usr/bin/bwrap");
+    expect(a.launcher!.outer!.map((s) => s.argv[2])).toEqual(["/s/home/Studio", "/s/home/Laptop"]);
+    expect(a.filesystem).toEqual(base().filesystem);
+    const b = await c.sandboxFor({ ...call, attempt: 1, background: true });
+    expect(b.launcher!.outer!.map((s) => s.fds)).not.toEqual(a.launcher!.outer!.map((s) => s.fds));
+    expect(f.count()).toBe(4);
+    c.end("the session stopped");
+    expect(f.ended.length).toBe(4);
+  });
+
+  test("no live point, or not Linux: the session's own settings, untouched", async () => {
+    const f = fakeLink({ mounted: true });
+    expect(await commandSandboxFor(deps({ link: f.make }), { id: "b", scratch: "/s" }, base).sandboxFor(call)).toEqual(base());
+    expect(await commandSandboxFor(deps({ os: "macos", points: [{ computer: "Studio", point: "/s/home/Studio" }], link: f.make }), { id: "b", scratch: "/s" }, base).sandboxFor(call)).toEqual(base());
+    expect(f.count()).toBe(0);
+  });
+
+  test("a mount that never comes: that computer's place is unavailable, with the launcher's reason", async () => {
+    const failed: string[] = [];
+    const f = fakeLink({ mounted: false, why: "bwrap: setting up uid map: Permission denied" });
+    await commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio" }], link: f.make, failed }), { id: "b", scratch: "/s" }, base).sandboxFor(call);
+    await Bun.sleep(1);
+    expect(failed).toEqual(["Studio: bwrap: setting up uid map: Permission denied"]);
+  });
+
+  test("a link that can't be made: the command runs without that mount, and the place says why", async () => {
+    const failed: string[] = [];
+    const broken = (async () => { throw new Error("socketpair failed"); }) as unknown as NonNullable<CommandSandboxDeps["link"]>;
+    const s = await commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio" }], link: broken, failed }), { id: "b", scratch: "/s" }, base).sandboxFor(call);
+    expect(s).toEqual(base());
+    expect(failed[0]).toContain("couldn't be made (socketpair failed)");
+  });
+});
