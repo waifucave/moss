@@ -20,7 +20,7 @@ import { FileSecretStore } from "../../src/auth/secret-store";
 import { startDaemon } from "../../src/daemon";
 import { ensureOutdir } from "../../src/sessions/outdir";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
-// A mixed file (it runs on the macOS job too, `scripts/platform-tests.ts`): every row runs on both systems.
+// A mixed file (the macOS job runs it too): every row runs on both systems.
 import { onDarwin } from "../helpers/darwin-only";
 
 class TestClient {
