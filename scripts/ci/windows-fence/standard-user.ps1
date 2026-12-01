@@ -101,6 +101,9 @@ $e2e = @(
   "set MOSS_WIN_FENCE_E2E=1",
   "set MOSS_WIN_FENCE_TIMING=1",
   $probe,
+  # Lane PW: a bot's Bash at the fully automatic level, first, on the account as it is (its own marker, never `exit=`).
+  "`"$bun`" test --timeout 1800000 test/fence/win-automatic-level.e2e.test.ts",
+  "echo automatic-level=%ERRORLEVEL%",
   "`"$bun`" test --timeout 900000 test/fence/win-fenced.e2e.test.ts",
   "echo exit=%ERRORLEVEL%"
 )
