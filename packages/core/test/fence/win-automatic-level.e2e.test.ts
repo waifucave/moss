@@ -18,7 +18,7 @@ import { botSandboxSettings, ordinaryTopFolders } from "../../src/fence/sandbox-
 import { botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { fileToolFenceRefusal } from "../../src/runtime-sdk/turn-loop/file-fence";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
-import { parsePersistentRoots, planFromSettings, windowsDeps, windowsRoots } from "../../src/fence/win-fenced";
+import { parsePersistentRoots, planFromSettings, windowsDeps, windowsGrantsSettled, windowsRoots } from "../../src/fence/win-fenced";
 import { WIN_ROOTS_MAX } from "../../src/fence/win-credential-roots";
 import { USER_STATUS_ARGS } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
@@ -230,11 +230,16 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
       expect(roots.length).toBeLessThanOrEqual(WIN_ROOTS_MAX);
       const counts: number[] = [];
       let notes = "";
+      // One command first, and the forgets after it (should-fix c: the roots the earlier rows' commands were given and
+      // this one's aren't go once it ends), so the ten count this profile's roots alone.
+      await bash.run({ command: "echo warm" });
+      await windowsGrantsSettled();
       for (let i = 0; i < 10; i++) {
         const t0 = Date.now();
         const e = await bash.run({ command: `echo pop${i}` });
         expect(e.text).toContain(`pop${i}`);
         if (i === 0) notes = e.text;
+        await windowsGrantsSettled();
         counts.push(await persistent());
         say(`a populated profile: command ${i + 1} of 10`, `${Date.now() - t0} ms`, `persistent roots after it: ${counts.at(-1)} (the [win-fence] line above it has the grant's time)`);
       }

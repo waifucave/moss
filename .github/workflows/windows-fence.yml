@@ -106,7 +106,7 @@ jobs:
     name: windows fence · a standard user's startup task (Session 0)
     if: ${{ inputs.only != 'e2e' }}
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 130
     defaults:
       run:
         shell: pwsh
@@ -118,7 +118,7 @@ jobs:
       - *install
       - *daemon
       - name: Set up, run the fenced suite as the user's task, remove
-        timeout-minutes: 95  # lane PW: the user's task runs the PATH proof (npm, cargo, go builds) before the suite
+        timeout-minutes: 105  # lane PW: the user's task runs the PATH proof (npm, cargo, go builds, the roots' rows) before the suite
         run: scripts/ci/windows-fence/standard-user.ps1 -Pass session0
 
 

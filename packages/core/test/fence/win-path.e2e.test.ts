@@ -21,6 +21,9 @@ import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 import { hostPathFolders } from "../../src/agents/bot-child";
 import { homePathFolders, personPathFolders, readPersonEnv } from "../../src/fence/win-tool-env";
+import { forgetWindowsRoots, parsePersistentRoots, windowsDeps, windowsGrantsSettled, windowsRootsHere } from "../../src/fence/win-fenced";
+import { USER_STATUS_ARGS } from "../../src/fence/win-sandbox";
+import { currentUserSid } from "../../src/platform/win-pipe";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
@@ -40,7 +43,9 @@ const aclOf = (dir: string): string[] => {
     .filter((l) => l.includes(":(") && !l.includes("(I)"));
 };
 /** Whether an entry grants a write right (full, modify, write, append, delete, change the list or the owner). */
-const writes = (entry: string): boolean => [...entry.matchAll(/\(([^)]*)\)/g)].some((m) => m[1]!.split(",").some((t) => ["F", "M", "W", "D", "DC", "WD", "AD", "WEA", "WA", "WDAC", "WO", "GA", "GW", "MA"].includes(t.trim())));
+const writes = (entry: string): boolean => !/\(DENY\)|:\(N\)/.test(entry) && [...entry.matchAll(/\(([^)]*)\)/g)].some((m) => m[1]!.split(",").some((t) => ["F", "M", "W", "D", "DC", "WD", "AD", "WEA", "WA", "WDAC", "WO", "GA", "GW", "MA"].includes(t.trim())));
+/** Who an entry is for (the text before its rights). */
+const trustee = (entry: string): string => entry.slice(0, entry.indexOf(":(")).trim();
 /** The entries on `dir` now that weren't in `before`. */
 const added = (dir: string, before: readonly string[]): string[] => aclOf(dir).filter((e) => !before.includes(e));
 
@@ -133,6 +138,15 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   let madeConfig = false;
   let madeGit = false;
   let gitBefore: Record<string, string[]> = {};
+  /** (c): the person's folders (the home's top folders and the folders in them, never AppData, a MOSS home or a link)
+   *  with their explicit entries before this fence's first command. */
+  let personBefore = new Map<string, string[]>();
+  const personDirs = (): string[] => {
+    const plain = (d: string) => { try { const st = lstatSync(d); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; } };
+    const kids = (d: string) => { try { return readdirSync(d).map((n) => join(d, n)).filter(plain); } catch { return []; } };
+    const top = kids(home).filter((d) => !/^(appdata|\.moss)/i.test(d.slice(home.length + 1)));
+    return [...top, ...top.flatMap(kids)].slice(0, 400);
+  };
   beforeAll(() => {
     rmSync(pmoss, { recursive: true, force: true });
     for (const d of [pscratch, join(pbotRoot, "memory"), join(pmoss, "run")]) mkdirSync(d, { recursive: true });
@@ -153,6 +167,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     madeGit = !existsSync(gitDir);
     mkdirSync(gitSub, { recursive: true });
     gitBefore = { [gitDir]: aclOf(gitDir), [gitSub]: aclOf(gitSub) };
+    personBefore = new Map(personDirs().map((d) => [d, aclOf(d)]));
   });
   afterAll(() => {
     spawnSync(regExe, ["delete", "HKCU\\Environment", "/v", "MOSS_TEST_SECRET", "/f"], { encoding: "utf8" });
@@ -275,4 +290,46 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     const p1 = await timed("python -m pip --version", "python -m pip --version");
     say("timings (ms)", `npm ${n1.ms}/${n2.ms}, cargo ${c1.ms}/${c2.ms}, go ${g1.ms}/${g2.ms}, pip ${p1.ms}`);
   }, 2_400_000);
+
+  test("(c) after the engine's stop the person's folders carry no sandbox entry its commands left: every root they were granted is forgotten", async () => {
+    const deps = windowsDeps(pmoss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const listed = async () => parsePersistentRoots((await deps.exec([deps.launcher, ...USER_STATUS_ARGS], { timeoutMs: 30_000 })).stdout) ?? [];
+    const has = (list: readonly string[], p: string) => list.some((x) => x.toLowerCase() === p.toLowerCase());
+    await windowsGrantsSettled();
+    const granted = windowsRootsHere();
+    const before = await listed();
+    // The sandbox's entries on the granted roots now: the write entries whose trustee is none of the home's own (the
+    // person, SYSTEM, the administrators: the home itself is never a root). An earlier test file's process on this
+    // account left its roots too (it never stopped an engine), so a baseline taken before this fence's first command
+    // already has some: these, read on the roots themselves, are what the stop must take away.
+    const homeTrustees = new Set(aclOf(home).map(trustee));
+    const sandboxOn = (dir: string) => aclOf(dir).filter((e) => writes(e) && !homeTrustees.has(trustee(e)));
+    const held = new Map(granted.map((g) => [g, sandboxOn(g)]));
+    const trustees = new Set([...held.values()].flat().map(trustee));
+    say("(c) roots this engine's commands were granted in the person's folders", granted.length, granted.slice(0, 15).join(", "));
+    say("(c) of them in srt-win's list of persistent roots before the stop", granted.filter((g) => has(before, g)).length);
+    say("(c) the sandbox's write entries on them before the stop", [...held.values()].flat().length, `${trustees.size} trustee(s): ${[...trustees].slice(0, 6).join(", ")}`);
+    const t0 = Date.now();
+    const left = await forgetWindowsRoots("stop", { log: (line) => say("(c) the stop's log", line), waitMs: 600_000 });
+    say("(c) the engine's stop: roots forgotten", granted.length - left.length, `${Date.now() - t0} ms; left: ${left.join(", ") || "none"}`);
+    const after = await listed();
+    const still = granted.filter((g) => has(after, g));
+    say("(c) of them still in srt-win's list after the stop", still.length, still.join(", "));
+    const onRoots = granted.flatMap((g) => aclOf(g).filter((e) => trustees.has(trustee(e))).map((e) => `${g}: ${e}`));
+    say("(c) entries of those trustees on the roots after the stop", onRoots.length === 0 ? "none" : `${onRoots.length}`, onRoots.slice(0, 6).join(" ; "));
+    // Every person's folder (the home's top folders and the folders in them): none carries one of them now.
+    const anywhere = [...personBefore.keys(), ...personDirs()].filter((d, i, a) => a.indexOf(d) === i)
+      .flatMap((d) => aclOf(d).filter((e) => writes(e) && trustees.has(trustee(e))).map((e) => `${d}: ${e}`));
+    say("(c) the person's folders carrying one of those trustees' write entries after the stop", anywhere.length === 0 ? "none" : `${anywhere.length}`, anywhere.slice(0, 6).join(" ; "));
+    // And what this fence's commands added since its first command, against the baseline (facts).
+    const remain = [...personBefore].flatMap(([d, b]) => added(d, b).filter(writes).map((e) => `${d}: ${e}`));
+    say("(c) write entries on the person's folders after the stop, not there before this fence's first command", remain.length === 0 ? "none" : `${remain.length}`, remain.slice(0, 6).join(" ; "));
+    expect(granted.length).toBeGreaterThan(0);
+    expect(trustees.size).toBeGreaterThan(0);
+    expect(left).toEqual([]);
+    expect(still).toEqual([]);
+    expect(onRoots).toEqual([]);
+    expect(remain).toEqual([]);
+    expect(windowsRootsHere()).toEqual([]);
+  }, 1_800_000);
 });

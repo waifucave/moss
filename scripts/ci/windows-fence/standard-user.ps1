@@ -141,8 +141,9 @@ if ($Pass -ne "session0") {
 }
 # 2. As a password startup task runs it ("whether the user is logged on or not"): Session 0 (spec §14.1 item 2).
 if ($Pass -ne "interactive") {
-  # 4500 s (was 2400, then 3300): the automatic-level and PATH files run first (npm, cargo and go builds), then the suite.
-  $code = Invoke-AsUser "e2e" $e2e 4500
+  # 5400 s (was 2400, then 3300, then 4500): the automatic-level and PATH files run first (npm, cargo and go builds, ten
+  # more commands, a junction row and the engine stop's forgets), then the suite.
+  $code = Invoke-AsUser "e2e" $e2e 5400
   $text = Get-Content (Join-Path $ci "e2e.log") -Raw
 }
 # The uninstaller's order: the user forgets its own grants, then the administrator removes the rest.

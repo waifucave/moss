@@ -27,11 +27,12 @@
 import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import type { AgentDefView, Caller } from "@waifucave/moss-protocol";
+import { LEVELS, type AgentDefView, type Caller, type Level } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
 import { peerFolderSpawnerLinux } from "./fence/peer-folder-linux";
 import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
+import { forgetWindowsRoots } from "./fence/win-fenced";
 import { hostPathFolders } from "./agents/bot-child";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
@@ -357,6 +358,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
   };
   try {
+    // Windows (lane PW, the security reviewer's should-fix c on the fully automatic level): the write grants this engine's
+    // commands left on the person's folders are taken back at its stop, last (closers run in reverse), whatever parts
+    // run (the bots' shells need no computer node); the next start grants each again at its first command that needs it
+    // (fence/win-fenced.ts `forgetWindowsRoots`).
+    if (input.spawner !== false && hostOs() === "windows") closers.push(async () => { await forgetWindowsRoots("stop", { log: (line) => log(line) }); });
     let side: BotSide | undefined;
     let usageLedger: UsageLedger | undefined;
     const nodeLinks = links ? computerNodeLinks(links) : undefined;
@@ -475,6 +481,17 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(() => panel.close());
       }
       node = n;
+      // Windows (should-fix c): this computer's level lowered, the write grants its commands were given are taken back
+      // (every caller's next command draws and grants again what its level gives).
+      if (input.spawner !== false && hostOs() === "windows") {
+        const rank = (l: Level) => LEVELS.indexOf(l);
+        let was = n.registry.self().level;
+        closers.push(n.registry.watch(() => {
+          const now = n.registry.self().level;
+          if (rank(now) < rank(was)) void forgetWindowsRoots("lowered", { log: (line) => log(line) });
+          was = now;
+        }));
+      }
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
       Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry, ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }) })));

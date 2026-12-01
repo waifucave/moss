@@ -70,6 +70,7 @@ import {
 } from "./win-sandbox";
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
+import { forgetDone } from "./peer-roots-windows";
 import { childToolEnv, homePathFolders, personPathFolders, readPersonEnv, type ChildToolEnv } from "./win-tool-env";
 
 /** The two shells a fenced command runs in on Windows. */
@@ -679,6 +680,72 @@ export const rootGrantListeners = new Set<(roots: readonly string[], caller: Cal
  *  --persistent`): its group entry, read included, stays after the command and the daemon, so a later command of
  *  another caller whose plan denies a folder above it stamps that root by name (`strayRoots`). */
 const grantedRoots = new Map<string, string>();
+/** The persistent roots THIS process granted in the person's folders (the home, outside the MOSS home and the temp
+ *  folder; never one seeded from srt-win's list: another engine
+ *  on this account, a second MOSS home, may hold those), with the launcher that granted each; and for each caller, the
+ *  roots its last command was given. A peer's calls are left to their own record (peer-roots-windows.ts). The security
+ *  reviewer's should-fix c on the fully automatic level: a persistent root's group entry stays after the command and
+ *  the engine, and at that level the roots are the person's own folders. So they are forgotten (`acl forget`):
+ *  - at the engine's stop, every one (`forgetWindowsRoots("stop")`), and when this computer's level is lowered
+ *    (`forgetWindowsRoots("lowered")`);
+ *  - once no command of this process runs, every one no caller's last command was given (a session whose own level
+ *    was lowered draws fewer at its next command; what an ended session's last command was given goes at the stop).
+ *  A root a command in flight opens is kept, for the next pass. What it costs: the next command that needs one grants it
+ *  again, its first grant, which walks the root's tree (0.3 to 14 s for a populated home's roots at fully automatic on
+ *  the runner; about 21 s for a 10k-file tree, 34 s for 100k), once per engine start or level raise; and the forgets
+ *  themselves run in turn with the grants, so a command that starts while they run waits for them (one `acl forget` per
+ *  root, at most `WIN_ROOTS_MAX` per caller). */
+interface RootHere { readonly path: string; readonly deps: Pick<WinFencedDeps, "launcher" | "exec"> }
+const rootsHere = new Map<string, RootHere>();
+const lastRootsOf = new Map<string, Set<string>>();
+/** Roots whose forget srt-win didn't confirm: no longer tried after each command, only at the stop or a level's drop. */
+const forgetFailed = new Set<string>();
+/** Resolves once every grant, revoke and forget this process started has ended (tests: srt-win's list read after it). */
+export function windowsGrantsSettled(): Promise<void> { return grantsInTurn(async () => {}); }
+/** The roots this process granted that are still to be forgotten (tests and the log). */
+export function windowsRootsHere(): string[] { return [...rootsHere.values()].map((x) => x.path); }
+/** Forgets the roots this process granted: "unused" ones (no caller's last command holds them), or "all" of them. A root
+ *  a command in flight opens, or whose forget srt-win didn't confirm, is kept and returned. */
+async function forgetRootsHere(which: "unused" | "all", log?: (line: string) => void): Promise<string[]> {
+  if (which === "unused" && heldGrants.inFlight > 0) return [];
+  const held = new Set<string>();
+  if (which === "unused") for (const set of lastRootsOf.values()) for (const k of set) held.add(k);
+  const open = openedInFlight();
+  const left: string[] = [];
+  for (const [key, x] of [...rootsHere]) {
+    if (held.has(key) || (which === "unused" && forgetFailed.has(key))) continue;
+    if (open.some((p) => winUnder(p, x.path) || winUnder(x.path, p))) { left.push(x.path); continue; }
+    let r: { code: number; stdout: string; stderr: string };
+    try { r = await x.deps.exec([x.deps.launcher, "acl", "forget", "--json", x.path], { timeoutMs: 600_000 }); }
+    catch (e) { r = { code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }; }
+    if (!forgetDone(r, x.path)) {
+      log?.(`[win-fence] the write grant on ${x.path} couldn't be taken back yet (srt-win acl forget exited ${r.code}); tried again at the stop or a level's drop`);
+      forgetFailed.add(key);
+      left.push(x.path);
+      continue;
+    }
+    forgetFailed.delete(key);
+    rootsHere.delete(key);
+    grantedRoots.delete(key);
+    for (const set of lastRootsOf.values()) set.delete(key);
+  }
+  return left;
+}
+/** At the engine's stop ("stop", waiting at most `waitMs`) or when this computer's level is lowered ("lowered"): every
+ *  root this process granted in the person's folders is forgotten, but one a command in flight opens. What is left (a
+ *  command still running, srt-win not confirming, the wait over) is returned and said. */
+export async function forgetWindowsRoots(why: "stop" | "lowered", o: { log?: (line: string) => void; waitMs?: number } = {}): Promise<string[]> {
+  // Every caller's next command draws its roots again.
+  if (why === "lowered") lastRootsOf.clear();
+  if (rootsHere.size === 0) return [];
+  const pass = grantsInTurn(() => forgetRootsHere("all", o.log));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<null>((done) => { timer = setTimeout(() => done(null), o.waitMs ?? 60_000); });
+  const left = await Promise.race([pass, over]).finally(() => clearTimeout(timer));
+  const still = left ?? windowsRootsHere();
+  if (still.length > 0) o.log?.(`[win-fence] ${still.length} write grant(s) of this engine's commands left in place at its ${why === "stop" ? "stop" : "level's drop"}: ${still.slice(0, 5).join(", ")}${still.length > 5 ? ", …" : ""}`);
+  return still;
+}
 /** Rule 3c across a restart (the WS4 reviewer's item 2): srt-win keeps the roots it granted for this user (`user status`,
  *  `persistent_grants.roots`, and `pending` for an absent volume) after the engine that granted them is gone, so the
  *  record is seeded from that list once per process and launcher, before any command's plan is drawn. A seed that
@@ -1100,7 +1167,8 @@ export function winFencedSpawner(o: {
         const personPath = personEnv === null ? [] : personPathFolders(personEnv);
         const droppedRoots: string[] = [];
         const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: homePathFolders(personPath, fence.home),
-          runLater: runLaterFolders(fence.home, runLaterExtras("windows", fence.home)),
+          // This computer's extras only on Windows itself (layout.ts `extrasHere`: a test elsewhere has none).
+          runLater: runLaterFolders(fence.home, process.platform === "win32" ? runLaterExtras("windows", fence.home) : {}),
           homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: personPath }),
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
           // granted, existing or not).
@@ -1191,6 +1259,13 @@ export function winFencedSpawner(o: {
           mark("grant");
           if (grant.code !== 0) return refuse(`srt-win acl grant exited ${grant.code}: ${(grant.stderr || grant.stdout).trim().slice(0, 400)}`);
           for (const x of roots) grantedRoots.set(fold(x), x);
+          // Should-fix c: what this caller's command was given, to be forgotten when no caller's last command holds it.
+          if (r.who.caller.kind !== "peer") {
+            // The person's folders: in the home, outside the MOSS home and the temp folder (the sessions' own folders there
+            // are MOSS's).
+            for (const x of roots) if (winUnder(x, fence.home) && !winUnder(x, fence.mossHome) && !winUnder(x, fence.temp)) rootsHere.set(fold(x), { path: x, deps });
+            lastRootsOf.set(callerKey(r.who.caller), new Set(roots.map(fold)));
+          }
           for (const l of rootGrantListeners) { try { l(roots, r.who.caller); } catch { /* a listener never fails the command */ } }
           // Rule 4: what exists of the fenced set, stamped for this command; past a root's walk budget, the folders it
           // didn't read are denied whole (`existingDeniesOf`). And rule 3c's stray roots, by name.
@@ -1368,7 +1443,12 @@ export function winFencedSpawner(o: {
           // The per-session claims end with the last command of this process (`heldGrants`); the persistent roots stay
           // (only a token carrying a root's capability SID writes there, and only a command whose sandbox names it).
           await grantsInTurn(async () => {
-            if (--heldGrants.inFlight === 0) await deps.exec(sessionRevokeArgs({ launcher: deps.launcher, sid: grantSid, holderPid: process.pid }), { timeoutMs: 120_000 });
+            if (--heldGrants.inFlight === 0) {
+              await deps.exec(sessionRevokeArgs({ launcher: deps.launcher, sid: grantSid, holderPid: process.pid }), { timeoutMs: 120_000 });
+              // Should-fix c: the roots no caller's last command holds, forgotten after this, in turn with the grants
+              // (never awaited: the command's result doesn't wait for it).
+              void grantsInTurn(() => forgetRootsHere("unused", (line) => console.error(line))).catch(() => {});
+            }
           });
           mark("revoke");
           if (process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] ${lease.principal}: ${phases.join(", ")}`);
