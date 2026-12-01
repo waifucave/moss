@@ -157,9 +157,11 @@ function targetSpellings(path: string, cwd: string): string[] {
 export function homeWriteDenial(toolName: string, input: unknown, ctx: { home: string; cwd?: string; own: readonly string[]; protected: readonly string[] }): string | undefined {
   if (!WRITE_CLASS_TOOL_NAMES.has(toolName)) return undefined;
   const homes = spellings(ctx.home);
-  // The own places compared in the file system's own case: folded only on macOS (case-insensitive), so on Linux a
-  // write to `OUTPUTS/s_1` is not the session's own `outputs/s_1`.
-  const fold = process.platform === "darwin";
+  // The allow side (own places, and the protected kinds that get a card instead of a refusal) compared in the file
+  // system's own case: folded only on macOS and Windows (case-insensitive, as `pathKey` does for write roots), so on
+  // Linux a write to `OUTPUTS/s_1` isn't the own `outputs/s_1`, another project's key differing only by case isn't
+  // this session's memory, and `sdk/SKILLS/x` is refused, not carded.
+  const fold = process.platform === "darwin" || process.platform === "win32";
   const exact = (p: string): string[] => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } try { out.add(canonicalizeForWrite(resolve(p))); } catch { /* ditto */ } return [...out]; };
   const own = fold ? ctx.own.flatMap((o) => spellings(o)) : ctx.own.flatMap(exact);
   const ownTargets = (p: string): string[] => {
@@ -170,7 +172,8 @@ export function homeWriteDenial(toolName: string, input: unknown, ctx: { home: s
     return [...out];
   };
   const { dirs, files } = targetsOf(ctx.protected);
-  const prot = [...dirs.flatMap((d) => spellings(d)).map((d) => ({ d, dir: true })), ...files.flatMap((f) => spellings(f)).map((d) => ({ d, dir: false }))];
+  const allowSpell = (p: string): string[] => (process.platform === "darwin" || process.platform === "win32" ? spellings(p) : (() => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } return [...out]; })());
+  const prot = [...dirs.flatMap(allowSpell).map((d) => ({ d, dir: true })), ...files.flatMap(allowSpell).map((d) => ({ d, dir: false }))];
   const under = (t: string, d: string) => t === d || t.startsWith(`${d}/`);
   for (const p of writeTargetPathsIn(input)) {
     for (const t of targetSpellings(p, ctx.cwd ?? "")) {
@@ -178,7 +181,7 @@ export function homeWriteDenial(toolName: string, input: unknown, ctx: { home: s
       if (!homes.some((h) => under(t, h))) continue;
       // Own only when every spelling of the target lies in an own place.
       if (ownTargets(p).every((u) => own.some((o) => under(u, o)))) continue;
-      if (prot.some(({ d, dir }) => (dir ? under(t, d) : t === d))) continue;
+      if (ownTargets(p).every((u) => prot.some(({ d, dir }) => (dir ? under(u, d) : u === d)))) continue;
       const mine = ctx.own.length === 0 ? "nothing" : ctx.own.join(", ");
       return `${toolName} was not run — ${p} is inside MOSS's own folder (${ctx.home}), which this session's tools don't write; there it may write only ${mine}.`;
     }

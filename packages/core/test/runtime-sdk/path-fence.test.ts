@@ -682,3 +682,16 @@ describe("the home fence's own places keep the file system's case", () => {
     expect(decisionOf(await call(hook, "Write", { file_path: join(home, "OUTPUTS", "s_1", "r.md"), content: "x" }))).toBe(process.platform === "darwin" ? "none" : "deny");
   });
 });
+
+describe("the home fence's allow side is case-exact where the file system is (Linux)", () => {
+  test("two project keys differing only by case: the other's memory is refused on Linux; sdk/SKILLS is refused there, carded on macOS", async () => {
+    const person = real("moss-fence-keys-");
+    const home = join(person, ".moss");
+    mkdirSync(join(home, "sdk", "projects", "-x-Proj", "memory"), { recursive: true });
+    const hook = fenceOf({ home, cwd: person, mode: "code", policy: () => "bypass", ownWritePlaces: () => [join(home, "sdk", "projects", "-x-Proj", "memory")] });
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "projects", "-x-Proj", "memory", "MEMORY.md"), content: "x" }))).toBe("none");
+    const linux = process.platform === "linux";
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "projects", "-x-proj", "memory", "MEMORY.md"), content: "x" }))).toBe(linux ? "deny" : "none");
+    expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "SKILLS", "x", "SKILL.md"), content: "x" }))).toBe(linux ? "deny" : "ask");
+  });
+});
