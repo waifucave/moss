@@ -42,7 +42,7 @@ function stowHome(o: { loop?: boolean } = {}) {
   symlinkSync(at("viaLink", "d", "profile"), at(".profile"));
   if (o.loop === true) symlinkSync(at(".tmux.conf"), at(".tmux.conf")); // a loop (its own rows: on Linux it once refused every command in the home)
   const fence = new MossFence({ os: here, home, mossHome: at(".moss"), temp: at("tmp") });
-  const spawner = fencedSpawner({ fence });
+  const spawner = fencedSpawner({ fence, ...(sandboxMode === undefined ? {} : { sandboxMode }) });
   const run = (command: string): Promise<FencedRunResult> => spawner.run({
     command, cwd: at("project"), env: { PATH: "/usr/bin:/bin", HOME: home }, timeoutMs: BOUND_MS,
     who: { caller: { kind: "session", sessionId: "c1", sessionKind: "coding" } },
@@ -243,7 +243,7 @@ describe("a link loop or a chain past the walk's bound (40 links): held under it
 
 
 /** A throwaway home on the real OS, set up by `prepare`, for the rows that measure what a hold freezes. */
-function homeWith(prepare: (at: (...p: string[]) => string) => void) {
+function homeWith(prepare: (at: (...p: string[]) => string) => void, sandboxMode?: "names" | "placeholders") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-held-freeze-")));
   const home = join(root, "home");
   const at = (...p: string[]) => join(home, ...p);
@@ -570,5 +570,30 @@ describe.skipIf(!linuxBwrap)("linux: the path-swap race is lost by the attacker,
     console.log(`HELD-TMPFILE linux: ${out.replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 300)}`);
     expect(out).toContain("planted False");
     expect(existsSync(h.at(".julia", "config", "startup.jl"))).toBe(false);
+  }, slow);
+});
+
+// mq-18, Linux: the older mode stays and is kept exercised: forced on a kernel that has the new one, it makes the placeholders as before (and the names mode makes none).
+describe.skipIf(!linuxBwrap)("linux: the older placeholder mode, forced, still makes its empty folders and files", () => {
+  test("placeholders mode: a command leaves the tip's empty folders and files; names mode leaves none", async () => {
+    const list = (dir: string, rel = ""): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const r = rel === "" ? e.name : `${rel}/${e.name}`;
+      return e.name === ".moss" ? [] : e.isDirectory() ? [`${r}/`, ...list(join(dir, e.name), r)] : [r];
+    });
+    const made = async (mode: "names" | "placeholders"): Promise<string[]> => {
+      const h = homeWith(() => {}, mode);
+      if (!h.spawner.available) return ["(no sandbox)"];
+      const before = new Set(list(h.home));
+      const r = await h.run(`echo ok > '${h.at("project", "made.txt")}'`);
+      expect(wrote(r)).toBe(true);
+      return list(h.home).filter((x) => !before.has(x) && x !== "project/made.txt" && !isTooling(x));
+    };
+    const old = await made("placeholders");
+    const names = await made("names");
+    console.log(`HELD-MODES linux: placeholders mode made ${old.length} names, names mode made ${names.length}`);
+    if (old[0] === "(no sandbox)") return;
+    expect(old).toContain(".bashrc");
+    expect(old).toContain(".oh-my-zsh/");
+    expect(names).toEqual([]);
   }, slow);
 });
