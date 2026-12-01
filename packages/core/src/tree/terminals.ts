@@ -342,6 +342,8 @@ const CANCELLED_PASTES_KEPT = 16;
 const PeerWrite = z.object({ terminalId: TerminalId, data: z.string().max(TERMINAL_WRITE_MAX), paste: z.boolean().optional(), pasteId: PasteId.optional(), session: SessionId.optional(), ...Fence });
 const PeerResize = z.object({ terminalId: TerminalId, cols: z.number().int().min(2).max(1000), rows: z.number().int().min(1).max(1000), session: SessionId.optional(), ...Fence });
 const PeerClose = z.object({ terminalId: TerminalId, session: SessionId.optional(), ...Fence });
+/** A paste's cancel carries no fencing token (unlike every other terminal call): it can only take a card down, never act,
+ *  and it is checked against the terminal's owner (device and session). */
 const PeerCancelPaste = z.object({ terminalId: TerminalId, pasteId: PasteId.optional(), session: SessionId.optional() });
 
 /** The most terminals one other computer keeps open here. */
