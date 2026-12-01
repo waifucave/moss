@@ -157,6 +157,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
         // doubt. It gets no place (nothing is recorded), the engine says so in the log and to the person, and the host stays running.
         log(`[host] a host.ready from pid ${conn.peerPid ?? "?"} could not be confirmed: ${image.why}`);
         try { deps.hostUnconfirmed?.(image.why); } catch { /* the notice is best effort */ }
+        deps.supervisor.unconfirmed();
         throw new MossRpcError(MOSS_ERR.HOST_UNCONFIRMED, "the engine could not confirm this program is the installed host");
       }
       if (image !== undefined && !image.ok) {

@@ -72,3 +72,17 @@ test("a host that says ready starts the count over: crashes after a ready keep r
   expect(world.starts.length).toBe(HOST_START_ATTEMPTS * 2 + 1);
   expect(host.status().gaveUp).toBeUndefined();
 });
+
+test("a host whose program the engine could not confirm: no further start for this run, none counted as a crash, a poke does not start one", async () => {
+  const clock = new FakeClock();
+  const world = new FakeHostWorld();
+  world.app = app;
+  const host = new EngineHostSupervisor({ clock, world });
+  expect(await host.boot()).toBe("started");
+  host.unconfirmed();
+  expect(host.status()).toMatchObject({ state: "absent", gaveUp: true });
+  clock.advance(10 * 60_000);
+  host.poke();
+  expect(world.starts).toHaveLength(1);
+  expect(host.status().crashes).toBe(0);
+});

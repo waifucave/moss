@@ -176,7 +176,11 @@ describe("a host.ready is the installed host's own program", () => {
     if (os === "darwin") return;
     const { exe, home } = install();
     const hostPid = await run(exe);
-    const supervisor = new EngineHostSupervisor({ clock: new FakeClock(), world: new FakeHostWorld() });
+    const clock = new FakeClock(), world = new FakeHostWorld();
+    world.app = { record: 1, program: "code", bundlePath: "/x", release: "1.111.1", carries: { engine: true, host: true }, seenAt: 1 };
+    const supervisor = new EngineHostSupervisor({ clock, world });
+    await supervisor.boot(); // a start is under way: the host that comes up says ready
+    const startsBefore = world.starts.length;
     const ask = async () => ({ ok: true });
     const told: string[] = [], ended: number[] = [];
     const door = hostDoor({
@@ -190,6 +194,11 @@ describe("a host.ready is the installed host's own program", () => {
     const ready = { release: "1.111.1", bundlePath: "/x", safeMode: false, parts: { surfaces: 1, background: 0, tabs: [] } };
     await expect(Promise.resolve().then(() => door.handlers["host.ready"]!(conn, ready))).rejects.toThrow("could not confirm");
     expect(told).toEqual(["no installed host is known to compare with"]);
+    // The supervisor stops trying at once for this run: no further start, however long it waits, and nothing counted as a crash.
+    expect(supervisor.status()).toMatchObject({ state: "absent", gaveUp: true });
+    clock.advance(10 * 60_000);
+    expect(world.starts).toHaveLength(startsBefore);
+    expect(supervisor.status().crashes).toBe(0);
     expect(ended).toEqual([]);
     expect(door.hostConn()).toBeUndefined();
   }, 30_000);

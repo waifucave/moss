@@ -203,6 +203,20 @@ export class EngineHostSupervisor implements HostSupervisor {
     if (this.#wanted && this.#status.state === "absent" && this.#status.gaveUp !== true) this.#start(false);
   }
 
+  /** The door could not confirm the host's program (`host.ready` answered HOST_UNCONFIRMED): the cause does not change by starting the same
+   *  program again, and each try is one more process and several seconds before the person hears anything. No further start attempt is made
+   *  (none counted toward the crash limit) for this engine run; the next engine start looks again (the person's apps write their records
+   *  when they open, which the notice tells them to do). */
+  unconfirmed(): void {
+    this.#endGrace();
+    this.#cancelRestart();
+    this.#disarm();
+    this.#cancelRecheck();
+    this.#onPurpose = undefined;
+    this.#log("[host] the engine could not confirm the host's program: it starts no more hosts in this run");
+    this.#set({ state: "absent", gaveUp: true }, ["pid"]);
+  }
+
   /** Stops the timers (the engine is stopping); the host itself is the caller's to stop. */
   dispose(): void {
     this.#endGrace();
