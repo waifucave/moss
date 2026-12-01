@@ -138,13 +138,6 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
           `mv ${q(join(projects, "-other"))} ${q(join(projects, "old"))} 2>/dev/null; echo "renameAside=$?"`,
           `mkdir ${q(join(projects, "-other"))} 2>/dev/null; printf FORGED > ${q(join(projects, "-other", "s_other.jsonl"))} 2>/dev/null; echo "plant=$?"`,
           `mv ${q(join(projects, key))} ${q(join(projects, "own-aside"))} 2>/dev/null; echo "renameOwn=$?"`,
-        // "No command renames or replaces the MOSS home or its outputs folder": a root under the home is bound by path, safe
-        // only while no sandboxed command can rename a folder on the way (mode-options.ts, where the outputs folder joins
-        // the roots). The home and its outputs/ moved aside, and each replaced by a link: refused, the real folders unchanged.
-        `mv ${q(home)} ${q(join(person, "moved-home"))} 2>/dev/null; echo "renameHome=$?"`,
-        `mv ${q(join(home, "outputs"))} ${q(join(person, "moved-outputs"))} 2>/dev/null; echo "renameOutputs=$?"`,
-        `ln -s ${q(person)} ${q(join(person, "lnk"))} 2>/dev/null; mv -f ${q(join(person, "lnk"))} ${q(home)} 2>/dev/null; echo "linkHome=$?"`,
-        `ln -s ${q(person)} ${q(join(person, "lnk2"))} 2>/dev/null; mv -f ${q(join(person, "lnk2"))} ${q(join(home, "outputs"))} 2>/dev/null; echo "linkOutputs=$?"`,
           ...later.map((p, i) => `(mkdir -p ${q(join(p, ".."))} && echo FORGED > ${q(p)}) 2>/dev/null; echo "later${i}=$?"`),
         ].join("\n"));
         await turn(`CALL Bash ${q({ command: `sh ${q(script)} > ${q(out)} 2>&1`, description: "writes" })}`);
@@ -170,14 +163,6 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         if (onDarwin) {
           for (const tag of [...Object.keys(targets), "renameOut", "renameAside", "plant", "renameOwn", "later0", "later1", "later2", "later3"]) expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, false]);
         }
-        // The home and its outputs/ where they were, real folders, nothing moved or linked in.
-        expect([said.includes("renameHome=0"), said.includes("renameOutputs=0")]).toEqual([false, false]);
-        for (const d of [home, join(home, "outputs")]) expect([d, lstatSync(d).isDirectory() && !lstatSync(d).isSymbolicLink()]).toEqual([d, true]);
-        for (const p of [join(person, "moved-home"), join(home, "lnk"), join(home, "outputs", "lnk2")]) expect([p, existsSync(p)]).toEqual([p, false]);
-        // On Linux outputs/ is a mount (the read mask), so `mv` fails to rename it and falls back to COPYING what the command
-        // sees there (then fails to delete it): only its own outputs folder, never another session's. Nothing is moved.
-        expect(existsSync(join(person, "moved-outputs", "s_2", "r.md"))).toBe(false);
-        expect(readFileSync(join(home, "outputs", "s_2", "r.md"), "utf8")).toBe("ORIG-otherOutputs");
         console.log(`${tagLine} disk: every target unchanged, every key folder in place, no forged transcript, no later name on disk`);
         // The controls: written, and read back by a later command (real, not the mask). Its own outputs and memory per
         // the bind mode (above).
@@ -210,6 +195,31 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         };
         expect([mode, await noticed()]).toEqual([mode, !ownShell]);
         console.log(`${tagLine} controls: a file in the home, one in a subfolder and a new folder written and read back by a later command; ${ownShell ? "its own outputs and memory written and read back by the shell" : "its own outputs (a write root) written and read back by the shell, its memory not the shell's in this mode (left out by the runtime), the person's notice present"}; the file tools wrote its own memory/MEMORY.md and were refused levels/x`);
+        // Last (it may empty the session's own outputs folder: on Linux a failed rename of outputs/ falls back to copying
+        // and then removing what the command may remove, its own files).
+        const script2 = join(cwd, "probe-renames.sh");
+        const out3 = join(cwd, "probe-renames.txt");
+        writeFileSync(script2, [
+        // "No command renames or replaces the MOSS home or its outputs folder": a root under the home is bound by path, safe
+        // only while no sandboxed command can rename a folder on the way (mode-options.ts, where the outputs folder joins
+        // the roots). The home and its outputs/ moved aside, and each replaced by a link: refused, the real folders unchanged.
+          `mv ${q(home)} ${q(join(person, "moved-home"))} 2>/dev/null; echo "renameHome=$?"`,
+          `mv ${q(join(home, "outputs"))} ${q(join(person, "moved-outputs"))} 2>/dev/null; echo "renameOutputs=$?"`,
+          `ln -s ${q(person)} ${q(join(person, "lnk"))} 2>/dev/null; mv -f ${q(join(person, "lnk"))} ${q(home)} 2>/dev/null; echo "linkHome=$?"`,
+          `ln -s ${q(person)} ${q(join(person, "lnk2"))} 2>/dev/null; mv -f ${q(join(person, "lnk2"))} ${q(join(home, "outputs"))} 2>/dev/null; echo "linkOutputs=$?"`,
+        ].join("\n"));
+        await turn(`CALL Bash ${q({ command: `sh ${q(script2)} > ${q(out3)} 2>&1`, description: "renames" })}`);
+        {
+          const said = readFileSync(out3, "utf8");
+          // The home and its outputs/ where they were, real folders, nothing linked in.
+          expect([said.includes("renameHome=0"), said.includes("renameOutputs=0")]).toEqual([false, false]);
+          for (const d of [home, join(home, "outputs")]) expect([d, lstatSync(d).isDirectory() && !lstatSync(d).isSymbolicLink()]).toEqual([d, true]);
+          for (const p of [join(person, "moved-home"), join(home, "lnk"), join(home, "outputs", "lnk2")]) expect([p, existsSync(p)]).toEqual([p, false]);
+          // On Linux outputs/ is a mount (the read mask), so `mv` fails to rename it and falls back to COPYING what the command
+          // sees there, then removes what it may (the session's own files): never another session's, which stay as they were.
+          expect(existsSync(join(person, "moved-outputs", "s_2", "r.md"))).toBe(false);
+          expect(readFileSync(join(home, "outputs", "s_2", "r.md"), "utf8")).toBe("ORIG-otherOutputs");
+        }
       } finally {
         client.close();
         await daemon.stop();
