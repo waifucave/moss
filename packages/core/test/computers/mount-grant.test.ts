@@ -10,6 +10,7 @@ import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floo
 import type { PeerReviewer } from "../../src/tree/judge";
 import { MountGrants, MOUNT_GRANT_MAX_MS } from "../../src/tree/mount-grants";
 import { RemoteHolder } from "../../src/tree/remote";
+import { darwinTest } from "../helpers/darwin-only";
 import type { ToolExecutor } from "../../src/tree/service";
 import { answersFor, makePhone } from "../tree/answer-support";
 import { Cluster } from "../tree/cluster-support";
@@ -144,8 +145,7 @@ describe("a mount's write grant, settled once on the holder", () => {
 });
 
 describe("a mixed-case request against a grant (macOS, a case-insensitive volume)", () => {
-  test("a request spelled `App` and `APP/A.TXT` against a grant for `app` passes: the holder resolves to the volume's own spelling first", async () => {
-    if (process.platform !== "darwin") return;
+  darwinTest("a request spelled `App` and `APP/A.TXT` against a grant for `app` passes: the holder resolves to the volume's own spelling first", async () => {
     const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
     if (!w) return;
     const { holder, call } = w.remote();
