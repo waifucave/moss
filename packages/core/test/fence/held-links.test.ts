@@ -50,8 +50,17 @@ function stowHome(o: { loop?: boolean } = {}) {
 }
 
 /** The command ran and failed (never a timeout or a refusal to start, which a "denied" assertion must not count). */
-const denied = (r: FencedRunResult) => r.kind === "exited" && r.code !== 0;
-const wrote = (r: FencedRunResult) => r.kind === "exited" && r.code === 0;
+const said = (r: FencedRunResult) => (r.kind === "exited" ? `exited ${r.code}: ${`${r.stdout}${r.stderr}`.trim().slice(0, 300)}` : r.kind === "refused" ? `refused: ${r.reason}` : r.kind);
+const denied = (r: FencedRunResult) => {
+  const ok = r.kind === "exited" && r.code !== 0;
+  if (!ok) console.log(`HELD-LINK-RESULT ${here}: not denied (${said(r)})`); // what the command got, when the row is about to fail
+  return ok;
+};
+const wrote = (r: FencedRunResult) => {
+  const ok = r.kind === "exited" && r.code === 0;
+  if (!ok) console.log(`HELD-LINK-RESULT ${here}: did not write (${said(r)})`);
+  return ok;
+};
 const slow = 180_000;
 
 describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, under the fence's sandbox on the real OS`, () => {

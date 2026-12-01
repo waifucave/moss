@@ -1,7 +1,7 @@
 // Row (c), second profile (lane MQ, mq-17): does `defaults write` from a coding session's sandboxed command, through the REAL agent runtime's sandbox
 // (the embedded runtime MOSS drives sessions with, given the daemon's own fence `sandboxConfigFor`: the widest, home-writable level), land in the
 // test user's real ~/Library/Preferences (cfprefsd writes the plist itself)? Dummy domains only, a CI runner only (a throwaway user): never on a
-// person's own Mac. Reported as `HELD-DEFAULTS runtime ...`, not asserted: if it lands, the fix belongs in the agent runtime. The fence's own profile
+// person's own Mac. Reported as `HELD-DEFAULTS runtime ...`; asserted refused (run 46563101459 measured it refused): if it ever lands, the fix belongs in the agent runtime. The fence's own profile
 // (deny default) is the other row, in run-later-list.test.ts.
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -56,7 +56,8 @@ describeWithEmbeddedRuntime("macos: defaults write through the real runtime's sa
       for await (const m of q) if ((m as { type?: string }).type === "result") break;
       const said = existsSync(out) ? readFileSync(out, "utf8").trim().slice(0, 300) : "(the command left no output)";
       console.log(`HELD-DEFAULTS runtime macos: ${JSON.stringify(said)}; domain A landed in the real preferences: ${landed(dom1)}; domain B (a second dummy): ${landed(dom2)}`);
-      expect(typeof said).toBe("string");
+      // Measured on the runners (run 46563101459): refused for both domains ("Could not write domain …"). It must stay refused.
+      expect([landed(dom1), landed(dom2)]).toEqual([false, false]);
     } finally {
       for (const d of [dom1, dom2]) Bun.spawnSync(["/usr/bin/defaults", "delete", d]);
       await fake.close();

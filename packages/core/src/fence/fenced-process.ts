@@ -6,6 +6,7 @@
 //            (AppArmor's restriction on Ubuntu without bwrap's profile) the door says so and refuses
 //   Windows  a pool principal through the pinned srt-win launcher (`win-fenced.ts`); without `moss-core sandbox setup`
 //            the door says so and refuses
+import { linksOnTheWay } from "./canonical";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
@@ -271,8 +272,17 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const supervisedFiles = [...loginStartUnsafeFiles(o.fence.home, "linux"), ...selfUpdateFiles(o.fence.mossHome, "linux"), ...loadDenies,
             ...agentConfigFiles(o.fence.home, "linux")];
           try {
-            for (const d of [...loginDirs, ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux")]) mkdirNoLinks(d);
-            for (const f of loginSafe) ensureEmptyFile(f);
+            // A place with a link on the way (a stow-managed `~/.vim`, `~/.config/git`) is the user's own: left alone, never made through the link. The fence holds
+            // it by its canonical path and every hop (`holdLinks`), so the run goes on; before, one such link refused EVERY command here.
+            const made = (path: string, make: () => void): void => {
+              try { make(); } catch (e) {
+                let linked = false;
+                try { linked = linksOnTheWay(path).length > 0; } catch { linked = true; }
+                if (!linked) throw e;
+              }
+            };
+            for (const d of [...loginDirs, ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux")]) made(d, () => mkdirNoLinks(d));
+            for (const f of loginSafe) made(f, () => ensureEmptyFile(f));
           } catch (e) {
             return { kind: "refused", reason: `a fenced process can't be started here: a login-start place can't be made (${e instanceof Error ? e.message : String(e)})` };
           }

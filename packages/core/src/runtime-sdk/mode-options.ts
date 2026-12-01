@@ -5,6 +5,7 @@ import { pluginLoadFoldersOf } from "./plugin-load-folders";
 import { agentConfigPaths, autoRunPaths, pluginLoadDenies } from "../contracts/fence";
 import { runLaterExtras } from "../fence/run-later";
 import { linksOnTheWay } from "../fence/canonical";
+import { linkHoldGlob } from "../fence/sandbox-settings";
 import { makeHolderFolders } from "../fence/holder-folders";
 import { underTest } from "../auth/test-isolation";
 import type {
@@ -991,8 +992,7 @@ export function persistenceLinkHolds(userHome: string = homedir()): string[] {
     try { links = linksOnTheWay(p); } catch { continue; }
     for (const l of links) {
       if (!l.startsWith(home)) continue; // outside the home (a /nix/store link): nothing to hold
-      const name = basename(l);
-      out.add(join(dirname(l), `${name.slice(0, -1)}?`));
+      out.add(linkHoldGlob(l));
     }
   }
   return [...out];

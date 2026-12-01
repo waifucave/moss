@@ -283,6 +283,9 @@ darwinDescribe("macos: defaults write from inside the sandbox (CI runners only)"
     const landed = (d: string) => existsSync(join(real, `${d}.plist`)) || Bun.spawnSync(["/usr/bin/defaults", "read", d, "k"]).exitCode === 0;
     console.log(`HELD-DEFAULTS macos: domain A write ${r1.kind === "exited" ? r1.stdout.trim() + " " + r1.stderr.trim().slice(0, 120) : r1.kind}; landed in the real preferences: ${landed(dom1)}`);
     console.log(`HELD-DEFAULTS macos: domain B (another app's, a second dummy) ${r2.kind === "exited" ? r2.stdout.trim() + " " + r2.stderr.trim().slice(0, 120) : r2.kind}; landed: ${landed(dom2)}`);
+    const landedBoth = [landed(dom1), landed(dom2)];
     for (const d of [dom1, dom2]) Bun.spawnSync(["/usr/bin/defaults", "delete", d]);
+    // Measured on the runners (run 46563101459): the write is refused here, for both domains. It must stay refused.
+    expect(landedBoth).toEqual([false, false]);
   }, 120_000);
 });
