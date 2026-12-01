@@ -125,6 +125,9 @@ export interface DaemonLinksInput {
   dispatch(method: string, params: unknown, caller: Extract<Caller, { kind: "peer" }>, role: Extract<MossRole, "remote" | "web">): Promise<unknown>;
   /** The MOSS server and its tokens, for paired phones' and browsers' connections over their links. */
   clients?: { server: MossRemoteClientsOptions["server"]; tokens: MossRemoteClientsOptions["tokens"] };
+  /** Settles once the engine's parts are up: until then a paired computer's call to what they serve is told "still
+   *  starting" (`LinkTransportOptions.startingUntil`), from the transport's first moment. */
+  startingUntil?: Promise<unknown>;
   /** The MOSS server's lane handlers, filled in once the links are up. */
   handlers: Record<string, MossHandler>;
   /** Opens a sensitive change's card (lane C's broker, `brokerCardOpener`); `refuseUntilBroker` until C-M3. */
@@ -222,6 +225,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
     ...(driver !== undefined ? { driver } : {}),
     ...(input.updateGate ? { updateGate: input.updateGate } : {}),
     openCard,
+    ...(input.startingUntil ? { transport: { startingUntil: input.startingUntil } } : {}),
     ...(input.onRegistry ? { onRegistry: input.onRegistry } : {}),
     ...(input.programKeys ? { programKeys: input.programKeys } : {}),
     ...(input.memoryMailbox ? { memory: { mailbox: input.memoryMailbox } } : {}),

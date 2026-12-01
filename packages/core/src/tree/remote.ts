@@ -56,6 +56,8 @@ interface RemoteWatch {
   /** The holder's id for it, while subscribed. */
   id?: string;
   closed: boolean;
+  /** A subscription is being asked for now. */
+  subscribing?: boolean;
 }
 
 export class RemoteHolder implements Holder {
@@ -65,6 +67,7 @@ export class RemoteHolder implements Holder {
   readonly #watches = new Set<RemoteWatch>();
   #offNotify: Unsubscribe | null = null;
   #offLink: Unsubscribe | null = null;
+  #offHello: Unsubscribe | null = null;
   #wasUp = true;
 
   readonly #ask: AnswerAsker | undefined;
@@ -86,7 +89,8 @@ export class RemoteHolder implements Holder {
     this.#watches.clear();
     this.#offNotify?.();
     this.#offLink?.();
-    this.#offNotify = this.#offLink = null;
+    this.#offHello?.();
+    this.#offNotify = this.#offLink = this.#offHello = null;
   }
 
   async watch(path: string, call: HolderCall, fn: (e: TreeWatchEvent) => void): Promise<Unsubscribe> {
@@ -129,10 +133,23 @@ export class RemoteHolder implements Holder {
       }
       if (this.#wasUp) return;
       this.#wasUp = true;
-      for (const w of [...this.#watches]) {
-        void this.#subscribe(w).then(() => { if (!w.closed) w.fn({ type: "resync" }); }, () => { if (!w.closed) w.fn({ type: "resync" }); });
-      }
+      for (const w of [...this.#watches]) this.#again(w);
     });
+    // The link comes up before the other computer's folder tree does (its engine restarting: its links start before
+    // its computer node), so a subscription asked for at the link-up can be turned away ("still starting"). Its
+    // computer node says hello once it is up: a watch left without a subscription asks again then.
+    this.#offHello = this.#transport.onNotify("computer.hello", (_params, from) => {
+      if (from !== this.#device) return;
+      for (const w of [...this.#watches]) if (w.id === undefined) this.#again(w);
+    });
+  }
+
+  /** Subscribes a watch again, once at a time, and tells it to resync either way (what changed meanwhile was never reported). */
+  #again(w: RemoteWatch): void {
+    if (w.closed || w.subscribing === true) return;
+    w.subscribing = true;
+    const done = () => { w.subscribing = false; if (!w.closed) w.fn({ type: "resync" }); };
+    void this.#subscribe(w).then(done, done);
   }
 
   /** `ask`: a change's caller, for the card when the holder needs the user's answer; reads and watches never ask. */

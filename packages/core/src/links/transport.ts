@@ -75,6 +75,10 @@ export interface LinkTransportOptions {
   relayLabel?: (url: string) => string | undefined;
   dialTimeoutMs?: number;
   failFastMs?: number;
+  /** Settles once this engine's parts (its computer node, the bots, the agents) are up: until then a call to a method
+   *  nothing serves yet is answered "still starting" (`startingUntil`). Given at construction, so no call that comes
+   *  before the links are handed over is told anything else. */
+  startingUntil?: Promise<unknown>;
   /** The probe interval and idle timeout of every link but a direct one between two computers (a phone's, a browser's, a
    *  relay-carried one): `timings.ts`'s LEGACY pair. A test naming them names them for every link. */
   keepaliveMs?: number;
@@ -150,6 +154,7 @@ export class MossLinkTransport implements LinkTransport {
 
   constructor(opts: LinkTransportOptions) {
     this.self = opts.self;
+    if (opts.startingUntil !== undefined) this.startingUntil(opts.startingUntil);
     this.#o = {
       planner: ONE_DIAL, features: [], ...DEFAULTS, ...opts,
     } as ResolvedLinkOptions;

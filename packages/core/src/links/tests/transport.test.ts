@@ -68,9 +68,9 @@ describe("MossLinkTransport, the conformance cases", () => {
   });
 
   test("while this engine's parts start, a method no part serves yet answers a retryable 'still starting'; served methods answer; after, not_found again", async () => {
-    const c = await cluster(["a", "b"]);
     let partsUp: (v?: unknown) => void = () => {};
-    c.t("b").startingUntil(new Promise((r) => { partsUp = r; }));
+    // Given at construction (the daemon's way, through startDaemonLinks): no call before the links are handed over hears anything else.
+    const c = await cluster(["a", "b"], { clock: new SystemClock(), perDevice: { b: { startingUntil: new Promise((r) => { partsUp = r; }) } } });
     c.t("b").handle("peer.call", () => "served before the parts");
     const link = await c.t("a").connect(c.id("b"));
     // The folder tree's call, a terminal's, an agent's: "busy", saying the computer is starting, never "serves no" or a device id.
