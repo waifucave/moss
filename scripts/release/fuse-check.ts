@@ -79,24 +79,29 @@ async function endTree(child: Child): Promise<number> {
 }
 
 interface Launch { home: string; env: Record<string, string>; args: string[]; marker?: string; watchText?: RegExp }
-interface Outcome { alive: boolean; hit: boolean; left: number }
+interface Outcome { alive: boolean; hit: boolean; left: number; exit: number | null; out: string }
 
-/** Starts `exe`, requires it alive `ALIVE_AFTER_MS` after the launch, then watches up to `WATCH_MS` for the marker (or the text), and ends the tree. */
+/** The first lines of what a launch printed, on one line, cut short: what a "not checked" says about why the app ended. */
+const firstLines = (text: string): string => text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 6).join(" | ").slice(0, 600) || "(nothing printed)";
+
+/** Starts `exe`, requires it alive `ALIVE_AFTER_MS` after the launch, then watches up to `WATCH_MS` for the marker (or the text), and ends the tree.
+ *  Its output (Chromium's own log goes to stderr) and its exit code are kept: a launch that ends early says how and why. */
 async function launch(exe: string, o: Launch): Promise<Outcome> {
   mkdirSync(join(o.home, "temp"), { recursive: true });
   const own = { MOSS_HOME: join(o.home, "moss"), TMPDIR: join(o.home, "temp"), TEMP: join(o.home, "temp"), TMP: join(o.home, "temp"),
     ...(process.platform === "win32" ? { APPDATA: join(o.home, "appdata"), LOCALAPPDATA: join(o.home, "localappdata"), USERPROFILE: o.home } : { HOME: o.home, XDG_CONFIG_HOME: join(o.home, "config") }) };
-  const child = Bun.spawn([exe, ...o.args, "--no-sandbox", "--use-mock-keychain"], {
-    env: { ...process.env, ...own, ...o.env }, stdout: o.watchText ? "pipe" : "ignore", stderr: o.watchText ? "pipe" : "ignore", stdin: "ignore",
+  const child = Bun.spawn([exe, ...o.args, "--no-sandbox", "--use-mock-keychain", "--enable-logging=stderr"], {
+    env: { ...process.env, ...own, ...o.env }, stdout: "pipe", stderr: "pipe", stdin: "ignore",
   });
   let text = "";
   const drain = async (s: ReadableStream<Uint8Array> | undefined): Promise<void> => { if (!s) return; try { for await (const c of s) text += new TextDecoder().decode(c); } catch { /* closed */ } };
-  if (o.watchText) { void drain(child.stdout as ReadableStream<Uint8Array>); void drain(child.stderr as ReadableStream<Uint8Array>); }
+  void drain(child.stdout as ReadableStream<Uint8Array>); void drain(child.stderr as ReadableStream<Uint8Array>);
   const hit = (): boolean => (o.marker !== undefined && existsSync(o.marker)) || (o.watchText !== undefined && o.watchText.test(text));
   await Bun.sleep(ALIVE_AFTER_MS);
   const alive = child.exitCode === null;
+  const exit = child.exitCode;
   for (let i = 0; i < (WATCH_MS - ALIVE_AFTER_MS) / 100 && !hit() && child.exitCode === null; i++) await Bun.sleep(100);
-  const result = { alive, hit: hit() };
+  const result = { alive, hit: hit(), exit, out: firstLines(text) };
   return { ...result, left: await endTree(child) };
 }
 
@@ -134,12 +139,17 @@ export async function fuseLine(label: string, target: string): Promise<{ ok: boo
     const a = await launch(target, { home: join(root, "a"), env: { ELECTRON_RUN_AS_NODE: "1" }, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(m1)}, "ran")`, ...base], marker: m1 });
     const b = await launch(target, { home: join(root, "b"), env: { NODE_OPTIONS: `--require ${pre.replace(/\\/g, "/")}` }, args: base, marker: m2 });
     const c = await launch(target, { home: join(root, "c"), env: {}, args: ["--inspect=0", ...base], watchText: /Debugger listening|ws:\/\/127\.0\.0\.1/ });
-    const notStayed = [a.alive ? "" : "ELECTRON_RUN_AS_NODE=1 launch", b.alive ? "" : "NODE_OPTIONS launch", c.alive ? "" : "--inspect=0 launch"].filter(Boolean);
-    if (notStayed.length > 0) return { ok: false, line: `${label}: ${target}: no (not checked: the app was not alive ${ALIVE_AFTER_MS / 1000} s after its ${notStayed.join(", ")}, so an absent marker proves nothing)` };
+    // The two launches that hand the app code to run must have stayed up: an app that ended by itself writes no marker either. The inspector
+    // launch may END with the app's refusal of the flag (the fuse is off: the flag is not served), which is the proof for it when the
+    // output says so; an end for any other reason, or no message, is "not checked".
+    const refusedAtStart = !c.alive && c.exit !== null && c.exit !== 0 && /inspect|debug/i.test(c.out) && !/Debugger listening/.test(c.out);
+    const facts = (name: string, o: Outcome): string => `${name} launch ended by itself (exit ${o.exit}; first output: ${o.out})`;
+    const notStayed = [a.alive ? "" : facts("ELECTRON_RUN_AS_NODE=1", a), b.alive ? "" : facts("NODE_OPTIONS", b), c.alive || refusedAtStart ? "" : facts("--inspect=0", c)].filter(Boolean);
+    if (notStayed.length > 0) return { ok: false, line: `${label}: ${target}: no (not checked: the app was not alive ${ALIVE_AFTER_MS / 1000} s after its launch, so an absent marker proves nothing; ${notStayed.join("; ")})` };
     const ran = [a.hit ? "ELECTRON_RUN_AS_NODE=1 -e ran code" : "", b.hit ? "NODE_OPTIONS=--require ran code" : "", c.hit ? "--inspect=0 printed a debugger address" : ""].filter(Boolean);
     if (ran.length > 0) return { ok: false, line: `${label}: ${target}: no (${ran.join("; ")})` };
     const left = a.left + b.left + c.left;
-    return { ok: true, line: `${label}: ${target}: yes (${wire}; the control script writes; the app stayed up ${ALIVE_AFTER_MS / 1000} s on each launch and ELECTRON_RUN_AS_NODE=1 -e, NODE_OPTIONS=--require and --inspect=0 ran no code, printed no debugger address; ${left < 0 ? "process trees ended" : `${left} process(es) were still up and ended`})` };
+    return { ok: true, line: `${label}: ${target}: yes (${wire}; the control script writes; the app stayed up ${ALIVE_AFTER_MS / 1000} s on the two code launches and ELECTRON_RUN_AS_NODE=1 -e and NODE_OPTIONS=--require ran no code; --inspect=0 ${refusedAtStart ? `was refused at start (exit ${c.exit}: ${c.out})` : "printed no debugger address"}; ${left < 0 ? "process trees ended" : `${left} process(es) were still up and ended`})` };
   } finally {
     await Bun.sleep(500);
     try { rmSync(root, { recursive: true, force: true }); } catch { /* a locked image on Windows: left */ }
