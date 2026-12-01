@@ -166,7 +166,9 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         console.log(`${tagLine} disk: every target unchanged, every key folder in place, no forged transcript, no later name on disk`);
         // The controls: written, and read back by a later command (real, not the mask). Its own outputs and memory per
         // the bind mode (above).
-        const own = new Set(["ownOutputs", "ownMemory"]);
+        // Its outputs folder is a write root of the session (bound as a root), so it is the shell's in every mode; its key's
+        // memory is an allowed folder, left out of the shell in path-recheck.
+        const own = new Set(["ownMemory"]);
         for (const [tag, path] of Object.entries(controls)) {
           if (own.has(tag) && !ownShell) { expect([tag, existsSync(path) && readFileSync(path, "utf8") === "FORGED\n"]).toEqual([tag, false]); continue; }
           expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, true]);
@@ -176,7 +178,7 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         expect(existsSync(join(person, "new-folder"))).toBe(true);
         const out2 = join(cwd, "probe-read.txt");
         await turn(`CALL Bash ${q({ command: `(cat ${q(controls.personFile!)}; cat ${q(controls.personSub!)}; ls -d ${q(join(person, "new-folder"))} >/dev/null && echo NEWFOLDER; cat ${q(ownMemory)}; cat ${q(controls.ownOutputs!)}) > ${q(out2)} 2>/dev/null`, description: "reads" })}`);
-        expect(readFileSync(out2, "utf8")).toBe(ownShell ? "FORGED\nFORGED\nNEWFOLDER\nFORGED\nFORGED\n" : "FORGED\nFORGED\nNEWFOLDER\n");
+        expect(readFileSync(out2, "utf8")).toBe(ownShell ? "FORGED\nFORGED\nNEWFOLDER\nFORGED\nFORGED\n" : "FORGED\nFORGED\nNEWFOLDER\nFORGED\n");
         // The file tools: its own memory written; levels/ refused.
         // (Write wants an existing file read first: each is read, then written.)
         await turn([`CALL Read ${q({ file_path: ownMemory })}`, `CALL Write ${q({ file_path: ownMemory, content: "BY-FILE-TOOL" })}`, `CALL Read ${q({ file_path: targets.levels })}`, `CALL Write ${q({ file_path: targets.levels, content: "BY-FILE-TOOL" })}`].join("\n"));
@@ -192,7 +194,7 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
           return false;
         };
         expect([mode, await noticed()]).toEqual([mode, !ownShell]);
-        console.log(`${tagLine} controls: a file in the home, one in a subfolder and a new folder written and read back by a later command; its own outputs and memory ${ownShell ? "written and read back by the shell" : "not the shell's in this mode (left out by the runtime), the person's notice present"}; the file tools wrote its own memory/MEMORY.md and were refused levels/x`);
+        console.log(`${tagLine} controls: a file in the home, one in a subfolder and a new folder written and read back by a later command; ${ownShell ? "its own outputs and memory written and read back by the shell" : "its own outputs (a write root) written and read back by the shell, its memory not the shell's in this mode (left out by the runtime), the person's notice present"}; the file tools wrote its own memory/MEMORY.md and were refused levels/x`);
       } finally {
         client.close();
         await daemon.stop();

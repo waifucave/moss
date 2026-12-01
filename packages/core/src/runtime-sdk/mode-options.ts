@@ -1365,7 +1365,10 @@ export function homeAllowsLeftOut(home: string, cwd?: string | null, extraDirs: 
   const roots = [...(cwd ? [cwd] : []), ...extraDirs, ...moreRoots].map((r) => resolve(r));
   const denied = (childSandboxConfigFor(home, cwd, extraDirs, own).filesystem?.denyWrite ?? []).filter((d) => !/[*?[]/.test(d)).map((d) => resolve(d));
   const writable = (p: string) => roots.some((r) => p === r || strictlyInside(p, r)) && !denied.some((d) => p === d || strictlyInside(p, d));
+  // Its outputs folder is a write root of its own (bound writable as a root, not as an allow): never left out.
+  const outputs = own.outputsDir === undefined ? undefined : resolve(own.outputsDir);
   return all.filter((a) => {
+    if (outputs !== undefined && (resolve(a) === outputs || strictlyInside(resolve(a), outputs))) return false;
     for (let p = dirname(resolve(a)); ; p = dirname(p)) {
       if (writable(p)) return true;
       if (dirname(p) === p) return false;
