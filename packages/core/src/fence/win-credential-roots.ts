@@ -7,7 +7,7 @@
 // the grant's absence; reads are the profile grant's exclusions and the per-exec read denies, as before).
 import { lstatSync, readdirSync } from "node:fs";
 import { win32 } from "node:path";
-import { CODING_AGENT_SIGN_INS, secretReadPlaces } from "../contracts/fence";
+import { autoRunEntries, CODING_AGENT_SIGN_INS, secretReadPlaces, type RunLaterExtras } from "../contracts/fence";
 
 /** srt-win's own protected paths (`profile_plan.rs` `BUILT_IN` at the pinned v0.0.81, c40cf14), relative to the
  *  profile: never granted, and a write grant above one is refused whether it exists or not. Its Local and Roaming bases
@@ -59,6 +59,18 @@ export function credentialPlaces(home: string, extra: readonly string[] = []): s
     ...CODING_AGENT_SIGN_INS.map((rel) => win32.join(home, ...rel.split("/"))),
     ...extra,
   ];
+}
+
+/** The run-later FOLDERS on Windows (`autoRunEntries`' folder entries: `.config\git`, `.config\fish`, `.config\nvim`, the
+ *  shells' `.bashrc.d`, `.vim`, `bin`, `.local\bin`, `.cargo\bin`, the PowerShell profiles' folders in Documents, …,
+ *  and the person's own from `extras`: git's hooks and templates folders): never a write root, nor inside one (the
+ *  security reviewer's should-fix a on the fully automatic level). A persistent root's grant is inherited by
+ *  everything in it, so one that held a run-later folder let a command plant what runs later there, guarded only by
+ *  that command's per-command denies; written around like a credential name, none is ever a root. Its own files are
+ *  then no root either (folder roots only): a root that holds one (Documents, `.local`, `.gradle`) is written out by
+ *  its other folders. */
+export function runLaterFolders(home: string, extras: RunLaterExtras = {}): string[] {
+  return autoRunEntries("windows", home, extras).filter((e) => !e.file).map((e) => e.path);
 }
 
 export interface CredentialRootsOptions {

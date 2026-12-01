@@ -68,7 +68,8 @@ import {
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
   sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
 } from "./win-sandbox";
-import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, realList, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
+import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, realList, runLaterFolders, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
+import { runLaterExtras } from "./run-later";
 import { childToolEnv, homePathFolders, personPathFolders, readPersonEnv, type ChildToolEnv } from "./win-tool-env";
 
 /** The two shells a fenced command runs in on Windows. */
@@ -163,6 +164,9 @@ export function windowsRoots(roots: readonly string[], o: {
   home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[]; excluded?: readonly string[];
   /** The person's PATH folders under their home (from the registry at this command): never a root, nor inside one. */
   homePath?: readonly string[];
+  /** The run-later folders (`runLaterFolders`, with this computer's extras at the call site): never a root, nor inside
+   *  one; a root that holds one is written out around it. Default: the shared list without extras. */
+  runLater?: readonly string[];
   /** The session's own places (the MOSS home): never dropped by the cap. */
   keep?: readonly string[];
   /** Filled with the roots left out past `WIN_ROOTS_MAX`, for the command's note. */
@@ -187,6 +191,9 @@ export function windowsRoots(roots: readonly string[], o: {
   //    stay (`winUnder(r, o.temp)`), and the session's own places (`keep`).
   //  - The home can't be listed: no root at the home's top at all (fails closed; the protected list alone would guard
   //    only the hive files).
+  //  - No root is, or holds, a run-later folder (`runLater`: `.config\git`, `.config\fish`, the PowerShell profiles' folders
+  //    in Documents, …; the security reviewer's should-fix a): it is written around as a credential name is, so a
+  //    persistent grant is never inherited by a place a planted file runs from later.
   //  - At most `WIN_ROOTS_MAX` roots; the rest are left out and said (`dropped`).
   const list = o.list ?? realList;
   const top = list(o.home);
@@ -200,7 +207,8 @@ export function windowsRoots(roots: readonly string[], o: {
   //    command would plant a program there that the person, or the next command, runs. A root that holds one keeps it
   //    write-denied by name (the bot sandbox's PATH folders, `hostPathFolders`).
   const notOnPath = (r: string) => !(o.homePath ?? []).some((p) => winUnder(r, p));
-  const all = uniq(withoutCredentialHolders(kept.filter(notOnPath), credentialPlaces(o.home, o.excluded ?? []), { list })).filter(notOnPath);
+  const places = [...credentialPlaces(o.home, o.excluded ?? []), ...(o.runLater ?? runLaterFolders(o.home))];
+  const all = uniq(withoutCredentialHolders(kept.filter(notOnPath), places, { list })).filter(notOnPath);
   const capped = capRoots(all, [o.temp, ...(o.keep ?? [])]);
   o.dropped?.push(...capped.dropped);
   return capped.roots;
@@ -1088,6 +1096,7 @@ export function winFencedSpawner(o: {
         const personPath = personEnv === null ? [] : personPathFolders(personEnv);
         const droppedRoots: string[] = [];
         const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: homePathFolders(personPath, fence.home),
+          runLater: runLaterFolders(fence.home, runLaterExtras("windows", fence.home)),
           homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: personPath }),
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
           // granted, existing or not).

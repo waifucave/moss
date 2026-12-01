@@ -68,8 +68,10 @@ describe("the person's tools for a fenced command (registry)", () => {
   test("a PATH folder under the home is never a write root, nor anything inside it", () => {
     // The home as listed; .cargo holds a credential name, so it is written out by its folders (win-credential-roots.ts).
     const list = (d: string) => d === HOME ? [{ name: "Documents", kind: "folder" as const }, { name: "bin", kind: "folder" as const }, { name: ".cargo", kind: "folder" as const }]
-      : d === `${HOME}\\.cargo` ? [{ name: "bin", kind: "folder" as const }, { name: "registry", kind: "folder" as const }] : undefined;
+      : d === `${HOME}\\.cargo` ? [{ name: "bin", kind: "folder" as const }, { name: "registry", kind: "folder" as const }]
+      // Documents holds the PowerShell profiles' folders (run-later places): written out around them.
+      : d === `${HOME}\\Documents` ? [{ name: "WindowsPowerShell", kind: "folder" as const }, { name: "proj", kind: "folder" as const }] : undefined;
     const o = { home: HOME, temp: `${HOME}\\AppData\\Local\\Temp`, sessionTemp: `${HOME}\\AppData\\Local\\Temp\\moss-s`, homeFolders: () => [`${HOME}\\Documents`, `${HOME}\\bin`], homePath: [`${HOME}\\bin`, `${HOME}\\.cargo\\bin`], list };
-    expect(windowsRoots([HOME, `${HOME}\\.cargo\\bin`, `${HOME}\\.cargo\\bin\\x`, `${HOME}\\.cargo`], o)).toEqual([`${HOME}\\Documents`, o.sessionTemp, `${HOME}\\.cargo\\registry`]);
+    expect(windowsRoots([HOME, `${HOME}\\.cargo\\bin`, `${HOME}\\.cargo\\bin\\x`, `${HOME}\\.cargo`], o)).toEqual([`${HOME}\\Documents\\proj`, o.sessionTemp, `${HOME}\\.cargo\\registry`]);
   });
 });

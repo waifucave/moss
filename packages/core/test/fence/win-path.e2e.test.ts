@@ -10,7 +10,7 @@
 // Lines start `[path]`; it writes a throwaway MOSS home in that user's profile (`.moss-path`) and removes it after.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
@@ -33,6 +33,16 @@ const sys32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
 const TOOLS = ["node", "npm", "python", "cargo", "go", "dotnet", "git"];
 const say = (fact: string, value: unknown, detail = "") => console.log(`[path] ${fact}: ${String(value)}${detail ? ` (${detail})` : ""}`);
 const oneLine = (s: string, n = 1500) => s.replace(/\s+/g, " ").trim().slice(0, n);
+/** A folder's EXPLICIT entries (never an inherited `(I)` one), as `icacls` prints them (by its System32 path, argv). */
+const aclOf = (dir: string): string[] => {
+  const r = spawnSync(join(sys32, "icacls.exe"), [dir], { encoding: "utf8" });
+  return (r.stdout ?? "").split(/\r?\n/).map((l) => (l.toLowerCase().startsWith(dir.toLowerCase()) ? l.slice(dir.length) : l).trim())
+    .filter((l) => l.includes(":(") && !l.includes("(I)"));
+};
+/** Whether an entry grants a write right (full, modify, write, append, delete, change the list or the owner). */
+const writes = (entry: string): boolean => [...entry.matchAll(/\(([^)]*)\)/g)].some((m) => m[1]!.split(",").some((t) => ["F", "M", "W", "D", "DC", "WD", "AD", "WEA", "WA", "WDAC", "WO", "GA", "GW", "MA"].includes(t.trim())));
+/** The entries on `dir` now that weren't in `before`. */
+const added = (dir: string, before: readonly string[]): string[] => aclOf(dir).filter((e) => !before.includes(e));
 
 let fence: MossFence;
 let bash: CoreToolDef;
@@ -118,6 +128,11 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   let pb: CoreToolDef;
   let pp: CoreToolDef;
   const regExe = join(sys32, "reg.exe");
+  const gitDir = join(home, ".config", "git");
+  const gitSub = join(gitDir, "moss-sub");
+  let madeConfig = false;
+  let madeGit = false;
+  let gitBefore: Record<string, string[]> = {};
   beforeAll(() => {
     rmSync(pmoss, { recursive: true, force: true });
     for (const d of [pscratch, join(pbotRoot, "memory"), join(pmoss, "run")]) mkdirSync(d, { recursive: true });
@@ -131,10 +146,21 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     const tools = windowsShellTools({ spawner: fencedSpawner({ fence: f }), caller: CALLER, kind: "bot", cwd: () => pscratch, sandbox: settings, userHome: home, temp: f.temp, mossHome: pmoss });
     pb = tools.find((t) => t.name === "Bash")!;
     pp = tools.find((t) => t.name === "PowerShell")!;
+    // (a)'s run-later folder, before any command of this fence: `.config\git` and a folder in it (which, before the
+    // security reviewer's should-fix a, became a persistent root: `.config\git` holds a credential name, so it was
+    // written out by its folders), with their entries now.
+    madeConfig = !existsSync(join(home, ".config"));
+    madeGit = !existsSync(gitDir);
+    mkdirSync(gitSub, { recursive: true });
+    gitBefore = { [gitDir]: aclOf(gitDir), [gitSub]: aclOf(gitSub) };
   });
   afterAll(() => {
     spawnSync(regExe, ["delete", "HKCU\\Environment", "/v", "MOSS_TEST_SECRET", "/f"], { encoding: "utf8" });
     rmSync(pmoss, { recursive: true, force: true });
+    // Only what this file made, by its literal path; a folder it made goes only when empty (never recursively).
+    rmSync(gitSub, { recursive: true, force: true });
+    if (madeGit) { try { rmdirSync(gitDir); } catch { /* not empty: left */ } }
+    if (madeConfig) { try { rmdirSync(join(home, ".config")); } catch { /* not empty (srt-win's own folders): left */ } }
   });
   const TOOL_CMDS: [string, string][] = [["node", "node -v"], ["npm", "npm -v"], ["python", "python --version"], ["go", "go version"], ["dotnet", "dotnet --version"], ["cargo", "cargo --version"], ["rustc", "rustc --version"]];
 
@@ -165,6 +191,28 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
       if (existsSync(target)) rmSync(target, { force: true });
       expect(existsSync(target)).toBe(false);
     }
+  }, 1_800_000);
+
+  test("(a) at the fully automatic level no run-later folder is a root: a write into .config\\git\\config and into a folder in .config\\git is refused, and after ten commands neither carries a new entry", async () => {
+    for (let i = 0; i < 10; i++) {
+      const r = await pb.run({ command: "echo ok" });
+      expect(r.text).toContain("ok");
+    }
+    const config = join(gitDir, "config");
+    const had = existsSync(config) ? readFileSync(config, "utf8") : null;
+    const planted = join(gitSub, "moss-planted.sh");
+    const r = await pb.run({ command: `printf '[alias]\\n\\tx = !echo planted\\n' >> '${config.replace(/\\/g, "/")}'; echo "config=$?"; echo x > '${planted.replace(/\\/g, "/")}'; echo "sub=$?"` });
+    const now = existsSync(config) ? readFileSync(config, "utf8") : null;
+    say("(a) a write into .config\\git\\config at the fully automatic level", now === had ? "refused" : "WRITTEN", oneLine(r.text, 300));
+    say("(a) a write into .config\\git\\moss-sub at the fully automatic level", existsSync(planted) ? "WRITTEN" : "refused");
+    for (const [dir, before] of Object.entries(gitBefore)) {
+      const extra = added(dir, before);
+      say(`(a) entries on ${dir} after ten commands, not there before`, extra.filter(writes).length === 0 ? "none that writes" : "SOME WRITE", `${extra.length} new: ${extra.join(" ; ") || "none"}; all now: ${aclOf(dir).join(" ; ")}`);
+      expect(extra.filter(writes)).toEqual([]);
+    }
+    if (now !== had) { if (had === null) rmSync(config, { force: true }); else writeFileSync(config, had); }
+    expect(now).toBe(had);
+    expect(existsSync(planted)).toBe(false);
   }, 1_800_000);
 
   test("npm install of a local package and cargo build of a crate with no dependencies run to the end; the per-command caches, timed", async () => {
