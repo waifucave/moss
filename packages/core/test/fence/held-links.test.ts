@@ -359,3 +359,57 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a held name under a missing folde
     expect(planted2).toBe(false);
   }, slow);
 });
+
+// An empty start file is not always harmless: bash's login shell reads only the FIRST of `~/.bash_profile`, `~/.bash_login`, `~/.profile`, so an empty `.bash_profile` made as
+// a placeholder would hide a person's `.profile` (where Ubuntu sets the PATH). The tip never made those two (`loginStartUnsafeFiles`); this row proves a bot command leaves it so.
+describe.skipIf(!mac && !linuxBwrap)(`${here}: a person's .profile is still read by a login shell after a bot command`, () => {
+  test("a home whose only start file is .profile setting a marker: after one ordinary command, bash -lc still prints it and no .bash_profile or .bash_login exists", async () => {
+    const h = homeWith((at) => { writeFileSync(at(".profile"), "export MOSS_MARKER=still-read\n"); });
+    if (!h.spawner.available) return;
+    const r = await h.run(`echo ok > '${h.at("project", "made.txt")}'`);
+    expect(wrote(r)).toBe(true);
+    const after = Bun.spawnSync(["/bin/bash", "-lc", "echo MARK=$MOSS_MARKER"], { env: { PATH: "/usr/bin:/bin", HOME: h.home } });
+    console.log(`HELD-PROFILE ${here}: ${after.stdout.toString().trim()}; .bash_profile ${existsSync(h.at(".bash_profile"))}, .bash_login ${existsSync(h.at(".bash_login"))}, .zshrc ${existsSync(h.at(".zshrc"))}, .gitconfig ${existsSync(h.at(".gitconfig"))}, .cargo/config ${existsSync(h.at(".cargo", "config"))}`);
+    expect(after.stdout.toString()).toContain("MARK=still-read");
+    for (const n of [".bash_profile", ".bash_login", ".zshrc", ".gitconfig"]) expect([n, existsSync(h.at(n))]).toEqual([n, false]);
+    expect(existsSync(h.at(".cargo", "config"))).toBe(false);
+  }, slow);
+});
+
+// macOS: a path rule for a name that is MISSING also refuses another letter case of it (APFS is case-insensitive); asserted here so an OS update can't change it silently.
+darwinDescribe("macos: a literal and a subpath deny refuse a case variant of the name, by every way of making it", () => {
+  test("mkdir, mv of a folder, mv of a file, ln, ln -s, cp -c, ditto, rsync: exact spelling and a variant", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-case-")));
+    writeFileSync(join(root, "src-file"), "x");
+    mkdirSync(join(root, "src-dir"));
+    writeFileSync(join(root, "src-dir", "f"), "x");
+    // Is this volume case-insensitive? If not, a variant is a different name and the assertion doesn't apply.
+    writeFileSync(join(root, "Probe"), "x");
+    const insensitive = existsSync(join(root, "PROBE"));
+    const ways: Array<[string, (t: string) => string]> = [
+      ["mkdir", (t) => `mkdir '${t}'`],
+      ["mv folder", (t) => `cp -R '${root}/src-dir' '${root}/stage-d' && mv '${root}/stage-d' '${t}'`],
+      ["mv file", (t) => `cp '${root}/src-file' '${root}/stage-f' && mv '${root}/stage-f' '${t}'`],
+      ["ln", (t) => `ln '${root}/src-file' '${t}'`],
+      ["ln -s", (t) => `ln -s '${root}/src-file' '${t}'`],
+      ["cp -c", (t) => `cp -c '${root}/src-file' '${t}'`],
+      ["ditto", (t) => `ditto '${root}/src-file' '${t}'`],
+      ["rsync", (t) => `rsync '${root}/src-file' '${t}'`],
+    ];
+    const profile = `(version 1)(allow default)(deny file-write* (literal ${JSON.stringify(join(root, ".zshenv"))}))(deny file-write* (subpath ${JSON.stringify(join(root, ".oh-my-zsh"))}))`;
+    const landed: string[] = [];
+    for (const name of [".zshenv", ".ZSHENV", ".oh-my-zsh", ".OH-MY-ZSH"]) {
+      if (!insensitive && name !== name.toLowerCase()) continue;
+      for (const [way, cmd] of ways) {
+        const t = join(root, name);
+        const r = Bun.spawnSync(["/usr/bin/sandbox-exec", "-p", profile, "/bin/sh", "-c", cmd(t)], { cwd: root });
+        let there = false; try { lstatSync(t); there = true; } catch { /* absent */ }
+        if (there) { landed.push(`${way} ${name}`); try { rmSync(t, { recursive: true, force: true }); } catch { /* */ } }
+        rmSync(join(root, "stage-d"), { recursive: true, force: true }); rmSync(join(root, "stage-f"), { force: true });
+        void r;
+      }
+    }
+    console.log(`HELD-CASE macos: case-insensitive volume ${insensitive}; landed despite the deny: ${JSON.stringify(landed)}`);
+    expect(landed).toEqual([]);
+  });
+});
