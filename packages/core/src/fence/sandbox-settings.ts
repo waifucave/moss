@@ -196,14 +196,40 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
   const hooks = [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`);
   const pins = [...writeKeep.filter((k) => !same(k, home)), ...listedRoots].filter((k) => !file(k)).map((k) => p.join(k, KEPT_FOLDER_PIN));
 
+  // Lane XC's live folders (the security review's condition 2): every scratch folder's `home/` and the mount points in
+  // it are made by the engine alone. No command or file tool of ANY caller writes there, the session's own included,
+  // so none can swap or rename them (a renamed `home/` would carry a live mount with it); and on macOS, where a live
+  // folder is a mount the whole person's account sees, every caller is denied READS of each scratch's `home/` too, a
+  // session's own commands then allowed theirs (`withOwnMountReads`, the driver). Windows' boundary is the volume's DACL.
+  const mountHomes = mountHomePatterns(home, keyOs);
+
   return {
     enabled: true,
     filesystem: {
       allowWrite: [...new Set(allowWrite)],
-      denyWrite: [...new Set([...denies(policy.denyWrite, writeKeep, false), ...pins, ...hooks, ...dropDenies, ...(o.windows ? [] : (policy.holdLinks ?? []).map(linkHoldGlob))])],
-      denyRead: [...new Set(denies(policy.denyRead, readKeep, true))],
+      denyWrite: [...new Set([...denies(policy.denyWrite, writeKeep, false), ...pins, ...hooks, ...dropDenies, ...(o.windows ? [] : (policy.holdLinks ?? []).map(linkHoldGlob)), ...mountHomes])],
+      denyRead: [...new Set([...denies(policy.denyRead, readKeep, true), ...(keyOs === "macos" ? mountHomes : [])])],
     },
   };
+}
+
+/** Every scratch folder's `home/` (a bot's, `scratch/<bot>/home`, and a botless session's, `scratch/_/<id>/home`) as
+ *  deny patterns, where the other computers' live folders are (lane XC; `mount/manager.ts`). None on Windows. The MOSS
+ *  home's own `[` is escaped, so it stays literal. */
+export function mountHomePatterns(mossHome: string, os: Os): string[] {
+  if (os === "windows") return [];
+  const scratch = posix.join(mossHome, "scratch").replace(/\[/g, "[[]");
+  return [`${scratch}/*/home`, `${scratch}/_/*/home`];
+}
+
+/** A session's own `<scratch>/home` allowed for reads inside the macOS deny of every scratch's `home/` (agent runtime
+ *  0.0.94's `allowRead`, honoured by its file tools and its shell): its commands read their own live folders, never
+ *  another session's. Elsewhere, or with no such deny, the lists as they were. Writes stay denied there. */
+export function withOwnMountReads(denyRead: readonly string[], allowRead: readonly string[], mossHome: string, scratch: string, os: Os): { denyRead: string[]; allowRead: string[] } {
+  const as = { denyRead: [...denyRead], allowRead: [...allowRead] };
+  if (os !== "macos") return as;
+  if (!mountHomePatterns(mossHome, os).every((p) => denyRead.includes(p))) return as;
+  return { denyRead: as.denyRead, allowRead: [...new Set([...as.allowRead, posix.join(scratch, "home")])] };
 }
 
 /** A bot's Bash sandbox at its level (§9.1, the owner's ruling of November 10): at ask for risky actions (and below)

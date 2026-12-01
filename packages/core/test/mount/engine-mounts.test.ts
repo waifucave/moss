@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { engineMounts, supportHere, thisComputerMountSupport } from "../../src/mount/engine-mounts";
+import { engineMounts, mountProfileDeniesInPlace, supportHere, thisComputerMountSupport } from "../../src/mount/engine-mounts";
 import type { MountHandle } from "../../src/mount/manager";
+import { hostOs } from "../../src/tree/names";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -23,7 +24,15 @@ describe("the engine's mounts", () => {
     expect(supportHere("macos", { macosHelper: "/Applications/MOSS.app/Contents/Helpers/moss-mount" })).toEqual({ scope: "session" });
   });
 
+  test("the profile half of the hard guard is drawn from the settings every caller starts from", () => {
+    if (process.platform === "win32") { expect(mountProfileDeniesInPlace("C:\\m", "windows")).toBe(false); return; }
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-")));
+    dirs.push(home);
+    expect(mountProfileDeniesInPlace(home, hostOs())).toBe(true);
+  });
+
   test("the registry's changes reach the manager; this computer no longer main ends every mount", async () => {
+    if (process.platform === "win32") return; // no session-scoped mount there yet (the guard says none)
     const scratch = join(realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-"))), "scratch");
     dirs.push(join(scratch, ".."));
     mkdirSync(scratch);
@@ -33,8 +42,9 @@ describe("the engine's mounts", () => {
     const ended: string[] = [];
     const live = new LiveMounts();
     const { manager } = engineMounts({
-      os: "macos", registry, live, support: () => ({ scope: "session" }),
-      starter: { start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async (r: string) => { ended.push(r); } }) satisfies MountHandle },
+      os: hostOs(), mossHome: join(scratch, ".."), registry, live, support: () => ({ scope: "session" }),
+      verify: () => true,
+      starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async (r: string) => { ended.push(r); } }) satisfies MountHandle },
     });
     manager.attach("s1", scratch);
     expect((await manager.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);

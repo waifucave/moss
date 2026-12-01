@@ -57,11 +57,15 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     const points = await deps.mounts.prepare(session.id);
     if (points.length === 0) return settings;
     const outer: LauncherStage[] = [];
-    for (const { computer, point } of points) {
+    for (const { computer, point, expect } of points) {
+      if (expect === undefined) {
+        deps.mounts.commandFailed(session.id, computer, "the live folder's place couldn't be read");
+        continue;
+      }
       let l: FormALink;
       try {
         l = await (deps.link ?? formALink)({
-          mossMount: deps.linux.mossMount, computer, point, fds: deps.fds,
+          mossMount: deps.linux.mossMount, computer, point, expect, fds: deps.fds,
           requests: deps.requests(computer, session.id), writable: () => deps.writable(computer, session.id),
         });
       } catch (err) {

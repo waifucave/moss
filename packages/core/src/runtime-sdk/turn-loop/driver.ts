@@ -41,7 +41,7 @@ import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
-import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
+import { remoteReadsFolder, withOwnMountReads, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import type { SessionMounts } from "../../mount/manager";
 import { strictestLevel } from "../../contracts/approval-broker";
 import type { Unsubscribe } from "../../contracts/common";
@@ -1827,7 +1827,10 @@ export class BotSessionDriver implements SessionDriver {
     // runtime's Read of a copy, and its shell, are checked against these settings. Writes stay denied there.
     const denyRead = settings.filesystem?.denyRead;
     if (denyRead === undefined) return settings;
-    const read = withOwnRemoteReads(denyRead, this.#d.home, this.#remoteReadsDir(), this.#hostOs(), settings.filesystem?.allowRead ?? []);
+    const copies = withOwnRemoteReads(denyRead, this.#d.home, this.#remoteReadsDir(), this.#hostOs(), settings.filesystem?.allowRead ?? []);
+    // And its own live folders (lane XC, macOS): every scratch's `home/` is read-denied to every caller; this session's
+    // own scratch's is allowed back for its runtime alone. Writes there stay denied for everyone.
+    const read = withOwnMountReads(copies.denyRead, copies.allowRead, this.#d.home, this.#ctx.paths.scratch, this.#hostOs());
     return { ...settings, filesystem: { ...settings.filesystem, denyRead: read.denyRead, ...(read.allowRead.length > 0 ? { allowRead: read.allowRead } : {}) } };
   }
 

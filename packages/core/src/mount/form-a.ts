@@ -4,7 +4,8 @@
 //   * a socketpair, both ends close-on-exec: the engine keeps one and talks the link on it; the other is the stage's
 //     `{fd:0}` (the runtime dups it into the launcher and owns and closes the original once the child has it);
 //   * a pipe holding the token (64 hex characters and a newline, then the write end closed): its read end is `{fd:1}`;
-//   * the stage `[moss-mount, --link-fd, {fd:0}, --token-fd, {fd:1}, --ready-fd, {ready}, --mount, <point>]`, `ready`.
+//   * the stage `[moss-mount, --link-fd, {fd:0}, --token-fd, {fd:1}, --ready-fd, {ready}, --mount, <point>, --expect,
+//     <the three folders' dev:ino>]`, `ready`.
 // There is no listening socket and no pid check: holding the descriptor is the proof. Nothing grant-related goes to
 // the helper (the engine attaches a grant to each holder call itself).
 // The mount counts as live for the command on the launcher's `mount.mounted` (1.3): hello accepted, then that request
@@ -91,6 +92,9 @@ export interface FormAOptions {
   mossMount: string;
   computer: string;
   point: string;
+  /** The three folders' identities the launcher must find, scratch, `home` and the point (`<dev>:<ino>,…`): it mounts
+   *  by handle, every component opened with no link followed (lane FS; the review's condition 1). */
+  expect: string;
   requests: MountRequests;
   writable: () => boolean;
   fds: FdOps;
@@ -171,7 +175,7 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
   });
   return {
     mountId, computer: o.computer, point: o.point, mounted, closed: link.closed,
-    stage: { argv: [o.mossMount, "--link-fd", "{fd:0}", "--token-fd", "{fd:1}", "--ready-fd", "{ready}", "--mount", o.point], fds: [theirs, tokenFd], ready: true },
+    stage: { argv: [o.mossMount, "--link-fd", "{fd:0}", "--token-fd", "{fd:1}", "--ready-fd", "{ready}", "--mount", o.point, "--expect", o.expect], fds: [theirs, tokenFd], ready: true },
     failure: () => failure,
     end: (reason) => link.end(reason),
   };

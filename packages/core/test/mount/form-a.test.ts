@@ -29,7 +29,7 @@ const until = async (f: () => boolean, ms = 2000) => { const t = Date.now(); whi
 
 function make(o: { startMs?: number } = {}) {
   return formALink({
-    mossMount: "/usr/lib/moss/moss-mount", computer: "Studio", point: "/s/scratch/luna/home/Studio",
+    mossMount: "/usr/lib/moss/moss-mount", computer: "Studio", point: "/s/scratch/luna/home/Studio", expect: "16777230:1001,16777230:1002,16777230:1003",
     requests: async () => ({ attr: null }), writable: () => false, fds: realFdOps()!, ...(o.startMs === undefined ? {} : { startMs: o.startMs }),
   });
 }
@@ -38,7 +38,7 @@ describe("form A", () => {
   test("the stage: the runtime's tokens, the mount point; the token only in its pipe", async () => {
     if (!POSIX) return;
     const l = await make();
-    expect(l.stage.argv).toEqual(["/usr/lib/moss/moss-mount", "--link-fd", "{fd:0}", "--token-fd", "{fd:1}", "--ready-fd", "{ready}", "--mount", "/s/scratch/luna/home/Studio"]);
+    expect(l.stage.argv).toEqual(["/usr/lib/moss/moss-mount", "--link-fd", "{fd:0}", "--token-fd", "{fd:1}", "--ready-fd", "{ready}", "--mount", "/s/scratch/luna/home/Studio", "--expect", "16777230:1001,16777230:1002,16777230:1003"]);
     expect(l.stage.ready).toBe(true);
     expect(l.stage.fds!.length).toBe(2);
     const k = await launcher(l);
