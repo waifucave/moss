@@ -422,7 +422,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           peerSpawner: input.peerSpawner ?? ((root: string, folder?: PeerWriteFolder) => {
             const peer = peerFence(fence, root, { userHome: input.userHome, mossHome: input.mossHome, os: hostOs() }, folder);
             if (folder !== undefined && winPeer !== undefined) return winPeer.spawner(root, folder);
-            return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer });
+            return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)) }) });
           }),
           // Step 3b: the folder a peer's command runs in, judged as a bot's grant here (its PATH read at each call).
           peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostPathFolders(hostOs()) },
@@ -537,7 +537,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               // Windows (lane WS8): its Bash and PowerShell are MOSS's, under the fence's Windows leg, on the agent's own
               // sandbox and as its own caller; it runs there once the fence is set up (`moss-core sandbox setup`).
               ...(process.platform === "win32" ? (() => {
-                const spawner = fencedSpawner({ fence });
+                const spawner = fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)) }) });
                 return {
                   sandboxReady: () => spawner.available,
                   windowsShell: (s: { sessionId: string; root: string; sandbox: () => SandboxSettingsConfig; served: boolean; bot?: string }) => agentShellTools({
