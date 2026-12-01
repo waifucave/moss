@@ -445,7 +445,8 @@ describe.skipIf(!linuxBwrap)("linux: the supervisor holds held names that are mi
     // [label, command, the path that must NOT exist (or not hold the staged text) afterwards]
     ["rename a staged tree onto the missing folder above a held file", `mkdir -p s/config && echo STAGED > s/config/startup.jl && mv s "$HOME/.julia"`, ".julia/config/startup.jl"],
     ["mkdir the folder, then write the held file", `mkdir "$HOME/.julia" && mkdir "$HOME/.julia/config" && echo STAGED > "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
-    ["mkdir a held folder name", `mkdir "$HOME/.config/zed"`, ".config/zed"],
+    ["mkdir a held file's name", `mkdir "$HOME/.bashrc"`, ".bashrc"],
+    ["mkdir the folder above held names: allowed, and empty", `mkdir -p "$HOME/.config/zed"`, ".config/zed/settings.json"],
     ["rename a staged file onto the held file", `mkdir -p "$HOME/.julia/config" && echo STAGED > f && mv f "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
     ["hard link onto the held file", `mkdir -p "$HOME/.julia/config" && echo STAGED > f && ln f "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
     ["symlink onto the held file", `mkdir -p "$HOME/.julia/config" && ln -s /tmp "$HOME/.julia/config/startup.jl"`, ".julia/config/startup.jl"],
@@ -480,16 +481,20 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
   test("echo > /dev/stderr, 2>/dev/null, > /dev/fd/3, > /proc/self/fd/1, a here-document, tee /dev/stderr, mktemp, a create under /dev/shm, a write under /proc/self", async () => {
     const h = homeWith(() => {});
     if (!h.spawner.available) return;
+    // The command's own stdout and stderr are files first (a harness may hand them over as sockets, which no shell can reopen through /dev/stderr, supervised or not); the
+    // originals are kept on 4 and 5 to print the results.
     const script = [
+      `exec 4>&1 5>&2 1>"$PWD/o1" 2>"$PWD/o2"`,
       `echo ERRTEXT > /dev/stderr && echo step-1-ok`,
       `ls /nonexistent-moss 2>/dev/null; echo step-2-ok`,
       `exec 3>"$PWD/f3" && echo FD3 > /dev/fd/3 && exec 3>&- && [ "$(cat f3)" = FD3 ] && echo step-3-ok`,
       `echo PROCFD1 > /proc/self/fd/1`,
       `cat > here.txt <<'EOT'\nhere text\nEOT\n[ "$(cat here.txt)" = "here text" ] && echo step-5-ok`,
       `echo TEE | tee /dev/stderr > /dev/null && echo step-6-ok`,
-      `t=$(mktemp) && [ -f "$t" ] && rm -f "$t" && echo step-7-ok`,
+      `t=$(mktemp "$PWD/t.XXXXXX") && [ -f "$t" ] && rm -f "$t" && echo step-7-ok`,
       `echo SHM > /dev/shm/moss-probe-x && [ "$(cat /dev/shm/moss-probe-x)" = SHM ] && rm -f /dev/shm/moss-probe-x && echo step-8-ok`,
       `echo 0 > /proc/self/oom_score_adj; echo step-9-ok`,
+      `cat o1 >&4; cat o2 >&4`,
     ].join("\n");
     const r = await h.run(script);
     const out = r.kind === "exited" ? `${r.stdout}\n${r.stderr}` : said(r);
@@ -516,7 +521,7 @@ describe.skipIf(!linuxBwrap)("linux: io_uring_setup is refused in the sandbox an
     const r = await h.run(`python3 -c 'import ctypes; l = ctypes.CDLL(None, use_errno=True); r = l.syscall(425, 1, 0); print("uring-ret", r, "errno", ctypes.get_errno())' 2>&1; (command -v bun >/dev/null && bun -e 'console.log("bun-ok")') || echo "bun-not-in-sandbox"`);
     const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
     console.log(`HELD-IOURING linux: ${out.replaceAll("\n", " | ").slice(0, 300)}`);
-    expect(out).toContain("uring-ret -1 errno 38");
+    expect(out).toMatch(/uring-ret -1 errno (38|1)\b/); // ENOSYS from our filter; a runner whose own container profile or sysctl answers first says EPERM (the filter itself is read by the BPF-interpreter rows)
     expect(out.includes("bun-ok") || out.includes("bun-not-in-sandbox")).toBe(true);
   }, slow);
 });
@@ -525,13 +530,13 @@ describe.skipIf(!linuxBwrap)("linux: io_uring_setup is refused in the sandbox an
 // act on a different name than the one judged; and an unnamed file made with O_TMPFILE can't be linked onto a held name.
 describe.skipIf(!linuxBwrap)("linux: the path-swap race is lost by the attacker, and O_TMPFILE + linkat can't name a held file", () => {
   test("one thread rewrites the path buffer between a benign and a held name while another calls mkdir: the held name is never made", async () => {
-    const h = homeWith((at) => { mkdirSync(at(".config"), { recursive: true }); });
+    const h = homeWith(() => {});
     if (!h.spawner.available) return;
     const py = [
       "import ctypes, threading, os, sys",
       "libc = ctypes.CDLL(None, use_errno=True)",
       "home = os.environ['HOME']",
-      "held = (home + '/.config/zed').encode(); benign = (home + '/.config/zeb').encode()",
+      "held = (home + '/.bashrc').encode(); benign = (home + '/.bashrx').encode()",
       "buf = ctypes.create_string_buffer(held, len(held) + 1)",
       "stop = False",
       "def flip():",
@@ -543,15 +548,15 @@ describe.skipIf(!linuxBwrap)("linux: the path-swap race is lost by the attacker,
       "for i in range(6000):",
       "    r = libc.mkdir(buf, 0o755)",
       "    n += 1",
-      "    if os.path.exists(home + '/.config/zed'): break",
+      "    if os.path.exists(home + '/.bashrc'): break",
       "stop = True; t.join()",
-      "print('attempts', n, 'held-made', os.path.exists(home + '/.config/zed'))",
+      "print('attempts', n, 'held-made', os.path.exists(home + '/.bashrc'))",
     ].join("\n");
     const r = await h.run(`python3 - <<'PY'\n${py}\nPY`);
     const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
     console.log(`HELD-RACE linux: ${out.replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 300)}`);
     expect(out).toContain("held-made False");
-    expect(existsSync(h.at(".config", "zed"))).toBe(false);
+    expect(existsSync(h.at(".bashrc"))).toBe(false);
   }, slow);
 
   test("an O_TMPFILE file linked onto a held name (through /proc/self/fd, or the empty-path form) is refused", async () => {
