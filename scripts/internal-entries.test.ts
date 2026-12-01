@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KEYCHAIN_MACH_SERVICES } from "../packages/core/src/workflows/sandbox-guard";
-import { hookShimProblems, internalEntries, isolatedArgv, isolatedEnv, KEYCHAIN_DENY_PROFILE, NO_BUS, NOT_STARTED, routesOf } from "./internal-entries";
+import { accountHome, gateMayRun, hookShimProblems, internalEntries, isolatedArgv, isolationProblems, keychainDenyProfile, isolatedEnv, KEYCHAIN_DENY_PROFILE, NO_BUS, NOT_STARTED, routesOf } from "./internal-entries";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -34,12 +34,33 @@ describe("the compiled binary's internal entries are derived from main.ts's own 
   });
 });
 
+describe("where the gate may run", () => {
+  test("only on GitHub Actions: CI=true or the opt-in variable alone is not enough", () => {
+    expect(gateMayRun({ CI: "true" })).toBe(false);
+    expect(gateMayRun({ MOSS_INTERNAL_ENTRIES: "1" })).toBe(false);
+    expect(gateMayRun({})).toBe(false);
+    expect(gateMayRun({ GITHUB_ACTIONS: "true" })).toBe(false);
+    expect(gateMayRun({ GITHUB_ACTIONS: "true", CI: "true" })).toBe(true);
+    expect(gateMayRun({ GITHUB_ACTIONS: "true", MOSS_INTERNAL_ENTRIES: "1" })).toBe(true);
+    expect(gateMayRun({ GITHUB_ACTIONS: "false", CI: "true" })).toBe(false);
+  });
+});
+
 describe("the gate cannot reach the Keychain, by construction", () => {
   test("macOS: every process runs under a seatbelt that denies both Keychain mach services", () => {
     const argv = isolatedArgv(["/bin/echo", "x"], "darwin");
     expect(argv.slice(0, 2)).toEqual(["/usr/bin/sandbox-exec", "-p"]);
     expect(argv.slice(3)).toEqual(["/bin/echo", "x"]);
     for (const s of KEYCHAIN_MACH_SERVICES) expect(argv[2]).toContain(`(deny mach-lookup`) && expect(KEYCHAIN_DENY_PROFILE).toContain(`(global-name "${s}")`);
+  });
+  test("macOS profile also denies the Keychains folder's reads and every write under the account home, taken from the password database", () => {
+    const p = keychainDenyProfile("/Users/someone");
+    expect(p).toContain('(deny file-read* (subpath "/Users/someone/Library/Keychains"))');
+    expect(p).toContain('(deny file-write* (subpath "/Users/someone"))');
+    expect(accountHome()).toBe(require("node:os").userInfo().homedir);
+  });
+  test.skipIf(process.platform !== "darwin")("macOS: a stand-in read under ~/Library/Keychains and a write under the account home are denied, controls work", () => {
+    expect(isolationProblems()).toEqual([]);
   });
   test("Linux: the session bus leads nowhere and no user runtime dir or display is passed on", () => {
     const env = isolatedEnv({ PATH: "/bin", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus", XDG_RUNTIME_DIR: "/run/user/1000", DISPLAY: ":0" }, "linux");

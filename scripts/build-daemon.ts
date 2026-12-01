@@ -40,7 +40,7 @@ import { BUNDLED_MANIFEST_FILE, parseBundledManifest } from "../packages/core/sr
 import { HOST_BUNDLE_FILES } from "../packages/core/src/plugin-host/bundles";
 import { bunPinProblem, thisBunFirst } from "./bun-pin";
 import { bundledFiles, buildHolder, HOLDER_FILE, stagePluginBun } from "./bundled-binaries";
-import { internalEntriesLine } from "./internal-entries";
+import { GATE_SKIPPED, gateMayRun, internalEntriesLine } from "./internal-entries";
 import { sealFile } from "./seal-bun-doors";
 import { TEST_BUILD_LABEL, testBuildDefineArg, testBuildMarkerProblems } from "./test-build";
 
@@ -433,11 +433,11 @@ async function buildTargets(args: BuildDaemonArgs, root: string, cliDir: string,
         console.log(`build:daemon: ${target}: ${workerEntryLine(output, testBuild)}`);
         // Every internal entry the binary routes (a worker, a shim, the hook wrapper) starts instead of answering with its usage text,
         // and the hook wrapper behaves as Claude Code needs (scripts/internal-entries.ts): proven on this OS's binary.
-        // Only on CI (or MOSS_INTERNAL_ENTRIES=1 on a throwaway machine): a release refuses test-keychain variables, so its environment can't be
+        // Only on GitHub Actions (gateMayRun): a release refuses test-keychain variables, so its environment can't be
         // redirected to a throwaway Keychain; the gate isolates by construction instead (seatbelt / no bus) but it is never run on a person's Mac.
-        if (process.env.CI === "true" || process.env.MOSS_INTERNAL_ENTRIES === "1") {
+        if (gateMayRun()) {
           console.log(`build:daemon: ${target}: ${internalEntriesLine(output, root, (home) => probeEnv(home, testBuild), !testBuild)}`);
-        } else console.log(`build:daemon: ${target}: internal entries: skipped (CI only; set MOSS_INTERNAL_ENTRIES=1 on a throwaway machine)`);
+        } else console.log(`build:daemon: ${target}: internal entries: ${GATE_SKIPPED}`);
       } catch (err) {
         console.error(`build:daemon: ${target}: ${(err as Error).message}`);
         return 1;

@@ -16,8 +16,8 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { AgentJob } from "../../platform/win-job";
-import { isCompiled } from "../bridge/main";
-import { spawnPlan } from "../process/launch";
+import { isCompiled } from "../process/compiled";
+import { spawnPlan } from "../process/spawn-plan";
 
 export const HOOK_SHIM_PATH = join(import.meta.dir, "hook-shim.ts");
 export const DEFAULT_HOOK_TIMEOUT_MS = 10_000;
