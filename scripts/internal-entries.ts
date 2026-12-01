@@ -11,8 +11,8 @@
 // Service). A test pins that this is the only spawn in this file. On Windows the OS offers no such wrapper, so there the guarantee is the CI
 // runner (no MOSS item in its credential store) plus the reviewed `NOT_STARTED` list. Never run this on a person's own computer.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { KEYCHAIN_MACH_SERVICES } from "../packages/core/src/workflows/sandbox-guard";
 
@@ -25,8 +25,18 @@ export const NOT_STARTED: Readonly<Record<string, string>> = {
   "code-agent": "reads the harness token from the login Keychain first (agents/code-agent/relay.ts) and connects to the daemon's socket",
 };
 
-/** The seatbelt every process started here runs under on macOS: everything allowed except a lookup of the Keychain's mach services. */
-export const KEYCHAIN_DENY_PROFILE = `(version 1)(allow default)(deny mach-lookup ${KEYCHAIN_MACH_SERVICES.map((n) => `(global-name "${n}")`).join(" ")})`;
+/** The account's home from the password database (never `$HOME`, which a caller can set to anything). */
+export function accountHome(): string {
+  return userInfo().homedir;
+}
+/** The seatbelt every process started here runs under on macOS: everything allowed except a lookup of the Keychain's mach services, a read of
+ *  the account's `Library/Keychains` and any write under the account's home (the throwaway home and TMPDIR are under /var/folders, so entries
+ *  still work; the gate keeps the real HOME on macOS only because a release refuses any other). */
+export function keychainDenyProfile(home: string): string {
+  const q = (p: string): string => `"${p.replace(/["\\]/g, "")}"`;
+  return `(version 1)(allow default)(deny mach-lookup ${KEYCHAIN_MACH_SERVICES.map((n) => `(global-name "${n}")`).join(" ")})(deny file-read* (subpath ${q(`${home}/Library/Keychains`)}))(deny file-write* (subpath ${q(home)}))`;
+}
+export const KEYCHAIN_DENY_PROFILE = keychainDenyProfile(accountHome());
 /** A session bus address that leads nowhere: no Secret Service, and no autolaunched bus either. */
 export const NO_BUS = "unix:path=/nonexistent/moss-internal-entries-no-bus";
 
@@ -41,6 +51,36 @@ export function isolatedEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = 
   for (const k of ["XDG_RUNTIME_DIR", "DISPLAY", "WAYLAND_DISPLAY", "DBUS_STARTER_ADDRESS", "DBUS_STARTER_BUS_TYPE"]) delete out[k];
   if (platform !== "win32") { out.DBUS_SESSION_BUS_ADDRESS = NO_BUS; out.DBUS_SYSTEM_BUS_ADDRESS = NO_BUS; }
   return out;
+}
+
+/** Where this gate may run: GitHub's runners only. `CI=true` alone is set by many tools and by people in their own shell, and on Windows there is no
+ *  isolation at all (Credential Manager belongs to the user whatever HOME says), so the gate asks for GitHub Actions itself. */
+export function gateMayRun(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.GITHUB_ACTIONS === "true" && (env.CI === "true" || env.MOSS_INTERNAL_ENTRIES === "1");
+}
+export const GATE_SKIPPED = "skipped: runs on CI only (GitHub Actions)";
+
+/** macOS only: proves the seatbelt is in force with two tiny stand-in programs (not engine entries) run through `runIsolated`: a read under the
+ *  account's `Library/Keychains` and a write under the account home are both denied, while a read of `/` and a write in TMPDIR still work. */
+export function isolationProblems(): string[] {
+  if (process.platform !== "darwin") return [];
+  const home = accountHome();
+  const probe = join(home, `.moss-isolation-probe-${process.pid}`);
+  const tmp = mkdtempSync(join(tmpdir(), "moss-isolation-"));
+  const problems: string[] = [];
+  try {
+    const run = (script: string) => runIsolated(["/bin/sh", "-c", script], { PATH: "/usr/bin:/bin" }, "", 10_000);
+    const keychains = run(`ls '${home}/Library/Keychains' >/dev/null`);
+    if (keychains.code === 0) problems.push("isolation: a read under ~/Library/Keychains was NOT denied");
+    const write = run(`touch '${probe}'`);
+    if (write.code === 0 || existsSync(probe)) problems.push("isolation: a write under the account home was NOT denied");
+    if (run("ls / >/dev/null").code !== 0) problems.push("isolation: the control read of / failed (the seatbelt is broader than intended)");
+    if (run(`touch '${join(tmp, "ok")}'`).code !== 0) problems.push("isolation: the control write in TMPDIR failed (entries could not run)");
+  } finally {
+    rmSync(probe, { force: true });
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  return problems;
 }
 
 /** THE spawn of this file (a test pins that there is no other): the program, isolated, with its input and a kill. */
@@ -175,7 +215,7 @@ export function internalEntriesLine(binary: string, root: string, makeEnv: (home
     // kept from the Keychain by the seatbelt instead).
     if (process.platform !== "darwin") { env.HOME = home; env.USERPROFILE = home; }
     const { started, problems } = internalEntryProblems(binary, root, env);
-    problems.push(...hookShimProblems(binary, env, expectRefusal));
+    problems.push(...isolationProblems(), ...hookShimProblems(binary, env, expectRefusal));
     if (problems.length > 0) throw new Error(`internal entries: ${problems.join("; ")}`);
     return `internal entries start (${started.length} started: ${started.join(" ")}; not started: ${Object.keys(NOT_STARTED).join(" ")}); the hook shim passes exit 2, a deny, drops an allow, skips a slow hook, and runs under extra CAs while every other start is refused`;
   } finally {
