@@ -100,8 +100,13 @@ jobs:
           $holds = $LASTEXITCODE
           cargo test --locked --test persistent_grant_access_check
           $access = $LASTEXITCODE
-          Write-Output "acl unit tests: exit $unit; hold-record unit tests: exit $holds; access-check tests: exit $access"
-          if ($unit -ne 0 -or $holds -ne 0 -or $access -ne 0) { exit 1 }
+          # Patch 0008 (lane PW): `profile grant --refresh-children`, its unit test and its flag's parse.
+          cargo test --locked --lib a_refresh_grants_what_is_new_in_the_containers_and_nothing_else -- --nocapture
+          $refresh = $LASTEXITCODE
+          cargo test --locked --lib profile_subcommands_parse
+          $parse = $LASTEXITCODE
+          Write-Output "acl unit tests: exit $unit; hold-record unit tests: exit $holds; access-check tests: exit $access; refresh: exit $refresh; profile parse: exit $parse"
+          if ($unit -ne 0 -or $holds -ne 0 -or $access -ne 0 -or $refresh -ne 0 -or $parse -ne 0) { exit 1 }
 
   # The daemon as it runs for real: a standard user's, started by its password startup task, so in Session 0 with a
   # password logon. The user's unelevated setup refuses with exit 2; an administrator sets the sandbox up for it from

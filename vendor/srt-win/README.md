@@ -42,6 +42,14 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   used the setup record's one SID: another account's inheritable deny stayed on disk with no row to lift it.
   `0009-unrecorded-holds-count-for-every-account.patch`: the DENY of a hold with no recorded account (an older launcher's) counts for every account while its holder lives, so an
   old engine's deny survives another account's converge during an upgrade; an unrecorded GRANT stays the setup-record account's alone (0008 is lane PW's).
+  `0009-unrecorded-holds-count-for-every-account.patch`: a hold with no recorded account (an older launcher's) counts for every account while its holder lives, so an
+  old engine's deny survives another account's converge during an upgrade (0008 is lane PW's).
+  `0008-profile-grant-refresh-children.patch` adds `profile grant --refresh-children`: the grant in
+  force brought up to date with what is new in its containers (a folder made at the top of the home, a
+  tool's first store in `.cargo` or `AppData\Roaming`), one level each, without making it again and
+  while sessions run. Each new object gets the entry a full run would give it; only allows are written,
+  no exclusion or recorded path is touched, and an object owned by anyone but the user, Administrators
+  or SYSTEM is skipped. Recorded like a full run's entries, so `profile forget` removes them.
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed
