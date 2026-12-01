@@ -44,6 +44,8 @@
 //     (`profile status`), excludes the path; otherwise it is stamped (`perExecReadDenies`). 8b: when the fenced set
 //     gains a path that exists, the grant is made again with it before a command, between commands (`refreshExcludes`).
 //     8c: a long command (`onFenceGrew`) is watched while it runs, and ended by its caller when its fenced set grows.
+//     8d: what is new in the grant's containers (the home's top, every folder on the way to an exclusion) is granted at
+//     a command's start by srt-win's `profile grant --refresh-children` (`newFolders`, win-new-folders.ts).
 //  9. Nothing carries over (spec §9.1): after each command the reset task (SYSTEM, `sandbox reset`) deletes the
 //     principal's whole profile and hive and makes a fresh one from the default profile, then writes a new generation;
 //     a command runs only as a principal whose generation isn't the one last used (`leaseFresh`), and marks it used
@@ -72,6 +74,7 @@ import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, no
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
 import { childToolEnv, enginePathFolders, personEnvNow, personPathFolders, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
+import { NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -497,6 +500,9 @@ export interface WinFencedDeps {
   readonly profileBusyPollMs?: number;
   /** Rule 8c: how often a long command's fenced set is looked at again (`FencedRun.onFenceGrew`). */
   readonly fenceWatchMs?: number;
+  /** Rule 8d: how the containers of the profile read grant are looked at (tests), and how long a refresh may take. */
+  readonly childrenFs?: ChildrenFs;
+  readonly newFoldersRefreshMs?: number;
 }
 
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
@@ -679,6 +685,17 @@ const profileGrants = new Map<string, Promise<string | null>>();
 let commandsActive = 0;
 /** The exclusions the last grant this process made succeeded with, by the same key (rule 8b). */
 const grantedExcludes = new Map<string, string[]>();
+/** Rule 8d: what is new in the grant's containers, by the same key (`newFolders`): the watch, and the one look (with
+ *  its refresh) in flight, which every command starting meanwhile waits for. */
+const newFolderWatches = new Map<string, { watch: NewFolderWatch; flight: Promise<NewFoldersLook> | null }>();
+/** One look at the containers: its time listing, its time in srt-win's refresh (0 when none ran), and the command's
+ *  note when the refresh didn't complete. */
+export interface NewFoldersLook { readonly listMs: number; readonly stampMs: number; readonly note: string | null }
+/** How long a command waits for the refresh of what is new before it runs as it would have without it. */
+export const NEW_FOLDERS_REFRESH_MS = 30_000;
+/** How many new names one refresh names (`--only`), within the command line's length; the rest are readable after the
+ *  engine's next start. */
+export const NEW_FOLDERS_MAX = 100;
 
 /** The literal paths the profile read grant in force excludes, from `srt-win profile status` (its `exclusions`: every
  *  protected path, built-in and added, of whichever run made the grant last), or [] when it can't be read or a grant
@@ -1024,7 +1041,7 @@ export function winFencedSpawner(o: {
         if (again.some((p) => !excludes.some((e) => fold(e) === fold(p)))) { const r2 = await grant(again); if (r2.code === 0) excludes = again; else r = r2; }
       }
       const took = `${Math.round((Date.now() - started) / 1000)} s`;
-      if (r.code === 0) { grantedExcludes.set(grantKey, excludes); return null; }
+      if (r.code === 0) { grantedExcludes.set(grantKey, excludes); newFolderWatches.get(grantKey)?.watch.reset(); return null; }
       profileGrants.delete(grantKey);
       // srt-win's own words (its `error:` line, else its last line), so a refusal in no time at all says what it was.
       const said = r.stderr.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
@@ -1052,9 +1069,71 @@ export function winFencedSpawner(o: {
     refreshing = (async () => {
       const merged = uniq([...had, ...now]);
       const r = await deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...merged.flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
-      if (r.code === 0) grantedExcludes.set(grantKey, merged);
+      if (r.code === 0) { grantedExcludes.set(grantKey, merged); newFolderWatches.get(grantKey)?.watch.reset(); }
     })().finally(() => { refreshing = null; });
     return refreshing;
+  };
+  // Rule 8d (lane PW, srt-win patch 0008): what is new in the grant's containers. The home's top and every folder on
+  // the way to an exclusion are granted child by child, so a folder made in one after the grant (a tool's first
+  // package store, a new folder at the top of the home) carried no grant until the engine's next start. At each
+  // command's start each container's change time is looked at (srt-win's own list of them, read once per grant), one
+  // that changed is listed one level, and when it holds something new srt-win grants what is new
+  // (`profile grant --refresh-children`: it judges each one, adds allows only, skips links and what another account
+  // owns, and runs while commands run). One look at a time; a command starting meanwhile waits for it. A refresh that
+  // fails or takes longer than `NEW_FOLDERS_REFRESH_MS` doesn't stop the command: it runs as it would have, with one
+  // log line and a note, and the folder is readable after the engine's next start. A command already running doesn't
+  // get what is granted after it started.
+  const newFolders = (): Promise<NewFoldersLook> => {
+    let w = newFolderWatches.get(grantKey);
+    if (w === undefined) { w = { watch: new NewFolderWatch(fence.home, deps.childrenFs), flight: null }; newFolderWatches.set(grantKey, w); }
+    const state = w;
+    if (state.flight !== null) return state.flight;
+    const look = (async (): Promise<NewFoldersLook> => {
+      const started = Date.now();
+      const recordNow = async () => {
+        const st = await deps.exec([deps.launcher, "profile", "status", "--paths"], { timeoutMs: 30_000 });
+        return st.code === 0 ? parseRecordedPaths(st.stdout) : null;
+      };
+      let fresh: string[];
+      if (!state.watch.seeded) {
+        const rec = await recordNow();
+        if (rec === null) return { listMs: Date.now() - started, stampMs: 0, note: null };
+        fresh = state.watch.seed(rec);
+      } else {
+        fresh = state.watch.check();
+      }
+      const listMs = Date.now() - started;
+      // MOSS's own home is never refreshed: its folders are each caller's own, given by its plan's read grants and
+      // denied by name to the others, and a folder made there while another caller's command runs must stay
+      // unreadable to that command (the reason srt-win is told exactly what to look at, `--only`).
+      fresh = fresh.filter((f) => !winUnder(f, fence.mossHome)).slice(0, NEW_FOLDERS_MAX);
+      if (fresh.length === 0) return { listMs, stampMs: 0, note: null };
+      const refreshAt = Date.now();
+      const until = refreshAt + (deps.newFoldersRefreshMs ?? NEW_FOLDERS_REFRESH_MS);
+      let r: { code: number; stdout: string; stderr: string };
+      for (;;) {
+        r = await deps.exec([deps.launcher, "profile", "grant", "--refresh-children", "--quiet", "--json", ...fresh.flatMap((f) => ["--only", f])], { timeoutMs: Math.max(1_000, until - Date.now()) });
+        if (!profileBusy(r) || Date.now() >= until) break;
+        await Bun.sleep(deps.profileBusyPollMs ?? 1_000);
+      }
+      const stampMs = Date.now() - refreshAt;
+      const named = fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? ", …" : "");
+      if (r.code !== 0) {
+        const said = r.stderr.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+        const why = (said.find((l) => /\berror\b/i.test(l)) ?? said[said.length - 1] ?? "").replace(/^srt-win:\s*/, "").slice(0, 240);
+        console.error(`[win-fence] the new folders in the home (${named}) weren't made readable to sandboxed commands (srt-win exit ${r.code}, ${stampMs} ms${why === "" ? "" : `: ${why}`}); they are after the engine's next start`);
+        return { listMs, stampMs, note: `${named} ${fresh.length === 1 ? "is" : "are"} new in your home since MOSS started and couldn't be made readable to this command yet (srt-win exit ${r.code}); ${fresh.length === 1 ? "it is" : "they are"} readable after MOSS restarts` };
+      }
+      try {
+        const out = JSON.parse(r.stdout.trim().split(/\r?\n/).pop() ?? "{}") as { containers?: number; not_owned?: unknown };
+        if (Array.isArray(out.not_owned) && out.not_owned.length > 0) console.error(`[win-fence] ${out.not_owned.length} new folder(s) in the home aren't yours (another account made them): not made readable to sandboxed commands`);
+        // A container this refresh granted is watched from now on (srt-win's record, read again).
+        if ((out.containers ?? 0) > 0) { const rec = await recordNow(); if (rec !== null) state.watch.seed(rec); }
+      } catch { /* the refresh succeeded; its report is only for the log */ }
+      return { listMs, stampMs, note: null };
+    })().finally(() => { state.flight = null; });
+    state.flight = look;
+    return look;
   };
   // The read grant is made when the spawner is, off any command's path (its first run walks the profile: ~18 s on the
   // runner); a command that comes before it ends waits for it, as before.
@@ -1234,6 +1313,9 @@ export function winFencedSpawner(o: {
       const phases: string[] = [];
       let at = Date.now();
       const mark = (name: string) => { const now = Date.now(); phases.push(`${name} ${now - at} ms`); at = now; };
+      // Rule 8d: what is new in the grant's containers, granted before this command's sandbox is drawn.
+      const fresh = readNote === null ? await newFolders() : null;
+      if (fresh !== null) { phases.push(`children ${fresh.listMs}/${fresh.stampMs} ms`); at = Date.now(); }
       // Rule 5: an approved escape runs only as the escape account (the network but the metadata address), every other
       // command only as a pool account (no network); an install without the escape account refuses the escape.
       const kind = got.marker.members.filter((m) => (m.network === true) === (r.network === true));
@@ -1585,7 +1667,7 @@ export function winFencedSpawner(o: {
           }
           const after = gitPlaces(beltRoots);
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
-          const notes = [readNote === null ? null : `moss: ${readNote}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
+          const notes = [readNote === null ? null : `moss: ${readNote}\n`, fresh?.note == null ? null : `moss: ${fresh.note}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
             homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
             quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
           mark("belt");
