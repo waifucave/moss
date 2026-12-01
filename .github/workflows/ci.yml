@@ -721,17 +721,10 @@ jobs:
         run: |
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           rpmarch=${{ matrix.arch == 'x64' && 'x86_64' || 'aarch64' }}
-          docker run --rm -v "$PWD/apps/desktop/out/dist:/pkg:ro" fedora:42 bash -euxc '
+          docker run --rm -v "$PWD/apps/desktop/out/dist:/pkg:ro" -v "$PWD/scripts/release:/rel:ro" fedora:42 bash -euxc '
             dnf install -y -q /pkg/moss-code-'"$version"'.'"$rpmarch"'.rpm /pkg/moss-'"$version"'.'"$rpmarch"'.rpm
             test -x /opt/moss-code/moss-code && test -x /opt/moss/moss-app && test -x /opt/moss/resources/host/moss-host
-            # The host as the unit starts it: the process that comes up has the installed file identity (as the deb row proves with bun).
-            for exe in /opt/moss-code/moss-code /opt/moss/resources/host/moss-host; do
-              "$exe" --moss-program=host --moss-headless --no-sandbox >/dev/null 2>&1 & pid=$!
-              want=$(stat -c %d:%i "$exe"); seen=none
-              for i in $(seq 1 200); do seen=$(stat -L -c %d:%i /proc/$pid/exe 2>/dev/null || echo none); test "$seen" = "$want" && break; sleep 0.05; done
-              kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true
-              if [ "$seen" = "$want" ]; then echo "rpm-host: the process started from the installed executable has the installed file identity: yes (exe -> $exe)"; else echo "rpm-host: the process started from the installed executable has the installed file identity: no ($exe: saw $seen, want $want)"; exit 1; fi
-            done
+            bash /rel/host-identity-check.sh rpm-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host
             MOSS_HOME="$(mktemp -d)" moss --version
             rpm -e moss
             # rpm leaves a directory it did not list; what matters is that no file or link of the app is left.
