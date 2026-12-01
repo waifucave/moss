@@ -1,7 +1,7 @@
 // The person's tools for a fenced command on Windows (lane PW): the PATH and tool homes read from the registry, never
 // the rest of the environment; the PATH folders under the home never write roots.
 import { describe, expect, test } from "bun:test";
-import { childToolEnv, expandEnv, homePathFolders, parseRegQuery, personPathFolders, readPersonEnv, TOOL_HOME_VARS } from "../../src/fence/win-tool-env";
+import { childToolEnv, expandEnv, homePathFolders, parseRegQuery, personPathFolders, readPersonEnv, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
 import { winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
 
 const HOME = "C:\\Users\\me";
@@ -71,5 +71,17 @@ describe("the person's tools for a fenced command (registry)", () => {
       : d === `${HOME}\\.cargo` ? [{ name: "bin", kind: "folder" as const }, { name: "registry", kind: "folder" as const }] : undefined;
     const o = { home: HOME, temp: `${HOME}\\AppData\\Local\\Temp`, sessionTemp: `${HOME}\\AppData\\Local\\Temp\\moss-s`, homeFolders: () => [`${HOME}\\Documents`, `${HOME}\\bin`], homePath: [`${HOME}\\bin`, `${HOME}\\.cargo\\bin`], list };
     expect(windowsRoots([HOME, `${HOME}\\.cargo\\bin`, `${HOME}\\.cargo\\bin\\x`, `${HOME}\\.cargo`], o)).toEqual([`${HOME}\\Documents`, o.sessionTemp, `${HOME}\\.cargo\\registry`]);
+  });
+
+  test("the person's tool homes under the home (.rustup, a tool home set in the registry) are never write roots, so RUSTUP_HOME reaches the command at the fully automatic level", () => {
+    const homes = toolHomeFolders(env, HOME, { exists, processEnv: PROC });
+    // PNPM_HOME is under the home; JAVA_HOME (C:\\hostedtoolcache) is not; .rustup is the default RUSTUP_HOME.
+    expect(homes).toEqual([`${HOME}\\AppData\\Local\\pnpm`, `${HOME}\\.rustup`]);
+    expect(toolHomeFolders(null, HOME)).toEqual([]);
+    const list = (d: string) => (d === HOME ? [{ name: ".rustup", kind: "folder" as const }, { name: "Documents", kind: "folder" as const }] : undefined);
+    const o = { home: HOME, temp: `${HOME}\\AppData\\Local\\Temp`, sessionTemp: `${HOME}\\AppData\\Local\\Temp\\moss-s`, homeFolders: () => [], homePath: homes, list };
+    const roots = windowsRoots([`${HOME}\\.rustup`, `${HOME}\\.rustup\\toolchains`, `${HOME}\\Documents`], o);
+    expect(roots).toEqual([`${HOME}\\Documents`]);
+    expect(childToolEnv(env, { home: HOME, writeRoots: roots, exists, processEnv: PROC }).vars.RUSTUP_HOME).toBe(`${HOME}\\.rustup`);
   });
 });

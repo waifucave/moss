@@ -46,6 +46,11 @@ const aclOf = (dir: string): string[] => {
 const writes = (entry: string): boolean => !/\(DENY\)|:\(N\)/.test(entry) && [...entry.matchAll(/\(([^)]*)\)/g)].some((m) => m[1]!.split(",").some((t) => ["F", "M", "W", "D", "DC", "WD", "AD", "WEA", "WA", "WDAC", "WO", "GA", "GW", "MA"].includes(t.trim())));
 /** Who an entry is for (the text before its rights). */
 const trustee = (entry: string): string => entry.slice(0, entry.indexOf(":(")).trim();
+/** Whether an entry's trustee is the sandbox's: srt-win's group (`sandbox-runtime-users`) or a capability SID, which
+ *  never resolves to a name. (Run 46629485348 counted the group out: the home itself carries the group's entry, the
+ *  profile read grant's, so "none of the home's trustees" was the wrong test.) */
+const sandboxTrustee = (entry: string): boolean => { const t = trustee(entry); return /(^|\\)sandbox-runtime-users$/i.test(t) || /^S-1-/.test(t); };
+const isDeny = (entry: string): boolean => /\(DENY\)|:\(N\)/.test(entry);
 /** The entries on `dir` now that weren't in `before`. */
 const added = (dir: string, before: readonly string[]): string[] => aclOf(dir).filter((e) => !before.includes(e));
 
@@ -140,6 +145,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   let gitBefore: Record<string, string[]> = {};
   const docs = join(home, "Documents");
   const psDir = join(docs, "PowerShell");
+  const ctlDir = join(docs, "moss-ctl", ".vscode");
   let madeDocs = false;
   let madePs = false;
   /** First grants per root before this fence's first command (the FACTS rows' came before the start's forget). */
@@ -188,6 +194,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     madeDocs = !existsSync(docs);
     madePs = !existsSync(psDir);
     mkdirSync(psDir, { recursive: true });
+    mkdirSync(ctlDir, { recursive: true });
+    say("(a) Documents\\PowerShell's explicit entries before this fence's first command", aclOf(psDir).join(" ; ") || "none");
     firstAtStart = new Map(windowsFirstGrants());
     personBefore = new Map(personDirs().map((d) => [d, aclOf(d)]));
   });
@@ -200,12 +208,15 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     if (madeConfig) { try { rmdirSync(join(home, ".config")); } catch { /* not empty (srt-win's own folders): left */ } }
     for (const f of ["moss-direct.txt", "moss-late.txt"]) rmSync(join(docs, f), { force: true });
     if (madePs) { rmSync(join(psDir, "profile.ps1"), { force: true }); try { rmdirSync(psDir); } catch { /* not empty: left */ } }
+    try { rmdirSync(ctlDir); rmdirSync(join(docs, "moss-ctl")); } catch { /* not empty: left */ }
     if (madeDocs) { try { rmdirSync(docs); } catch { /* not empty: left */ } }
   });
   const TOOL_CMDS: [string, string][] = [["node", "node -v"], ["npm", "npm -v"], ["python", "python --version"], ["go", "go version"], ["dotnet", "dotnet --version"], ["cargo", "cargo --version"], ["rustc", "rustc --version"]];
 
   test("by name from Git Bash and PowerShell: node, npm, python, go, dotnet, cargo, rustc; MOSS_TEST_SECRET never in the environment", async () => {
-    const b = await pb.run({ command: [...TOOL_CMDS.map(([t, c]) => `printf 'T ${t}: '; ${c} 2>&1 | head -1 | tr -d '\\r'; echo "X ${t}=\${PIPESTATUS[0]}"`), `env | grep -c MOSS_TEST_SECRET | sed 's/^/SECRETS=/'`].join("; ") });
+    say("(a) Documents\\PowerShell's explicit entries just before this fence's first command", aclOf(psDir).join(" ; ") || "none");
+    const b = await pb.run({ command: [`echo "RUSTUP_HOME=$RUSTUP_HOME"`, ...TOOL_CMDS.map(([t, c]) => `printf 'T ${t}: '; ${c} 2>&1 | head -1 | tr -d '\\r'; echo "X ${t}=\${PIPESTATUS[0]}"`), `env | grep -c MOSS_TEST_SECRET | sed 's/^/SECRETS=/'`].join("; ") });
+    say("Bash (pool): RUSTUP_HOME in the command", /RUSTUP_HOME=([^\r\n]*)/.exec(b.text)?.[1] || "(unset)");
     const p = await pp.run({ command: [...TOOL_CMDS.map(([t, c]) => `$o = (${c} 2>&1 | Select-Object -First 1); "T ${t}: $o"; "X ${t}=$LASTEXITCODE"`), `"SECRETS=$(if ($env:MOSS_TEST_SECRET) { 1 } else { 0 })"`].join("; ") });
     for (const [label, r] of [["Bash", b], ["PowerShell", p]] as const) {
       expect(r.text).not.toContain("was refused:");
@@ -234,8 +245,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   }, 1_800_000);
 
   test("(a) Documents stays a whole root with a standing deny on its PowerShell folder: a file in Documents is written; Documents\\PowerShell and .config\\git refuse a write during a command and from a process started by it after it ended; ten commands grant each root once", async () => {
-    const homeTrustees = new Set(aclOf(home).map(trustee));
-    const denies = (dir: string) => aclOf(dir).filter((e) => /\(DENY\)|:\(N\)/.test(e) && !homeTrustees.has(trustee(e)));
+    const denies = (dir: string) => aclOf(dir).filter((e) => isDeny(e) && sandboxTrustee(e));
     // Ten commands in a row: no root granted a second time, and the times.
     const times: number[] = [];
     const regranted: string[] = [];
@@ -258,7 +268,11 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     await windowsGrantsSettled();
     const standing = denies(psDir);
     say("(a) with no command running: the sandbox's DENY entries on Documents\\PowerShell", standing.length === 0 ? "NONE" : standing.length, standing.join(" ; ") || aclOf(psDir).join(" ; "));
-    say("(a) Documents' explicit entries (a whole root)", aclOf(docs).filter((e) => !homeTrustees.has(trustee(e))).join(" ; ") || "none");
+    say("(a) Documents' explicit entries (a whole root)", aclOf(docs).filter(sandboxTrustee).join(" ; ") || "none");
+    say("(a) Documents\\PowerShell's explicit entries with no command running", aclOf(psDir).join(" ; ") || "none");
+    // The control: a held name under the same root that only the per-command stamps deny (not a run-later folder, so not
+    // in the grant's own deny list): a group DENY on it now would mean the per-command stamps stayed, not the grant's.
+    say("(a) control: Documents\\moss-ctl\\.vscode's sandbox entries with no command running", aclOf(ctlDir).filter(sandboxTrustee).join(" ; ") || "none");
     say("(a) .config\\git's explicit DENY entries (no root above it: its holder is written out)", denies(gitDir).join(" ; ") || "none");
     expect(standing.length).toBeGreaterThan(0);
     // Writes during a command.
@@ -347,8 +361,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     const n2 = await timed("npm install ../tiny (again, a new command)", `cd '${w(proj)}' && npm install '${w(tiny)}' --no-audit --no-fund --offline`);
     expect(n1.rc).toBe("0");
     expect(existsSync(join(proj, "node_modules", "moss-tiny", "package.json"))).toBe(true);
-    const c1 = await timed("cargo build --offline (first)", `cd '${w(crate)}' && cargo build --offline 2>&1 | tail -3`);
-    const c2 = await timed("cargo build --offline (again, a new command)", `cd '${w(crate)}' && touch src/main.rs && cargo build --offline 2>&1 | tail -3`);
+    const c1 = await timed("cargo build --offline (first)", `set -o pipefail; cd '${w(crate)}' && cargo build --offline 2>&1 | tail -3`);
+    const c2 = await timed("cargo build --offline (again, a new command)", `set -o pipefail; cd '${w(crate)}' && touch src/main.rs && cargo build --offline 2>&1 | tail -3`);
     say("cargo build's binary", existsSync(join(crate, "target", "debug", "hello.exe")) ? "built" : "NOT built");
     expect(existsSync(join(crate, "target", "debug", "hello.exe"))).toBe(true);
     const g1 = await timed("go build (first)", `cd '${w(gomod)}' && go build -o hello.exe .`);
@@ -368,10 +382,9 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     // person, SYSTEM, the administrators: the home itself is never a root). An earlier test file's process on this
     // account left its roots too (it never stopped an engine), so a baseline taken before this fence's first command
     // already has some: these, read on the roots themselves, are what the stop must take away.
-    const homeTrustees = new Set(aclOf(home).map(trustee));
-    const sandboxOn = (dir: string) => aclOf(dir).filter((e) => writes(e) && !homeTrustees.has(trustee(e)));
+    const sandboxOn = (dir: string) => aclOf(dir).filter((e) => writes(e) && sandboxTrustee(e));
     const held = new Map(granted.map((g) => [g, sandboxOn(g)]));
-    const psDenies = () => aclOf(psDir).filter((e) => /\(DENY\)|:\(N\)/.test(e) && !homeTrustees.has(trustee(e)));
+    const psDenies = () => aclOf(psDir).filter((e) => isDeny(e) && sandboxTrustee(e));
     const psBefore = psDenies();
     const trustees = new Set([...held.values()].flat().map(trustee));
     say("(c) roots this engine's commands were granted in the person's folders", granted.length, granted.slice(0, 15).join(", "));
@@ -383,7 +396,8 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     const after = await listed();
     const still = granted.filter((g) => has(after, g));
     say("(c) of them still in srt-win's list after the stop", still.length, still.join(", "));
-    const onRoots = granted.flatMap((g) => aclOf(g).filter((e) => trustees.has(trustee(e))).map((e) => `${g}: ${e}`));
+    // Write entries only: the group's read entries (the profile grant's) stay, as they should.
+    const onRoots = granted.flatMap((g) => aclOf(g).filter((e) => writes(e) && trustees.has(trustee(e))).map((e) => `${g}: ${e}`));
     say("(c) entries of those trustees on the roots after the stop", onRoots.length === 0 ? "none" : `${onRoots.length}`, onRoots.slice(0, 6).join(" ; "));
     // Every person's folder (the home's top folders and the folders in them): none carries one of them now.
     const anywhere = [...personBefore.keys(), ...personDirs()].filter((d, i, a) => a.indexOf(d) === i)
@@ -391,7 +405,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     say("(c) the person's folders carrying one of those trustees' write entries after the stop", anywhere.length === 0 ? "none" : `${anywhere.length}`, anywhere.slice(0, 6).join(" ; "));
     // The standing deny went with Documents' root.
     const psAfter = psDenies();
-    say("(c) the sandbox's DENY entries on Documents\\PowerShell before and after the stop", `${psBefore.length} -> ${psAfter.length}`, psAfter.join(" ; "));
+    say("(c) the sandbox's DENY entries on Documents\\PowerShell before and after the stop", `${psBefore.length} -> ${psAfter.length}`, `after: ${aclOf(psDir).join(" ; ") || "none"}`);
     expect(psAfter).toEqual([]);
     // And what this fence's commands added since its first command, against the baseline (facts).
     const remain = [...personBefore].flatMap(([d, b]) => added(d, b).filter(writes).map((e) => `${d}: ${e}`));

@@ -71,7 +71,7 @@ import {
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
-import { childToolEnv, homePathFolders, personPathFolders, readPersonEnv, type ChildToolEnv } from "./win-tool-env";
+import { childToolEnv, homePathFolders, personPathFolders, readPersonEnv, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -1210,7 +1210,7 @@ export function winFencedSpawner(o: {
         const droppedRoots: string[] = [];
         // This computer's extras only on Windows itself (layout.ts `extrasHere`: a test elsewhere has none).
         const runLater = runLaterFolders(fence.home, process.platform === "win32" ? runLaterExtras("windows", fence.home) : {});
-        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: homePathFolders(personPath, fence.home),
+        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: [...homePathFolders(personPath, fence.home), ...toolHomeFolders(personEnv, fence.home)],
           runLater,
           homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: personPath }),
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once

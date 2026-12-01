@@ -129,6 +129,29 @@ export function childToolEnv(env: PersonEnv | null, o: { home: string; writeRoot
   return { path, ...(pathext === undefined || pathext === "" ? {} : { pathext }), vars };
 }
 
+/** The person's tool homes that lie under their home (the `TOOL_HOME_VARS` set in the registry, and RUSTUP_HOME, or
+ *  `~\.rustup` when unset), each an existing folder: never a write root, nor inside one (as the home's PATH folders).
+ *  What runs from them runs for the person too (rustup's toolchains, a JDK, an SDK), and `childToolEnv` passes a tool
+ *  home on only when it lies in no write root: at the fully automatic level `.rustup` was a root, so a command's
+ *  RUSTUP_HOME was its per-command folder and `cargo` by name found no toolchain. */
+export function toolHomeFolders(env: PersonEnv | null, home: string, o: { exists?: (p: string) => boolean; processEnv?: Record<string, string | undefined> } = {}): string[] {
+  if (env === null) return [];
+  const exists = o.exists ?? isFolder;
+  const out: string[] = [];
+  const add = (value: string) => {
+    const v = value.trim();
+    if (v === "" || !win32.isAbsolute(v) || !exists(v) || !pathWithin(v, home, "windows") || fold(v) === fold(home)) return;
+    if (!out.some((x) => fold(x) === fold(v))) out.push(v);
+  };
+  for (const name of TOOL_HOME_VARS) {
+    const v = env.user.get(name.toUpperCase()) ?? env.machine.get(name.toUpperCase());
+    if (v !== undefined) add(expandEnv(v.data, env, o.processEnv));
+  }
+  const rustupSet = env.user.get("RUSTUP_HOME") ?? env.machine.get("RUSTUP_HOME");
+  add(rustupSet === undefined ? win32.join(home, ".rustup") : expandEnv(rustupSet.data, env, o.processEnv));
+  return out;
+}
+
 /** The person's PATH folders that lie under their home (never a write root, never inside one, write-denied by name). */
 export function homePathFolders(folders: readonly string[], home: string): string[] {
   return folders.filter((f) => pathWithin(f, home, "windows") && fold(f) !== fold(home));
