@@ -42,6 +42,7 @@
 // output is ever logged.
 import { existsSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
+import { TOOL_HOME_VARS } from "./fence/win-tool-env";
 
 /** The env seam: `off` / `0` / `false` (any case) disables resolution (the test preloads set it). */
 export const LOGIN_SHELL_PATH_ENV = "MOSS_LOGIN_SHELL_PATH";
@@ -59,6 +60,18 @@ export const LOGIN_SHELL_TIMEOUT_MS = 5_000;
 export const HOMEBREW_FALLBACK_DIRS: readonly string[] = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"];
 export const LOGIN_SHELL_PATH_START = "__MOSS_LOGIN_PATH_START__";
 export const LOGIN_SHELL_PATH_END = "__MOSS_LOGIN_PATH_END__";
+/** The tool homes the person's shell sets (lane PW, `pw-person-env`): printed BEFORE the PATH, between their own two
+ *  markers, `NAME=value` each followed by a unit separator, so the PATH's END marker means both are in. */
+export const LOGIN_SHELL_TOOLS_START = "__MOSS_LOGIN_TOOLS_START__";
+export const LOGIN_SHELL_TOOLS_END = "__MOSS_LOGIN_TOOLS_END__";
+/** Set for the shell MOSS runs, so a profile can tell it is MOSS asking (and skip what it would only do for a person). */
+export const LOGIN_SHELL_PROBE_ENV = "MOSS_ENV_PROBE";
+/** The variables read for the tool homes: the Windows list (`TOOL_HOME_VARS`) and RUSTUP_HOME. Names only: a value is
+ *  read for these and never for any other variable (people keep API keys in theirs). */
+export const LOGIN_SHELL_TOOL_VARS: readonly string[] = [...TOOL_HOME_VARS.filter((v) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(v)), "RUSTUP_HOME"];
+/** How often the person's shell is asked again (a folder or tool home a profile adds after boot): never on a command's
+ *  path; a failed or slow answer keeps the last good one. */
+export const LOGIN_SHELL_REFRESH_MS = 10 * 60_000;
 /** The fallback shell when `SHELL` is absent (LaunchServices does not always set it), relative, or
  *  a dialect this module has no script for. macOS's default login shell. */
 const DEFAULT_SHELL = "/bin/zsh";
@@ -89,6 +102,31 @@ export interface LoginShellPathOutcome {
 
 /** The text between the first START marker and the END marker after it, or `undefined` when either
  *  is missing, the value is empty, or it spans a line break (not a PATH). */
+/** The tool homes between their markers (`NAME=value`, set and absolute only), or `undefined` when the markers aren't
+ *  there (a shell this module prints none for). */
+export function parseMarkedToolHomes(stdout: string): Record<string, string> | undefined {
+  const start = stdout.indexOf(LOGIN_SHELL_TOOLS_START);
+  if (start < 0) return undefined;
+  const from = start + LOGIN_SHELL_TOOLS_START.length;
+  const end = stdout.indexOf(LOGIN_SHELL_TOOLS_END, from);
+  if (end < 0) return undefined;
+  const out: Record<string, string> = {};
+  for (const pair of stdout.slice(from, end).split("\x1f")) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq), value = pair.slice(eq + 1);
+    if (LOGIN_SHELL_TOOL_VARS.includes(name) && value !== "" && isAbsolute(value) && !/[\r\n\0]/.test(value)) out[name] = value;
+  }
+  return out;
+}
+
+/** The person's PATH and tool homes as their shell last answered (boot, then every `LOGIN_SHELL_REFRESH_MS`); the last
+ *  good answer is kept through a failed or slow one. Undefined until a shell has answered. */
+let latestAnswer: { path: string[]; toolHomes: Record<string, string>; at: number } | undefined;
+export function latestLoginShell(): { readonly path: readonly string[]; readonly toolHomes: Readonly<Record<string, string>> } | undefined { return latestAnswer; }
+/** Tests: forget the last answer. */
+export function forgetLoginShellAnswer(): void { latestAnswer = undefined; }
+
 export function parseMarkedPath(stdout: string): string | undefined {
   const start = stdout.indexOf(LOGIN_SHELL_PATH_START);
   if (start < 0) return undefined;
@@ -121,18 +159,20 @@ function shellInvocation(env: Record<string, string | undefined>): { shell: stri
   const declared = env.SHELL;
   const name = declared !== undefined && isAbsolute(declared) ? basename(declared) : undefined;
   const printPath = `printf '%s' '${LOGIN_SHELL_PATH_START}'; printf '%s' "$PATH"; printf '%s' '${LOGIN_SHELL_PATH_END}'`;
+  // The tool homes first (the PATH's END marker then means both are in): `NAME=value` and a unit separator each.
+  const printTools = `printf '%s' '${LOGIN_SHELL_TOOLS_START}'; printf '%s\\037' ${LOGIN_SHELL_TOOL_VARS.map((v) => `"${v}=\${${v}:-}"`).join(" ")}; printf '%s' '${LOGIN_SHELL_TOOLS_END}'; `;
   if (name === "fish") {
     return {
       shell: declared!,
       // `string join` ends with a newline, which `parseMarkedPath` rightly refuses — so its output
       // goes through `printf '%s'`, the same as the POSIX branch.
-      args: ["-l", "-c", `printf '%s' '${LOGIN_SHELL_PATH_START}'; printf '%s' (string join : $PATH); printf '%s' '${LOGIN_SHELL_PATH_END}'`],
+      args: ["-l", "-c", `printf '%s' '${LOGIN_SHELL_TOOLS_START}'; printf '%s\\037' ${LOGIN_SHELL_TOOL_VARS.map((v) => `"${v}=$${v}"`).join(" ")}; printf '%s' '${LOGIN_SHELL_TOOLS_END}'; printf '%s' '${LOGIN_SHELL_PATH_START}'; printf '%s' (string join : $PATH); printf '%s' '${LOGIN_SHELL_PATH_END}'`],
     };
   }
   const shell = name !== undefined && POSIX_SHELLS.has(name) ? declared! : DEFAULT_SHELL;
   const rc = basename(shell) === "zsh" ? '"${ZDOTDIR:-$HOME}/.zshrc"' : basename(shell) === "bash" ? '"$HOME/.bashrc"' : undefined;
   const sourceRc = rc === undefined ? "" : `[ -f ${rc} ] && . ${rc} </dev/null >/dev/null 2>&1; `;
-  return { shell, args: ["-l", "-c", `${sourceRc}${printPath}`] };
+  return { shell, args: ["-l", "-c", `${sourceRc}${printTools}${printPath}`] };
 }
 
 /** After the shell exits, how long its last output may take to come through a pipe something else still holds. */
@@ -212,7 +252,7 @@ export async function applyLoginShellPath(deps: LoginShellPathDeps = {}): Promis
   let result: ShellRunResult;
   try {
     // `DISABLE_AUTO_UPDATE` keeps oh-my-zsh from prompting for an update on a login shell.
-    result = await (deps.run ?? spawnShellRunner)(shell, args, timeoutMs, { ...env, DISABLE_AUTO_UPDATE: "true" });
+    result = await (deps.run ?? spawnShellRunner)(shell, args, timeoutMs, { ...env, DISABLE_AUTO_UPDATE: "true", [LOGIN_SHELL_PROBE_ENV]: "1" });
   } catch (err) {
     result = { kind: "error", reason: err instanceof Error ? err.message : String(err) };
   }
@@ -222,6 +262,7 @@ export async function applyLoginShellPath(deps: LoginShellPathDeps = {}): Promis
   let reason: string | undefined;
   if (loginPath !== undefined) {
     source = "login-shell";
+    latestAnswer = { path: loginPath.split(":").filter((p) => isAbsolute(p)), toolHomes: result.kind === "ok" ? parseMarkedToolHomes(result.stdout) ?? {} : {}, at: Date.now() };
     // Relative entries (`.`, `bin`) are never merged: the daemon's cwd is arbitrary, so they would
     // resolve against whatever directory a spawn happens to run in.
     merged = mergePathLists(loginPath.split(":").filter((p) => isAbsolute(p)), inherited);
@@ -249,6 +290,38 @@ export function describeLoginShellPath(o: LoginShellPathOutcome): string {
   const effect = o.changed ? `added ${o.added.join(", ")}` : "PATH unchanged";
   if (o.source === "login-shell") return `env: PATH from the login shell (${o.shell}, ${o.ms}ms) — ${effect}`;
   return `env: the login shell (${o.shell}) ${o.reason ?? "failed"} — fell back to the inherited PATH plus the Homebrew dirs present; ${effect}`;
+}
+
+/** Asks the person's shell again for their PATH and tool homes (`latestLoginShell`), never merging into the engine's
+ *  environment (a command's own PATH stays what boot gave it). True when it answered; a failed or slow run keeps the
+ *  last good answer. Never throws. */
+export async function refreshLoginShell(deps: LoginShellPathDeps = {}): Promise<boolean> {
+  const env = deps.env ?? process.env;
+  if (loginShellPathDisabled(env)) return false;
+  const { shell, args } = shellInvocation(env);
+  let result: ShellRunResult;
+  try { result = await (deps.run ?? spawnShellRunner)(shell, args, deps.timeoutMs ?? LOGIN_SHELL_TIMEOUT_MS, { ...env, DISABLE_AUTO_UPDATE: "true", [LOGIN_SHELL_PROBE_ENV]: "1" }); }
+  catch { return false; }
+  const path = result.kind === "ok" ? parseMarkedPath(result.stdout) : undefined;
+  if (path === undefined || result.kind !== "ok") return false;
+  latestAnswer = { path: path.split(":").filter((p) => isAbsolute(p)), toolHomes: parseMarkedToolHomes(result.stdout) ?? {}, at: Date.now() };
+  return true;
+}
+
+/** The slow timer (`LOGIN_SHELL_REFRESH_MS`), never keeping the process up; one run at a time. The undo stops it. */
+export function startLoginShellRefresh(deps: LoginShellPathDeps = {}, o: { everyMs?: number; log?: (line: string) => void } = {}): () => void {
+  let running = false;
+  let said: boolean | undefined;
+  const timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    void refreshLoginShell(deps).then((ok) => {
+      // Once per change of outcome: whether the person's shell answers.
+      if (ok !== said) { said = ok; o.log?.(ok ? "env: the person's shell answered again (PATH and tool homes)" : "env: the person's shell didn't answer this time; keeping its last answer"); }
+    }).finally(() => { running = false; });
+  }, o.everyMs ?? LOGIN_SHELL_REFRESH_MS);
+  (timer as { unref?: () => void }).unref?.();
+  return () => clearInterval(timer);
 }
 
 /** The least time between two retries of a failed lookup. */

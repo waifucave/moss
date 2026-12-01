@@ -10,18 +10,28 @@ import type { Os } from "@waifucave/moss-protocol";
 import { HOME_PATH_FOLDERS } from "../contracts/fence";
 import { envToolHomes, pathFolders } from "./ordinary-paths";
 import { latestPersonPathValue, latestPersonToolHomes, TOOL_HOME_VARS } from "../fence/win-tool-env";
+import { latestLoginShell } from "../login-shell-path";
 
 /** Where a planted program runs on macOS and Linux whatever the PATH says (the shell side's own list). */
 export const FIXED_PATH_FOLDERS: readonly string[] = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"];
 
 export interface HeldFolders { readonly pathFolders: readonly string[]; readonly toolHomes: readonly string[] }
 
-/** The person's held folders now (`env`: the engine's environment, the person's PATH merged in at boot). */
-export function personHeldFolders(os: Os, userHome: string, env: Readonly<Record<string, string | undefined>> = process.env): HeldFolders {
+/** The person's held folders now (`env`: the engine's environment, the person's PATH merged in at boot). On macOS and
+ *  Linux the person's shell's last answer is added (`latestLoginShell`: asked at boot and every ten minutes, so a folder
+ *  or tool home a profile adds after boot is held without a restart; a command's own PATH stays what boot gave it). */
+export function personHeldFolders(
+  os: Os, userHome: string, env: Readonly<Record<string, string | undefined>> = process.env,
+  shell: { readonly path: readonly string[]; readonly toolHomes: Readonly<Record<string, string>> } | undefined = os === "windows" ? undefined : latestLoginShell(),
+): HeldFolders {
   const path = os === "windows" ? (process.platform === "win32" ? latestPersonPathValue() : undefined) ?? env.Path ?? env.PATH : env.PATH;
   const fixed = os === "windows" ? [] : [...FIXED_PATH_FOLDERS, ...HOME_PATH_FOLDERS.map((rel) => join(userHome, ...rel.split("/")))];
   const toolHomes = (os === "windows" && process.platform === "win32" ? latestPersonToolHomes(userHome) : undefined) ?? envToolHomes(os, userHome, env, TOOL_HOME_VARS);
-  return { pathFolders: [...new Set([...pathFolders(path, os), ...fixed])], toolHomes };
+  const fromShell = shell === undefined ? [] : envToolHomes(os, userHome, shell.toolHomes, TOOL_HOME_VARS).filter((t) => !toolHomes.includes(t));
+  return {
+    pathFolders: [...new Set([...pathFolders(path, os), ...pathFolders(shell?.path.join(":"), os), ...fixed])],
+    toolHomes: [...toolHomes, ...fromShell],
+  };
 }
 
 /** The held folders a write-deny list may carry for a session working in `roots`: never a volume's root, one at or above

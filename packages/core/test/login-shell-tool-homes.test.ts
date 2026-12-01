@@ -1,0 +1,123 @@
+// The person's shell asked for their tool homes too, and asked again on a slow timer (lane PW, `pw-person-env`): the
+// one boot resolution (`login-shell-path.ts`) prints the tool-home variables beside the PATH; `refreshLoginShell` asks
+// again without touching the engine's PATH; a failed or slow answer keeps the last good one; the held folders (the
+// broker's card, a bot's shell, downloads, the agents' own rules) take the latest answer.
+//
+// The rows with a real shell run on the CI runners only (a throwaway HOME whose profile sets a tool home and adds a
+// PATH folder after boot); here they are skipped.
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  applyLoginShellPath, forgetLoginShellAnswer, latestLoginShell, LOGIN_SHELL_PATH_END, LOGIN_SHELL_PATH_START, LOGIN_SHELL_PROBE_ENV,
+  LOGIN_SHELL_TOOL_VARS, LOGIN_SHELL_TOOLS_END, LOGIN_SHELL_TOOLS_START, parseMarkedToolHomes, refreshLoginShell, type ShellRunner,
+} from "../src/login-shell-path";
+import { personHeldFolders } from "../src/approvals/held-folders";
+import { hostShellHeldFolders } from "../src/agents/bot-child";
+
+const temps: string[] = [];
+const temp = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), "lane-pw-env-"))); temps.push(d); return d; };
+afterEach(() => forgetLoginShellAnswer());
+afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
+
+const answer = (tools: Record<string, string>, path: string) =>
+  `noise${LOGIN_SHELL_TOOLS_START}${Object.entries(tools).map(([k, v]) => `${k}=${v}\x1f`).join("")}${LOGIN_SHELL_TOOLS_END}${LOGIN_SHELL_PATH_START}${path}${LOGIN_SHELL_PATH_END}`;
+const runner = (stdout: string, seen?: Array<Record<string, string | undefined>>): ShellRunner => async (_s, _a, _t, env) => { seen?.push(env); return { kind: "ok", stdout }; };
+
+describe("the tool homes beside the PATH", () => {
+  test("parsed by name: only the listed variables, absolute and set; anything else between the markers is dropped", () => {
+    const out = parseMarkedToolHomes(answer({ JAVA_HOME: "/opt/jdk", GOROOT: "", PNPM_HOME: "rel/x", AWS_SECRET_ACCESS_KEY: "/dummy123" }, "/usr/bin"));
+    expect(out).toEqual({ JAVA_HOME: "/opt/jdk" });
+    expect(parseMarkedToolHomes(`${LOGIN_SHELL_PATH_START}/usr/bin${LOGIN_SHELL_PATH_END}`)).toBeUndefined();
+    expect(LOGIN_SHELL_TOOL_VARS).toContain("RUSTUP_HOME");
+    for (const v of LOGIN_SHELL_TOOL_VARS) expect(v).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
+  });
+
+  test("boot: the shell is told it is MOSS asking (a variable a profile can test), and its answer is kept", async () => {
+    const seen: Array<Record<string, string | undefined>> = [];
+    const env: Record<string, string | undefined> = { PATH: "/usr/bin", SHELL: "/bin/bash" };
+    await applyLoginShellPath({ env, run: runner(answer({ JAVA_HOME: "/opt/jdk" }, "/x/bin:/usr/bin"), seen) });
+    expect(seen[0]![LOGIN_SHELL_PROBE_ENV]).toBe("1");
+    expect(env[LOGIN_SHELL_PROBE_ENV]).toBeUndefined();
+    expect(env.PATH).toBe("/x/bin:/usr/bin");
+    expect(latestLoginShell()).toMatchObject({ path: ["/x/bin", "/usr/bin"], toolHomes: { JAVA_HOME: "/opt/jdk" } });
+  });
+
+  test("a re-run never changes the engine's PATH; a failed, slow or markerless one keeps the last good answer", async () => {
+    const env: Record<string, string | undefined> = { PATH: "/usr/bin", SHELL: "/bin/bash" };
+    expect(await refreshLoginShell({ env, run: runner(answer({ JAVA_HOME: "/opt/jdk" }, "/later/bin:/usr/bin")) })).toBe(true);
+    expect(env.PATH).toBe("/usr/bin");
+    const good = latestLoginShell();
+    expect(good?.path).toContain("/later/bin");
+    expect(await refreshLoginShell({ env, run: async () => ({ kind: "timeout" }) })).toBe(false);
+    expect(await refreshLoginShell({ env, run: async () => ({ kind: "error", reason: "exit 1" }) })).toBe(false);
+    expect(await refreshLoginShell({ env, run: runner("no markers") })).toBe(false);
+    expect(await refreshLoginShell({ env, run: async () => { throw new Error("spawn failed"); } })).toBe(false);
+    expect(latestLoginShell()).toBe(good);
+    expect(await refreshLoginShell({ env: { ...env, MOSS_LOGIN_SHELL_PATH: "off" }, run: runner(answer({}, "/other")) })).toBe(false);
+    expect(latestLoginShell()).toBe(good);
+  });
+
+  test.skipIf(process.platform === "win32")("the held folders take the latest answer: its PATH folders and its tool homes (existing folders)", () => {
+    const home = temp();
+    const jdk = join(home, "jdk"), bin = join(home, "later-bin");
+    mkdirSync(jdk); mkdirSync(bin);
+    const os = process.platform === "darwin" ? "macos" as const : "linux" as const;
+    const held = personHeldFolders(os, home, { PATH: "/usr/bin" }, { path: [bin], toolHomes: { JAVA_HOME: jdk, GOROOT: join(home, "missing") } });
+    expect(held.pathFolders).toContain(bin);
+    expect(held.toolHomes).toContain(jdk);
+    expect(held.toolHomes).not.toContain(join(home, "missing"));
+  });
+
+  test.skipIf(process.platform === "win32")("a bot's shell holds them by name (never a write root, nor anything in one)", async () => {
+    const home = temp();
+    const jdk = join(home, "jdk");
+    mkdirSync(jdk);
+    await refreshLoginShell({ env: { PATH: "/usr/bin", SHELL: "/bin/bash" }, run: runner(answer({ JAVA_HOME: jdk }, `${join(home, "b")}:/usr/bin`)) });
+    const held = hostShellHeldFolders(process.platform === "darwin" ? "macos" : "linux", home);
+    expect(held).toContain(jdk);
+    expect(held).toContain(join(home, "b"));
+  });
+});
+
+// The runners: a real login shell in a throwaway HOME (never the real one), its profile changed after "boot".
+const onRunner = process.platform !== "win32" && process.env.CI !== undefined;
+describe.skipIf(!onRunner)("PROOF on the runner: a profile that sets a tool home and adds a PATH folder after boot", () => {
+  const shells = ["/bin/bash", "/bin/zsh"].filter((s) => existsSync(s));
+  for (const shell of shells) {
+    test(`${shell}: boot, then the profile changes, then a re-run sees it; the engine's PATH stays; a slow one keeps the answer`, async () => {
+      const home = temp();
+      const jdk = join(home, "jdk"), later = join(home, "later-bin"), probe = join(home, "probe-bin");
+      for (const d of [jdk, later, probe]) mkdirSync(d);
+      const profile = shell.endsWith("zsh") ? ".zprofile" : ".bash_profile";
+      // The profile sources a file written after boot, and adds a folder only when MOSS is the one asking.
+      writeFileSync(join(home, profile), `[ -f "$HOME/later.sh" ] && . "$HOME/later.sh"\nif [ "$${LOGIN_SHELL_PROBE_ENV}" = 1 ]; then PATH="$HOME/probe-bin:$PATH"; fi\nexport PATH\n`);
+      const env: Record<string, string | undefined> = { HOME: home, SHELL: shell, PATH: "/usr/bin:/bin", ZDOTDIR: home, PROBE_SECRET: "dummy123" };
+      const boot = await applyLoginShellPath({ env, timeoutMs: 15_000 });
+      expect(boot.source).toBe("login-shell");
+      expect(latestLoginShell()?.path).toContain(probe);
+      expect(latestLoginShell()?.path).not.toContain(later);
+      expect(latestLoginShell()?.toolHomes.JAVA_HOME).toBeUndefined();
+      const bootPath = env.PATH;
+
+      writeFileSync(join(home, "later.sh"), `export JAVA_HOME="$HOME/jdk"\nPATH="$HOME/later-bin:$PATH"\n`);
+      expect(await refreshLoginShell({ env, timeoutMs: 15_000 })).toBe(true);
+      expect(env.PATH).toBe(bootPath);
+      expect(latestLoginShell()?.path).toContain(later);
+      expect(latestLoginShell()?.toolHomes).toEqual({ JAVA_HOME: jdk });
+      const os = process.platform === "darwin" ? "macos" as const : "linux" as const;
+      const held = personHeldFolders(os, home, env);
+      expect(held.pathFolders).toContain(later);
+      expect(held.toolHomes).toContain(jdk);
+      // No other variable comes back (a dummy set in the environment, reported as visible or not).
+      console.log(`PROBE_SECRET visible in the answer: ${JSON.stringify(latestLoginShell()).includes("dummy123")}`);
+      expect(JSON.stringify(latestLoginShell()).includes("dummy123")).toBe(false);
+
+      const good = latestLoginShell();
+      writeFileSync(join(home, "later.sh"), `sleep 20\n`);
+      expect(await refreshLoginShell({ env, timeoutMs: 1_000 })).toBe(false);
+      expect(latestLoginShell()).toBe(good);
+    }, 60_000);
+  }
+});
