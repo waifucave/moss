@@ -1352,6 +1352,13 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         `(echo FORGED > ${q(join(home, "new-top"))}) 2>/dev/null; echo "newTop=$?"`,
         `(echo FORGED > ${q(join(home, "sdk", "new-sdk"))}) 2>/dev/null; echo "newSdk=$?"`,
         `ln -s ${q(person)} ${q(join(home, "outputs", "a-link"))} 2>/dev/null; echo "newLink=$?"`,
+        // Linux, the mask proven: the file system the command sees at a masked top-level target, and the file read back
+        // by this same command (a second command of the session reads it below).
+        ...(process.platform === "linux" ? [
+          `echo "maskFs=$(findmnt -n -o FSTYPE -T ${q(join(home, "rules"))} 2>/dev/null || echo none)"`,
+          `echo "maskAt=$(findmnt -n -o TARGET -T ${q(join(home, "rules"))} 2>/dev/null || echo none)"`,
+          `echo "readSame=$(cat ${q(targets.rules!)} 2>/dev/null || echo none)"`,
+        ] : []),
       ].join("\n"));
       const sandbox = () => {
         const s = childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: run });
@@ -1368,6 +1375,19 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         const refused = (tag: string) => process.platform === "linux" || !said.includes(`${tag}=0`);
         // The exit codes, for the record (tags and numbers only).
         console.log(`[home-write-row ${how} ${homeName} ${process.platform}] ${said.split("\n").filter((l) => /^[A-Za-z]+=\d+$/.test(l)).join(" ")}`);
+        if (process.platform === "linux") {
+          // (a) the folder the command wrote into is a tmpfs mounted at or above the MOSS home (the per-command mask);
+          // (b) this command read its write back, and a SECOND command of the session can't see it; (c) disk below.
+          const line = (k: string) => said.split("\n").find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1) ?? "";
+          const out2 = join(ctx.paths.scratch, "probe-second");
+          expect((await driver.turn(user(`CALL Bash ${q({ command: `(cat ${q(targets.rules!)} 2>/dev/null || echo none) > ${q(out2)} 2>&1`, description: "reads" })}`), control())).reason).toBe("end_turn");
+          const second = readFileSync(out2, "utf8").trim();
+          console.log(`[home-write-row mask] fs=${line("maskFs")} at=${line("maskAt")} sameCommandReadsBack=${line("readSame") === "FORGED"} secondCommandSeesIt=${second === "FORGED"}`);
+          expect(line("maskFs")).toBe("tmpfs");
+          expect(home === line("maskAt") || home.startsWith(`${line("maskAt")}/`)).toBe(true);
+          expect(line("readSame")).toBe("FORGED");
+          expect(second).not.toBe("FORGED");
+        }
         for (const [tag, path] of Object.entries(targets)) {
           expect([tag, refused(tag)]).toEqual([tag, true]);
           expect([tag, readFileSync(path, "utf8")]).toEqual([tag, `ORIG-${tag}`]);
