@@ -2264,7 +2264,7 @@ async function main(): Promise<void> {
     if (target === "source") { say("building the dev bundled plugins"); await buildBundledPlugins(); }
     // The code-adapter row alone drives no window: its clause runs over the app's methods, so no app is built.
     app = appless || mossOnly ? { exe: "", args: [] } : target === "source" ? sourceApp() : packagedApp(appBundle!);
-    if (diagnosing()) await settleLoad(say);
+    if (diagnosing()) { await settleLoad(say); say(`the machine when the rows start: ${runnerState().split("\n").join("; ")}`); }
   } catch (err) {
     for (let n = 1; n <= TOTAL; n++) record(n, "BLOCKED", n === 1 ? `setup: ${why(err)}` : "setup failed");
     return;
