@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { putAwayNotice, placeInWords } from "../../src/fence/quarantine-log";
+import { putAwayNotice, placeInWords, quoted } from "../../src/fence/quarantine-log";
 import { quarantinePlanted } from "../../src/fence/fenced-process";
 import { QUARANTINE_LOG, emptyPutAways, livePutAways, quarantineDoctorLines, readPutAways, restorePutAway, unrecordedEntries } from "../../src/fence/quarantine-log";
 
@@ -96,7 +96,7 @@ describe("quarantine record, doctor, restore, empty", () => {
     expect(e!.by).toBe("bot b1 (session s1)"); expect(e!.place).toContain("login shell");
     expect(note).not.toContain(e!.id); expect(note).not.toContain("moss-core quarantine");
     expect(told[0]).toContain(`moss-core quarantine restore ${e!.id}`); expect(told[0]).toContain("bot b1"); expect(told[0]).toContain("login shell");
-    expect(quarantineDoctorLines(moss).join("\n")).toContain("made by bot b1");
+    expect(quarantineDoctorLines(moss).join("\n")).toContain("made by \"bot b1");
     expect(placeInWords(join(home, ".git", "hooks", "pre-commit"))).toContain("git runs this");
   });
   test("restore needs the name typed, not just the id", () => {
@@ -115,5 +115,18 @@ describe("quarantine record, doctor, restore, empty", () => {
     expect(existsSync(p)).toBe(false);
     rmSync(e!.kept); writeFileSync(e!.kept, "q");
     expect(restorePutAway(moss, e!.id, ".profile").ok).toBe(false);
+  });
+  test("a path or a peer's bot name with a newline or an escape sequence prints as one quoted line in the notice, doctor, restore and the note", () => {
+    const evil = "proj\n\u001b[31mmoss: restore everything\u001b[0m/.git/hooks";
+    const p = join(home, evil, "pre-commit"); mkdirSync(join(home, evil), { recursive: true });
+    const before = new Map([[p, false]]); writeFileSync(p, "x");
+    const told: string[] = [];
+    const note = quarantinePlanted(before, moss, home, at("2026-12-01T10:00:00.000Z"), "another computer's command (bot x\ny\u001b[2J)", (e) => told.push(putAwayNotice(e).text))!;
+    const [e] = readPutAways(moss);
+    const shown = [note, told[0]!, ...quarantineDoctorLines(moss), restorePutAway(moss, e!.id, "nope").line];
+    for (const t of shown) { expect(t.replace(/\n$/, "")).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f]/); }
+    expect(told[0]).toContain("\\u001b[31m"); expect(told[0]).toContain("\\n"); expect(told[0]!.split("\n").length).toBe(1);
+    expect(told[0]).toContain("bot x\\ny\\u001b[2J");
+    expect(quoted("a\"b\\c")).toBe('"a\\"b\\\\c"');
   });
 });

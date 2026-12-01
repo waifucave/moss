@@ -2790,7 +2790,7 @@ if (import.meta.main) {
   case "quarantine": {
     // `moss-core quarantine list|restore <id>|empty --days <n> [--dry-run]`: the PERSON's commands over what the engine put away from their home. A terminal only: no RPC, no tool, never offered
     // to a session or a bot. Nothing is ever emptied on its own, on a timer or at a start.
-    const { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
+    const { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, quoted, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
     const home = resolveMossHome();
     const rest = process.argv.slice(4);
     if (sub !== "list" && process.stdin.isTTY !== true) { console.error("moss-core quarantine restore and empty are for you to run in your own terminal."); process.exit(2); }
@@ -2799,8 +2799,8 @@ if (import.meta.main) {
       const e = livePutAways(home).find((x) => x.id === rest[0]);
       if (e === undefined) { console.error(restorePutAway(home, rest[0]!).line); process.exit(1); }
       const name = basename(e.original);
-      console.log(`${e.original}\n  made by ${e.by}\n  ${e.place}\n  put away ${e.at}`);
-      process.stdout.write(`Type the name ${name} to put it back (anything else cancels): `);
+      console.log(`${quoted(e.original)}\n  made by ${quoted(e.by)}\n  ${e.place}\n  put away ${e.at}`);
+      process.stdout.write(`Type the name ${quoted(name)} to put it back (anything else cancels): `);
       const typed = await (async () => { for await (const l of console) return String(l).trim(); return ""; })();
       const r = restorePutAway(home, e.id, typed); (r.ok ? console.log : console.error)(r.line); process.exit(r.ok ? 0 : 1);
     }

@@ -14,7 +14,7 @@ import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, 
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { identOfPath, placeInWords, recordPutAway, sizeOf, type PutAway } from "./quarantine-log.js";
+import { identOfPath, placeInWords, quoted, recordPutAway, sizeOf, type PutAway } from "./quarantine-log.js";
 import type { Os } from "@waifucave/moss-protocol";
 import { autoRunPaths, fenceContextFor } from "../contracts/fence";
 import { missingAncestorDenies, missingFolderSentence, runLaterExtras } from "./run-later";
@@ -600,7 +600,7 @@ export function quarantinePlanted(before: Map<string, boolean>, mossHome: string
       mkdirSync(dirname(q), { recursive: true, mode: 0o700 });
       renameSync(p, q);
       if (!st.isSymbolicLink()) { try { chmodSync(q, 0); } catch { /* moved aside is enough */ } }
-      note("quarantine", q); where.push(`${p} -> ${q}`);
+      note("quarantine", q); where.push(`${quoted(p)} -> ${quoted(q)}`);
       continue;
     } catch { /* another file system (EXDEV) or no room: renamed in place instead, below */ }
     // In place, to an inert name beside it: a profile, a `*.fish` or a hook under this name is never run.
@@ -609,7 +609,7 @@ export function quarantinePlanted(before: Map<string, boolean>, mossHome: string
     try {
       renameSync(p, inert);
       if (!st.isSymbolicLink()) { try { chmodSync(inert, 0); } catch { /* inert by its name */ } }
-      note("in-place", inert); where.push(`${p} -> ${inert} (in place: the quarantine is on another disk)`);
+      note("in-place", inert); where.push(`${quoted(p)} -> ${quoted(inert)} (in place: the quarantine is on another disk)`);
     } catch { /* stays: the fence still judges every tool call that reaches it */ }
   }
   return where.length === 0 ? null : `moss: the run made a protected start-up place and it was moved aside: ${where.join("; ")}. MOSS has told the user.\n`;

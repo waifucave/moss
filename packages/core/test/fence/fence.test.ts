@@ -66,6 +66,25 @@ describe("the headless browser's folder, for every runner kind (L's review)", ()
   });
 });
 
+describe("what the engine put away and its record (fence/quarantine-log.ts)", () => {
+  test("a bot's command, session tool or peer can't read <home>/quarantine-log.jsonl or list or read <home>/quarantine/, before either exists or after", () => {
+    const fence = new MossFence({ os: "macos", home: "/Users/me", mossHome: "/Users/me/.moss", temp: "/tmp", canonical: (p) => p });
+    const callers: Caller[] = [
+      { kind: "session", sessionId: "b1", sessionKind: "bot", bot: "luna" },
+      { kind: "session", sessionId: "t1", sessionKind: "side-thread", bot: "luna" },
+      { kind: "session", sessionId: "a1", sessionKind: "agent", bot: "luna" },
+      { kind: "session", sessionId: "c1", sessionKind: "coding" },
+      { kind: "peer", device: "laptop000000000000" },
+    ];
+    for (const c of callers) {
+      const f = fence.forCaller(c);
+      for (const path of ["/Users/me/.moss/quarantine-log.jsonl", "/Users/me/.moss/quarantine", "/Users/me/.moss/quarantine/2026-12-01T10-00-00-000Z/.bashrc"]) {
+        for (const op of [{ op: "read", path }, { op: "write", path }, { op: "delete", path }] as const) expect([c, op, f.check(op).allowed]).toEqual([c, op, false]);
+      }
+    }
+  });
+});
+
 describe("the load-time client builds' folder (registry/client-builds.ts)", () => {
   test("<home>/cache/plugin-builds/ is neither read nor written by any runner: bots, agents, coding sessions, plugins, peers", () => {
     const fence = new MossFence({ os: "macos", home: "/Users/me", mossHome: "/Users/me/.moss", temp: "/tmp", canonical: (p) => p });
