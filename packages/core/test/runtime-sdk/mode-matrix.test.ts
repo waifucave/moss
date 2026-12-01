@@ -15,7 +15,7 @@ import { classifyPermissionMode } from "@waifucave/clover-agent-sdk/messaging";
 import { DISPATCH_CHILD_APPROVAL_TIMEOUT_MS, canUseToolFor, neverPromptsMessage, type BridgeLogger } from "../../src/runtime-sdk/approval-bridge";
 import { REVIEWER_ESCALATION_REASON, noteReviewerCleared, takeReviewerCleared } from "../../src/runtime-sdk/bridge-common";
 import {
-  buildMossOptions, codeSessionHomeDenyRead, permissionModeFor, disallowedToolsFor, toolsFor, deferToolsFor, persistencePaths,
+  buildMossOptions, codeSessionHomeDenyRead, permissionModeFor, disallowedToolsFor, toolsFor, deferToolsFor, persistencePaths, persistenceLinkHolds,
   CAPABILITY_TOOL_MODES, CHAT_BUILTIN_TOOLS, DISPATCH_BUILTIN_TOOLS, DISPATCH_READ_ALLOW_RULES, GLOBAL_READ_ALLOW_RULES,
   WEB_BUILTIN_ALLOW_RULES, KNOWN_RUNTIME_BUILTINS, CAPABILITY_PLAIN_NAMES, LEGACY_TOOL_NAMES, toolSurfaceViolations,
   type ToolExposure, type MossOptionsInput,
@@ -552,6 +552,8 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
     "/h/sdk/skills", "/h/sdk/commands", "/h/sdk/rules", "/h/sdk/output-styles", "/h/sdk/MOSS.md",
     // The #301 review: where a file runs later outside any sandbox, and the coding agents' sandbox settings.
     ...persistencePaths(),
+    // the links on the way to them, each as a glob of its own name (a runner's `~/.ghcup`, a stow home's `~/.config/git`)
+    ...persistenceLinkHolds(),
     "/repo/.moss/mcp.json", "/repo/.moss/settings.json", "/repo/.moss/settings.local.json", "/repo/.moss/agents",
     "/repo/.moss/skills", "/repo/.moss/commands", "/repo/.moss/rules", "/repo/.moss/output-styles",
     // The folder name the build reads second (old-names.ts) is held the same way, name by name.
@@ -567,6 +569,7 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
   // Write denials stay literal but for the any-depth project fence.
   for (const p of sb.filesystem!.denyWrite!) {
     const anyDepth = /^\/repo\/\*\*\/\.moss\/(?:skills|commands|rules|output-styles|agents)$/.test(p);
+    if (persistenceLinkHolds().includes(p)) continue; // a link held under its own name is a glob by design (`linkHoldGlob`)
     expect({ p, glob: p.includes("*") }).toEqual({ p, glob: anyDepth });
   }
   // `allowUnsandboxedCommands` is NOT set: it is consulted only together with `excludedCommands`
