@@ -421,11 +421,45 @@ export function winExecArgv(o: {
 }
 
 /** The variables `winChildEnv` sets itself: a tool home never overrides one. */
-const WIN_CHILD_FIXED_KEYS = new Set(["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "GIT_TEMPLATE_DIR", "LANG", "TERM", "CHERE_INVOKING", "CARGO_HOME"]);
+/** A session's own package-manager caches on Windows (lane PW, the coordinator's ruling): each variable names a folder
+ *  of the session's cache folder (`toolCacheDir`), so a second command of the same session reuses what the first
+ *  fetched, and no other session's command reads or writes it (a cache one bot could write is a way to plant what
+ *  another session's install then runs). CARGO_HOME too: with the command's own home, every build fetched its
+ *  registry index and crates again. */
+export const WIN_TOOL_CACHE_VARS: Readonly<Record<string, string>> = {
+  npm_config_cache: "npm", npm_config_store_dir: "pnpm-store", YARN_CACHE_FOLDER: "yarn", BUN_INSTALL_CACHE_DIR: "bun",
+  PIP_CACHE_DIR: "pip", GOCACHE: "go-build", GOMODCACHE: "go-mod", CARGO_HOME: "cargo",
+};
+/** Where every session's caches live in the MOSS home: read-denied to every command but for its own session's folder. */
+export function toolCachesRoot(mossHome: string): string { return win32.join(mossHome, "tool-caches"); }
+/** One session's cache folder: one write root, for that session's commands only. */
+export function toolCacheDir(mossHome: string, sessionId: string): string {
+  return win32.join(toolCachesRoot(mossHome), `session-${sessionId.replace(/[^A-Za-z0-9._-]/g, "_")}`);
+}
+/** Removes one session's cache folder when the session ends: what its commands wrote, never followed through a link
+ *  (each entry `lstat`ed; a junction or symbolic link is removed as itself). True when nothing is left. */
+export function removeToolCache(mossHome: string, sessionId: string): boolean {
+  const dir = toolCacheDir(mossHome, sessionId);
+  const drop = (p: string, depth: number): void => {
+    let st;
+    try { st = lstatSync(p); } catch { return; }
+    if (st.isSymbolicLink()) { try { rmdirSync(p); } catch { try { rmSync(p, { force: true }); } catch { /* left */ } } return; }
+    if (st.isDirectory()) {
+      if (depth < 64) { let names: string[] = []; try { names = readdirSync(p); } catch { /* unreadable: left */ } for (const n of names) drop(win32.join(p, n), depth + 1); }
+      try { rmdirSync(p); } catch { /* not empty: left */ }
+      return;
+    }
+    try { rmSync(p, { force: true }); } catch { /* left */ }
+  };
+  drop(dir, 0);
+  return !existsSync(dir);
+}
+
+const WIN_CHILD_FIXED_KEYS = new Set(["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "GIT_TEMPLATE_DIR", "LANG", "TERM", "CHERE_INVOKING", ...Object.keys(WIN_TOOL_CACHE_VARS).map((k) => k.toUpperCase())]);
 
 /** The child's environment (rule 6): the principal's profile as its home, the run's temp folder, a fixed PATH (then
  *  the person's PATH and tool homes, `tools`). */
-export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string; tools?: ChildToolEnv }): Record<string, string> {
+export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string; tools?: ChildToolEnv; caches?: string }): Record<string, string> {
   const sys = o.systemRoot;
   const fixed = [
     ...(o.gitRoot ? [win32.join(o.gitRoot, "cmd"), win32.join(o.gitRoot, "mingw64", "bin"), win32.join(o.gitRoot, "usr", "bin")] : []),
@@ -436,8 +470,10 @@ export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: 
   const tail = (o.tools?.path ?? []).filter((p) => !fixed.some((f) => fold(f) === fold(p)));
   const path = [...fixed, ...tail].join(";");
   const toolVars = Object.fromEntries(Object.entries(o.tools?.vars ?? {}).filter(([k]) => !WIN_CHILD_FIXED_KEYS.has(k.toUpperCase())));
+  const caches = o.caches === undefined ? {} : Object.fromEntries(Object.entries(WIN_TOOL_CACHE_VARS).map(([k, sub]) => [k, win32.join(o.caches!, sub)]));
   return {
     ...toolVars,
+    ...caches,
     PATH: path,
     PATHEXT: o.tools?.pathext ?? ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC;.PS1",
     SystemRoot: sys, windir: sys, ComSpec: win32.join(sys, "System32", "cmd.exe"),
@@ -462,6 +498,14 @@ export function onPathNote(caller: string, folders: readonly string[], home: str
   for (const f of fresh) onPathNoted.add(`${caller}|${fold(f)}`);
   const named = fresh.slice(0, 5).map((d) => (d.toLowerCase().startsWith(`${home.toLowerCase()}\\`) ? `~\\${d.slice(home.length + 1)}` : d)).join(", ");
   return `moss: ${named}${fresh.length > 5 ? ", …" : ""} ${fresh.length === 1 ? "is" : "are"} on your PATH or hold${fresh.length === 1 ? "s" : ""} a tool's own files (what your shells run by name), so commands may not write there; the file tools still can, with the usual approval.\n`;
+}
+
+/** A `pip install --user` (or `python -m pip install --user`) in a command: its note. The user site is the command's
+ *  own per-command folder, gone when it ends. */
+export function pipUserNote(command: string): string | null {
+  return /\bpip3?(?:\.exe)?\b[^|;&\n]*\binstall\b[^|;&\n]*(?:^|\s)--user\b/i.test(command)
+    ? "moss: a `pip install --user` here lasts only for this command (its user site is the command's own folder); install into a virtual environment in the project instead (`python -m venv .venv`).\n"
+    : null;
 }
 
 /** What the Windows leg needs from the machine; `windowsDeps` gives the real ones (tests pass fakes). */
@@ -1293,7 +1337,11 @@ export function winFencedSpawner(o: {
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
           // granted, existing or not).
           excluded: [...profileExcludeCandidates(fence), ...inForce] });
-        const plan: WinPlan = { ...drawn, writeRoots: mapped, denyReadExcept: uniq([...mapped, ...drawn.readGrants]) };
+        // A session's own package-manager caches (`toolCacheDir`): one more root, its own; every other session's is
+        // read-denied (the folder that holds them all, its own excepted as a root).
+        const caches = r.who.caller.kind === "session" ? toolCacheDir(fence.mossHome, r.who.caller.sessionId) : undefined;
+        const withCaches = caches === undefined ? mapped : uniq([...mapped, caches]);
+        const plan: WinPlan = { ...drawn, writeRoots: withCaches, denyRead: uniq([...drawn.denyRead, toolCachesRoot(fence.mossHome)]), denyReadExcept: uniq([...withCaches, ...drawn.readGrants]) };
         // The caller's own folders exist before they are granted: a root must be on the disk to carry its ACE.
         for (const root of plan.writeRoots) {
           if (winUnder(root, fence.mossHome)) { try { mkdirSync(root, { recursive: true }); } catch { /* the grant below reports it */ } }
@@ -1430,7 +1478,8 @@ export function winFencedSpawner(o: {
             if (!there && missingFenced.size < 2_000) missingFenced.set(d, false);
           }
           const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
-          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots, exists: person.exists }) });
+          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots, exists: person.exists }),
+            ...(caches !== undefined && roots.some((x) => fold(x) === fold(caches)) ? { caches } : {}) });
           // An account an earlier command of was cut off (a stop, a time limit, the daemon ending, the launcher crashing: its journal is
           // still there) is READ, and healed only if an explicit deny for it is found (`healPoolAccount`), while this command holds its
           // lease and before anything is stamped for this one; not healed, the account is out of the pool for this engine run.
@@ -1571,7 +1620,7 @@ export function winFencedSpawner(o: {
           }
           const after = gitPlaces(beltRoots);
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
-          const notes = [readNote === null ? null : `moss: ${readNote}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
+          const notes = [readNote === null ? null : `moss: ${readNote}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home), pipUserNote(r.command),
             homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
             quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
           mark("belt");
