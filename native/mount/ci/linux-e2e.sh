@@ -30,7 +30,7 @@ stop_holder() { [ -n "$HPID" ] && kill -9 "$HPID" 2>/dev/null; wait "$HPID" 2>/d
 calls() { sleep 0.3; grep -o 'calls {.*}' /tmp/fsprobe-holder.log | tail -1; }
 # A command inside the mount, as a bot's Bash runs it under the fence. $1: the script; $2: timeout seconds.
 inmount() {
-  printf '%s\n' "$TOKEN" | sudo -n -u "$A" -H timeout -k 5 "${2:-120}" "$MM" --socket "$SOCK" --mount "$M" -- $BW /bin/bash -c "$1" 2>&1
+  printf '%s\n' "$TOKEN" | sudo -n -u "$A" -H timeout -k 5 "${2:-120}" "$MM" --socket "$SOCK" ${MMX:-} --mount "$M" -- $BW /bin/bash -c "$1" 2>&1
   echo "rc=$?"
 }
 mounts_left() { sudo bash -c 'grep -l fuse.host-mount /proc/[0-9]*/mountinfo 2>/dev/null | wc -l'; }
@@ -96,6 +96,16 @@ holder
 sudo -u "$A" bash -c "mkdir -p '$H/elsewhere/Studio' && mv '$SCR/home' '$SCR/home.real' && ln -s '$H/elsewhere' '$SCR/home'"
 say swappedHome "$(inmount 'echo SHOULD-NOT-RUN' 30) mountsAnywhere=$(mounts_left) elsewhereEmpty=$(sudo -u "$A" ls -A "$H/elsewhere/Studio" | wc -l)"
 sudo -u "$A" bash -c "rm '$SCR/home' && mv '$SCR/home.real' '$SCR/home' && rm -r '$H/elsewhere'"
+# --expect: the three folders as the engine made them (dev:ino); then the point replaced by another folder (no link).
+di() { sudo -u "$A" stat -c '%d:%i' "$1"; }
+holder
+MMX="--expect $(di "$SCR"),$(di "$SCR/home"),$(di "$M")"
+say expect.same "$(inmount 'cat '"$M"'/stat.txt' 30)"
+holder
+sudo -u "$A" bash -c "mv '$M' '$M.old' && mkdir '$M'"
+say expect.replaced "$(inmount 'echo SHOULD-NOT-RUN' 30) mountsAnywhere=$(mounts_left)"
+sudo -u "$A" bash -c "rmdir '$M' && mv '$M.old' '$M'"
+MMX=""
 
 # ---- 2. Nothing kept on the local disk: 200 MB read and written through the mount.
 head -c 209715200 /dev/urandom > "$FAR/big200"

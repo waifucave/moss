@@ -60,6 +60,8 @@ struct Args {
     /// The runtime hook's `ready` pipe: one byte written just before bubblewrap is exec'd. Without the byte, exit 125
     /// means the sandbox couldn't start; with it, 125 is the command's own.
     ready_fd: Option<i32>,
+    /// The scratch folder's, `home`'s and the point's dev:ino, as the engine made them.
+    expect: Option<Vec<(u64, u64)>>,
     mount: String,
     threads: usize,
     debug: bool,
@@ -67,7 +69,7 @@ struct Args {
 }
 
 fn usage() -> String {
-    "usage: moss-mount (--socket <path> | --link-fd N) [--token-fd N] [--ready-fd N] --mount <dir> [--threads N] [--debug] -- /usr/bin/bwrap <args…>  (the token on stdin unless --token-fd)".into()
+    "usage: moss-mount (--socket <path> | --link-fd N) [--token-fd N] [--ready-fd N] [--expect D:I,D:I,D:I] --mount <dir> [--threads N] [--debug] -- /usr/bin/bwrap <args…>  (the token on stdin unless --token-fd)".into()
 }
 
 fn fd_arg(v: Option<String>) -> Result<i32, String> {
@@ -77,6 +79,7 @@ fn fd_arg(v: Option<String>) -> Result<i32, String> {
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let (mut socket, mut link_fd, mut token_fd, mut ready_fd, mut mount, mut threads, mut debug) = (None, None, None, None, None, 16usize, false);
+    let mut expect: Option<Vec<(u64, u64)>> = None;
     let mut command = Vec::new();
     while let Some(x) = a.next() {
         match x.as_str() {
@@ -84,6 +87,7 @@ fn args() -> Result<Args, String> {
             "--link-fd" => link_fd = Some(fd_arg(a.next())?),
             "--token-fd" => token_fd = Some(fd_arg(a.next())?),
             "--ready-fd" => ready_fd = Some(fd_arg(a.next())?),
+            "--expect" => expect = Some(parse_expect(&a.next().ok_or_else(usage)?)?),
             "--mount" => mount = a.next(),
             "--threads" => threads = a.next().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).ok_or_else(usage)?,
             "--debug" => debug = true,
@@ -114,7 +118,7 @@ fn args() -> Result<Args, String> {
         Some(p) if ALLOWED.contains(&p.as_str()) => {}
         _ => return Err(format!("the command must be one of {ALLOWED:?}: nothing else may run inside the launcher")),
     }
-    Ok(Args { to, token_fd, ready_fd, mount, threads, debug, command })
+    Ok(Args { to, token_fd, ready_fd, expect, mount, threads, debug, command })
 }
 
 fn os_err(what: &str) -> String {
@@ -145,22 +149,62 @@ fn namespace(uid: u32, gid: u32) -> Result<(), String> {
 }
 
 /// The mount point, opened without following any link on the way, a folder the user owns.
-fn mount_point(path: &str, uid: u32) -> Result<OwnedFd, String> {
-    let p = cstr(path);
+fn open_dir(at: libc::c_int, name: &str) -> Result<OwnedFd, String> {
+    let p = cstr(name);
     let how = OpenHow { flags: (libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC) as u64, mode: 0, resolve: RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
-    let fd = unsafe { libc::syscall(SYS_OPENAT2, libc::AT_FDCWD, p.as_ptr(), &how as *const OpenHow, std::mem::size_of::<OpenHow>()) };
+    let fd = unsafe { libc::syscall(SYS_OPENAT2, at, p.as_ptr(), &how as *const OpenHow, std::mem::size_of::<OpenHow>()) };
     if fd < 0 {
-        return Err(os_err(&format!("the mount point {path} (it must be a folder reached through no link)")));
+        return Err(os_err(&format!("{name} (it must be a folder reached through no link)")));
     }
-    let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+    Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
+}
+
+fn check_dir(fd: &OwnedFd, what: &str, uid: u32, expect: Option<(u64, u64)>) -> Result<(), String> {
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } != 0 {
-        return Err(os_err("the mount point's owner"));
+        return Err(os_err(what));
     }
     if st.st_uid != uid {
-        return Err(format!("the mount point {path} isn't the user's own"));
+        return Err(format!("{what} isn't the user's own"));
     }
-    Ok(fd)
+    if let Some((dev, ino)) = expect {
+        if (st.st_dev as u64, st.st_ino as u64) != (dev, ino) {
+            return Err(format!("{what} isn't the folder the engine made"));
+        }
+    }
+    Ok(())
+}
+
+/// The mount point, opened through no link anywhere on its path. With `--expect`, it is walked as the engine made it:
+/// the scratch folder, then `home`, then the point, each opened relative to the one before (never through the path
+/// again) and each the very folder the engine made (its dev:ino). The mount then goes onto the last handle.
+fn mount_point(path: &str, uid: u32, expect: Option<&[(u64, u64)]>) -> Result<OwnedFd, String> {
+    let Some(expect) = expect else {
+        let fd = open_dir(libc::AT_FDCWD, path)?;
+        check_dir(&fd, &format!("the mount point {path}"), uid, None)?;
+        return Ok(fd);
+    };
+    let (home, computer) = path.rsplit_once('/').ok_or("the mount point must be <scratch>/home/<Computer>")?;
+    let (scratch, home_name) = home.rsplit_once('/').ok_or("the mount point must be <scratch>/home/<Computer>")?;
+    if home_name != "home" || computer.is_empty() || scratch.is_empty() || expect.len() != 3 {
+        return Err("the mount point must be <scratch>/home/<Computer>, with three folders expected".into());
+    }
+    let s = open_dir(libc::AT_FDCWD, scratch)?;
+    check_dir(&s, "the scratch folder", uid, Some(expect[0]))?;
+    let h = open_dir(s.as_raw_fd(), "home")?;
+    check_dir(&h, "the scratch folder's home", uid, Some(expect[1]))?;
+    let p = open_dir(h.as_raw_fd(), computer)?;
+    check_dir(&p, "the mount point", uid, Some(expect[2]))?;
+    Ok(p)
+}
+
+fn parse_expect(v: &str) -> Result<Vec<(u64, u64)>, String> {
+    v.split(',')
+        .map(|pair| {
+            let (d, i) = pair.split_once(':').ok_or_else(usage)?;
+            Ok((d.parse().map_err(|_| usage())?, i.parse().map_err(|_| usage())?))
+        })
+        .collect()
 }
 
 /// A path as /proc/self/mountinfo spells it (space, tab, newline and backslash as octal escapes).
@@ -304,7 +348,7 @@ fn run() -> Result<i32, String> {
     namespace(uid, gid)?;
     // From here the command (same user, a pid namespace of its own) can't trace this process or read its memory.
     unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) };
-    let target = mount_point(&a.mount, uid)?;
+    let target = mount_point(&a.mount, uid, a.expect.as_deref())?;
     let fuse = fuse_mount(&target, &source, uid, gid, !writable)?;
 
     let link = link::Link::start(stream, deadline, inflight);
