@@ -90,6 +90,13 @@ LP=$(pgrep -u "$A" -x moss-mount | head -1)
 say launcher.outside "pid=${LP:-none} dumpable=$(sudo grep -s '^' /proc/${LP:-0}/status >/dev/null && sudo -u "$A" cat /proc/${LP:-0}/environ >/dev/null 2>&1 && echo readable || echo refused) traceBySameUser=$(sudo -u "$A" timeout 3 gdb -batch -p "${LP:-0}" >/dev/null 2>&1 && echo ATTACHED || echo refused)"
 wait
 
+# ---- 1b. A bot's command swaps <scratch>/home for a link to another folder between the engine's check and the mount:
+# the launcher opens the point through no link and mounts onto that handle, so it refuses, and nothing is mounted.
+holder
+sudo -u "$A" bash -c "mkdir -p '$H/elsewhere/Studio' && mv '$SCR/home' '$SCR/home.real' && ln -s '$H/elsewhere' '$SCR/home'"
+say swappedHome "$(inmount 'echo SHOULD-NOT-RUN' 30) mountsAnywhere=$(mounts_left) elsewhereEmpty=$(sudo -u "$A" ls -A "$H/elsewhere/Studio" | wc -l)"
+sudo -u "$A" bash -c "rm '$SCR/home' && mv '$SCR/home.real' '$SCR/home' && rm -r '$H/elsewhere'"
+
 # ---- 2. Nothing kept on the local disk: 200 MB read and written through the mount.
 head -c 209715200 /dev/urandom > "$FAR/big200"
 holder
