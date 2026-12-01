@@ -91,6 +91,14 @@ describe("the notices pill", () => {
     expect(noticeWhere(undefined)).toBe("");
   });
 
+  test("a name with a quote in it, or one that looks like a sentence's end, still reads as one quoted name", () => {
+    expect(asName('say "hi"')).toBe('"say \\"hi\\""');
+    expect(asName('x" was removed. "y')).toBe('"x\\" was removed. \\"y"');
+    expect(asName("a\\")).toBe('"a\\\\"');
+    expect(asName("line one\nline two\u0007")).toBe('"line one line two "');
+    expect(noticeWhere({ computer: 'Mac" · "bot' })).toBe('"Mac\\" · \\"bot"');
+  });
+
   test("the words are the core's own strings", () => {
     for (const k of ["row", "title", "dismiss", "dismiss-all", "repeats", "more", "now"]) expect(CORE_STRINGS_EN[`moss.core.notices.${k}`]).toBeDefined();
   });

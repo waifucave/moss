@@ -24,11 +24,15 @@ export function noticeTime(at: number, justNow: string, now: number = Date.now()
   return then.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-/** A name shown as a value: in quotes, cut in the middle past `max` characters. */
+/** A name shown as a value: in quotes, cut in the middle past `max` characters. Control characters and newlines become a
+ *  space and a backslash or quote inside it is escaped, so a name that comes from another computer or folder (one containing
+ *  `" was removed. "`) always reads as ONE quoted name. (Kept the same in apps/moss/src/shared/view.ts and
+ *  apps/desktop/src/core/notices.ts: the two packages share no module.) */
 export function asName(value: string, max = 40): string {
-  const chars = [...value];
-  const cut = chars.length <= max ? value : `${chars.slice(0, Math.ceil((max - 1) / 2)).join("")}…${chars.slice(chars.length - Math.floor((max - 1) / 2)).join("")}`;
-  return `"${cut}"`;
+  const plain = value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
+  const chars = [...plain];
+  const cut = chars.length <= max ? plain : `${chars.slice(0, Math.ceil((max - 1) / 2)).join("")}…${chars.slice(chars.length - Math.floor((max - 1) / 2)).join("")}`;
+  return `"${cut.replace(/[\\"]/g, "\\$&")}"`;
 }
 
 /** What a notice is about as one plain line: the computer, folder, file and bot it names, each a quoted name. */
