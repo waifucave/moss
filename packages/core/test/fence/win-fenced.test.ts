@@ -45,7 +45,9 @@ describe("the plan", () => {
   });
 
   test("roots srt-win can hold: the temp folder becomes the session's own folder in it, the home its ordinary folders", () => {
-    const o = { home: "C:\\Users\\me", temp: "C:\\Users\\me\\AppData\\Local\\Temp", sessionTemp: "C:\\Users\\me\\AppData\\Local\\Temp\\moss-s1", homeFolders: () => ["C:\\Users\\me\\Documents", "C:\\Users\\me\\src"] };
+    // The home as listed (a home that can't be listed gives no root at its top: win-credential-roots.test).
+    const list = (d: string) => (d === "C:\\Users\\me" ? [{ name: "Documents", kind: "folder" as const }, { name: "src", kind: "folder" as const }, { name: "AppData", kind: "folder" as const }] : undefined);
+    const o = { home: "C:\\Users\\me", temp: "C:\\Users\\me\\AppData\\Local\\Temp", sessionTemp: "C:\\Users\\me\\AppData\\Local\\Temp\\moss-s1", homeFolders: () => ["C:\\Users\\me\\Documents", "C:\\Users\\me\\src"], list };
     expect(windowsRoots(["C:\\Users\\me\\.moss\\scratch\\luna", "C:\\Users\\me\\AppData\\Local\\TEMP"], o)).toEqual(["C:\\Users\\me\\.moss\\scratch\\luna", o.sessionTemp]);
     expect(windowsRoots(["C:\\Users\\me"], o)).toEqual(["C:\\Users\\me\\Documents", "C:\\Users\\me\\src", o.sessionTemp]);
     // Above the temp folder but not the home (AppData, AppData\Local): never a root.

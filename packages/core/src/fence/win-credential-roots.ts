@@ -88,9 +88,9 @@ const above = (root: string, place: string): boolean => {
   return a.length < b.length && a.every((n, i) => nameMatches(n, b[i]!));
 };
 
-/** `roots` with every root that holds a credential name written out by its entries (down to the name; a link or an
- *  entry that can't be read is left out), and every root at or inside a credential name dropped. Roots that hold none
- *  are kept as they are. */
+/** `roots` with every root that holds a credential name written out by its FOLDERS (down to the name; a file, a link
+ *  or an entry that can't be read is left out), and every root at or inside a credential name dropped. Roots that hold
+ *  none are kept as they are. */
 export function withoutCredentialHolders(roots: readonly string[], places: readonly string[], o: CredentialRootsOptions = {}): string[] {
   const list = o.list ?? realList;
   const out: string[] = [];
@@ -104,10 +104,53 @@ export function withoutCredentialHolders(roots: readonly string[], places: reado
     for (const e of entries) {
       if (e.kind === "link" || e.kind === "other") continue;
       const p = win32.join(r, e.name);
-      if (e.kind === "file") { if (!places.some((c) => within(p, c))) out.push(p); continue; }
+      // Folder roots only (the Windows reviewer's ruling 2): a holder's own files are never roots.
+      if (e.kind === "file") continue;
       visit(p, depth + 1);
     }
   };
   for (const r of roots) visit(r, 0);
   return out;
+}
+
+/** Most write roots one command gets on Windows (the Windows reviewer's ruling 2). Each root is a persistent grant
+ *  with its own capability SID, which joins the child token's restricting SIDs, and its grant walks the root's tree at
+ *  every command: an ordinary home at fully automatic draws about 20 (19 to 21 on the runner, the session's own folders
+ *  included), so 64 leaves three times that, far under what a token carries (Windows refuses a token past about a
+ *  thousand groups and SIDs), and past it the roots are a holder written out too finely, not more work. */
+export const WIN_ROOTS_MAX = 64;
+
+/** The roots past `WIN_ROOTS_MAX`, the least needed first: the session's own folders (under `keep`) stay, then the
+ *  others in the order given; what is left out is returned for the command's note. */
+export function capRoots(roots: readonly string[], keep: readonly string[], max = WIN_ROOTS_MAX): { roots: string[]; dropped: string[] } {
+  const own = roots.filter((r) => keep.some((k) => within(r, k)));
+  const rest = roots.filter((r) => !own.includes(r));
+  const room = Math.max(0, max - own.length);
+  const left = new Set(rest.slice(room));
+  return { roots: roots.filter((r) => !left.has(r)), dropped: [...left] };
+}
+
+/** The command's note when roots were left out past the cap. */
+export function droppedRootsNoteWin(dropped: readonly string[], home: string): string | null {
+  if (dropped.length === 0) return null;
+  const named = dropped.slice(0, 5).map((d) => (d.toLowerCase().startsWith(`${home.toLowerCase()}\\`) ? `~\\${d.slice(home.length + 1)}` : d)).join(", ");
+  return `moss: ${dropped.length} folder(s) weren't writable for this command (more than ${WIN_ROOTS_MAX} write roots): ${named}${dropped.length > 5 ? ", …" : ""}. Run it in one of them, or ask to run it outside the sandbox.\n`;
+}
+
+/** The command's note when a write at the home's top, or in the person's AppData, was refused (the Windows reviewer's
+ *  ruling 4: the bot saw only the shell's "Permission denied"): one line saying why and what to do. Looks for a path in
+ *  the shell's refusal that sits directly in the home, or in AppData, and is no write root. */
+export function homeTopRefusalNote(stderr: string, home: string, roots: readonly string[]): string | null {
+  if (!/Permission denied|Access to the path .* is denied|Access is denied/i.test(stderr)) return null;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const homePat = home.split(/[\\/]+/).filter((x) => x !== "").map(esc).join("[\\\\/]");
+  const re = new RegExp(`${homePat}[\\\\/]([^\\\\/:'"\\r\\n]+)([\\\\/]?)`, "gi");
+  for (const m of stderr.matchAll(re)) {
+    const name = m[1]!.trim();
+    const deeper = m[2] !== "";
+    const inAppData = name.toLowerCase() === "appdata";
+    const atTop = !deeper && name !== "" && !roots.some((r) => within(win32.join(home, name), r));
+    if (inAppData || atTop) return "moss: at this level a command writes inside the home's existing folders, never at the home's top or in its AppData; work inside an existing folder, or ask to run this command outside the sandbox.\n";
+  }
+  return null;
 }

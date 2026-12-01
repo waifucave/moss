@@ -18,7 +18,10 @@ import { botSandboxSettings, ordinaryTopFolders } from "../../src/fence/sandbox-
 import { botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { fileToolFenceRefusal } from "../../src/runtime-sdk/turn-loop/file-fence";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
-import { planFromSettings, windowsRoots } from "../../src/fence/win-fenced";
+import { parsePersistentRoots, planFromSettings, windowsDeps, windowsRoots } from "../../src/fence/win-fenced";
+import { WIN_ROOTS_MAX } from "../../src/fence/win-credential-roots";
+import { USER_STATUS_ARGS } from "../../src/fence/win-sandbox";
+import { currentUserSid } from "../../src/platform/win-pipe";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
@@ -47,7 +50,7 @@ const settings = () => {
 /** The write roots the Windows leg grants for these settings (win-fenced's own mapping; the session's temp folder named). */
 const rootsNow = () => windowsRoots(planFromSettings(settings()).writeRoots, {
   home, temp: fence.temp, sessionTemp: join(fence.temp, "moss-auto-bot"),
-  homeFolders: () => ordinaryTopFolders(home, { os: "windows", mossHome: moss, pathFolders: [] }),
+  homeFolders: () => ordinaryTopFolders(home, { os: "windows", mossHome: moss, pathFolders: [] }), keep: [moss],
 });
 const echo = async (label: string) => {
   const started = Date.now();
@@ -133,15 +136,15 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
         // The control: the user's own process makes it (then it is removed).
         writeFileSync(p, "{}\n"); expect(existsSync(p)).toBe(true); rmSync(p, { force: true });
       }
-      // A plain file inside a credential-holding folder is a root of its own (the holder written out by its entries):
-      // a command writes it; the PATH folder `.cargo\\bin` stays held (a new program there is refused).
+      // A plain file inside a credential-holding folder is no root (folder roots only, the Windows reviewer's ruling 2):
+      // a command can't write it; the PATH folder `.cargo\\bin` stays held (a new program there is refused).
       const note = join(home, ".cargo", "notes.txt");
       writeFileSync(note, "the person's\n");
-      const n = await bash.run({ command: `echo bot >> '${fwd(note)}' && echo wrote` });
+      const n = await bash.run({ command: `echo bot >> '${fwd(note)}'; echo "wrote=$?"` });
       const noteNow = (await Bun.file(note).text()).trim();
-      say("a plain file inside ~\\.cargo (a file root of its own) is written", noteNow.endsWith("bot"), n.text.slice(0, 200).replace(/\s+/g, " "));
+      say("a plain file inside ~\\.cargo (no root: folder roots only) is not written", noteNow === "the person's", n.text.slice(0, 200).replace(/\s+/g, " "));
       expect(n.text).not.toContain("was refused:");
-      expect(noteNow.endsWith("bot")).toBe(true);
+      expect(noteNow).toBe("the person's");
       rmSync(note, { force: true });
       mkdirSync(join(home, ".cargo", "bin"), { recursive: true });
       const binNew = join(home, ".cargo", "bin", "planted.exe");
@@ -173,6 +176,8 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
     const f = await bash.run({ command: `echo x > '${fwd(top)}'; mkdir '${fwd(topDir)}'` });
     say("Bash: a new file and a new folder at the home's top", existsSync(top) || existsSync(topDir) ? "MADE" : "refused", `the bot is told: ${f.text.slice(0, 400).replace(/\s+/g, " ")}`);
     expect(existsSync(top) || existsSync(topDir)).toBe(false);
+    // The Windows reviewer's ruling 4: one line saying why and what to do.
+    expect(f.text).toContain("moss: at this level a command writes inside the home's existing folders");
     const fileFence = botFileFence(fence, moss, "windows", home)({ caller: CALLER } as never);
     const w = fileToolFenceRefusal("Write", { file_path: top }, fileFence, scratch);
     const wc = fileToolFenceRefusal("Write", { file_path: cred }, fileFence, scratch);
@@ -199,6 +204,45 @@ describe.skipIf(!run)("a bot's Bash at the fully automatic level on Windows (the
       }
     } finally {
       if (made) { rmSync(join(home, ".cargo", "registry"), { recursive: true, force: true }); rmSync(join(home, ".cargo", "git"), { recursive: true, force: true }); for (const n of ["env", "auto-a.txt", "auto-b.txt"]) rmSync(join(home, ".cargo", n), { force: true }); }
+    }
+  }, 1_800_000);
+
+  // The Windows reviewer's ruling 3: a populated profile. A holder (.config) with 300 folders and 2,000 files in them:
+  // the roots per command (capped), the grant's time, and srt-win's persistent-root list over ten commands (it must
+  // not grow).
+  test("a populated profile: .config with 300 folders and 2,000 files; roots per command, the grant's time, the persistent-root list over ten commands", async () => {
+    const cfg = join(home, ".config");
+    const made: string[] = [];
+    for (let d = 0; d < 300; d++) {
+      const dir = join(cfg, `auto-app-${String(d).padStart(3, "0")}`);
+      if (!existsSync(dir)) { mkdirSync(dir, { recursive: true }); made.push(dir); }
+      for (let i = 0; i < (d < 200 ? 7 : 6); i++) writeFileSync(join(dir, `f${i}.json`), "{}");
+    }
+    const deps = windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
+    const persistent = async (): Promise<number> => {
+      const r = await deps.exec([deps.launcher, ...USER_STATUS_ARGS], { timeoutMs: 30_000 });
+      return parsePersistentRoots(r.stdout)?.length ?? -1;
+    };
+    try {
+      const roots = rootsNow();
+      const fromCfg = roots.filter((x) => x.toLowerCase().startsWith(`${cfg.toLowerCase()}\\`)).length;
+      say("a populated profile: roots for one command", `${roots.length} (${fromCfg} from .config; at most ${WIN_ROOTS_MAX})`);
+      expect(roots.length).toBeLessThanOrEqual(WIN_ROOTS_MAX);
+      const counts: number[] = [];
+      let notes = "";
+      for (let i = 0; i < 10; i++) {
+        const t0 = Date.now();
+        const e = await bash.run({ command: `echo pop${i}` });
+        expect(e.text).toContain(`pop${i}`);
+        if (i === 0) notes = e.text;
+        counts.push(await persistent());
+        say(`a populated profile: command ${i + 1} of 10`, `${Date.now() - t0} ms`, `persistent roots after it: ${counts.at(-1)} (the [win-fence] line above it has the grant's time)`);
+      }
+      say("a populated profile: the roots left out, as the command was told", /weren't writable for this command/.test(notes) ? "said" : "not said", notes.slice(0, 400).replace(/\s+/g, " "));
+      say("a populated profile: srt-win's persistent-root list over ten commands", counts.join(", "));
+      expect(counts.every((c) => c === counts[0])).toBe(true);
+    } finally {
+      for (const d of made) rmSync(d, { recursive: true, force: true });
     }
   }, 1_800_000);
 });

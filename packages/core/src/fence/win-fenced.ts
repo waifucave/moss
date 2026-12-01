@@ -68,7 +68,7 @@ import {
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
   sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
 } from "./win-sandbox";
-import { credentialPlaces, realList, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
+import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, realList, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -158,7 +158,13 @@ export function planFromPolicy(fence: Pick<MossFence, "policy" | "mossHome" | "t
  *  Windows, a root that is the temp folder becomes the session's own folder inside it (the M1 floor's "temp folder per
  *  session"), and a root that is the home becomes the home's ordinary top-level folders (what "accept edits" writes on
  *  every OS: never a dot-folder, AppData or the MOSS home's way). Any other root above the temp folder is dropped. */
-export function windowsRoots(roots: readonly string[], o: { home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[]; excluded?: readonly string[] } & CredentialRootsOptions): string[] {
+export function windowsRoots(roots: readonly string[], o: {
+  home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[]; excluded?: readonly string[];
+  /** The session's own places (the MOSS home): never dropped by the cap. */
+  keep?: readonly string[];
+  /** Filled with the roots left out past `WIN_ROOTS_MAX`, for the command's note. */
+  dropped?: string[];
+} & CredentialRootsOptions): string[] {
   const out: string[] = [];
   for (const r of roots) {
     if (fold(r) === fold(o.home)) { out.push(...o.homeFolders(), o.sessionTemp); continue; }
@@ -172,10 +178,25 @@ export function windowsRoots(roots: readonly string[], o: { home: string; temp: 
   //  - no root holds a credential name: srt-win refuses a whole command whose write grant would be inherited by a path
   //    it excludes by name, existing or not (`~\.cargo\credentials`), and its profile grant makes its own protected
   //    folders (`.docker`, `.config`, …) when missing, so every account's home has some.
+  //  - `AppData` is never a root, nor anything inside it, at any level (the Windows reviewer's ruling 1): it is other
+  //    programs' data (browser profiles, editors' settings, the npm shims on the person's PATH), and a command's own
+  //    APPDATA and LOCALAPPDATA are its per-command folders. Only the command's own temp folders under the temp folder
+  //    stay (`winUnder(r, o.temp)`), and the session's own places (`keep`).
+  //  - The home can't be listed: no root at the home's top at all (fails closed; the protected list alone would guard
+  //    only the hive files).
+  //  - At most `WIN_ROOTS_MAX` roots; the rest are left out and said (`dropped`).
   const list = o.list ?? realList;
-  const homeFiles = new Set((list(o.home) ?? []).filter((e) => e.kind !== "folder").map((e) => fold(win32.join(o.home, e.name))));
-  const kept = out.filter((r) => !homeFiles.has(fold(r)));
-  return uniq(withoutCredentialHolders(kept, credentialPlaces(o.home, o.excluded ?? []), { list }));
+  const top = list(o.home);
+  const homeFiles = new Set((top ?? []).filter((e) => e.kind !== "folder").map((e) => fold(win32.join(o.home, e.name))));
+  const appData = win32.join(o.home, "AppData");
+  const own = (r: string) => winUnder(r, o.temp) || (o.keep ?? []).some((k) => winUnder(r, k));
+  const kept = out.filter((r) => !homeFiles.has(fold(r))
+    && (!winUnder(r, appData) || own(r))
+    && (top !== undefined || fold(win32.dirname(r)) !== fold(o.home) || own(r)));
+  const all = uniq(withoutCredentialHolders(kept, credentialPlaces(o.home, o.excluded ?? []), { list }));
+  const capped = capRoots(all, [o.temp, ...(o.keep ?? [])]);
+  o.dropped?.push(...capped.dropped);
+  return capped.roots;
 }
 
 /** Where the heal's journal lives: MOSS's own folder under the user's AppData\Local (the daemon has no other per-user machine state on
@@ -1044,7 +1065,8 @@ export function winFencedSpawner(o: {
           const st = await deps.exec([deps.launcher, "profile", "status"], { timeoutMs: 30_000 });
           return st.code === 0 ? parseProfileExclusions(st.stdout) : [];
         })() : [];
-        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp,
+        const droppedRoots: string[] = [];
+        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots,
           homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: [] }),
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
           // granted, existing or not).
@@ -1299,7 +1321,8 @@ export function winFencedSpawner(o: {
           }
           const after = gitPlaces(beltRoots);
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
-          const notes = [readNote === null ? null : `moss: ${readNote}\n`, revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
+          const notes = [readNote === null ? null : `moss: ${readNote}\n`, droppedRootsNoteWin(droppedRoots, fence.home),
+            homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
             quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
           mark("belt");
           return notes.length === 0 ? result : { ...result, stderr: result.stderr + notes.join("") };
