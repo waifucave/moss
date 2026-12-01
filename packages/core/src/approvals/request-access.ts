@@ -180,7 +180,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       "permitted\", \"Read-only file system\"), ask here with the folder and why. When it's granted your turn goes on at",
       "once with a note saying so: run the command again then. Sensitive folders (dot-folders, ~/Library, .git, folders on",
       "the PATH, outside the home) are never given to shell commands; use Write and Edit there, which ask when they need",
-      "to. Start-up places (shell start files, login items, editor and tool settings) and the folders your tools are run from (a PATH folder such as ~/go/bin) are never opened by this tool: ask to run that one command outside the sandbox (dangerouslyDisableSandbox: true). Inside any folder your commands write to, they never change a .git, an app, a folder of commands on the PATH or",
+      "to. Start-up places (shell start files, login items, editor and tool settings) and the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened by this tool: ask to run that one command outside the sandbox (dangerouslyDisableSandbox: true). Inside any folder your commands write to, they never change a .git, an app, a folder of commands on the PATH or",
       `an editor's or tool's settings: ${GIT_IN_SANDBOX}.`,
       "Network access for shell commands isn't available yet: use WebFetch or WebSearch for the web.",
     ].join(" "),

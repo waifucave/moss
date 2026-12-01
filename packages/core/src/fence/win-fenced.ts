@@ -465,7 +465,7 @@ export function onPathNote(caller: string, folders: readonly string[], home: str
   if (fresh.length === 0) return null;
   for (const f of fresh) onPathNoted.add(`${caller}|${fold(f)}`);
   const named = fresh.slice(0, 5).map((d) => (d.toLowerCase().startsWith(`${home.toLowerCase()}\\`) ? `~\\${d.slice(home.length + 1)}` : d)).join(", ");
-  return `moss: ${named}${fresh.length > 5 ? ", …" : ""} ${fresh.length === 1 ? "is" : "are"} on your PATH or hold${fresh.length === 1 ? "s" : ""} a tool's own files (what your shells run by name), so commands may not write there; a file tool's change there asks you each time.\n`;
+  return `moss: ${named}${fresh.length > 5 ? ", …" : ""} ${fresh.length === 1 ? "is" : "are"} on your PATH or hold${fresh.length === 1 ? "s" : ""} a tool's own files (what your shells run by name), so commands may not write there (a global install puts programs where your shells find them); to run one such command, ask to run that one command outside the sandbox; a file tool's change there asks you each time.\n`;
 }
 
 /** What the Windows leg needs from the machine; `windowsDeps` gives the real ones (tests pass fakes). */

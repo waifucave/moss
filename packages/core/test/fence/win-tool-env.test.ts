@@ -122,7 +122,7 @@ describe("the person's tools for a fenced command (registry)", () => {
     expect(windowsRoots(["D:\\dev", "D:\\scripts", "D:\\scripts\\sub", "D:\\dev\\tools\\bin\\x", "D:\\sdk", "D:\\sdk\\x", "D:\\"], o)).toEqual(["D:\\dev", "D:\\scripts\\sub", "D:\\dev\\tools\\bin\\x"]);
     expect(onPath).toEqual(["D:\\scripts", "D:\\sdk", "D:\\sdk\\x"]);
     const note = onPathNote("session:s1", ["D:\\scripts", `${HOME}\\bin`], HOME);
-    expect(note).toBe("moss: D:\\scripts, ~\\bin are on your PATH or hold a tool's own files (what your shells run by name), so commands may not write there; a file tool's change there asks you each time.\n");
+    expect(note).toBe("moss: D:\\scripts, ~\\bin are on your PATH or hold a tool's own files (what your shells run by name), so commands may not write there (a global install puts programs where your shells find them); to run one such command, ask to run that one command outside the sandbox; a file tool's change there asks you each time.\n");
     // Once per session and folder; another session is told too.
     expect(onPathNote("session:s1", ["D:\\scripts"], HOME)).toBeNull();
     expect(onPathNote("session:s2", ["D:\\scripts"], HOME)).toContain("D:\\scripts is on your PATH or holds a tool's own files");

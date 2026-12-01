@@ -30,6 +30,7 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, HOME_PATH_FOLDERS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
 import { gitRunLaterPlaces, pathClass } from "../approvals/ordinary-paths";
+import { FIXED_PATH_FOLDERS } from "../approvals/held-folders";
 import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";
 import { pathKey, pathWithin } from "./fold";
 import { gitTemplateDir } from "./layout";
@@ -288,10 +289,9 @@ export function heldNames(): string[] {
   return [...new Set(["*.git", ...whole, ...PROJECT_DENIES, "*.app"])];
 }
 
-/** The fixed folders a shell finds commands in besides the user's PATH (the fence's own list of where a planted
- *  program runs: Homebrew's, `/usr/local`, and the user's `bin` folders). Under the user's home, relative. */
-const FIXED_PATH_FOLDERS: readonly string[] = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"];
-/** The one list lives in contracts/fence.ts (`HOME_PATH_FOLDERS`), shared with the fence's run-later list. */
+/** The user's `bin` folders a shell finds commands in besides the user's PATH (the fixed system ones are
+ *  `FIXED_PATH_FOLDERS`, approvals/held-folders.ts). Under the user's home, relative. The one list lives in
+ *  contracts/fence.ts (`HOME_PATH_FOLDERS`), shared with the fence's run-later list. */
 const FIXED_HOME_PATH_FOLDERS = HOME_PATH_FOLDERS;
 
 /** The user's ordinary top-level folders: the shell's write roots at accept edits in place of the home (the
