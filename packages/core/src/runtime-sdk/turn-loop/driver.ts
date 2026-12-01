@@ -582,9 +582,9 @@ export class BotSessionDriver implements SessionDriver {
    *  turn ends, or the session does: never left behind, whatever ends first. */
   readonly #copies = new Map<string, { path: string; original: string }>();
 
-  /** This session's folder of copies (`remoteReadsFolder`): `<MOSS home>/run/remote-reads/<session>`, which no bot
-   *  command or file tool of any session writes (the whole `run/` is write-denied at every level) and only this
-   *  session reads (`withOwnRemoteReads`, `#hostSandbox`). */
+  /** This session's folder of copies (`remoteReadsFolder`): `<MOSS home>/remote-reads/<session>`, outside `run/`, which
+   *  no bot command or file tool of any session writes (`remote-reads/` is write-denied whole at every level) and only
+   *  this session reads (`withOwnRemoteReads`, `#hostSandbox`). */
   #remoteReadsDir(): string {
     return remoteReadsFolder(this.#d.home, this.#ctx.sessionId, this.#hostOs());
   }
