@@ -1289,6 +1289,14 @@ export function winFencedSpawner(o: {
         const pathNever = uniq(judgedPath).filter(sane);
         const toolNever = toolHomeFolders(personEnv, fence.home, { exists: person.exists, anywhere: true }).filter(sane);
         const neverRoots = uniq([...pathNever, ...toolNever]);
+        // A root granted before it was known to be one of them (a late read, a variable set since) is no one's root now:
+        // out of every caller's current plan, and forgotten at once (behind any command still in it).
+        const isNever = (p: string) => neverRoots.some((n) => winUnder(p, n));
+        const nowNever = [...rootsHere.entries()].filter(([, x]) => isNever(x.path)).map(([k]) => k);
+        if (nowNever.length > 0) {
+          for (const set of currentRootsOf.values()) for (const k of nowNever) set.delete(k);
+          void forgetBehind(nowNever, (line) => console.error(line));
+        }
         const onPathRoots: string[] = [];
         const droppedRoots: string[] = [];
         // This computer's extras only on Windows itself (layout.ts `extrasHere`: a test elsewhere has none).

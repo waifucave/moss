@@ -83,6 +83,21 @@ const spawnExec: ToolExec = async (argv, o = {}) => {
  *  counts as absent and is named once in the log. `exists` answers from those checks only. */
 export interface PersonEnvNow { readonly env: PersonEnv | null; readonly exists: (p: string) => boolean; readonly ms: number; readonly cached: boolean }
 const lateNamed = new Set<string>();
+/** The person's home for the shared read when its asker named none: the engine's own profile. */
+function personHome(processEnv: Record<string, string | undefined> = process.env): string | undefined {
+  const h = processEnv.USERPROFILE ?? processEnv.HOME;
+  return h !== undefined && win32.isAbsolute(h) ? h : undefined;
+}
+
+/** The tools' own folders under the home, held whether or not a variable names them (the coordinator's ruling on run
+ *  46657704509: `~\.dotnet` was a write root because DOTNET_ROOT wasn't set): a command never writes where the person's
+ *  toolchains, SDKs, version managers and dependency stores live. A Windows command has its own profile, so none of
+ *  these is its own cache. `go/pkg`, not `go`: the module and build caches, while `~\go\src` may hold projects. */
+export const WELL_KNOWN_TOOL_HOMES: readonly string[] = [
+  ".rustup", ".cargo", ".dotnet", ".bun", ".nvm", ".pyenv", ".volta", ".deno", ".jdks", ".sdkman", ".gradle", ".m2",
+  ".nuget", ".conda", ".pnpm-store", "go/pkg", "scoop", "anaconda3", "miniconda3",
+];
+
 export async function readPersonEnvNow(o: { systemRoot: string; home?: string; exec?: ToolExec; statBoundMs?: number; isFolder?: (p: string) => Promise<boolean>; log?: (line: string) => void; processEnv?: Record<string, string | undefined> }): Promise<PersonEnvNow> {
   const t0 = Date.now();
   if (process.platform !== "win32" && o.exec === undefined) return { env: null, exists: () => false, ms: 0, cached: false };
@@ -98,9 +113,13 @@ export async function readPersonEnvNow(o: { systemRoot: string; home?: string; e
   const add = (x: string) => { const v = x.trim().replace(/^"(.*)"$/, "$1"); if (v !== "" && win32.isAbsolute(v)) names.add(v); };
   for (const v of [env.machine.get("PATH"), env.user.get("PATH")]) if (v !== undefined) for (const e of expandEnv(v.data, env, o.processEnv).split(";")) add(e);
   for (const name of TOOL_HOME_VARS) { const v = env.user.get(name.toUpperCase()) ?? env.machine.get(name.toUpperCase()); if (v !== undefined) add(expandEnv(v.data, env, o.processEnv)); }
+  // The home's candidates whoever asks first (run 46657704509: the bot sandbox's draw, `latestPersonPathValue`, asked
+  // with no home, the read was shared with the command's draw within 2 s, `.rustup` was never looked at, so it counted
+  // as missing: a write root, and RUSTUP_HOME dropped).
+  const home = o.home ?? personHome(o.processEnv);
   const rustup = env.user.get("RUSTUP_HOME") ?? env.machine.get("RUSTUP_HOME");
   if (rustup !== undefined) add(expandEnv(rustup.data, env, o.processEnv));
-  else if (o.home !== undefined) add(win32.join(o.home, ".rustup"));
+  if (home !== undefined) { add(win32.join(home, ".rustup")); for (const n of WELL_KNOWN_TOOL_HOMES) add(win32.join(home, ...n.split("/"))); }
   const isDir = o.isFolder ?? (async (p: string) => { try { return (await stat(p)).isDirectory(); } catch { return false; } });
   const bound = o.statBoundMs ?? 2_000;
   const existing = new Set<string>();
@@ -239,6 +258,8 @@ export function toolHomeFolders(env: PersonEnv | null, home: string, o: { exists
   }
   const rustupSet = env.user.get("RUSTUP_HOME") ?? env.machine.get("RUSTUP_HOME");
   add(rustupSet === undefined ? win32.join(home, ".rustup") : expandEnv(rustupSet.data, env, o.processEnv));
+  // The tools' well-known folders under the home, whether or not a variable names them.
+  for (const n of WELL_KNOWN_TOOL_HOMES) add(win32.join(home, ...n.split("/")));
   return out;
 }
 

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   applyLoginShellPath, forgetLoginShellAnswer, latestLoginShell, LOGIN_SHELL_PATH_END, LOGIN_SHELL_PATH_START, LOGIN_SHELL_PROBE_ENV,
-  LOGIN_SHELL_TOOL_VARS, LOGIN_SHELL_TOOLS_END, LOGIN_SHELL_TOOLS_START, loginShellRefresher, parseMarkedPath, parseMarkedToolHomes, profileStamps,
+  LOGIN_SHELL_TOOL_VARS, LOGIN_SHELL_TOOLS_END, LOGIN_SHELL_TOOLS_START, loginShellRefresher, parseMarkedPath, parseMarkedToolHomes, profileDigest, profileStamps,
   refreshLoginShell, type ShellRunner,
 } from "../src/login-shell-path";
 import { personHeldFolders } from "../src/approvals/held-folders";
@@ -107,6 +107,11 @@ describe("the re-run only when a start file changed (the security reviewer's blo
     const stamps = () => profileStamps(home, []);
     const r = loginShellRefresher({ env: { PATH: "/usr/bin", SHELL: "/bin/bash" }, run }, { stamps, since: stamps() });
     for (let i = 0; i < 3; i++) expect(await r.tick()).toBe("unchanged");
+    // A stamp moved with the content the same (the reviewer's should-fix a: a link count changing the ctime): with the
+    // content's digest, nothing runs.
+    const d = loginShellRefresher({ env: { PATH: "/usr/bin", SHELL: "/bin/bash" }, run }, { stamps, since: "", digest: () => profileDigest(home, []), sinceDigest: profileDigest(home, []) });
+    expect(await d.tick()).toBe("unchanged");
+    expect(runs).toBe(0);
     writeFileSync(join(home, ".nvm", "nvm.sh"), "true; echo planted\n");
     expect(await r.tick()).toBe("unchanged");
     expect(runs).toBe(0);
@@ -133,6 +138,29 @@ describe("the re-run only when a start file changed (the security reviewer's blo
     const drawn = botSandboxSettings(policy, { mossHome: moss, userHome: home, level: "automatic", grantedWrite: [dots], ownFolders: [], pathFolders: [] }).filesystem;
     expect(drawn?.allowWrite ?? []).toContain(dots);
     expect(drawn?.denyWrite ?? []).toContain(join(dots, "zshrc"));
+  });
+
+  test.skipIf(process.platform === "win32")("after a boot that fell back, a bot's sandbox draws and the held folders' reads run no shell; only a start file's change does", async () => {
+    const home = temp();
+    writeFileSync(join(home, ".bash_profile"), "true\n");
+    let runs = 0;
+    const run: ShellRunner = async () => { runs++; return runs === 1 ? { kind: "timeout" } : { kind: "ok", stdout: answer({}, "/usr/bin") }; };
+    const env: Record<string, string | undefined> = { PATH: "/usr/bin", SHELL: "/bin/bash", HOME: home };
+    const stamps = () => profileStamps(home, []);
+    const since = stamps();
+    expect((await applyLoginShellPath({ env, run, exists: () => false })).source).toBe("fallback");
+    const r = loginShellRefresher({ env, run }, { stamps, since });
+    const os = process.platform === "darwin" ? "macos" as const : "linux" as const;
+    for (let i = 0; i < 5; i++) {
+      botChildSandboxSettings({ allowWrite: [home], denyWrite: [], denyRead: [] } as never, { os, userHome: home, mossHome: join(home, ".moss"), root: home, level: undefined });
+      hostShellHeldFolders(os, home);
+      personHeldFolders(os, home);
+      expect(await r.tick()).toBe("unchanged");
+    }
+    expect(runs).toBe(1);
+    appendFileSync(join(home, ".bash_profile"), "# edited\n");
+    expect(await r.tick()).toBe("answered");
+    expect(runs).toBe(2);
   });
 
   test("the LAST marker block is the answer (MOSS prints its own last); answers only grow within a run", async () => {

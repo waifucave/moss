@@ -45,7 +45,7 @@ const ROWS: [string, string, "file" | "dir"][] = [
   // NuGet's user config, every spelling (the security reviewer's blocker 2): held whatever it holds.
   ["both", ".nuget/NuGet/NuGet.Config", "file"], ["both", ".nuget/NuGet/nuget.config", "file"], ["both", ".config/NuGet/NuGet.Config", "file"],
   ["both", ".config/NuGet/nuget.config", "file"], ["both", ".nuget/config", "dir"], ["both", ".config/NuGet/config", "dir"],
-  ["both", ".local/share/NuGetDefaults.Config", "file"],
+  ["both", ".local/share/NuGetDefaults.Config", "file"], ["both", ".local/share/NuGet/NuGetDefaults.Config", "file"],
   ["both", ".aws/config", "file"], ["both", ".docker/config.json", "file"], ["both", ".docker/cli-plugins", "dir"], ["both", ".kube/config", "file"],
   ["both", ".gnupg/gpg-agent.conf", "file"], ["both", ".my.cnf", "file"], ["both", ".ssh/config.d", "dir"],
   ["macos", "Library/Preferences/com.apple.Terminal.plist", "file"], ["macos", "Library/Preferences/com.googlecode.iterm2.plist", "file"],

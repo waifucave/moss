@@ -326,7 +326,7 @@ import type { Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } fro
 import type { TurnInput } from "./contracts/session-host";
 import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
-import { applyLoginShellPath, describeLoginShellPath, loginShellPathRetrier, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
+import { applyLoginShellPath, describeLoginShellPath, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
 import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
 
@@ -1039,7 +1039,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // delays the tokens a first-boot client is waiting for (P9c-20). Nothing between the lock and
   // here spawns a process. Bounded and never throwing (see `login-shell-path.ts`, which also states
   // the rule every spawn must follow to see the result: pass an env built from `process.env`).
-  let loginPathRetry: ReturnType<typeof loginShellPathRetrier> | undefined;
   let stopLoginShellRefresh: (() => void) | undefined;
   if (opts.loginShellPath !== false) {
     // The start files' stamps before the boot run: the timer below runs the shell again only when they change. The
@@ -1049,14 +1048,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const zdotdirs = () => [shellEnv.ZDOTDIR, zshenvZdotdir(home, (p) => { try { return readFileSync(p, "utf8"); } catch { return undefined; } })]
       .filter((d): d is string => d !== undefined && d.startsWith("/"));
     const stamps = () => profileStamps(home, zdotdirs());
+    const digest = () => profileDigest(home, zdotdirs());
     const since = process.platform === "win32" ? "" : stamps();
+    const sinceDigest = process.platform === "win32" ? "" : digest();
     const outcome = await applyLoginShellPath(opts.loginShellPath ?? {});
     if (outcome.source !== "disabled") console.error(describeLoginShellPath(outcome));
-    // A lookup that fell back is tried again when a bot's sandbox is drawn (its PATH folders are held from it).
-    loginPathRetry = loginShellPathRetrier(outcome, opts.loginShellPath ?? {}, { log: (line) => console.error(line) });
+    // A lookup that fell back is NOT tried again from a bot's sandbox draw (the coordinator's ruling: a draw never runs
+    // the person's profile): only when a start file's stamp changes (the timer below) or at the next engine start.
     // The person's shell asked again every ten minutes for their PATH and tool homes (lane PW): what a profile adds after
     // boot is held (`personHeldFolders`); a command's own PATH stays what boot gave it. Off the command's path, unref'd.
-    if (outcome.source !== "disabled" && process.platform !== "win32") stopLoginShellRefresh = startLoginShellRefresh(opts.loginShellPath ?? {}, { stamps, since, log: (line) => console.error(line) });
+    if (outcome.source !== "disabled" && process.platform !== "win32") stopLoginShellRefresh = startLoginShellRefresh(opts.loginShellPath ?? {}, { stamps, since, digest, sinceDigest, log: (line) => console.error(line) });
   }
 
   const store = new SessionStore(dirs.home, { presentProviders, effortStaleFor: (effort, model, mode) => effortRefusalFor(effort, model, mode) !== undefined });
@@ -4866,7 +4867,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         shellGrants = grants;
         const levelOfSession = (ctx: BotSessionContext) => ctx.level ?? node?.registry.get(ctx.computer)?.level;
         const sandboxOf = (ctx: BotSessionContext) => {
-          void loginPathRetry?.poke();
           return botSandboxSettings(fence.forCaller(ctx.caller).policy(), {
             mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
             ...(process.platform === "win32" ? { windows: true } : {}),
@@ -4899,7 +4899,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         botShellRoots = (conversation, bot, level) => {
           const session = conversation ?? "";
           const paths = botPaths(mossHome, bot);
-          void loginPathRetry?.poke();
           return botShellWriteRoots(fence.forCaller({ kind: "session", sessionId: session, sessionKind: "bot", bot } as BotSessionContext["caller"]).policy(), {
             mossHome: fence.mossHome, userHome: fence.home, os: hostOs(), level, grants: grants.folders(session, bot), ownFolders: [paths.scratch, paths.root],
             pathFolders: () => hostShellHeldFolders(hostOs(), fence.home),

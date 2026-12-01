@@ -99,6 +99,18 @@ describe("the person's tools for a fenced command (registry)", () => {
     expect(got.exists(slow)).toBe(false);
     expect(lines.filter((l) => l.includes("WindowsApps")).length).toBe(1);
     expect(personPathFolders(got.env!, { exists: got.exists, processEnv: PROC })).toEqual(personPathFolders(env, { exists: (p) => exists(p) && p.toLowerCase() !== slow.toLowerCase(), processEnv: PROC }));
+    // Run 46657704509: a read asked with NO home (the bot sandbox's draw, `latestPersonPathValue`) is shared with the
+    // command's draw, so it stats the home's candidates too (the engine's own profile): `.rustup` there, never "missing".
+    const noHome = await readPersonEnvNow({ systemRoot: "C:\\Windows", exec, isFolder, statBoundMs: 50, processEnv: PROC });
+    expect(noHome.exists(`${HOME}\\.rustup`)).toBe(true);
+    // A tool's well-known folder under the home is held whether or not a variable names it (`~\\.dotnet` with no
+    // DOTNET_ROOT), and so never a root; `go\\pkg`, not `go`.
+    const dot = new Set([`${HOME}\\.dotnet`, `${HOME}\\go\\pkg`, `${HOME}\\go`].map((x) => x.toLowerCase()));
+    const homes = toolHomeFolders(env, HOME, { exists: (p) => dot.has(p.toLowerCase()), processEnv: PROC });
+    expect(homes).toEqual(expect.arrayContaining([`${HOME}\\.dotnet`, `${HOME}\\go\\pkg`]));
+    expect(homes).not.toContain(`${HOME}\\go`);
+    const top = (d: string) => (d === HOME ? [{ name: ".dotnet", kind: "folder" as const }, { name: "go", kind: "folder" as const }] : undefined);
+    expect(windowsRoots([`${HOME}\\.dotnet`, `${HOME}\\go`], { home: HOME, temp: `${HOME}\\T`, sessionTemp: `${HOME}\\T\\s`, homeFolders: () => [], toolHomes: homes, list: top })).toEqual([`${HOME}\\go`]);
     // The machine key unread: no environment at all (the caller judges by the engine's own Path, never passing it on).
     const none = await readPersonEnvNow({ systemRoot: "C:\\Windows", exec: async () => ({ code: 1, stdout: "", stderr: "" }) });
     expect(none.env).toBeNull();

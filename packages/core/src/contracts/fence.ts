@@ -989,11 +989,11 @@ const nugetSeen = new Map<string, { stamp: string; holds: boolean }>();
  *  configurations" page (learn.microsoft.com, 2024-07-15): `NuGet.Config` in `~/.nuget/NuGet` (the .NET CLI) and
  *  `~/.config/NuGet` (Mono, NuGet.exe), the additional user-wide configs `~/.nuget/config/*.config` and
  *  `~/.config/NuGet/config/*.config` (5.7 and later), and `NuGetDefaults.Config` in `$XDG_DATA_HOME` (its package
- *  sources; `~/.local/share`). The lowercase `nuget.config` is NOT in that page (a case-sensitive file system): held
+ *  sources; `~/.local/share`, and `~/.local/share/NuGet` until a runner settles which one NuGet reads). The lowercase `nuget.config` is NOT in that page (a case-sensitive file system): held
  *  anyway, unverified. */
 export const NUGET_CONFIG_SPELLINGS: readonly string[] = [
   ".nuget/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".config/NuGet/NuGet.Config", ".config/NuGet/nuget.config",
-  ".nuget/config", ".config/NuGet/config", ".local/share/NuGetDefaults.Config",
+  ".nuget/config", ".config/NuGet/config", ".local/share/NuGetDefaults.Config", ".local/share/NuGet/NuGetDefaults.Config",
 ];
 export function nugetConfigHoldsCredentials(path: string): boolean {
   let stamp: string;

@@ -18,7 +18,8 @@ import { botSandboxSettings, ordinaryTopFolders } from "../../src/fence/sandbox-
 import { botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { fileToolFenceRefusal } from "../../src/runtime-sdk/turn-loop/file-fence";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
-import { parsePersistentRoots, planFromSettings, windowsDeps, windowsGrantsSettled, windowsRoots } from "../../src/fence/win-fenced";
+import { parsePersistentRoots, planFromSettings, windowsDeps, windowsGrantsSettled, windowsRoots, windowsRootsHere } from "../../src/fence/win-fenced";
+import { personPathFolders, readPersonEnv, toolHomeFolders } from "../../src/fence/win-tool-env";
 import { WIN_ROOTS_MAX } from "../../src/fence/win-credential-roots";
 import { USER_STATUS_ARGS } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
@@ -47,9 +48,15 @@ const settings = () => {
   const s = botSandboxSettings(fence.forCaller(CALLER).policy(), { mossHome: moss, userHome: home, level: "automatic", windows: true, ownFolders: [scratch, botRoot], pathFolders: [] });
   return botSandbox(withBotKeyReads(withSecretReads(s, { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
 };
+/** The person's PATH folders and tool homes as the spawner reads them (the registry; the well-known tool folders under
+ *  the home whether or not a variable names them). */
+const held = () => {
+  const env = readPersonEnv(process.env.SystemRoot ?? "C:\\Windows");
+  return { path: env === null ? [] : personPathFolders(env), tools: toolHomeFolders(env, home, { anywhere: true }) };
+};
 /** The write roots the Windows leg grants for these settings (win-fenced's own mapping; the session's temp folder named). */
 const rootsNow = () => windowsRoots(planFromSettings(settings()).writeRoots, {
-  home, temp: fence.temp, sessionTemp: join(fence.temp, "moss-auto-bot"),
+  home, temp: fence.temp, sessionTemp: join(fence.temp, "moss-auto-bot"), homePath: held().path, toolHomes: held().tools,
   homeFolders: () => ordinaryTopFolders(home, { os: "windows", mossHome: moss, pathFolders: [] }), keep: [moss],
 });
 const echo = async (label: string) => {
@@ -59,6 +66,13 @@ const echo = async (label: string) => {
   const all = rootsNow();
   const inHome = all.filter((x) => x.toLowerCase().startsWith(`${home.toLowerCase()}\\`)).map((x) => x.slice(home.length + 1));
   say(`${label}: echo ok at the fully automatic level`, ok ? "ran" : "REFUSED", `${Date.now() - started} ms; ${all.length} roots, under the home: ${inHome.join(", ")}; ${ok ? "" : r.text.slice(0, 600).replace(/\s+/g, " ")}`);
+  // The coordinator's assertion after run 46657704509: no root the spawner granted is, or is inside, a tool home, and
+  // none is a PATH folder.
+  const h = held();
+  const under = (p: string, f: string) => p.toLowerCase() === f.toLowerCase() || p.toLowerCase().startsWith(`${f.toLowerCase().replace(/\\+$/, "")}\\`);
+  const bad = windowsRootsHere().filter((x) => h.tools.some((t) => under(x, t)) || h.path.some((p) => p.toLowerCase() === x.toLowerCase()));
+  say(`${label}: granted roots that are a tool home or a PATH folder`, bad.length === 0 ? "none" : bad.join(", "), `tool homes: ${h.tools.map((t) => t.slice(home.length + 1) || t).join(", ")}`);
+  expect(bad).toEqual([]);
   return ok;
 };
 
