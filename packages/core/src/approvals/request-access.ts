@@ -163,7 +163,9 @@ function heldByList(real: string, deps: Pick<RequestAccessDeps, "home" | "os">):
   const r = fold(real);
   let entries: ReturnType<typeof autoRunEntries> = [];
   try { entries = autoRunEntries(os, deps.home, os === (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux") ? runLaterExtras(os, deps.home) : {}); } catch { return false; }
-  return entries.some((e) => { const p = fold(e.path); return r === p || (!e.file && r.startsWith(`${p}/`)); });
+  const home = fold(deps.home);
+  // mq-18: also the folder ABOVE a held name (`~/go` above `~/go/bin`): with the first missing folder above a held name denied, a grant of it would be a dead end too.
+  return entries.some((e) => { const p = fold(e.path); return r === p || (!e.file && r.startsWith(`${p}/`)) || (r !== home && p.startsWith(`${r}/`)); });
 }
 
 function fail(text: string): { text: string; isError: true } {
