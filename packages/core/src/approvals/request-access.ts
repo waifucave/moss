@@ -25,6 +25,8 @@ import type { PathClass } from "./ordinary-paths";
 import type { SandboxGrants } from "./sandbox-grants";
 import { plainOf, shownCode } from "./strings";
 import { CONTROL } from "../fence/sandbox-settings";
+import { autoRunEntries } from "../contracts/fence";
+import { runLaterExtras } from "../fence/run-later";
 
 export const REQUEST_ACCESS_TOOL = "RequestAccess";
 /** What a network request is answered with while the runtime can't filter by host. */
@@ -120,6 +122,9 @@ export interface RequestAccessDeps {
   pathFolders?: () => readonly string[];
   /** The MOSS home: a folder holding it is never granted. */
   mossHome?: string;
+  /** Whether `real` is, or lies under, a place the sandbox holds whatever is granted: the run-later list (start files, login items, editor and tool settings) and the
+   *  folders tools are run from (`HOME_PATH_FOLDERS`). Default: the fence's own list for this computer's home. */
+  heldPlace?: (real: string) => boolean;
   /** The OS (default: this one's). Linux grants are refused (its sandbox holds only what exists when a command starts). */
   os?: "macos" | "linux" | "windows";
 }
@@ -146,6 +151,21 @@ export function neverGiven(real: string, deps: Pick<RequestAccessDeps, "home" | 
   return undefined;
 }
 
+/** What RequestAccess answers for a place no grant opens, with no card: the way that does work is one command outside the sandbox, which the user approves each time. */
+export function heldPlaceAnswer(real: string): string {
+  return `RequestAccess can't open ${real}: it is a start-up place or a folder your tools are run from, and shell commands never get write access there, whatever is granted. Run that one command again with dangerouslyDisableSandbox: true; the user approves each such command on its own card.`;
+}
+
+/** The default `heldPlace`: an entry of the run-later list for this computer's home, or a place inside a folder entry. */
+function heldByList(real: string, deps: Pick<RequestAccessDeps, "home" | "os">): boolean {
+  const os = deps.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  const fold = (x: string) => (os === "linux" ? x : x.toLowerCase());
+  const r = fold(real);
+  let entries: ReturnType<typeof autoRunEntries> = [];
+  try { entries = autoRunEntries(os, deps.home, os === (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux") ? runLaterExtras(os, deps.home) : {}); } catch { return false; }
+  return entries.some((e) => { const p = fold(e.path); return r === p || (!e.file && r.startsWith(`${p}/`)); });
+}
+
 function fail(text: string): { text: string; isError: true } {
   return { text, isError: true };
 }
@@ -160,7 +180,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       "permitted\", \"Read-only file system\"), ask here with the folder and why. When it's granted your turn goes on at",
       "once with a note saying so: run the command again then. Sensitive folders (dot-folders, ~/Library, .git, folders on",
       "the PATH, outside the home) are never given to shell commands; use Write and Edit there, which ask when they need",
-      "to. Inside any folder your commands write to, they never change a .git, an app, a folder of commands on the PATH or",
+      "to. Start-up places (shell start files, login items, editor and tool settings) and the folders your tools are run from (a PATH folder such as ~/go/bin) are never opened by this tool: ask to run that one command outside the sandbox (dangerouslyDisableSandbox: true). Inside any folder your commands write to, they never change a .git, an app, a folder of commands on the PATH or",
       `an editor's or tool's settings: ${GIT_IN_SANDBOX}.`,
       "Network access for shell commands isn't available yet: use WebFetch or WebSearch for the web.",
     ].join(" "),
@@ -198,6 +218,8 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       const said: string[] = [];
       if (folder !== undefined) {
         const real = resolveSessionPath(folder, ctx.paths.scratch, deps.home);
+        // A start-up place or a folder tools are run from: no grant opens it, so no card is raised for one; the answer names the way that works.
+        if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return fail(heldPlaceAnswer(real));
         // A folder, or one not made yet: never a socket, a device or a file (`run/core.sock` is refused as MOSS's own
         // anyway; a socket is never connected to from the sandbox, whose network is denied).
         if (!folderOrNothing(real)) return fail(`${real} isn't a folder: RequestAccess gives shell commands write access to a folder.`);

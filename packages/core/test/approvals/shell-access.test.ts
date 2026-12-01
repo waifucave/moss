@@ -51,6 +51,28 @@ function answerNext(b: MossApprovalBroker, optionId: string): Promise<Card> {
   });
 }
 
+describe("RequestAccess for a held place", () => {
+  test("~/go/bin/x and ~/.zshrc get the plain answer naming the way that works and raise no card; an ordinary folder still raises its card", async () => {
+    const w = world();
+    const broker = brokerAt("ask-risky");
+    const cards: string[] = [];
+    broker.watch((e) => { if (e.type === "requested") cards.push(e.card.id); });
+    const grants = new SandboxGrants({ isOrdinary: (f) => w.classOf([f]) === "ordinary" });
+    const tool = requestAccessTool({ broker, grants, pathClass: w.classOf, home: w.user, levelOf: () => "ask-risky", os: "macos" }, w.ctx, () => "user");
+    for (const folder of ["~/go/bin/x", "~/.zshrc", "~/go/bin", "~/.config/zed/settings.json"]) {
+      const r = await tool.run({ folder, why: "to install a tool" });
+      expect([folder, r.isError]).toEqual([folder, true]);
+      expect(r.text).toContain("dangerouslyDisableSandbox: true");
+      expect(r.text).toContain("the user approves each such command on its own card");
+      expect(r.text).not.toContain("Write or Edit");
+    }
+    expect(cards).toEqual([]);
+    const card = answerNext(broker, "deny");
+    await tool.run({ folder: "~/Documents", why: "to save the report" });
+    expect((await card).fields.what).toBeDefined();
+  });
+});
+
 describe("RequestAccess", () => {
   test("its card's headline names the bot as the user sees it, from the bot side", async () => {
     const w = world();
