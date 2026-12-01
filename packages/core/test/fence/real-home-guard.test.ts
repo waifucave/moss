@@ -32,7 +32,7 @@ describe("no maker creates anything in the account's real home under test", () =
   });
   test("makeHolderFolders, mkdirNoLinks and ensureEmptyFile make nothing in the account's home when they work for it", () => {
     try {
-      expect(makeHolderFolders([join(probe, "item")], [account])).toEqual([]);
+      expect(() => makeHolderFolders([join(probe, "item")], [account])).toThrow(/real home/);
       expect(existsSync(probe)).toBe(false);
       expect(() => mkdirNoLinks(join(probe, "deep"), account)).toThrow(/real home/);
       expect(() => ensureEmptyFile(join(probe, "f"), account)).toThrow(/real home/);
@@ -74,8 +74,8 @@ describe("the guard in the acceptance daemon's shape", () => {
     expect([r.out.includes("MADE"), r.out.slice(0, 200)]).toEqual([true, expect.any(String)]);
     expect(existsSync(join(r.home, ".config"))).toBe(true);
   });
-  test("even carrying the unit-test marker, a throwaway $HOME is not the account's home: Bun's userInfo follows $HOME, the guard reads the password database", () => {
-    const r = run({ MOSS_UNIT_TEST_PRELOAD: "1" }, body);
+  test("even in a process marked as a unit-test process, a throwaway $HOME is not the account's home: Bun's userInfo follows $HOME, the guard reads the password database", () => {
+    const r = run({}, `const { markUnitTestProcess } = await import("./src/fence/real-home-guard"); markUnitTestProcess(); ${body}`);
     expect(r.out).toContain("MADE");
     expect(existsSync(join(r.home, ".config"))).toBe(true);
   });
@@ -86,7 +86,7 @@ describe("the guard in the acceptance daemon's shape", () => {
       expect(realHomeRefusal(join(beta, ".config"), beta, true)).toBeUndefined();
       expect(realHomeRefusal("/home/runner/.config", "/home/runner", true)).toContain("real home");
     } finally { setAccountHomeForTest(undefined); }
-    expect(process.env.MOSS_UNIT_TEST_PRELOAD).toBe("1"); // this process loaded the preload: the default is on
+    expect(process.env.MOSS_UNIT_TEST_PRELOAD).toBeUndefined(); // an in-process flag, no environment variable: no child inherits it and no person can set it
     expect(realHomeRefusal(join(account, ".anything"), account)).toContain("real home");
   });
 });

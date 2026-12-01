@@ -3,10 +3,15 @@
 // and empty files) are paths under the home, and a unit test that draws a sandbox against `os.homedir()` would otherwise make them in the developer's own home
 // (the owner's `~/.oh-my-zsh` and `iTerm2/Scripts`, born by a compiled entry run with the real HOME). The account's home is the password database's
 // (the password database's, never `$HOME`, which a test may point at a throwaway): a throwaway home is never refused.
-// "A test process" is one that loaded the UNIT-test preload (`MOSS_UNIT_TEST_PRELOAD`, set by test/preload.ts for exactly this). An acceptance daemon carries the keychain
+// "A test process" is one whose unit-test preload called `markUnitTestProcess()`: an IN-PROCESS flag, never an environment variable, so no child inherits it, no person can set it
+// and a release engine can't be switched into the guard (it would refuse folders the product itself makes). An acceptance daemon carries the keychain
 // and home markers too, but it must behave like the product and is not the owner's-Mac hazard (it refuses to start without a throwaway home).
 import { readFileSync, realpathSync } from "node:fs";
 import { accountHome } from "../startup-guard";
+
+let unitTestProcess = false;
+/** Called once by `test/preload.ts`: this process is a unit-test process, so the guard is live in it. */
+export function markUnitTestProcess(): void { unitTestProcess = true; }
 
 /** Test seam: the account's home, instead of the password database's. */
 let accountHomeOverride: string | undefined;
@@ -46,7 +51,7 @@ const within = (path: string, root: string): boolean => path === root || path.st
 /** Why `path` may not be made now, or undefined. `home` is the home the maker works for (the fence's, or the one `makeHolderFolders` roots at): the guard fires only when
  *  that home IS the account's own and `path` is in it, in a test process. A throwaway home, even one made INSIDE the account's home (a CI runner's work folder is under
  *  `/home/runner`; the first guard judged by path alone and refused it, which broke a peer's commands), is another home. A maker with no home to name is not guarded. */
-export function realHomeRefusal(path: string, home: string | undefined, test: boolean = process.env.MOSS_UNIT_TEST_PRELOAD === "1"): string | undefined {
+export function realHomeRefusal(path: string, home: string | undefined, test: boolean = unitTestProcess): string | undefined {
   if (!test || home === undefined) return undefined;
   const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
   const mine = [home, real(home)];

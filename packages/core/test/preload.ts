@@ -3,8 +3,9 @@
 // (or any test file) can call `os.tmpdir()`. See ./per-process-tmp.ts. Every `mkdtempSync(join(tmpdir(), …))`
 // in this file therefore lands inside that root too.
 import "./per-process-tmp";
-// The marker the real-home guard (src/fence/real-home-guard.ts) fires on: only a process that loaded THIS preload, never an acceptance daemon.
-process.env.MOSS_UNIT_TEST_PRELOAD = "1";
+// The real-home guard (src/fence/real-home-guard.ts) is live only in a process that loaded THIS preload: an in-process flag, not an environment variable.
+import { markUnitTestProcess } from "../src/fence/real-home-guard";
+markUnitTestProcess();
 // The account's real home is watched from here on: a test process that makes anything in it fails at exit (./real-home-watch.ts).
 import { watchRealHome } from "./real-home-watch";
 watchRealHome();
