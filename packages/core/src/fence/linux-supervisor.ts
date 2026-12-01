@@ -851,7 +851,11 @@ function dispatchTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
       const s = readAt(at);
       if (s === null) return VERDICT_DENY; // unreadable: fail closed
       // `> /dev/stderr`, `> /proc/self/fd/1`, a redirect into `/proc/self/oom_score_adj`: names that mean the CALLER's own descriptors and /proc entries, not ours.
-      if (openWrites(flags)) {
+      // Only a TRUE write or create: `openWrites` also says yes to a plain `opendir` (O_DIRECTORY is one of O_TMPFILE's bits), and a read of `/proc/<n>/fd` is the kernel's own
+      // answer to give, never a refusal here. Any true write under another process's `/proc/<n>/` is refused (the supervisor's pid numbers are not the caller's).
+      const f32 = Number(flags & 0xffffffffn);
+      const trueWrite = (f32 & 0o3) !== 0 || (f32 & (O_CREAT | O_TRUNC | O_APPEND)) !== 0 || (f32 & O_TMPFILE) === O_TMPFILE;
+      if (trueWrite) {
         const magic = translateMagic(s, n.pid);
         if (magic !== null) return performMagic(lib, listener, n, flags, mode, magic);
       }
