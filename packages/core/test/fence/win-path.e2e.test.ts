@@ -528,6 +528,18 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
       // The redirects, always: pnpm's store and bun's cache are the command's own.
       await fenced("the redirects and the stores the command sees", `echo "store=$npm_config_store_dir bun=$BUN_INSTALL_CACHE_DIR goflags=$GOFLAGS"; echo "nuget=$NUGET_FALLBACK_PACKAGES gradle=$GRADLE_RO_DEP_CACHE maven=$MAVEN_ARGS"; echo "goproxy=$GOPROXY py=$PYTHONUSERBASE r=$R_LIBS_USER"; command -v pnpm >/dev/null && pnpm store path 2>&1 | tail -1; command -v bun >/dev/null && bun pm cache 2>&1 | tail -1; command -v yarn >/dev/null && yarn global dir 2>&1 | tail -1; true`);
 
+      // READS: what a pool command can read of the person's stores and the folders above them, and each one's explicit
+      // entries (run 46711961163: the command couldn't list ~\\.nuget\\packages; go's store, inside a write root, read fine).
+      const probeReads = async (label: string) => {
+        const places = [".cargo", ".cargo/registry", ".cargo/registry/index", ".nuget", ".nuget/packages", ".m2", ".m2/repository", ".gradle", ".gradle/caches", "go/pkg/mod", "AppData/Roaming/Python"];
+        await fenced(`READS ${label}: can the command list each store`, places.map((rel) => `ls '${w(join(home, ...rel.split("/")))}' >/dev/null 2>&1; echo "${rel}=$?"`).join("; "));
+        for (const rel of [".cargo", ".cargo/registry", ".nuget", ".nuget/packages", ".m2", ".gradle"]) {
+          const at = join(home, ...rel.split("/"));
+          if (existsSync(at)) say(`deps READS ${label}: explicit entries on ~\\${rel.replace(/\//g, "\\")}`, aclOf(at).join(" ; ") || "none (inherited only)");
+        }
+      };
+      await probeReads("before the fetches");
+
       // CARGO: a CARGO_HOME the command can only read (the proof), with a crates.io crate fetched into it unfenced.
       const cargo = tool("cargo");
       say("deps cargo by full path", cargo ?? "not on the person's PATH");
@@ -580,6 +592,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         rmSync(join(np, "obj"), { recursive: true, force: true });
         // FACTS this round (run 46694210292: "Source '~\\.nuget\\packages' does not exist or cannot be retrieved"):
         // what the pool account sees of the person's package folder, then the restore with its own exit code.
+        await probeReads("after the cargo, go and dotnet fetches");
         const pk = join(home, ".nuget", "packages");
         await fenced("NuGet: the person's package folder as the command sees it", `echo "NUGET_FALLBACK_PACKAGES=$NUGET_FALLBACK_PACKAGES"; ls '${w(pk)}' 2>&1 | head -3; echo "ls=$?"; ls '${w(join(pk, "newtonsoft.json"))}' 2>&1 | head -2`);
         await fenced("NuGet: restore with no source, the person's packages as the fallback folder", `cd '${w(np)}' && mkdir -p "$TEMP/nosrc" && dotnet restore -s "$TEMP/nosrc" > "$TEMP/r.txt" 2>&1; echo "restore=$?"; tail -4 "$TEMP/r.txt"`);
@@ -605,7 +618,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         writeFileSync(join(gp, "build.gradle"), "plugins { id 'java' }\nrepositories { mavenCentral() }\ndependencies { implementation 'org.slf4j:slf4j-api:2.0.13' }\n");
         const r = person(gradle, ["--no-daemon", "-q", "dependencies", "--configuration", "runtimeClasspath"], gp);
         say("deps gradle dependencies into the person's ~\\.gradle (unfenced, network)", r.ok ? "fetched" : "FAILED", r.text.slice(0, 300));
-        await fenced("Gradle: offline, the person's caches as GRADLE_RO_DEP_CACHE", `set -o pipefail; cd '${w(gp)}' && gradle --no-daemon --offline -q dependencies --configuration runtimeClasspath 2>&1 | tail -4`);
+        await fenced("Gradle: offline, the person's caches as GRADLE_RO_DEP_CACHE", `set -o pipefail; cd '${w(gp)}' && gradle --no-daemon --offline -q dependencies --configuration runtimeClasspath > "$TEMP/g.txt" 2>&1; echo "gradle=$?"; grep -A4 "What went wrong" "$TEMP/g.txt" | head -6`);
       } else say("deps gradle", "not on the person's PATH");
 
       // PYTHON: a module in the person's user site imports; a --user install from the command is refused.
@@ -617,9 +630,9 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
           const mod = join(site, "mossprobe_user.py");
           writeFileSync(mod, "X = \"from the person's user site\"\n");
           made.push(mod);
-          const p = await fenced("Python: a module in the person's user site imports", `python -c "import mossprobe_user as m; print(m.X)" 2>&1 | tail -2`);
+          const p = await fenced("Python: a module in the person's user site imports", `echo "PYTHONUSERBASE=$PYTHONUSERBASE"; ls "$PYTHONUSERBASE" 2>&1 | head -2; python -c "import site; print(site.getusersitepackages())"; python -c "import mossprobe_user as m; print(m.X)" 2>&1 | tail -2`);
           expect(p.rc).toBe("0");
-          await fenced("Python: pip install --user from the command (refused there)", `python -m pip install --user --no-index --no-deps mossprobe-none 2>&1 | tail -2`);
+          await fenced("Python: pip install --user from the command (refused there)", `timeout 90 python -m pip install --user --no-index --no-deps mossprobe-none 2>&1 | tail -2; echo "pip=\${PIPESTATUS[0]}"`);
         }
       } else say("deps python", "not on the person's PATH");
 
