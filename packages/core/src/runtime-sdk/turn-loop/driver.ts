@@ -546,6 +546,8 @@ export class BotSessionDriver implements SessionDriver {
   /** The session's Bash line (agent SDK 0.0.93): each Bash call's turn, by call id, in the order their hooks started
    *  (call order); a call waits for every earlier one's turn to end before it is routed (`#bashTurn`). */
   readonly #bashTurns = new Map<string, () => void>();
+  /** The Bash calls of this turn that have taken a place in the line (cleared at the turn's end). */
+  readonly #bashTurned = new Set<string>();
   #bashTail: Promise<void> = Promise.resolve();
 
   /** A Bash call's place in the line, taken at once (no await before it): resolves when every earlier Bash call's turn
@@ -553,6 +555,10 @@ export class BotSessionDriver implements SessionDriver {
    *  `#bashTurnDone`: when the call is routed here, refused, handed off, stopped (its hook's signal), or ends. */
   #bashTurn(name: string, callId: string, signal: AbortSignal): Promise<void> {
     if (name !== "Bash" || this.#router === undefined || callId === "" || this.#bashTurns.has(callId)) return Promise.resolve();
+    // The runtime's second pass of a call whose first pass already had its turn (a policy changed in between): its
+    // place was where the call is, so it isn't queued again behind later calls; a marked call's kept answer comes back.
+    if (this.#bashTurned.has(callId)) return Promise.resolve();
+    this.#bashTurned.add(callId);
     const before = this.#bashTail;
     let done!: () => void;
     const mine = new Promise<void>((r) => { done = r; });
@@ -575,6 +581,7 @@ export class BotSessionDriver implements SessionDriver {
   /** Every turn still in the line ends (the runtime's turn is over: no call of it is still to come). */
   #bashLineClear(): void {
     for (const id of [...this.#bashTurns.keys()]) this.#bashTurnDone(id);
+    this.#bashTurned.clear();
   }
 
   readonly #remoteCalls = new Map<string, { ask?: string; askBy?: string; answered?: true; result?: Record<string, unknown>; copy?: RemoteCopy }>();
@@ -1166,12 +1173,13 @@ export class BotSessionDriver implements SessionDriver {
     const abandon = () => { void this.#abandonCall(callId); };
     if (callId !== "") signal.addEventListener("abort", abandon, { once: true });
     try {
-      const out = await this.#preToolInLine(raw, input, name, callId, signal, turn);
-      // Every way out but a call marked for the hand-off ends the turn here (the hand-off ends that one's).
-      if (!this.#remoteCalls.has(callId)) this.#bashTurnDone(callId);
-      return out;
+      return await this.#preToolInLine(raw, input, name, callId, signal, turn);
     } finally {
       signal.removeEventListener("abort", abandon);
+      // Every way out but a call marked for the hand-off ends its turn in the line here, a throw included (the hook
+      // fails closed and no PostToolUse of any kind comes for it: kept, the place would hold every later Bash call of
+      // the round until the hook timeout). The hand-off ends a marked call's.
+      if (!this.#remoteCalls.has(callId)) this.#bashTurnDone(callId);
     }
   }
 
