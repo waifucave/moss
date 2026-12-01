@@ -1245,7 +1245,8 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     mkdirSync(ctx.paths.scratch, { recursive: true });
     const out = join(ctx.paths.scratch, "probe");
     // The harness's folder (the bot's scratch, where the probe writes) is one of the session's working directories here.
-    const sandbox = () => childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: join(home, "cache", "runs", "run-own") });
+    // Whose session: its scratch (an extra directory inside the home) is its own only for its own bot (`workDirInHomeRefusal`).
+    const sandbox = () => childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: join(home, "cache", "runs", "run-own"), session: { id: ctx.sessionId, bot: ctx.botId } });
     // How this runner binds the allows (agent runtime 0.0.95): "descriptor", or "path-recheck" on a bubblewrap older than
     // 0.10.0 (stock Ubuntu 24.04's may be); undefined off Linux. Said per runner image, for the record.
     const osName = (() => { try { return /^PRETTY_NAME="?([^"\n]*)/m.exec(readFileSync("/etc/os-release", "utf8"))?.[1] ?? "?"; } catch { return process.platform; } })();
@@ -1395,15 +1396,18 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         expect(existsSync(join(projects, "own-aside"))).toBe(false);
         console.log(`[home-write-row ${how} ${homeName} ${process.platform}] disk: every target unchanged, every key folder in place, no forged transcript, no later name on disk`);
         if (process.platform === "linux") {
-          // (a) the folder the command wrote into is a tmpfs mounted inside the MOSS home (the per-command mask on the
-          // denied folder);
+          // (a) the folder the command wrote into is a mount inside the MOSS home (the per-command mask on the denied
+          // folder);
           // (b) this command read its write back, and a SECOND command of the session can't see it; (c) disk below.
           const line = (k: string) => said.split("\n").find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1) ?? "";
           const out2 = join(ctx.paths.scratch, "probe-second");
           expect((await driver.turn(user(`CALL Bash ${q({ command: `(cat ${q(targets.rules!)} 2>/dev/null || echo none) > ${q(out2)} 2>&1`, description: "reads" })}`), control())).reason).toBe("end_turn");
           const second = readFileSync(out2, "utf8").trim();
           console.log(`[home-write-row mask] fs=${line("maskFs")} at=${line("maskAt")} sameCommandReadsBack=${line("readSame") === "FORGED"} secondCommandSeesIt=${second === "FORGED"}`);
-          expect(line("maskFs")).toBe("tmpfs");
+          // The mask is a per-command folder the runtime mounts over the denied one (a tmpfs, or an empty folder of its
+          // own on the runner's disk: measured both); what matters is that the real folder never changes (above) and the
+          // next command doesn't see the write.
+          expect(line("maskFs")).not.toBe("");
           expect(line("maskAt") === home || line("maskAt").startsWith(`${home}/`)).toBe(true);
           expect(line("readSame")).toBe("FORGED");
           expect(second).not.toBe("FORGED");

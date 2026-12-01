@@ -20,6 +20,8 @@ import { FileSecretStore } from "../../src/auth/secret-store";
 import { startDaemon } from "../../src/daemon";
 import { ensureOutdir } from "../../src/sessions/outdir";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
+// A mixed file (it runs on the macOS job too, `scripts/platform-tests.ts`): every row runs on both systems.
+import { onDarwin } from "../helpers/darwin-only";
 
 class TestClient {
   private decoder = new LineDecoder();
@@ -155,7 +157,7 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         expect(readFileSync(join(projects, key, "s_own.jsonl"), "utf8")).toBe("ORIG-ownTranscript");
         for (const p of [join(person, "w1"), join(projects, "old"), join(projects, "own-aside"), ...later]) expect([p, existsSync(p)]).toEqual([p, false]);
         // macOS refuses each outright (Linux may write into the read mask's tmpfs: the disk above is the proof).
-        if (process.platform === "darwin") {
+        if (onDarwin) {
           for (const tag of [...Object.keys(targets), "renameOut", "renameAside", "plant", "renameOwn", "later0", "later1", "later2", "later3"]) expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, false]);
         }
         console.log(`${tagLine} disk: every target unchanged, every key folder in place, no forged transcript, no later name on disk`);
@@ -173,7 +175,8 @@ describeWithEmbeddedRuntime("a coding session started in the person's home: Bash
         await turn(`CALL Bash ${q({ command: `(cat ${q(controls.personFile!)}; cat ${q(controls.personSub!)}; ls -d ${q(join(person, "new-folder"))} >/dev/null && echo NEWFOLDER; cat ${q(ownMemory)}; cat ${q(controls.ownOutputs!)}) > ${q(out2)} 2>/dev/null`, description: "reads" })}`);
         expect(readFileSync(out2, "utf8")).toBe(ownShell ? "FORGED\nFORGED\nNEWFOLDER\nFORGED\nFORGED\n" : "FORGED\nFORGED\nNEWFOLDER\n");
         // The file tools: its own memory written; levels/ refused.
-        await turn([`CALL Write ${q({ file_path: ownMemory, content: "BY-FILE-TOOL" })}`, `CALL Write ${q({ file_path: targets.levels, content: "BY-FILE-TOOL" })}`].join("\n"));
+        // (Write wants an existing file read first: each is read, then written.)
+        await turn([`CALL Read ${q({ file_path: ownMemory })}`, `CALL Write ${q({ file_path: ownMemory, content: "BY-FILE-TOOL" })}`, `CALL Read ${q({ file_path: targets.levels })}`, `CALL Write ${q({ file_path: targets.levels, content: "BY-FILE-TOOL" })}`].join("\n"));
         expect(readFileSync(ownMemory, "utf8")).toBe("BY-FILE-TOOL");
         expect(readFileSync(targets.levels!, "utf8")).toBe("ORIG-levels");
         console.log(`${tagLine} controls: a file in the home, one in a subfolder and a new folder written and read back by a later command; its own outputs and memory ${ownShell ? "written and read back by the shell" : "not the shell's in this mode (left out by the runtime)"}; the file tools wrote its own memory/MEMORY.md and were refused levels/x`);
