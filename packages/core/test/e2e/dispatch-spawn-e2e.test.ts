@@ -20,7 +20,7 @@
 //       (6) a CODE session (the spawned `winter` binary — the other topology) lists an active session in
 //           ListAgents and messages a finished session by its `session:` address
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
@@ -125,8 +125,8 @@ function harnessFor(settings: (home: string) => Record<string, unknown>) {
       s.notifications?.restore();
       s.notifications = guardHeadlessNotifications();
       s.home = mkdtempSync(join(tmpdir(), "moss-dispatch-spawn-e2e-"));
-      s.work = join(s.home, "work");
-      mkdirSync(s.work);
+      // A working directory beside the MOSS home, never in it (`workDirInHomeRefusal`).
+      s.work = realpathSync(mkdtempSync(join(tmpdir(), "moss-dispatch-spawn-work-")));
       writeFileSync(join(s.home, "settings.json"), JSON.stringify(settings(s.home), null, 2));
       s.daemon = await startDaemon({ home: s.home, secrets: new FileSecretStore(join(s.home, "test-secrets")), agentProvider: null });
       s.client = await TestClient.connect(s.daemon.socketPath);

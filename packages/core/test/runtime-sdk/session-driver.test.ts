@@ -539,7 +539,7 @@ describe("createMossSessionDrivers — the table", () => {
     const approvals = new ApprovalBroker();
     const t = table({ approvals });
     try {
-      const sid = t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd: t.home, approvalPolicy: "ask" });
+      const sid = t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd: realpathSync(mkdtempSync(join(tmpdir(), "moss-work-"))), approvalPolicy: "ask" }); // a working directory outside the MOSS home (`workDirInHomeRefusal`)
       const session = await t.drivers.create(sid);
       await session.send("fetch it", "cli");
       const input = { command: "curl https://example.com", dangerouslyDisableSandbox: true };
@@ -1150,7 +1150,7 @@ describe("open()'s replay passes the pre-turn credential gate (N2)", () => {
       await secrets.set("openai:default", JSON.stringify({ kind: "api-key", key }));
       await secrets.set("harness-token", key);
       for (const mode of ["chat", "code"] as const) {
-        const session = await t.drivers.create(t.store.createSession(`t-${mode}`, { mode, ...(mode === "code" ? { cwd: t.home } : {}) }));
+        const session = await t.drivers.create(t.store.createSession(`t-${mode}`, { mode, ...(mode === "code" ? { cwd: realpathSync(mkdtempSync(join(tmpdir(), "moss-work-"))) } : {}) }));
         const options = t.q().options;
         expect(typeof options.onCredentialResolve).toBe("function");
         expect(typeof options.onMcpOAuthRefresh).toBe("function");

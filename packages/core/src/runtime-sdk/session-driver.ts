@@ -1354,7 +1354,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       let runHome: RunHome | undefined;
       // A working directory inside MOSS's own folder is refused, but its scratch folders (`workDirInHomeRefusal`).
       // Whose session: the store's id; a session this driver runs never belongs to a bot (the store has no bot for it).
-      const inHome = workDirInHomeRefusal(home, [...(cwd ? [cwd] : []), ...extraDirs], { id: sessionId });
+      // The directories the session was GIVEN (its stored cwd and dirs); a workdir-less session's own temp folder is its own.
+      const inHome = workDirInHomeRefusal(home, [...(primary ? [primary] : []), ...extraDirs], { id: sessionId });
       if (inHome !== undefined) throw new Error(`the session can't start: ${inHome}`);
       if (deps.runHome !== undefined)
         runHome = await deps.runHome.build(

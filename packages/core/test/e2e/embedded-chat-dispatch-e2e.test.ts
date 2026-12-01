@@ -7,7 +7,7 @@
 // (`runtime-sdk/embedded.ts`), observed through `daemon.embedded` by their backend session ids. That
 // is the proof that no binary is involved, and why this file needs no MOSS_RUNTIME_EXECUTABLE.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LineDecoder, encodeLine, METHODS, PROTOCOL_VERSION, ConnWriter, type WritableSocket, type SessionEvent } from "@waifucave/moss-protocol";
@@ -166,7 +166,7 @@ describe("every mode runs embedded — a Worker per session inside a real daemon
   test("A-M1: a CODE session runs embedded too — in a Worker, though the configured binary does not exist", async () => {
     // spec §3.3: code sessions stop spawning the `winter` binary. The settings name a binary that does
     // not exist; before A-M1 this exact session refused `winter_executable_unavailable`.
-    const { sessionId: sid } = await client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "code", cwd: home, model: "winter-test/echo" });
+    const { sessionId: sid } = await client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "code", cwd: realpathSync(mkdtempSync(join(tmpdir(), "moss-work-"))), model: "winter-test/echo" });
     await client.call(METHODS.sessionAttach, { sessionId: sid, fromSeq: 0 });
     await sendAndSettle(sid, "hello code");
     const driver = daemon!.moss.get(sid)!;
@@ -183,7 +183,7 @@ describe("every mode runs embedded — a Worker per session inside a real daemon
   }, E2E_TEST_MS);
 
   test("a CODE session's Bash RUNS from the Worker, in the session's own cwd, on the Worker's env", async () => {
-    const { sessionId: sid } = await client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "code", cwd: home, model: "winter-test/lanec" });
+    const { sessionId: sid } = await client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "code", cwd: realpathSync(mkdtempSync(join(tmpdir(), "moss-work-"))), model: "winter-test/lanec" });
     await client.call(METHODS.sessionAttach, { sessionId: sid, fromSeq: 0 });
     await sendAndSettle(sid, "run the shell");
     const shellLog = daemon!.sessions.read(sid);
