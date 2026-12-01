@@ -342,13 +342,24 @@ describe.skipIf(!run)("the Windows peer folder's probe (windows-latest)", () => 
     console.log(`[probe] 6c: the folder after the forget: ${icacls(folder).slice(0, 600)}`);
     // A name for the held file outside the folder (made by the person here: a pool account can't make one there), then a
     // later command as a pool account (another computer's, temp only) writing through it.
-    linkSync(join(folder, ".envrc"), join(outside, "alias"));
-    const later = await exec.run("Bash", { command: `echo through >> '${join(outside, "alias").replace(/\\/g, "/")}'; echo "W2=$?"` }, { ...ctx(), write: undefined } as never);
+    // The name lives in a folder of its own on the same volume that every account may enter (Everyone: read and list, so
+    // the command starts there; run 46542995844 ran it from the folder, which the forget had closed to the pool, and the
+    // command never started). The held file's own access list, not the folder's, governs a write through the name.
+    const aliasDir = join(parse(folder).root, `pw-probe-alias-${process.pid}`);
+    rmSync(aliasDir, { recursive: true, force: true });
+    mkdirSync(aliasDir);
+    const opened = spawnSync(join(sys32, "icacls.exe"), [aliasDir, "/grant", "*S-1-1-0:(OI)(CI)(RX)"], { encoding: "utf8" });
+    expect(opened.status).toBe(0);
+    linkSync(join(folder, ".envrc"), join(aliasDir, "alias"));
+    console.log(`[probe] 6c: the outside name: ${icacls(join(aliasDir, "alias")).slice(0, 600)}`);
+    const later = await exec.run("Bash", { command: `echo through >> alias; echo "W2=$?"` }, { ...ctx(), cwd: aliasDir, write: undefined } as never);
     const ltext = JSON.stringify(later.output);
     const w2 = new RegExp("W2=(\\d+)").exec(ltext)?.[1] ?? "?";
-    const denied = w2 !== "0" && readFileSync(join(folder, ".envrc"), "utf8") === "export PERSON=1\n";
+    // Denied means the command ran and its write failed: a command that never started proves nothing.
+    const denied = /^\d+$/.test(w2) && w2 !== "0" && readFileSync(join(folder, ".envrc"), "utf8") === "export PERSON=1\n";
     say("6c: a later pool command writing through an outside name for the held file is denied", denied, `W2 exit ${w2}; ${ltext.slice(0, 400)}`);
     expect(denied).toBe(true);
+    rmSync(aliasDir, { recursive: true, force: true });
     // 6a: the drive-root quarantine on D: (a folder there, the MOSS home and the profile on C:).
     if (existsSync("D:\\")) {
       const dFolder = "D:\\pw-probe-d\\proj";
