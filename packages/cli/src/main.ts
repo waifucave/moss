@@ -2435,8 +2435,14 @@ if (import.meta.main) {
     const raw = DIST_BUILD ? rawEnvironment() ?? [] : [];
     // A test-marked build (scripts/test-build.ts, compile-time only) takes a test's keychain file and temp home where a
     // release refuses them, and refuses to start without them; a real build compiles this branch out.
-    const keychain = typeof __MOSS_TEST_BUILD__ === "string" ? testBuildStartRefusal(process.env, raw) : homeRefusal() ?? testKeychainRefusal(process.env, raw);
-    const refusal = tlsEnvRefusal(process.env, undefined, raw) ?? keychain ?? dyldRefusal(raw);
+    // `hook-shim` (an exact positional match; `-p hook-shim`, `--version` and `daemon run` are still audited whole) skips the TLS-environment
+    // check and the home check ONLY: it opens no TLS connection and reads no key or keychain (core's test/hook-shim-exemption.test.ts pins
+    // that), so those two guard nothing in it, while a company CA in Claude Code's settings `env`, or a project's `.claude/settings.json`
+    // setting such a variable or HOME, would otherwise switch off every plugin deny hook silently (exit 78 is no block: it fails open).
+    // The dyld check stays.
+    const hookShimStart = process.argv[2] === "hook-shim";
+    const keychain = typeof __MOSS_TEST_BUILD__ === "string" ? testBuildStartRefusal(process.env, raw) : (hookShimStart ? undefined : homeRefusal()) ?? testKeychainRefusal(process.env, raw);
+    const refusal = (hookShimStart ? undefined : tlsEnvRefusal(process.env, undefined, raw)) ?? keychain ?? dyldRefusal(raw);
     if (refusal !== undefined) {
       process.stderr.write(`${refusal}\n`);
       process.exit(TLS_ENV_REFUSAL_EXIT);
