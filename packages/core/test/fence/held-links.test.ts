@@ -752,3 +752,50 @@ describe.skipIf(!linuxBwrap)("linux: held names through /proc/self, /proc/thread
     expect(readFileSync(h.at("project", "ordinary.txt"), "utf8")).toBe("ok\n");
   }, slow);
 });
+
+// mq-18, Linux: plain entries of a program's OWN /proc/self that programs write (a nested user namespace's uid_map / gid_map / setgroups, a thread's comm, autogroup, clear_refs) must behave
+// the same in names mode and in the older placeholder mode (where no supervisor stood on them): whatever the runtime's own layer allows today.
+describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entries give the same answers in names mode and in placeholders mode", () => {
+  const py = [
+    "import os, sys, threading, time",
+    "def w(label, path, data, flags=os.O_WRONLY):",
+    "    try:",
+    "        fd = os.open(path, flags); os.write(fd, data); os.close(fd); print(label, 'ok')",
+    "    except OSError as e: print(label, 'errno', e.errno)",
+    "uid, gid = os.getuid(), os.getgid()",
+    "w('setgroups-plain', '/proc/self/setgroups', b'deny')",
+    "w('setgroups-creat', '/proc/self/setgroups', b'deny', os.O_WRONLY | os.O_CREAT | os.O_TRUNC)",
+    "w('autogroup', '/proc/self/autogroup', b'0')",
+    "w('clear_refs', '/proc/self/clear_refs', b'1')",
+    "w('oom_score_adj', '/proc/self/oom_score_adj', b'0')",
+    "tids = []",
+    "ev = threading.Event()",
+    "def t(): tids.append(threading.get_native_id()); ev.wait(5)",
+    "th = threading.Thread(target=t); th.start()",
+    "while not tids: time.sleep(0.01)",
+    "w('other-thread-comm', '/proc/self/task/%d/comm' % tids[0], b'namedthread')",
+    "w('other-thread-comm-creat', '/proc/self/task/%d/comm' % tids[0], b'namedthread', os.O_WRONLY | os.O_CREAT)",
+    "ev.set(); th.join()",
+    "try:",
+    "    os.unshare(os.CLONE_NEWUSER)",
+    "    w('userns-setgroups', '/proc/self/setgroups', b'deny')",
+    "    w('userns-uid_map', '/proc/self/uid_map', ('0 %d 1' % uid).encode())",
+    "    w('userns-gid_map', '/proc/self/gid_map', ('0 %d 1' % gid).encode())",
+    "    print('userns-uid-after', os.getuid())",
+    "except OSError as e: print('unshare errno', e.errno)",
+  ].join("\n");
+  const answers = async (mode: "names" | "placeholders"): Promise<string> => {
+    const h = homeWith(() => {}, mode);
+    if (!h.spawner.available) return "(no sandbox)";
+    const r = await h.run(`python3 - <<'PY'\n${py}\nPY\nsh -c 'echo deny > /proc/self/setgroups; echo "shell-setgroups-exit=$?"' 2>&1`);
+    return (r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r)).trim();
+  };
+  test("setgroups, autogroup, clear_refs, another thread's comm, a nested user namespace: the same result in both modes", async () => {
+    const old = await answers("placeholders");
+    const names = await answers("names");
+    console.log(`HELD-PROCOWN placeholders mode: ${old.replaceAll("\n", " | ")}`);
+    console.log(`HELD-PROCOWN names mode:        ${names.replaceAll("\n", " | ")}`);
+    if (old === "(no sandbox)") return;
+    expect(names).toBe(old);
+  }, slow);
+});
