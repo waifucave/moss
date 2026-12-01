@@ -163,7 +163,16 @@ fn mount_point(path: &str, uid: u32) -> Result<OwnedFd, String> {
     Ok(fd)
 }
 
-fn fuse_mount(target: &OwnedFd, uid: u32, gid: u32, read_only: bool) -> Result<OwnedFd, String> {
+/// The mount's source in the mount table: `host-mount:<mountId>`, so a read-back names this mount and no other.
+fn source_of(mount_id: &str) -> Result<String, String> {
+    let ok = (8..=64).contains(&mount_id.len()) && mount_id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-');
+    if !ok {
+        return Err("the engine's mount id isn't one".into());
+    }
+    Ok(format!("host-mount:{mount_id}"))
+}
+
+fn fuse_mount(target: &OwnedFd, source: &str, uid: u32, gid: u32, read_only: bool) -> Result<OwnedFd, String> {
     let dev = cstr("/dev/fuse");
     let fd = unsafe { libc::open(dev.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
     if fd < 0 {
@@ -173,7 +182,7 @@ fn fuse_mount(target: &OwnedFd, uid: u32, gid: u32, read_only: bool) -> Result<O
     let at = cstr(&format!("/proc/self/fd/{}", target.as_raw_fd()));
     let data = cstr(&format!("fd={},rootmode=40000,user_id={uid},group_id={gid},max_read={}", fuse.as_raw_fd(), fuse::MAX_IO));
     // The type the walkers stop at (`fuse.host-mount` in mountinfo: clover-sdk PR 106, MOSS's own walkers next).
-    let (src, kind) = (cstr("host-mount"), cstr("fuse.host-mount"));
+    let (src, kind) = (cstr(source), cstr("fuse.host-mount"));
     let mut flags = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
     if read_only {
         flags |= libc::MS_RDONLY;
@@ -252,6 +261,7 @@ fn run() -> Result<i32, String> {
     drop(token);
     let num = |v: Option<&J>, d: f64| v.and_then(|v| v.num()).unwrap_or(d);
     let writable = hello.get("writable").and_then(|w| w.boolean()).unwrap_or(false);
+    let source = source_of(hello.get("mountId").and_then(|m| m.str()).unwrap_or(""))?;
     let cache = hello.get("cache");
     let ttl = |key: &str, d: f64| Duration::from_millis(num(cache.and_then(|c: &J| c.get(key)), d) as u64);
     let (short, long) = (ttl("attrTtlMs", 1000.0).min(ttl("entryTtlMs", 1000.0)), ttl("watchedMaxMs", 300_000.0));
@@ -264,7 +274,7 @@ fn run() -> Result<i32, String> {
     // From here the command (same user, a pid namespace of its own) can't trace this process or read its memory.
     unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) };
     let target = mount_point(&a.mount, uid)?;
-    let fuse = fuse_mount(&target, uid, gid, !writable)?;
+    let fuse = fuse_mount(&target, &source, uid, gid, !writable)?;
 
     let link = link::Link::start(stream, deadline, inflight);
     let mirror = nodes::Mirror::new(short, long, watch_all);
