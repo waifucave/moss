@@ -128,15 +128,15 @@ describe("the watch: a few containers' change times, one level listed only when 
 describe("the running commands' denies inside a new folder (stamped for them before the refresh grants it)", () => {
   // Windows paths against a fake disk: `C:\h\newproj` new, with what the fence holds there by name and by pattern.
   const disk = new Set(["C:\\h", "C:\\h\\newproj", "C:\\h\\newproj\\keys", "C:\\h\\newproj\\keys\\a.pem", "C:\\h\\newproj\\deep", "C:\\h\\newproj\\deep\\x",
-    "C:\\h\\newproj\\deep\\x\\b.pem", "C:\\h\\.clover", "C:\\h\\.clover\\projects", "C:\\h\\.clover\\projects\\p", "C:\\h\\.clover\\projects\\p\\s.provider-state.jsonl", "C:\\h\\old", "C:\\h\\old\\c.pem"]);
+    "C:\\h\\newproj\\deep\\x\\b.pem", "C:\\h\\.otherapp", "C:\\h\\.otherapp\\projects", "C:\\h\\.otherapp\\projects\\p", "C:\\h\\.otherapp\\projects\\p\\s.provider-state.jsonl", "C:\\h\\old", "C:\\h\\old\\c.pem"]);
   const o = {
     exists: (p: string) => disk.has(p),
     isDir: (p: string) => disk.has(p) && !/\.[a-z]+$/.test(p),
     list: (d: string) => [...disk].filter((p) => win32.dirname(p) === d && p !== d).map((p) => win32.basename(p)),
   };
   test("a literal deny inside it, a glob whose fixed part is inside it, a `**` glob re-based on it; nothing outside it", () => {
-    const got = lateDeniesUnder(["C:\\h\\newproj\\keys\\a.pem", "C:\\h\\old\\c.pem", "C:\\h\\**\\*.pem", "C:\\h\\.clover\\projects\\*\\*.provider-state.jsonl"], ["C:\\h\\newproj", "C:\\h\\.clover"], o);
-    expect(got.sort()).toEqual(["C:\\h\\.clover\\projects\\p\\s.provider-state.jsonl", "C:\\h\\newproj\\deep\\x\\b.pem", "C:\\h\\newproj\\keys\\a.pem"].sort());
+    const got = lateDeniesUnder(["C:\\h\\newproj\\keys\\a.pem", "C:\\h\\old\\c.pem", "C:\\h\\**\\*.pem", "C:\\h\\.otherapp\\projects\\*\\*.provider-state.jsonl"], ["C:\\h\\newproj", "C:\\h\\.otherapp"], o);
+    expect(got.sort()).toEqual(["C:\\h\\.otherapp\\projects\\p\\s.provider-state.jsonl", "C:\\h\\newproj\\deep\\x\\b.pem", "C:\\h\\newproj\\keys\\a.pem"].sort());
     expect(lateDeniesUnder(["C:\\h\\old\\c.pem", "C:\\h\\other\\*\\x"], ["C:\\h\\newproj"], o)).toEqual([]);
   });
 });

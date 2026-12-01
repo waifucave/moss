@@ -10,7 +10,7 @@
 //  - a new folder of 100,000 small files: the next command starts within its bound, the refresh going on behind it,
 //    and the time until a file deep in it reads is said;
 //  - the security reviewer's row: a long command is running; a folder appears with a place the fence holds by PATTERN
-//    in it (`.clover\projects\<p>\<x>.provider-state.jsonl`, a dummy); a second command's start grants the folder; the
+//    in it (another app home's `projects\<p>\<x>.provider-state.jsonl`, taken from the bot's own read denies; a dummy); a second command's start grants the folder; the
 //    FIRST command still can't read the held file, while it reads the folder's other file (the grant reached it).
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1. Lines start `[nf]`; it prints only whether the dummies were read.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -37,10 +37,12 @@ const top = join(home, `nf-probe-${tag}`);
 const big = join(home, `nf-big-${tag}`);
 const cargo = join(home, ".cargo");
 const store = join(cargo, `nf-store-${tag}`);
-const clover = join(home, ".clover");
+/** The app home whose `projects\*\*.provider-state.jsonl` a bot's read denies hold by pattern, one this account doesn't
+ *  have (so the test makes it new): from the policy itself, never spelled here. */
+let appHome = "";
 const apps = Array.from({ length: 300 }, (_, i) => join(home, "AppData", "Local", `nf-app-${tag}-${i}`));
 const tops = Array.from({ length: 200 }, (_, i) => join(home, `nf-top-${tag}-${i}`));
-const made = { cargo: false, clover: false };
+const made = { cargo: false, appHome: false };
 const say = (fact: string, value: unknown, detail = "") => console.log(`[nf] ${fact}: ${String(value)}${detail ? ` (${detail})` : ""}`);
 const fwd = (p: string) => p.replace(/\\/g, "/");
 const flat = (s: string) => s.slice(0, 240).replace(/\s+/g, " ");
@@ -71,8 +73,12 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     for (const a of apps) { mkdirSync(join(a, "logs"), { recursive: true }); writeFileSync(join(a, "logs", "0.log"), "x"); }
     for (const t of tops) mkdirSync(t, { recursive: true });
     made.cargo = !existsSync(cargo);
-    made.clover = !existsSync(clover);
     fence = new MossFence({ home, mossHome: moss });
+    const held = fence.forCaller(CALLER).policy().denyRead.map((d) => d.replace(/\//g, "\\"))
+      .filter((d) => d.toLowerCase().startsWith(`${home.toLowerCase()}\\`) && /\\projects\\\*\\\*\.provider-state\.jsonl$/i.test(d))
+      .map((d) => join(home, d.slice(home.length + 1).split("\\")[0]!));
+    appHome = held.find((h) => !existsSync(h)) ?? "";
+    made.appHome = appHome !== "";
     const settings = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fence.forCaller(CALLER).policy(), {
       mossHome: moss, userHome: home, level: undefined, windows: true, ownFolders: [scratch, botRoot], pathFolders: [],
     }), { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
@@ -92,7 +98,7 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     if (churn !== null) clearInterval(churn);
     for (const p of [top, big, store, ...apps, ...tops]) rmSync(p, { recursive: true, force: true });
     if (made.cargo) rmSync(cargo, { recursive: true, force: true });
-    if (made.clover) rmSync(clover, { recursive: true, force: true });
+    if (made.appHome) rmSync(appHome, { recursive: true, force: true });
     rmSync(moss, { recursive: true, force: true });
   });
 
@@ -150,7 +156,8 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
   }, 2_400_000);
 
   test("a command already running: a held file in a folder another command's refresh grants stays unreadable to it", async () => {
-    const proj = join(clover, "projects", `nf-${tag}`);
+    if (appHome === "") { say("the running-command row", "not run: no app home of the pattern is missing on this account"); expect(appHome).not.toBe(""); return; }
+    const proj = join(appHome, "projects", `nf-${tag}`);
     const held = join(proj, "s.provider-state.jsonl");
     const open = join(proj, "readme.txt");
     // The long command reads both at its end, after the folder was made and granted by the second command.
