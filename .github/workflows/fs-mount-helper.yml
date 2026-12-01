@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: fs-mount-helper-${{ github.ref }}
@@ -17,9 +18,73 @@ concurrency:
 
 env:
   MOSS_FS_MOUNT_PROBE: "1"
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
 
 jobs:
+  # moss-mount (native/mount) end to end against lane XC's fake holder, under the bot's fence, on stock Ubuntu.
+  linux-e2e:
+    name: linux · ${{ matrix.runner }} · moss-mount end to end
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: The mount contract and the fake holder, from lane XC's branch (CI only, never committed here)
+        run: |
+          set -e
+          git fetch -q --no-tags origin lane/xc-mount-holder
+          git checkout FETCH_HEAD -- packages/protocol/src/mount.ts packages/core/src/mount/fake-holder.ts
+          grep -q '"./mount"' packages/protocol/src/index.ts || echo 'export * from "./mount";' >> packages/protocol/src/index.ts
+          bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build moss-mount (the lock is made here on its first build and printed for committing)
+        run: |
+          set -e
+          cd native/mount
+          if [ ! -f Cargo.lock ]; then cargo generate-lockfile; echo "::group::Cargo.lock"; cat Cargo.lock; echo "::endgroup::"; fi
+          cargo test --release --locked
+          cargo build --release --locked
+          sudo install -d /opt/fsprobe/bin
+          sudo install -m 0755 -o root -g root target/release/moss-mount /opt/fsprobe/bin/moss-mount
+      - name: bubblewrap, its profile as the packages install it, and moss-mount's AppArmor entry
+        run: |
+          set -e
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
+          sed -n '/^APPARMOR_DIR=/,/^# --- bwrap_profile end/p' packaging/linux/after-install.sh > "$RUNNER_TEMP/bwp.sh"
+          sudo bash -c "source '$RUNNER_TEMP/bwp.sh' && bwrap_profile_reconcile"
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-mount /opt/fsprobe/bin/moss-mount flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/moss-mount >/dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/moss-mount
+          sudo aa-status | grep -E 'moss|bwrap' || true
+      - name: A standard account (no sudo), and the far disk (a tmpfs the runner, as the engine, owns)
+        run: |
+          set -e
+          sudo useradd -m -s /bin/bash fsprobe
+          sudo mkdir -p /mnt/fsprobe-far && sudo mount -t tmpfs -o size=1200m tmpfs /mnt/fsprobe-far && sudo chown "$USER" /mnt/fsprobe-far
+      - name: End to end
+        run: FSP_BUN="$(command -v bun)" bash native/mount/ci/linux-e2e.sh
+        env:
+          FSP_ACTOR: fsprobe
+          FSP_ACTOR_HOME: /home/fsprobe
+          FSP_FAR: /mnt/fsprobe-far
+          FSP_MM: /opt/fsprobe/bin/moss-mount
+          FSP_HOLDER: packages/core/src/mount/fake-holder.ts
+
   linux-settle:
+    if: ${{ contains(github.event.head_commit.message, '[fsh-settle]') }}
     name: linux · ${{ matrix.runner }} · namespace mount on stock Ubuntu
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
