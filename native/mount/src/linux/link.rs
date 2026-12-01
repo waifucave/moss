@@ -96,7 +96,7 @@ fn read_line(r: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result<usize> 
 /// request written, one answer read, both bounded by `deadline`.
 pub fn hello(stream: &mut UnixStream, token: &str, deadline: Duration) -> Result<J, String> {
     let params = obj(vec![
-        ("protocol", obj(vec![("major", n(1.0)), ("minor", n(2.0))])),
+        ("protocol", obj(vec![("major", n(1.0)), ("minor", n(3.0))])),
         ("token", s(token)),
         ("os", s("linux")),
         ("mechanism", s("fuse")),

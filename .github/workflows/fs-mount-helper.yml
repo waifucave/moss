@@ -65,7 +65,7 @@ jobs:
       - name: The mount contract and the fake holder, from lane XC's branch (CI only, never committed here)
         run: |
           set -e
-          git fetch -q --no-tags origin lane/xc-mount-holder
+          git fetch -q --no-tags origin lane/xc-mount-engine
           git checkout FETCH_HEAD -- packages/protocol/src/mount.ts packages/core/src/mount/fake-holder.ts
           grep -q '"./mount"' packages/protocol/src/index.ts || echo 'export * from "./mount";' >> packages/protocol/src/index.ts
           bun install --frozen-lockfile

@@ -21,7 +21,7 @@ mod fuse;
 mod link;
 mod nodes;
 
-use crate::json::{Get, J};
+use crate::json::{obj, s, Get, J};
 use std::io::{BufRead, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
@@ -163,6 +163,37 @@ fn mount_point(path: &str, uid: u32) -> Result<OwnedFd, String> {
     Ok(fd)
 }
 
+/// A path as /proc/self/mountinfo spells it (space, tab, newline and backslash as octal escapes).
+fn mountinfo_escape(p: &str) -> String {
+    let mut out = String::with_capacity(p.len());
+    for c in p.chars() {
+        match c {
+            ' ' => out.push_str("\\040"),
+            '\t' => out.push_str("\\011"),
+            '\n' => out.push_str("\\012"),
+            '\\' => out.push_str("\\134"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Whether this process's mount table has, as its LAST mount at `point`, type `fuse.host-mount` from `source`.
+fn mounted_here(point: &str, source: &str) -> Result<bool, String> {
+    let table = std::fs::read_to_string("/proc/self/mountinfo").map_err(|e| format!("the mount table: {e}"))?;
+    let want = mountinfo_escape(point);
+    let mut last = None;
+    for line in table.lines() {
+        let fields: Vec<&str> = line.split(' ').collect();
+        if fields.get(4) != Some(&want.as_str()) {
+            continue;
+        }
+        let Some(dash) = fields.iter().position(|f| *f == "-") else { continue };
+        last = Some((fields.get(dash + 1).copied(), fields.get(dash + 2).copied()));
+    }
+    Ok(last == Some((Some("fuse.host-mount"), Some(source))))
+}
+
 /// The mount's source in the mount table: `host-mount:<mountId>`, so a read-back names this mount and no other.
 fn source_of(mount_id: &str) -> Result<String, String> {
     let ok = (8..=64).contains(&mount_id.len()) && mount_id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-');
@@ -292,6 +323,13 @@ fn run() -> Result<i32, String> {
         n => s2.note(n),
     });
     server.run(a.threads);
+    // The engine can't see this namespace: it counts the mount live on the launcher's word, given only once its own
+    // mount table shows exactly this point, type and source (contract 1.3), and serves nothing before it.
+    if !mounted_here(&a.mount, &source)? {
+        return Err(format!("the mount table doesn't show {} at {}", source, a.mount));
+    }
+    link.call("mount.mounted", obj(vec![("mountPoint", s(&a.mount)), ("fstype", s("fuse.host-mount")), ("source", s(&source))]))
+        .map_err(|e| format!("the engine didn't take the mount (errno {e})"))?;
     std::fs::metadata(&a.mount).map_err(|e| format!("the mount root: {e}"))?;
     forward_signals();
 
