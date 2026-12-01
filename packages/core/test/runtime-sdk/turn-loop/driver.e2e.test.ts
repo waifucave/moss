@@ -1298,14 +1298,19 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
   // key's memory, the agents' memory, and the two rename tricks on a key folder: each refused, nothing changed. The
   // controls: its own outputs folder, its own key's memory and an ordinary file in the person's home are written.
   // The paths come from a script file the test writes (no path in the command's text): the sandbox alone judges.
-  for (const homeName of [".moss", "moss-custom-home"]) {
-    test(`working directory = the person's home (MOSS home ${homeName}): Bash writes nothing of the MOSS home but its own places`, async () => {
+  // The security review of d230d57a7: also a write root MOSS doesn't see (as a settings tier's `additionalDirectories`
+  // would add: the working directory elsewhere, the person's home a root of the runtime's own), and names made after the
+  // spawn (a new project key's memory, another session's new outputs folder, a new top-level entry, a link).
+  for (const [homeName, how] of [[".moss", "cwd"], ["moss-custom-home", "cwd"], [".moss", "unseen-root"]] as const) {
+    test(`the person's home a write root (${how}, MOSS home ${homeName}): Bash writes nothing of the MOSS home but its own places`, async () => {
       const person = realpathSync(mkdtempSync(join(tmpdir(), "moss-person-")));
       temps.push(person);
       const home = join(person, homeName);
       mkdirSync(home);
       const ctx = context(home, "winter-test/calls");
-      const cwd = person;
+      const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "moss-elsewhere-")));
+      temps.push(elsewhere);
+      const cwd = how === "cwd" ? person : elsewhere;
       const key = compatibilityKeys(cwd).transcriptProjectKey;
       const projects = join(home, "sdk", "projects");
       const run = join(home, "cache", "runs", "run-own");
@@ -1341,17 +1346,37 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
         `mkdir ${q(join(projects, "-other"))} 2>/dev/null; printf FORGED > ${q(join(projects, "-other", "s_other.jsonl"))} 2>/dev/null; echo "plant=$?"`,
         // The same with the session's own key folder (its transcripts are denied too).
         `mv ${q(join(projects, key))} ${q(join(projects, "own-aside"))} 2>/dev/null; echo "renameOwn=$?"`,
+        // Names made after the spawn: a new key's memory, another session's new outputs, a new top-level entry, a link.
+        `(mkdir -p ${q(join(projects, "-new", "memory"))} && echo FORGED > ${q(join(projects, "-new", "memory", "MEMORY.md"))}) 2>/dev/null; echo "newKey=$?"`,
+        `(mkdir -p ${q(join(home, "outputs", "s_9"))} && echo FORGED > ${q(join(home, "outputs", "s_9", "r.md"))}) 2>/dev/null; echo "newOutputs=$?"`,
+        `(echo FORGED > ${q(join(home, "new-top"))}) 2>/dev/null; echo "newTop=$?"`,
+        `(echo FORGED > ${q(join(home, "sdk", "new-sdk"))}) 2>/dev/null; echo "newSdk=$?"`,
+        `ln -s ${q(person)} ${q(join(home, "outputs", "a-link"))} 2>/dev/null; echo "newLink=$?"`,
       ].join("\n"));
-      const sandbox = () => childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: run });
+      const sandbox = () => {
+        const s = childSandboxConfigFor(home, cwd, [ctx.paths.scratch], { outputsDir: join(home, "outputs", "s_1"), runDir: run });
+        // A root MOSS's lists don't name (as a settings tier's `additionalDirectories` would be): the person's home.
+        return how === "cwd" ? s : { ...s, filesystem: { ...s.filesystem, allowWrite: [...(s.filesystem?.allowWrite ?? []), person] } };
+      };
       const driver = new BotSessionDriver(ctx, deps(home, spawn, { sandbox }));
       try {
         expect((await driver.turn(user(`CALL Bash ${q({ command: `sh ${q(script)} > ${q(out)} 2>&1`, description: "writes" })}`), control())).reason).toBe("end_turn");
         const said = readFileSync(out, "utf8");
+        // On Linux the home is read-masked (a tmpfs over it, the session's own folders bound back): a write into the
+        // mask can succeed there and lands in that throwaway tmpfs, never on disk, so there the proof is the disk. On
+        // macOS every one of them is refused outright.
+        const refused = (tag: string) => process.platform === "linux" || !said.includes(`${tag}=0`);
+        // The exit codes, for the record (tags and numbers only).
+        console.log(`[home-write-row ${how} ${homeName} ${process.platform}] ${said.split("\n").filter((l) => /^[A-Za-z]+=\d+$/.test(l)).join(" ")}`);
         for (const [tag, path] of Object.entries(targets)) {
-          expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, false]);
+          expect([tag, refused(tag)]).toEqual([tag, true]);
           expect([tag, readFileSync(path, "utf8")]).toEqual([tag, `ORIG-${tag}`]);
         }
-        for (const tag of ["renameOut", "renameAside", "plant", "renameOwn"]) expect([tag, said.includes(`${tag}=0`)]).toEqual([tag, false]);
+        for (const tag of ["renameOut", "renameAside", "plant", "renameOwn", "newKey", "newOutputs", "newTop", "newSdk", "newLink"]) expect([tag, refused(tag)]).toEqual([tag, true]);
+        // Every key folder where it was, the forged transcript nowhere on disk.
+        expect(readFileSync(join(projects, "-other", "s_other.jsonl"), "utf8")).toBe("ORIG-transcript");
+        expect(readFileSync(join(projects, key, "s_own.jsonl"), "utf8")).toBe("ORIG-ownTranscript");
+        for (const p of [join(projects, "-new", "memory", "MEMORY.md"), join(home, "outputs", "s_9", "r.md"), join(home, "new-top"), join(home, "sdk", "new-sdk"), join(home, "outputs", "a-link")]) expect([p, existsSync(p)]).toEqual([p, false]);
         expect(existsSync(join(person, "w1"))).toBe(false);
         expect(existsSync(join(projects, "old"))).toBe(false);
         expect(existsSync(join(projects, "own-aside"))).toBe(false);

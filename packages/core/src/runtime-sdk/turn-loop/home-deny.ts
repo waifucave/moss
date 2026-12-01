@@ -95,46 +95,45 @@ export function homeDenyRead(spec: HomeDenySpec): HomeReadSandbox {
   return { denyRead: [...new Set(denyRead)], allowRead: [...new Set(allowRead)] };
 }
 
-/** A folder on the way to a kept one with more entries than this is denied whole instead (what it keeps then isn't
- *  writable to the shell): the denies stay bounded (each is a Seatbelt rule, a bubblewrap mount). */
-export const WRITE_EXCEPT_MAX = 400;
-
 /**
- * The MOSS home's write denies for a shell whose write root HOLDS the home (a coding session started in the person's
- * home, or `/`), the way a bot's write roots have the home taken out (`botSandboxSettings`' `except`): every entry of the
- * home is denied but the way to each kept place (`keep`: the session's own outputs folder, its own project keys'
- * `memory` folders, its working directories inside the home), walked level by level from the disk as it is when the
- * sandbox is drawn, plus the names that matter whether they exist yet or not (`homeNamedDenials`). A folder on the way
- * isn't denied itself (a new entry made in it is writable until the next spawn), but it can't be renamed: it holds
- * denied paths (the runtime's ancestor-rename fence). A link among the entries is left alone (its target would be
- * denied in its place). Sandbox glob grammar.
+ * The MOSS home's write denies for a shell whose write root may hold the home (a coding session started in the person's
+ * home, or `/`), the way a bot's write roots have the home taken out (`botSandboxSettings`' `except`): in each folder on
+ * the way from the home to a kept place (`keep`: the session's own outputs folder, its own project keys' `memory`
+ * folders, its scratch), EVERY name but the next one on the way, in the pattern form (`patternsOtherThan`), which macOS
+ * matches live and Linux's runtime expands at every command: a name made later (another session's new outputs folder,
+ * a new project key, a new top-level entry), and a link by its own name, are denied for the session's whole life. Plus
+ * the fenced set by name, whether it exists yet or not (`homeNamedDenials`), always. A kept place at, inside or holding
+ * a fenced item is never kept. No kept place: the home whole. A folder on the way can't be renamed: it holds denied
+ * paths (the runtime's ancestor-rename fence). Sandbox glob grammar.
  */
-export function homeWriteExcept(home: string, keep: readonly string[], platform: NodeJS.Platform = process.platform, max = WRITE_EXCEPT_MAX): string[] {
+export function homeWriteExcept(home: string, keep: readonly string[], platform: NodeJS.Platform = process.platform): string[] {
   const root = resolve(home);
-  const fold = platform === "darwin";
-  const key = (s: string) => (fold ? s.toLowerCase() : s);
-  const kept = [...new Set(keep.map((k) => resolve(k)))].filter((k) => strictlyInside(k, root));
-  const keptKeys = new Set(kept.map(key));
+  const named = homeNamedDenials(root, hostOsOf(platform));
+  const kept = [...new Set(keep.map((k) => resolve(k)))]
+    .filter((k) => strictlyInside(k, root))
+    .filter((k) => !named.some((n) => n === k || strictlyInside(k, n) || strictlyInside(n, k)));
   const out: string[] = [];
-  const link = (p: string) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
-  const walk = (dir: string): void => {
-    const toward = kept.filter((k) => strictlyInside(k, dir));
-    let names: string[] = [];
-    try { names = readdirSync(dir); } catch { return; }
-    if (names.length > max) { out.push(escapeSandboxGlobPath(dir)); return; }
-    for (const name of names.sort()) {
-      const e = join(dir, name);
-      if (keptKeys.has(key(e))) continue;
-      if (toward.some((k) => key(k).startsWith(`${key(e)}${sep}`))) { walk(e); continue; }
-      if (link(e)) continue;
-      out.push(escapeSandboxGlobPath(e));
+  if (kept.length === 0) out.push(escapeSandboxGlobPath(root));
+  else {
+    // Each folder on the way, with the names in it that lead on toward a kept place.
+    const way = new Map<string, Set<string>>();
+    for (const k of kept) {
+      const segs = relative(root, k).split(sep);
+      let dir = root;
+      for (const seg of segs) {
+        const names = way.get(dir) ?? new Set<string>();
+        names.add(seg);
+        way.set(dir, names);
+        dir = join(dir, seg);
+      }
     }
-  };
-  if (!keptKeys.has(key(root))) walk(root);
-  for (const p of homeNamedDenials(root, hostOsOf(platform))) {
-    if (kept.some((k) => k === p || strictlyInside(k, p) || strictlyInside(p, k))) continue;
-    out.push(escapeSandboxGlobPath(p));
+    // A kept place that is itself on the way to another (a scratch holding nothing kept): its whole name stays kept.
+    for (const [dir, names] of way) {
+      if (kept.includes(dir)) continue;
+      out.push(...patternsOtherThan(dir, [...names], platform));
+    }
   }
+  out.push(...named.map(escapeSandboxGlobPath));
   return [...new Set(out)];
 }
 
@@ -142,8 +141,7 @@ const ALNUM = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
 /** The letters a name may start its difference from the kept names with and still be matched by a pattern. */
 const PATTERN_ALPHABET = new Set([...ALNUM, ".", "-"]);
 
-/** Every name in `dir` but `names`, as patterns (Windows only now: `withOwnRemoteReads`; elsewhere a whole deny with an
- *  allow does it): the complement of the kept names, one class per
+/** Every name in `dir` but `names`, as patterns (`homeWriteExcept`; and Windows' `withOwnRemoteReads`): the complement of the kept names, one class per
  *  letter of a kept name, and the names in it now that no pattern matches. */
 export function patternsOtherThan(dir: string, names: readonly string[], platform: NodeJS.Platform = process.platform): string[] {
   const fold = platform === "darwin";

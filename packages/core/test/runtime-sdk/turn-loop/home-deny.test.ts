@@ -65,21 +65,38 @@ describe("homeDenyRead", () => {
 });
 
 describe("homeWriteExcept: the MOSS home out of a shell whose write root holds it, but the way to its own places", () => {
-  test("every entry denied but the way to the kept places; another key, its transcripts, the fenced set (there or not) denied; a link left alone", () => {
+  test("every name but the way to the kept places, as patterns: one made later and a link by its name are denied too; the fenced set always", () => {
     const h = temp("moss-write-except-");
     for (const d of ["levels", "plugins-state/oks", "sdk/projects/-mine/memory", "sdk/projects/-other/memory", "sdk/agent-memory", "sdk/file-history", "outputs/s_1", "outputs/s_2", "bots/b/memory", "credentials", "devices"]) mkdirSync(join(h, d), { recursive: true });
     writeFileSync(join(h, "sdk", "projects", "-mine", "s.jsonl"), "x");
     writeFileSync(join(h, "trust.json"), "{}");
     symlinkSync(tmpdir(), join(h, "a-link"));
     const keep = [join(h, "outputs", "s_1"), join(h, "sdk", "projects", "-mine", "memory")];
-    const list = homeWriteExcept(h, keep, "linux");
-    const denied = (p: string) => deniedBy(list, join(h, p), "linux");
-    for (const p of ["levels/x", "plugins-state/oks/x", "trust.json", "sdk/projects/-other/memory/M.md", "sdk/projects/-mine/s.jsonl", "sdk/agent-memory/x", "sdk/file-history/x", "outputs/s_2/r.md", "bots/b/memory/M.md", "credentials/x", "devices/x"]) {
-      expect([p, denied(p)]).toEqual([p, true]);
+    for (const platform of ["linux", "darwin"] as const) {
+      const list = homeWriteExcept(h, keep, platform);
+      const denied = (p: string) => deniedBy(list, join(h, p), platform);
+      for (const p of ["levels/x", "plugins-state/oks/x", "trust.json", "sdk/projects/-other/memory/M.md", "sdk/projects/-mine/s.jsonl", "sdk/agent-memory/x", "sdk/file-history/x", "outputs/s_2/r.md", "bots/b/memory/M.md", "credentials/x", "devices/x", "a-link",
+        // made later
+        "outputs/s_9/r.md", "outputs/s_10", "outputs/s_1x", "sdk/projects/-new/memory/MEMORY.md", "new-top", "sdk/new", "secrets.enc", "run/core.sock"]) {
+        expect([platform, p, denied(p)]).toEqual([platform, p, true]);
+      }
+      for (const p of ["outputs/s_1/r.md", "sdk/projects/-mine/memory/MEMORY.md"]) expect([platform, p, denied(p)]).toEqual([platform, p, false]);
     }
-    for (const p of ["outputs/s_1/r.md", "sdk/projects/-mine/memory/MEMORY.md"]) expect([p, denied(p)]).toEqual([p, false]);
-    expect(list).not.toContain(join(h, "a-link"));
-    // A folder on the way past the bound is denied whole (what it keeps then isn't the shell's).
-    expect(homeWriteExcept(h, keep, "linux", 1)).toContain(join(h, "sdk", "projects"));
+    // Hundreds of sessions' outputs: the same patterns (the list doesn't grow with the home), the own folder writable.
+    const before = homeWriteExcept(h, keep, "linux").length;
+    for (let i = 0; i < 500; i++) mkdirSync(join(h, "outputs", `s_${1000 + i}`));
+    const big = homeWriteExcept(h, keep, "linux");
+    expect(big.length).toBe(before);
+    expect(deniedBy(big, join(h, "outputs", "s_1", "r.md"), "linux")).toBe(false);
+    expect(deniedBy(big, join(h, "outputs", "s_1200", "r.md"), "linux")).toBe(true);
+  });
+
+  test("no kept place, or one that is (in) a fenced item: the home whole", () => {
+    const h = temp("moss-write-except-none-");
+    for (const keep of [[], [join(h, "credentials", "x")], [join(h, "sessions")]]) {
+      const list = homeWriteExcept(h, keep, "linux");
+      expect(deniedBy(list, join(h, "outputs", "s_1", "r.md"), "linux")).toBe(true);
+      expect(deniedBy(list, join(h, "credentials", "x", "y"), "linux")).toBe(true);
+    }
   });
 });

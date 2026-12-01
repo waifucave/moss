@@ -516,7 +516,15 @@ function anchorSandboxPath(path: unknown, anchor: string, allowShaped: boolean):
   return `${escapeSandboxGlobPath(base)}${absolute.slice(base.length)}`;
 }
 
-function anchorTier(settings: Record<string, unknown>, anchor: string, dropped: (rule: string, reason: string) => void = () => undefined): Record<string, unknown> {
+/** Whether `dir` (`~` meaning `userHome`) is at, inside or holds `mossHome`, by every spelling (literal and real). */
+function touchesMossHome(dir: string, mossHome: string, userHome: string): boolean {
+  const expanded = dir === "~" ? userHome : dir.startsWith("~/") ? join(userHome, dir.slice(2)) : dir;
+  const spell = (p: string): string[] => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } return [...out]; };
+  const within = (a: string, b: string) => a === b || a.startsWith(b.endsWith(sep) ? b : `${b}${sep}`);
+  return spell(expanded).some((d) => spell(mossHome).some((h) => within(d, h) || within(h, d)));
+}
+
+function anchorTier(settings: Record<string, unknown>, anchor: string, dropped: (rule: string, reason: string) => void = () => undefined, home?: { mossHome: string; userHome: string }): Record<string, unknown> {
   const out: Record<string, unknown> = { ...settings };
   const permissions = out["permissions"];
   if (isPlainObject(permissions)) {
@@ -537,7 +545,17 @@ function anchorTier(settings: Record<string, unknown>, anchor: string, dropped: 
         return [anchored];
       });
     }
-    if (Array.isArray(next["additionalDirectories"])) next["additionalDirectories"] = (next["additionalDirectories"] as unknown[]).map((path) => anchorPath(path, anchor));
+    if (Array.isArray(next["additionalDirectories"])) {
+      next["additionalDirectories"] = (next["additionalDirectories"] as unknown[]).map((path) => anchorPath(path, anchor)).flatMap((path) => {
+        // A working directory at, inside or holding the MOSS home would make MOSS's own folder a write root of the
+        // session (lane XC's trace, the security review of d230d57a7): dropped, said in the build's report.
+        if (home !== undefined && typeof path === "string" && path.length > 0 && touchesMossHome(path, home.mossHome, home.userHome)) {
+          dropped(`permissions.additionalDirectories: ${path}`, `it is at, inside or holds MOSS's own folder (${home.mossHome}), which a session's commands never write`);
+          return [];
+        }
+        return [path];
+      });
+    }
     out["permissions"] = next;
   }
   const sandbox = out["sandbox"];
@@ -736,7 +754,7 @@ export async function buildEffectiveSettings(context: RunHomeBuildContext): Prom
     };
     // Probed only once the file has parsed, so a build without one spawns nothing.
     const repositoryShipped = tier === "local" && probeRoot !== undefined && (await localTierShippedByRepository(probeRoot, brand.projectDirName, context.internals.git));
-    merged = mergeSettings(merged, anchorTier(filterTier(raw, tier, brand, dropped, repositoryShipped), anchor, dropped));
+    merged = mergeSettings(merged, anchorTier(filterTier(raw, tier, brand, dropped, repositoryShipped), anchor, dropped, { mossHome: dirname(sdkHome), userHome: context.userHome }));
   }
   const settings = stripForMode(merged, input.mode, input.dispatchChild);
   const effective: Record<string, unknown> = {};

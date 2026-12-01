@@ -15,11 +15,12 @@ import { classifyPermissionMode } from "@waifucave/clover-agent-sdk/messaging";
 import { DISPATCH_CHILD_APPROVAL_TIMEOUT_MS, canUseToolFor, neverPromptsMessage, type BridgeLogger } from "../../src/runtime-sdk/approval-bridge";
 import { REVIEWER_ESCALATION_REASON, noteReviewerCleared, takeReviewerCleared } from "../../src/runtime-sdk/bridge-common";
 import {
-  buildMossOptions, codeSessionHomeDenyRead, permissionModeFor, disallowedToolsFor, toolsFor, deferToolsFor, persistencePaths, persistenceLinkHolds,
+  buildMossOptions, codeSessionHomeDenyRead, codeSessionOwnWritePlaces, permissionModeFor, disallowedToolsFor, toolsFor, deferToolsFor, persistencePaths, persistenceLinkHolds,
   CAPABILITY_TOOL_MODES, CHAT_BUILTIN_TOOLS, DISPATCH_BUILTIN_TOOLS, DISPATCH_READ_ALLOW_RULES, GLOBAL_READ_ALLOW_RULES,
   WEB_BUILTIN_ALLOW_RULES, KNOWN_RUNTIME_BUILTINS, CAPABILITY_PLAIN_NAMES, LEGACY_TOOL_NAMES, toolSurfaceViolations,
   type ToolExposure, type MossOptionsInput,
 } from "../../src/runtime-sdk/mode-options";
+import { homeWriteExcept } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { MOSS_CAPABILITY_TOOLS, capabilityToolName, reservedMcpServerNames } from "../../src/capabilities/names";
 import { capabilityKeysOf } from "../../src/runtime-sdk/session-driver";
 import {
@@ -531,7 +532,10 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
   // WS-21 (spec §7.1/§7.2): + the shared runtime home's self-grant files (a file is its own subpath) and
   // stores, and — for the cwd and its project root (one path here: `/repo` is no repository) — the
   // project's MCP list, both claude settings tiers, agents and the four protected item directories.
-  expect(sb.filesystem!.denyWrite).toEqual([
+  // Lane XC's STEP 2 and its security review: the MOSS home's write denies but the session's own places, for every
+  // coding session (`homeWriteExcept`), last.
+  const homeOut = homeWriteExcept("/h", codeSessionOwnWritePlaces("/h", "/repo"));
+  expect(sb.filesystem!.denyWrite).toEqual([...new Set([
     "/h/run", "/h/runtimes", "/h/cache", "/h/plugins", "/h/permissions",
     // #234's check 6: the plugin Bun's folder; it also holds a server's self-updating binary (M-M2).
     "/h/bin",
@@ -564,7 +568,8 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
     "/repo/**/.moss/skills", "/repo/**/.moss/commands", "/repo/**/.moss/rules", "/repo/**/.moss/output-styles", "/repo/**/.moss/agents",
     // Every session's transcripts in the project store, by pattern (each key's memory/ stays writable).
     "/h/sdk/projects/**/*.jsonl",
-  ]);
+    ...homeOut,
+  ])]);
   // The run folder, the runtimes (Task 17: model-denied, 8a) and (WS-21 spec §7.1) the user's MCP server list; then
   // the home's default-deny (`codeSessionHomeDenyRead`: the owner's November 6 ruling and #347's review), and nothing
   // else.
@@ -578,6 +583,7 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
   for (const p of sb.filesystem!.denyWrite!) {
     const anyDepth = /^\/repo\/\*\*\/\.moss\/(?:skills|commands|rules|output-styles|agents)$/.test(p) || p === "/h/sdk/projects/**/*.jsonl";
     if (persistenceLinkHolds().includes(p)) continue; // a link held under its own name is a glob by design (`linkHoldGlob`)
+    if (homeOut.includes(p)) continue; // the home's "every name but the way to its own places", patterns by design
     expect({ p, glob: p.includes("*") }).toEqual({ p, glob: anyDepth });
   }
   // `allowUnsandboxedCommands` is NOT set: it is consulted only together with `excludedCommands`

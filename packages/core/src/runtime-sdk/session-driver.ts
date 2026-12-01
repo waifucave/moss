@@ -70,7 +70,7 @@ import { renderNoCredentialHint } from "./handoff";
 import { neutralSelectionRefusal, refusalDetailCategoryFor } from "./refusal-copy";
 import { legForNewSession, sessionLegOf, type SessionLeg } from "./leg";
 import { attachWinterSession } from "./messaging";
-import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor } from "./mode-options";
+import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, workDirInHomeRefusal } from "./mode-options";
 import { providerFor, rowForTag, testProviderNameFor, toolsRefusedFor } from "./provider-selection";
 import { splitTag, UNSTATED_TAG, isModelTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
 import { mossSessions } from "./sessions";
@@ -1352,6 +1352,9 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       // overload reads `options.runtime.runHome` and applies it synchronously; `MossSession` disposes it
       // when the incarnation ends (or at once, if the open fails before the child iterates).
       let runHome: RunHome | undefined;
+      // A working directory inside MOSS's own folder is refused, but its scratch folders (`workDirInHomeRefusal`).
+      const inHome = workDirInHomeRefusal(home, [...(cwd ? [cwd] : []), ...extraDirs]);
+      if (inHome !== undefined) throw new Error(`the session can't start: ${inHome}`);
       if (deps.runHome !== undefined)
         runHome = await deps.runHome.build(
           deps.runHome.inputFor({

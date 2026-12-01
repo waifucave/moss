@@ -20,7 +20,7 @@ import { EXA_API_KEY_SECRET } from "../agent/exa-key";
 import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, storeProjectsDir, trustRecordFile } from "../agent/paths";
 import { memoryProjectKeyFor, repoRootFor } from "../agent/memory-dir";
 import { projectWalk } from "./project-walk";
-import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, homeWriteExcept, ownHomeConfigDenies, strictlyInside, type HomeReadSandbox } from "./turn-loop/home-deny";
+import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, homeNamedDenials, homeWriteExcept, ownHomeConfigDenies, strictlyInside, type HomeReadSandbox } from "./turn-loop/home-deny";
 import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { projectScopeRootFor, projectScopeTrusted } from "./run-home-input";
@@ -1257,10 +1257,10 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
   // folder, its own project keys' memory, its working directories inside the home). Release blocker (lane XC's trace):
   // before this, such a shell could write levels/, plugins-state/, trust/, connectors/, devices/, credentials/, every
   // bot's files. A working directory elsewhere never had the home in its roots: nothing changes there.
-  const workDirs = [...(cwd ? [cwd] : []), ...extraDirs];
-  const homeOut = workDirs.some((d) => resolve(d) === resolve(home) || strictlyInside(resolve(home), resolve(d)))
-    ? homeWriteExcept(home, codeSessionOwnWritePlaces(home, cwd, extraDirs, own))
-    : [];
+  // Computed for every coding session whatever its working directories and settings say (the security review of
+  // d230d57a7: a write root MOSS doesn't see, a settings tier's `additionalDirectories`, must find the home denied too);
+  // unused where no write root holds the home. The fenced set by name is always in it.
+  const homeOut = homeWriteExcept(home, codeSessionOwnWritePlaces(home, cwd, extraDirs, own));
   return {
     ...literal,
     filesystem: {
@@ -1298,8 +1298,33 @@ export function allowsSafeForBindMode(allowRead: readonly string[], writableRoot
  *  memory's key; never the shared buckets), and its working directories that lie inside the home. */
 export function codeSessionOwnWritePlaces(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): string[] {
   const keys = codeSessionProjectKeys(cwd, home).filter((k) => k !== "_global" && k !== "_assistant");
-  const inHome = [...(cwd ? [cwd] : []), ...extraDirs].filter((d) => strictlyInside(resolve(d), resolve(home)));
-  return [...(own.outputsDir ? [own.outputsDir] : []), ...keys.map((k) => join(storeProjectsDir(home), k, "memory")), ...inHome];
+  // A working directory inside the home counts only where work is meant to happen (`workDirInHomeRefusal`); never a
+  // fenced item, or a folder holding one (`homeWriteExcept` and `homeWriteDenial` filter those again).
+  const inHome = [...(cwd ? [cwd] : []), ...extraDirs].filter((d) => strictlyInside(resolve(d), resolve(home)) && workDirInHomeRefusal(home, [d]) === undefined);
+  const named = homeNamedDenials(home);
+  return [...(own.outputsDir ? [own.outputsDir] : []), ...keys.map((k) => join(storeProjectsDir(home), k, "memory")), ...inHome]
+    .filter((p) => !named.some((n) => resolve(n) === resolve(p) || strictlyInside(resolve(p), resolve(n)) || strictlyInside(resolve(n), resolve(p))));
+}
+
+/**
+ * A coding session's working directory or extra directory at or inside the MOSS home is refused (the security review
+ * of d230d57a7), except where work is meant to happen there: the scratch folders (`<home>/scratch/…`: a bot's, or a
+ * session's own `scratch/_/<session>`), told apart by place. A directory HOLDING the home is fine (its commands get
+ * `homeWriteExcept`). Returns the refusal, or undefined.
+ */
+export function workDirInHomeRefusal(home: string, dirs: readonly string[]): string | undefined {
+  const h = resolve(home);
+  const scratch = join(h, "scratch");
+  for (const d of dirs) {
+    const spellings = [resolve(d)];
+    try { spellings.push(realpathSync(d)); } catch { /* not there yet */ }
+    for (const s of spellings) {
+      if (s !== h && !strictlyInside(s, h)) continue;
+      if (strictlyInside(s, scratch)) continue;
+      return `${d} is MOSS's own folder (${home}), not a place to work in: a coding session works in a folder of yours, or in its scratch folder under ${scratch}`;
+    }
+  }
+  return undefined;
 }
 
 /** The allows a coding session's sandbox leaves out on this machine (`allowsSafeForBindMode`): the folders its Bash

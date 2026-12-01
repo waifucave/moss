@@ -8,8 +8,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
-import { allowsSafeForBindMode, childSandboxConfigFor, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine } from "../../src/runtime-sdk/mode-options";
-import { deniedWithAllows } from "../helpers/sandbox-glob";
+import { allowsSafeForBindMode, childSandboxConfigFor, codeSessionOwnWritePlaces, codeSessionProjectKeys, homeAllowsLeftOut, sandboxBindModeLine, workDirInHomeRefusal } from "../../src/runtime-sdk/mode-options";
+import { deniedBy as deniedWithAllowsWrite, deniedWithAllows } from "../helpers/sandbox-glob";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -149,5 +149,31 @@ describe("what a session and `moss doctor` are told about the bind mode", () => 
     expect(sandboxBindModeLine("path-recheck", "linux")).toContain("older than 0.10.0");
     expect(sandboxBindModeLine(null, "linux")).toContain("no bubblewrap");
     expect(sandboxBindModeLine(null, "darwin")).toContain("Seatbelt");
+  });
+});
+
+describe("a working directory in MOSS's own folder (workDirInHomeRefusal) and what a session may write there", () => {
+  test("refused at or inside the home, but its scratch folders; holding it is fine; a fenced item is never an own place", () => {
+    const h = temp("moss-workdir-home-");
+    for (const d of ["levels", "plugins-state", "bots/x", "scratch/b_luna", "scratch/_/s_1", "credentials"]) mkdirSync(join(h, d), { recursive: true });
+    for (const d of [h, join(h, "levels"), join(h, "plugins-state"), join(h, "bots", "x"), join(h, "credentials")]) expect([d, workDirInHomeRefusal(h, [d]) !== undefined]).toEqual([d, true]);
+    for (const d of [join(h, "scratch", "b_luna"), join(h, "scratch", "_", "s_1"), join(h, ".."), "/elsewhere"]) expect([d, workDirInHomeRefusal(h, [d])]).toEqual([d, undefined]);
+    // A link to the home is judged where it leads.
+    const l = join(temp("moss-workdir-link-"), "l");
+    symlinkSync(join(h, "levels"), l);
+    expect(workDirInHomeRefusal(h, [l])).toBeDefined();
+    const own = codeSessionOwnWritePlaces(h, join(h, "levels"), [join(h, "credentials"), join(h, "scratch", "b_luna")], { outputsDir: join(h, "outputs", "s_1") });
+    expect(own).toContain(join(h, "scratch", "b_luna"));
+    expect(own).toContain(join(h, "outputs", "s_1"));
+    expect(own).not.toContain(join(h, "levels"));
+    expect(own).not.toContain(join(h, "credentials"));
+  });
+
+  test("the home's write denies are drawn whatever the working directories say (a root the lists don't name finds them)", () => {
+    const h = temp("moss-workdir-always-");
+    mkdirSync(join(h, "levels"));
+    const fs = childSandboxConfigFor(h, "/elsewhere-repo", []).filesystem!;
+    expect(deniedWithAllowsWrite(fs.denyWrite ?? [], join(h, "levels", "x"))).toBe(true);
+    expect(deniedWithAllowsWrite(fs.denyWrite ?? [], join(h, "outputs", "s_9", "r.md"))).toBe(true);
   });
 });

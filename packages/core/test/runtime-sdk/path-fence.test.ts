@@ -48,7 +48,7 @@ describe("the path fence hook", () => {
   });
 
   test("sdk/projects is denied outside memory/; the memory directory is free", async () => {
-    const hook = fenceOf({ home, cwd: root, mode: "code" });
+    const hook = fenceOf({ home, cwd: root, mode: "code", ownWritePlaces: () => [`${home}/sdk/projects/-Users-x-code-app/memory`] });
     expect(decisionOf(await call(hook, "Write", { file_path: `${home}/sdk/projects/-Users-x-code-app/abc.jsonl` }))).toBe("deny");
     expect(decisionOf(await call(hook, "Write", { file_path: `${home}/sdk/projects/-Users-x-code-app/memory/MEMORY.md` }))).toBe("none");
   });

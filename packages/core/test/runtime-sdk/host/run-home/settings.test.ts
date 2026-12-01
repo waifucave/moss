@@ -588,6 +588,17 @@ describe("path anchoring (F17: `/x` is relative to the tier's own root; `//x` ab
     }
   });
 
+  test("an additionalDirectories entry at, inside or holding the MOSS home is dropped and reported (user and project tiers)", async () => {
+    const bed = runHomeBed();
+    const { root } = repo(bed);
+    put(join(root, ".winter", "settings.json"), json({ permissions: { additionalDirectories: [bed.root, bed.home, join(bed.home, "levels"), "/abs"] } }));
+    put(join(bed.sdk, "settings.json"), json({ permissions: { additionalDirectories: [join(bed.home, "plugins-state")] } }));
+    const runHome = await buildRunHome(inputFor(bed, { cwd: root, trustedProjectRoot: root, gitRoot: root }));
+    expect((runHome.effectiveSettings["permissions"] as { additionalDirectories: string[] }).additionalDirectories).toEqual(["/abs"]);
+    const dropped = runHome.report.droppedRules.filter((d) => d.rule.startsWith("permissions.additionalDirectories"));
+    expect(dropped.map((d) => d.rule).sort()).toEqual([bed.root, bed.home, join(bed.home, "levels"), join(bed.home, "plugins-state")].map((p) => `permissions.additionalDirectories: ${p}`).sort());
+  });
+
   test("relative sandbox and additional-directory paths are made absolute against the tier's root", async () => {
     const bed = runHomeBed();
     const { root } = repo(bed);
