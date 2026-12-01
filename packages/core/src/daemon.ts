@@ -3725,7 +3725,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     }]))));
   // B: `command.run` once the daemon has lane B's registry and host; each call's args are checked first.
   if (opts.modelPluginHost !== undefined) {
-    Object.assign(mossLaneHandlers, laneMethodHandlers(commandMethods({ registry: opts.modelPluginHost.registry, host: opts.modelPluginHost.host })));
+    Object.assign(mossLaneHandlers, laneMethodHandlers(commandMethods({ registry: opts.modelPluginHost.registry, host: opts.modelPluginHost.host, peerRunsBot })));
   }
   // This device's id is its link key's (H-M1): the one the links below load from the same store. A store that is
   // still locked (a keyring locked at the login screen) can't give it yet: the hello carries a stand-in id, stable per
@@ -3744,6 +3744,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The daemon integration: links, then node and bot side, in the background (below); `pair.quit{handOver}` and the
   // stop reach them through these.
   let daemonLinks: DaemonLinks | undefined;
+  /** Whether a paired computer is the one that runs a bot (its tree name, as the links' registry has it, against the bot
+   *  side's placement): a call from it for that bot may run the bot's own commands (`registry/commands.ts`). */
+  function peerRunsBot(device: string, bot: string): boolean {
+    const where = daemonParts?.bots?.bots.computerFor(bot);
+    const named = daemonLinks?.links?.registry.get(device);
+    return where !== undefined && named !== undefined && named.revokedAt === undefined && (named.computer ?? named.name) === where;
+  }
   let daemonParts: DaemonParts | undefined;
   // Lane J (J-M2, on B's #376): the user's yes to a plugin's OK card here ticks its local MCP servers on this computer.
   // One answered before the computer node is up waits for it (`flush` after the node starts).
@@ -4469,7 +4476,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // `notify.send` from a plugin's UI layer, on its own connection: the plugin is the connection's, and the call goes
       // through the same router as its host half's (the `notify` capability, the same rules and rate).
       ...notifyLayerMethods(notifyRouter),
-      ...commandMethods({ registry: opened.registry, host: pluginHost.host }),
+      ...commandMethods({ registry: opened.registry, host: pluginHost.host, peerRunsBot }),
       ...commandListMethods(opened.registry),
       ...pluginSettingsMethods(pluginHost.settings),
       ...glossaryMethods(glossary),
