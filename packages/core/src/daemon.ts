@@ -138,7 +138,7 @@ import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
-import type { SecretStore as ContractSecretStore } from "./contracts/secret-store";
+import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./contracts/secret-store";
 import { createHash as createDeviceHash } from "node:crypto";
 import type { DeviceLinks } from "./links/node";
 import type { ComputerNode } from "./computers/node";
@@ -5333,6 +5333,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices,
         // A card from another computer needs an answer a device signs (lane XC): this computer's apps' keys (MOSS Code's
         // single key, MOSS's, the host's), or a paired phone's or desktop's.
+        // A file's id on this computer's holder (tree 1.2, the mount link): keyed by a device item, so it stays the same
+        // across restarts; while the store is locked no id is given.
+        fileIdKey: async () => {
+          try {
+            const v = await getOrCreateSecret(contractSecrets, { owner: { kind: "device" }, name: "device:file-id-key" }, () => randomBytes(32).toString("base64"), { synced: false });
+            return new Uint8Array(Buffer.from(v.value.reveal(), "base64"));
+          } catch {
+            return undefined;
+          }
+        },
         canSign: () => {
           const reg = ownDevices;
           if (reg === undefined) return false;

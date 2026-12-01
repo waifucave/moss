@@ -4151,7 +4151,7 @@
       }
     },
     "tree.remove": {
-      "doc": "Deletes a file or folder.",
+      "doc": "Deletes a file or folder. `kind` (tree 1.2, a mount's unlink and rmdir): only that kind is removed; a file for `dir` is refused (ENOTDIR), a folder for `file` (EISDIR), judged on the holder.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -4666,6 +4666,13 @@
           },
           "recursive": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "file",
+              "dir"
+            ]
           }
         },
         "required": [

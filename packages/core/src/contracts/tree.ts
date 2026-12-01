@@ -86,7 +86,7 @@ export interface TreeCallOptions {
 /** A change a peer's card binds: the wire method and its params without `session`, `level` and `answer`. */
 export type TreeChange =
   | { method: "tree.write"; params: { path: string; data: TreeData; createDirs?: boolean; executable?: boolean } }
-  | { method: "tree.remove"; params: { path: string; recursive?: boolean } }
+  | { method: "tree.remove"; params: { path: string; recursive?: boolean; kind?: "file" | "dir" } }
   | { method: "tree.move"; params: { from: string; to: string; replace?: boolean } }
   | { method: "tree.mkdir"; params: { path: string; exact?: boolean } }
   | { method: "tree.writeAt"; params: { path: string; offset: number; data: TreeData } }

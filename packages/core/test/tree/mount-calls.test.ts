@@ -85,6 +85,23 @@ describe("the holder's calls for a mount (tree 1.2)", () => {
     expect((await h.stat(t("work", "b"), USER))!.id).toBe(idA);
     expect(await code(h.move(t("work", "b"), t("work", "d"), { ...USER, replace: true }))).toBe("invalid:EISDIR");
     expect(await code(h.move(t("work", "d"), t("work", "b"), { ...USER, replace: true }))).toBe("invalid:ENOTDIR");
+    mkdirSync(join(home, "work", "e"));
+    writeFileSync(join(home, "work", "d", "inside"), "");
+    expect(await code(h.move(t("work", "e"), t("work", "d"), { ...USER, replace: true }))).toBe("invalid:ENOTEMPTY");
+  });
+
+  test("remove by kind (a mount's unlink and rmdir): the other kind is refused untouched; a folder not empty says so", async () => {
+    const { h, home, t } = setup();
+    writeFileSync(join(home, "work", "f"), "");
+    mkdirSync(join(home, "work", "d"));
+    writeFileSync(join(home, "work", "d", "x"), "");
+    expect(await code(h.remove(t("work", "f"), { ...USER, kind: "dir" }))).toBe("invalid:ENOTDIR");
+    expect(await code(h.remove(t("work", "d"), { ...USER, kind: "file" }))).toBe("invalid:EISDIR");
+    expect(await code(h.remove(t("work", "d"), { ...USER, kind: "dir" }))).toBe("invalid:ENOTEMPTY");
+    await h.remove(t("work", "f"), { ...USER, kind: "file" });
+    await h.remove(t("work", "d", "x"), { ...USER, kind: "file" });
+    await h.remove(t("work", "d"), { ...USER, kind: "dir" });
+    expect(await h.stat(t("work", "d"), USER)).toBeNull();
   });
 
   test("ids: stable across calls and for one key, different per file, never the raw inode", async () => {
@@ -110,5 +127,20 @@ describe("the holder's calls for a mount (tree 1.2)", () => {
     expect(await code(h.writeAt(t("work", "alias"), 0, { encoding: "utf8", text: "x" }, PEER))).toBe("refused:");
     expect(await code(h.setattr(t("work", "alias"), { ...PEER, size: 0 }))).toBe("refused:");
     expect(readFileSync(join(home, "work", "orig"), "utf8")).toBe("o");
+  });
+});
+
+describe("the file-id key from the store (tree 1.2)", () => {
+  test("asked once for a listing's entries; a locked store gives no ids, never a process key", async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "moss-mount-key-")));
+    roots.push(base);
+    mkdirSync(join(base, "w"));
+    for (const n of ["a", "b", "c"]) writeFileSync(join(base, "w", n), "");
+    let asks = 0;
+    const h = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Studio", home: base, os: hostOs(), fileIdKey: async () => (asks++, new Uint8Array(32).fill(1)) });
+    const listed = await h.list("home/Studio/w", USER);
+    expect([asks, listed.every((s) => typeof s.id === "string")]).toEqual([1, true]);
+    const locked = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Studio", home: base, os: hostOs(), fileIdKey: async () => undefined });
+    expect((await locked.stat("home/Studio/w/a", USER))!.id).toBeUndefined();
   });
 });

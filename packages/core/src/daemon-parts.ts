@@ -185,6 +185,9 @@ export interface DaemonPartsInput {
   /** Whether any of the person's devices here can sign an answer to another computer's card (lane XC): this computer's
    *  apps' answer keys, or a paired phone's or desktop's. None, such a card is refused at once with a plain reason. */
   canSign?: () => boolean;
+  /** The key a file's id is kept under (`FileStat.id`, tree 1.2), from this computer's secret store; undefined while
+   *  the store is locked (ids are then left out, and no mount is served). */
+  fileIdKey?: () => Promise<Uint8Array | undefined>;
   /** The MOSS server's `core.event` sender: the terminal panel's output (`terminal_output`) goes to the connection
    *  that opened each terminal. Without it, the app's `terminal.*` methods aren't served. */
   coreEvent?: (event: CoreEventInput, opts?: CoreEventOptions) => number;
@@ -444,6 +447,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         } }),
         answers: { devices: nodeLinks.devices, mossHome: input.mossHome, clock: input.clock },
         ...(input.canSign ? { canSign: input.canSign } : {}),
+        ...(input.fileIdKey ? { fileIdKey: input.fileIdKey } : {}),
         log: (line) => log(`[computers] ${line}`),
         ...(input.notices === undefined ? {} : { holderNotice: (text: string, about: HolderNoticeAbout) => {
           input.notices?.add({ kind: about.what === "unchecked" ? "peer-folder-unchecked" : "peer-folder-not-moved", text, where: { computer: about.computer, folder: about.folder, ...(about.file === undefined ? {} : { file: about.file }) } });
