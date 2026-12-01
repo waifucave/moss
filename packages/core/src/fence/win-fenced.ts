@@ -989,7 +989,8 @@ export async function stopStandingStamps(timeoutMs = 60_000): Promise<void> {
       if (e.restoring !== null) lifting.push(e.restoring);
       else if (e.safeToLift?.() === true && e.lift !== undefined) lifting.push(e.lift());
     }
-    await Promise.all(lifting);
+    // Bounded by the deadline whatever one restore is doing (a restore may take up to its own 120 s).
+    await Promise.race([Promise.all(lifting), new Promise((r) => setTimeout(r, Math.max(0, end - Date.now())))]);
     if (standingStamps.size > 0) await new Promise((r) => setTimeout(r, 250));
   }
   if (standingStamps.size > 0) console.error(`[win-fence] ${standingStamps.size} account(s) still carry this engine's stamps at its stop (their reset was not confirmed); the next start lifts them once it has reaped the account`);
