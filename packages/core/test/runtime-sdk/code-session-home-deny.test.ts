@@ -147,7 +147,7 @@ describe("what a session and `moss doctor` are told about the bind mode", () => 
   test("sandboxBindModeLine names the mode and, for path-recheck, the cause", () => {
     expect(sandboxBindModeLine("descriptor", "linux")).toContain("descriptor");
     expect(sandboxBindModeLine("path-recheck", "linux")).toContain("older than 0.10.0");
-    expect(sandboxBindModeLine(undefined, "linux")).toContain("no bubblewrap");
-    expect(sandboxBindModeLine(undefined, "darwin")).toContain("Seatbelt");
+    expect(sandboxBindModeLine(null, "linux")).toContain("no bubblewrap");
+    expect(sandboxBindModeLine(null, "darwin")).toContain("Seatbelt");
   });
 });

@@ -1,12 +1,12 @@
 // The MOSS home's read denial for a runner's Bash (`homeDenyRead`): the home denied whole and the kept folders allowed in
 // it (agent runtime 0.0.94's allowRead, the deepest rule wins), plus the names that matter.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONFIG_COPY_FILES, homeDenyRead, homeNamedDenials } from "../../../src/runtime-sdk/turn-loop/home-deny";
+import { CONFIG_COPY_FILES, homeDenyRead, homeNamedDenials, homeWriteExcept } from "../../../src/runtime-sdk/turn-loop/home-deny";
 import { RUN_FOLDER_CONFIG_FILES } from "../../../src/runtime-sdk/mode-options";
-import { deniedWithAllows } from "../../helpers/sandbox-glob";
+import { deniedBy, deniedWithAllows } from "../../helpers/sandbox-glob";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -60,5 +60,25 @@ describe("homeDenyRead", () => {
 
   test("the config copies' names are the run folders' (one list)", () => {
     expect([...RUN_FOLDER_CONFIG_FILES]).toEqual([...CONFIG_COPY_FILES]);
+  });
+});
+
+describe("homeWriteExcept: the MOSS home out of a shell whose write root holds it, but the way to its own places", () => {
+  test("every entry denied but the way to the kept places; another key, its transcripts, the fenced set (there or not) denied; a link left alone", () => {
+    const h = temp("moss-write-except-");
+    for (const d of ["levels", "plugins-state/oks", "sdk/projects/-mine/memory", "sdk/projects/-other/memory", "sdk/agent-memory", "sdk/file-history", "outputs/s_1", "outputs/s_2", "bots/b/memory", "credentials", "devices"]) mkdirSync(join(h, d), { recursive: true });
+    writeFileSync(join(h, "sdk", "projects", "-mine", "s.jsonl"), "x");
+    writeFileSync(join(h, "trust.json"), "{}");
+    symlinkSync(tmpdir(), join(h, "a-link"));
+    const keep = [join(h, "outputs", "s_1"), join(h, "sdk", "projects", "-mine", "memory")];
+    const list = homeWriteExcept(h, keep, "linux");
+    const denied = (p: string) => deniedBy(list, join(h, p), "linux");
+    for (const p of ["levels/x", "plugins-state/oks/x", "trust.json", "sdk/projects/-other/memory/M.md", "sdk/projects/-mine/s.jsonl", "sdk/agent-memory/x", "sdk/file-history/x", "outputs/s_2/r.md", "bots/b/memory/M.md", "credentials/x", "devices/x"]) {
+      expect([p, denied(p)]).toEqual([p, true]);
+    }
+    for (const p of ["outputs/s_1/r.md", "sdk/projects/-mine/memory/MEMORY.md"]) expect([p, denied(p)]).toEqual([p, false]);
+    expect(list).not.toContain(join(h, "a-link"));
+    // A folder on the way past the bound is denied whole (what it keeps then isn't the shell's).
+    expect(homeWriteExcept(h, keep, "linux", 1)).toContain(join(h, "sdk", "projects"));
   });
 });

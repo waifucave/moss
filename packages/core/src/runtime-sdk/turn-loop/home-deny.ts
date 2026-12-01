@@ -9,7 +9,7 @@
 // names that matter stay denied by name, whether or not they exist yet (`homeNamedDenials`). An allow is a plain path;
 // a home whose path holds a glob character (`[`) has its deny spelled as a glob, inside which no allow counts: there
 // the whole home is unreadable (fails closed).
-import { lstatSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { fenceLayout } from "../../fence/layout";
@@ -93,6 +93,49 @@ export function homeDenyRead(spec: HomeDenySpec): HomeReadSandbox {
   }
   denyRead.push(...(spec.deny ?? []));
   return { denyRead: [...new Set(denyRead)], allowRead: [...new Set(allowRead)] };
+}
+
+/** A folder on the way to a kept one with more entries than this is denied whole instead (what it keeps then isn't
+ *  writable to the shell): the denies stay bounded (each is a Seatbelt rule, a bubblewrap mount). */
+export const WRITE_EXCEPT_MAX = 400;
+
+/**
+ * The MOSS home's write denies for a shell whose write root HOLDS the home (a coding session started in the person's
+ * home, or `/`), the way a bot's write roots have the home taken out (`botSandboxSettings`' `except`): every entry of the
+ * home is denied but the way to each kept place (`keep`: the session's own outputs folder, its own project keys'
+ * `memory` folders, its working directories inside the home), walked level by level from the disk as it is when the
+ * sandbox is drawn, plus the names that matter whether they exist yet or not (`homeNamedDenials`). A folder on the way
+ * isn't denied itself (a new entry made in it is writable until the next spawn), but it can't be renamed: it holds
+ * denied paths (the runtime's ancestor-rename fence). A link among the entries is left alone (its target would be
+ * denied in its place). Sandbox glob grammar.
+ */
+export function homeWriteExcept(home: string, keep: readonly string[], platform: NodeJS.Platform = process.platform, max = WRITE_EXCEPT_MAX): string[] {
+  const root = resolve(home);
+  const fold = platform === "darwin";
+  const key = (s: string) => (fold ? s.toLowerCase() : s);
+  const kept = [...new Set(keep.map((k) => resolve(k)))].filter((k) => strictlyInside(k, root));
+  const keptKeys = new Set(kept.map(key));
+  const out: string[] = [];
+  const link = (p: string) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
+  const walk = (dir: string): void => {
+    const toward = kept.filter((k) => strictlyInside(k, dir));
+    let names: string[] = [];
+    try { names = readdirSync(dir); } catch { return; }
+    if (names.length > max) { out.push(escapeSandboxGlobPath(dir)); return; }
+    for (const name of names.sort()) {
+      const e = join(dir, name);
+      if (keptKeys.has(key(e))) continue;
+      if (toward.some((k) => key(k).startsWith(`${key(e)}${sep}`))) { walk(e); continue; }
+      if (link(e)) continue;
+      out.push(escapeSandboxGlobPath(e));
+    }
+  };
+  if (!keptKeys.has(key(root))) walk(root);
+  for (const p of homeNamedDenials(root, hostOsOf(platform))) {
+    if (kept.some((k) => k === p || strictlyInside(k, p) || strictlyInside(p, k))) continue;
+    out.push(escapeSandboxGlobPath(p));
+  }
+  return [...new Set(out)];
 }
 
 export function strictlyInside(p: string, dir: string): boolean {

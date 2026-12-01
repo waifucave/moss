@@ -69,7 +69,7 @@ import { attachFileDiff } from "./diff-attach";
 import { REVIEWER_ESCALATION_REASON, noteReviewerCleared } from "./bridge-common";
 import { ESCAPE_FENCED_FILENAMES, PROJECT_FENCED_SEGMENTS, homeFenceFor, homeFencedDirs, homeFencedFiles, isHomeWriteOnly } from "./home-fence";
 import { controlPlaneDenialMessage, controlPlaneTargetForCall, homeFenceTarget, hostStorageReadTarget } from "./control-plane";
-import { persistencePaths } from "./mode-options";
+import { HOME_RUNTIME_STATE_DIRS, persistencePaths } from "./mode-options";
 import { protectedPathsFor, protectedReadDenial, protectedWriteDecision, storeWriteDenial } from "./protected-paths";
 import { baseName, COMMAND_PREFIXES, inPlaceFiles, nestedCommandStrings, quotedOperatorsAsText, shellSegments, shellWords } from "./shell-words";
 export { shellSegments } from "./shell-words";
@@ -471,7 +471,9 @@ function floorNeedles(home: string): FloorNeedle[] {
   const prefixes = homePrefixes(home);
   const coordinationRoots = new Set(protectedHostStorageFences(home).coordinationDirs);
   const out = new Map<string, boolean>();
-  for (const p of [...homeFencedDirs(home), ...homeFencedFiles(home)]) {
+  // The runtime's own state in its home (`HOME_RUNTIME_STATE_DIRS`: Bash-denied in the sandbox, a card for a write tool):
+  // refused here in a write-shaped position, as the sandbox refuses it.
+  for (const p of [...homeFencedDirs(home), ...homeFencedFiles(home), ...HOME_RUNTIME_STATE_DIRS.map((d) => join(home, "sdk", d))]) {
     const r = relative(home, p);
     const writeOnly = isHomeWriteOnly(r) || p.endsWith("/cowork") || coordinationRoots.has(p);
     const spellings = r.length === 0 || r.startsWith("..") || isAbsolute(r)

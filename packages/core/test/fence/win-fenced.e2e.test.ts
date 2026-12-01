@@ -1442,7 +1442,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
   // command (daemon-parts.ts's mossCode leg).
   const codingTools = (id: string, outputs: string) => {
     const as = { kind: "session", sessionId: id, sessionKind: "coding" } as Extract<Caller, { kind: "session" }>;
-    const sandbox = () => botSandbox(withSecretReads({ filesystem: { allowWrite: [outputs], denyWrite: [], denyRead: homeDenyRead({ home: moss, keep: [outputs], platform: "win32" }) } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" });
+    const sandbox = () => botSandbox(withSecretReads({ filesystem: { allowWrite: [outputs], denyWrite: [], ...(() => { const r = homeDenyRead({ home: moss, keep: [outputs], platform: "win32" }); return { denyRead: r.denyRead, allowRead: r.allowRead }; })() } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" });
     return Object.fromEntries(agentShellTools({ spawner: fencedSpawner({ fence }), caller: as, cwd: () => outputs, sandbox, userHome: home, temp: fence.temp, mossHome: moss }).map((t) => [t.name, t]));
   };
 
