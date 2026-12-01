@@ -7,7 +7,7 @@ import { buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stagedBo
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
 import { botPaths } from "./bots/paths";
-import { botShellWriteRoots, grantsCover, hostPathFolders } from "./agents/bot-child";
+import { botShellWriteRoots, grantsCover, hostPathFolders, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
@@ -4846,9 +4846,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Stage 2: what `RequestAccess` granted each conversation's shell commands (a folder, hosts), and R1's class of a
         // folder on this computer, as the broker judges an edit's.
         const userHome = opts.parts?.userHome ?? homedir();
+        // The person's tool homes too on macOS and Linux (`hostShellHeldFolders`, lane PW): never granted to a shell.
         const folderClass = (paths: readonly string[]) => pathsClassOnDisk(paths, {
           home: realOrSelfPath(userHome), os: hostOs(), mossHome: realOrSelfPath(mossHome),
-          pathFolders: pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
+          pathFolders: hostOs() === "windows" ? pathFolders(process.env.Path ?? process.env.PATH, hostOs()) : hostShellHeldFolders(hostOs(), userHome),
         });
         const grants = new SandboxGrants({ home: mossHome, isOrdinary: (f) => folderClass([f]) === "ordinary", log: (line) => console.error(line) });
         shellGrants = grants;
@@ -4859,8 +4860,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
             ...(process.platform === "win32" ? { windows: true } : {}),
             grantedWrite: grants.folders(ctx.sessionId, ctx.botId), ownFolders: [ctx.paths.scratch, ctx.paths.root],
-            // Windows: the person's PATH from the registry at this draw (lane PW), as the command's own PATH.
-            pathFolders: hostPathFolders(hostOs()),
+            // Windows: the person's PATH from the registry at this draw (lane PW), as the command's own PATH. macOS and
+            // Linux: the person's PATH folders and tool homes as their shell last answered too (never a write root).
+            pathFolders: hostShellHeldFolders(hostOs(), fence.home),
           });
         };
         // Windows (lane WS): a bot's Bash and PowerShell are the core's (fence/win-shell-tools.ts), run through the fence's
@@ -4889,7 +4891,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           void loginPathRetry?.poke();
           return botShellWriteRoots(fence.forCaller({ kind: "session", sessionId: session, sessionKind: "bot", bot } as BotSessionContext["caller"]).policy(), {
             mossHome: fence.mossHome, userHome: fence.home, os: hostOs(), level, grants: grants.folders(session, bot), ownFolders: [paths.scratch, paths.root],
-            pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
+            pathFolders: () => hostOs() === "windows" ? pathFolders(process.env.Path ?? process.env.PATH, hostOs()) : hostShellHeldFolders(hostOs(), fence.home),
           });
         };
         // Each conversation's running background commands and monitors (the driver's count), for the link race's interim.

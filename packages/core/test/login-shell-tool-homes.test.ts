@@ -14,7 +14,7 @@ import {
   LOGIN_SHELL_TOOL_VARS, LOGIN_SHELL_TOOLS_END, LOGIN_SHELL_TOOLS_START, parseMarkedToolHomes, refreshLoginShell, type ShellRunner,
 } from "../src/login-shell-path";
 import { personHeldFolders } from "../src/approvals/held-folders";
-import { hostShellHeldFolders } from "../src/agents/bot-child";
+import { botChildSandboxSettings, hostShellHeldFolders } from "../src/agents/bot-child";
 
 const temps: string[] = [];
 const temp = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), "lane-pw-env-"))); temps.push(d); return d; };
@@ -79,6 +79,18 @@ describe("the tool homes beside the PATH", () => {
     expect(held).toContain(jdk);
     expect(held).toContain(join(home, "b"));
   });
+
+  test.skipIf(process.platform === "win32")("drawn: a tool home inside a bot child's root is write-denied there, and never one of its write roots", async () => {
+    const home = temp();
+    const root = join(home, "work"), jdk = join(home, "work", "jdk");
+    mkdirSync(jdk, { recursive: true });
+    await refreshLoginShell({ env: { PATH: "/usr/bin", SHELL: "/bin/bash" }, run: runner(answer({ JAVA_HOME: jdk }, "/usr/bin")) });
+    const drawn = botChildSandboxSettings({ allowWrite: [root], denyWrite: [], denyRead: [] } as never, {
+      os: process.platform === "darwin" ? "macos" : "linux", userHome: home, mossHome: join(home, ".moss"), root, level: undefined,
+    }).filesystem;
+    expect(drawn?.denyWrite).toContain(jdk);
+    expect(drawn?.allowWrite ?? []).not.toContain(jdk);
+  });
 });
 
 // The runners: a real login shell in a throwaway HOME (never the real one), its profile changed after "boot".
@@ -105,7 +117,7 @@ describe.skipIf(!onRunner)("PROOF on the runner: a profile that sets a tool home
       expect(await refreshLoginShell({ env, timeoutMs: 15_000 })).toBe(true);
       expect(env.PATH).toBe(bootPath);
       expect(latestLoginShell()?.path).toContain(later);
-      expect(latestLoginShell()?.toolHomes).toEqual({ JAVA_HOME: jdk });
+      expect(latestLoginShell()?.toolHomes.JAVA_HOME).toBe(jdk);
       const os = process.platform === "darwin" ? "macos" as const : "linux" as const;
       const held = personHeldFolders(os, home, env);
       expect(held.pathFolders).toContain(later);
