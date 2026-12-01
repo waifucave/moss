@@ -62,7 +62,8 @@ $PinnedPatches = @{
 
 # What the pinned patch set must change (per-principal records; session 0's named objects; a network-open principal;
 # the delete-child deny on a denied target's parent alone; a cwd seclogon turned down is a mapped drive only when it is remote;
-# no placeholder folders in the person's profile; a hold record names the sandbox account it stands for). After
+# no placeholder folders in the person's profile; a hold record names the sandbox account it stands for;
+# `profile grant --refresh-children`, what is new in the grant's containers). After
 # applying, the tree must show exactly these files with this shape, or
 # the build stops: a patch that applies cleanly but changes nothing
 # (wrong -p level, already-applied upstream, CRLF damage) must fail
@@ -77,6 +78,7 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/acl.rs",
   "vendor/srt-win-src/src/logon.rs",
   "vendor/srt-win-src/src/profile_plan.rs",
+  "vendor/srt-win-src/src/profile.rs",
   "vendor/srt-win-src/src/state_db.rs",
   "vendor/srt-win-src/tests/persistent_grant_access_check.rs"
 )
