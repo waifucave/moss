@@ -66,7 +66,7 @@ import { runCommand, type FencedRun, type FencedRunResult, type FencedSpawner, t
 import {
   createWindowsLockStore, isStartupPath, execArgs, isFreshGeneration, poolStateDir, poolStateFiles, resetTaskName, runResetTaskArgs, installMarkerPath, launcherProblem, minimalChildEnv, parseInstallMarker,
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
-  sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
+  sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore, type PoolLockGuard,
   poolLockPath,
 } from "./win-sandbox";
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
@@ -1272,11 +1272,13 @@ export function winFencedSpawner(o: {
   // The map is shared by every spawner of this process on the same pool folder (an engine builds one; tests build many): a binding one
   // spawner left holds a lock that only an eviction can free, and eviction must see it. Keyed by session and MOSS home, so a session
   // of another home never reuses an account stamped for the first.
-  const bindings = poolBindings(deps.leasesDir);
+  const bindings = poolBindings(fold(deps.leasesDir));
   const bindingKey = (session: string): string => `${session}\0${fence.mossHome}`;
   const endBinding = (b: Binding): void => {
     if (b.timer !== null) clearTimeout(b.timer);
     b.timer = null;
+    if (b.poll !== null) clearInterval(b.poll);
+    b.poll = null;
     if (bindings.get(b.session) === b) bindings.delete(b.session);
     b.release();
     heldNow.delete(b.principal);
@@ -1605,13 +1607,15 @@ export function winFencedSpawner(o: {
         // This session's own account, as its last command left it: no reset, no new lease (the lock is still held).
         if (kept.timer !== null) clearTimeout(kept.timer);
         kept.timer = null;
+        if (kept.poll !== null) clearInterval(kept.poll);
+        kept.poll = null;
         kept.busy = true;
         bound = kept;
         lease = { ok: true, principal: kept.principal, release: () => { /* a bound account's lock is let go by endBinding */ }, proof: kept.proof };
       } else {
         lease = await leaseFresh(leases, { ...got.marker, members }, deps.ownerSid!, evictIdleBinding);
         if (lease.ok && affinityKey !== null && !bindings.has(bindingKey(affinityKey))) {
-          bound = { session: bindingKey(affinityKey), print, principal: lease.principal, release: lease.release, proof: lease.proof, busy: true, idleSince: Date.now(), timer: null };
+          bound = { session: bindingKey(affinityKey), print, principal: lease.principal, release: lease.release, proof: lease.proof, busy: true, idleSince: Date.now(), timer: null, poll: null };
           bindings.set(bound.session, bound);
         }
       }
@@ -2010,6 +2014,17 @@ export function winFencedSpawner(o: {
           b.idleSince = Date.now();
           b.timer = setTimeout(() => { if (!b.busy) { console.error(`[win-fence] ${b.principal}: session binding idle, ended; it is reset`); endBinding(b); } }, deps.bindIdleMs ?? 5 * 60_000);
           (b.timer as { unref?: () => void }).unref?.();
+          // Another process waiting for the pool (a second engine, a dev engine: it holds `waiting.lock`) makes an IDLE binding let go early;
+          // a binding with a command running is never touched.
+          const watch = leases;
+          b.poll = setInterval(() => {
+            if (b.busy) return;
+            const g = watch.tryLock(waitingLockPath(deps.leasesDir));
+            if (g !== null) { g.release(); return; }
+            console.error(`[win-fence] ${b.principal}: session binding ended early (another engine waits for the pool); it is reset`);
+            endBinding(b);
+          }, 3_000);
+          (b.poll as { unref?: () => void }).unref?.();
         } else if (bound !== null) {
           endBinding(bound); // lets the lock go, asks for the reset and, once it has remade the generation, takes the account's stamps off (rule 9)
         } else {
@@ -2109,7 +2124,9 @@ export function askReset(deps: Pick<WinFencedDeps, "exec" | "ownerSid">): void {
   void deps.exec(runResetTaskArgs(deps.ownerSid!), { timeoutMs: 30_000 }).then(noteReset, () => noteReset({ code: -1, stderr: "the call failed" }));
 }
 
-interface Binding { session: string; print: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null }
+interface Binding { session: string; print: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null; poll: ReturnType<typeof setInterval> | null }
+/** The lock a waiting caller holds in the pool folder (see `leasePoolAccount`). */
+const waitingLockPath = (leasesDir: string): string => win32.join(leasesDir, "waiting.lock");
 const bindingsByPool = new Map<string, Map<string, Binding>>();
 function poolBindings(leasesDir: string): Map<string, Binding> {
   let m = bindingsByPool.get(leasesDir);
@@ -2233,6 +2250,10 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
   const deadline = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
   let asked = 0;
   let stale = 0;
+  // While this caller waits with every account held, it holds `waiting.lock` in the pool folder: another engine on this pool (another MOSS
+  // home, a dev engine) sees the wait by failing to take that lock, and lets an idle binding go early (`idleBindingWatch`).
+  let waiting: PoolLockGuard | null = null;
+  try {
   for (;;) {
     stale = 0;
     for (const m of marker.members) {
@@ -2258,13 +2279,14 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
       guard.release();
     }
     // Every account is held and none waits for its reset: an idle account kept for a session is let go, one at a time (it is then reset).
-    if (stale === 0) onWait?.();
+    if (stale === 0 && onWait?.() !== true && waiting === null) waiting = leases.tryLock(waitingLockPath(deps.leasesDir));
     if (stale > 0 && Date.now() - asked >= 3_000) { asked = Date.now(); const r = await deps.exec(runResetTaskArgs(ownerSid), { timeoutMs: 30_000 }); noteReset(r); }
     if (Date.now() >= deadline) {
       return { ok: false, reason: stale > 0
         ? "no sandbox account was reset since its last command (the reset task didn't run, or couldn't remake its profile); run `moss-core sandbox setup` again"
-        : `the sandbox pool is busy; all ${marker.members.length} accounts run a command` };
+        : `the sandbox pool is busy: all ${marker.members.length} accounts are in use, some kept for sessions of another MOSS engine on this computer; an idle one is let go after about ${Math.ceil((deps.bindIdleMs ?? 5 * 60_000) / 60_000)} minutes, sooner when that engine sees this wait` };
     }
     await Bun.sleep(deps.leasePollMs ?? 500);
   }
+  } finally { waiting?.release(); }
 }

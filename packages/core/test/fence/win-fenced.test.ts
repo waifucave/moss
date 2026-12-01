@@ -1868,6 +1868,26 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(resetsAsked(h.m)).toBeGreaterThan(before + 2); // the unbound one was let go and reset
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: an idle binding is let go early when another process waits for the pool (it holds waiting.lock); a pool refusal names the real cause", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["ok"]));
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    expect(resetsAsked(h.m)).toBe(0);
+    const waiting = h.m.deps.leases().tryLock(`${h.m.deps.leasesDir}\\waiting.lock`); // what another engine's waiting caller holds
+    expect(waiting).not.toBeNull();
+    await Bun.sleep(3_600);
+    expect(resetsAsked(h.m)).toBe(1); // the idle binding ended on its own and the account was reset
+    waiting!.release();
+    // Every account held by others, nobody to evict: the refusal says what is true.
+    const marker = parseInstallMarker(h.m.deps.readFile("x/S-1-5-21-1.json"))!;
+    const held = marker.members.map((m) => h.m.deps.leases().tryLock(poolStateFiles(h.m.deps.leasesDir, m.principal).lock));
+    h.remake();
+    const got = await leasePoolAccount({ ...h.m.deps, leaseTimeoutMs: 100, leasePollMs: 20 }, h.m.deps.leases(), marker, "S-1-5-21-1");
+    expect(got).toMatchObject({ ok: false });
+    if (!got.ok) { expect(got.reason).toContain("another MOSS engine"); expect(got.reason).not.toContain("run a command"); }
+    for (const g of held) g?.release();
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
   test("rule 8c's decision (lane WS8): a new protected root ends the command; a new match of a protected pattern is stamped for its account, live", () => {
     const sidecar = "C:\\h\\.moss\\projects\\p\\s9.provider-state.jsonl";
     expect(lateFenceStep({ freshReads: [], excludesGrew: false, sid: "S-1-5-21-9" })).toEqual({ kind: "none" });
