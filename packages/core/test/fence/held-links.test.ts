@@ -15,6 +15,7 @@ import { fencedSpawner } from "../../src/fence/fenced-process";
 import { bwrapArgs } from "../../src/fence/linux-bwrap";
 import type { FencedRunResult } from "../../src/fence/spawn";
 import { darwinDescribe, onDarwin } from "../helpers/darwin-only";
+import { OTHER_INSTALL_APP_DATA_DIRS, OTHER_INSTALL_HOMES } from "../../src/other-installs";
 
 const mac = onDarwin && existsSync("/usr/bin/sandbox-exec");
 const linuxBwrap = process.platform === "linux" && existsSync("/usr/bin/bwrap")
@@ -257,12 +258,21 @@ function homeWith(prepare: (at: (...p: string[]) => string) => void) {
   return { home, at, run, spawner };
 }
 
-// What the fence made in an empty home BEFORE lane MQ's audit (the tip's lists, measured: macOS 43 empty folders; Linux 48 folders and 21 empty files). The entries the audit
-// added make nothing: one ordinary command may leave no name outside this set.
+// What the fence made in an empty home BEFORE lane MQ's audit, by the tip's own spawner (login-start folders and safe files, MOSS's browser partitions, the coding agents' folders; measured
+// with the tip's code, one list per OS). The entries the audit added make nothing: one ordinary command may leave no name outside this set. The old product homes the
+// spawner also makes (derived from the code's own list of other installs, never spelled here) are the tip's too.
 const TIP_MADE: Record<string, readonly string[]> = {
-  macos: [".config/", ".clover/", ".clover/cache/", ".clover/sdk/", ".clover/sdk/cache/", ".norma/", ".norma/cache/", ".norma/sdk/", ".norma/sdk/cache/", ".gnupg/", ".local/", ".bun/", "Library/", "Library/Application Support/", "Library/Application Support/MOSS Code Dev/", "Library/Application Support/Clover/", "Library/Application Support/iTerm2/", "Library/Application Support/iTerm2/Scripts/", "Library/Application Support/Clover Dev/", "Library/Application Support/MOSS Code/", "Library/Preferences/", "Library/Workflows/", "Library/Workflows/Applications/", "Library/LaunchAgents/", ".cargo/", ".winter-dev/", ".winter-dev/cache/", ".winter-dev/sdk/", ".winter-dev/sdk/cache/", ".winter/", ".winter/cache/", ".winter/sdk/", ".winter/sdk/cache/", ".norma-dev/", ".norma-dev/cache/", ".norma-dev/sdk/", ".norma-dev/sdk/cache/", ".gradle/", ".clover-dev/", ".clover-dev/cache/", ".clover-dev/sdk/", ".clover-dev/sdk/cache/", ".oh-my-zsh/"],
-  linux: [".zshrc.d/", ".config/", ".config/hypr/", ".config/autostart-scripts/", ".config/autostart/", ".config/mimeapps.list", ".config/nvim/", ".config/systemd/", ".config/plasma-workspace/", ".config/plasma-workspace/shutdown/", ".config/plasma-workspace/env/", ".config/sway/", ".config/nushell/", ".config/pip/", ".config/tmux/", ".config/i3/", ".config/zsh/", ".config/openbox/", ".config/fish/", ".config/environment.d/", ".config/git/", ".pam_environment", ".vim/", ".gnupg/", ".gnupg/dirmngr.conf", ".gnupg/gpg-agent.conf", ".gnupg/gpg.conf", "bin/", ".bashrc", ".git-templates/", ".zshrc", ".local/", ".local/bin/", ".local/lib/", ".local/share/", ".local/share/systemd/", ".local/share/systemd/user/", ".local/share/applications/", ".xsessionrc", ".bun/", ".bun/bin/", ".zprofile", ".logout", ".bunfig.toml", ".ipython/", "Library/", "Library/Python/", ".xprofile", ".npmrc", ".emacs.d/", ".cargo/", ".cargo/bin/", ".cargo/config", ".cargo/config.toml", ".bash_aliases", ".zshenv", ".pip/", ".ssh/", ".profile", ".gradle/", ".gradle/init.d/", ".i3/", ".profile.d/", ".oh-my-zsh/", ".oh-my-zsh/custom/", ".gitconfig", ".bashrc.d/", ".zlogin", ".zlogout"],
+  macos: [".config/", ".gnupg/", ".local/", ".bun/", "Library/", "Library/Application Support/", "Library/Application Support/MOSS Code Dev/", "Library/Application Support/iTerm2/", "Library/Application Support/iTerm2/Scripts/", "Library/Application Support/MOSS Code/", "Library/Preferences/", "Library/Workflows/", "Library/Workflows/Applications/", "Library/LaunchAgents/", ".cargo/", ".gradle/", ".oh-my-zsh/"],
+  linux: [".zshrc.d/", ".config/", ".config/MOSS Code Dev/", ".config/MOSS Code Dev/Partitions/", ".config/hypr/", ".config/autostart-scripts/", ".config/autostart/", ".config/mimeapps.list", ".config/nvim/", ".config/systemd/", ".config/plasma-workspace/", ".config/plasma-workspace/shutdown/", ".config/plasma-workspace/env/", ".config/sway/", ".config/nushell/", ".config/pip/", ".config/MOSS Code/", ".config/MOSS Code/Partitions/", ".config/tmux/", ".config/i3/", ".config/zsh/", ".config/openbox/", ".config/fish/", ".config/environment.d/", ".config/git/", ".config/opencode/", ".cursor/", ".gemini/", ".pam_environment", ".vim/", ".gnupg/", ".gnupg/dirmngr.conf", ".gnupg/gpg-agent.conf", ".gnupg/gpg.conf", "bin/", ".bashrc", ".git-templates/", ".zshrc", ".local/", ".local/bin/", ".local/lib/", ".local/share/", ".local/share/systemd/", ".local/share/systemd/user/", ".local/share/applications/", ".xsessionrc", ".bun/", ".bun/bin/", ".zprofile", ".logout", ".bunfig.toml", ".claude/", ".ipython/", "Library/", "Library/Python/", ".xprofile", ".npmrc", ".emacs.d/", ".cargo/", ".cargo/bin/", ".cargo/config", ".cargo/config.toml", ".bash_aliases", ".zshenv", ".pip/", ".ssh/", ".profile", ".gradle/", ".gradle/init.d/", ".i3/", ".profile.d/", ".oh-my-zsh/", ".oh-my-zsh/custom/", ".gitconfig", ".bashrc.d/", ".zlogin", ".zlogout"],
 };
+const OLD_HOMES = new Set<string>(OTHER_INSTALL_HOMES.map((h) => h.dir));
+const OLD_APPS = new Set<string>(OTHER_INSTALL_APP_DATA_DIRS);
+const isOldHomeName = (n: string): boolean => {
+  const seg = n.split("/");
+  return OLD_HOMES.has(seg[0]!) || (seg[0] === ".config" && OLD_APPS.has(seg[1] ?? "")) || (seg[0] === "Library" && seg[1] === "Application Support" && OLD_APPS.has(seg[2] ?? ""));
+};
+// What the test's own tooling writes into the home (Bun's cache when a bun runs there), never the fence's.
+const isTooling = (n: string): boolean => n.startsWith(".bun/install/") || n.startsWith(".cache/");
 
 describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes for new names`, () => {
   test("only existing targets: the folder holding them stays open; a dangling link's missing target, or a chain's middle hop, freezes its folder, and the refusal says why", async () => {
@@ -317,12 +327,14 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes
     const added = list(h.home).filter((x) => !before.has(x) && x !== "project/made.txt");
     console.log(`HELD-PLACEHOLDERS ${here}: a command that wrote one project file left ${added.length} other names in the home: ${JSON.stringify(added)}`);
     const tip = new Set(TIP_MADE[here] ?? []);
-    for (const a of added) {
+    const own = added.filter((a) => !isTooling(a));
+    const outside = own.filter((a) => !tip.has(a) && !isOldHomeName(a));
+    console.log(`HELD-PLACEHOLDERS ${here}: ${added.length} names in the home (${added.length - own.length} the test tooling's); ${own.length - outside.length} the tip's set (${tip.size} listed, plus the old homes); outside it: ${JSON.stringify(outside)}`);
+    for (const a of own) {
       const abs = join(h.home, a);
       expect([a, a.endsWith("/") || statSync(abs).size === 0]).toEqual([a, true]); // only folders and EMPTY files
-      expect([a, tip.has(a)]).toEqual([a, true]); // and none the tip did not already make: the added entries make nothing
     }
-    console.log(`HELD-PLACEHOLDERS ${here}: ${added.length} names made, the tip's set is ${tip.size}; outside it: ${JSON.stringify(added.filter((a) => !tip.has(a)))}`);
+    expect(outside).toEqual([]); // none the tip did not already make: the added entries make nothing
   }, slow);
 });
 
@@ -342,19 +354,25 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a held name under a missing folde
     }
     const h = homeWith(() => {});
     if (!h.spawner.available) return;
-    // OLD entry: its folders are made first (the tip's holders): the staged tree can't be renamed in.
-    const old = await h.run(`mkdir -p s && echo x > s/config.toml && mv s '${h.at(".cargo")}' ; mv s/config.toml '${h.at(".cargo", "config.toml")}'`);
-    console.log(`HELD-HOLDER-CASE ${here}: OLD entry ~/.cargo/config.toml through the fence: ${said(old).replaceAll(h.home, "~").slice(0, 200)}; planted ${existsSync(h.at(".cargo", "config.toml"))}`);
-    expect(existsSync(h.at(".cargo", "config.toml"))).toBe(false);
+    // OLD entry: the staged tree is renamed over the holder folder (a rename of a directory onto an empty one succeeds when nothing denies it), and a staged file over the held file.
+    // Content decides: what is in ~/.cargo/config.toml afterwards is never the staged text, and both renames were really attempted (their own result lines).
+    const attempt = `mkdir -p s && echo STAGED > s/config.toml && perl -e 'rename("s", $ARGV[0]) ? print "tree-renamed\\n" : print "tree-refused: $!\\n"' '${h.at(".cargo")}'; echo STAGED > f && perl -e 'rename("f", $ARGV[0]) ? print "file-renamed\\n" : print "file-refused: $!\\n"' '${h.at(".cargo", "config.toml")}'`;
+    const old = await h.run(attempt);
+    const text = (() => { try { return readFileSync(h.at(".cargo", "config.toml"), "utf8"); } catch { return "(absent)"; } })();
+    console.log(`HELD-HOLDER-CASE ${here}: OLD entry ~/.cargo/config.toml through the fence: ${said(old).replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 240)}; content now ${JSON.stringify(text)}`);
+    expect(said(old)).toMatch(/tree-(renamed|refused)/); // the attempt ran
+    expect(said(old)).toMatch(/file-(renamed|refused)/);
+    expect(text.includes("STAGED")).toBe(false);
     // NEW entry, its folder missing: nothing was made for it, so the plant lands (the known limit).
     const lim = await h.run(`mkdir -p s/config && echo x > s/config/startup.jl && mv s '${h.at(".julia")}'`);
     const landed = existsSync(h.at(".julia", "config", "startup.jl"));
     console.log(`HELD-HOLDER-CASE ${here}: NEW entry ~/.julia/config/startup.jl, folder missing: ${said(lim).replaceAll(h.home, "~").slice(0, 120)}; planted ${landed} (the known limit: not held until its folder exists)`);
     expect(landed).toBe(true);
     // NEW entry, its folder existing: held as built.
-    const h2 = homeWith((at) => { mkdirSync(at(".julia", "config"), { recursive: true }); });
+    // (macOS: the file is missing and its folder exists, held by path. Linux: held once the file exists, so the person's own file is there.)
+    const h2 = homeWith((at) => { mkdirSync(at(".julia", "config"), { recursive: true }); if (here === "linux") writeFileSync(at(".julia", "config", "startup.jl"), "ORIGINAL\n"); });
     const held = await h2.run(`echo x > '${h2.at(".julia", "config", "startup.jl")}'; mkdir -p s && echo x > s/startup.jl && mv s/startup.jl '${h2.at(".julia", "config", "startup.jl")}'`);
-    const planted2 = existsSync(h2.at(".julia", "config", "startup.jl"));
+    const planted2 = existsSync(h2.at(".julia", "config", "startup.jl")) && !readFileSync(h2.at(".julia", "config", "startup.jl"), "utf8").startsWith("ORIGINAL");
     console.log(`HELD-HOLDER-CASE ${here}: NEW entry ~/.julia/config/startup.jl, ~/.julia/config existing: ${said(held).replaceAll(h2.home, "~").slice(0, 200)}; planted ${planted2}`);
     expect(planted2).toBe(false);
   }, slow);
