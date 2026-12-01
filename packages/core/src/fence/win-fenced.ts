@@ -68,6 +68,7 @@ import {
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
   sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
 } from "./win-sandbox";
+import { credentialPlaces, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -157,14 +158,16 @@ export function planFromPolicy(fence: Pick<MossFence, "policy" | "mossHome" | "t
  *  Windows, a root that is the temp folder becomes the session's own folder inside it (the M1 floor's "temp folder per
  *  session"), and a root that is the home becomes the home's ordinary top-level folders (what "accept edits" writes on
  *  every OS: never a dot-folder, AppData or the MOSS home's way). Any other root above the temp folder is dropped. */
-export function windowsRoots(roots: readonly string[], o: { home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[] }): string[] {
+export function windowsRoots(roots: readonly string[], o: { home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[] } & CredentialRootsOptions): string[] {
   const out: string[] = [];
   for (const r of roots) {
     if (fold(r) === fold(o.home)) { out.push(...o.homeFolders(), o.sessionTemp); continue; }
     if (winUnder(o.temp, r)) { if (fold(r) === fold(o.temp)) out.push(o.sessionTemp); continue; }
     out.push(r);
   }
-  return uniq(out);
+  // No root holds a credential name (lane PW): srt-win refuses a whole command whose write grant would be inherited by
+  // a path it excludes by name, existing or not; at fully automatic the home's entries are roots (`~\.cargo`, …).
+  return uniq(withoutCredentialHolders(out, credentialPlaces(o.home), o.list ? { list: o.list } : {}));
 }
 
 /** Where the heal's journal lives: MOSS's own folder under the user's AppData\Local (the daemon has no other per-user machine state on
