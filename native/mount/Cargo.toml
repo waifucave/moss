@@ -1,0 +1,23 @@
+[package]
+name = "moss-mount"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The cross-computer mount helper: another computer's folder in one command's own namespace, every request carried to the engine (lane FS)"
+
+[[bin]]
+name = "moss-mount"
+path = "src/main.rs"
+
+# The system calls, and the JSON of the mount link (the controller's choice: a widely used parser on the sandbox
+# boundary). The FUSE protocol and base64 are written here. Every crate, its version and licence: CRATES.md.
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+debug = false
+codegen-units = 16
+lto = false
