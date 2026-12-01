@@ -141,11 +141,17 @@ describe("MountGrants on its own", () => {
     expect(g.size).toBe(0);
   });
 
-  test("case variants count as inside on macOS and Windows, not on Linux", () => {
+  test("paths compare exactly (the disk's own spelling): a case sibling is outside on every OS; the caller's level counts", () => {
     const as = { kind: "peer" as const, device: "d", sessionId: "s" };
     const mac = new MountGrants({ os: "macos", now: () => 0 });
     const m = mac.add({ device: "d", session: "s", real: "/Users/me/App", folder: "f", level: "automatic" });
-    mac.check(m.id, as, ["/users/ME/app/x"], "edit", "automatic");
+    mac.check(m.id, as, ["/Users/me/App/x"], "edit", "automatic");
+    expect(() => mac.check(m.id, as, ["/Users/me/APP/x"], "edit", "automatic")).toThrow();
+    expect(() => mac.check(m.id, as, ["/Users/me/App/x"], "edit", "automatic", "read-only")).toThrow();
+    const win = new MountGrants({ os: "windows", now: () => 0 });
+    const w = win.add({ device: "d", session: "s", real: "C:\\Users\\me\\App", folder: "f", level: "automatic" });
+    win.check(w.id, as, ["C:\\Users\\me\\App\\x"], "edit", "automatic");
+    expect(() => win.check(w.id, as, ["C:\\Users\\me\\AppX\\x"], "edit", "automatic")).toThrow();
     const lin = new MountGrants({ os: "linux", now: () => 0 });
     const l = lin.add({ device: "d", session: "s", real: "/home/me/App", folder: "f", level: "automatic" });
     expect(() => lin.check(l.id, as, ["/home/me/app/x"], "edit", "automatic")).toThrow();

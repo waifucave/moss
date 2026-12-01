@@ -13,9 +13,12 @@
 // What a grant holds, and how each request is checked against it (`MountGrants.check`, from `LocalHolder.#judge`):
 //   * the calling device and session: another device's or session's request never rides it;
 //   * F's REAL path, resolved and fenced when granted; every path a request changes (both ends of a move) must be
-//     inside it, after the request's own resolve (`r.real`), compared as this OS compares paths (case on macOS and
-//     Windows);
-//   * the level it was judged at: re-read at each use, so lowering this computer to read-only voids it at once;
+//     inside it, after the request's own resolve (`r.real`). Both are the disk's own spelling (`realpath.native`: the
+//     case the volume keeps), so they are compared exactly, never case-folded: on a case-sensitive APFS volume a
+//     sibling `PROJ` is not inside a grant for `proj`, and on a case-insensitive one a variant spelling resolves to F's
+//     own case first;
+//   * the level it was judged at, and each request's own: the strictest of the holder's level (re-read at each use),
+//     the grant's and the level the request carries applies, so lowering either computer's level voids it at once;
 //   * a hard expiry (`MOUNT_GRANT_MAX_MS`), whatever the caller says; the caller's `tree.ungrant` at the command's end
 //     drops it sooner, and the link going down drops every grant of that device. Never on disk.
 // The fence, the peer floor and the hard-link refusal still judge every request before the grant is looked at.
@@ -23,7 +26,13 @@ import { randomBytes } from "node:crypto";
 import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { levelDecision, strictestLevel, type ActionEffect } from "../contracts/approval-broker";
 import { ContractError } from "../contracts/common";
-import { pathWithin } from "../fence/fold";
+/** `path` at or under `root`, both the disk's own spelling: compared exactly, by this OS's separators. */
+export function exactlyWithin(path: string, root: string, os: Os): boolean {
+  const norm = (p: string) => (os === "windows" ? p.replace(/\//g, "\\") : p).replace(/[\\/]+$/, "");
+  const p = norm(path), r = norm(root);
+  const sep = os === "windows" ? "\\" : "/";
+  return p === r || p.startsWith(r + sep);
+}
 
 /** The longest a grant lives: the longest a Bash call may run (10 min) and a margin. */
 export const MOUNT_GRANT_MAX_MS = 15 * 60_000;
@@ -72,7 +81,7 @@ export class MountGrants {
 
   /** Throws unless grant `id` covers this change: the caller's device and session, every real path inside F, not
    *  expired, and the level (re-read now with `ownLevel`) still lets the effect through without a refusal. */
-  check(id: string, as: Caller, reals: readonly string[], effect: ActionEffect, ownLevel: Level | undefined): void {
+  check(id: string, as: Caller, reals: readonly string[], effect: ActionEffect, ownLevel: Level | undefined, callLevel?: Level): void {
     const g = this.#grants.get(id);
     const refuse = (why: string): never => { throw new ContractError("refused", why, { errno: "EACCES" }); };
     if (g === undefined || this.o.now() >= g.expiresAt) {
@@ -81,8 +90,8 @@ export class MountGrants {
     }
     if (as.kind !== "peer" || as.device !== g.device || as.sessionId !== g.session) return refuse("that write grant is another's");
     if (reals.length === 0) return refuse("a change under a write grant names what it changes");
-    for (const r of reals) if (!pathWithin(r, g.real, this.o.os)) return refuse(`${g.folder} is the folder this command may write; this is outside it`);
-    const level = strictestLevel([ownLevel ?? g.level, g.level])!;
+    for (const r of reals) if (!exactlyWithin(r, g.real, this.o.os)) return refuse(`${g.folder} is the folder this command may write; this is outside it`);
+    const level = strictestLevel([ownLevel ?? g.level, g.level, ...(callLevel === undefined ? [] : [callLevel])])!;
     if (levelDecision(level, effect) === "deny") return refuse("this computer's level no longer lets another computer change files");
   }
 
