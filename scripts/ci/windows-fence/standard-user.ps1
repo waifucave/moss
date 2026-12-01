@@ -31,6 +31,13 @@ New-Item -ItemType Directory -Force -Path $ci | Out-Null
 Copy-Item -Force (Get-Command bun).Source (Join-Path $ci "bun.exe")
 $bun = Join-Path $ci "bun.exe"
 
+# A task lookup that fails for a moment ("The system cannot find the file specified", seen once before the suite began) is tried again.
+function Get-TaskRetry([scriptblock]$Look) {
+  for ($i = 1; ; $i++) {
+    try { return (& $Look) } catch { if ($i -ge 6) { throw }; Write-Host "task lookup failed ($($_.Exception.Message.Trim())); trying again ($i of 5)"; Start-Sleep -Seconds 5 }
+  }
+}
+
 # A task as the user, with its password: Session 0, a password logon, the user's profile loaded. Waits for it.
 function Invoke-AsUser([string]$Label, [string[]]$Lines, [int]$Seconds = 1800) {
   $cmd = Join-Path $ci "$Label.cmd"; $log = Join-Path $ci "$Label.log"
@@ -42,9 +49,15 @@ function Invoke-AsUser([string]$Label, [string[]]$Lines, [int]$Seconds = 1800) {
   Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -User $name -Password $plain -RunLevel Limited -Force | Out-Null
   Start-ScheduledTask -TaskName $task
   $deadline = (Get-Date).AddSeconds($Seconds + 60)
-  do { Start-Sleep -Seconds 5; $info = Get-ScheduledTaskInfo -TaskName $task; $state = (Get-ScheduledTask -TaskName $task).State } while ($state -eq "Running" -and (Get-Date) -lt $deadline)
+  do { Start-Sleep -Seconds 5; $info = Get-TaskRetry { Get-ScheduledTaskInfo -TaskName $task }; $state = (Get-TaskRetry { Get-ScheduledTask -TaskName $task }).State } while ($state -eq "Running" -and (Get-Date) -lt $deadline)
   Write-Host "== $Label (as $name, task result $($info.LastTaskResult))"
   if (Test-Path $log) { Get-Content $log | Write-Host }
+  # 267014 (SCHED_S_TASK_TERMINATED): the task's execution limit ended it; said in one line, with the rows that had failed before it.
+  if ($info.LastTaskResult -eq 267014) {
+    $fails = if (Test-Path $log) { ([regex]::Matches((Get-Content $log -Raw), "(?m)^\(fail\) ")).Count } else { 0 }
+    $rows = if ($fails -eq 0) { "no row failed before it" } else { "$fails row(s) had failed before it" }
+    Write-Host "::error::the $Label task was ended by its time limit after $Seconds s; $rows"
+  }
   Unregister-ScheduledTask -TaskName $task -Confirm:$false
   return $info.LastTaskResult
 }
@@ -56,7 +69,11 @@ function Invoke-AsUserHere([string]$Label, [string[]]$Lines, [int]$Seconds = 180
   Set-Content -Path $cmd -Encoding ascii -Value (@("@echo off") + $Lines)
   $cred = New-Object System.Management.Automation.PSCredential($name, $secure)
   $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/d /c $cmd > $log 2>&1" -Credential $cred -LoadUserProfile -WindowStyle Hidden -PassThru
-  if (-not $p.WaitForExit($Seconds * 1000)) { & taskkill.exe /T /F /PID $p.Id | Out-Null }
+  if (-not $p.WaitForExit($Seconds * 1000)) {
+    & taskkill.exe /T /F /PID $p.Id | Out-Null
+    $fails = if (Test-Path $log) { ([regex]::Matches((Get-Content $log -Raw), "(?m)^\(fail\) ")).Count } else { 0 }
+    Write-Host "::error::the $Label process was ended by its time limit after $Seconds s; $(if ($fails -eq 0) { 'no row failed before it' } else { "$fails row(s) had failed before it" })"
+  }
   Write-Host "== $Label (as $name, in this session, exit $($p.ExitCode))"
   if (Test-Path $log) { Get-Content $log | Write-Host }
 }
@@ -133,13 +150,14 @@ $own = @(
   "set HOMEDRIVE=C:", "set HOMEPATH=$($userProfile.Substring(2))"
 )
 if ($Pass -ne "session0") {
-  Invoke-AsUserHere "e2e-interactive" ($own + $e2e) 2400
+  Invoke-AsUserHere "e2e-interactive" ($own + $e2e) 3600
   $here = Get-Content (Join-Path $ci "e2e-interactive.log") -Raw
 }
 # 2. As a password startup task runs it ("whether the user is logged on or not"): Session 0 (spec §14.1 item 2).
 if ($Pass -ne "interactive") {
-  # 3300 s (was 2400): the automatic-level file runs first (~270 s); run 46572056795's task was ended at 2400 s.
-  $code = Invoke-AsUser "e2e" $e2e 3300
+  # 5400 s (was 3300, which a slow runner reached: task result 267014): the automatic-level file runs first (~270 s); the suite takes 36-43 min
+  # on the base, more on a slow runner.
+  $code = Invoke-AsUser "e2e" $e2e 5400
   $text = Get-Content (Join-Path $ci "e2e.log") -Raw
 }
 # The uninstaller's order: the user forgets its own grants, then the administrator removes the rest.
