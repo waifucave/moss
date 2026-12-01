@@ -618,6 +618,9 @@ jobs:
           # The host as the unit starts it (`<installed executable> --moss-program=host`): the process that comes up IS the installed file (no
           # launcher or re-launch between), or a release engine refuses its host.ready (packages/core/src/host/host-image.ts). Fails on "no".
           xvfb-run -a bun scripts/release/host-identity-check.ts deb-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host
+          # The fuses in the installed binaries, by the file and by behaviour (ELECTRON_RUN_AS_NODE=1 -e, NODE_OPTIONS=--require and --inspect=0 run nothing):
+          # both apps and the host MOSS carries (scripts/release/fuse-check.ts). Fails on "no".
+          xvfb-run -a bun scripts/release/fuse-check.ts deb-fuses /opt/moss-code/moss-code /opt/moss/moss-app /opt/moss/resources/host/moss-host
           case "$(readlink -f /usr/bin/moss)" in /opt/moss-code/resources/daemon/moss-core|/opt/moss/resources/daemon/moss-core) ;; *) echo "::error::moss is not a daemon of ours"; exit 1;; esac
           MOSS_HOME="$(mktemp -d)" moss --version
           # Removing MOSS leaves MOSS Code, its `moss` command and its profile working.
@@ -694,6 +697,10 @@ jobs:
           # home; no window is started), is asked to run one bot command and says what a person would read.
           appimage="$(ls "$PWD"/apps/desktop/out/dist/MOSS-Code-*.AppImage | head -1)"
           ai="$(mktemp -d)"; (cd "$ai" && "$appimage" --appimage-extract > /dev/null)
+          # The AppImage's own binary: the same fuses (the file and the behaviour), as in the deb.
+          ai_exe="$(find "$ai/squashfs-root" -maxdepth 1 -type f -name moss-code | head -1)"
+          test -n "$ai_exe" || { echo "::error::no moss-code in the extracted AppImage"; ls "$ai/squashfs-root"; status=1; }
+          [ -z "$ai_exe" ] || xvfb-run -a bun scripts/release/fuse-check.ts appimage-fuses "$ai_exe" || status=1
           export MOSS_HOME="$(mktemp -d)"; mkdir -p "$MOSS_HOME/bin"
           cp "$ai/squashfs-root/resources/daemon/moss-core" "$MOSS_HOME/bin/moss-core"; printf '{"kind":"app"}\n' > "$MOSS_HOME/install.json"
           echo "appimage-core: a bot command, no profile, no package:"; "$MOSS_HOME/bin/moss-core" sandbox status | tee "$RUNNER_TEMP/appimage.txt" || true
