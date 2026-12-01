@@ -89,6 +89,19 @@ describe("a peer reads its own saved files, and nothing else of the MOSS home", 
     expect(await code(h.read(tree("peer-files", name("dev_a"), "draft.md"), { as: A }))).toBe("fenced:moss-home");
   });
 
+  // The own-folder read lifts only the MOSS home's read-deny for that folder: the rest of the fence still judges what is read in it,
+  // so a name the fence holds (the run folder's, here through a link in the folder) is refused with ITS reason, not waved in.
+  test.skipIf(process.platform === "win32")("a fenced name reached from inside its own folder is still refused by the rest of the fence", async () => {
+    const { h, tree, name, fa, mossHome } = setup();
+    mkdirSync(join(mossHome, "run"), { recursive: true });
+    writeFileSync(join(mossHome, "run", "core.sock.note"), "held by the fence");
+    symlinkSync(join(mossHome, "run", "core.sock.note"), join(fa, "held.txt"));
+    expect(await code(h.read(tree("peer-files", name("dev_a"), "held.txt"), { as: A }))).toBe("fenced:run-folder");
+    expect(await code(h.stat(tree("peer-files", name("dev_a"), "held.txt"), { as: A }))).not.toBe("ok");
+    // The same folder's plain file is still read: the lift is for it alone.
+    expect(await code(h.read(tree("peer-files", name("dev_a"), "call_2-0.txt"), { as: A }))).toBe("ok");
+  });
+
   test("a case variant of the folder's name behaves as the disk does", async () => {
     const { h, tree, name, mossHome } = setup();
     const variant = name("dev_a").toUpperCase();

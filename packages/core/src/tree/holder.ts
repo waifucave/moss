@@ -1123,19 +1123,19 @@ export class LocalHolder implements Holder {
    *  that one folder (compared folded, as the disk does), and the folder itself must be a real folder with no link on its way.
    *  A read or a stat of a file in it, and a listing or a stat of the folder: never a write, a delete or a move, and nothing
    *  else of `peer-files/` or of the MOSS home. Bots and sessions are not touched by this. */
-  #peerOwnRead(op: FenceOp, device: string): boolean {
-    if (op.op !== "read" && op.op !== "stat" && op.op !== "list") return false;
+  #peerOwnRead(op: FenceOp, device: string): string | undefined {
+    if (op.op !== "read" && op.op !== "stat" && op.op !== "list") return undefined;
     const home = realOrNearest(this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME)).real;
     const folder = peerFilesDir(home, device);
     try {
-      if (foldPath(realpathSync.native(folder), this.os) !== foldPath(folder, this.os)) return false;
+      if (foldPath(realpathSync.native(folder), this.os) !== foldPath(folder, this.os)) return undefined;
     } catch {
-      return false;
+      return undefined;
     }
     const p = foldPath(op.path, this.os);
     const f = foldPath(folder, this.os);
-    if (p === f) return op.op !== "read";
-    return isInside(p, f) && !p.slice(f.length + 1).split("/").includes("..");
+    const ok = p === f ? op.op !== "read" : isInside(p, f) && !p.slice(f.length + 1).split("/").includes("..");
+    return ok ? folder : undefined;
   }
 
   /** The fence's verdict, as is and folded (review B1): refused when either refuses. */
@@ -1150,14 +1150,16 @@ export class LocalHolder implements Holder {
         // As the fence's own run-later kind (the verdict's closed list has no peer kind; `#fenced` says the real reason).
         if (why !== undefined) return { allowed: false, path: p, reason: "login-start" };
       }
-      // THE ONE exception to the MOSS home's read-deny for a peer (see `#peerOwnRead`): its own saved files.
-      if (this.#peerOwnRead(op, as.device)) return { allowed: true };
     }
     const fence = this.#o.fence;
     if (!fence) return { allowed: true };
     // The caller's reach for the pattern items (`bot-memory`, `sessions-runtime`), as `Fence.forCaller` binds it, and
     // what only this computer's fence knows of it (a bot's workshop: the plugins it built, from this computer's records).
-    const ctx = fence.contextFor?.(as) ?? fenceContextFor(as);
+    let ctx = fence.contextFor?.(as) ?? fenceContextFor(as);
+    // THE ONE exception to the MOSS home's read-deny for a peer (see `#peerOwnRead`): its own saved files. It lifts that deny for
+    // that one folder only: the rest of the fence (the fenced kinds, the patterns, the aliases, the real-path forms) still judges.
+    const own = as.kind === "peer" ? this.#peerOwnRead(op, as.device) : undefined;
+    if (own !== undefined) ctx = { ...ctx, peerFiles: own };
     const plain = fence.check(op, ctx);
     if (!plain.allowed) return plain;
     const fold = (p: string) => foldPath(p, this.os);

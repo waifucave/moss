@@ -208,6 +208,10 @@ export interface FenceContext {
    *  it as its maker. Filled by the fence from the records on the disk (`MossFence` `instructionsOf`), for a bot caller
    *  alone; ignored for any other caller. Another bot's instructions change only through the core tool and its card. */
   instructionsOf?: readonly string[];
+  /** A paired computer's own saved-files folder in the MOSS home (`<home>/peer-files/peer-<hash>/`, a real folder the holder
+   *  checked), set by the holder for that peer's READS of its own files alone: the one place `homeAllows` lets such a read in.
+   *  Every other rule (the fenced kinds, the patterns, the aliases) still judges the path; a write is never let in by it. */
+  peerFiles?: string;
 }
 
 /** The bot ids of a context's instructions reach: a bot caller's, valid ids only (a `..` would climb out of `bots/`). */
@@ -479,6 +483,11 @@ export function homeAllows(path: string, writes: boolean, ctx: FenceContext | un
   const segs = segmentsOf(path);
   const same = (a: string, b: string) => foldName(a, os) === foldName(b, os);
   if (segs.length < home.length || !home.every((h, i) => same(h, segs[i]!))) return true; // not in the home
+  // A paired computer's own saved files, read only: its folder and what is inside it (the holder set `peerFiles` after its checks).
+  if (!writes && ctx?.peerFiles !== undefined) {
+    const own = segmentsOf(ctx.peerFiles);
+    if (segs.length >= own.length && own.every((o, i) => same(o, segs[i]!))) return true;
+  }
   const [area, x, sub, ...deeper] = segs.slice(home.length);
   // The home itself, or a top folder in it: a bot reads them (its open access); nobody else, and nobody writes them.
   if (area === undefined || x === undefined) return !writes && ctx?.memoryOf !== undefined && isAnyPluginId(ctx.memoryOf) && !BOT_READ_DENIED.some((rel) => rel.length === 1 && area !== undefined && segmentMatches(area, rel[0]!, os));
