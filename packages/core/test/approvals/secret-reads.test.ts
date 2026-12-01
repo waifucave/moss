@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
-import { autoRunEntries, CREDENTIAL_FILES, NUGET_CONFIG_SPELLINGS, nugetConfigSpellings, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
+import { autoRunEntries, CREDENTIAL_FILES, NUGET_CONFIG_SPELLINGS, nugetConfigSpellings, registerSecretCondition, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
 import { nugetConfigHoldsCredentials } from "../../src/fence/nuget-config";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
@@ -184,6 +184,13 @@ describe("NuGet's user config on macOS and Linux: always write-held, read-denied
       [Buffer.from("<configuration>\u0000</configuration>"), true],
       [Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("<configuration><packageSources /></configuration>")]), false],
     ] as const) { writeFileSync(f, bytes); expect([bytes.subarray(0, 4).toString("hex"), nugetConfigHoldsCredentials(f)]).toEqual([bytes.subarray(0, 4).toString("hex"), holds]); }
+    // The check is set once: a later registration that would always answer "no credential" is refused.
+    writeFileSync(f, `<configuration><apikeys><add key="x" value="k" /></apikeys></configuration>`);
+    expect(registerSecretCondition("nuget-credentials", () => false)).toBe(false);
+    const cfgHome = join(d, "h2");
+    mkdirSync(join(cfgHome, ".nuget", "NuGet"), { recursive: true });
+    writeFileSync(join(cfgHome, ".nuget", "NuGet", "NuGet.Config"), `<configuration><apikeys><add key="x" value="k" /></apikeys></configuration>`);
+    expect(secretReadPlaces("linux", cfgHome).map((x) => x.path)).toContain(join(cfgHome, ".nuget", "NuGet", "NuGet.Config"));
     // Huge: fails closed without reading it.
     writeFileSync(f, `<configuration>${" ".repeat(1_100_000)}</configuration>`);
     expect(nugetConfigHoldsCredentials(f)).toBe(true);

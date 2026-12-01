@@ -1005,9 +1005,13 @@ export interface SecretPlace {
 /** The conditions a secret place can carry. */
 export type SecretCondition = "nuget-credentials";
 const secretConditions = new Map<SecretCondition, (absolutePath: string) => boolean>();
-/** The fence registers each condition's check (it reads files; a contract doesn't). */
-export function registerSecretCondition(name: SecretCondition, check: (absolutePath: string) => boolean): void {
+/** The fence registers each condition's check (it reads files; a contract doesn't). Set once (the security reviewer's
+ *  nit): a second registration for a name is refused (false) and the first check stays, so no stray call in the engine
+ *  can replace it with one that always answers "no credential". */
+export function registerSecretCondition(name: SecretCondition, check: (absolutePath: string) => boolean): boolean {
+  if (secretConditions.has(name)) return false;
   secretConditions.set(name, check);
+  return true;
 }
 
 /** NuGet's user config, every spelling it reads on macOS and Linux, home-relative. From NuGet's "Common NuGet
