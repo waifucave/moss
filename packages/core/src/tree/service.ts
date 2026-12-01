@@ -5,7 +5,8 @@
 //
 // Methods served (`peer` role). Those marked * are lane J's additions, requested of lane B for the protocol:
 //   tree.stat (+ `noFollow`*, echoed), tree.read (+ `noFollow`*, echoed), tree.write (+ `executable`*), tree.list, tree.remove, tree.move, tree.glob,
-//   tree.grep (+ `ignoreCase`*), tree.mkdir*, tree.readlink*, tree.symlink*, tree.watch*, tree.unwatch*,
+//   tree.grep (+ `ignoreCase`*), tree.mkdir* (+ `exact`), tree.readlink*, tree.symlink*, tree.watch*, tree.unwatch*,
+//   tree 1.2 for a mount: tree.writeAt, tree.create, tree.setattr, `replace` on tree.move,
 //   tool.run, tool.cancel (+ `session`*); every one with the calling computer's fencing token (`fence`, `fencing.ts`)
 // Notifications sent: `tree.changed`* (a watch's changes), `tool_output` (a running call's output, + `session`*).
 //
@@ -41,9 +42,12 @@ export const TREE_PEER_PARAMS = {
   "tree.list": M.treeList.params,
   "tree.remove": M.treeRemove.params,
   "tree.move": M.treeMove.params,
+  "tree.writeAt": M.treeWriteAt.params,
+  "tree.create": M.treeCreate.params,
+  "tree.setattr": M.treeSetattr.params,
   "tree.glob": M.treeGlob.params,
   "tree.grep": M.treeGrep.params.extend({ ignoreCase: z.boolean().optional() }),
-  "tree.mkdir": z.object({ ...Via, path: TreePath }),
+  "tree.mkdir": z.object({ ...Via, path: TreePath, exact: z.boolean().optional() }),
   "tree.readlink": z.object({ ...Via, path: TreePath }),
   "tree.symlink": z.object({ ...Via, path: TreePath, target: z.string().min(1).max(4096) }),
   "tree.watch": z.object({ ...Via, path: TreePath }),
@@ -55,7 +59,7 @@ export const TREE_PEER_PARAMS = {
 /** Bulk calls one computer runs here at once, and how many more may wait. */
 export const BULK_PER_DEVICE = 4;
 const BULK_QUEUE = 32;
-const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.glob", "tree.grep"]);
+const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.writeAt", "tree.glob", "tree.grep"]);
 /** The longest base64 text one write may carry. */
 const WRITE_BASE64_MAX = Math.ceil(TREE_IO_MAX / 3) * 4;
 
@@ -204,16 +208,30 @@ export class TreeService {
       return { ok: true };
     });
     serve("tree.move", async (p, call) => {
-      await h.move(p.from, p.to, call);
+      await h.move(p.from, p.to, { ...call, ...(p.replace === true ? { replace: true } : {}) });
       return { ok: true };
     });
+    // Tree 1.2, for a mount (`mount.ts`).
+    serve("tree.writeAt", async (p, call) => {
+      if (p.data.encoding === "base64" ? p.data.data.length > WRITE_BASE64_MAX : p.data.text.length > TREE_IO_MAX) {
+        throw new ContractError("invalid", `${p.path}: a write carries at most ${TREE_IO_MAX} bytes`);
+      }
+      return { stat: await h.writeAt(p.path, p.offset, p.data, call) };
+    });
+    serve("tree.create", async (p, call) => ({ stat: await h.create(p.path, { ...call, exclusive: p.exclusive, ...(p.executable === undefined ? {} : { executable: p.executable }) }) }));
+    serve("tree.setattr", async (p, call) => ({
+      stat: await h.setattr(p.path, {
+        ...call, ...(p.size === undefined ? {} : { size: p.size }), ...(p.mtime === undefined ? {} : { mtime: p.mtime }),
+        ...(p.atime === undefined ? {} : { atime: p.atime }), ...(p.executable === undefined ? {} : { executable: p.executable }),
+      }),
+    }));
     serve("tree.glob", (p, call) => h.glob(p.pattern, { ...call, cwd: p.cwd, ...(p.limit === undefined ? {} : { limit: p.limit }) }));
     serve("tree.grep", (p, call) => h.grep(p.pattern, {
       ...call, cwd: p.cwd, ...(p.glob === undefined ? {} : { glob: p.glob }),
       ...(p.ignoreCase === undefined ? {} : { ignoreCase: p.ignoreCase }), ...(p.limit === undefined ? {} : { limit: p.limit }),
     }));
     serve("tree.mkdir", async (p, call) => {
-      await h.mkdir(p.path, call);
+      await h.mkdir(p.path, { ...call, ...(p.exact === true ? { exact: true } : {}) });
       return { ok: true };
     });
     serve("tree.readlink", async (p, call) => ({ target: await h.readlink(p.path, call) }));

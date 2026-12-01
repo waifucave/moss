@@ -87,8 +87,11 @@ export interface TreeCallOptions {
 export type TreeChange =
   | { method: "tree.write"; params: { path: string; data: TreeData; createDirs?: boolean; executable?: boolean } }
   | { method: "tree.remove"; params: { path: string; recursive?: boolean } }
-  | { method: "tree.move"; params: { from: string; to: string } }
-  | { method: "tree.mkdir"; params: { path: string } }
+  | { method: "tree.move"; params: { from: string; to: string; replace?: boolean } }
+  | { method: "tree.mkdir"; params: { path: string; exact?: boolean } }
+  | { method: "tree.writeAt"; params: { path: string; offset: number; data: TreeData } }
+  | { method: "tree.create"; params: { path: string; exclusive: boolean; executable?: boolean } }
+  | { method: "tree.setattr"; params: { path: string; size?: number; mtime?: number; atime?: number; executable?: boolean } }
   | { method: "tree.symlink"; params: { path: string; target: string } }
   /** A move or copy between two computers (R15): the one call both holders judge and one card binds. */
   | { method: typeof TREE_TRANSFER; params: TreeTransferParams };

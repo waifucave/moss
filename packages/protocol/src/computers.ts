@@ -74,6 +74,9 @@ export const FileStat = z.object({
   size: z.number().int().nonnegative(),
   modifiedAt: Timestamp,
   executable: z.boolean(),
+  /** Tree protocol 1.2: the file's id on its computer, stable for the file's life (a rename keeps it), different for
+   *  every live file there; keyed by the holder's own secret, so no raw inode number crosses (the mount link, `mount.ts`). */
+  id: z.string().regex(/^[1-9][0-9]{0,18}$/).optional(),
 });
 export type FileStat = z.infer<typeof FileStat>;
 
@@ -108,8 +111,10 @@ const ViaPeer = {
 const NoFollow = z.boolean().optional();
 
 /** The folder tree's protocol between computers, `major.minor`. A daemon names it in `peer.hello`'s `features` as
- *  `tree/<major>.<minor>` (`treeFeature`); a peer that names none speaks 1.0. 1.1 adds `noFollow`. */
-export const TREE_PROTOCOL = { major: 1, minor: 1 } as const;
+ *  `tree/<major>.<minor>` (`treeFeature`); a peer that names none speaks 1.0. 1.1 adds `noFollow`. 1.2 adds what a mount
+ *  needs (`mount.ts`): `tree.writeAt`, `tree.create`, `tree.setattr`, `replace` on `tree.move`, `exact` on
+ *  `tree.mkdir`, and `id` in `FileStat`. */
+export const TREE_PROTOCOL = { major: 1, minor: 2 } as const;
 
 /** The `peer.hello` feature naming a tree protocol version. */
 export function treeFeature(v: { major: number; minor: number } = TREE_PROTOCOL): string {
@@ -131,7 +136,10 @@ export function treeProtocolOf(features: readonly string[] | undefined): { major
 /** The tree protocol a call to a peer needs, from its method and params: 1.1 for `noFollow: true` on `tree.stat` or
  *  `tree.read`, else 1.0. */
 export function treeCallNeeds(method: string, params: unknown): { major: number; minor: number } {
-  const noFollow = (method === "tree.stat" || method === "tree.read") && (params as { noFollow?: unknown } | null)?.noFollow === true;
+  const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
+  if (method === "tree.writeAt" || method === "tree.create" || method === "tree.setattr") return { major: 1, minor: 2 };
+  if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
+  const noFollow = (method === "tree.stat" || method === "tree.read") && p?.noFollow === true;
   return noFollow ? { major: 1, minor: 1 } : { major: 1, minor: 0 };
 }
 
@@ -236,8 +244,25 @@ export const COMPUTERS_METHODS = {
   }),
   treeMove: defineMethod({
     name: "tree.move", owner: "J", ...Files,
-    params: z.object({ ...ViaPeer, from: TreePath, to: TreePath }), result: Ok,
-    doc: "Moves within one computer; across computers the core copies, then deletes.",
+    params: z.object({ ...ViaPeer, from: TreePath, to: TreePath, replace: z.boolean().optional() }), result: Ok,
+    doc: "Moves within one computer; across computers the core copies, then deletes. `replace` (tree 1.2): an existing `to` of the same kind is replaced (a folder only when empty), as POSIX rename does.",
+  }),
+  // Tree protocol 1.2: what a mount needs (`mount.ts`), each judged and fenced as `tree.write` is.
+  treeWriteAt: defineMethod({
+    name: "tree.writeAt", owner: "J", ...Files,
+    params: z.object({ ...ViaPeer, path: TreePath, offset: z.number().int().nonnegative(), data: TreeData }), result: z.object({ stat: FileStat }),
+    doc: "Writes bytes at an offset of an existing file (past the end: zeros in the gap); durable when answered.",
+  }),
+  treeCreate: defineMethod({
+    name: "tree.create", owner: "J", ...Files,
+    params: z.object({ ...ViaPeer, path: TreePath, exclusive: z.boolean(), executable: z.boolean().optional() }), result: z.object({ stat: FileStat }),
+    doc: "Makes an empty file in an existing folder; `exclusive`: refused (conflict) when the name is taken, else an existing file is kept as it is.",
+  }),
+  treeSetattr: defineMethod({
+    name: "tree.setattr", owner: "J", ...Files,
+    params: z.object({ ...ViaPeer, path: TreePath, size: z.number().int().nonnegative().optional(), mtime: Timestamp.optional(), atime: Timestamp.optional(), executable: z.boolean().optional() }),
+    result: z.object({ stat: FileStat }),
+    doc: "Sets a file's size (truncate or extend with zeros), times and executable bit; a folder's times only.",
   }),
   treeGlob: defineMethod({
     name: "tree.glob", owner: "J", ...Files,
@@ -253,8 +278,8 @@ export const COMPUTERS_METHODS = {
   }),
   treeMkdir: defineMethod({
     name: "tree.mkdir", owner: "J", ...Files,
-    params: z.object({ ...ViaPeer, path: TreePath }), result: Ok,
-    doc: "Makes a folder, and any missing above it, inside the fence.",
+    params: z.object({ ...ViaPeer, path: TreePath, exact: z.boolean().optional() }), result: Ok,
+    doc: "Makes a folder, and any missing above it, inside the fence. `exact` (tree 1.2): only this folder (its parent must exist), refused (conflict) when the name is taken.",
   }),
   treeReadlink: defineMethod({
     name: "tree.readlink", owner: "J", ...Files,
