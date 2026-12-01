@@ -27,13 +27,15 @@
 import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import type { AgentDefView, Caller } from "@waifucave/moss-protocol";
+import { LEVELS, type AgentDefView, type Caller, type Level } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
 import { peerFolderSpawnerLinux } from "./fence/peer-folder-linux";
 import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
-import { hostPathFolders } from "./agents/bot-child";
+import { forgetWindowsRoots, forgetWindowsRootsAtStart, windowsDeps } from "./fence/win-fenced";
+import { currentUserSid } from "./platform/win-pipe";
+import { hostShellHeldFolders } from "./agents/bot-child";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
 import { browserAppHandlers } from "./browser/app-port";
@@ -49,7 +51,8 @@ import type { CloudCard } from "./computers/cloud";
 import { CloudPairer } from "./computers/cloud-join";
 import { cloudInit, imageDownloads, type Download } from "./computers/image";
 import { realpathSync } from "node:fs";
-import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
+import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
+import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
 import { fileRuleStore } from "./approvals/rule-store";
@@ -358,6 +361,16 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
   };
   try {
+    // Windows (lane PW, the security reviewer's should-fix c on the fully automatic level): the write grants this engine's
+    // commands left on the person's folders are taken back at its stop, last (closers run in reverse), whatever parts
+    // run (the bots' shells need no computer node); the next start grants each again at its first command that needs it
+    // (fence/win-fenced.ts `forgetWindowsRoots`).
+    if (input.spawner !== false && hostOs() === "windows") {
+      // And at its start, before its first grant: what an earlier engine process of this MOSS home left (a crash, a stop
+      // out of time), from its own record; never another MOSS home's roots.
+      void forgetWindowsRootsAtStart(windowsDeps(input.mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), input.mossHome, (line) => log(line));
+      closers.push(async () => { await forgetWindowsRoots("stop", { log: (line) => log(line) }); });
+    }
     let side: BotSide | undefined;
     let usageLedger: UsageLedger | undefined;
     const nodeLinks = links ? computerNodeLinks(links) : undefined;
@@ -425,7 +438,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)) }) });
           }),
           // Step 3b: the folder a peer's command runs in, judged as a bot's grant here (its PATH read at each call).
-          peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostPathFolders(hostOs()) },
+          peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostShellHeldFolders(hostOs(), input.userHome) },
           // The calling computer's name for the holder's notice (the peer caller carries only its device).
           computerName: (device: string) => node?.registry.byDevice(device)?.name,
         } }),
@@ -476,6 +489,17 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(() => panel.close());
       }
       node = n;
+      // Windows (should-fix c): this computer's level lowered, the write grants its commands were given are taken back
+      // (every caller's next command draws and grants again what its level gives).
+      if (input.spawner !== false && hostOs() === "windows") {
+        const rank = (l: Level) => LEVELS.indexOf(l);
+        let was = n.registry.self().level;
+        closers.push(n.registry.watch(() => {
+          const now = n.registry.self().level;
+          if (rank(now) < rank(was)) void forgetWindowsRoots("lowered", { log: (line) => log(line) });
+          was = now;
+        }));
+      }
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
       Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry, ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }) })));
@@ -489,8 +513,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // R1: the user's PATH is the login shell's, merged into the daemon's own at start (`login-shell-path.ts`).
         pathClass: (paths) => pathsClassOnDisk(paths, {
           home: realOrSelf(input.userHome), os: hostOs(), mossHome: realOrSelf(input.mossHome),
-          pathFolders: pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
+          // One source (the security reviewer's should-fix 3): the held folders a bot's shell holds.
+          pathFolders: hostShellHeldFolders(hostOs(), input.userHome),
         }),
+        // A file change in one of the person's PATH folders or tool homes: a card at every level (`heldFolderOfAny`). The
+        // PATH as the bot sandbox reads it (`hostPathFolders`: the registry on Windows), the tool homes from the
+        // registry on Windows (the engine's own environment until a read answers) and the environment elsewhere.
+        heldFolder: (paths) => {
+          const os = hostOs();
+          // The fixed folders and the home's own PATH folders always, on macOS and Linux (`personHeldFolders`).
+          const held = personHeldFolders(os, realOrSelf(input.userHome));
+          return heldFolderOfAny(paths, { os, pathFolders: held.pathFolders.map((f) => realOrSelf(f)), toolHomes: held.toolHomes.map((f) => realOrSelf(f)) });
+        },
         reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`)),
         log: (line) => log(`[approvals] ${line}`),
       });

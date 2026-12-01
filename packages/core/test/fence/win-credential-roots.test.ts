@@ -2,8 +2,11 @@
 // one are written out by their entries, down to the name, and the name is never a root.
 import { describe, expect, test } from "bun:test";
 import { win32 } from "node:path";
-import { credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, SRT_WIN_PROTECTED, WIN_ROOTS_MAX, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
-import { windowsRoots } from "../../src/fence/win-fenced";
+import { credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, runLaterFolders, standingDenies, SRT_WIN_PROTECTED, WIN_ROOTS_MAX, withoutCredentialHolders } from "../../src/fence/win-credential-roots";
+import { readRootsRecord, windowsRoots, windowsRootsRecordPath, writeRootsRecord } from "../../src/fence/win-fenced";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SRT_WIN_COMMIT } from "../../src/fence/win-sandbox";
 
 const HOME = "C:\\Users\\me";
@@ -63,6 +66,57 @@ describe("withoutCredentialHolders", () => {
     expect(windowsRoots([j(".cargo"), j(".docker"), j("Projects"), j(".npmrc"), j("NTUSER.DAT"), j("ntuser.ini")], o)).toEqual([j(".cargo", "registry"), j("Projects")]);
   });
 
+  test("no root is a run-later folder nor inside one (.config\\git, .config\\fish, .vim, git's own hooks folder); a root that holds one stays whole, with a standing deny on each that exists", () => {
+    const later = runLaterFolders(HOME, { gitDirs: [j("dev", "hooks")] });
+    for (const rel of [".config\\git", ".config\\fish", ".config\\nvim", ".config\\zsh", ".bashrc.d", ".vim", "bin", ".local\\bin", ".cargo\\bin", "Documents\\PowerShell", "Documents\\WindowsPowerShell", "dev\\hooks"]) {
+      expect(later.map((p) => p.toLowerCase())).toContain(j(rel).toLowerCase());
+    }
+    // Only folders: the run-later FILES (.bashrc, .gitconfig, .ssh\\config) are no part of it.
+    expect(later.map((p) => p.toLowerCase())).not.toContain(j(".bashrc").toLowerCase());
+    const list = tree({
+      [HOME]: { ".config": "folder", Documents: "folder", dev: "folder", ".vim": "folder" },
+      [j(".config")]: { git: "folder", fish: "folder", htop: "folder" },
+      [j(".config", "git")]: { hooks: "folder", config: "file" },
+    });
+    const base = { home: HOME, temp: j("AppData", "Local", "Temp"), sessionTemp: j("AppData", "Local", "Temp", "moss-s"), homeFolders: () => [], list, lstat: () => undefined };
+    // Documents and dev stay whole roots; the run-later folders themselves, and what is inside them, are none.
+    const got = windowsRoots([j(".config"), j("Documents"), j("dev"), j(".vim"), j(".config", "git", "hooks"), j(".config", "fish"), j("Documents", "PowerShell", "Modules")], { ...base, runLater: later });
+    expect(got).toEqual([j(".config", "htop"), j("Documents"), j("dev")]);
+    // The default is the shared list without extras: Documents whole, its PowerShell folder no root.
+    expect(windowsRoots([j("Documents"), j("Documents", "WindowsPowerShell")], base)).toEqual([j("Documents")]);
+    // The standing denies: each run-later folder that exists as a plain folder strictly under a root; a missing one,
+    // a link, or one under no root is not one.
+    const exists = new Set([j("Documents", "PowerShell"), j("dev", "hooks"), j(".config", "git"), j("Documents"), j("dev")].map((p) => p.toLowerCase()));
+    const linked = j("Documents", "WindowsPowerShell").toLowerCase();
+    const lstat = (p: string) => (p.toLowerCase() === linked ? { isSymbolicLink: () => true, isDirectory: () => false }
+      : exists.has(p.toLowerCase()) ? { isSymbolicLink: () => false, isDirectory: () => true } : undefined);
+    expect(standingDenies([j("Documents"), j("dev"), j(".config", "htop")], later, lstat)).toEqual([j("Documents", "PowerShell"), j("dev", "hooks")]);
+  });
+
+  test("no root is a link or reached through one: a junction at the home's top pointing at .ssh is dropped, as is a root under a linked folder", () => {
+    // What lstat says (folded path): the links; anything else a plain folder; `gone` missing; `shut` unreadable.
+    const links = new Set([j("ssh-link"), j("work")].map((p) => p.toLowerCase()));
+    const lstat = (p: string) => {
+      const k = p.toLowerCase();
+      if (k === j("shut").toLowerCase()) throw new Error("EACCES");
+      if (k.startsWith(j("gone").toLowerCase())) return undefined;
+      return { isSymbolicLink: () => links.has(k) };
+    };
+    expect(noLinkOnTheWay(j("ssh-link"), lstat)).toBe(false);
+    expect(noLinkOnTheWay(j("work", "app"), lstat)).toBe(false);
+    expect(noLinkOnTheWay(j("Projects", "app"), lstat)).toBe(true);
+    // A part not there yet is no link; one that can't be read fails closed.
+    expect(noLinkOnTheWay(j("gone", "new"), lstat)).toBe(true);
+    expect(noLinkOnTheWay(j("shut", "x"), lstat)).toBe(false);
+    // The volume's root is never judged; a trailing separator changes nothing.
+    expect(noLinkOnTheWay("C:\\", lstat)).toBe(true);
+    expect(noLinkOnTheWay(`${j("ssh-link")}\\`, lstat)).toBe(false);
+    // windowsRoots drops them even when the home's listing (taken earlier) called the junction a folder.
+    const list = tree({ [HOME]: { "ssh-link": "folder", work: "folder", Projects: "folder", ".ssh": "folder" } });
+    const o = { home: HOME, temp: j("AppData", "Local", "Temp"), sessionTemp: j("AppData", "Local", "Temp", "moss-s"), homeFolders: () => [], list, lstat };
+    expect(windowsRoots([j("ssh-link"), j("work", "app"), j("Projects"), j(".ssh")], o)).toEqual([j("Projects")]);
+  });
+
   test("srt-win's own list is in: its dot-folders, its files under them, the registry hive by pattern", () => {
     // Read from srt-win's source at this pin: a new pin reads BUILT_IN again (this line fails until then).
     expect(SRT_WIN_COMMIT).toBe("c40cf14a65d025e3cd27f071f13a73c12b3b1f92");
@@ -108,5 +162,21 @@ describe("withoutCredentialHolders", () => {
     expect(homeTopRefusalNote("bash: C:/Users/me/.cargo/credentials: Permission denied", HOME, roots)).toBeNull();
     expect(homeTopRefusalNote("bash: C:/Users/me/Documents: Permission denied", HOME, roots)).toBeNull();
     expect(homeTopRefusalNote("ok", HOME, roots)).toBeNull();
+  });
+
+  test("this MOSS home's record of the person's-folder roots: added before a grant, pruned as each is forgotten, never another home's", () => {
+    const a = mkdtempSync(join(tmpdir(), "moss-roots-a-"));
+    const b = mkdtempSync(join(tmpdir(), "moss-roots-b-"));
+    try {
+      expect(readRootsRecord(a)).toEqual([]);
+      expect(writeRootsRecord(a, [j("Documents"), j("Desktop"), j("documents")])).toBe(true);
+      expect(readRootsRecord(a)).toEqual([j("Documents"), j("Desktop")]);
+      expect(readRootsRecord(b)).toEqual([]);
+      expect(writeRootsRecord(a, [], [j("DOCUMENTS")])).toBe(true);
+      expect(readRootsRecord(a)).toEqual([j("Desktop")]);
+      // A damaged record reads as empty (nothing forgotten that isn't named).
+      writeFileSync(windowsRootsRecordPath(a), "{not json");
+      expect(readRootsRecord(a)).toEqual([]);
+    } finally { rmSync(a, { recursive: true, force: true }); rmSync(b, { recursive: true, force: true }); }
   });
 });

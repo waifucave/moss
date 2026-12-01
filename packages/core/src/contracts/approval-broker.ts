@@ -172,7 +172,9 @@ export interface ApprovalRequest {
   boundCard?: CardContent & { binds: CallBinding };
 }
 
-export type DecisionSource = "level" | "rule" | "bridge" | "card" | "expired" | "withdrawn" | "cancelled" | "fence" | "unbound";
+/** `held`: a file change in one of the person's PATH folders or tool homes, in a turn the user didn't start (nobody to
+ *  answer its card). */
+export type DecisionSource = "level" | "rule" | "bridge" | "card" | "expired" | "withdrawn" | "cancelled" | "fence" | "unbound" | "held";
 
 /** Rule 9's first refusal: a binding whose computer, or `source`, isn't among the computers the request touches, or a
  *  `source` on any call but `tree.transfer` (which binds nothing there, `bindsComputer`). */

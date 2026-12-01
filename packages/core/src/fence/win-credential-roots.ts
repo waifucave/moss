@@ -7,7 +7,7 @@
 // the grant's absence; reads are the profile grant's exclusions and the per-exec read denies, as before).
 import { lstatSync, readdirSync } from "node:fs";
 import { win32 } from "node:path";
-import { CODING_AGENT_SIGN_INS, secretReadPlaces } from "../contracts/fence";
+import { autoRunEntries, CODING_AGENT_SIGN_INS, secretReadPlaces, type RunLaterExtras } from "../contracts/fence";
 
 /** srt-win's own protected paths (`profile_plan.rs` `BUILT_IN` at the pinned v0.0.81, c40cf14), relative to the
  *  profile: never granted, and a write grant above one is refused whether it exists or not. Its Local and Roaming bases
@@ -61,9 +61,59 @@ export function credentialPlaces(home: string, extra: readonly string[] = []): s
   ];
 }
 
+/** The run-later FOLDERS on Windows (`autoRunEntries`' folder entries: `.config\git`, `.config\fish`, `.config\nvim`, the
+ *  shells' `.bashrc.d`, `.vim`, `bin`, `.local\bin`, `.cargo\bin`, the PowerShell profiles' folders in Documents, …,
+ *  and the person's own from `extras`: git's hooks and templates folders): never a write root, nor inside one (the
+ *  security reviewer's should-fix a on the fully automatic level). A persistent root's grant is inherited by
+ *  everything in it, so one that held a run-later folder let a process plant what runs later there, guarded only by
+ *  its command's per-command denies (lifted when the command ends): a root that holds one stays whole, and its grant
+ *  carries a standing deny on it (`standingDenies`). */
+export function runLaterFolders(home: string, extras: RunLaterExtras = {}): string[] {
+  return autoRunEntries("windows", home, extras).filter((e) => !e.file).map((e) => e.path);
+}
+
+/** The run-later folders that EXIST strictly under one of `roots`, as plain folders reached through no link: the
+ *  persistent grant's own write denies (`sessionGrantInput`'s `denyWrite`, stamped for the sandbox group and kept with
+ *  the root until it is forgotten). One that doesn't exist yet, or is a link, is left to the per-command deny by name
+ *  and the put-away after the run. */
+export function standingDenies(roots: readonly string[], later: readonly string[], lstat: RootLstat = realLstat): string[] {
+  const out: string[] = [];
+  const under = (p: string, r: string) => { const a = segs(p), b = segs(r); return a.length > b.length && b.every((n, i) => a[i] === n); };
+  for (const f of later) {
+    if (!roots.some((r) => under(f, r))) continue;
+    let st: { isSymbolicLink(): boolean; isDirectory?(): boolean } | undefined;
+    try { st = lstat(f); } catch { continue; }
+    if (st === undefined || st.isSymbolicLink() || st.isDirectory?.() === false || !noLinkOnTheWay(f, lstat)) continue;
+    if (!out.some((x) => x.toLowerCase() === f.toLowerCase())) out.push(f);
+  }
+  return out;
+}
+
 export interface CredentialRootsOptions {
   /** A folder's entries with whether each is a plain folder, file or link (tests pass a fake). */
   list?: (dir: string) => readonly { name: string; kind: "folder" | "file" | "link" | "other" }[] | undefined;
+}
+
+/** `lstat` of one path: undefined when nothing is there; any other failure throws. */
+export type RootLstat = (path: string) => { isSymbolicLink(): boolean } | undefined;
+export const realLstat: RootLstat = (path) => {
+  try { return lstatSync(path); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw e; }
+};
+
+/** Whether `path` and every folder holding it, up to its volume's root, is no link (`lstat`: a junction or a symbolic
+ *  link reads as one): a write root is never a link nor reached through one (the security reviewer's should-fix b: a
+ *  junction the person made at the home's top, pointing at `.ssh`, must never become a root, nor anything through a
+ *  linked folder). A part that isn't there yet is no link (the grant makes no folder; the caller's own are made
+ *  before it, under the MOSS home); a part that can't be read fails closed. */
+export function noLinkOnTheWay(path: string, lstat: RootLstat = realLstat): boolean {
+  let at = win32.normalize(path).replace(/[\\/]+$/, "");
+  for (let i = 0; i < 128; i++) {
+    const up = win32.dirname(at);
+    if (up === at) return true; // the volume's root itself
+    try { if (lstat(at)?.isSymbolicLink() === true) return false; } catch { return false; }
+    at = up;
+  }
+  return false;
 }
 
 export const realList = (dir: string): { name: string; kind: "folder" | "file" | "link" | "other" }[] | undefined => {

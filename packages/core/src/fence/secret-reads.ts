@@ -8,6 +8,7 @@
 // folder, with no `~` expansion: index-q1vv1628.js, read.ts `resolve(ctx.cwd, input.file_path.trim())`), and also with
 // a leading `~` or `~/` expanded to the user's home, as a shell or a later tool would read it: either form in a place
 // refuses.
+import "./nuget-config"; // registers the "nuget-credentials" condition the secret places carry
 import { lstatSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";

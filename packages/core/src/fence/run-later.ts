@@ -101,7 +101,7 @@ export function expandWindowsEnv(value: string, env: Readonly<Record<string, str
 }
 
 /** The start files whose `source` lines are read (the files that exist), by the shell that reads them. */
-const START_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".bash_profile", ".bash_login", ".bashrc", ".profile"] as const;
+export const START_FILES = [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".bash_profile", ".bash_login", ".bashrc", ".profile"] as const;
 /** Bounds on the look at the start files and `~/.ssh/config`: files read, and names taken. Past them what was found stays held and one line says so. */
 export const SOURCED_FILES_CAP = 12;
 export const SOURCED_NAMES_CAP = 200;

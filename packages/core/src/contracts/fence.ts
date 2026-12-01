@@ -786,6 +786,12 @@ export const SHELL_FILES = [
   ".bash_logout", ".cshrc", ".tcshrc", ".login", ".kshrc", ".inputrc",
 ] as const;
 
+/** The version managers' files a shell start file sources (macOS and Linux), home-relative. */
+export const VERSION_MANAGER_SOURCED: readonly string[] = [
+  ".nvm/nvm.sh", ".nvm/bash_completion", ".sdkman/bin/sdkman-init.sh", ".asdf/asdf.sh", ".rvm/scripts/rvm",
+  ...["miniconda3", "anaconda3", ".conda", "miniforge3", "mambaforge"].map((h) => `${h}/etc/profile.d/conda.sh`),
+];
+
 /** Folders and files under `.config` that a shell, an editor or a tool runs from, on every OS. */
 const CONFIG_RUN_LATER = [
   ["fish"], ["zsh"], ["nushell"], ["nvim"], ["tmux"], ["git"], ["pip"],
@@ -840,6 +846,15 @@ export function moreRunLater(os: Os, f: (...parts: string[]) => void, d: (...par
   d(".vscode", "extensions"); d(".cursor", "extensions");
   // Package managers' and build tools' user settings: a registry, a script shell, a JVM argument or an agent.
   f(".config", "pnpm", "rc"); f(".condarc"); f(".gradle", "gradle.properties"); f(".m2", "settings.xml");
+  // NuGet's user config and its extra configs (the security reviewer's blocker 2 on 133e4ce37): a package source or a
+  // `globalPackagesFolder` a command plants there is where the person's next `dotnet restore` takes MSBuild code from.
+  // Held whether or not it holds a credential (its READ rule is `nugetConfigHoldsCredentials`'s). The lowercase name and
+  // the `config` folders: NuGet's documented and case-sensitive spellings (NUGET_CONFIG_SPELLINGS).
+  for (const rel of nugetConfigSpellings(os)) (/\.config$/i.test(rel) ? f : d)(...rel.split("/"));
+  // The files a start file SOURCES from the version managers (the security reviewer on 064e04fe2): a line a command
+  // appends there runs in the person's next terminal and at the engine's next start. Only the files, never the folders
+  // (`.nvm/versions` and `.sdkman/candidates` stay writable: `nvm install` and `sdk install` write there, never these).
+  if (os !== "windows") for (const rel of VERSION_MANAGER_SOURCED) f(...rel.split("/"));
   // Cloud, container and database tools whose config names a program that runs (credential_process, credential helpers, exec plugins, a pager).
   f(".aws", "config"); f(".docker", "config.json"); d(".docker", "cli-plugins"); f(".kube", "config");
   f(".gnupg", "gpg-agent.conf"); f(".my.cnf");
@@ -978,7 +993,42 @@ export type SecretClass =
   | "an app's sign-in tokens" | "shell history" | "the user's mail and messages";
 
 /** One secret place: a folder (everything in it) or a file, relative to the user's home, `/` between names. */
-export interface SecretPlace { readonly path: string; readonly cls: SecretClass; readonly os?: readonly Os[] }
+export interface SecretPlace {
+  readonly path: string; readonly cls: SecretClass; readonly os?: readonly Os[];
+  /** Denied only when the condition by this name says the file there holds a secret, judged each time the list is
+   *  applied (the shell's read denies at each draw, the file tools' check); without it, always. The contract names the
+   *  condition only: its check reads the file, so it lives with the fence (fence/nuget-config.ts) and is registered here
+   *  (`registerSecretCondition`). Unregistered, the place counts as holding one (fails closed). */
+  readonly when?: SecretCondition;
+}
+
+/** The conditions a secret place can carry. */
+export type SecretCondition = "nuget-credentials";
+const secretConditions = new Map<SecretCondition, (absolutePath: string) => boolean>();
+/** The fence registers each condition's check (it reads files; a contract doesn't). */
+export function registerSecretCondition(name: SecretCondition, check: (absolutePath: string) => boolean): void {
+  secretConditions.set(name, check);
+}
+
+/** NuGet's user config, every spelling it reads on macOS and Linux, home-relative. From NuGet's "Common NuGet
+ *  configurations" page (learn.microsoft.com, 2024-07-15): `NuGet.Config` in `~/.nuget/NuGet` (the .NET CLI) and
+ *  `~/.config/NuGet` (Mono, NuGet.exe), the additional user-wide configs `~/.nuget/config/*.config` and
+ *  `~/.config/NuGet/config/*.config` (5.7 and later), and `NuGetDefaults.Config` in `$XDG_DATA_HOME` (its package
+ *  sources; `~/.local/share`, and `~/.local/share/NuGet` until a runner settles which one NuGet reads). The lowercase `nuget.config` is NOT in that page (a case-sensitive file system): held
+ *  anyway, unverified. */
+/** The lowercase spellings: a file of their own only on a case-sensitive file system (Linux). Never fenced items of
+ *  their own: the fence's check folds case on every system, so `NuGet.Config`'s item already refuses them for the file
+ *  tools, and a second item naming the same file folded would be named twice (the fence conformance). On Linux a bot's
+ *  shell write-denies them by their own spelling (`botSandboxSettings`). */
+export const NUGET_LOWERCASE_SPELLINGS: readonly string[] = [".nuget/NuGet/nuget.config", ".config/NuGet/nuget.config"];
+/** NuGet's spellings as fenced items (every system): without the lowercase ones. */
+export function nugetConfigSpellings(_os: Os): readonly string[] {
+  return NUGET_CONFIG_SPELLINGS.filter((p) => !NUGET_LOWERCASE_SPELLINGS.includes(p));
+}
+export const NUGET_CONFIG_SPELLINGS: readonly string[] = [
+  ".nuget/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".config/NuGet/NuGet.Config", ".config/NuGet/nuget.config",
+  ".nuget/config", ".config/NuGet/config", ".local/share/NuGetDefaults.Config", ".local/share/NuGet/NuGetDefaults.Config",
+];
 
 const CREDENTIAL_CLASS: Readonly<Record<string, SecretClass>> = {
   ".ssh": "SSH or GPG keys", ".gnupg": "SSH or GPG keys",
@@ -1011,6 +1061,28 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
   ...[".pgpass", ".my.cnf"].map((path): SecretPlace => ({ path, cls: "a developer tool's sign-in" })),
   ...[".gradle/gradle.properties", ".m2/settings.xml", ".composer/auth.json", ".config/composer/auth.json"]
     .map((path): SecretPlace => ({ path, cls: "a package registry's token" })),
+  // The package managers' and tools' configs that can hold a registry's or feed's password, by each system's place (lane
+  // PW, the coordinator's list): Maven's master password, NuGet's user config, pip's config (the Mac's own place;
+  // `.pip` and `.config/pip` are CREDENTIAL_FILES), Terraform's CLI config.
+  { path: ".m2/settings-security.xml", cls: "a package registry's token" },
+  // NuGet's user config: on Windows always; on macOS and Linux only when it holds a credential (`nugetConfigHoldsCredentials`).
+  // Its WRITE hold is the run-later list's, whatever it holds.
+  ...NUGET_CONFIG_SPELLINGS.flatMap((path): SecretPlace[] => {
+    // A spelling that differs only by case is the same file where the file system folds case (macOS, Windows): Linux only.
+    const linuxOnly = NUGET_LOWERCASE_SPELLINGS.includes(path);
+    return [
+      ...(linuxOnly ? [] : [{ path, cls: "a package registry's token", os: ["windows"] } satisfies SecretPlace]),
+      { path, cls: "a package registry's token", os: linuxOnly ? ["linux"] : ["macos", "linux"], when: "nuget-credentials" },
+    ];
+  }),
+  { path: ".terraformrc", cls: "cloud credentials" },
+  { path: "Library/Application Support/pip/pip.conf", cls: "a package registry's token", os: ["macos"] },
+  // Windows: the same tools' places in AppData and the profile (srt-win's own protected list holds some of them for a
+  // command; the file tools need them too, and NuGet's and pip's weren't anywhere).
+  ...["AppData/Roaming/NuGet/NuGet.Config", "AppData/Roaming/NuGet/config", "AppData/Roaming/pip/pip.ini", "pip/pip.ini", "AppData/Roaming/Composer/auth.json"]
+    .map((path): SecretPlace => ({ path, cls: "a package registry's token", os: ["windows"] })),
+  ...["AppData/Roaming/gcloud", "AppData/Roaming/terraform.rc"].map((path): SecretPlace => ({ path, cls: "cloud credentials", os: ["windows"] })),
+  ...["AppData/Roaming/GitHub CLI", "AppData/Roaming/postgresql/pgpass.conf"].map((path): SecretPlace => ({ path, cls: "a developer tool's sign-in", os: ["windows"] })),
   { path: ".config/github-copilot", cls: "a developer tool's sign-in" },
   { path: ".password-store", cls: "a password manager's store" },
   // The coding agents' sign-ins (their tokens; their settings are `agentConfigPaths`, write-held).
@@ -1048,7 +1120,9 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
 /** `SECRET_READ_PLACES` for `os`, as absolute paths under `home` (the OS's own separators). */
 export function secretReadPlaces(os: Os, home: string): { path: string; cls: SecretClass }[] {
   return SECRET_READ_PLACES.filter((p) => p.os === undefined || p.os.includes(os))
-    .map((p) => ({ path: underHome(os, home, p.path.split("/")), cls: p.cls }));
+    .map((p) => ({ path: underHome(os, home, p.path.split("/")), cls: p.cls, when: p.when }))
+    .filter((p) => p.when === undefined || (secretConditions.get(p.when)?.(p.path) ?? true))
+    .map(({ path, cls }) => ({ path, cls }));
 }
 
 /** What a fenced call is told, naming the caller's kind: a plugin is told the fence keeps plugins out, a bot (its

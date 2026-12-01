@@ -42,6 +42,16 @@ const ROWS: [string, string, "file" | "dir"][] = [
   ["both", ".config/zed/settings.json", "file"], ["both", ".config/zed/tasks.json", "file"], ["both", ".config/zed/keymap.json", "file"],
   ["both", ".vscode/extensions", "dir"], ["both", ".cursor/extensions", "dir"],
   ["both", ".config/pnpm/rc", "file"], ["both", ".condarc", "file"], ["both", ".gradle/gradle.properties", "file"], ["both", ".m2/settings.xml", "file"],
+  // NuGet's user config, every spelling (the security reviewer's blocker 2): held whatever it holds.
+  // (The lowercase spellings are no fenced items: the fence's check folds case; a Linux bot's shell denies them itself.)
+  ["both", ".nuget/NuGet/NuGet.Config", "file"], ["both", ".config/NuGet/NuGet.Config", "file"],
+  ["both", ".nuget/config", "dir"], ["both", ".config/NuGet/config", "dir"],
+  // The version managers' files a start file sources (the security reviewer on 064e04fe2), never their folders.
+  ["both", ".nvm/nvm.sh", "file"], ["both", ".nvm/bash_completion", "file"], ["both", ".sdkman/bin/sdkman-init.sh", "file"],
+  ["both", ".asdf/asdf.sh", "file"], ["both", ".rvm/scripts/rvm", "file"], ["both", "miniconda3/etc/profile.d/conda.sh", "file"],
+  ["both", "anaconda3/etc/profile.d/conda.sh", "file"], ["both", ".conda/etc/profile.d/conda.sh", "file"],
+  ["both", "miniforge3/etc/profile.d/conda.sh", "file"], ["both", "mambaforge/etc/profile.d/conda.sh", "file"],
+  ["both", ".local/share/NuGetDefaults.Config", "file"], ["both", ".local/share/NuGet/NuGetDefaults.Config", "file"],
   ["both", ".aws/config", "file"], ["both", ".docker/config.json", "file"], ["both", ".docker/cli-plugins", "dir"], ["both", ".kube/config", "file"],
   ["both", ".gnupg/gpg-agent.conf", "file"], ["both", ".my.cnf", "file"], ["both", ".ssh/config.d", "dir"],
   ["macos", "Library/Preferences/com.apple.Terminal.plist", "file"], ["macos", "Library/Preferences/com.googlecode.iterm2.plist", "file"],

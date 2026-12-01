@@ -28,8 +28,10 @@ import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmdirSyn
 import { posix, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
-import { BOT_READ_DENIED, HOME_PATH_FOLDERS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
+import { BOT_READ_DENIED, HOME_PATH_FOLDERS, NUGET_LOWERCASE_SPELLINGS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
+import "./nuget-config"; // registers the "nuget-credentials" condition the secret places carry
 import { gitRunLaterPlaces, pathClass } from "../approvals/ordinary-paths";
+import { FIXED_PATH_FOLDERS } from "../approvals/held-folders";
 import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";
 import { patternsOtherThan } from "../runtime-sdk/turn-loop/home-deny";
 import { pathKey, pathWithin } from "./fold";
@@ -248,12 +250,17 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
   // The secret places are never changed either (a Write or an Edit there is refused the same way), nor read.
-  const secrets = secretReadPlaces(os, o.userHome).map((p) => p.path);
+  const secrets = [...secretReadPlaces(os, o.userHome).map((p) => p.path),
+    // NuGet's lowercase user-config spellings, a file of their own on Linux only (contracts/fence.ts).
+    ...(os === "linux" ? NUGET_LOWERCASE_SPELLINGS.map((rel) => posix.join(o.userHome, ...rel.split("/"))) : [])];
   // What's held under each root, under the folders only (a root that is a file holds nothing: `realNonFolder`).
   const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [] }), ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
-  const covered = (out.filesystem?.allowWrite ?? []).filter((r) => !rootCovered(r, runLater, os) && !holdsFolded(r, o.mossHome, os));
+  // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
+  // the Windows leg drops it itself (`windowsRoots`' `onPath`) and tells the command why (`onPathNote`); its deny stays.
+  const coverDenies = o.windows ? runLater.filter((d) => !(o.pathFolders ?? []).some((f) => fold(f) === fold(d))) : runLater;
+  const covered = (out.filesystem?.allowWrite ?? []).filter((r) => !rootCovered(r, coverDenies, os) && !holdsFolded(r, o.mossHome, os));
   // Linux: every root is handed; the agent runtime (0.0.90) drops, for that command, the ones its walk can't finish,
   // largest first, and says so (the owner's ruling, 2026-11-27: the whole home stays the shell's reach at fully
   // automatic, the largest may drop per command, the bot is told: driver.ts `droppedRootsNote`).
@@ -288,10 +295,9 @@ export function heldNames(): string[] {
   return [...new Set(["*.git", ...whole, ...PROJECT_DENIES, "*.app"])];
 }
 
-/** The fixed folders a shell finds commands in besides the user's PATH (the fence's own list of where a planted
- *  program runs: Homebrew's, `/usr/local`, and the user's `bin` folders). Under the user's home, relative. */
-const FIXED_PATH_FOLDERS = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"];
-/** The one list lives in contracts/fence.ts (`HOME_PATH_FOLDERS`), shared with the fence's run-later list. */
+/** The user's `bin` folders a shell finds commands in besides the user's PATH (the fixed system ones are
+ *  `FIXED_PATH_FOLDERS`, approvals/held-folders.ts). Under the user's home, relative. The one list lives in
+ *  contracts/fence.ts (`HOME_PATH_FOLDERS`), shared with the fence's run-later list. */
 const FIXED_HOME_PATH_FOLDERS = HOME_PATH_FOLDERS;
 
 /** The user's ordinary top-level folders: the shell's write roots at accept edits in place of the home (the

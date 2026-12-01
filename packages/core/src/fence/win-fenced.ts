@@ -68,7 +68,10 @@ import {
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
   sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
 } from "./win-sandbox";
-import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, realList, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
+import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
+import { runLaterExtras } from "./run-later";
+import { forgetDone } from "./peer-roots-windows";
+import { childToolEnv, enginePathFolders, personEnvNow, personPathFolders, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -160,6 +163,19 @@ export function planFromPolicy(fence: Pick<MossFence, "policy" | "mossHome" | "t
  *  every OS: never a dot-folder, AppData or the MOSS home's way). Any other root above the temp folder is dropped. */
 export function windowsRoots(roots: readonly string[], o: {
   home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[]; excluded?: readonly string[];
+  /** The person's PATH folders (from the registry at this command), wherever they are: never a root themselves (a PATH
+   *  lookup isn't recursive, so a project folder inside one stays a root; the folder itself gets the standing deny). */
+  homePath?: readonly string[];
+  /** The person's tool homes, wherever they are: never a root, nor inside one (their subfolders run). */
+  toolHomes?: readonly string[];
+  /** Filled with the roots left out because they are, or lie in, one of `homePath` (for the session's note). */
+  onPath?: string[];
+  /** The run-later folders (`runLaterFolders`, with this computer's extras at the call site): never a root, nor inside
+   *  one. A root that holds one stays whole: the grant carries a standing deny on each that exists (`standingDenies`).
+   *  Default: the shared list without extras. */
+  runLater?: readonly string[];
+  /** `lstat` of one path (tests pass a fake): a root that is a link, or is reached through one, is dropped. */
+  lstat?: RootLstat;
   /** The session's own places (the MOSS home): never dropped by the cap. */
   keep?: readonly string[];
   /** Filled with the roots left out past `WIN_ROOTS_MAX`, for the command's note. */
@@ -184,6 +200,13 @@ export function windowsRoots(roots: readonly string[], o: {
   //    stay (`winUnder(r, o.temp)`), and the session's own places (`keep`).
   //  - The home can't be listed: no root at the home's top at all (fails closed; the protected list alone would guard
   //    only the hive files).
+  //  - No root is a run-later folder nor inside one (`runLater`: `.config\git`, `.config\fish`, `.vim`, the PowerShell
+  //    profiles' folders in Documents, …; the security reviewer's should-fix a). A root that holds one stays whole
+  //    (Documents is where a bot saves a file): its grant carries a standing deny for the sandbox group on each one
+  //    that exists, kept with the persistent root and gone when it is forgotten (`standingDenies`, at the grant); one
+  //    that doesn't exist yet is denied by name per command and put away after the run, as before.
+  //  - No root is a link or reached through one (`noLinkOnTheWay`, every part `lstat`ed; the security reviewer's should-fix
+  //    b): a junction at the home's top pointing at `.ssh` is dropped, not judged by where it leads.
   //  - At most `WIN_ROOTS_MAX` roots; the rest are left out and said (`dropped`).
   const list = o.list ?? realList;
   const top = list(o.home);
@@ -193,7 +216,17 @@ export function windowsRoots(roots: readonly string[], o: {
   const kept = out.filter((r) => !homeFiles.has(fold(r))
     && (!winUnder(r, appData) || own(r))
     && (top !== undefined || fold(win32.dirname(r)) !== fold(o.home) || own(r)));
-  const all = uniq(withoutCredentialHolders(kept, credentialPlaces(o.home, o.excluded ?? []), { list }));
+  //  - Lane PW: a folder of the person's PATH under their home (`homePath`) is never a write root nor inside one: a
+  //    command would plant a program there that the person, or the next command, runs. A root that holds one keeps it
+  //    write-denied by name (the bot sandbox's PATH folders, `hostPathFolders`).
+  const notOnPath = (r: string) => !(o.homePath ?? []).some((p) => fold(r) === fold(p)) && !(o.toolHomes ?? []).some((p) => winUnder(r, p));
+  o.onPath?.push(...uniq(kept.filter((r) => !notOnPath(r))));
+  const later = o.runLater ?? runLaterFolders(o.home);
+  const notLater = (r: string) => !later.some((f) => winUnder(r, f));
+  const all = uniq(withoutCredentialHolders(kept.filter(notOnPath), credentialPlaces(o.home, o.excluded ?? []), { list }))
+    // A volume's root (`D:\\`) is never a write root, whatever is on the PATH (the security reviewer's nit).
+    .filter((r) => win32.parse(r).root.replace(/[\\/]+$/, "").toLowerCase() !== win32.normalize(r).replace(/[\\/]+$/, "").toLowerCase())
+    .filter((r) => notOnPath(r) && notLater(r) && noLinkOnTheWay(r, o.lstat));
   const capped = capRoots(all, [o.temp, ...(o.keep ?? [])]);
   o.dropped?.push(...capped.dropped);
   return capped.roots;
@@ -391,16 +424,26 @@ export function winExecArgv(o: {
   return { argv };
 }
 
-/** The child's environment (rule 6): the principal's profile as its home, the run's temp folder, a fixed PATH. */
-export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string }): Record<string, string> {
+/** The variables `winChildEnv` sets itself: a tool home never overrides one. */
+const WIN_CHILD_FIXED_KEYS = new Set(["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "GIT_TEMPLATE_DIR", "LANG", "TERM", "CHERE_INVOKING", "CARGO_HOME"]);
+
+/** The child's environment (rule 6): the principal's profile as its home, the run's temp folder, a fixed PATH (then
+ *  the person's PATH and tool homes, `tools`). */
+export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string; tools?: ChildToolEnv }): Record<string, string> {
   const sys = o.systemRoot;
-  const path = [
+  const fixed = [
     ...(o.gitRoot ? [win32.join(o.gitRoot, "cmd"), win32.join(o.gitRoot, "mingw64", "bin"), win32.join(o.gitRoot, "usr", "bin")] : []),
     win32.join(sys, "System32"), sys, win32.join(sys, "System32", "Wbem"), win32.join(sys, "System32", "WindowsPowerShell", "v1.0"),
-  ].join(";");
+  ];
+  // Lane PW: the person's machine and user PATH after the fixed folders (`childToolEnv`: read from the registry at each
+  // command, never an entry in a write root), and only the tool homes, never another variable of theirs.
+  const tail = (o.tools?.path ?? []).filter((p) => !fixed.some((f) => fold(f) === fold(p)));
+  const path = [...fixed, ...tail].join(";");
+  const toolVars = Object.fromEntries(Object.entries(o.tools?.vars ?? {}).filter(([k]) => !WIN_CHILD_FIXED_KEYS.has(k.toUpperCase())));
   return {
+    ...toolVars,
     PATH: path,
-    PATHEXT: ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC;.PS1",
+    PATHEXT: o.tools?.pathext ?? ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC;.PS1",
     SystemRoot: sys, windir: sys, ComSpec: win32.join(sys, "System32", "cmd.exe"),
     HOME: o.profileRoot, USERPROFILE: o.profileRoot,
     APPDATA: win32.join(o.profileRoot, "AppData", "Roaming"), LOCALAPPDATA: win32.join(o.profileRoot, "AppData", "Local"),
@@ -410,6 +453,19 @@ export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: 
     // Git Bash: no login profile, no Windows paths rewritten into a command's arguments.
     CHERE_INVOKING: "1",
   };
+}
+
+/** Folders already named to a caller by `onPathNote`: once per session. */
+const onPathNoted = new Set<string>();
+/** The command's note when a folder it was to write in is, or lies in, one of the person's PATH folders or tool homes
+ *  (the security reviewer's should-fix 2: a scripts repo the person put on their PATH and opened in MOSS Code): which
+ *  folder, why, and that the file tools still can; once per session and folder, under the home or anywhere else. */
+export function onPathNote(caller: string, folders: readonly string[], home: string): string | null {
+  const fresh = folders.filter((f) => !onPathNoted.has(`${caller}|${fold(f)}`));
+  if (fresh.length === 0) return null;
+  for (const f of fresh) onPathNoted.add(`${caller}|${fold(f)}`);
+  const named = fresh.slice(0, 5).map((d) => (d.toLowerCase().startsWith(`${home.toLowerCase()}\\`) ? `~\\${d.slice(home.length + 1)}` : d)).join(", ");
+  return `moss: ${named}${fresh.length > 5 ? ", …" : ""} ${fresh.length === 1 ? "is" : "are"} on your PATH or hold${fresh.length === 1 ? "s" : ""} a tool's own files (what your shells run by name), so commands may not write there (a global install puts programs where your shells find them); to run one such command, ask to run that one command outside the sandbox; a file tool's change there asks you each time.\n`;
 }
 
 /** What the Windows leg needs from the machine; `windowsDeps` gives the real ones (tests pass fakes). */
@@ -638,11 +694,14 @@ export function parseProfileExclusions(stdout: string): string[] {
 /** A command's plan while it runs (rule 3b): its caller, every folder its grants open to the sandbox group (its read
  *  grants AND its write roots: a root's group entry is srt-win's `MODIFY_NO_FDC`, read included), its literal read
  *  denies. */
-interface PlanInFlight { readonly caller: string; readonly opens: readonly string[]; readonly denyRead: readonly string[] }
+interface PlanInFlight { readonly caller: string; readonly opens: readonly string[]; readonly denyRead: readonly string[]; readonly roots?: readonly string[] }
 const plansInFlight = new Set<PlanInFlight>();
 /** The folders the commands in flight open, every spawner of this process (a Windows peer folder's forget waits while one
  *  names its root: peer-roots-windows.ts). */
 export function openedInFlight(): string[] { return [...plansInFlight].flatMap((p) => [...p.opens]); }
+/** The WRITE roots the commands in flight were granted, every spawner of this process: what a forget of the person's
+ *  roots leaves alone (a read grant, the home itself for a bot, keeps its own entries whatever a root's forget takes). */
+function rootsInFlight(): string[] { return [...plansInFlight].flatMap((p) => [...(p.roots ?? [])]); }
 /** Told each time a command's write roots are granted, with its caller (a Windows peer folder's record: a peer-only root
  *  a local session grants too is never forgotten). */
 export const rootGrantListeners = new Set<(roots: readonly string[], caller: Caller) => void>();
@@ -650,6 +709,152 @@ export const rootGrantListeners = new Set<(roots: readonly string[], caller: Cal
  *  --persistent`): its group entry, read included, stays after the command and the daemon, so a later command of
  *  another caller whose plan denies a folder above it stamps that root by name (`strayRoots`). */
 const grantedRoots = new Map<string, string>();
+/** The persistent roots THIS process granted in the person's folders (the home, outside the MOSS home and the temp
+ *  folder; a peer's calls are left to their own record, peer-roots-windows.ts), with the launcher that granted each,
+ *  and each caller's CURRENT roots (what its last command's plan named). The security reviewer's should-fix c on the
+ *  fully automatic level: a persistent root's group entry outlives the command and the engine, and at that level the
+ *  roots are the person's own folders. So they are forgotten (`acl forget`), never between two commands that both use
+ *  one (a session's ten commands in a row grant each root once):
+ *  - at the engine's start, whatever an earlier engine process OF THIS MOSS HOME left (a crash): each root in its record
+ *    (`<moss home>\\run\\win-roots.json`, written before each grant), one `acl forget` each, before the first grant
+ *    (`forgetWindowsRootsAtStart`); never another MOSS home's (a development and a release engine on one account),
+ *    whose commands may be running (`acl forget --all` is `sandbox remove`'s alone);
+ *  - at the engine's stop, every one; when this computer's level is lowered, every one; when a session ends, the ones
+ *    no other caller's current plan names (`forgetWindowsRoots`, `windowsSessionEnded`);
+ *  - after a command, a root that caller's earlier plan named and its new one doesn't (its own level lowered, a folder
+ *    gone), when no other caller's current plan names it.
+ *  Forgets run BEHIND the commands: none is ever waited for by a command but one of its own roots' (it is then granted
+ *  again), and a root a command in flight opens is never forgotten. The cost: a forgotten root's next grant is its
+ *  first again, which walks its tree (0.3 to 14 s for a populated home's roots at fully automatic on the runner; about
+ *  21 s for a 10k-file tree, 34 s for 100k): once per engine start, level raise or new session after the last one
+ *  using it ended. */
+interface RootHere { readonly path: string; readonly mossHome: string; readonly deps: Pick<WinFencedDeps, "launcher" | "exec"> }
+/** This MOSS home's record of the person's-folder roots its engines granted, written BEFORE each grant (so a crash's are
+ *  in it) and pruned as each is forgotten: what `forgetWindowsRootsAtStart` forgets, and nothing else. */
+export function windowsRootsRecordPath(mossHome: string): string { return join(mossHome, "run", "win-roots.json"); }
+export function readRootsRecord(mossHome: string): string[] {
+  try {
+    const file = windowsRootsRecordPath(mossHome);
+    const st = lstatSync(file);
+    if (!st.isFile() || st.size > 1_000_000) return [];
+    const j = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown; roots?: unknown };
+    return j.version === 1 && Array.isArray(j.roots) ? j.roots.filter((x): x is string => typeof x === "string" && win32.isAbsolute(x)) : [];
+  } catch { return []; }
+}
+/** Adds and removes roots in the record (a temporary name, then a rename); false when it can't be written. */
+export function writeRootsRecord(mossHome: string, add: readonly string[], remove: readonly string[] = []): boolean {
+  const now = readRootsRecord(mossHome);
+  const gone = new Set(remove.map(fold));
+  const next = now.filter((x) => !gone.has(fold(x)));
+  for (const a of add) if (!gone.has(fold(a)) && !next.some((x) => fold(x) === fold(a))) next.push(a);
+  if (next.length === now.length && next.every((x, i) => x === now[i])) return true;
+  const file = windowsRootsRecordPath(mossHome);
+  const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(tmp, `${JSON.stringify({ version: 1, roots: next })}\n`, { flag: "wx" });
+    renameSync(tmp, file);
+    return true;
+  } catch { try { rmSync(tmp, { force: true }); } catch { /* gone */ } return false; }
+}
+/** Roots a forget left because a command in flight opened them: forgotten when a command ends (the reviewer's nit). */
+const deferredForgets = new Set<string>();
+const rootsHere = new Map<string, RootHere>();
+const currentRootsOf = new Map<string, Set<string>>();
+/** The forgets running now, by root: a command that grants one of these waits for it (its own root), no other. */
+const forgetting = new Map<string, Promise<boolean>>();
+/** How many times each root got its FIRST grant in this process (not a persistent root when it was granted): tests. */
+const firstGrants = new Map<string, number>();
+export function windowsFirstGrants(): ReadonlyMap<string, number> { return firstGrants; }
+/** Resolves once every grant, revoke and forget this process started has ended (tests: srt-win's list read after it). */
+export async function windowsGrantsSettled(): Promise<void> {
+  await grantsInTurn(async () => {});
+  await Promise.all([...forgetting.values()]);
+}
+/** The roots this process granted that are still to be forgotten (tests and the log). */
+export function windowsRootsHere(): string[] { return [...rootsHere.values()].map((x) => x.path); }
+/** Starts the forget of each of `keys` that this process granted, no caller's current plan names, no command in flight
+ *  opens and no forget runs on already, all in this one synchronous step (a command adds its flight and looks for its
+ *  roots' forgets in one too: either it waits for this forget, or this forget sees its flight and leaves the root).
+ *  Resolves when the ones started end. */
+function forgetBehind(keys: Iterable<string>, log?: (line: string) => void): Promise<unknown> {
+  const named = new Set<string>();
+  for (const set of currentRootsOf.values()) for (const k of set) named.add(k);
+  const open = rootsInFlight();
+  const started: Promise<boolean>[] = [];
+  for (const key of keys) {
+    const x = rootsHere.get(key);
+    if (x === undefined || named.has(key)) { deferredForgets.delete(key); continue; }
+    if (forgetting.has(key)) continue;
+    if (open.some((p) => winUnder(p, x.path) || winUnder(x.path, p))) { deferredForgets.add(key); continue; }
+    deferredForgets.delete(key);
+    const p = (async () => {
+      let r: { code: number; stdout: string; stderr: string };
+      try { r = await x.deps.exec([x.deps.launcher, "acl", "forget", "--json", x.path], { timeoutMs: 600_000 }); }
+      catch (e) { r = { code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }; }
+      if (!forgetDone(r, x.path)) {
+        log?.(`[win-fence] the write grant on ${x.path} couldn't be taken back (srt-win acl forget exited ${r.code}); tried again at the stop`);
+        return false;
+      }
+      rootsHere.delete(key);
+      grantedRoots.delete(key);
+      writeRootsRecord(x.mossHome, [], [x.path]);
+      return true;
+    })().finally(() => { forgetting.delete(key); });
+    forgetting.set(key, p);
+    started.push(p);
+  }
+  return Promise.all(started);
+}
+/** At the engine's stop ("stop", waiting at most `waitMs`) or when this computer's level is lowered ("lowered", not
+ *  waited for): every root this process granted in the person's folders is forgotten, but one a command in flight
+ *  opens (every caller's next command draws and grants again what its level gives). What is left is returned and said. */
+export async function forgetWindowsRoots(why: "stop" | "lowered", o: { log?: (line: string) => void; waitMs?: number } = {}): Promise<string[]> {
+  currentRootsOf.clear();
+  if (rootsHere.size === 0) return [];
+  const pass = forgetBehind([...rootsHere.keys()], o.log);
+  if (why === "lowered") { void pass.then(() => { if (rootsHere.size > 0) o.log?.(`[win-fence] ${rootsHere.size} write grant(s) left in place at the level's drop (a command running, or srt-win not confirming)`); }); return windowsRootsHere(); }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<void>((done) => { timer = setTimeout(done, o.waitMs ?? 60_000); });
+  await Promise.race([pass, over]).finally(() => clearTimeout(timer));
+  const still = windowsRootsHere();
+  if (still.length > 0) o.log?.(`[win-fence] ${still.length} write grant(s) of this engine's commands left in place at its stop: ${still.slice(0, 5).join(", ")}${still.length > 5 ? ", …" : ""}`);
+  return still;
+}
+/** A session ended: the roots its current plan named that no other caller's names are forgotten, behind. */
+export function windowsSessionEnded(sessionId: string, log?: (line: string) => void): void {
+  const key = `session:${sessionId}`;
+  const had = currentRootsOf.get(key);
+  if (had === undefined) return;
+  currentRootsOf.delete(key);
+  void forgetBehind(had, log);
+}
+/** At the engine's start, before its first grant (in turn with the grants: the first command waits for it): the roots
+ *  this MOSS home's record names (an earlier engine process of it left them: a crash, a stop out of time) are forgotten
+ *  one by one (`acl forget --json <path>`), and each confirmed leaves the record. Never another MOSS home's roots: a
+ *  second engine on the account keeps its running command's writes (the Windows reviewer's should-fix 1). A root a
+ *  command of this process opens is left (none at a real start). Returns what was forgotten and what was left. */
+export function forgetWindowsRootsAtStart(deps: Pick<WinFencedDeps, "launcher" | "exec">, mossHome: string, log?: (line: string) => void): Promise<{ forgotten: string[]; left: string[] }> {
+  return grantsInTurn(async () => {
+    const forgotten: string[] = [];
+    const left: string[] = [];
+    const open = rootsInFlight();
+    for (const path of readRootsRecord(mossHome)) {
+      if (open.some((p) => winUnder(p, path) || winUnder(path, p))) { left.push(path); continue; }
+      let r: { code: number; stdout: string; stderr: string };
+      try { r = await deps.exec([deps.launcher, "acl", "forget", "--json", path], { timeoutMs: 600_000 }); }
+      catch (e) { r = { code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }; }
+      if (!forgetDone(r, path)) { left.push(path); continue; }
+      forgotten.push(path);
+      rootsHere.delete(fold(path));
+      grantedRoots.delete(fold(path));
+      for (const set of currentRootsOf.values()) set.delete(fold(path));
+    }
+    writeRootsRecord(mossHome, [], forgotten);
+    if (left.length > 0) log?.(`[win-fence] ${left.length} write grant(s) an earlier engine of this MOSS home left couldn't be taken back at the start: ${left.slice(0, 5).join(", ")}`);
+    return { forgotten, left };
+  });
+}
 /** Rule 3c across a restart (the WS4 reviewer's item 2): srt-win keeps the roots it granted for this user (`user status`,
  *  `persistent_grants.roots`, and `pending` for an absent volume) after the engine that granted them is gone, so the
  *  record is seeded from that list once per process and launcher, before any command's plan is drawn. A seed that
@@ -1065,9 +1270,40 @@ export function winFencedSpawner(o: {
           const st = await deps.exec([deps.launcher, "profile", "status"], { timeoutMs: 30_000 });
           return st.code === 0 ? parseProfileExclusions(st.stdout) : [];
         })() : [];
+        // Lane PW: the person's machine and user environment (the command's PATH and tool homes, and the PATH folders
+        // under the home that are never roots): one awaited read shared by this draw and the child (`personEnvNow`, the
+        // Windows reviewer's should-fix 3), its time said with the command's phases.
+        const regAt = Date.now();
+        const person = await personEnvNow({ systemRoot: deps.systemRoot, home: fence.home, log: (line) => console.error(line) });
+        phases.push(`registry ${Date.now() - regAt} ms${person.cached ? " (shared)" : ""}`);
+        const personEnv = person.env;
+        const personPath = personEnv === null ? [] : personPathFolders(personEnv, { exists: person.exists });
+        // JUDGING only (never the child's PATH): the registry unread, the engine's own Path stands in, so a PATH folder
+        // at the home's top still never becomes a root (the reviewer's should-fix 2).
+        const judgedPath = personEnv === null ? enginePathFolders() : personPath;
+        // Every one of the person's PATH folders (the machine's too) and tool homes, WHEREVER it is (the security reviewer's
+        // should-fix: `D:\\dev\\tools\\bin` on the Path inside a project root `D:\\dev`): never a root nor inside one, and a
+        // standing deny when a root holds it. Never one at or above the home, the MOSS home or the temp folder, nor a
+        // volume's root: those would hold every root.
+        const sane = (f: string) => win32.dirname(f) !== f && ![fence.home, fence.mossHome, fence.temp].some((x) => winUnder(x, f));
+        const pathNever = uniq(judgedPath).filter(sane);
+        const toolNever = toolHomeFolders(personEnv, fence.home, { exists: person.exists, anywhere: true }).filter(sane);
+        const neverRoots = uniq([...pathNever, ...toolNever]);
+        // A root granted before it was known to be one of them (a late read, a variable set since) is no one's root now:
+        // out of every caller's current plan, and forgotten at once (behind any command still in it).
+        const isNever = (p: string) => neverRoots.some((n) => winUnder(p, n));
+        const nowNever = [...rootsHere.entries()].filter(([, x]) => isNever(x.path)).map(([k]) => k);
+        if (nowNever.length > 0) {
+          for (const set of currentRootsOf.values()) for (const k of nowNever) set.delete(k);
+          void forgetBehind(nowNever, (line) => console.error(line));
+        }
+        const onPathRoots: string[] = [];
         const droppedRoots: string[] = [];
-        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots,
-          homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: [] }),
+        // This computer's extras only on Windows itself (layout.ts `extrasHere`: a test elsewhere has none).
+        const runLater = runLaterFolders(fence.home, process.platform === "win32" ? runLaterExtras("windows", fence.home) : {});
+        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: pathNever, toolHomes: toolNever, onPath: onPathRoots,
+          runLater,
+          homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: judgedPath }),
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
           // granted, existing or not).
           excluded: [...profileExcludeCandidates(fence), ...inForce] });
@@ -1076,8 +1312,17 @@ export function winFencedSpawner(o: {
         for (const root of plan.writeRoots) {
           if (winUnder(root, fence.mossHome)) { try { mkdirSync(root, { recursive: true }); } catch { /* the grant below reports it */ } }
         }
-        const roots = plan.writeRoots.filter((p) => existsSync(p));
+        // Each root `lstat`ed again just before its grant (the folders made above included): a link put in since the draw
+        // is no root (should-fix b).
+        const roots = plan.writeRoots.filter((p) => existsSync(p) && noLinkOnTheWay(p));
         const grantPlan = { ...plan, writeRoots: roots };
+        // The standing denies (should-fix a, and the reviewer's should-fix 2): the run-later folders, the person's PATH
+        // folders and tool homes, each that exists under a root (`~\\projA\\node_modules\\.bin` on the Path with `~\\projA` a root).
+        const standing = standingDenies(roots, [...runLater, ...neverRoots]);
+        // Should-fix c / the reviewer's should-fix 1: the person's-folder roots go into this MOSS home's record before they
+        // are granted, so a crash's are forgotten by its next start. A peer's calls keep their own record.
+        const personRoot = (x: string) => winUnder(x, fence.home) && !winUnder(x, fence.mossHome) && !winUnder(x, fence.temp);
+        if (r.who.caller.kind !== "peer") writeRootsRecord(fence.mossHome, roots.filter(personRoot));
         const temp = r.env.TMPDIR !== undefined && roots.some((x) => winUnder(r.env.TMPDIR!, x)) ? r.env.TMPDIR : sessionTemp;
         // Rule 6: the command's home is a folder of its own inside its temp folder, made now and removed after it,
         // so what a tool keeps in its home (a git config, a cache) goes with the command too.
@@ -1105,13 +1350,17 @@ export function winFencedSpawner(o: {
         const literalDenies = plan.denyRead.filter((d) => !GLOB.test(d));
         const stray = strayRoots(grantedRoots.values(), literalDenies, own);
         // Only what is granted opens anything: the roots that exist (a missing one isn't granted) and the read grants.
-        flight = { caller: callerKey(r.who.caller), opens: uniq([...roots, ...plan.readGrants]), denyRead: [...literalDenies, ...stray] };
+        flight = { caller: callerKey(r.who.caller), opens: uniq([...roots, ...plan.readGrants]), denyRead: [...literalDenies, ...stray], roots };
         const waitUntil = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
         while ([...plansInFlight].some((y) => grantsConflict(flight!, y))) {
           if (Date.now() >= waitUntil) return refuse("another session's command holds read grants this one may not share; try again when it ends");
           await Bun.sleep(deps.leasePollMs ?? 250);
         }
         plansInFlight.add(flight);
+        // Should-fix c: a forget running on one of this command's own roots (and only those) is waited for; looked up in
+        // the same step the flight is added, so a forget started later sees the flight and leaves the root.
+        const ownForgets = roots.map((x) => forgetting.get(fold(x))).filter((p): p is Promise<boolean> => p !== undefined);
+        if (ownForgets.length > 0) await Promise.all(ownForgets);
         const installed = await installedSandboxSid();
         if (installed === null) return refuse("the launcher reports no installed sandbox user; run `moss-core sandbox setup` again");
         const grantSid = installed;
@@ -1132,7 +1381,9 @@ export function winFencedSpawner(o: {
           grant = await grantsInTurn(() => {
             heldGrants.inFlight++;
             return deps.exec(sessionGrantArgs({ launcher: deps.launcher, sid: grantSid, holderPid: process.pid }), {
-              stdin: sessionGrantInput({ read: grantPlan.readGrants.filter((g) => !roots.some((x) => winUnder(g, x))), write: roots }), timeoutMs: 600_000,
+              // Should-fix a: every run-later folder that exists under a root is denied for the sandbox group by the
+              // persistent grant itself, kept with the root (a process that outlives its command still meets it).
+              stdin: sessionGrantInput({ read: grantPlan.readGrants.filter((g) => !roots.some((x) => winUnder(g, x))), write: roots, ...(standing.length > 0 ? { denyWrite: standing } : {}) }), timeoutMs: 600_000,
             });
           });
           if (!profileBusy(grant) || Date.now() >= busyUntil) break;
@@ -1154,7 +1405,20 @@ export function winFencedSpawner(o: {
         try {
           mark("grant");
           if (grant.code !== 0) return refuse(`srt-win acl grant exited ${grant.code}: ${(grant.stderr || grant.stdout).trim().slice(0, 400)}`);
+          for (const x of roots) { if (!grantedRoots.has(fold(x))) firstGrants.set(fold(x), (firstGrants.get(fold(x)) ?? 0) + 1); }
           for (const x of roots) grantedRoots.set(fold(x), x);
+          // Should-fix c: this caller's current roots; a root its earlier plan named and this one doesn't is forgotten,
+          // behind, when no other caller's current plan names it.
+          if (r.who.caller.kind !== "peer") {
+            // The person's folders: in the home, outside the MOSS home and the temp folder (the sessions' own folders there
+            // are MOSS's).
+            for (const x of roots) if (personRoot(x)) rootsHere.set(fold(x), { path: x, mossHome: fence.mossHome, deps });
+            const key = callerKey(r.who.caller);
+            const earlier = currentRootsOf.get(key);
+            const now = new Set(roots.map(fold));
+            currentRootsOf.set(key, now);
+            if (earlier !== undefined) void forgetBehind([...earlier].filter((k) => !now.has(k)), (line) => console.error(line));
+          }
           for (const l of rootGrantListeners) { try { l(roots, r.who.caller); } catch { /* a listener never fails the command */ } }
           // Rule 4: what exists of the fenced set, stamped for this command; past a root's walk budget, the folders it
           // didn't read are denied whole (`existingDeniesOf`). And rule 3c's stray roots, by name.
@@ -1180,7 +1444,7 @@ export function winFencedSpawner(o: {
             if (!there && missingFenced.size < 2_000) missingFenced.set(d, false);
           }
           const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
-          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template });
+          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots, exists: person.exists }) });
           // An account an earlier command of was cut off (a stop, a time limit, the daemon ending, the launcher crashing: its journal is
           // still there) is READ, and healed only if an explicit deny for it is found (`healPoolAccount`), while this command holds its
           // lease and before anything is stamped for this one; not healed, the account is out of the pool for this engine run.
@@ -1321,7 +1585,7 @@ export function winFencedSpawner(o: {
           }
           const after = gitPlaces(beltRoots);
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
-          const notes = [readNote === null ? null : `moss: ${readNote}\n`, droppedRootsNoteWin(droppedRoots, fence.home),
+          const notes = [readNote === null ? null : `moss: ${readNote}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
             homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), revertPlantedGitKeys(configBefore), quarantineHooks(hooksBefore, after.hooks, fence.mossHome), quarantineWin(missingFenced, fence.mossHome),
             quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome)].filter((n): n is string => n !== null);
           mark("belt");
@@ -1339,6 +1603,8 @@ export function winFencedSpawner(o: {
         }
       } finally {
         if (flight !== null) plansInFlight.delete(flight);
+        // Roots a forget left because this command (or another) opened them: tried again now that it ended.
+        if (deferredForgets.size > 0) { const keys = [...deferredForgets]; void forgetBehind(keys, (line) => console.error(line)); }
         lease.release();
         if (runHome !== null) { try { rmSync(runHome, { recursive: true, force: true }); } catch { /* best effort: it is in the command's own temp */ } }
         // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM).

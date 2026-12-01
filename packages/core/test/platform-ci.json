@@ -41,6 +41,7 @@
     "test/fence/win-fenced.e2e.test.ts": "the Windows fence end to end (real pool principals through srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the windows-fence workflow's jobs set after sandbox setup",
     "test/fence/win-no-placeholders.e2e.test.ts": "srt-win patch 0006 on a real account (no placeholder folders in the home): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-automatic-level.e2e.test.ts": "a bot's Bash at the fully automatic level on Windows (real pool principals through srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
+    "test/fence/win-path.e2e.test.ts": "facts on a fenced command's PATH on Windows (real pool principals through srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-peer-folder-probe.e2e.test.ts": "the Windows peer folder's probe (NTFS file identity, links, a pool account's writes, the quarantine): Windows only, with MOSS_WIN_PEER_PROBE=1, which the win-peer-probe job sets after sandbox setup",
     "test/ipc/session-set-model-review.test.ts": "one live model-convergence case runs only with its env, on every OS",
     "test/platform/win-job.test.ts": "Windows' job objects: Windows only",
@@ -52,6 +53,9 @@
   "darwinGateAllowed": {
     "src/registry/tests/remove-busy.test.ts": "\"darwin\" is the platform argument of the retry and removal functions (which errno codes count as busy per OS), not a gate; its gates skip on win32 only",
     "src/agents/tests/sandbox-writers.test.ts": "\"darwin\" picks the OS each rendering is written for (`OS`), not a gate; its gates skip on win32 only",
-    "test/lock.test.ts": "\"darwin\" is classifyLockFailure's platform argument (the errno table per OS), not a gate"
+    "test/lock.test.ts": "\"darwin\" is classifyLockFailure's platform argument (the errno table per OS), not a gate",
+    "test/approvals/held-folders.test.ts": "\"darwin\" picks the OS the held folders are drawn for (macos or linux), not a gate; its gates skip on win32 only, and one case-folded expectation (BIN/x) is asserted on macOS alone, where the disk folds case",
+    "test/approvals/path-held.test.ts": "\"darwin\" picks the OS the broker judges for (macos or linux), not a gate; its gates skip on win32 only",
+    "test/login-shell-tool-homes.test.ts": "\"darwin\" picks the OS the held folders and the drawn sandbox are for (macos or linux), not a gate; its gates skip on win32 (and the runner rows off CI) only"
   }
 }

@@ -122,7 +122,7 @@ jobs:
       - *install
       - *daemon
       - name: Set up, run the fenced suite as the user's task, remove
-        timeout-minutes: 130
+        timeout-minutes: 130  # lane PW: the user's task runs the PATH proof (npm, cargo, go builds, the roots' rows) before the suite
         run: scripts/ci/windows-fence/standard-user.ps1 -Pass session0
 
 
