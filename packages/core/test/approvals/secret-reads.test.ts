@@ -144,6 +144,17 @@ describe("NuGet's user config on macOS and Linux: denied only when it holds a cr
     expect(nugetConfigHoldsCredentials(f)).toBe(true);
     writeFileSync(f, `<configuration><apikeys><add key="https://x/v3" value="k" /></apikeys></configuration>`);
     expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    // The raw text, case-insensitively (the security reviewer's refinement): a password key alone, a proxy password, a
+    // feed URL with a user and password; a URL with an @ only after its path is not one.
+    for (const [text, holds] of [
+      [`<add key="CLEARTEXTPASSWORD" value="p" />`, true], [`<add key="http_proxy.password" value="p" />`, true],
+      [`<add key="feed" value="https://user:pw@feed.example/v3/index.json" />`, true], [`<add key="feed" value="https://feed.example/v3/@scope/index.json" />`, false],
+    ] as const) { writeFileSync(f, `<configuration>${text}</configuration>`); expect([text, nugetConfigHoldsCredentials(f)]).toEqual([text, holds]); }
+    // Read again when it changes (its stamp), not from what was seen before.
+    writeFileSync(f, "<configuration><packageSources /></configuration>");
+    expect(nugetConfigHoldsCredentials(f)).toBe(false);
+    writeFileSync(f, "<configuration><packageSources /><apikeys /></configuration>");
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
     // Huge: fails closed without reading it.
     writeFileSync(f, `<configuration>${" ".repeat(1_100_000)}</configuration>`);
     expect(nugetConfigHoldsCredentials(f)).toBe(true);

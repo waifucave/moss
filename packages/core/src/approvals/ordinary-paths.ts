@@ -97,13 +97,15 @@ export function pathClass(path: string, o: OrdinaryPathsOptions): PathClass {
 
 /** A file tool's change in one of the person's held folders (the coordinator's ruling on the security reviewer's finding,
  *  every OS): a card at EVERY level, fully automatic included, never an "always", refused where nobody can answer. */
-export interface HeldFolder { readonly path: string; readonly folder: string; readonly kind: "path" | "tool" }
+export interface HeldFolder { readonly path: string; readonly folder: string; readonly kind: "path" | "tool" | "unplaced" }
 /** The held folder `path` changes, if any: one of the person's PATH folders when `path` is that folder or directly in
  *  it (a PATH lookup isn't recursive: `D:\\dev\\app\\x` under a PATH entry `D:\\dev` runs nothing by name), or one of
  *  their tool homes when `path` is at or anywhere inside it (rustup's toolchains, a JDK, an SDK: their subfolders run). */
 export function heldFolderOf(path: string, o: { os: Os; pathFolders?: readonly string[]; toolHomes?: readonly string[] }): HeldFolder | undefined {
   const p = names(path, o.os);
-  if (p === null) return undefined;
+  // A path MOSS can't place (not absolute, or still naming `..` or `.`: an agent's request can carry one raw) is held:
+  // where it lands can't be told, as `pathClass` calls it review.
+  if (p === null) return { path, folder: path, kind: "unplaced" };
   for (const f of o.pathFolders ?? []) {
     const folder = names(f, o.os);
     if (folder === null || folder.length < 2) continue; // a volume's root is never one

@@ -974,20 +974,29 @@ export interface SecretPlace {
 }
 
 /** Whether a NuGet user config holds a credential (the coordinator's ruling, macOS and Linux, where the .NET SDK writes
- *  one with none in it at first run, and a flat deny would break every `dotnet restore`): a `packageSourceCredentials`
- *  or an `apikeys` element, the only two places NuGet keeps them. Fails closed: a file the engine can't read, that
- *  isn't a plain file, or is over 1 MB counts as holding one. No file: none. */
+ *  one with none in it at first run, and a flat deny would break every `dotnet restore`), by its RAW text,
+ *  case-insensitively, no XML parsing (the security reviewer's refinement): `packageSourceCredentials`, `apikeys`,
+ *  `ClearTextPassword`, `http_proxy.password`, or a `://` with an `@` before the next `/` (a feed's URL carrying a user
+ *  and password). Fails closed: a file the engine can't read, that isn't a plain file, or is over 1 MB counts as holding
+ *  one. No file: none. Read again only when its stamp (size, change time, file id) changed. */
+const nugetSeen = new Map<string, { stamp: string; holds: boolean }>();
 export function nugetConfigHoldsCredentials(path: string): boolean {
+  let stamp: string;
   let size: number;
   try {
     const st = lstatSync(path);
     if (!st.isFile()) return true;
     size = st.size;
-  } catch (e) { return (e as NodeJS.ErrnoException).code !== "ENOENT"; }
+    stamp = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+  } catch (e) { nugetSeen.delete(path); return (e as NodeJS.ErrnoException).code !== "ENOENT"; }
   if (size > 1_000_000) return true;
+  const seen = nugetSeen.get(path);
+  if (seen?.stamp === stamp) return seen.holds;
   let text: string;
   try { text = readFileSync(path, "utf8"); } catch { return true; }
-  return /<\s*(?:packageSourceCredentials|apikeys)[\s/>]/i.test(text);
+  const holds = /packageSourceCredentials|apikeys|ClearTextPassword|http_proxy\.password|:\/\/[^/]*@/i.test(text);
+  nugetSeen.set(path, { stamp, holds });
+  return holds;
 }
 
 const CREDENTIAL_CLASS: Readonly<Record<string, SecretClass>> = {

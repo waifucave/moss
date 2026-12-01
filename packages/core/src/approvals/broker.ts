@@ -144,7 +144,9 @@ export const RESOLVED_KEEP_MAX = 2_000;
 export function heldReason(h: HeldFolder): string {
   return h.kind === "path"
     ? `${h.folder} is a folder your shells run programs from by name (it is on your PATH). This changes ${h.path}.`
-    : `${h.folder} holds a tool's own programs and files (your shells and builds run them). This changes ${h.path}.`;
+    : h.kind === "tool"
+      ? `${h.folder} holds a tool's own programs and files (your shells and builds run them). This changes ${h.path}.`
+      : `MOSS can't tell where ${h.path} is (it isn't a plain full path), so it can't tell whether your shells run programs from there.`;
 }
 
 export class MossApprovalBroker implements ApprovalBroker {
@@ -367,7 +369,11 @@ export class MossApprovalBroker implements ApprovalBroker {
     if (writesRunLater(req, this.#fence)) return { allowed: false, by: "fence" }; // rule 3: no bot or agent writes there
     // A file change in one of the person's PATH folders or tool homes (what their shells run by name): a card at every
     // level, fully automatic included; refused where nobody can answer (only a turn the user started may ask, as for a
-    // command outside the sandbox). The run-later names inside such a folder stay refused above.
+    // command outside the sandbox). The run-later names inside such a folder stay refused above. "The user started it"
+    // is the request's origin: a bot's runtime subagent carries its conversation's turn origin, and an agent's request
+    // its driver's current one, so inside a turn the person started both get the card; a request whose own origin is a
+    // subagent's or a task notification's (`agent`, `task-notification`) is refused, not carded, even when a turn the
+    // person started is open: nobody answers in that turn's name.
     if (this.#held(req) !== undefined) return isUserTurn(req.origin) ? undefined : { allowed: false, by: "held" };
     if (bound) return undefined; // rule 9: the card is the proof, whatever a rule, the level or the reviewer would say
     if (req.paths?.length && this.#fence) { // rule 3

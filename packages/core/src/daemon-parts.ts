@@ -52,6 +52,9 @@ import { cloudInit, imageDownloads, type Download } from "./computers/image";
 import { realpathSync } from "node:fs";
 import { envToolHomes, heldFolderOfAny, pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { latestPersonToolHomes, TOOL_HOME_VARS } from "./fence/win-tool-env";
+import { FIXED_PATH_FOLDERS } from "./fence/sandbox-settings";
+import { HOME_PATH_FOLDERS } from "./contracts/fence";
+import { join as joinPath } from "node:path";
 import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
 import { fileRuleStore } from "./approvals/rule-store";
@@ -521,7 +524,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           const os = hostOs();
           const home = realOrSelf(input.userHome);
           const toolHomes = (os === "windows" ? latestPersonToolHomes(home) : undefined) ?? envToolHomes(os, home, process.env, TOOL_HOME_VARS);
-          return heldFolderOfAny(paths, { os, pathFolders: hostPathFolders(os).map((f) => realOrSelf(f)), toolHomes: toolHomes.map((f) => realOrSelf(f)) });
+          // macOS and Linux: the fixed folders and the home's own PATH folders the shell side holds too, whatever the
+          // engine's own PATH says (one started by launchd, systemd or the app has a minimal one).
+          const fixed = os === "windows" ? [] : [...FIXED_PATH_FOLDERS, ...HOME_PATH_FOLDERS.map((rel) => joinPath(home, ...rel.split("/")))];
+          return heldFolderOfAny(paths, { os, pathFolders: [...hostPathFolders(os), ...fixed].map((f) => realOrSelf(f)), toolHomes: toolHomes.map((f) => realOrSelf(f)) });
         },
         reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`)),
         log: (line) => log(`[approvals] ${line}`),
