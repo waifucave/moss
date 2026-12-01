@@ -2574,7 +2574,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // The owner-SID check (Addendum 9): the principal's description must name this user.
         let owned: boolean | null = null;
         if (base.user?.exists === true) {
-          const desc = await runS([...getDescriptionArgs(slot.principal)]);
+          // Get-LocalUser loads a PowerShell module: the first starts on a cold runner took over 30 s (run 46571085479), so this child gets 90 s.
+          const desc = await run([...getDescriptionArgs(slot.principal)], 90_000);
           owned = desc.code === 0 ? descriptionMatches(desc.out, ownerSid) : null; // a query that failed or timed out is not "another user's"
         }
         // The profile check (brief item 7): resolved by SID; a temporary one fails closed. None is ready (the reset
