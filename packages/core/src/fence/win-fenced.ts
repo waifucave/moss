@@ -69,6 +69,7 @@ import {
   sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
 } from "./win-sandbox";
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, realList, withoutCredentialHolders, type CredentialRootsOptions } from "./win-credential-roots";
+import { childToolEnv, homePathFolders, personPathFolders, readPersonEnv, type ChildToolEnv } from "./win-tool-env";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -160,6 +161,8 @@ export function planFromPolicy(fence: Pick<MossFence, "policy" | "mossHome" | "t
  *  every OS: never a dot-folder, AppData or the MOSS home's way). Any other root above the temp folder is dropped. */
 export function windowsRoots(roots: readonly string[], o: {
   home: string; temp: string; sessionTemp: string; homeFolders: () => readonly string[]; excluded?: readonly string[];
+  /** The person's PATH folders under their home (from the registry at this command): never a root, nor inside one. */
+  homePath?: readonly string[];
   /** The session's own places (the MOSS home): never dropped by the cap. */
   keep?: readonly string[];
   /** Filled with the roots left out past `WIN_ROOTS_MAX`, for the command's note. */
@@ -193,7 +196,11 @@ export function windowsRoots(roots: readonly string[], o: {
   const kept = out.filter((r) => !homeFiles.has(fold(r))
     && (!winUnder(r, appData) || own(r))
     && (top !== undefined || fold(win32.dirname(r)) !== fold(o.home) || own(r)));
-  const all = uniq(withoutCredentialHolders(kept, credentialPlaces(o.home, o.excluded ?? []), { list }));
+  //  - Lane PW: a folder of the person's PATH under their home (`homePath`) is never a write root nor inside one: a
+  //    command would plant a program there that the person, or the next command, runs. A root that holds one keeps it
+  //    write-denied by name (the bot sandbox's PATH folders, `hostPathFolders`).
+  const notOnPath = (r: string) => !(o.homePath ?? []).some((p) => winUnder(r, p));
+  const all = uniq(withoutCredentialHolders(kept.filter(notOnPath), credentialPlaces(o.home, o.excluded ?? []), { list })).filter(notOnPath);
   const capped = capRoots(all, [o.temp, ...(o.keep ?? [])]);
   o.dropped?.push(...capped.dropped);
   return capped.roots;
@@ -391,16 +398,26 @@ export function winExecArgv(o: {
   return { argv };
 }
 
-/** The child's environment (rule 6): the principal's profile as its home, the run's temp folder, a fixed PATH. */
-export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string }): Record<string, string> {
+/** The variables `winChildEnv` sets itself: a tool home never overrides one. */
+const WIN_CHILD_FIXED_KEYS = new Set(["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "GIT_TEMPLATE_DIR", "LANG", "TERM", "CHERE_INVOKING", "CARGO_HOME"]);
+
+/** The child's environment (rule 6): the principal's profile as its home, the run's temp folder, a fixed PATH (then
+ *  the person's PATH and tool homes, `tools`). */
+export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string; tools?: ChildToolEnv }): Record<string, string> {
   const sys = o.systemRoot;
-  const path = [
+  const fixed = [
     ...(o.gitRoot ? [win32.join(o.gitRoot, "cmd"), win32.join(o.gitRoot, "mingw64", "bin"), win32.join(o.gitRoot, "usr", "bin")] : []),
     win32.join(sys, "System32"), sys, win32.join(sys, "System32", "Wbem"), win32.join(sys, "System32", "WindowsPowerShell", "v1.0"),
-  ].join(";");
+  ];
+  // Lane PW: the person's machine and user PATH after the fixed folders (`childToolEnv`: read from the registry at each
+  // command, never an entry in a write root), and only the tool homes, never another variable of theirs.
+  const tail = (o.tools?.path ?? []).filter((p) => !fixed.some((f) => fold(f) === fold(p)));
+  const path = [...fixed, ...tail].join(";");
+  const toolVars = Object.fromEntries(Object.entries(o.tools?.vars ?? {}).filter(([k]) => !WIN_CHILD_FIXED_KEYS.has(k.toUpperCase())));
   return {
+    ...toolVars,
     PATH: path,
-    PATHEXT: ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC;.PS1",
+    PATHEXT: o.tools?.pathext ?? ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC;.PS1",
     SystemRoot: sys, windir: sys, ComSpec: win32.join(sys, "System32", "cmd.exe"),
     HOME: o.profileRoot, USERPROFILE: o.profileRoot,
     APPDATA: win32.join(o.profileRoot, "AppData", "Roaming"), LOCALAPPDATA: win32.join(o.profileRoot, "AppData", "Local"),
@@ -1065,9 +1082,13 @@ export function winFencedSpawner(o: {
           const st = await deps.exec([deps.launcher, "profile", "status"], { timeoutMs: 30_000 });
           return st.code === 0 ? parseProfileExclusions(st.stdout) : [];
         })() : [];
+        // Lane PW: the person's machine and user environment, read now (the command's PATH and tool homes, and the PATH
+        // folders under the home that are never roots).
+        const personEnv = readPersonEnv(deps.systemRoot);
+        const personPath = personEnv === null ? [] : personPathFolders(personEnv);
         const droppedRoots: string[] = [];
-        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots,
-          homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: [] }),
+        const mapped = windowsRoots(drawn.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp, keep: [fence.mossHome], dropped: droppedRoots, homePath: homePathFolders(personPath, fence.home),
+          homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: personPath }),
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
           // granted, existing or not).
           excluded: [...profileExcludeCandidates(fence), ...inForce] });
@@ -1180,7 +1201,7 @@ export function winFencedSpawner(o: {
             if (!there && missingFenced.size < 2_000) missingFenced.set(d, false);
           }
           const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
-          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template });
+          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots }) });
           // An account an earlier command of was cut off (a stop, a time limit, the daemon ending, the launcher crashing: its journal is
           // still there) is READ, and healed only if an explicit deny for it is found (`healPoolAccount`), while this command holds its
           // lease and before anything is stamped for this one; not healed, the account is out of the pool for this engine run.

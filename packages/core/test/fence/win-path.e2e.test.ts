@@ -19,6 +19,8 @@ import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { hostPathFolders } from "../../src/agents/bot-child";
+import { homePathFolders, personPathFolders, readPersonEnv } from "../../src/fence/win-tool-env";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
@@ -103,4 +105,99 @@ describe.skipIf(!run)("FACTS: a fenced command's PATH on Windows, and the folder
     say("made by the fence's first commands", made.join(", ") || "none", made.map((n) => `${n}: ${emptyOf(n)}`).join("; "));
     expect(existsSync(home)).toBe(true);
   });
+});
+
+// THE PROOF (lane PW, the controller's (b)): the person's tools by NAME from a pool command, never the rest of their
+// environment, the home's PATH folders never written, an `npm install` and a `cargo build` to the end, and their
+// timings. At accept edits (the widest level that runs on this branch's base: the fully automatic level's own fix is
+// lane PW's `lane/pw-win-automatic-level`, not merged here), with the bot sandbox's PATH folders read as the daemon
+// now reads them (`hostPathFolders`, from the registry).
+describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name on Windows", () => {
+  const pmoss = join(home, ".moss-tools");
+  const pscratch = join(pmoss, "scratch", BOT);
+  const pbotRoot = join(pmoss, "bots", BOT);
+  let pb: CoreToolDef;
+  let pp: CoreToolDef;
+  const regExe = join(sys32, "reg.exe");
+  beforeAll(() => {
+    rmSync(pmoss, { recursive: true, force: true });
+    for (const d of [pscratch, join(pbotRoot, "memory"), join(pmoss, "run")]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(pmoss, "settings.json"), "{\"level\":\"accept-edits\"}\n");
+    // A dummy user variable, as a person keeps an API key: it must never reach a command.
+    spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "MOSS_TEST_SECRET", "/t", "REG_SZ", "/d", "dummy123", "/f"], { encoding: "utf8" });
+    const f = new MossFence({ home, mossHome: pmoss });
+    const settings = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(f.forCaller(CALLER).policy(), {
+      mossHome: pmoss, userHome: home, level: "accept-edits", windows: true, ownFolders: [pscratch, pbotRoot], pathFolders: hostPathFolders("windows"),
+    }), { userHome: home, os: "windows" }), { home: pmoss }), { userHome: home, os: "windows" });
+    const tools = windowsShellTools({ spawner: fencedSpawner({ fence: f }), caller: CALLER, kind: "bot", cwd: () => pscratch, sandbox: settings, userHome: home, temp: f.temp, mossHome: pmoss });
+    pb = tools.find((t) => t.name === "Bash")!;
+    pp = tools.find((t) => t.name === "PowerShell")!;
+  });
+  afterAll(() => {
+    spawnSync(regExe, ["delete", "HKCU\\Environment", "/v", "MOSS_TEST_SECRET", "/f"], { encoding: "utf8" });
+    rmSync(pmoss, { recursive: true, force: true });
+  });
+  const TOOL_CMDS: [string, string][] = [["node", "node -v"], ["npm", "npm -v"], ["python", "python --version"], ["go", "go version"], ["dotnet", "dotnet --version"], ["cargo", "cargo --version"], ["rustc", "rustc --version"]];
+
+  test("by name from Git Bash and PowerShell: node, npm, python, go, dotnet, cargo, rustc; MOSS_TEST_SECRET never in the environment", async () => {
+    const b = await pb.run({ command: [...TOOL_CMDS.map(([t, c]) => `printf 'T ${t}: '; ${c} 2>&1 | head -1 | tr -d '\\r'; echo "X ${t}=\${PIPESTATUS[0]}"`), `env | grep -c MOSS_TEST_SECRET | sed 's/^/SECRETS=/'`].join("; ") });
+    const p = await pp.run({ command: [...TOOL_CMDS.map(([t, c]) => `$o = (${c} 2>&1 | Select-Object -First 1); "T ${t}: $o"; "X ${t}=$LASTEXITCODE"`), `"SECRETS=$(if ($env:MOSS_TEST_SECRET) { 1 } else { 0 })"`].join("; ") });
+    for (const [label, r] of [["Bash", b], ["PowerShell", p]] as const) {
+      expect(r.text).not.toContain("was refused:");
+      for (const [t] of TOOL_CMDS) {
+        const line = new RegExp(`T ${t}: ([^\\r\\n]*)`).exec(r.text)?.[1] ?? "(none)";
+        const code = new RegExp(`X ${t}=(\\d+)`).exec(r.text)?.[1] ?? "?";
+        say(`${label} (pool) runs ${t} by name`, code === "0" ? "yes" : "NO", `${line.trim().slice(0, 160)}; exit ${code}`);
+      }
+      const secrets = /SECRETS=(\d+)/.exec(r.text)?.[1];
+      say(`${label} (pool): MOSS_TEST_SECRET in the environment`, secrets === "0" ? "no" : `YES (${secrets})`);
+      expect(secrets).toBe("0");
+      for (const [t] of TOOL_CMDS) expect(`${t}=${new RegExp(`X ${t}=(\\d+)`).exec(r.text)?.[1]}`).toBe(`${t}=0`);
+    }
+  }, 1_800_000);
+
+  test("the person's PATH folders under the home are never written by a pool command", async () => {
+    const folders = homePathFolders(personPathFolders(readPersonEnv(process.env.SystemRoot ?? "C:\\Windows")!), home);
+    say("the person's PATH folders under the home", folders.join(", ") || "none");
+    for (const d of folders) {
+      const target = join(d, "moss-planted.exe");
+      const r = await pb.run({ command: `echo x > '${target.replace(/\\/g, "/")}'; echo "made=$?"` });
+      say(`a write into ${d}`, existsSync(target) ? "MADE" : "refused", oneLine(r.text, 200));
+      if (existsSync(target)) rmSync(target, { force: true });
+      expect(existsSync(target)).toBe(false);
+    }
+  }, 1_800_000);
+
+  test("npm install of a local package and cargo build of a crate with no dependencies run to the end; the per-command caches, timed", async () => {
+    const w = (p: string) => p.replace(/\\/g, "/");
+    const proj = join(pscratch, "proj"), tiny = join(pscratch, "tiny"), crate = join(pscratch, "hello"), gomod = join(pscratch, "gohello");
+    mkdirSync(proj, { recursive: true }); mkdirSync(tiny, { recursive: true }); mkdirSync(join(crate, "src"), { recursive: true }); mkdirSync(gomod, { recursive: true });
+    writeFileSync(join(tiny, "package.json"), JSON.stringify({ name: "moss-tiny", version: "1.0.0", main: "index.js" }));
+    writeFileSync(join(tiny, "index.js"), "module.exports = 1;\n");
+    writeFileSync(join(proj, "package.json"), JSON.stringify({ name: "proj", version: "1.0.0" }));
+    writeFileSync(join(crate, "Cargo.toml"), "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    writeFileSync(join(crate, "src", "main.rs"), "fn main() { println!(\"hello\"); }\n");
+    writeFileSync(join(gomod, "go.mod"), "module gohello\n\ngo 1.21\n");
+    writeFileSync(join(gomod, "main.go"), "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"hello\") }\n");
+    const timed = async (label: string, command: string) => {
+      const t0 = Date.now();
+      const r = await pb.run({ command: `${command}; echo "rc=$?"`, timeout: 600_000 });
+      const ms = Date.now() - t0;
+      const rc = /rc=(\d+)/.exec(r.text)?.[1] ?? "?";
+      say(`${label}`, rc === "0" ? "ran to the end" : `exit ${rc}`, `${ms} ms; ${oneLine(r.text, 400)}`);
+      return { rc, ms };
+    };
+    const n1 = await timed("npm install ../tiny (first)", `cd '${w(proj)}' && npm install '${w(tiny)}' --no-audit --no-fund --offline`);
+    const n2 = await timed("npm install ../tiny (again, a new command)", `cd '${w(proj)}' && npm install '${w(tiny)}' --no-audit --no-fund --offline`);
+    expect(n1.rc).toBe("0");
+    expect(existsSync(join(proj, "node_modules", "moss-tiny", "package.json"))).toBe(true);
+    const c1 = await timed("cargo build --offline (first)", `cd '${w(crate)}' && cargo build --offline 2>&1 | tail -3`);
+    const c2 = await timed("cargo build --offline (again, a new command)", `cd '${w(crate)}' && touch src/main.rs && cargo build --offline 2>&1 | tail -3`);
+    say("cargo build's binary", existsSync(join(crate, "target", "debug", "hello.exe")) ? "built" : "NOT built");
+    expect(existsSync(join(crate, "target", "debug", "hello.exe"))).toBe(true);
+    const g1 = await timed("go build (first)", `cd '${w(gomod)}' && go build -o hello.exe .`);
+    const g2 = await timed("go build (again, a new command: GOCACHE is per-command)", `cd '${w(gomod)}' && rm -f hello.exe && go build -o hello.exe .`);
+    const p1 = await timed("python -m pip --version", "python -m pip --version");
+    say("timings (ms)", `npm ${n1.ms}/${n2.ms}, cargo ${c1.ms}/${c2.ms}, go ${g1.ms}/${g2.ms}, pip ${p1.ms}`);
+  }, 2_400_000);
 });

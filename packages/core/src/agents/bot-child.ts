@@ -20,6 +20,7 @@ import type { SandboxPolicy } from "../contracts/fence";
 import type { AgentStartSpec } from "../contracts/agent-backend";
 import { botSandboxSettings, rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { pathFolders as pathFoldersOf, pathsClassOnDisk } from "../approvals/ordinary-paths";
+import { personPathValue } from "../fence/win-tool-env";
 
 export interface BotChildHomes {
   /** The MOSS home. */
@@ -33,6 +34,10 @@ export interface BotChildHomes {
 
 /** The PATH's folders as the bot's sandbox reads them. */
 export function hostPathFolders(os: Os): readonly string[] {
+  // Windows (lane PW): the person's machine and user PATH from the registry at each draw, the same read a fenced
+  // command's PATH comes from (fence/win-tool-env.ts), so what a command runs and what is write-denied by name agree; the
+  // daemon's own PATH only when the registry can't be read.
+  if (os === "windows" && process.platform === "win32") return pathFoldersOf(personPathValue() ?? process.env.Path ?? process.env.PATH, os);
   return pathFoldersOf(os === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, os);
 }
 
