@@ -8,7 +8,7 @@
 //! files' data inline (`mount.readdir` with `inlineMax`), so reading them costs nothing more; an open brings the
 //! attributes and the first 128 KiB (`mount.open`); a file read in order is read ahead up to 4 MiB.
 use super::link::{Link, Note};
-use super::nodes::{join, split, under, Attr, Kind, Mirror, Nodes, Stamp, ROOT};
+use super::nodes::{join, split, under, Attr, Kind, Mirror, Nodes, Stamp};
 use crate::json::{b64_decode, b64_encode, n, obj, s, Get, J};
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::RawFd;
