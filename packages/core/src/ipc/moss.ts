@@ -360,7 +360,9 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       // After a sleep the first tick used to find the last answer older than the timeout and end the app at once, with
       // no ping sent since the wake: every wake restarted it in safe mode (85 times in one night on the owner's Mac).
       // The count starts again from the wake, and the app gets a ping and its full time to answer it.
-      if (t - ticked > beatGap) { beat.heard = t; beat.warned = false; }
+      // (`warned` stays as it is: it is cleared by an answer, so a silence is one line whatever the ticks did; a count restarted
+      // by a stall of this process is no new silence of the app's.)
+      if (t - ticked > beatGap) beat.heard = t;
       ticked = t;
       // Half of the time it has (a tick sees the last answer 5 s old when the app is well, 10 s old once a ping went unanswered): one line, so what the app is doing (its main thread, the machine's load) can be looked at while it is
       // still there to look at. It changes nothing about when the app is ended.

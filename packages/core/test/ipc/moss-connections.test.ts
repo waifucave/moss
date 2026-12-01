@@ -886,6 +886,23 @@ describe("MOSS connections (C-M1)", () => {
     expect(b.logs.filter((l) => /didn't answer app\.ping for 150 ms/.test(l))).toHaveLength(1);
   });
 
+  test("the heartbeat: a stall of this process after the half-way line restarts the count but never writes the line again for the same silence", async () => {
+    let slept = 0;
+    const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 1_000, now: () => Date.now() + slept } });
+    const hung = await Client.connect(b.socketPath);
+    hung.answerPings = false;
+    await hung.hello("app", b.appToken);
+    const said = () => b.logs.filter((l) => /has not answered app\.ping for \d+ ms/.test(l)).length;
+    for (let i = 0; i < 300 && said() === 0; i++) await Bun.sleep(10);
+    expect(said()).toBe(1);
+    slept += 60_000; // the process was held up: the next tick reads it as a sleep, and the count starts again
+    for (let i = 0; i < 300 && b.killed.length === 0; i++) await Bun.sleep(10);
+    expect(b.killed).toEqual([4242]);
+    expect(said()).toBe(1);
+    hung.close();
+    for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
+  }, 20_000);
+
   test("the heartbeat after a sleep: the time the computer slept is not the app's silence; a real hang after the wake still ends it", async () => {
     // The daemon's clock, which a sleep moves on while no timer runs.
     let slept = 0;
