@@ -6,7 +6,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { fenceContextFor, policyAllows } from "../../src/contracts/fence";
 import { MossFence } from "../../src/fence/fence";
 import { probeSandboxMode } from "../../src/fence/linux-supervisor";
-import { CONFIG_READ_CAP, WATCH_REPO_BUDGET, fencedSpawner, includeTargets, reposUnder, mkdirNoLinks, ownRepoHooks, repoConfigFiles, revertPlantedGitKeys, writeLocked } from "../../src/fence/fenced-process";
+import { usernsNote, CONFIG_READ_CAP, WATCH_REPO_BUDGET, fencedSpawner, includeTargets, reposUnder, mkdirNoLinks, ownRepoHooks, repoConfigFiles, revertPlantedGitKeys, writeLocked } from "../../src/fence/fenced-process";
 import { bwrapArgs, bwrapPlan, heldFolderNote } from "../../src/fence/linux-bwrap";
 import { unixSocketFilter } from "../../src/fence/seccomp";
 import { macFenceProfile } from "../../src/fence/macos-profile";
@@ -583,7 +583,12 @@ describe("the Linux sandbox's mounts, as arguments", () => {
       allowWrite: ["/h", "/t"], denyWrite: ["/h/.moss", "/h/.moss/settings.json", "/h/.moss/settings", "/h/dev/luna"],
       denyRead: ["/h/.moss", "/h/.moss/run"], closedDoors: ["systemd-run"], blockedAddresses: [], network: "none" } });
     const s = a.join(" ");
-    expect(s.startsWith("--die-with-parent --new-session --unshare-net --unshare-pid")).toBe(true);
+    expect(s.startsWith("--die-with-parent --new-session --unshare-user --disable-userns --unshare-net --unshare-pid")).toBe(true);
+    // The older shape, for a bubblewrap without the flag and for a measuring run.
+    const old = bwrapArgs({ mossHome: "/h/.moss", cwd: "/h/p", uid: 1000, fs, userns: "allowed", policy: {
+      allowWrite: ["/h", "/t"], denyWrite: ["/h/.moss"], denyRead: ["/h/.moss"], closedDoors: [], blockedAddresses: [], network: "none" } }).join(" ");
+    expect(old.startsWith("--die-with-parent --new-session --unshare-net --unshare-pid")).toBe(true);
+    expect(old).not.toContain("--disable-userns");
     expect(s).toContain("--ro-bind / / --dev /dev --proc /proc --bind /h /h --bind /t /t");
     // The home is a tmpfs view: nothing of it is bound back without a caller.
     expect(s).toContain("--tmpfs /h/.moss");
@@ -1375,4 +1380,17 @@ const agent = (bot: string): Caller => ({ kind: "session", sessionId: "a1", sess
       expect(existsSync(join(home, ".config.away"))).toBe(false);
     }
   }, 120_000);
+});
+
+describe("the note a command is given when the sandbox refused it a user namespace (mq-21)", () => {
+  const exited = (code: number, stderr: string, stdout = ""): FencedRunResult => ({ kind: "exited", code, stdout, stderr, shell: "sh" } as unknown as FencedRunResult);
+  test("the usual refusals get the plain line; success, other failures and a sandbox that allows them get none", () => {
+    for (const said of ["unshare: unshare failed: Operation not permitted", "bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces", "[1:1:ERROR] No usable sandbox! If you are running on Ubuntu 23.10+", "FATAL:setuid_sandbox_host.cc The SUID sandbox helper binary was found, but is not configured correctly"]) {
+      const n = usernsNote(exited(1, said), true);
+      expect(n).toContain("user namespaces of its own"); expect(n).toContain("--no-sandbox"); expect(n).toContain("outside the sandbox");
+    }
+    expect(usernsNote(exited(0, "unshare failed: Operation not permitted"), true)).toBeNull();
+    expect(usernsNote(exited(1, "cat: x: No such file or directory"), true)).toBeNull();
+    expect(usernsNote(exited(1, "unshare failed: Operation not permitted"), false)).toBeNull();
+  });
 });

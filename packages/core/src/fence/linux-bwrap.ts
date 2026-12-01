@@ -47,6 +47,11 @@ export interface BwrapInput {
   /** Fenced files the supervisor refuses instead of the mounts (spec item 1116): never held for these, so `~` and
    *  `~/.config` stay writable for ordinary new names. */
   readonly supervised?: readonly string[];
+  /** Whether the command may create user namespaces of its own. `denied` (the default): `--unshare-user --disable-userns`, as the agent runtime's own sandbox passes them (bubblewrap sets the
+   *  user.max_user_namespaces limit to 1 in the namespace it makes and then enters a nested one that can't raise it, so `unshare -U`, `clone(CLONE_NEWUSER)` and a nested `bwrap` fail
+   *  with EPERM; it needs a bubblewrap that has the flag, which the engine checks (`fenced-process.ts`'s probe) and says so when it hasn't). `allowed`: the older shape, kept for the fallback and for a
+   *  measuring run (`scripts/release/fence-userns-check.ts`). */
+  readonly userns?: "denied" | "allowed";
 }
 
 const realFs = {
@@ -80,7 +85,7 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
   // Only the fenced items outside the MOSS home take the read-only shape: everything under the home is hidden by
   // its tmpfs view below. The home itself is in the deny lists (the default-deny); it is the view, not an item.
   const fenced = new Set([...policy.denyWrite].filter((d) => !inside(d, mossHome)));
-  const a: string[] = ["--die-with-parent", "--new-session", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+  const a: string[] = ["--die-with-parent", "--new-session", ...((input.userns ?? "denied") === "denied" ? ["--unshare-user", "--disable-userns"] : []), "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
     "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
   for (const w of writable) a.push("--bind", w, w);
 

@@ -54,6 +54,8 @@ export interface FencedProcessOptions {
   readonly sandboxMode?: "names" | "placeholders";
   /** Told of each put-away (the person's notice: the id and the restore command); the command's own output never carries them. */
   readonly onPutAway?: (e: PutAway) => void;
+  /** Linux: whether a command may make user namespaces of its own (`bwrapPlan`'s `userns`). Default: denied where this bubblewrap has `--disable-userns`, else allowed with a log line (`probeDisableUserns`). A measuring run forces either. */
+  readonly userns?: "denied" | "allowed";
   /** Windows: the launcher, the owner's install and the shells (`windowsDeps`, the machine's own, by default). */
   readonly windows?: WinFencedDeps;
 }
@@ -231,6 +233,15 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
       const r = spawnSync(bwrap, ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "/bin/true"], { encoding: "utf8", timeout: 10_000 });
       return (probed = r.status === 0 ? null : usernsRefusal({ said: (r.stderr || r.error?.message || `exit ${r.status}`).trim().slice(0, 200), mossHome: o.fence.mossHome }));
     };
+    // Whether this bubblewrap takes `--unshare-user --disable-userns` and can still make its namespaces with them. One that doesn't (an older one) runs the fence the older way and the engine says so once.
+    let userns: "denied" | "allowed" | undefined = o.userns;
+    const usernsMode = (): "denied" | "allowed" => {
+      if (userns !== undefined) return userns;
+      const r = spawnSync(bwrap, ["--unshare-user", "--disable-userns", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "/bin/true"], { encoding: "utf8", timeout: 10_000 });
+      userns = r.status === 0 ? "denied" : "allowed";
+      if (userns === "allowed") console.error(`[fence] this bubblewrap can't take --disable-userns (${(r.stderr || r.error?.message || `exit ${r.status}`).trim().slice(0, 160)}): a command can still make user namespaces of its own here`);
+      return userns;
+    };
     return {
       get available() { return probe() === null; },
       recheck: (sessionId, opts) => configs.recheck(sessionId, opts),
@@ -330,7 +341,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const policy = o.fence.policy(ctx);
           if (!namesMode) makeHolders(o.fence, policy); // #392's review
           // `heldNames` below is computed first: a held name that is missing is supervised (never made, never held), so it freezes no folder.
-          const plan = bwrapPlan({ policy, mossHome: o.fence.mossHome, cwd: r.cwd, uid: process.getuid?.() ?? 0, seccompFd: 3, caller, repoHooks, supervised: [...supervisedFiles, ...heldNamesOf()] });
+          const plan = bwrapPlan({ policy, mossHome: o.fence.mossHome, cwd: r.cwd, uid: process.getuid?.() ?? 0, seccompFd: 3, caller, repoHooks, supervised: [...supervisedFiles, ...heldNamesOf()], userns: usernsMode() });
           // The supervisor watches the fenced files that don't exist yet (spec item 1116, #198 B1): it refuses
           // plants with EACCES. Its file list reaches the shim as JSON; the template dir rides GIT_TEMPLATE_DIR.
           const heldNames = heldNamesOf();
@@ -394,6 +405,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const notes = [
             between,
             heldFolderNote(result.stderr, plan.held),
+            usernsNote(result, plan.args.includes("--disable-userns")),
             quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home, undefined, callerWords(r.who.caller), o.onPutAway),
             revertPlantedGitKeys(configBefore),
           ].filter((n): n is string => n !== null);
@@ -565,6 +577,15 @@ export function ensureEmptyFile(path: string, home?: string): void {
     throw e; // ELOOP (a link) and the rest: fail closed
   }
   try { closeSync(fd); } catch { /* created: good enough */ }
+}
+
+/** What a command that ended badly because it tried to make a user namespace is told (the sandbox refuses those: `--disable-userns`). The words are the usual refusals of `unshare`, a nested
+ *  bubblewrap, rootless podman and a Chromium or Electron sandbox; the note is a plain line the command's caller can act on. Null for any other failure, and when the sandbox allows them. */
+export const USERNS_REFUSED = /(unshare failed: Operation not permitted|No permissions to create new namespace|creating new namespace failed|clone\(CLONE_NEWUSER\)|Operation not permitted.{0,80}user namespace|user namespace.{0,80}(denied|not permitted)|setuid sandbox|No usable sandbox|Running as root without --no-sandbox|cannot clone: Operation not permitted|newuidmap)/i;
+export function usernsNote(result: FencedRunResult, denied: boolean): string | null {
+  if (!denied || result.kind !== "exited" || result.code === 0) return null;
+  if (!USERNS_REFUSED.test(`${result.stderr}\n${result.stdout}`.slice(-20_000))) return null;
+  return "moss: this command's sandbox doesn't let a command make user namespaces of its own (unshare -U, a nested bubblewrap, rootless podman, a browser's own sandbox). Start the tool without its own sandbox (a browser's --no-sandbox is fine here: MOSS's sandbox is already around it), or ask the person to run this one outside the sandbox.\n";
 }
 
 /** Whether a path exists at all, without following a final link. */

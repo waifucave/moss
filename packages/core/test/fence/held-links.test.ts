@@ -245,14 +245,14 @@ describe("a link loop or a chain past the walk's bound (40 links): held under it
 
 
 /** A throwaway home on the real OS, set up by `prepare`, for the rows that measure what a hold freezes. */
-function homeWith(prepare: (at: (...p: string[]) => string) => void, sandboxMode?: "names" | "placeholders") {
+function homeWith(prepare: (at: (...p: string[]) => string) => void, sandboxMode?: "names" | "placeholders", userns?: "denied" | "allowed") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-held-freeze-")));
   const home = join(root, "home");
   const at = (...p: string[]) => join(home, ...p);
   for (const d of [at(".moss"), at("tmp"), at("project"), at("dotfiles"), at(".config")]) mkdirSync(d, { recursive: true });
   prepare(at);
   const fence = new MossFence({ os: here, home, mossHome: at(".moss"), temp: at("tmp") });
-  const spawner = fencedSpawner({ fence, ...(sandboxMode === undefined ? {} : { sandboxMode }) });
+  const spawner = fencedSpawner({ fence, ...(sandboxMode === undefined ? {} : { sandboxMode }), ...(userns === undefined ? {} : { userns }) });
   const run = (command: string): Promise<FencedRunResult> => spawner.run({
     command, cwd: at("project"), env: { PATH: "/usr/bin:/bin", HOME: home }, timeoutMs: BOUND_MS,
     who: { caller: { kind: "session", sessionId: "c1", sessionKind: "coding" } },
@@ -817,7 +817,8 @@ describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entrie
 describe.skipIf(!linuxBwrap)("linux: a view of the home built with mounts in the command's own user namespace", () => {
   for (const mode of ["names", "placeholders"] as const) {
     test(`${mode} mode: rbind of the home (or its parent), then creates and writes at held names through the view`, async () => {
-      const h = homeWith((at) => { writeFileSync(at(".zshenv"), "ORIGINAL\n"); }, mode);
+      // `allowed`: this row is about what the supervisor judges when a command CAN build a view with mounts (the older shape, and a bubblewrap without --disable-userns); the next describe is the default.
+      const h = homeWith((at) => { writeFileSync(at(".zshenv"), "ORIGINAL\n"); }, mode, "allowed");
       if (!h.spawner.available) return;
       const py = [
         "import os, ctypes",
@@ -872,6 +873,30 @@ describe.skipIf(!linuxBwrap)("linux: a view of the home built with mounts in the
       expect(out).toContain("RESULT existing-held errno");
       expect(out).toContain("RESULT control MADE");
       expect(readFileSync(h.at("project", "ordinary.txt"), "utf8")).toBe("X"); // the view is real: the control landed in the real home
+    }, slow);
+  }
+});
+
+// mq-21: the command can't make user namespaces of its own (`--unshare-user --disable-userns`), where this bubblewrap has the flag. The facts are printed either way; the assertion holds when the default is `denied`.
+describe.skipIf(!linuxBwrap)("linux: a command's own user namespaces are refused by default (mq-21)", () => {
+  const probes = [
+    ["unshare -Ur true", "unshare -Ur true 2>&1; echo exit=$?"],
+    ["unshare -Urm (a mount)", "unshare -Urm sh -c 'mount -t tmpfs none /mnt && echo mounted' 2>&1; echo exit=$?"],
+    ["python unshare(CLONE_NEWUSER)", "python3 -c 'import os; os.unshare(os.CLONE_NEWUSER); print(\"ok\")' 2>&1; echo exit=$?"],
+  ] as const;
+  for (const [name, cmd] of probes) {
+    test(`${name}: refused by default, works with userns allowed`, async () => {
+      const denied = homeWith(() => {}, "names");
+      if (!denied.spawner.available) return;
+      const allowed = homeWith(() => {}, "names", "allowed");
+      const say = (r: FencedRunResult): string => (r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r)).trim().replaceAll("\n", " | ");
+      const d = say(await denied.run(cmd)); const a = say(await allowed.run(cmd));
+      console.log(`USERNS-DENIED ${name}: default => ${d} || allowed => ${a}`);
+      // The default is refused wherever this bubblewrap has the flag (the engine falls back, with a log line, where it hasn't).
+      if (/exit=0/.test(d) && !/exit=0/.test(a)) return; // neither shape can make one here: nothing to compare
+      if (!/exit=0/.test(a)) return;
+      expect(d).not.toMatch(/ok|mounted/);
+      expect(d).toMatch(/exit=[1-9]/);
     }, slow);
   }
 });
