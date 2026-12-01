@@ -22,16 +22,16 @@ mod link;
 mod nodes;
 
 use crate::json::{Get, J};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::Command;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-/// The only program the launcher starts.
+/// The only programs the launcher starts, by fixed path: bubblewrap, or the runtime's supervisor shim in front of it
+/// (lane MQ's hook). Anything it starts directly inherits the AppArmor entry's leave to make a user namespace.
 const ALLOWED: &[&str] = &["/usr/bin/bwrap"];
 /// The contract's helper deadline (MOUNT_DEADLINE.helperMs); the engine's own is 500 ms shorter.
 const HELPER_MS: u64 = 2000;
@@ -47,8 +47,19 @@ struct OpenHow {
     resolve: u64,
 }
 
+/// How the launcher reaches the engine: a socket it connects to once (the engine spawned it), or a socket the engine
+/// connected beforehand and handed down as a descriptor (the runtime's hook spawned it).
+enum To {
+    Socket(String),
+    Fd(i32),
+}
+
 struct Args {
-    socket: String,
+    to: To,
+    token_fd: Option<i32>,
+    /// The runtime hook's `ready` pipe: one byte written just before bubblewrap is exec'd. Without the byte, exit 125
+    /// means the sandbox couldn't start; with it, 125 is the command's own.
+    ready_fd: Option<i32>,
     mount: String,
     threads: usize,
     debug: bool,
@@ -56,16 +67,23 @@ struct Args {
 }
 
 fn usage() -> String {
-    "usage: moss-mount --socket <path> --mount <dir> [--threads N] [--debug] -- /usr/bin/bwrap <args…>  (the token on stdin)".into()
+    "usage: moss-mount (--socket <path> | --link-fd N) [--token-fd N] [--ready-fd N] --mount <dir> [--threads N] [--debug] -- /usr/bin/bwrap <args…>  (the token on stdin unless --token-fd)".into()
+}
+
+fn fd_arg(v: Option<String>) -> Result<i32, String> {
+    v.and_then(|v| v.parse::<i32>().ok()).filter(|n| *n > 2).ok_or_else(usage)
 }
 
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
-    let (mut socket, mut mount, mut threads, mut debug) = (None, None, 8usize, false);
+    let (mut socket, mut link_fd, mut token_fd, mut ready_fd, mut mount, mut threads, mut debug) = (None, None, None, None, None, 16usize, false);
     let mut command = Vec::new();
     while let Some(x) = a.next() {
         match x.as_str() {
             "--socket" => socket = a.next(),
+            "--link-fd" => link_fd = Some(fd_arg(a.next())?),
+            "--token-fd" => token_fd = Some(fd_arg(a.next())?),
+            "--ready-fd" => ready_fd = Some(fd_arg(a.next())?),
             "--mount" => mount = a.next(),
             "--threads" => threads = a.next().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).ok_or_else(usage)?,
             "--debug" => debug = true,
@@ -76,12 +94,20 @@ fn args() -> Result<Args, String> {
             _ => return Err(usage()),
         }
     }
-    let (Some(socket), Some(mount)) = (socket, mount) else { return Err(usage()) };
+    let to = match (socket, link_fd) {
+        (Some(s), None) => To::Socket(s),
+        (None, Some(fd)) => To::Fd(fd),
+        _ => return Err(usage()),
+    };
+    let Some(mount) = mount else { return Err(usage()) };
+    if !mount.starts_with('/') {
+        return Err("the mount point must be an absolute path".into());
+    }
     match command.first() {
         Some(p) if ALLOWED.contains(&p.as_str()) => {}
         _ => return Err(format!("the command must be one of {ALLOWED:?}: nothing else may run inside the launcher")),
     }
-    Ok(Args { socket, mount, threads, debug, command })
+    Ok(Args { to, token_fd, ready_fd, mount, threads, debug, command })
 }
 
 fn os_err(what: &str) -> String {
@@ -138,7 +164,7 @@ fn fuse_mount(target: &OwnedFd, uid: u32, gid: u32, read_only: bool) -> Result<O
     }
     let fuse = unsafe { OwnedFd::from_raw_fd(fd) };
     let at = cstr(&format!("/proc/self/fd/{}", target.as_raw_fd()));
-    let data = cstr(&format!("fd={},rootmode=40000,user_id={uid},group_id={gid},max_read=131072", fuse.as_raw_fd()));
+    let data = cstr(&format!("fd={},rootmode=40000,user_id={uid},group_id={gid},max_read={}", fuse.as_raw_fd(), fuse::MAX_IO));
     let (src, kind) = (cstr("moss"), cstr("fuse.moss"));
     let mut flags = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
     if read_only {
@@ -150,9 +176,18 @@ fn fuse_mount(target: &OwnedFd, uid: u32, gid: u32, read_only: bool) -> Result<O
     Ok(fuse)
 }
 
-fn read_token() -> Result<String, String> {
+/// The token: one line on stdin, or on a descriptor handed down (read, then closed). It is never logged.
+fn read_token(fd: Option<i32>) -> Result<String, String> {
     let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line).map_err(|e| format!("the token: {e}"))?;
+    match fd {
+        None => {
+            std::io::stdin().lock().read_line(&mut line).map_err(|e| format!("the token: {e}"))?;
+        }
+        Some(fd) => {
+            let f = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+            std::io::BufReader::new(f).take(80).read_line(&mut line).map_err(|e| format!("the token: {e}"))?;
+        }
+    }
     let t = line.trim_end_matches(['\n', '\r']).to_string();
     if t.len() != 64 || !t.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) {
         return Err("the token on stdin must be 64 lowercase hex characters".into());
@@ -161,6 +196,21 @@ fn read_token() -> Result<String, String> {
 }
 
 static CHILD: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn pass_on(sig: libc::c_int) {
+    let pid = CHILD.load(Ordering::SeqCst);
+    if pid > 0 {
+        unsafe { libc::kill(pid, sig) };
+    }
+}
+
+/// A stop the runtime sends the launcher (a timeout, the person's stop) reaches the command, which then ends as it
+/// would without the launcher in front; the launcher unmounts after it.
+fn forward_signals() {
+    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGQUIT] {
+        unsafe { libc::signal(sig, pass_on as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+    }
+}
 
 pub fn main() -> i32 {
     match run() {
@@ -175,38 +225,69 @@ pub fn main() -> i32 {
 fn run() -> Result<i32, String> {
     let a = args()?;
     let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-    let token = read_token()?;
-    let mut stream = UnixStream::connect(&a.socket).map_err(|e| format!("the engine's socket {}: {e}", a.socket))?;
+    if let Some(fd) = a.ready_fd {
+        // Not to be handed on: only this launcher says when the sandbox starts.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    let token = read_token(a.token_fd)?;
+    // Once, and never another socket: a failed connect ends the launcher.
+    let mut stream = match &a.to {
+        To::Socket(p) => UnixStream::connect(p).map_err(|e| format!("the engine's socket {p}: {e}"))?,
+        To::Fd(fd) => {
+            let s = UnixStream::from(unsafe { OwnedFd::from_raw_fd(*fd) });
+            // Handed down open across exec; it must not be handed on to the command.
+            unsafe { libc::fcntl(s.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+            s
+        }
+    };
     let hello = link::hello(&mut stream, &token, Duration::from_millis(HELPER_MS))?;
+    drop(token);
+    let num = |v: Option<&J>, d: f64| v.and_then(|v| v.num()).unwrap_or(d);
     let writable = hello.get("writable").and_then(|w| w.boolean()).unwrap_or(false);
-    let ttl_of = |key: &str| Duration::from_millis(hello.get("cache").and_then(|c: &J| c.get(key)).and_then(|v| v.num()).unwrap_or(1000.0) as u64);
-    let (attr_ttl, entry_ttl) = (ttl_of("attrTtlMs"), ttl_of("entryTtlMs"));
-    let deadline = Duration::from_millis(hello.get("deadlineMs").and_then(|v| v.num()).map(|d| d as u64 + 500).unwrap_or(HELPER_MS).max(HELPER_MS));
-    let io_max = hello.get("ioMax").and_then(|v| v.num()).unwrap_or(1048576.0) as usize;
+    let cache = hello.get("cache");
+    let ttl = |key: &str, d: f64| Duration::from_millis(num(cache.and_then(|c: &J| c.get(key)), d) as u64);
+    let (short, long) = (ttl("attrTtlMs", 1000.0).min(ttl("entryTtlMs", 1000.0)), ttl("watchedMaxMs", 300_000.0));
+    let watch_all = hello.get("watch").and_then(|w| w.str()) == Some("mount");
+    let deadline = Duration::from_millis((num(hello.get("deadlineMs"), 1500.0) as u64 + 500).max(HELPER_MS));
+    let io_max = num(hello.get("ioMax"), 1048576.0) as u64;
+    let inflight = num(hello.get("inflight"), 32.0) as usize;
 
     namespace(uid, gid)?;
+    // From here the command (same user, a pid namespace of its own) can't trace this process or read its memory.
+    unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) };
     let target = mount_point(&a.mount, uid)?;
     let fuse = fuse_mount(&target, uid, gid, !writable)?;
 
-    let (notes_tx, notes_rx) = mpsc::channel();
-    let link = link::Link::start(stream, deadline, notes_tx);
-    let server = Arc::new(fuse::Server::new(fuse.as_raw_fd(), link, attr_ttl, entry_ttl, uid, gid, io_max, a.debug));
-    server.clone().run(a.threads, notes_rx, |why| {
-        // The engine ended the mount (or the link broke): the command goes with it.
-        eprintln!("moss-mount: {why}");
-        let pid = CHILD.load(Ordering::SeqCst);
-        if pid > 0 {
-            unsafe { libc::kill(pid, libc::SIGKILL) };
+    let link = link::Link::start(stream, deadline, inflight);
+    let mirror = nodes::Mirror::new(short, long, watch_all);
+    let server = fuse::Server::new(fuse.as_raw_fd(), link.clone(), mirror, uid, gid, io_max, writable, a.debug);
+    let s2 = server.clone();
+    link.on_note(move |n| match n {
+        link::Note::End(why) => {
+            // The engine ended the mount (or the link broke): the command goes with it.
+            eprintln!("moss-mount: {why}");
+            let pid = CHILD.load(Ordering::SeqCst);
+            if pid > 0 {
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
         }
+        n => s2.note(n),
     });
+    server.run(a.threads);
     std::fs::metadata(&a.mount).map_err(|e| format!("the mount root: {e}"))?;
+    forward_signals();
 
     let mut cmd = Command::new(&a.command[0]);
     cmd.args(&a.command[1..]);
+    let ready = a.ready_fd.unwrap_or(-1);
     unsafe {
-        cmd.pre_exec(|| {
+        cmd.pre_exec(move || {
             // The command dies with the launcher; it never outlives its mount.
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // The mount is up: the sandbox starts now (the descriptor closes at the exec that follows).
+            if ready >= 0 && libc::write(ready, b"r".as_ptr() as *const libc::c_void, 1) != 1 {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(())

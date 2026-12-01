@@ -7,20 +7,29 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// A line the engine may send at most (a 1 MiB read is about 1.4 MB of base64).
 const LINE_MAX: usize = 8 * 1024 * 1024;
 
+/// The engine's notifications. They are applied on the reader thread, in the order they came, before any answer read
+/// after them is handed out: a `mount.unwatched` drops what was kept BEFORE anything else is answered (the contract).
 pub enum Note {
     Invalidate { paths: Vec<String>, all: bool },
+    Unwatched(String),
+    Watching,
+    Writable(bool),
     End(String),
 }
 
 type Answer = Result<J, i32>;
+type Handler = Box<dyn Fn(Note) + Send + Sync>;
 
 pub struct Link {
+    /// Where notes go; until it is set they wait in `early`.
+    handler: Mutex<Option<Handler>>,
+    early: Mutex<Vec<Note>>,
     w: Mutex<UnixStream>,
     pending: Mutex<HashMap<u64, mpsc::Sender<Answer>>>,
     next: AtomicU64,
@@ -31,6 +40,10 @@ pub struct Link {
     last_try_ms: AtomicU64,
     started: Instant,
     pub deadline: Duration,
+    /// Requests in flight, at most `inflight_max` (the hello's `inflight`, MOUNT_INFLIGHT).
+    inflight: Mutex<usize>,
+    inflight_free: Condvar,
+    inflight_max: usize,
 }
 
 pub fn errno_of(name: &str) -> i32 {
@@ -83,7 +96,7 @@ fn read_line(r: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result<usize> 
 /// request written, one answer read, both bounded by `deadline`.
 pub fn hello(stream: &mut UnixStream, token: &str, deadline: Duration) -> Result<J, String> {
     let params = obj(vec![
-        ("protocol", obj(vec![("major", n(1.0)), ("minor", n(0.0))])),
+        ("protocol", obj(vec![("major", n(1.0)), ("minor", n(2.0))])),
         ("token", s(token)),
         ("os", s("linux")),
         ("mechanism", s("fuse")),
@@ -106,10 +119,12 @@ pub fn hello(stream: &mut UnixStream, token: &str, deadline: Duration) -> Result
 }
 
 impl Link {
-    /// Starts the reader thread. Notifications go to `notes`.
-    pub fn start(stream: UnixStream, deadline: Duration, notes: mpsc::Sender<Note>) -> Arc<Link> {
+    /// Starts the reader thread. Notes wait until `on_note` names where they go.
+    pub fn start(stream: UnixStream, deadline: Duration, inflight_max: usize) -> Arc<Link> {
         let reader = stream.try_clone().expect("the mount link's socket");
         let link = Arc::new(Link {
+            handler: Mutex::new(None),
+            early: Mutex::new(Vec::new()),
             w: Mutex::new(stream),
             pending: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
@@ -118,16 +133,36 @@ impl Link {
             last_try_ms: AtomicU64::new(0),
             started: Instant::now(),
             deadline,
+            inflight: Mutex::new(0),
+            inflight_free: Condvar::new(),
+            inflight_max: inflight_max.clamp(1, 256),
         });
         let l = link.clone();
         std::thread::Builder::new()
             .name("mount-link".into())
-            .spawn(move || l.read_loop(reader, notes))
+            .spawn(move || l.read_loop(reader))
             .expect("the mount link's reader");
         link
     }
 
-    fn read_loop(&self, stream: UnixStream, notes: mpsc::Sender<Note>) {
+    /// Where the engine's notes go from now on (the ones that came before go there first).
+    pub fn on_note(&self, h: impl Fn(Note) + Send + Sync + 'static) {
+        let mut g = self.handler.lock().unwrap();
+        for note in self.early.lock().unwrap().drain(..) {
+            h(note);
+        }
+        *g = Some(Box::new(h));
+    }
+
+    fn note(&self, n: Note) {
+        let g = self.handler.lock().unwrap();
+        match g.as_ref() {
+            Some(h) => h(n),
+            None => self.early.lock().unwrap().push(n),
+        }
+    }
+
+    fn read_loop(&self, stream: UnixStream) {
         let mut r = BufReader::with_capacity(1 << 20, stream);
         let mut buf = Vec::new();
         let why = loop {
@@ -147,15 +182,20 @@ impl Link {
                 continue;
             }
             let params = msg.get("params");
+            let path_of = |p: Option<&J>| p.and_then(|p| p.get("path")).and_then(|v| v.str()).map(String::from);
             match msg.get("method").and_then(|m| m.str()) {
                 Some("mount.invalidate") => {
                     let paths = params.and_then(|p| p.get("paths")).and_then(|a| a.arr()).unwrap_or(&[]).iter().filter_map(|p| p.str().map(String::from)).collect();
                     let all = params.and_then(|p| p.get("all")).and_then(|a| a.boolean()).unwrap_or(false);
-                    let _ = notes.send(Note::Invalidate { paths, all });
+                    self.note(Note::Invalidate { paths, all });
                 }
+                // A note the helper can't read is treated as the safest thing it could have said.
+                Some("mount.unwatched") => self.note(Note::Unwatched(path_of(params).unwrap_or_default())),
+                Some("mount.watching") => self.note(Note::Watching),
+                Some("mount.writable") => self.note(Note::Writable(params.and_then(|p| p.get("writable")).and_then(|w| w.boolean()).unwrap_or(false))),
                 Some("mount.end") => {
                     let reason = params.and_then(|p| p.get("reason")).and_then(|r| r.str()).unwrap_or("the engine ended the mount").to_string();
-                    let _ = notes.send(Note::End(reason));
+                    self.note(Note::End(reason));
                 }
                 _ => {}
             }
@@ -163,14 +203,16 @@ impl Link {
         self.closed.store(true, Ordering::SeqCst);
         // Every waiting call fails now (its sender dropped), and so does every later one.
         self.pending.lock().unwrap().clear();
-        let _ = notes.send(Note::End(why));
+        self.note(Note::End(why));
     }
 
-    /// One request; its answer, or the errno the kernel gets. Never longer than the deadline.
+    /// One request; its answer, or the errno the kernel gets. Never longer than the deadline, waiting for a free slot
+    /// included. Never retried here: a request that timed out may still have been carried out on the holder.
     pub fn call(&self, method: &str, params: J) -> Answer {
         if self.closed.load(Ordering::SeqCst) {
             return Err(libc::EIO);
         }
+        let until = Instant::now() + self.deadline;
         let now_ms = self.started.elapsed().as_millis() as u64;
         if self.stuck.load(Ordering::SeqCst) {
             let last = self.last_try_ms.load(Ordering::SeqCst);
@@ -178,20 +220,43 @@ impl Link {
                 return Err(libc::EIO);
             }
         }
+        {
+            let mut n = self.inflight.lock().unwrap();
+            while *n >= self.inflight_max {
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(libc::EIO);
+                }
+                n = self.inflight_free.wait_timeout(n, left).unwrap().0;
+            }
+            *n += 1;
+        }
+        let r = self.send_and_wait(method, params, until, now_ms);
+        *self.inflight.lock().unwrap() -= 1;
+        self.inflight_free.notify_one();
+        r
+    }
+
+    fn send_and_wait(&self, method: &str, params: J, until: Instant, now_ms: u64) -> Answer {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
         self.pending.lock().unwrap().insert(id, tx);
         let line = line_of(id, method, params);
         let sent = {
             let mut w = self.w.lock().unwrap();
-            let _ = w.set_write_timeout(Some(self.deadline));
+            let left = until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+            let _ = w.set_write_timeout(Some(left));
             w.write_all(line.as_bytes())
         };
         if sent.is_err() {
+            // Part of a line may have gone: the link can't be trusted to frame anything after it. It ends here, and
+            // the mount with it (the reader sees the shutdown).
             self.pending.lock().unwrap().remove(&id);
+            self.closed.store(true, Ordering::SeqCst);
+            let _ = self.w.lock().unwrap().shutdown(std::net::Shutdown::Both);
             return Err(libc::EIO);
         }
-        match rx.recv_timeout(self.deadline) {
+        match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
             Ok(a) => a,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 self.pending.lock().unwrap().remove(&id);
