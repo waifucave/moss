@@ -58,9 +58,9 @@ let tools: Record<string, CoreToolDef>;
 let sideTools: Record<string, CoreToolDef>;
 let bgTools: Record<string, CoreToolDef>;
 const wakes: { task: string; status: string; text: string }[] = [];
-const sandboxFor = () => {
+const sandboxFor = (level: "automatic" | undefined = undefined) => {
   const settings = botSandboxSettings(fence.forCaller(CALLER).policy(), {
-    mossHome: moss, userHome: home, level: undefined, windows: true, ownFolders: [scratch, botRoot], pathFolders: [],
+    mossHome: moss, userHome: home, level, windows: true, ownFolders: [scratch, botRoot], pathFolders: [],
   });
   return botSandbox(withBotKeyReads(withSecretReads(settings, { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
 };
@@ -1227,6 +1227,28 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       Bun.spawnSync(["schtasks", "/delete", "/tn", taskName, "/f"], { stdout: "pipe", stderr: "pipe" });
     }
   }, 600_000);
+
+  test("a change of the session's level ends its binding: what a lower level planted in the account's hive is not there at the raised level; the same level keeps it; does a user environment variable reach the next command", async () => {
+    const spawner = fencedSpawner({ fence });
+    const caller = { kind: "session", sessionId: "e2e-level", sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
+    const bashAt = (level: "automatic" | undefined) => Object.fromEntries(windowsShellTools({
+      spawner, caller, kind: "bot", cwd: () => scratch, sandbox: () => sandboxFor(level), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((t) => [t.name, t])).Bash!;
+    const low = bashAt(undefined);
+    const high = bashAt("automatic");
+    const who = async (b: typeof low): Promise<string> => /moss-sb-[0-9a-f]{6}-[0-9e]/i.exec((await call(b, { command: "whoami" })).text)?.[0] ?? "?";
+    const key = `HKCU\\Software\\MossLevel${process.pid}`;
+    const seen = async (b: typeof low): Promise<boolean> => (await call(b, { command: `reg query '${key}' /v v 2>&1; echo done` })).text.includes("dummy123");
+    const a = await who(low);
+    expect((await call(low, { command: `reg add '${key}' /v v /d dummy123 /f 2>&1; reg add 'HKCU\\Environment' /v MOSS_ENV_FACT /d 1 /f 2>&1; reg query '${key}' /v v 2>&1` })).text, "the plant landed").toContain("dummy123");
+    expect(await who(low), "the same level: the same account").toBe(a);
+    expect(await seen(low), "the same level: the plant carries").toBe(true);
+    const envFact = (await call(low, { command: "echo env-fact=[$MOSS_ENV_FACT]" })).text;
+    console.log(`[e2e] environment fact: after a command set HKCU\\Environment\\MOSS_ENV_FACT, the same session's next command prints ${JSON.stringify(envFact.trim().slice(-60))} (env-fact=[1] means the child's environment is built from the account's profile)`);
+    expect(await seen(high), "the raised level: the plant is not there").toBe(false);
+    console.log(`[e2e] level: low ran on ${a}; the raised level ran on ${await who(high)}`);
+    Bun.spawnSync(["reg", "delete", key, "/f"], { stdout: "pipe", stderr: "pipe" });
+  }, 900_000);
 
   test.skipIf(!FACTS)("runner probes: BITS (a job with a notify command), DCOM (a LocalServer from a pool command) and CREATE_BREAKAWAY_FROM_JOB: does anything run as the pool account after its command was stopped", async () => {
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
