@@ -69,7 +69,7 @@ export function bwrapArgs(input: BwrapInput): string[] {
 export const GLOB_MASK_CAP = 1000;
 
 /** A folder held read-only for new names because a fenced item in it isn't there yet. */
-export interface HeldFolder { readonly folder: string; readonly because: string }
+export interface HeldFolder { readonly folder: string; readonly because: string; /** `because` is a link (held under its own name) rather than a fenced place that isn't there yet. */ readonly link?: boolean }
 
 /** The arguments, and the folders held for missing fenced items (for the refusal's explanation). */
 export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder[] } {
@@ -106,7 +106,7 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
   for (const l of policy.holdLinks ?? []) {
     const p = dirname(l);
     if (inside(p, mossHome) || fs.kind(p) !== "dir" || !writable.some((w) => inside(p, w))) continue;
-    if (!naming.has(p)) held.push({ folder: p, because: l });
+    if (!naming.has(p)) held.push({ folder: p, because: l, link: true });
     naming.add(p);
   }
   // Folders between a writable root and an outside fenced item: mount points, so it can't be renamed out.
@@ -266,6 +266,6 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
  *  file holds the folder, and offer a subfolder or asking the user). Null when nothing in `stderr` looks like it. */
 export function heldFolderNote(stderr: string, held: readonly HeldFolder[]): string | null {
   if (held.length === 0 || !/Read-only file system|EROFS/.test(stderr)) return null;
-  const lines = held.map((h) => `moss: ${h.folder} takes no new names under the fence, because ${h.because} is fenced and isn't there yet; write in a subfolder of it, or ask the user`);
+  const lines = held.map((h) => `moss: ${h.folder} takes no new names under the fence, because ${h.because} ${h.link === true ? "is a link to a fenced place and is held under its own name" : "is fenced and isn't there yet"}; write in a subfolder of it, or ask the user`);
   return `${lines.join("\n")}\n`;
 }

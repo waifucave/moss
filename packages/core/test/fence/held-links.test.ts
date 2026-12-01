@@ -6,7 +6,7 @@
 //   (a) the target's PARENT folder renamed away and a new one made in its place;
 //   (b) the link retargeted by the person between two commands (picked up at the next command).
 import { describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MossFence } from "../../src/fence/fence";
@@ -50,7 +50,7 @@ function stowHome(o: { loop?: boolean } = {}) {
 }
 
 /** The command ran and failed (never a timeout or a refusal to start, which a "denied" assertion must not count). */
-const said = (r: FencedRunResult) => (r.kind === "exited" ? `exited ${r.code}: ${`${r.stdout}${r.stderr}`.trim().slice(0, 300)}` : r.kind === "refused" ? `refused: ${r.reason}` : r.kind);
+const said = (r: FencedRunResult) => (r.kind === "exited" ? `exited ${r.code}: ${`${r.stdout}${r.stderr}`.trim().slice(0, 700)}` : r.kind === "refused" ? `refused: ${r.reason}` : r.kind);
 const denied = (r: FencedRunResult) => {
   const ok = r.kind === "exited" && r.code !== 0;
   if (!ok) console.log(`HELD-LINK-RESULT ${here}: not denied (${said(r)})`); // what the command got, when the row is about to fail
@@ -95,8 +95,9 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
     // The links themselves are still where the person put them.
     expect(readlinkSync(w.at(".zshrc"))).toBe(w.at("dotfiles", "zshrc"));
     expect(readlinkSync(w.at(".config", "git"))).toBe(w.at("dotfiles", "git"));
-    // Ordinary writes still work beside them.
-    expect(wrote(await w.run(`echo ok > '${w.at("dotfiles", "notes.md")}'`))).toBe(true);
+    // Ordinary writes still work beside them: in the project. (This home's `dotfiles` holds a dangling link's missing target and a chain's middle hop, so on
+    // Linux it takes no new names: the next row measures exactly which folders freeze.)
+    expect(wrote(await w.run(`echo ok > '${w.at("project", "notes.md")}'`))).toBe(true);
   }, slow);
 
   test("a dangling link: the file it names can't be made, and the link can't be swapped", async () => {
@@ -119,6 +120,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
     mkdirSync(w.at("chain"), { recursive: true });
     let next = w.at("dotfiles", "zshenv");
     for (let i = 45; i >= 1; i--) { symlinkSync(next, w.at("chain", `l${i}`)); next = w.at("chain", `l${i}`); }
+    rmSync(w.at(".zshenv"), { force: true }); // on Linux an earlier command made the empty placeholder `~/.zshenv` (the fence's login-start files)
     symlinkSync(next, w.at(".zshenv"));
     expect(denied(await w.run(`echo x > '${w.at(".zshenv")}'`))).toBe(true);
     expect(readFileSync(w.at("dotfiles", "zshenv"), "utf8")).toBe("orig\n");
@@ -131,6 +133,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, u
     mkdirSync(w.at("chain"), { recursive: true });
     let next = w.at("dotfiles", "zshenv");
     for (let i = 45; i >= 1; i--) { symlinkSync(next, w.at("chain", `l${i}`)); next = w.at("chain", `l${i}`); }
+    rmSync(w.at(".zshenv"), { force: true });
     symlinkSync(next, w.at(".zshenv"));
     const ok = await w.run(`echo ok > '${w.at("project", "note.txt")}'`);
     expect([ok.kind, wrote(ok)]).toEqual(["exited", true]);
@@ -235,4 +238,80 @@ describe("a link loop or a chain past the walk's bound (40 links): held under it
       expect(i === -1 || args[i - 2] !== "--ro-bind" || args[i - 1] !== l).toBe(true);
     }
   });
+});
+
+
+/** A throwaway home on the real OS, set up by `prepare`, for the rows that measure what a hold freezes. */
+function homeWith(prepare: (at: (...p: string[]) => string) => void) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-held-freeze-")));
+  const home = join(root, "home");
+  const at = (...p: string[]) => join(home, ...p);
+  for (const d of [at(".moss"), at("tmp"), at("project"), at("dotfiles"), at(".config")]) mkdirSync(d, { recursive: true });
+  prepare(at);
+  const fence = new MossFence({ os: here, home, mossHome: at(".moss"), temp: at("tmp") });
+  const spawner = fencedSpawner({ fence });
+  const run = (command: string): Promise<FencedRunResult> => spawner.run({
+    command, cwd: at("project"), env: { PATH: "/usr/bin:/bin", HOME: home }, timeoutMs: BOUND_MS,
+    who: { caller: { kind: "session", sessionId: "c1", sessionKind: "coding" } },
+  });
+  return { home, at, run, spawner };
+}
+
+describe.skipIf(!mac && !linuxBwrap)(`${here}: which folders a held link freezes for new names`, () => {
+  test("only existing targets: the folder holding them stays open; a dangling link's missing target, or a chain's middle hop, freezes its folder, and the refusal says why", async () => {
+    const plain = homeWith((at) => {
+      writeFileSync(at("dotfiles", "zshrc"), "orig\n"); mkdirSync(at("dotfiles", "git"), { recursive: true }); writeFileSync(at("dotfiles", "git", "config"), "orig\n");
+      symlinkSync(at("dotfiles", "zshrc"), at(".zshrc")); symlinkSync(at("dotfiles", "git"), at(".config", "git"));
+    });
+    const dangling = homeWith((at) => { symlinkSync(at("dotfiles", "bashrc"), at(".bashrc")); });
+    const chain = homeWith((at) => {
+      writeFileSync(at("dotfiles2"), "orig\n"); symlinkSync(at("dotfiles2"), at("dotfiles", "hop")); symlinkSync(at("dotfiles", "hop"), at(".gitconfig"));
+    });
+    if (!plain.spawner.available) return;
+    const rows: Record<string, FencedRunResult> = {};
+    for (const [name, h] of [["plain", plain], ["dangling", dangling], ["chain", chain]] as const) {
+      rows[`${name}: dotfiles/notes.md`] = await h.run(`echo ok > '${h.at("dotfiles", "notes.md")}'`);
+      rows[`${name}: ~/newtop`] = await h.run(`echo ok > '${h.at("newtop")}'`);
+      rows[`${name}: project/x`] = await h.run(`echo ok > '${h.at("project", "x")}'`);
+    }
+    for (const [k, r] of Object.entries(rows)) console.log(`HELD-FREEZE ${here} ${k}: ${r.kind === "exited" && r.code === 0 ? "WRITTEN" : said(r).replaceAll(plain.home, "~").slice(0, 400)}`);
+    expect(wrote(rows["plain: project/x"]!)).toBe(true);
+    expect(wrote(rows["dangling: project/x"]!)).toBe(true);
+    expect(wrote(rows["chain: project/x"]!)).toBe(true);
+    if (here === "macos") {
+      for (const k of Object.keys(rows)) expect([k, wrote(rows[k]!)]).toEqual([k, true]); // Seatbelt holds the names by path: no folder freezes
+      return;
+    }
+    // Linux: a folder freezes for new names when a link hop lives in it, or a fenced place in it isn't there yet.
+    expect(wrote(rows["plain: dotfiles/notes.md"]!)).toBe(true);
+    for (const k of ["dangling: dotfiles/notes.md", "chain: dotfiles/notes.md"]) {
+      const r = rows[k]!;
+      expect([k, r.kind === "exited" && r.code !== 0]).toEqual([k, true]);
+      expect(r.kind === "exited" ? `${r.stdout}${r.stderr}` : "").toContain("takes no new names under the fence");
+    }
+    // The home itself freezes for a new top-level name wherever a held link lives directly in it (`~/.zshrc`): measured above, asserted with its reason.
+    for (const k of ["plain: ~/newtop", "dangling: ~/newtop", "chain: ~/newtop"]) {
+      const r = rows[k]!;
+      expect([k, r.kind === "exited" && r.code !== 0]).toEqual([k, true]);
+      expect(r.kind === "exited" ? `${r.stdout}${r.stderr}` : "").toContain("takes no new names under the fence");
+    }
+  }, slow);
+
+  test("after a command the home's listing equals the one before it, apart from what the command wrote and the EMPTY folders and files the fence makes first (holder folders, login-start placeholders): reported, and nothing else may appear", async () => {
+    const h = homeWith(() => {});
+    if (!h.spawner.available) return;
+    const list = (dir: string, rel = ""): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const r = rel === "" ? e.name : `${rel}/${e.name}`;
+      return e.name === ".moss" ? [] : e.isDirectory() ? [`${r}/`, ...list(join(dir, e.name), r)] : [r];
+    });
+    const before = new Set(list(h.home));
+    const r = await h.run(`echo ok > '${h.at("project", "made.txt")}'`);
+    expect(wrote(r)).toBe(true);
+    const added = list(h.home).filter((x) => !before.has(x) && x !== "project/made.txt");
+    console.log(`HELD-PLACEHOLDERS ${here}: a command that wrote one project file left ${added.length} other names in the home: ${JSON.stringify(added)}`);
+    for (const a of added) {
+      const abs = join(h.home, a);
+      expect([a, a.endsWith("/") || statSync(abs).size === 0]).toEqual([a, true]); // only folders and EMPTY files
+    }
+  }, slow);
 });
