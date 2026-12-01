@@ -1224,10 +1224,10 @@ export function winFencedSpawner(o: {
           // an explicit deny of THIS account can still stand on a journaled path. The journal goes only when the access lists of its paths were READ and none carries one; else
           // the heal of the lease path runs here and now, under the account's lock this step holds (no command runs as it, and its reap was confirmed), and the journal stays
           // when that did not settle it (the next lease heals it).
-          const proof = { principal: m.principal, heldNow: () => lockHeld(m.principal) } as unknown as LeaseProof;
+          const proof = Object.freeze({ principal: m.principal, sid: m.principalSid, heldNow: () => lockHeld(m.principal) }) as unknown as LeaseProof;
           issuedProofs.add(proof);
           try {
-            const why = await healAccount(proof, m.principalSid, readJournal(m.principal) ?? [], async () => null, { cause: "journal", leasedAt: Date.now(), cwd: fence.mossHome, strict: true });
+            const why = await healAccount(proof, readJournal(m.principal) ?? [], async () => null, { cause: "journal", leasedAt: Date.now(), cwd: fence.mossHome, strict: true });
             if (why === null) clearJournal(m.principal);
             else console.error(`[win-fence] ${m.principal}: a dead engine's stamps (pid ${pid}) came off but the account was not found clean at start (${why}); its journal stays and its next lease heals it`);
           } finally { issuedProofs.delete(proof); }
@@ -1304,19 +1304,17 @@ export function winFencedSpawner(o: {
   const plainFolder = (d: string): boolean => { try { const st = lstatSync(d); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; } };
   const journalOk = (): boolean => plainFolder(journalParent) && plainFolder(journalDir);
   const icacls = win32.join(deps.systemRoot, "System32", "icacls.exe");
-  /** The folder's DACL, read back (`icacls /save`, SDDL in a UTF-16 file): protected, and nobody in it but the owner and SYSTEM. */
+  /** The folder's DACL, read back (`sddlOf`, from the OS: no file is written into the folder being judged): protected, and nobody in it but the owner and SYSTEM. */
   let journalWhy = "";
   const aclOnlyOwner = async (dir: string, readOnlyOthers = false, groupSid: string | null = null): Promise<boolean> => {
     const owner = deps.ownerSid;
     if (owner === null) { journalWhy = "the owner's SID is unknown"; return false; }
-    const out = join(journalDir, ".acl-check");
     try {
-      const done = await deps.exec([icacls, dir, "/save", out], { timeoutMs: 30_000 });
-      if (done.code !== 0) { journalWhy = `icacls /save of ${dir} exited ${done.code}`; return false; }
-      const raw = readFileSync(out);
-      const text = (raw[0] === 0xff && raw[1] === 0xfe ? raw.subarray(2).toString("utf16le") : raw.toString("utf8")).replace(/\0/g, "");
+      // Read from the OS directly (no file: a file in the folder being judged is a place a wrong list could plant its own answer).
+      const text = deps.sddlOf?.(dir) ?? null;
+      if (text === null) { journalWhy = `${dir}: its access list could not be read from the OS`; return false; }
       const sddl = /D:[^\r\n]*/.exec(text)?.[0]?.trim();
-      if (sddl === undefined || !/^D:P(?:AI)?\(/.test(sddl)) { journalWhy = `${dir}: its access list is not protected (${(sddl ?? "none").slice(0, 160)})`; return false; }
+      if (sddl === undefined || !/^D:(?=[A-Z]*P)[A-Z]*\(/.test(sddl)) { journalWhy = `${dir}: its access list is not protected (${(sddl ?? "none").slice(0, 160)})`; return false; }
       const entries = daclEntries(sddl);
       if (entries === null || entries.length === 0) { journalWhy = `${dir}: its access list could not be read (${sddl.slice(0, 160)})`; return false; }
       // Plain allow entries only, rights as letters (a right written in hex is refused on purpose: it is not one this ever writes), and
@@ -1341,13 +1339,10 @@ export function winFencedSpawner(o: {
         return !(groupSid !== null && e.split(";")[5]?.toUpperCase() === groupSid.toUpperCase() && readsOnly(e));
       });
       // The OWNER of the parent too: an owner can rewrite its folder's access list, so a sandbox account (or anyone else) owning it is refused.
-      if (readOnlyOthers) {
-        const sd = deps.sddlOf?.(dir) ?? null;
-        if (deps.sddlOf !== undefined && !journalOwnerTrusted(sd, owner)) { journalWhy = `${dir}: its owner is not the person, SYSTEM or Administrators (${(sd ?? "unreadable").slice(0, 80)})`; return false; }
-      }
+      if (readOnlyOthers && !journalOwnerTrusted(text, owner)) { journalWhy = `${dir}: its owner is not the person, SYSTEM or Administrators (${text.slice(0, 80)})`; return false; }
       if (bad.length > 0) { journalWhy = `${dir}: an entry that is not the owner's, SYSTEM's or Administrators' (${bad.slice(0, 3).join(" ")}; the owner is ${owner})`; return false; }
       return true;
-    } catch (e) { journalWhy = `${dir}: ${(e as Error).message.slice(0, 120)}`; return false; } finally { try { rmSync(out, { force: true }); } catch { /* best effort */ } }
+    } catch (e) { journalWhy = `${dir}: ${(e as Error).message.slice(0, 120)}`; return false; }
   };
   /** The journal's folder, made if it isn't there, and its DACL (and its parent's) required to be protected with the owner and SYSTEM
    *  alone: read back before each use, applied again when it isn't, and no journal at all when it still isn't (or the owner's SID is
@@ -1809,7 +1804,7 @@ export function winFencedSpawner(o: {
           // still there) is READ, and healed only if an explicit deny for it is found (`healPoolAccount`), while this command holds its
           // lease and before anything is stamped for this one; not healed, the account is out of the pool for this engine run.
           const healSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
-          const healHere = (paths: readonly string[], cause: "refusal" | "journal"): Promise<string | null> => healSid === null ? Promise.resolve("its SID isn't recorded") : healAccount(lease.proof, healSid, paths, async () => {
+          const healHere = (paths: readonly string[], cause: "refusal" | "journal"): Promise<string | null> => healSid === null ? Promise.resolve("its SID isn't recorded") : healAccount(lease.proof, paths, async () => {
             const noop = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: { ...grantPlan, denyRead: [], denyWrite: [] }, denyRead: [], denyWrite: [], env,
               shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid });
             if ("refused" in noop) return noop.refused;
@@ -2020,8 +2015,8 @@ export function winFencedSpawner(o: {
     }
   }
 
-  function healAccount(lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
-    o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; strict?: boolean }): Promise<string | null> { return healPoolAccount({ deps, fence }, lease, sid, journaled, verify, o); }
+  function healAccount(lease: LeaseProof, journaled: readonly string[], verify: () => Promise<string | null>,
+    o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; strict?: boolean }): Promise<string | null> { return healPoolAccount({ deps, fence }, lease, journaled, verify, o); }
   function leaseFresh(leases: LeaseStore, marker: InstallMarker, ownerSid: string, onWait?: () => boolean) { return leasePoolAccount(deps, leases, marker, ownerSid, onWait); }
 }
 
@@ -2117,7 +2112,7 @@ declare const leaseBrand: unique symbol;
 /** The proofs `leasePoolAccount` issued and has not seen released: a brand is only compile time, so `healPoolAccount` also asks this. */
 const issuedProofs = new WeakSet<object>();
 /** Proof that a command holds an account's lease: only `leasePoolAccount` makes one. */
-export interface LeaseProof { readonly [leaseBrand]: true; readonly principal: string; heldNow(): boolean }
+export interface LeaseProof { readonly [leaseBrand]: true; readonly principal: string; /** The member's SID (null when the marker has none), fixed when the proof is issued. */ readonly sid: string | null; heldNow(): boolean }
 
 /** The heal of an account that was refused (or whose last command was cut off), ONLY called by a command that holds the account's
  *  lease. EVIDENCE-GATED: it takes an access list's entry off only when it is looking at it.
@@ -2143,12 +2138,13 @@ export interface LeaseProof { readonly [leaseBrand]: true; readonly principal: s
  *  prints N/A for another account's processes, so a listing that shows none proves nothing; one that shows a row for the account
  *  refuses. Each path is judged by `spelling.ts` and re-judged right before its own icacls call; a folder swapped for a junction in
  *  that gap is the residual window (icacls `/L` acts on the link itself, not the target: e2e "what the heal rests on"). */
-export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fence: Pick<MossFence, "mossHome" | "home" | "temp"> }, lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
+export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fence: Pick<MossFence, "mossHome" | "home" | "temp"> }, lease: LeaseProof, journaled: readonly string[], verify: () => Promise<string | null>,
   o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; /** Every journaled path must have been judged and read: the caller clears the journal on a null answer. */ strict?: boolean }): Promise<string | null> {
   const principal = lease.principal;
   if (!issuedProofs.has(lease)) return "that is not a lease proof this engine issued";
   if (!lease.heldNow()) return "its lease isn't held";
-  if (!/^S-1-5-21-[0-9-]+$/.test(sid)) return "its SID isn't one of a local account";
+  const sid = lease.sid; // the SID the proof was issued with (frozen), never one a caller passes
+  if (sid === null || !/^S-1-5-21-[0-9-]+$/.test(sid)) return "its SID isn't one of a local account";
   const system32 = win32.join(deps.systemRoot, "System32");
   // A row for the account: it is looked at again after a second (a process of the command that just ended can still be going down)
   // before the account is refused and left out of the pool.
@@ -2193,12 +2189,17 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
   const since = Date.now() - o.leasedAt;
   // 2. Remove ONLY what was found.
   const removed: string[] = [];
+  const stillThere: string[] = [];
   let failed: string | null = null;
   for (const f of found) {
     if (f.denies.length === 0 || failed !== null) continue;
     if (!allowed(f.path)) { f.entries.push("(not touched: the path changed)"); continue; } // judged again, right before its own call
     const done = await deps.exec(healRemoveArgs(deps.systemRoot, f.path, sid), { timeoutMs: 60_000 });
-    if (done.code !== 0) failed = `removing its denies from ${f.path} failed (icacls exit ${done.code})`;
+    if (done.code !== 0) { failed = `removing its denies from ${f.path} failed (icacls exit ${done.code})`; continue; }
+    // "removed" means gone: the path's list is read again (an object deny, `OD`, can survive `/remove:d`).
+    const back = deps.sddlOf?.(f.path) ?? null;
+    const left = back === null ? null : aceNaming(back, sid);
+    if (left === null || left.some((a) => a.explicitDeny)) { stillThere.push(f.path); failed = `its deny on ${f.path} is still there after icacls removed it`; }
     else removed.push(f.path);
   }
   // 3. Verify, and say which case it was.
@@ -2206,8 +2207,8 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
   const leftover = found.some((f) => f.denies.length > 0);
   const lead = o.cause === "journal" ? "found with" : "refused with";
   const verdict = !leftover ? `${lead} NO leftover deny: cause unknown${unread > 0 ? ` (${unread} paths could not be read)` : ""}${why === null ? "; a launch as it starts" : `; ${why}`}`
-    : why === null ? `${lead} a leftover deny, removed, healed` : `${lead} a leftover deny, removed, not healed (${why})`;
-  console.error(`[win-fence] refusal diagnostic: ${principal} (${o.cause}): ${verdict}; ${since} ms after its lease; reset task ${reset.code === 0 ? `status ${rc[3] ?? "?"}, last run ${rc[5] ?? "?"}` : `not read (exit ${reset.code})`}; generation ${gens.gen} used ${gens.used}; ${targets.length} paths read; entries ${JSON.stringify(found.map((f) => ({ path: f.path.slice(-80), e: f.entries })).slice(0, 8)).slice(0, 1500)}; removed ${JSON.stringify(removed.slice(0, 8).map((x) => x.slice(-80)))}${removed.length > 8 ? ` +${removed.length - 8}` : ""}`);
+    : why === null ? `${lead} a leftover deny, removed, healed` : `${lead} a leftover deny, ${stillThere.length > 0 ? "NOT all removed (one is still there after icacls)" : "removed"}, not healed (${why})`;
+  console.error(`[win-fence] refusal diagnostic: ${principal} (${o.cause}): ${verdict}; ${since} ms after its lease; reset task ${reset.code === 0 ? `status ${rc[3] ?? "?"}, last run ${rc[5] ?? "?"}` : `not read (exit ${reset.code})`}; generation ${gens.gen} used ${gens.used}; ${targets.length} paths read; entries ${JSON.stringify(found.map((f) => ({ path: f.path.slice(-80), e: f.entries })).slice(0, 8)).slice(0, 1500)}; still there ${JSON.stringify(stillThere.slice(0, 4).map((x) => x.slice(-80)))}; removed ${JSON.stringify(removed.slice(0, 8).map((x) => x.slice(-80)))}${removed.length > 8 ? ` +${removed.length - 8}` : ""}`);
   return why;
 }
 
@@ -2232,7 +2233,7 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
       const gen = deps.readFile(files.gen);
       if (isFreshGeneration(gen, deps.readFile(files.used)) && deps.writeFile(files.used, gen!.trim())) {
         let released = false;
-        const proof = { principal: m.principal, heldNow: () => {
+        const proof = Object.freeze({ principal: m.principal, sid: m.principalSid, heldNow: () => {
           // The lease is an OS lock: a second attempt on the same file fails while this handle holds it (a standard user's `tasklist`
           // can't stand in for it).
           if (released) return false;
@@ -2240,7 +2241,7 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
           if (other === null) return true;
           other.release();
           return false;
-        } } as unknown as LeaseProof;
+        } }) as unknown as LeaseProof;
         issuedProofs.add(proof);
         return { ok: true, principal: m.principal, release: () => { if (!released) { released = true; issuedProofs.delete(proof); guard.release(); } }, proof };
       }

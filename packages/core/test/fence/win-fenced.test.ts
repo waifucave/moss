@@ -1123,32 +1123,31 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   };
   const launchesOf = (dir: string): string[] => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n"); } catch { return []; } };
   // `denyOn`: the paths whose `icacls` listing shows an explicit deny for the first account ("all": every path asked about); none by default.
-  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied" | "admins" | "conditional" | "group-read" | "group-write"; groupSid?: string | null; onRemove?: (argv: readonly string[]) => void; unreadable?: boolean; denySid?: string } = {}) => {
+  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied" | "admins" | "conditional" | "group-read" | "group-write"; groupSid?: string | null; onRemove?: (argv: readonly string[]) => void; keepDeny?: boolean; unreadable?: boolean; denySid?: string } = {}) => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws-heal-"));
     const removes: string[][] = [];
     const acls: string[][] = [];
     const reads: string[] = [];
+    const gone = new Set<string>();
     let listings = 0;
     let remades = 0;
     const remake = () => { remades++; for (const n of ["1", "2"]) m.files[`moss-sb-aaaaaa-${n}.gen`] = `${remades}${n}`.padEnd(32, "a"); };
     const spawnerFor = (launcher: string, grantAhead = false) => {
       const exec = m.deps.exec;
       const deps: WinFencedDeps = { ...m.deps, launcher, groupSid: () => o.groupSid ?? null, sddlOf: (path) => {
+        // The journal's folders: the access list the test asks for (what the engine reads back); any other path: the account's entries.
+        if (/pool-denies$/.test(path) || /[\\/]MOSS$/.test(path)) {
+          const wide = o.acl === "wide" || (o.acl === "wide-until-applied" && acls.length === 0);
+          return `O:BAD:P(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;SY)${wide ? "(A;OICI;FA;;;BU)" : ""}${o.acl === "admins" ? "(A;OICI;FA;;;BA)" : ""}${o.acl === "group-read" ? "(A;OICI;0x1200a9;;;S-1-5-21-77)" : ""}${o.acl === "group-write" ? "(A;OICI;0x1301bf;;;S-1-5-21-77)" : ""}${o.acl === "conditional" ? "(XA;OICI;FA;;;WD;(@User.x==1))" : ""}`;
+        }
         reads.push(path);
         if (o.unreadable === true && path.endsWith("leftover")) return null; // the journaled path alone: the journal folder itself is still judged
-        const on = o.denyOn === "all" || (Array.isArray(o.denyOn) && o.denyOn.some((d) => path.endsWith(d)));
+        const on = !gone.has(path) && (o.denyOn === "all" || (Array.isArray(o.denyOn) && o.denyOn.some((d) => path.endsWith(d))));
         return `O:BAD:P(A;OICI;FA;;;BA)(A;;0x1200a9;;;S-1-5-21-1001)${on ? `(D;OICI;FA;;;${o.denySid ?? "S-1-5-21-1001"})` : ""}`;
       }, exec: async (argv, x) => {
         // Both by full path in System32 (never a bare name a planted file could answer to).
-        if (argv[0] === "C:\\Windows\\System32\\icacls.exe" && argv[2] === "/save") {
-          // The folder's DACL as SDDL in a UTF-16 file, as icacls writes it.
-          const wide = o.acl === "wide" || (o.acl === "wide-until-applied" && acls.length === 0);
-          const sddl = `D:P(A;OICI;FA;;;S-1-5-21-1)(A;OICI;FA;;;SY)${wide ? "(A;OICI;FA;;;BU)" : ""}${o.acl === "admins" ? "(A;OICI;FA;;;BA)" : ""}${o.acl === "group-read" ? "(A;OICI;0x1200a9;;;S-1-5-21-77)" : ""}${o.acl === "group-write" ? "(A;OICI;0x1301bf;;;S-1-5-21-77)" : ""}${o.acl === "conditional" ? "(XA;OICI;FA;;;WD;(@User.x==1))" : ""}`;
-          writeFileSync(argv[3]!, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${argv[1]}\r\n${sddl}\r\n`, "utf16le")]));
-          return { code: 0, stdout: "", stderr: "" };
-        }
-        if (argv[0] === "C:\\Windows\\System32\\icacls.exe") { if (argv.includes("/remove:d")) { removes.push([...argv]); o.onRemove?.(argv); } else acls.push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
+        if (argv[0] === "C:\\Windows\\System32\\icacls.exe") { if (argv.includes("/remove:d")) { removes.push([...argv]); if (o.keepDeny !== true) gone.add(argv[1]!); o.onRemove?.(argv); } else acls.push([...argv]); return { code: 0, stdout: "", stderr: "" }; }
         if (argv[0] === "C:\\Windows\\System32\\schtasks.exe") return { code: 0, stdout: '"HOST","\\MOSS reset","N/A","Ready","Interactive/Background","11/30/2026 3:00:00 PM","0"\r\n', stderr: "" };
         if (argv[0] === "C:\\Windows\\System32\\tasklist.exe") { listings++; return { code: 0, stdout: o.tasklist !== undefined && (o.tasklistFor === undefined || listings <= o.tasklistFor) ? o.tasklist : "", stderr: "" }; }
         return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, x);
@@ -1357,7 +1356,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(got.ok).toBe(true);
     if (!got.ok) return;
     const heal = (proof: typeof got.proof) => healPoolAccount({ deps: { ...h.m.deps, sddlOf: (p) => { h.reads.push(p); return "O:BAD:P(D;OICI;FA;;;S-1-5-21-1001)"; } }, fence: h.m.fence },
-      proof, "S-1-5-21-1001", [], async () => null, { cause: "refusal", leasedAt: Date.now(), cwd: h.m.fence.mossHome });
+      proof, [], async () => null, { cause: "refusal", leasedAt: Date.now(), cwd: h.m.fence.mossHome });
     expect(got.proof.heldNow()).toBe(true);
     got.release();
     expect(got.proof.heldNow()).toBe(false);
@@ -1387,6 +1386,39 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(callerKey(peer("d1", "s1"))).toBe(callerKey(peer("d1", "s1")));
     expect(callerKey({ kind: "user", client: "cli", device: "a" } as unknown as Caller)).not.toBe(callerKey({ kind: "user", client: "cli", device: "b" } as unknown as Caller));
     expect(callerKey({ kind: "core" } as Caller)).toBe("core");
+  });
+  test.skipIf(process.platform === "win32")("a proof is for ITS account: frozen, it carries the member's SID, so it can't heal another account; \"removed\" is read back from the access list", async () => {
+    const h = healing({ denyOn: "all" });
+    h.remake();
+    const marker = parseInstallMarker(h.m.deps.readFile("x/S-1-5-21-1.json"))!;
+    const got = await leasePoolAccount(h.m.deps, h.m.deps.leases(), marker, "S-1-5-21-1");
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    expect(got.proof.sid).toBe("S-1-5-21-1001");
+    expect(Object.isFrozen(got.proof)).toBe(true);
+    expect(() => { (got.proof as { principal: string }).principal = "moss-sb-aaaaaa-2"; }).toThrow();
+    expect(() => { (got.proof as { sid: string | null }).sid = "S-1-5-21-1002"; }).toThrow();
+    const removed: string[] = [];
+    let stays = false;
+    // A's and B's explicit denies on the home; only A's may go.
+    const deps: WinFencedDeps = { ...h.m.deps, exec: async (argv) => { if (argv.includes("/remove:d")) removed.push(argv.join(" ")); return { code: 0, stdout: "", stderr: "" }; },
+      sddlOf: () => `O:BAD:P(D;OICI;FA;;;S-1-5-21-1001)(D;OICI;FA;;;S-1-5-21-1002)` };
+    const logs: string[] = [];
+    const real = console.error;
+    console.error = (...a: unknown[]) => { logs.push(a.join(" ")); };
+    let why: string | null;
+    try {
+      // The list still shows A's deny after the removal (an object deny that survived): not "removed", and not healed.
+      stays = true;
+      why = await healPoolAccount({ deps, fence: h.m.fence }, got.proof, [], async () => null, { cause: "refusal", leasedAt: Date.now(), cwd: h.m.fence.mossHome });
+    } finally { console.error = real; }
+    expect(stays).toBe(true);
+    expect(removed.length).toBeGreaterThan(0);
+    expect(removed.every((a) => a.includes("*S-1-5-21-1001") && !a.includes("S-1-5-21-1002"))).toBe(true);
+    expect(why).toContain("still there after icacls removed it");
+    expect(logs.join("\n")).toContain("NOT all removed");
+    got.release();
+    rmSync(h.dir, { recursive: true, force: true });
   });
   test("startupGuarded: a Startup folder is one by its folded spelling and its real path too (trailing dot, 8.3 name, stream suffix, extended prefix)", () => {
     const o = { win32: true, long: (p: string) => p.replace(/STARTM~1/i, "Start Menu") };

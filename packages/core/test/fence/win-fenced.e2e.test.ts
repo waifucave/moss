@@ -1019,7 +1019,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       expect(denyOn(moss).length, `icacls: ${Bun.spawnSync(["icacls", moss], { stdout: "pipe" }).stdout.toString().slice(0, 500)}`).toBeGreaterThan(0);
       expect(denyOn(child).length).toBeGreaterThan(0);
       console.error = (...a: unknown[]) => { lines.push(a.join(" ")); };
-      const why = await healPoolAccount({ deps, fence }, got.proof, sid, [], async () => null, { cause: "refusal", leasedAt: Date.now() - 1_000, cwd: child });
+      const why = await healPoolAccount({ deps, fence }, got.proof, [], async () => null, { cause: "refusal", leasedAt: Date.now() - 1_000, cwd: child });
       console.error = was;
       console.log(`[e2e] heal mechanics: result ${JSON.stringify(why)}; the diagnostic: ${lines.join(" | ").slice(0, 1800)}`);
       expect(why).toBeNull();
