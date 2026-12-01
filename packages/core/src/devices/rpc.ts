@@ -226,7 +226,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     asked.set(pairingId, once);
     // A failed ask is not kept. The pairing is over, or it never reached its words, or its card could not be built: then it is
     // ended here, at once and with a reason, never left at the words step with no card to press.
-    once.catch(() => {
+    once.catch((e: unknown) => {
+      deps.log?.(`[devices] a pairing ended at its words step: its add card couldn't be shown (${e instanceof Error ? e.message : String(e)})`);
       asked.delete(pairingId);
       pairing.abort(pairingId, "the card to add the device couldn't be shown");
       withdraw.delete(pairingId);

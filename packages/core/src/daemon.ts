@@ -5242,7 +5242,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A paired phone's or browser's MOSS connection over its link (C-M3 item 3).
       clients: { server: mossServer, tokens: mossTokens },
       // A sensitive device change asks on the daemon's one broker once the parts are up (C-M3); before, it's refused.
-      openCard: openOnBroker(() => daemonParts?.broker),
+      // Before the parts are up a card waits for the broker (bounded): a pairing joined in the engine's first seconds still gets its card.
+      openCard: openOnBroker(() => daemonParts?.broker, partsBroker),
       onRegistry: (r) => { ownDevices = r; },
       // MOSS's and the host's answer keys, to the paired computers (lane XC): a yes pressed in either counts there.
       programKeys,

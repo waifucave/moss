@@ -52,12 +52,38 @@ import { mountMossRemoteClients, type MossRemoteClientsOptions } from "./link-cl
 /** Until C-M3's broker: no card can be raised, so a change that needs one is refused. */
 export const refuseUntilBroker: CardOpener = async () => ({ allowed: Promise.resolve(false) });
 
-/** The daemon's card opener for the device changes: the broker's once the parts are up (`broker()` is undefined before), else a refusal.
+/** How long a device change's card waits for the approval broker while the engine's parts are still coming up (as the plugins'
+ *  late broker waits, `LATE_BROKER_WAIT_MS`). */
+export const DEVICE_CARD_BROKER_WAIT_MS = 45_000;
+
+/** The daemon's card opener for the device changes: the broker's once the parts are up (`broker()` is undefined before). Until then,
+ *  with `ready` (settled when the parts are up, or with undefined when they never come), the card waits for it, bounded by `waitMs`
+ *  and the caller's signal; without `ready`, or when the parts never brought a broker, a refusal.
+ *  The links answer `device.pair.begin`/`join` before the parts are up: a pairing joined in that window reached its words with
+ *  no broker for its add card, was ended on that side alone, and the other side's card stayed up with nothing to pair with.
  *  The caller's options (`signal`: a pairing that ends withdraws its add card) go through to the broker: a wrapper that drops them leaves the
  *  card of a failed pairing up for the person to press. */
-export const openOnBroker = (broker: () => Pick<ApprovalBroker, "request" | "watch"> | undefined): CardOpener => (req, opts) => {
-  const b = broker();
-  return b ? brokerCardOpener(b)(req, opts) : refuseUntilBroker(req, opts);
+export const openOnBroker = (
+  broker: () => Pick<ApprovalBroker, "request" | "watch"> | undefined,
+  ready?: Promise<unknown>,
+  waitMs = DEVICE_CARD_BROKER_WAIT_MS,
+): CardOpener => async (req, opts) => {
+  const now = broker();
+  if (now) return brokerCardOpener(now)(req, opts);
+  if (ready === undefined || opts?.signal?.aborted) return refuseUntilBroker(req, opts);
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      opts?.signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, waitMs);
+    (timer as { unref?: () => void }).unref?.();
+    opts?.signal?.addEventListener("abort", done, { once: true });
+    ready.then(done, done);
+  });
+  const later = opts?.signal?.aborted ? undefined : broker();
+  return later ? brokerCardOpener(later)(req, opts) : refuseUntilBroker(req, opts);
 };
 
 /** Until C-M3's sealed cards: no call's card can be rebuilt, so a signed answer never checks out. */

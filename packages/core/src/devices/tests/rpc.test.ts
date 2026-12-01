@@ -425,6 +425,59 @@ describe("pairing's edges", () => {
     });
   }
 
+  // The links answer begin and join before the engine's parts (and its approval broker) are up: the computers unit's pairing
+  // that left Alpha's card up and none on Beta (lane XC's finding). A joiner whose broker comes a moment later still raises its card.
+  test("a pairing joined before the joiner's approval broker is up: the card waits for the broker, and both cards are raised and answered", async () => {
+    const net = new MemoryNetwork();
+    const box: { broker?: FakeApprovalBroker } = {};
+    let partsUp: (v: unknown) => void = () => {};
+    const ready = new Promise((r) => { partsUp = r; });
+    const a = await computer(net, "Studio");
+    const b = await computer(net, "Laptop", undefined, undefined, { openCard: openOnBroker(() => box.broker, ready) });
+    const view = (await a.call("device.pair.begin", {}, app)) as { pairingId: string; qr: string };
+    await b.call("device.pair.join", { code: view.qr }, app);
+    await waitFor(() => a.broker.cards().length === 1);
+    await new Promise((r) => setTimeout(r, 150));
+    // Still at its words on both sides, with the joiner's card waiting for its broker.
+    expect([b.pairing.get(view.pairingId)?.status, b.broker.cards().length, a.broker.cards().length]).toEqual(["words", 0, 1]);
+    box.broker = b.broker;
+    partsUp(b.broker);
+    await waitFor(() => b.broker.cards().length === 1);
+    for (const c of [a, b]) {
+      const card = c.broker.cards()[0]!;
+      expect(JSON.stringify(card)).toContain(a.pairing.get(view.pairingId)!.view.words!.join(" "));
+      const r = await c.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: c.broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" });
+      expect(r).toBe("accepted");
+    }
+    await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
+  });
+
+  test("a joiner whose parts never bring a broker: the pairing ends on both sides with no card left anywhere, and the engine says why", async () => {
+    const net = new MemoryNetwork();
+    const lines: string[] = [];
+    const a = await computer(net, "Studio");
+    const b = await computer(net, "Laptop", undefined, undefined, { openCard: openOnBroker(() => undefined, Promise.resolve(undefined)), log: (l) => lines.push(l) });
+    const view = (await a.call("device.pair.begin", {}, app)) as { pairingId: string; qr: string };
+    await b.call("device.pair.join", { code: view.qr }, app);
+    await waitFor(() => a.pairing.get(view.pairingId)?.status === "failed" && b.pairing.get(view.pairingId)?.status === "failed");
+    await new Promise((r) => setTimeout(r, 50));
+    expect([a.broker.cards().length, b.broker.cards().length]).toEqual([0, 0]);
+    expect(lines.some((l) => l.startsWith("[devices] a pairing ended at its words step: its add card couldn't be shown"))).toBe(true);
+  });
+
+  test("the wait for the broker is bounded, and a withdrawn pairing stops it at once", async () => {
+    const never = new Promise(() => {});
+    const opener = openOnBroker(() => undefined, never, 50);
+    const t0 = Date.now();
+    const timedOut = await opener({ kind: "change", origin: "user", computers: [], effect: "other", fields: {} } as never);
+    expect(await timedOut.allowed).toBe(false);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(45);
+    const stop = new AbortController();
+    const waiting = openOnBroker(() => undefined, never, 60_000)({ kind: "change", origin: "user", computers: [], effect: "other", fields: {} } as never, { signal: stop.signal });
+    stop.abort();
+    expect(await (await waiting).allowed).toBe(false);
+  });
+
   test("a card for a pairing the person cancelled is withdrawn on both sides, and a late yes adds nothing", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
