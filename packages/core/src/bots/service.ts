@@ -173,6 +173,9 @@ export interface BotServiceOptions {
   home: string;
   /** This computer's name in the folder tree (§9.1). */
   computer: string;
+  /** Whether this computer gives a bot's shell the other computers' files as a live folder (lane XC's mount,
+   *  `MountManager.canMount`): the memory block then says where. */
+  canMount?: () => boolean;
   registry: PluginRegistry;
   /** Where the bots come from (`bots/source.ts`, THE switch): `plugins` (today's) unless `records` is given. */
   source?: BotSource;
@@ -1267,7 +1270,7 @@ export class BotService {
           this.#current(live, sessionId), model, live.mainSession, { asker: sessionId, ...(origin === undefined ? {} : { origin }) },
         ),
       }),
-      memoryBlock: () => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer }),
+      memoryBlock: () => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(this.#o.canMount?.() ? { mount: {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
       mayStart: () => gate.mayStart({ kind }),

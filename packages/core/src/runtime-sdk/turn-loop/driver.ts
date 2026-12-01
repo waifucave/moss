@@ -42,6 +42,7 @@ import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatc
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
+import type { SessionMounts } from "../../mount/manager";
 import { strictestLevel } from "../../contracts/approval-broker";
 import type { Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
@@ -288,6 +289,10 @@ export interface BotDriverDeps {
   holds?: { releaseSession(session: string): Promise<number> | number };
   /** Lane J's terminals (`ComputerNode.terminals`): the session's close at its end. */
   terminals?: { closeSession(session: string): Promise<number> | number };
+  /** The other computers' live folders in the session's shell (lane XC's engine slice 1, `mount/manager.ts`): made
+   *  before each Bash command that runs here, the once-told line for a computer whose folder can't be had added to its
+   *  result, and let go when the session stops. Without it no live folder, as before. */
+  mounts?: SessionMounts;
   /** The folder tree (lane XC, `tree/route.ts`): a call on a tree path this computer holds runs on its real path; one
    *  on another computer's goes there. Without it every call is the runtime's own, as before. */
   tree?: TreeRouteDeps & {
@@ -639,6 +644,12 @@ export class BotSessionDriver implements SessionDriver {
     if (typeof command !== "string" || this.#d.tree === undefined) return undefined;
     let names: readonly string[];
     try { names = this.#d.tree.names?.() ?? []; } catch { return undefined; }
+    // A computer whose live folder this command had (lane XC's mount): its path may have been read through it, so
+    // "it is on another computer" isn't what went wrong; quiet for it.
+    if (ranOn === this.#ctx.computer && this.#d.mounts !== undefined) {
+      const live = new Set(this.#d.mounts.folders(this.#ctx.sessionId).map((n) => n.toLowerCase()));
+      names = names.filter((n) => !live.has(n.toLowerCase()));
+    }
     return elsewhereHint(command, ranOn, names);
   }
 
@@ -1125,10 +1136,12 @@ export class BotSessionDriver implements SessionDriver {
     preTool: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<Record<string, unknown>>;
     handOff: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<unknown>;
     canUse: (inner: CanUseTool) => CanUseTool;
+    postTool: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<Record<string, unknown>>;
   } {
     if (typeof __MOSS_TEST_BUILD__ !== "undefined" && __MOSS_TEST_BUILD__ === false) throw new Error("treeHooksForTest isn't in a release build");
     const hook = this.#treeHandOff().hooks[0]!;
     return {
+      postTool: (raw, id, signal) => this.#postTool(raw, id, signal),
       preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
       handOff: (raw, id, signal) => Promise.resolve(hook(raw as never, id, { signal } as never)),
       canUse: (inner) => this.#gatedCanUseTool(inner),
@@ -1241,6 +1254,9 @@ export class BotSessionDriver implements SessionDriver {
     const fenced = this.#fileFenceRefusal({ tool_name: name, tool_input: writtenInput })
       ?? (openedInput === undefined ? undefined : this.#fileFenceRefusal({ tool_name: name, tool_input: openedInput }));
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
+    // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount;
+    // never throws: what can't be had is told once after the command).
+    if (name === "Bash") await this.#d.mounts?.before(this.#ctx.sessionId, this.#ctx.paths.scratch);
     // A command asking to leave the sandbox always reaches the approval check: the runtime handles a hook's ask
     // before its own allow rules and permission mode, and the check cards every such call. Seen on the input as
     // the plugins left it (a hook that strips the flag leaves a sandboxed call, which needs no card; one that
@@ -1300,6 +1316,8 @@ export class BotSessionDriver implements SessionDriver {
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
     const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined);
+    // A computer whose live folder can't be had: said once per session, after the first command that ran here since.
+    if (!remote && name === "Bash" && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
     const hint = lines.length > 0 ? lines.join("\n") : undefined;
     if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
     if (result === input.tool_response) return stop;
@@ -1333,6 +1351,7 @@ export class BotSessionDriver implements SessionDriver {
         if (copy === undefined) {
           const said = (raw as { error?: unknown }).error;
           const lines = input.tool_name === "Bash" ? [this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
+          if (!remote && input.tool_name === "Bash" && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
           const hint = lines.length > 0 ? lines.join("\n") : undefined;
           return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
         }
@@ -1396,6 +1415,7 @@ export class BotSessionDriver implements SessionDriver {
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: bot.instructions },
       kind: ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(),
       ...(this.#d.computers === undefined ? {} : { computers: this.#d.computers() }),
+      ...(this.#d.mounts?.canMount() ? { mounted: true } : {}),
       mcpServers: promptServers,
     });
     this.#builtMcp = mcpFingerprint(promptServers);
@@ -2094,7 +2114,7 @@ export class BotSessionDriver implements SessionDriver {
     if (inc !== undefined) await this.#closeIncarnation(inc);
     await this.#sweepCopies(true);
     const session = this.#ctx.sessionId;
-    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session)]) {
+    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#d.mounts?.close(session)]) {
       try {
         await step();
       } catch (err) {
@@ -2108,6 +2128,12 @@ export class BotSessionDriver implements SessionDriver {
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc);
     await this.#sweepCopies(true);
+    // Its live folders end with the runtime (nothing of them outlives the engine); the next one makes them again.
+    try {
+      await this.#d.mounts?.close(this.#ctx.sessionId);
+    } catch (err) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: ending its live folders failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 }
 

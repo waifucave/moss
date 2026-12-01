@@ -54,6 +54,9 @@ export interface HarnessPromptInput {
   memory?: string;
   computers?: readonly PromptComputer[];
   mcpServers?: readonly PromptMcpServer[];
+  /** This computer can give the session's shell the other computers' files as a live folder (lane XC's mount,
+   *  `MountManager.canMount`): one computer's state never changes the prompt (a change would reopen the runtime). */
+  mounted?: boolean;
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -208,7 +211,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
     instructions.length > 0 ? instructions : "(none)",
     "</bot-instructions>",
     ...(i.memory !== undefined && i.memory.trim() !== "" ? [defuseMemoryBlock(i.memory)] : []),
-    devicesBlock(i.computer, i.computers),
+    devicesBlock(i.computer, i.computers, i.mounted === true),
     mcpBlock(i.mcpServers ?? []),
   ].join("\n\n");
 }

@@ -1,0 +1,80 @@
+// The bot driver and the other computers' live folders (lane XC's engine slice 1, `BotDriverDeps.mounts`): a Bash
+// command that runs here makes them first; the line for a computer whose folder can't be had is added to the result
+// once; the "it is on another computer" hint stays quiet for a computer whose live folder the command had; the
+// session's stop lets them go. The driver's own hooks, called as the runtime calls them; no runtime is started.
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service";
+import { botPaths } from "../../../src/bots/paths";
+import type { SessionMounts } from "../../../src/mount/manager";
+import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
+
+function driver(mounts: SessionMounts) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-notes-")));
+  const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
+  const ctx: BotSessionContext & { bot: EffectiveBot } = {
+    bot, botId: "luna", sessionId: "b_luna", kind: "bot", computer: "Alpha", paths: botPaths(home, "luna"),
+    caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" },
+    current: () => bot, memoryBlock: () => "<memory>\nnothing yet\n</memory>",
+    mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
+  };
+  mkdirSync(ctx.paths.scratch, { recursive: true });
+  const allow: BotDriverDeps["canUseTool"] = () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> });
+  const d = new BotSessionDriver(ctx, {
+    home, spawn: (() => { throw new Error("no runtime in this test"); }) as never, canUseTool: allow, sandbox: () => ({}), log: () => {}, mounts,
+    tree: { directory: { self: () => "Alpha", list: () => [] } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Alpha", "Studio", "Laptop"] },
+  });
+  return { d, ctx };
+}
+
+function fakeMounts(o: { folders?: string[]; notes?: string[] } = {}) {
+  const calls: string[] = [];
+  let notes = o.notes ?? [];
+  const m: SessionMounts = {
+    canMount: () => true,
+    before: async (s, scratch) => { calls.push(`before ${s} ${scratch}`); },
+    notes: (s) => { calls.push(`notes ${s}`); const n = notes; notes = []; return n; },
+    folders: () => o.folders ?? [],
+    close: async (s) => { calls.push(`close ${s}`); },
+  };
+  return { m, calls };
+}
+
+const bash = (command: string, id = "t1") => ({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command } });
+
+test("a Bash command that runs here makes the live folders first; a file tool doesn't", async () => {
+  const { m, calls } = fakeMounts();
+  const { d, ctx } = driver(m);
+  const h = d.treeHooksForTest();
+  await h.preTool(bash("ls"), "t1", new AbortController().signal);
+  expect(calls).toEqual([`before b_luna ${ctx.paths.scratch}`]);
+  await h.preTool({ hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: "t2", tool_input: { file_path: join(ctx.paths.scratch, "x") } }, "t2", new AbortController().signal);
+  expect(calls.length).toBe(1);
+});
+
+test("the line for a computer whose folder can't be had is added to the command's result, once", async () => {
+  const { m } = fakeMounts({ notes: ["The live folder for Laptop could not be made here (the helper exited at once); …"] });
+  const { d } = driver(m);
+  const h = d.treeHooksForTest();
+  const first = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1", tool_input: { command: "ls" }, tool_response: "a\nb\n" }, "t1", new AbortController().signal);
+  expect(JSON.stringify(first)).toContain("The live folder for Laptop could not be made here");
+  const second = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t2", tool_input: { command: "ls" }, tool_response: "a\nb\n" }, "t2", new AbortController().signal);
+  expect(JSON.stringify(second)).not.toContain("live folder");
+});
+
+test("the 'that path is on another computer' hint stays quiet for a computer whose live folder the command had", async () => {
+  const failed = (id: string) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command: "cat home/Studio/p/a.txt" }, tool_response: "cat: home/Studio/p/a.txt: No such file or directory\n[exit 1]" });
+  const withFolder = driver(fakeMounts({ folders: ["Studio"] }).m).d.treeHooksForTest();
+  expect(JSON.stringify(await withFolder.postTool(failed("t1"), "t1", new AbortController().signal))).not.toContain("is on Studio");
+  const without = driver(fakeMounts().m).d.treeHooksForTest();
+  expect(JSON.stringify(await without.postTool(failed("t1"), "t1", new AbortController().signal))).toContain("is on Studio");
+});
+
+test("the session's stop lets its live folders go", async () => {
+  const { m, calls } = fakeMounts();
+  const { d } = driver(m);
+  await d.stop();
+  expect(calls).toContain("close b_luna");
+});

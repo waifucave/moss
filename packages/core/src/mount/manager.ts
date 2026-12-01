@@ -133,7 +133,21 @@ export function unavailableLine(computer: string, why: string): string {
   return `The live folder for ${computer} could not be made here (${why}); \`cd home/${computer}/…\` to run a command there, and the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths) still work.`;
 }
 
-export class MountManager {
+/** What a bot session's driver uses (`BotDriverDeps.mounts`). */
+export interface SessionMounts {
+  /** Whether a live folder can be had on this computer at all (the prompt is keyed on it). */
+  canMount(): boolean;
+  /** Before a Bash command of `session` that runs here: its scratch folder's places made (never throws). */
+  before(session: string, scratch: string): Promise<void>;
+  /** The lines `session` hasn't been told yet. */
+  notes(session: string): string[];
+  /** The computers whose live folder `session`'s shell has now. */
+  folders(session: string): string[];
+  /** The session stopped. */
+  close(session: string): Promise<void>;
+}
+
+export class MountManager implements SessionMounts {
   readonly #o: MountManagerOptions;
   readonly #fs: PointFs;
   /** By the scratch folder's path key. */
@@ -226,6 +240,23 @@ export class MountManager {
     const out: { computer: string; point: string }[] = [];
     for (const [computer, e] of place.computers) if (e.state.kind === "live") out.push({ computer, point: e.state.point });
     return out;
+  }
+
+  async before(session: string, scratch: string): Promise<void> {
+    try {
+      this.attach(session, scratch);
+      await this.prepare(session);
+    } catch (err) {
+      this.#o.log?.(`mount: preparing ${session}'s live folders failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  folders(session: string): string[] {
+    return [...this.state(session)].filter(([, s]) => s.kind === "live").map(([c]) => c);
+  }
+
+  close(session: string): Promise<void> {
+    return this.detach(session);
   }
 
   /** "command" scope: a command's launcher for `computer` exited before its ready byte (nothing of the command ran). */

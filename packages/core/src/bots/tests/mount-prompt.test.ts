@@ -29,4 +29,11 @@ describe("the devices block", () => {
     expect(m).not.toContain("only `cp` and `mv`");
     expect(m).toContain("live folder in your scratch folder, home/<Computer>/");
   });
+
+  test("the whole prompt follows `mounted` (this computer can have a live folder), never one computer's state", async () => {
+    const { harnessPrompt } = await import("../../runtime-sdk/turn-loop/prompt");
+    const base = { bot: { id: "luna", name: "Luna", instructions: "" }, kind: "bot" as const, computer: "Studio" };
+    expect(harnessPrompt(base)).toContain("only `cp` and `mv` move files between computers");
+    expect(harnessPrompt({ ...base, mounted: true })).toContain("live folder in your scratch folder, home/<Computer>/");
+  });
 });
