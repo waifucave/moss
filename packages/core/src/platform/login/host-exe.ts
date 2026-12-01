@@ -22,9 +22,9 @@ const under = (os: "linux" | "win32", folder: string, ...parts: string[]): strin
 
 export interface HostExecutable { readonly bin: string; readonly program: "code" | "moss"; readonly release: string }
 
-/** The host's executable on Windows or Linux under `home`, or undefined (macOS, or no install that carries it is on disk). */
-export function hostExecutable(home: string, os: DaemonPlatform, exists: (p: string) => boolean = existsSync): HostExecutable | undefined {
-  if (os !== "linux" && os !== "win32") return undefined;
+/** Every install's host executable under `home` that is on disk (MOSS Code's, and the one MOSS carries), newest release first. */
+export function hostExecutables(home: string, os: DaemonPlatform, exists: (p: string) => boolean = existsSync): HostExecutable[] {
+  if (os !== "linux" && os !== "win32") return [];
   const found: HostExecutable[] = [];
   const code = appRecordsSource(home, exists, "code");
   if (code !== undefined) {
@@ -36,6 +36,13 @@ export function hostExecutable(home: string, os: DaemonPlatform, exists: (p: str
     const bin = under(os, moss.bundlePath, "resources", "host", os === "win32" ? "moss-host.exe" : "moss-host");
     if (exists(bin)) found.push({ bin, program: "moss", release: moss.release });
   }
+  return found.sort((a, b) => compareReleases(b.release, a.release));
+}
+
+/** The host's executable on Windows or Linux under `home`, or undefined (macOS, or no install that carries it is on disk). */
+export function hostExecutable(home: string, os: DaemonPlatform, exists: (p: string) => boolean = existsSync): HostExecutable | undefined {
+  const found = hostExecutables(home, os, exists);
   if (found.length === 0) return undefined;
-  return found.reduce((best, c) => (compareReleases(c.release, best.release) > 0 ? c : best));
+  // The newer release; on the same release MOSS Code's own executable (it is the program that updates on its own).
+  return found.reduce((best, c) => (compareReleases(c.release, best.release) > 0 ? c : best), found.find((f) => f.program === "code") ?? found[0]!);
 }

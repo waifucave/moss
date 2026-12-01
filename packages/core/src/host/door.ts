@@ -57,6 +57,9 @@ export interface HostDoorDeps {
   now(): number;
   /** The pid holding the host lock (the host's own process), when the OS has a lock. */
   lockPid(): number | null;
+  /** Whether a `host.ready`'s peer (the pid the server read from the socket) runs the installed host's program (`host-image.ts`:
+   *  Windows and Linux; macOS's signed program is named at the hello). Left out: not checked (the tests'). */
+  hostImage?(peerPid: number | undefined): { ok: true } | { ok: false; why: string };
   ask(conn: MossConn, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
   /** What is mid-work now, for "quit everything". */
   midWork(): MidWork;
@@ -139,6 +142,13 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     [HOST_METHODS.hostReady.name]: (conn, raw) => {
       fromHost(conn, "host.ready");
       const p = HOST_METHODS.hostReady.params.parse(raw);
+      // A stand-in that holds the token and says hello as the host never takes the host's place: refused before anything is recorded, so the
+      // real host's own `host.ready` is not turned away behind it and the supervisor's grace and start are not touched.
+      const image = deps.hostImage?.(conn.peerPid);
+      if (image !== undefined && !image.ok) {
+        log(`[host] a host.ready from pid ${conn.peerPid ?? "?"} was refused: ${image.why}`);
+        throw new MossRpcError(MOSS_ERR.PROCESS_REFUSED, "host.ready is the installed host program's alone");
+      }
       if (host !== undefined && host.connId !== conn.connId) {
         // The server lets only one host connection live; a ready from another means the first one's close is still on its way.
         throw new MossRpcError(ERR.RETRY, "another host connection is still live");

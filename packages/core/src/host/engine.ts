@@ -12,6 +12,7 @@ import { EngineHostSupervisor } from "./supervisor";
 import { EngineTabFrames } from "./tab-frames";
 import { engineHostWorld, hostLockHolder, launchApp } from "./world";
 import { hostOwnsScreen } from "./mounts";
+import { hostImageCheck } from "./host-image";
 import { botSource } from "../bots/source";
 
 export interface HostSupervisionInput {
@@ -92,6 +93,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     surfacesAt: (w) => input.surfacesAt?.(w),
     windowFront: () => input.windowFront?.() ?? false,
     lockPid: () => hostLockHolder(input.home, input.os),
+    hostImage: hostImageCheck({ home: input.home, os: input.os, dist: input.dist, env: input.env, log }),
     midWork: () => midWorkOf(input.busy()),
     tab: (id) => input.tabs().find((t) => t.id === id),
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.
