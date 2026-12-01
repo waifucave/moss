@@ -703,6 +703,13 @@ export class LocalHolder implements Holder {
       const srcDir = src.st?.isDirectory() === true, dstDir = dst.st?.isDirectory() === true;
       if (srcDir && !dstDir) throw new ContractError("invalid", `${to} isn't a folder`, { errno: "ENOTDIR" });
       if (!srcDir && dstDir) throw new ContractError("invalid", `${to} is a folder`, { errno: "EISDIR" });
+      // A folder replaces only an empty one: said the same on every OS (Windows' rename says EPERM for it).
+      if (srcDir && dstDir) {
+        const inside = await fsp.readdir(dst.real).catch((e) => { throw diskError(e, to); });
+        if (inside.length > 0) throw new ContractError("invalid", `${to} isn't empty`, { errno: "ENOTEMPTY" });
+        // Windows' rename never replaces a folder: the empty one goes first (not atomic there; it is empty).
+        if (this.os === "windows") await fsp.rmdir(dst.real).catch((e) => { throw diskError(e, to); });
+      }
       // Replacing a file with other names (a hard link) would change what the other names show: refused as a write is.
       if (!dstDir && dst.st !== undefined && dst.st.nlink > 1 && call.as.kind !== "user" && call.as.kind !== "core") {
         throw new ContractError("refused", `${to} has other names (hard links)`, { errno: "EPERM" });
@@ -1427,7 +1434,7 @@ export class LocalHolder implements Holder {
     }
     // A mount's request under a write grant settled before its command (`mount-grants.ts`): the grant alone, never a
     // reviewer or a card; the fence and the peer floor have judged the paths already.
-    if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, this.#o.level?.());
+    if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, this.#o.level?.(), call.level);
     if (call.level === undefined) throw new ContractError("invalid", "a peer's change says its level");
     await judgePeer({
       computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect,

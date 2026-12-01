@@ -15,15 +15,30 @@
 // The helper connects; the engine never connects to a helper. Requests go helper → engine; the engine sends only the
 // notifications `mount.invalidate` and `mount.end`.
 //
-// WHO MAY CONNECT. Only the helper process the engine itself started for that mount:
-//   1. The engine makes the mount id and a 32-byte random token, spawns the helper, and writes the token (64 hex
-//      characters and a newline) to the helper's STDIN, then closes it. Never on argv, in the environment or in a file.
-//   2. The engine accepts ONE connection on the channel. Before reading a byte it checks the peer's process id against
-//      the helper it spawned: `SO_PEERCRED` (Linux), `LOCAL_PEERPID` (macOS), `GetNamedPipeClientProcessId` (Windows).
-//      Any other process: closed without an answer.
-//   3. The first request is `mount.hello` with the token (compared in constant time) and `MOUNT_PROTOCOL`. A wrong token
-//      or protocol: the error, then closed. After a hello the channel accepts no other connection, and the token is
-//      spent: a helper that loses its connection is ended, and the mount with it.
+// WHO MAY CONNECT. Only the helper the engine started (or had started) for that mount, in one of two forms:
+//   A. THE HANDED-DOWN LINK (Linux, where a local bot's Bash runs under the agent runtime's bubblewrap and the mount
+//      launcher is started through the runtime's launcher hook, not spawned by the engine). The link is one end of a
+//      socketpair the engine has already connected and hands down; there is no listening socket and no pid check:
+//      possession of the descriptor is the proof. The token arrives on a descriptor the engine declares (the read end
+//      of a pipe holding it), or on stdin. The launcher and the helper are one process, outside the command's pid
+//      namespace and not dumpable, so the command can neither name nor trace it.
+//   B. THE LISTENING CHANNEL (macOS's NFS helper, and Windows, where the engine spawns the helper itself):
+//      1. The engine makes the mount id (unguessable) and a 32-byte random token, spawns the helper, and writes the
+//         token (64 hex characters and a newline) to the helper's STDIN, then closes it. Never on argv, in the
+//         environment or in a file.
+//      2. The channel: on macOS a Unix socket in a folder the engine makes 0700 before it binds, refused if the folder
+//         exists and isn't a plain folder of the engine's own, no link followed; on Windows a named pipe created with
+//         FILE_FLAG_FIRST_PIPE_INSTANCE and PIPE_REJECT_REMOTE_CLIENTS, its DACL naming only the engine's and the pool
+//         account's SIDs.
+//      3. Before reading a byte of a connection, the engine reads the peer's process id from the kernel at accept
+//         (`LOCAL_PEERPID` on macOS, `GetNamedPipeClientProcessId` on Windows) and compares it with the helper it
+//         spawned and has NOT reaped. Any other process: closed without an answer, and the engine keeps listening for
+//         the right one.
+//   In both forms the first request is `mount.hello` with the token, compared with a timing-safe equal on buffers of
+//   equal length, and `MOUNT_PROTOCOL`. A wrong token or protocol: the error, then closed. The token is spent at hello;
+//   any later connection is refused, even after the first one closes; a helper that loses its link is ended, and the
+//   mount with it. The helper never chooses, holds or forwards a write grant's id: the engine attaches the grant to each
+//   holder call itself.
 //
 // DEADLINES (a silent link must become an error, never a frozen mount: lane FS's probe, S6):
 //   * The engine answers every request within `MOUNT_DEADLINE.engineMs` of reading it. A holder call still running then
@@ -81,11 +96,18 @@
 // the helper never retries a request on its own; a program that retries a create-exclusive then sees `EEXIST`.
 //
 // WRITES. Every change is judged on the holder per request (fence, peer floor) and passes only under a write grant
-// settled before the command (lane XC's slice b). On Linux a mount lives in the command's own namespace, so the grant
-// is exactly "this command". On macOS and Windows a mount is held for the session and a request carries no command
-// identity: the grant is a window the engine opens at the command's start and closes at its end, and anything that
-// writes to the mount meanwhile rides it. `mount.writable` tells the helper when the window opens and closes; with it
-// closed a change is answered `EROFS` (the helper may answer it without asking).
+// settled before the command (`tree.grant`, lane XC's slice b), which the engine attaches to each holder call.
+//   * Linux: a mount lives in the command's own namespace, so the grant is exactly "this command".
+//   * macOS: one mount per session at the bot's stable path (`<scratch>/home/<Computer>`), and the caller is told apart
+//     by its Seatbelt profile, applied by the kernel before a request reaches NFS: every other caller's profile (other
+//     bots, coding sessions, plugins, peers' commands) denies the session's `<scratch>/home/` for reads and writes; the
+//     session's own commands may read it; a command's profile denies writes there unless THAT command holds a grant,
+//     and then allows them only under F's path beneath the mount (a background command keeps the profile it started
+//     with). `mount.writable` is the second lock: open only while a granted command of the session is live; closed, a
+//     change is answered `EROFS` (the helper may answer it without asking).
+//   * Windows: the WinFsp volume's security descriptor admits only the SID of the pool account the command runs as (a
+//     pool account is leased to one command), and the mount point isn't openable from other logon sessions: the DACL is
+//     the boundary.
 //
 // PATHS. Every path is relative to the mount's root (the other computer's `home/<Computer>/` in the folder tree),
 // `/`-separated, without `.`, `..`, empty or NUL parts; `""` is the root. A file's `id` is stable for the file's life on
