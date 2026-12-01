@@ -530,15 +530,41 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
 
       // READS: what a pool command can read of the person's stores and the folders above them, and each one's explicit
       // entries (run 46711961163: the command couldn't list ~\\.nuget\\packages; go's store, inside a write root, read fine).
-      const probeReads = async (label: string) => {
-        const places = [".cargo", ".cargo/registry", ".cargo/registry/index", ".nuget", ".nuget/packages", ".m2", ".m2/repository", ".gradle", ".gradle/caches", "go/pkg/mod", "AppData/Roaming/Python"];
-        await fenced(`READS ${label}: can the command list each store`, places.map((rel) => `ls '${w(join(home, ...rel.split("/")))}' >/dev/null 2>&1; echo "${rel}=$?"`).join("; "));
-        for (const rel of [".cargo", ".cargo/registry", ".nuget", ".nuget/packages", ".m2", ".gradle"]) {
-          const at = join(home, ...rel.split("/"));
-          if (existsSync(at)) say(`deps READS ${label}: explicit entries on ~\\${rel.replace(/\//g, "\\")}`, aclOf(at).join(" ; ") || "none (inherited only)");
-        }
+      // The coordinator's question, settled in one run: is a store the command can't read cut off by the exclusions
+      // around a secret place beside it, or does the profile read grant not reach what is made after it? For each store
+      // and each folder above it up to the home: can the command list it, before the unfenced fetches made it and after;
+      // every entry on it (inherited too), on the secret-place file beside it and on their common folder; and the same for
+      // a control folder made at the same moment with NO secret place beside it.
+      const STORES: { store: string; above: string[]; secret: string[] }[] = [
+        { store: ".cargo/registry", above: [".cargo"], secret: [".cargo/credentials", ".cargo/credentials.toml"] },
+        { store: ".nuget/packages", above: [".nuget"], secret: [".nuget/NuGet/NuGet.Config"] },
+        { store: ".m2/repository", above: [".m2"], secret: [".m2/settings.xml", ".m2/settings-security.xml"] },
+        { store: ".gradle/caches", above: [".gradle"], secret: [".gradle/gradle.properties"] },
+        { store: "AppData/Roaming/Python", above: ["AppData", "AppData/Roaming"], secret: ["AppData/Roaming/pip/pip.ini", "AppData/Roaming/NuGet/NuGet.Config"] },
+      ];
+      const at = (rel: string) => join(home, ...rel.split("/"));
+      /** Every entry on a path, inherited ones too, as icacls prints them (by its System32 path, argv). */
+      const aclAll = (path: string): string => {
+        const r = spawnSync(join(sys32, "icacls.exe"), [path], { encoding: "utf8" });
+        return (r.stdout ?? "").split(/\r?\n/).map((l) => (l.toLowerCase().startsWith(path.toLowerCase()) ? l.slice(path.length) : l).trim())
+          .filter((l) => l.includes(":(")).join(" ; ") || `(icacls exit ${r.status})`;
       };
-      await probeReads("before the fetches");
+      const probeReads = async (label: string, control: string) => {
+        // The control: made now, unfenced, as the fetches make the stores; no secret place beside it.
+        mkdirSync(at(`${control}/sub`), { recursive: true });
+        writeFileSync(at(`${control}/sub/file.txt`), "x\n");
+        made.push(at(control));
+        const listed = [control, `${control}/sub`, ...STORES.flatMap((x) => [...x.above, x.store])];
+        await fenced(`READS ${label}: can the command list it (0 = yes; a missing one: no such file)`, listed.map((rel) => `ls '${w(at(rel))}' >/dev/null 2>"$TEMP/e"; echo "${rel}=$? $(head -c 60 "$TEMP/e" | tr -d '\r\n')"`).join("; "));
+        for (const rel of [control, ...STORES.flatMap((x) => [...x.above, x.store, ...x.secret])]) {
+          if (existsSync(at(rel))) say(`deps READS ${label}: every entry on ~\\${rel.replace(/\//g, "\\")}`, aclAll(at(rel)));
+        }
+        // What srt-win's profile grant excludes now (its own record), for the stores' neighbourhood.
+        const st = spawnSync(windowsDeps(pmoss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }).launcher, ["profile", "status"], { encoding: "utf8" });
+        const ex = /"exclusions"\s*:\s*\[([^\]]*)\]/.exec(st.stdout ?? "")?.[1] ?? "";
+        say(`deps READS ${label}: the profile grant's exclusions near the stores`, ex.split(",").map((x) => x.trim()).filter((x) => /\.cargo|\.nuget|\.m2|\.gradle|AppData\\\\Roaming/i.test(x)).join(" , ") || `(none near them; status exit ${st.status})`);
+      };
+      await probeReads("before the fetches", ".moss-probe-store");
 
       // CARGO: a CARGO_HOME the command can only read (the proof), with a crates.io crate fetched into it unfenced.
       const cargo = tool("cargo");
@@ -592,7 +618,6 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         rmSync(join(np, "obj"), { recursive: true, force: true });
         // FACTS this round (run 46694210292: "Source '~\\.nuget\\packages' does not exist or cannot be retrieved"):
         // what the pool account sees of the person's package folder, then the restore with its own exit code.
-        await probeReads("after the cargo, go and dotnet fetches");
         const pk = join(home, ".nuget", "packages");
         await fenced("NuGet: the person's package folder as the command sees it", `echo "NUGET_FALLBACK_PACKAGES=$NUGET_FALLBACK_PACKAGES"; ls '${w(pk)}' 2>&1 | head -3; echo "ls=$?"; ls '${w(join(pk, "newtonsoft.json"))}' 2>&1 | head -2`);
         await fenced("NuGet: restore with no source, the person's packages as the fallback folder", `cd '${w(np)}' && mkdir -p "$TEMP/nosrc" && dotnet restore -s "$TEMP/nosrc" > "$TEMP/r.txt" 2>&1; echo "restore=$?"; tail -4 "$TEMP/r.txt"`);
@@ -639,6 +664,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
       // R, where installed.
       if (tool("Rscript") !== null) await fenced("R: the library paths", `Rscript -e '.libPaths()' 2>&1 | tail -3`);
       else say("deps R", "not on the person's PATH");
+      await probeReads("after every fetch", ".moss-probe-store2");
     } finally {
       // Only what this test made, by its literal path.
       for (const p of made) rmSync(p, { recursive: true, force: true });
