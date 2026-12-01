@@ -97,9 +97,11 @@ export function socketTrapTable(arch: string = process.arch): readonly TrapSpec[
  *  Syscall numbers with the x32 bit (>= 0x40000000) and any other architecture are refused with EPERM first:
  *  otherwise an x32 `openat` (same arch, different number) would sail past the traps. Null where there is no
  *  supervisor. */
-export function buildUserNotifFilter(arch: string = process.arch, o: { sockets?: boolean } = {}): Buffer | null {
-  const base = trapTable(arch);
-  if (base === null) return null;
+export function buildUserNotifFilter(arch: string = process.arch, o: { sockets?: boolean; paths?: boolean } = {}): Buffer | null {
+  const full = trapTable(arch);
+  if (full === null) return null;
+  // `paths: false`: only the Unix socket calls are trapped (a supervisor INSIDE another sandbox that holds paths itself, the agent runtime's).
+  const base = o.paths === false ? [] : full;
   const traps = o.sockets === true ? [...base, ...(socketTrapTable(arch) ?? [])] : base;
   const LD = 0x20, JEQ = 0x15, JGE = 0x35, RET = 0x06;
   const ALLOW = 0x7fff0000, NOTIF = 0x7fc00000, EPERM = 0x00050001;
@@ -517,17 +519,22 @@ export function boundHere(fd: number): boolean {
 /** Tests: forget every recorded socket and release its handle. */
 export function forgetBoundSockets(): void { for (const fd of boundSockets.values()) { try { closeSync(fd); } catch { /* gone */ } } boundSockets.clear(); }
 const notedRefusals = new Set<string>();
+const refusedList: { op: "bind" | "connect" | "move"; path: string }[] = [];
+/** The refusals this run made, for a supervisor that tells the command itself (the inner shim). */
+export function refusedSockets(): readonly { op: "bind" | "connect" | "move"; path: string }[] { return refusedList; }
 /** The most distinct refusals one run reports. */
 const NOTES_MAX = 8;
 
 /** Reports one refused `bind` or `connect` to the engine, once per path and at most `NOTES_MAX` a run, as `<op>\t<path>\n` (the path with its control characters taken out and cut). The pipe is never waited on:
  *  the records are far fewer than it holds, and a full one drops the record. The engine words the note (`unixSocketNote`). A program's probe of a socket every system has (glibc's name-service cache) is not reported. */
 function noteRefusal(op: "bind" | "connect" | "move", path: string): void {
-  if (notesFdNow < 0 || notedRefusals.size >= NOTES_MAX || /\/nscd\/socket$/.test(path)) return;
+  if (notedRefusals.size >= NOTES_MAX || /\/nscd\/socket$/.test(path)) return;
   const shown = path.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "?").slice(0, 200);
   const key = `${op}\t${shown}`;
   if (notedRefusals.has(key)) return;
   notedRefusals.add(key);
+  refusedList.push({ op, path: shown });
+  if (notesFdNow < 0) return;
   try { writeSync(notesFdNow, `${key}\n`); } catch { /* the engine reads none: the command still got its refusal */ }
 }
 
