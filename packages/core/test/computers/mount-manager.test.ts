@@ -40,12 +40,16 @@ class FakeHandle implements MountHandle {
   }
 }
 
-function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: MountManagerOptions["starter"]; verify?: MountManagerOptions["verify"]; os?: Os; fs?: PointFs } = {}) {
+/** A starter as the tests write it: `start` alone (it mounts by handle unless the row says otherwise). */
+type TestStarter = { byHandle?: boolean; start: (o: { computer: string; point: string; expect: string; sessions: readonly string[] }) => Promise<MountHandle> };
+
+function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: TestStarter; verify?: MountManagerOptions["verify"]; os?: Os; fs?: PointFs; profileGuard?: () => boolean } = {}) {
   const live = new LiveMounts();
   const others = o.others ?? [{ name: "Studio", online: true }];
   const m = new MountManager({
     os: o.os ?? os, live, support: () => o.support ?? { scope: "command" }, others: () => others,
-    ...(o.starter ? { starter: o.starter } : {}), ...(o.verify ? { verify: o.verify } : {}), ...(o.fs ? { fs: o.fs } : {}),
+    ...(o.starter ? { starter: { byHandle: o.starter.byHandle ?? true, start: o.starter.start } } : {}), profileGuard: o.profileGuard ?? (() => true),
+    ...(o.verify ? { verify: o.verify } : {}), ...(o.fs ? { fs: o.fs } : {}),
     ...(POSIX ? { uid: process.getuid!() } : {}),
   });
   return { m, live, others };
@@ -57,7 +61,7 @@ describe("the mount manager: the point", () => {
     const { m, live } = make({ others: [{ name: "Studio", online: true }, { name: "Laptop", online: false }] });
     m.attach("s1", scratch);
     const points = await m.prepare("s1");
-    expect(points).toEqual([{ computer: "Studio", point: join(scratch, "home", "Studio") }]);
+    expect(points.map(({ computer, point }) => ({ computer, point }))).toEqual([{ computer: "Studio", point: join(scratch, "home", "Studio") }]);
     expect(live.points()).toEqual([join(scratch, "home", "Studio")]);
     expect(existsSync(join(scratch, "home", "Laptop"))).toBe(false);
     if (POSIX) {
@@ -225,6 +229,49 @@ describe("the mount manager: no live folder here", () => {
   });
 });
 
+describe("the mount manager: THE HARD GUARD (the security review's conditions 1 and 2)", () => {
+  test("a session-scoped mount is never had without a by-handle helper AND the profile denies in place", async () => {
+    const h = new FakeHandle();
+    let starts = 0;
+    const start = async () => { starts++; return h; };
+    for (const o of [{ byHandle: false, guard: () => true }, { byHandle: true, guard: () => false }, { byHandle: true, guard: undefined }]) {
+      const live = new LiveMounts();
+      const m = new MountManager({
+        os, live, support: () => ({ scope: "session" }), others: () => [{ name: "Studio", online: true }],
+        starter: { byHandle: o.byHandle, start }, ...(o.guard ? { profileGuard: o.guard } : {}),
+      });
+      m.attach("s1", scratchDir());
+      expect(m.canMount()).toBe(false);
+      expect(await m.prepare("s1")).toEqual([]);
+      expect(m.notes("s1")).toEqual([]);
+    }
+    expect(starts).toBe(0);
+  });
+
+  test("the helper is given the three folders' identities, scratch, home and the point, read without following a link", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const seen: string[] = [];
+    const { m } = make({ support: { scope: "session" }, starter: { start: async (s) => { seen.push(s.expect); return new FakeHandle(); } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    const id = (p: string) => { const st = lstatSync(p, { bigint: true }); return `${st.dev}:${st.ino}`; };
+    expect(seen).toEqual([[scratch, join(scratch, "home"), join(scratch, "home", "Studio")].map(id).join(",")]);
+  });
+
+  test("command scope: each command's point comes with the identities as checked before it", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const { m } = make();
+    m.attach("s1", scratch);
+    const [p] = await m.prepare("s1");
+    expect(p!.expect).toMatch(/^\d+:\d+,\d+:\d+,\d+:\d+$/);
+    rmSync(join(scratch, "home"), { recursive: true });
+    const [q] = await m.prepare("s1"); // made again: new folders, new identities
+    expect(q!.expect).not.toBe(p!.expect);
+  });
+});
+
 describe("the mount manager: a session-scoped mount's life", () => {
   test("one mount per scratch folder: shared by the bot's sessions, started once, ended with the last", async () => {
     const scratch = scratchDir();
@@ -308,6 +355,7 @@ describe("the mount manager: a session-scoped mount's life", () => {
       lstat: (p) => { if (mounted && p === point) touched.push(p); return lstatSync(p); },
       mkdir: (p, mode) => mkdirSync(p, { mode }), readdir: (p) => readdirSync(p),
       realpath: (p) => { if (mounted && p === point) touched.push(p); return realpathSync.native(p); },
+      identity: (p) => { if (mounted && p === point) touched.push(p); const st = lstatSync(p, { bigint: true }); return `${st.dev}:${st.ino}`; },
     };
     const h = new FakeHandle();
     const seen: string[] = [];

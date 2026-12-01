@@ -72,9 +72,11 @@ export interface HelperStarterOptions {
 const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find((l) => l !== "")?.slice(0, 200);
 
 export class HelperStarter implements MountStarter {
+  /** The helper mounts by handle: `--expect` names the three folders it must find (lane FS; the review's condition 1). */
+  readonly byHandle = true;
   constructor(private readonly o: HelperStarterOptions) {}
 
-  async start(s: { computer: string; point: string; sessions: readonly string[] }): Promise<MountHandle> {
+  async start(s: { computer: string; point: string; expect: string; sessions: readonly string[] }): Promise<MountHandle> {
     const helper = this.o.helperPath();
     if (helper === undefined) throw new Error("no mount helper for this computer");
     const mountId = `m_${randomBytes(12).toString("base64url")}`; // 96 bits: unguessable, and short enough for a socket path
@@ -101,7 +103,7 @@ export class HelperStarter implements MountStarter {
     if ("why" in channel) throw new Error(channel.why);
     const spawn = this.o.spawn ?? spawnHelper;
     try {
-      child = spawn([helper, "--socket", channel.path, "--mount", s.point, "--ready-fd", "3"]);
+      child = spawn([helper, "--socket", channel.path, "--mount", s.point, "--expect", s.expect, "--ready-fd", "3"]);
     } catch {
       channel.close();
       throw new Error("the mount helper could not start");

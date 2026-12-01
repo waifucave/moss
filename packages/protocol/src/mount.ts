@@ -45,6 +45,23 @@
 //   mount with it. The helper never chooses, holds or forwards a write grant's id: the engine attaches the grant to each
 //   holder call itself.
 //
+// THE MOUNT POINT (the security review's conditions; every OS). `<scratch>/home/<Computer>` sits inside the bot's own
+// writable scratch, and the engine's check and the kernel's mount are separate steps, so:
+//   * The engine alone makes the scratch folder's `home` and the point (no link followed, the person's own), and reads
+//     each of the three folders' identity right after making or checking it (a bigint lstat). It passes them to the
+//     helper or the launcher as ONE argument, `--expect <dev>:<ino>,<dev>:<ino>,<dev>:<ino>` (decimal; the scratch
+//     folder, `home`, the point, in that order).
+//   * The helper mounts BY HANDLE, every component: it opens the scratch folder, then `home`, then the point, each with
+//     no link followed (O_NOFOLLOW|O_DIRECTORY relative to the one before; Linux: `openat2` without symlinks), checks
+//     each handle's owner and that it IS the folder `--expect` names, and mounts onto the last handle. Anything else:
+//     no mount (Linux's launcher: exit 125 before its ready byte). It never creates or removes anything at the point.
+//   * Every caller's profile denies writes to each scratch's `home/` and its points, the bot's own commands included,
+//     so no command can swap or rename them while a mount is live (`fence/sandbox-settings.ts`, `mountHomePatterns`).
+//   * macOS: the engine reads the mount back itself from the mount table without waiting: `f_fstypename` `nfs`,
+//     `f_mntfromname` naming the mount id, and `f_mntonname` exactly the point's path as the engine made it; any other
+//     recorded path is no mount. Linux: the launcher's `mount.mounted` (below). The engine keeps answering "no live
+//     folder" for a session-scoped mount until the helper mounts by handle and the profiles deny (its hard guard).
+//
 // DEADLINES (a silent link must become an error, never a frozen mount: lane FS's probe, S6):
 //   * The engine answers every request within `MOUNT_DEADLINE.engineMs` of reading it. A holder call still running then
 //     is abandoned: the engine answers `ETIMEDOUT` and drops the late result; the call may still complete on the

@@ -5036,7 +5036,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // computer yet (each OS's way lands with lane FS's helper and the runtime's per-command callback), so nothing is
         // made or told and the prompt keeps the cp/mv form; the manager already follows the registry.
         const mounts = node === undefined ? undefined : engineMounts({
-          os: hostOs(), registry: node.registry, live: liveMounts, support: () => thisComputerMountSupport(hostOs()),
+          os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: () => thisComputerMountSupport(hostOs()),
           ...(process.getuid ? { uid: process.getuid() } : {}), log: (line) => console.error(`[mounts] ${line}`),
         }).manager;
         return botDriverFactory({

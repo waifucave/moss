@@ -54,7 +54,12 @@ export interface MountHandle {
 /** Starts a session-scoped mount at `point` (Form B: the listening channel; slice 2). Throws with a plain reason when
  *  it can't be had. */
 export interface MountStarter {
-  start(o: { computer: string; point: string; sessions: readonly string[] }): Promise<MountHandle>;
+  /** The helper mounts BY HANDLE (the security review's condition 1): it opens the scratch folder, `home` and the
+   *  point one by one, no link followed at any of them, checks each is the folder `expect` names, and mounts onto the
+   *  last handle. A starter that can't say so never gets a session-scoped mount (`MountManager`'s hard guard). */
+  readonly byHandle: boolean;
+  /** `expect`: the three folders' identities, `<dev>:<ino>,<dev>:<ino>,<dev>:<ino>` (scratch, `home`, the point). */
+  start(o: { computer: string; point: string; expect: string; sessions: readonly string[] }): Promise<MountHandle>;
 }
 
 /** The file system calls the point is made with (tests fake them). */
@@ -63,6 +68,9 @@ export interface PointFs {
   mkdir(path: string, mode: number): void;
   readdir(path: string): string[];
   realpath(path: string): string;
+  /** `<dev>:<ino>` of the entry itself (never followed), decimal, from a bigint stat (no large inode rounded).
+   *  Optional for tests that don't look at it. */
+  identity?(path: string): string;
 }
 
 const REAL_FS: PointFs = {
@@ -70,6 +78,7 @@ const REAL_FS: PointFs = {
   mkdir: (p, mode) => mkdirSync(p, { mode }),
   readdir: (p) => readdirSync(p),
   realpath: (p) => realpathSync.native(p),
+  identity: (p) => { const st = lstatSync(p, { bigint: true }); return `${st.dev}:${st.ino}`; },
 };
 
 export interface OtherComputer {
@@ -86,9 +95,12 @@ export interface MountManagerOptions {
   live: LiveMounts;
   /** For "session" scope. Without one, a "session" scope has no live folder. */
   starter?: MountStarter;
+  /** Whether every caller's profile denies writes to each scratch's `home/` now (`fence/sandbox-settings.ts`'s
+   *  `mountHomePatterns`, drawn and checked): required for a session-scoped mount. */
+  profileGuard?: () => boolean;
   /** After a session-scoped start, and before every later command: whether THIS mount is at `point`, read back by the
    *  engine itself (macOS: the point's entry, `f_fstypename` `nfs` and `f_mntfromname` `localhost:/<export path>`
-   *  naming the handle's mount id, read from the mount table WITHOUT waiting (`getfsstat` with `MNT_NOWAIT`: a `statfs`
+   *  naming the handle's mount id and `f_mntonname` EXACTLY `point` as made (never another recorded path), read from the mount table WITHOUT waiting (`getfsstat` with `MNT_NOWAIT`: a `statfs`
    *  on the point could wait on the server, and the engine never makes a call that reaches a mount); Windows: lane FS's
    *  WinFsp form). False: the mount is ended
    *  and the place is unavailable. (Linux's command-scoped mounts are confirmed per command by the launcher's
@@ -114,6 +126,8 @@ interface Entry {
   handle?: MountHandle;
   /** A change of this computer's (online, pairing) since it became unavailable: tried again at the next command. */
   retry?: boolean;
+  /** The three folders' identities as last checked (`MountStarter.start`'s `expect`; a command's launcher's). */
+  expect?: string;
 }
 
 interface Place {
@@ -173,7 +187,14 @@ export class MountManager implements SessionMounts {
    *  a changed prompt reopens the runtime). */
   canMount(): boolean {
     const s = this.#o.support();
-    return "scope" in s && (s.scope === "command" || this.#o.starter !== undefined);
+    return "scope" in s && (s.scope === "command" || this.#sessionAllowed());
+  }
+
+  /** THE HARD GUARD (the security review's conditions 1 and 2): a session-scoped mount sits inside the bot's own
+   *  writable scratch, and the engine's check and the kernel's mount are separate steps. So one is never had unless the
+   *  starter's helper mounts by handle AND every profile denies writes to each scratch's `home/` (`profileGuard`). */
+  #sessionAllowed(): boolean {
+    return this.#o.starter !== undefined && this.#o.starter.byHandle === true && this.#o.profileGuard?.() === true;
   }
 
   /** A session uses `scratch` from now on (its bot's, or its own for a session with no bot). */
@@ -208,7 +229,7 @@ export class MountManager implements SessionMounts {
   /** Before a command of `session`: every online other computer's place made (and, for "session" scope, mounted).
    *  Returns the live points (for "command" scope, where the command's launcher mounts). Never throws: what can't be
    *  had is unavailable, and told by `notes`. */
-  async prepare(session: string): Promise<{ computer: string; point: string }[]> {
+  async prepare(session: string): Promise<{ computer: string; point: string; expect?: string }[]> {
     const key = this.#sessionPlace.get(session);
     const place = key === undefined ? undefined : this.#places.get(key);
     if (place === undefined) return [];
@@ -216,7 +237,7 @@ export class MountManager implements SessionMounts {
     // No live folder on this computer at all (no helper for this OS yet, bubblewrap not where the launcher accepts it):
     // a normal state, and the prompt already says so (`canMount`: only `cp` and `mv` carry files); nothing is made,
     // kept or told, and the next command reads the support again (a helper installed later counts).
-    if (!("scope" in support) || (support.scope === "session" && this.#o.starter === undefined)) return [];
+    if (!("scope" in support) || (support.scope === "session" && !this.#sessionAllowed())) return [];
     const others = this.#o.others();
     // Two computers whose names fold to one folder on this disk: neither gets one (which would be whose is a guess).
     const byFold = new Map<string, number>();
@@ -227,8 +248,9 @@ export class MountManager implements SessionMounts {
       if (e !== undefined && e.state.kind === "live") {
         // Checked again before every command: the bot may have renamed `home` or put a link where a folder was since
         // (a command mounts anew on Linux; on macOS the mount would have moved with its folder, out of `LiveMounts`).
-        const moved = this.#moved(place.scratch, c.name, e.state.point, e.handle !== undefined ? "session" : "command", e.handle);
-        if (moved === undefined) return;
+        const again = this.#moved(place.scratch, c.name, e.state.point, e.handle !== undefined ? "session" : "command", e.handle);
+        if (!("why" in again)) { if (again.expect !== undefined) e.expect = again.expect; return; }
+        const moved = again.why;
         await this.#end(place, c.name, moved);
         place.computers.set(c.name, { state: { kind: "unavailable", why: moved } });
         return;
@@ -244,8 +266,8 @@ export class MountManager implements SessionMounts {
       entry.starting = this.#start(place, c.name, entry, "scope" in support ? support.scope : "command").finally(() => { entry.starting = undefined; });
       await entry.starting;
     }));
-    const out: { computer: string; point: string }[] = [];
-    for (const [computer, e] of place.computers) if (e.state.kind === "live") out.push({ computer, point: e.state.point });
+    const out: { computer: string; point: string; expect?: string }[] = [];
+    for (const [computer, e] of place.computers) if (e.state.kind === "live") out.push({ computer, point: e.state.point, ...(e.expect === undefined ? {} : { expect: e.expect }) });
     return out;
   }
 
@@ -341,14 +363,16 @@ export class MountManager implements SessionMounts {
     const made = this.#point(place.scratch, computer);
     if ("why" in made) { entry.state = { kind: "unavailable", why: made.why }; return; }
     const point = made.point;
+    if (made.expect !== undefined) entry.expect = made.expect;
     if (scope === "command") {
       entry.state = { kind: "live", point };
       this.#o.live.add({ point, computer, session: [...place.sessions][0] ?? "" });
       return;
     }
+    if (made.expect === undefined) { entry.state = { kind: "unavailable", why: "the live folder's place couldn't be read" }; return; }
     let handle: MountHandle;
     try {
-      handle = await this.#o.starter!.start({ computer, point, sessions: [...place.sessions] });
+      handle = await this.#o.starter!.start({ computer, point, expect: made.expect, sessions: [...place.sessions] });
     } catch (err) {
       entry.state = { kind: "unavailable", why: err instanceof Error && err.message !== "" ? err.message.slice(0, 300) : "the mount helper could not start" };
       return;
@@ -403,20 +427,20 @@ export class MountManager implements SessionMounts {
   /** Why a live place's point is no longer where it was made (a part renamed, a link put in), or undefined. A
    *  session-scoped one must still be the mount (`verify`); a command-scoped one is checked as when it was made, minus
    *  emptiness (a command's own namespace may be mounting it right now, which the host doesn't see anyway). */
-  #moved(scratch: string, computer: string, point: string, scope: "session" | "command", handle: MountHandle | undefined): string | undefined {
+  #moved(scratch: string, computer: string, point: string, scope: "session" | "command", handle: MountHandle | undefined): { why: string } | { expect?: string } {
     // A session-scoped point IS the mount: the engine never lstats it (a call on a mount root can wait on the link);
     // only the folders above it are looked at, and `verify` reads the mount table without touching the mount.
     const again = this.#point(scratch, computer, scope === "session" ? "above" : "recheck");
-    if ("why" in again) return again.why;
-    if (again.point !== point) return `home/${computer} in your scratch folder moved`;
-    if (scope === "session" && this.#o.verify !== undefined && handle !== undefined && !this.#o.verify(point, handle)) return `the live folder for ${computer} is no longer at home/${computer} in your scratch folder`;
-    return undefined;
+    if ("why" in again) return again;
+    if (again.point !== point) return { why: `home/${computer} in your scratch folder moved` };
+    if (scope === "session" && this.#o.verify !== undefined && handle !== undefined && !this.#o.verify(point, handle)) return { why: `the live folder for ${computer} is no longer at home/${computer} in your scratch folder` };
+    return again.expect === undefined ? {} : { expect: again.expect };
   }
 
   /** `<scratch>/home/<computer>` made, or why it can't be. Never through a link, never over the bot's files. `make`:
    *  every part made where missing and checked, the point empty; `recheck`: the same, the point's contents not looked
    *  at; `above`: the point itself never touched (it is a live mount), only the folders above it. */
-  #point(scratch: string, computer: string, mode: "make" | "recheck" | "above" = "make"): { point: string } | { why: string } {
+  #point(scratch: string, computer: string, mode: "make" | "recheck" | "above" = "make"): { point: string; expect?: string } | { why: string } {
     const fs = this.#fs;
     let base: string;
     try {
@@ -451,6 +475,13 @@ export class MountManager implements SessionMounts {
         if (names.length > 0) return { why: `${shown} holds files of yours; move them out of it (or empty it) and the live folder comes back` };
       }
     }
-    return { point };
+    // The three folders' identities, read right after they were made or checked (the helper and the launcher mount by
+    // handle and refuse any folder that isn't one of these: `--expect`).
+    if (mode === "above" || fs.identity === undefined) return { point };
+    try {
+      return { point, expect: [base, home, point].map((p) => fs.identity!(p)).join(",") };
+    } catch {
+      return { why: `home/${computer} in your scratch folder can't be read` };
+    }
   }
 }

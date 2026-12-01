@@ -10,14 +10,33 @@
 import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { LiveMounts } from "../fence/live-mounts";
-import { MountManager, type MountStarter, type MountSupport } from "./manager";
+import { mountHomePatterns, sandboxSettingsOf } from "../fence/sandbox-settings";
+import { macosMountIsAt } from "./macos-mounts";
+import { MountManager, type MountHandle, type MountStarter, type MountSupport } from "./manager";
+
+/** THE HARD GUARD's profile half (the security review's condition 2), drawn, not assumed: the settings every caller's
+ *  sandbox starts from deny writes to each scratch's `home/` (and on macOS reads too). Windows: false until lane FS's
+ *  WinFsp slice states its boundary (the volume's DACL) for this guard to check instead. */
+export function mountProfileDeniesInPlace(mossHome: string, os: Os): boolean {
+  if (os === "windows") return false;
+  const patterns = mountHomePatterns(mossHome, os);
+  if (patterns.length === 0) return false;
+  let s: ReturnType<typeof sandboxSettingsOf>;
+  try { s = sandboxSettingsOf({ allowWrite: [], denyWrite: [], denyRead: [], closedDoors: [], blockedAddresses: [], network: "none" }, mossHome); } catch { return false; }
+  const w = s.filesystem?.denyWrite ?? [], r = s.filesystem?.denyRead ?? [];
+  return patterns.every((p) => w.includes(p)) && (os !== "macos" || patterns.every((p) => r.includes(p)));
+}
 
 export interface EngineMountsOptions {
   os: Os;
+  /** The MOSS home, whose scratch folders' `home/` every profile must deny writes to (the hard guard). */
+  mossHome: string;
   registry: { list(): readonly ComputerView[]; self(): ComputerView; watch(fn: () => void): Unsubscribe };
   live: LiveMounts;
   support: () => MountSupport;
   starter?: MountStarter;
+  /** Tests: how a session mount is read back (otherwise macOS's table; elsewhere none yet). */
+  verify?: (point: string, handle: MountHandle) => boolean;
   uid?: number;
   log?: (line: string) => void;
 }
@@ -41,7 +60,9 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     return o.registry.list().filter((c) => c.name !== self).map((c) => ({ name: c.name, online: c.state === "online" }));
   };
   const manager = new MountManager({
-    os: o.os, live: o.live, support: o.support, others,
+    os: o.os, live: o.live, support: o.support, others, profileGuard: () => mountProfileDeniesInPlace(o.mossHome, o.os),
+    // macOS: the mount read back from the kernel's table, on exactly the point as made (the review's condition 3).
+    ...(o.verify ? { verify: o.verify } : o.os === "macos" ? { verify: (point: string, handle: MountHandle) => macosMountIsAt(point, handle) } : {}),
     ...(o.starter ? { starter: o.starter } : {}), ...(o.uid === undefined ? {} : { uid: o.uid }), ...(o.log ? { log: o.log } : {}),
   });
   let wasMain: boolean | undefined;
