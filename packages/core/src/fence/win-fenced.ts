@@ -1591,7 +1591,16 @@ export function winFencedSpawner(o: {
       const affinityKey = deps.affinity !== false && r.who.caller.kind === "session" && r.network !== true && r.onFenceGrew === undefined ? r.who.caller.sessionId : null;
       let bound: Binding | null = null;
       let lease: Awaited<ReturnType<typeof leaseFresh>>;
-      const kept = affinityKey === null ? undefined : bindings.get(bindingKey(affinityKey));
+      // The command's level: a fingerprint of the sandbox it is drawn under. What a command leaves in an account's own profile and hive
+      // (an AutoRun value, a COM override, a PowerShell profile) runs later under whatever level the later command has, so a change of
+      // level ENDS the binding like a stop does: the account is let go and reset, and this command takes a fresh one.
+      const print = ((): string => { try { return String(Bun.hash(JSON.stringify(r.sandbox !== undefined ? planFromSettings(r.sandbox) : planFromPolicy(fence, r.who.caller, r.cwd, { ...(o.bots ? { bots: o.bots() } : {}) })))); } catch { return `?${Date.now()}`; } })();
+      let kept = affinityKey === null ? undefined : bindings.get(bindingKey(affinityKey));
+      if (kept !== undefined && !kept.busy && kept.print !== print) {
+        console.error(`[win-fence] ${kept.principal}: the session's level changed; its binding ended, the account is reset`);
+        endBinding(kept);
+        kept = undefined;
+      }
       if (kept !== undefined && !kept.busy && !leftOut.has(kept.principal) && members.some((m) => m.principal === kept.principal)) {
         // This session's own account, as its last command left it: no reset, no new lease (the lock is still held).
         if (kept.timer !== null) clearTimeout(kept.timer);
@@ -1602,7 +1611,7 @@ export function winFencedSpawner(o: {
       } else {
         lease = await leaseFresh(leases, { ...got.marker, members }, deps.ownerSid!, evictIdleBinding);
         if (lease.ok && affinityKey !== null && !bindings.has(bindingKey(affinityKey))) {
-          bound = { session: bindingKey(affinityKey), principal: lease.principal, release: lease.release, proof: lease.proof, busy: true, idleSince: Date.now(), timer: null };
+          bound = { session: bindingKey(affinityKey), print, principal: lease.principal, release: lease.release, proof: lease.proof, busy: true, idleSince: Date.now(), timer: null };
           bindings.set(bound.session, bound);
         }
       }
@@ -2100,7 +2109,7 @@ export function askReset(deps: Pick<WinFencedDeps, "exec" | "ownerSid">): void {
   void deps.exec(runResetTaskArgs(deps.ownerSid!), { timeoutMs: 30_000 }).then(noteReset, () => noteReset({ code: -1, stderr: "the call failed" }));
 }
 
-interface Binding { session: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null }
+interface Binding { session: string; print: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null }
 const bindingsByPool = new Map<string, Map<string, Binding>>();
 function poolBindings(leasesDir: string): Map<string, Binding> {
   let m = bindingsByPool.get(leasesDir);

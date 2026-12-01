@@ -1123,8 +1123,8 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   };
   const launchesOf = (dir: string): string[] => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n"); } catch { return []; } };
   // `denyOn`: the paths whose `icacls` listing shows an explicit deny for the first account ("all": every path asked about); none by default.
-  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied" | "admins" | "conditional" | "group-read" | "group-write"; groupSid?: string | null; onRemove?: (argv: readonly string[]) => void; keepDeny?: boolean; unreadable?: boolean; denySid?: string } = {}) => {
-    const m = machine();
+  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied" | "admins" | "conditional" | "group-read" | "group-write"; groupSid?: string | null; onRemove?: (argv: readonly string[]) => void; keepDeny?: boolean; unreadable?: boolean; denySid?: string ; marker?: string } = {}) => {
+    const m = machine(o.marker === undefined ? {} : { marker: o.marker });
     const dir = mkdtempSync(join(tmpdir(), "ws-heal-"));
     const removes: string[][] = [];
     const acls: string[][] = [];
@@ -1824,6 +1824,48 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     const held = h.m.deps.leases().tryLock(poolStateFiles(h.m.deps.leasesDir, `moss-sb-aaaaaa-${accountsOf(h.dir)[0]}`).lock);
     expect(held).not.toBeNull(); // the lock was let go
     held!.release();
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  const lvl = (extra: string[] = []) => ({ sandbox: { enabled: true, filesystem: { allowWrite: extra } } as unknown as FencedRun["sandbox"] });
+  test.skipIf(process.platform === "win32")("affinity: a level raised or lowered ends the binding (the account is reset and a new generation is needed); the same level keeps it", async () => {
+    for (const [first, second] of [[lvl(), lvl(["C:\\more"])], [lvl(["C:\\more"]), lvl()]] as const) {
+      const h = healing();
+      const s = affine(h, scriptedLauncher(h.dir, ["ok", "ok", "ok"]));
+      expect(await s.run(as("A", h.m.home, first))).toMatchObject({ kind: "exited", code: 0 });
+      expect(await s.run(as("A", h.m.home, first))).toMatchObject({ kind: "exited", code: 0 }); // same level: kept, nothing reset
+      expect(resetsAsked(h.m)).toBe(0);
+      expect(new Set(accountsOf(h.dir)).size).toBe(1);
+      const next = s.run(as("A", h.m.home, second)); // the level differs: the binding ends first
+      await Bun.sleep(300);
+      expect(resetsAsked(h.m)).toBeGreaterThan(0);
+      h.remake();
+      expect(await next).toMatchObject({ kind: "exited", code: 0 });
+      expect(accountsOf(h.dir)).toHaveLength(3);
+      rmSync(h.dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: an escape (network:true), a background command (onFenceGrew) and a second concurrent run of a session are never bound", async () => {
+    const h = healing({ marker: formatInstallMarker({ version: 2, ownerSid: "S-1-5-21-1", members: [
+      { principal: "moss-sb-aaaaaa-1", principalSid: "S-1-5-21-1001", sublayer: "x" }, { principal: "moss-sb-aaaaaa-2", principalSid: "S-1-5-21-1002", sublayer: "y" },
+      { principal: "moss-sb-aaaaaa-e", principalSid: "S-1-5-21-1009", sublayer: "e", network: true }] }) });
+    h.m.files["moss-sb-aaaaaa-e.gen"] = "e".repeat(32);
+    h.m.files["moss-sb-aaaaaa-e.used"] = "";
+    const s = affine(h, scriptedLauncher(h.dir, ["ok", "ok", "hang", "ok"]), { leaseTimeoutMs: 5_000, leasePollMs: 20 });
+    const before = resetsAsked(h.m);
+    expect(await s.run(as("A", h.m.home, { network: true }))).toMatchObject({ kind: "exited", code: 0 });
+    expect(resetsAsked(h.m)).toBe(before + 1); // not kept: let go and reset at once
+    expect(await s.run(as("A", h.m.home, { onFenceGrew: () => {} }))).toMatchObject({ kind: "exited", code: 0 });
+    expect(resetsAsked(h.m)).toBe(before + 2);
+    h.remake();
+    // Two at once of one session: the first is bound, the second takes the other account and is not.
+    const stop = new AbortController();
+    const one = s.run(as("A", h.m.home, { signal: stop.signal, timeoutMs: 20_000 }));
+    await Bun.sleep(200);
+    const two = await s.run(as("A", h.m.home));
+    expect(two).toMatchObject({ kind: "exited", code: 0 });
+    stop.abort();
+    await one;
+    expect(resetsAsked(h.m)).toBeGreaterThan(before + 2); // the unbound one was let go and reset
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   test("rule 8c's decision (lane WS8): a new protected root ends the command; a new match of a protected pattern is stamped for its account, live", () => {
