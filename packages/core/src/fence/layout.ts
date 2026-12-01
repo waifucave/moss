@@ -236,8 +236,8 @@ export function loginStartSafeFiles(home: string, os: Os): string[] {
 
 function loginStartSafeFilesOwn(home: string, os: Os): string[] {
   const u = (...parts: string[]) => pathFor(os, home).join(home, ...parts);
-  const shells = [".zshrc", ".zprofile", ".zshenv", ".zlogin", ".bashrc", ".profile", ".bash_aliases", ".zlogout", ".logout"];
-  const configs = [".npmrc", ".gitconfig", ".bunfig.toml", ".cargo/config.toml", ".cargo/config",
+  const shells = [".zprofile", ".zshenv", ".zlogin", ".bashrc", ".profile", ".bash_aliases", ".zlogout", ".logout"];
+  const configs = [".npmrc", ".bunfig.toml", ".cargo/config.toml",
     ".gnupg/gpg.conf", ".gnupg/gpg-agent.conf", ".gnupg/dirmngr.conf"];
   if (os === "macos") return [...shells, ...configs].map((f) => u(f));
   if (os === "linux") return [...shells, ".pam_environment", ".xprofile", ".xsessionrc", ...configs, ".config/mimeapps.list"].map((f) => u(f));
@@ -247,15 +247,17 @@ function loginStartSafeFilesOwn(home: string, os: Os): string[] {
 /** The fenced login-start FILES that are never created empty: an empty one still changes behavior — `.bash_profile`
  *  and `.bash_login` shadow the user's `.profile`, an empty `.xinitrc` replaces the default X startup, an empty
  *  `.vimrc`/`.emacs` replaces the editor's defaults, and an empty loginwindow plist is not a plist the login
- *  window wrote. The Linux supervisor refuses them (spec item 1116); macOS refuses them by static deny. */
+ *  window wrote; lane MQ's audit (mq-17) added three more the tip made empty: `.zshrc` (an empty one suppresses zsh's first-run
+ *  setup), `.gitconfig` (`git config --global` then writes there instead of `~/.config/git/config`) and `.cargo/config` (cargo
+ *  uses the file WITHOUT the extension and ignores a person's later `config.toml`). The Linux supervisor refuses them (spec item 1116); macOS refuses them by static deny. */
 export function loginStartUnsafeFiles(home: string, os: Os): string[] {
   return os === "windows" ? [] : [...loginStartUnsafeFilesOwn(home, os), ...sharedUnsafeFiles(home, os)];
 }
 
 function loginStartUnsafeFilesOwn(home: string, os: Os): string[] {
   const u = (...parts: string[]) => pathFor(os, home).join(home, ...parts);
-  if (os === "macos") return [".bash_profile", ".bash_login", ".vimrc", ".emacs", "Library/Preferences/com.apple.loginwindow.plist"].map((f) => u(...f.split("/")));
-  if (os === "linux") return [".bash_profile", ".bash_login", ".xinitrc", ".vimrc", ".emacs"].map((f) => u(...f.split("/")));
+  if (os === "macos") return [".bash_profile", ".bash_login", ".vimrc", ".emacs", ".zshrc", ".gitconfig", ".cargo/config", "Library/Preferences/com.apple.loginwindow.plist"].map((f) => u(...f.split("/")));
+  if (os === "linux") return [".bash_profile", ".bash_login", ".xinitrc", ".vimrc", ".emacs", ".zshrc", ".gitconfig", ".cargo/config"].map((f) => u(...f.split("/")));
   return [];
 }
 
