@@ -16,7 +16,8 @@ const POSIX = process.platform !== "win32";
 const os: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
 
 function scratchDir(): string {
-  const d = realpathSync(mkdtempSync(join(tmpdir(), "mount-manager-")));
+  // The disk's own spelling, as the manager reads it (Windows: the long names, not a short 8.3 one).
+  const d = realpathSync.native(mkdtempSync(join(tmpdir(), "mount-manager-")));
   dirs.push(d);
   const s = join(d, "scratch", "ada");
   mkdirSync(s, { recursive: true });
