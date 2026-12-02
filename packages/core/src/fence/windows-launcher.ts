@@ -33,8 +33,8 @@ export type SrtWinArch = "x64" | "arm64";
  * built on the toolchain that measured its pin (an arm64 launcher cross-built on x64 will not match this pin).
  */
 export const SRT_WIN_PINS = Object.freeze({
-  x64: "24f3679df5e25c10467f54d09399cb84875d2fe8f3ecca4f1be92b853df611d5",
-  arm64: "721af430607e84245c1a97f4a4edea0946467946083533c74e3acab53ef83fa5",
+  x64: "434f547f3f0c72a2577a83913b39eeb819e66b3771447824b5f6da59423cb157",
+  arm64: "82515c02723f25920f98d7602ac97162cc3386ca716500f0fa47881eeb945d0e",
 });
 
 /** The running process's launcher architecture. Windows on ARM reports `arm64`; everything else `x64`. */
