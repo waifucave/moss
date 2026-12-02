@@ -18,8 +18,8 @@ describe("a runtime session's own Unix sockets: what is added to its sandbox set
     for (const bad of ["/", "rel", "/a/../b", "/a/./b", ""]) expect(runtimeSocketSettings({ os: "linux", roots: [bad], shimArgv: shim, namesMode: true, arch: "x64" })).toEqual({});
     expect(runtimeSocketSettings({ os: "windows", roots: ["/s"] })).toEqual({});
   });
-  test("macOS: the roots go to the Seatbelt rule", () => {
-    expect(runtimeSocketSettings({ os: "macos", roots: ["/Users/u/.moss/scratch/luna", "/Users/u/.moss/scratch/luna"] })).toEqual({ unixSocketRoots: ["/Users/u/.moss/scratch/luna"] });
+  test("macOS: no Seatbelt socket roots are passed (gated: a socket another program bound can be moved into a root, then connected)", () => {
+    expect(runtimeSocketSettings({ os: "macos", roots: ["/Users/u/.moss/scratch/luna", "/Users/u/.moss/scratch/luna"] })).toEqual({});
   });
   test("a bot-side session's sandbox says allowUnsandboxedCommands: false EXPLICITLY, whatever the host's settings (and the socket settings) say: the session's own override path runs before any per-command call", () => {
     const withSockets = { ...runtimeSocketSettings({ os: "linux", roots: ["/s"], shimArgv: shim, namesMode: true, arch: "x64" }), allowUnsandboxedCommands: true, excludedCommands: ["git"] };
