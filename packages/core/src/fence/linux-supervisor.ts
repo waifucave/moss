@@ -489,7 +489,7 @@ export function matchHeld(parentFd: number, finalName: string, held: HeldIndex |
   return hit;
 }
 
-/** Whether a link made in `parentFd` with this target text would lead to a held name (the final name itself, after the folders and links on the way are resolved; a dangling
+/** Whether a link made in `parentFd` with this target text would lead to a held name or INSIDE a held folder (the path after the folders and links on the way are resolved; a dangling
  *  target is resolved as far as it goes). A command can make a link at an ordinary name that points at `~/.bashrc`; the sandbox refuses writes through it, but a program of the person's
  *  that later writes that name outside the sandbox would edit the held file. */
 export function heldTargetRefuses(target: string, parentFd: number): boolean {
@@ -498,10 +498,15 @@ export function heldTargetRefuses(target: string, parentFd: number): boolean {
     const base = target.startsWith("/") ? "/" : readlinkSync(`/proc/self/fd/${parentFd}`);
     let full = resolvePath(base, target);
     try { full = realpathSync(full); } catch { try { full = join(realpathSync(dirname(full)), basename(full)); } catch { /* dangling above: the lexical path */ } }
-    const entries = heldNow.get(foldName(basename(full)));
-    if (entries === undefined) return false;
-    const dir = dirname(full);
-    return entries.some((e) => e.kind === "exact" && ((): boolean => { try { return realpathSync(e.parent) === dir; } catch { return e.parent === dir; } })());
+    // AT a held entry or INSIDE one (`~/.config/autostart/x.desktop`, a file in a held folder): each component of the resolved path, from the final name up, is looked up among the held names, so a held
+    // FOLDER holds everything under it. A mere ancestor of a held name (`~/.config`, the home) is an ordinary target.
+    for (let p = full; p !== "/" && p !== "." && p !== ""; p = dirname(p)) {
+      const entries = heldNow.get(foldName(basename(p)));
+      if (entries === undefined) continue;
+      const dir = dirname(p);
+      if (entries.some((e) => e.kind === "exact" && ((): boolean => { try { return realpathSync(e.parent) === dir; } catch { return e.parent === dir; } })())) return true;
+    }
+    return false;
   } catch { return false; }
 }
 
