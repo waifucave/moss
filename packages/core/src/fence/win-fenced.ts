@@ -1085,6 +1085,9 @@ export function winFencedSpawner(o: {
     const had = profileGrants.get(grantKey);
     if (had !== undefined) return had;
     const p = (async () => {
+      // `profile grant` takes srt-win's lock, so its own crash recovery runs first and lifts a dead engine's stamps for EVERY account: it waits for the start duties
+      // (the start reap's answer or timeout, then the confirmed lifts) like every other locked call at start. Commands already wait for them; the cost is the two running in turn.
+      await startDuties();
       const started = Date.now();
       // Another process's profile operation holds srt-win's lock (exit 25: another engine on this user, or the CLI's
       // `sandbox forget`): this grant waits it out the same bounded while a session grant does, then fails as before.
