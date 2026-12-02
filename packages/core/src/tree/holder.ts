@@ -59,7 +59,7 @@ import { MountGrants } from "./mount-grants";
 import { judgePeer } from "./judge";
 import { isHereJudge, type HereJudge } from "./here-judge";
 import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
-import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
+import { personReadDeniedMoving, personReadDenied, type PersonReadRules } from "../fence/person-reads";
 
 /** The most entries one `walk` call looks at, shown or not (the page ends there, with a cookie). */
 const TREE_WALK_VISIT_MAX = 50_000;
@@ -248,6 +248,9 @@ function realOrNearest(path: string): { real: string; exact: boolean } {
   }
 }
 
+/** A refusal by the person's read rules, which the fence's own verdict has no kind for (`#fenced` says it in words). */
+type PersonRuleVerdict = { allowed: false; path: string; reason: "person-read-rule" };
+
 export class LocalHolder implements Holder {
   readonly os: Os;
   readonly #o: LocalHolderOptions;
@@ -339,10 +342,11 @@ export class LocalHolder implements Holder {
     return this.#personRefusal(real);
   }
 
-  #personRefusal(real: string): string | undefined {
+  /** `moving`: the path is the source of a move or rename, which carries a ruled-out file inside a folder to a new name too. */
+  #personRefusal(real: string, moving = false): string | undefined {
     let rule: string | undefined;
     try {
-      rule = personReadDenied(real, this.#o.personReads?.(), { userHome: this.#o.home, os: this.os });
+      rule = (moving ? personReadDeniedMoving : personReadDenied)(real, this.#o.personReads?.(), { userHome: this.#o.home, os: this.os });
     } catch {
       return `${real} can't be read here: this computer's read rules could not be checked`;
     }
@@ -1309,8 +1313,9 @@ export class LocalHolder implements Holder {
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) this.#asciiUnderMossHome(p);
     }
     // The person's read rules, for whoever asks (a local bot, another computer's bot): a read of a ruled-out place says so in words.
-    if (op.op === "read") {
-      const why = this.#personRefusal(op.path);
+    // A move or rename is judged on its SOURCE as a read: it would otherwise carry a ruled-out file to a name no rule names.
+    if (op.op === "read" || op.op === "move") {
+      const why = this.#personRefusal(op.path, op.op === "move");
       if (why !== undefined) throw new ContractError("fenced", why, { computer: this.#o.name(), reason: "person-read-rule" });
     }
     if (as.kind === "peer") {
@@ -1427,7 +1432,7 @@ export class LocalHolder implements Holder {
   }
 
   /** The fence's verdict, as is and folded (review B1): refused when either refuses. */
-  #check(op: FenceOp, as: Caller): FenceVerdict {
+  #check(op: FenceOp, as: Caller): FenceVerdict | PersonRuleVerdict {
     // Another computer's call: never more than a bot here (fence/peer-floor.ts, the same rule its Bash is held to): no
     // write, removal or move onto a place that runs later, and none of the user's secret places, read or written.
     if (as.kind === "peer") {
@@ -1440,7 +1445,7 @@ export class LocalHolder implements Holder {
       }
     }
     // The person's read rules for every caller but the user and the core (`#fenced` says the real reason in words).
-    if (op.op === "read" && as.kind !== "user" && as.kind !== "core" && this.#personRefusal(op.path) !== undefined) return { allowed: false, path: op.path, reason: "login-start" };
+    if ((op.op === "read" || op.op === "move") && as.kind !== "user" && as.kind !== "core" && this.#personRefusal(op.path, op.op === "move") !== undefined) return { allowed: false, path: op.path, reason: "person-read-rule" };
     const fence = this.#o.fence;
     if (!fence) return { allowed: true };
     // The caller's reach for the pattern items (`bot-memory`, `sessions-runtime`), as `Fence.forCaller` binds it, and

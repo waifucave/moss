@@ -11,6 +11,7 @@
 // (`updateSdkSettings`, which refuses to replace a file that doesn't parse). No bot, tool or plugin: the MOSS home is
 // write-denied for every runner (`fence/fence.ts`), and `sdk/settings.json` is a fenced item of its own (`fence/layout.ts`).
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
 import { readSdkSettingsDetailed } from "../sdk-files";
 import { sdkHomeFor, sdkSettingsPath } from "../agent/paths";
 import { personReadRules, type PersonReadRules, type PersonReadUnmapped } from "./person-reads";
@@ -26,6 +27,22 @@ export interface LivePersonReadsOptions {
   log?: (line: string) => void;
   /** The system the rules are held on; default this one (tests). */
   os?: import("@waifucave/moss-protocol").Os;
+  /** Test seam: how the settings file is read (a row counts the reads). */
+  readSettings?: typeof readSdkSettingsDetailed;
+}
+
+/** A file seen again unchanged is trusted only once it is this old: a write within the same clock tick or two as the last
+ *  look could leave its identity as it was (the racy-timestamp case), so a file just written is read in full each time. */
+const SETTLED_MS = 2_000;
+
+/** The settings file's identity: changes whenever it is rewritten, replaced or removed. */
+function identityOf(file: string): string {
+  try {
+    const st = statSync(file);
+    return `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}:${Date.now() - st.mtimeMs > SETTLED_MS ? "settled" : "fresh"}`;
+  } catch {
+    return "missing";
+  }
 }
 
 /** The notice kinds already told in this process. */
@@ -82,8 +99,15 @@ export function livePersonReads(o: LivePersonReadsOptions): () => PersonReadRule
   let lastGood: string[] | undefined;
   let cached: { key: string; rules: PersonReadRules } | undefined;
   let logged: string | undefined;
+  const readSettings = o.readSettings ?? readSdkSettingsDetailed;
+  // The reader is called for every file a search looks at: the file is parsed again only when its identity changed.
+  let seen: { identity: string; managed: string } | undefined;
   return () => {
-    const r = readSdkSettingsDetailed(o.mossHome);
+    const identity = identityOf(file);
+    const managedNow = o.managed === undefined ? "" : JSON.stringify([...o.managed()]);
+    if (cached !== undefined && seen !== undefined && seen.identity === identity && seen.managed === managedNow && identity.endsWith(":settled")) return cached.rules;
+    seen = { identity, managed: managedNow };
+    const r = readSettings(o.mossHome);
     let user: string[] | undefined;
     let why = "";
     if (r.state === "missing") user = [];

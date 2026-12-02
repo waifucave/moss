@@ -177,3 +177,25 @@ test("on Windows the person is told once, in the engine's notices, that the rule
   expect(told).toHaveLength(2);
   expect(told.every((n) => /^read-rule\.held-in-part\./.test(n.kind))).toBe(true);
 });
+
+test("the reader is called for every file a search looks at: the settings are read once while the file is unchanged, and again when it changes", async () => {
+  const { userHome, mossHome, write } = homes();
+  write(JSON.stringify({ permissions: { deny: ["Read(~/notes/**)"] } }));
+  // A file written a moment ago is read each time (a rewrite in the same tick could keep its identity); settle it first.
+  const { utimesSync } = await import("node:fs");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(join(mossHome, "sdk", "settings.json"), old, old);
+  let reads = 0;
+  const { readSdkSettingsDetailed } = await import("../../src/sdk-files");
+  const read = livePersonReads({ mossHome, userHome, tell: () => {}, log: () => {}, readSettings: (h) => { reads++; return readSdkSettingsDetailed(h); } });
+  const first = read();
+  for (let i = 0; i < 5_000; i++) expect(read()).toBe(first);
+  expect(reads).toBe(1);
+  write(JSON.stringify({ permissions: { deny: ["Read(~/notes/**)", "Read(~/other/**)"] } }));
+  utimesSync(join(mossHome, "sdk", "settings.json"), new Date(Date.now() - 30_000), new Date(Date.now() - 30_000));
+  const second = read();
+  expect(second.held).toHaveLength(2);
+  expect(reads).toBe(2);
+  expect(read()).toBe(second);
+  expect(reads).toBe(2);
+});

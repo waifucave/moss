@@ -25,7 +25,7 @@
 // WHAT THE PERSON IS TOLD. Whatever this cannot hold is in `unmapped`, with a sentence; a rule the system holds only
 // in part (Linux: a pattern holds for commands only inside the folders they can write) is in `partial`.
 import { ruleSandboxPathsFor, splitDenyPathsByGlobShape, type RuleSandboxPaths } from "@waifucave/clover-agent-runtime/sandbox";
-import { statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { reachesInside, realPathOf } from "../agents/memory";
@@ -210,11 +210,31 @@ const COMPILED = new WeakMap<PersonReadRules, Map<string, Compiled>>();
 /** `\[` and `\\` written by the runtime's mapping for a name with a bracket: the place as the disk spells it. */
 const unescaped = (p: string): string => p.replace(/\\([\\\[\]])/g, "$1");
 
+/** How many times a rule's own place was looked at on disk (a row counts them: a search of many files looks once). */
+export const judgeStats = { stats: 0 };
+
+/** A literal rule's file identity is looked at again after this long: a search over many files asks for it once, not once per
+ *  file, and a rule's file made or replaced meanwhile counts within the second. */
+const IDENT_TTL_MS = 1_000;
+const identCache = new Map<string, { at: number; ident: string | undefined }>();
+
 function identOf(path: string): string | undefined {
   try {
     const st = statSync(path);
     return st.isFile() ? `${st.dev}:${st.ino}` : undefined;
   } catch { return undefined; }
+}
+
+/** The identity of a ruled-out place (cached for `IDENT_TTL_MS`). */
+function ruleIdentOf(path: string): string | undefined {
+  const now = Date.now();
+  const hit = identCache.get(path);
+  if (hit !== undefined && now - hit.at < IDENT_TTL_MS) return hit.ident;
+  judgeStats.stats++;
+  const ident = identOf(path);
+  if (identCache.size > 4096) identCache.clear();
+  identCache.set(path, { at: now, ident });
+  return ident;
 }
 
 function compile(rules: PersonReadRules, o: { userHome: string; os: Os }): Compiled {
@@ -272,7 +292,41 @@ export function personReadDenied(path: string, rules: PersonReadRules | undefine
   const real = [...forms].pop()!;
   const mine = identOf(real);
   if (mine !== undefined) {
-    for (const p of c.places) for (const at of p.at) if (identOf(at) === mine) return p.rule;
+    for (const p of c.places) for (const at of p.at) if (ruleIdentOf(at) === mine) return p.rule;
+  }
+  return undefined;
+}
+
+/** The most entries a moved folder is walked through for a pattern rule; a bigger one is refused (never half-checked). */
+export const MOVE_WALK_MAX = 20_000;
+
+/** Whether MOVING (or renaming) `path` would carry a ruled-out file to a name no rule names: the source is judged as a
+ *  read (`personReadDenied`), and a folder is refused too when a rule's place lies inside it or a pattern rule names a
+ *  file in it (walked, up to `MOVE_WALK_MAX` entries; a bigger folder is refused). A rename keeps the file but not its name,
+ *  so after it neither a rule's place nor a pattern would find it. Returns the rule, or undefined. */
+export function personReadDeniedMoving(path: string, rules: PersonReadRules | undefined, o: PersonReadJudgeOptions): string | undefined {
+  const direct = personReadDenied(path, rules, o);
+  if (direct !== undefined || rules === undefined || rules.held.every((h) => h.path === "")) return direct;
+  const os: Os = o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  let isDir = false;
+  try { isDir = statSync(path).isDirectory(); } catch { return undefined; }
+  if (!isDir) return undefined;
+  const c = compile(rules, { userHome: o.userHome, os });
+  const forms = [path, realPathOf(path, o.userHome)];
+  for (const p of c.places) for (const at of p.at) for (const f of forms) if (reachesInside(at, f, os)) return p.rule;
+  if (c.patterns.length === 0) return undefined;
+  const pending = [forms[forms.length - 1]!];
+  let seen = 0;
+  while (pending.length > 0) {
+    const dir = pending.pop()!;
+    let names: import("node:fs").Dirent[];
+    try { names = readdirSync(dir, { withFileTypes: true }); } catch { return c.patterns[0]!.rule; }
+    for (const e of names) {
+      if (++seen > MOVE_WALK_MAX) return `${c.patterns[0]!.rule} (too many files to check before moving)`;
+      const full = join(dir, e.name);
+      for (const p of c.patterns) if (p.regex === undefined || p.regex.test(full)) return p.rule;
+      if (e.isDirectory() && !e.isSymbolicLink()) pending.push(full);
+    }
   }
   return undefined;
 }

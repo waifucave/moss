@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { personReadRules } from "../../src/fence/person-reads";
+import { judgeStats, personReadRules } from "../../src/fence/person-reads";
 import { Cluster } from "./cluster-support";
 import { JUDGED } from "./here-support";
 
@@ -94,6 +94,48 @@ describe("another computer's bot", () => {
     expect(await tree.read("home/Laptop/notes/diary.txt", { as: { kind: "user", client: "app" } })).toEqual({ encoding: "utf8", text: SECRET });
     expect(await tree.read("home/Laptop/notes/diary.txt", { as: { kind: "core" } })).toEqual({ encoding: "utf8", text: SECRET });
   });
+});
+
+describe("a rename is judged as a read of its source", () => {
+  test("another computer's bot cannot rename a ruled-out file (or a folder holding one) to an open name and read it there; an open one moves", async () => {
+    const { studio, laptop } = await two(rules);
+    const tree = studio.node.tree;
+    const file = await rejection(tree.move("home/Laptop/notes/diary.txt", "home/Laptop/open/moved.txt", { as: BOT, here: JUDGED }));
+    evidence("Studio's bot renames Laptop's ruled-out file to an open name", `${file?.code}: ${file?.message}`);
+    expect(file?.code).toBe("fenced");
+    expect(file?.message).toContain("ruled out by a read rule");
+    // A folder with a pattern rule's file inside (`.env` under `**/.env`): refused whole.
+    const dir = await rejection(tree.move("home/Laptop/open", "home/Laptop/open2", { as: BOT, here: JUDGED }));
+    evidence("a rename of a folder holding a file a pattern rule names", `${dir?.code}: ${dir?.message}`);
+    expect(dir?.code).toBe("fenced");
+    // Nothing moved: the file is where it was, and the read from the other computer is refused as before.
+    expect(existsSync(join(laptop.home, "notes", "diary.txt"))).toBe(true);
+    expect(existsSync(join(laptop.home, "open", "moved.txt"))).toBe(false);
+    expect(existsSync(join(laptop.home, "open2"))).toBe(false);
+    expect((await rejection(tree.read("home/Laptop/notes/diary.txt", { as: BOT, here: JUDGED })))?.code).toBe("fenced");
+    // A folder no rule reaches renames.
+    mkdirSync(join(laptop.home, "plain"), { recursive: true });
+    writeFileSync(join(laptop.home, "plain", "x.txt"), OPEN);
+    await tree.move("home/Laptop/plain", "home/Laptop/plain2", { as: BOT, here: JUDGED });
+    expect(existsSync(join(laptop.home, "plain2", "x.txt"))).toBe(true);
+    // The user's own surface renames what is theirs.
+    await laptop.node.tree.move("home/Laptop/notes/diary.txt", "home/Laptop/notes/diary2.txt", { as: { kind: "user", client: "app" } });
+    expect(existsSync(join(laptop.home, "notes", "diary2.txt"))).toBe(true);
+  });
+});
+
+describe("a search over many files reads the rules once and looks at a rule's file once", () => {
+  test("five hundred hits: the rule's own file is looked at once, not once per file", async () => {
+    const { studio, laptop } = await two((_n, home) => [`Read(//${join(home, "notes", "diary.txt")})`]);
+    mkdirSync(join(laptop.home, "many"), { recursive: true });
+    for (let i = 0; i < 500; i++) writeFileSync(join(laptop.home, "many", `f${i}.txt`), "needle\n");
+    const before = judgeStats.stats;
+    const hits = await studio.node.tree.grep("needle", { path: "home/Laptop/many", as: BOT, here: JUDGED });
+    expect(hits.length).toBeGreaterThan(450);
+    const looked = judgeStats.stats - before;
+    evidence("500 files grepped: looks at the rule's file", String(looked));
+    expect(looked).toBeLessThanOrEqual(4);
+  }, 30_000);
 });
 
 describe("this computer's own bot through the tree", () => {
