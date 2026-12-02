@@ -1366,6 +1366,44 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(files.lock.length).toBeGreaterThan(0);
     rmSync(h.dir, { recursive: true, force: true });
   });
+  test.skipIf(process.platform === "win32")("a credential file beside a store the person moved (outside the roots) is judged and healed when the engine names it, and only then", async () => {
+    const h = healing({ denyOn: "all" });
+    h.remake();
+    const marker = parseInstallMarker(h.m.deps.readFile("x/S-1-5-21-1.json"))!;
+    const got = await leasePoolAccount(h.m.deps, h.m.deps.leases(), marker, "S-1-5-21-1");
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    const outside = join(realpathSync(h.dir), "npm-prefix", "etc", "npmrc"); // not under the MOSS home, the user's home or the temp folder
+    mkdirSync(join(realpathSync(h.dir), "npm-prefix", "etc"), { recursive: true });
+    writeFileSync(outside, "x");
+    const removed: string[] = [];
+    const ofInterest = (xs: string[]) => xs.filter((x) => !x.startsWith(h.m.fence.home) && !x.startsWith(h.m.fence.mossHome)); // the cwd's own are judged too
+    const deps = { ...h.m.deps, sddlOf: () => "O:BAD:P(D;;FA;;;S-1-5-21-1001)", exec: async (argv: readonly string[], x?: unknown) => {
+      if (argv.includes("/remove:d")) { removed.push(argv[1]!); return { code: 0, stdout: "", stderr: "" }; }
+      return h.m.deps.exec(argv, x as never);
+    } };
+    const heal = (also: string[]) => healPoolAccount({ deps, fence: h.m.fence }, got.proof, "S-1-5-21-1001", [outside], async () => null,
+      { cause: "journal", leasedAt: Date.now(), cwd: h.m.fence.mossHome, strict: true, also });
+    // Not named by the engine: not judged, so the account is not found clean (as every path outside the roots was).
+    expect(await heal([])).toContain("could not be read or judged");
+    expect(ofInterest(removed)).toEqual([]);
+    // Named (recomputed from the person's environment): read, its deny taken off, and the account is clean.
+    expect(await heal([outside])).toBeNull();
+    expect(ofInterest(removed)).toEqual([outside]);
+    // A named path with a link on the way is still refused.
+    const real = join(realpathSync(h.dir), "real-prefix");
+    mkdirSync(join(real, "etc"), { recursive: true });
+    writeFileSync(join(real, "etc", "npmrc"), "x");
+    const via = join(realpathSync(h.dir), "via");
+    symlinkSync(real, via);
+    removed.length = 0;
+    const throughLink = join(via, "etc", "npmrc");
+    expect(await healPoolAccount({ deps, fence: h.m.fence }, got.proof, "S-1-5-21-1001", [throughLink], async () => null,
+      { cause: "journal", leasedAt: Date.now(), cwd: h.m.fence.mossHome, strict: true, also: [throughLink] })).toContain("could not be read or judged");
+    expect(ofInterest(removed)).toEqual([]);
+    got.release();
+    rmSync(h.dir, { recursive: true, force: true });
+  });
   test("startupGuarded: a Startup folder is one by its folded spelling and its real path too (trailing dot, 8.3 name, stream suffix, extended prefix)", () => {
     const o = { win32: true, long: (p: string) => p.replace(/STARTM~1/i, "Start Menu") };
     const base = "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows";
