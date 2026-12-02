@@ -1672,7 +1672,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(r.systemStart, "a process this engine can't open must never read as dead").not.toContain("NULL");
   }, 60_000);
 
-  test("a folder only a DEAD engine was granted, in the person's folders outside the MOSS home and temp: the next start forgets it from the engine's own record, and the folder's list is exactly as before", async () => {
+  test("a folder only a DEAD engine was granted, in the person's folders outside the MOSS home and temp: the next start forgets it from the engine's own record, and the write grant is gone (rule 8d's read grant on a new top-level folder of the home may remain)", async () => {
     const root = join(home, `moss-dead-root-${process.pid}`);
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root, { recursive: true });
@@ -1700,7 +1700,12 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       console.log(`[e2e] dead engine's root: forgotten ${JSON.stringify(out.forgotten.map((x) => x.slice(-40)))}, left ${JSON.stringify(out.left.map((x) => x.slice(-40)))}`);
       console.log(`[e2e] dead engine's root: the raw list AFTER the next start's forget: ${JSON.stringify(raw())}`);
       expect(out.left).toEqual([]);
-      expect(list(), "a dead engine's root grant stayed on the folder after the next start").toBe(before);
+      // What the row guards: the dead engine's WRITE grant (the group's modify entry, the root's capability SID, the owner-rights and protect entries) is gone and its record
+      // forgotten. A folder made at the top of the person's home also carries rule 8d's read grant for the sandbox accounts (a new top-level folder of the home is meant to become
+      // readable, run 46795318498: `sandbox-runtime-users:(OI)(CI)(RX)` after the forget), so the list is exactly as before PLUS that one read entry, nothing else.
+      const after = list();
+      expect(after.split("\n").filter((l) => /\(M\)|\(W|S-1-0-|OWNER RIGHTS|WDAC/.test(l)), "a dead engine's write-level grant stayed on the folder after the next start").toEqual([]);
+      expect(after.split("\n").filter((l) => !/sandbox-runtime-users:\(OI\)\(CI\)\(RX\)/.test(l)).join("\n"), "the folder's list differs from before by more than rule 8d's read grant").toBe(before);
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, 300_000);
 
