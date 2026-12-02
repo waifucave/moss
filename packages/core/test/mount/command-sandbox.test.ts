@@ -72,6 +72,22 @@ describe("one command's sandbox", () => {
     expect(taken).toEqual([`linux b_luna toolu_x ${call.command}`, `macos b_luna toolu_x ${call.command}`]);
   });
 
+  // The coordinator's row: a bot's main session holds a grant for F; its side thread's command, running at the same
+  // time on the same (shared) mount, is refused under F by its OWN profile. Today every profile denies the scratch's
+  // home/ (writes are off until the per-command exception lands); when it lands, only the granting call's settings may
+  // differ, and this row must still hold for the side thread.
+  test("a side thread's command never gets the main session's grant in its profile", async () => {
+    const scratch = "/m/scratch/luna";
+    const deny = [`/m/scratch/*/home`, `/m/scratch/_/*/home`, `${scratch}/home`];
+    const baseFor = () => ({ enabled: true, filesystem: { allowWrite: [scratch], denyWrite: deny, denyRead: [] } });
+    const grants = new Map<string, string>([["b_luna", "home/Studio/proj"]]);
+    const writes = { take: (s: string) => (grants.has(s) ? [{ folder: grants.get(s)! }] : []) };
+    const main = await commandSandboxFor({ ...deps({ os: "macos", link: fakeLink({ mounted: true }).make }), writes }, { id: "b_luna", scratch }, baseFor).sandboxFor(call);
+    const side = await commandSandboxFor({ ...deps({ os: "macos", link: fakeLink({ mounted: true }).make }), writes }, { id: "s_side", scratch }, baseFor).sandboxFor(call);
+    for (const d of deny) expect(side.filesystem!.denyWrite).toContain(d);
+    expect(main.filesystem!.denyWrite).toEqual(deny); // until the exception lands: the granting call is denied too
+  });
+
   test("a link that can't be made: the command runs without that mount, and the place says why", async () => {
     const failed: string[] = [];
     const broken = (async () => { throw new Error("socketpair failed"); }) as unknown as NonNullable<CommandSandboxDeps["link"]>;
