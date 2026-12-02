@@ -580,10 +580,12 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
   test("the AppArmor profile grants user namespaces to the app's executable and to the host MOSS carries", () => {
     const profile = renderLinux("packaging/linux/apparmor-profile");
     expect(profile).toContain("profile moss-code-host /opt/moss-code/resources/host/moss-host flags=(unconfined) {");
-    expect(profile.match(/userns,/g)?.length).toBe(2);
+    // The app, the host, and the cross-computer mount launcher: nothing else gets a user namespace.
+    expect(profile.match(/userns,/g)?.length).toBe(3);
     const forMoss = read("packaging/linux/apparmor-profile").replaceAll("${executable}", "moss-app").replaceAll("${sanitizedProductName}", "moss");
     expect(forMoss).toContain("profile moss-app /opt/moss/moss-app flags=(unconfined) {");
     expect(forMoss).toContain("profile moss-app-host /opt/moss/resources/host/moss-host flags=(unconfined) {");
+    expect(forMoss).toContain("profile moss-app-mount /opt/moss/resources/daemon/moss-mount flags=(unconfined) {");
   });
 });
 
