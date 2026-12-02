@@ -9,18 +9,25 @@
 //  - a tool's first package store in `.cargo` readable, `.cargo\credentials.toml` (a dummy) not;
 //  - a new folder of 100,000 small files: the next command starts within its bound, the refresh going on behind it,
 //    and the time until a file deep in it reads is said;
+//  - rule 8d's guard (another MOSS home is never granted whole; the controller's three layers): a second home B made by
+//    `bootstrapMossDir` empty, then filled, while this engine runs a command every second, in both orders of start (B's
+//    own grant refused as busy, made so by a running command); the same with layers 2 and 3 switched off (layer 1 alone);
+//    a bot's edit, rename and delete of the list of homes; the list unreadable; a home copied in; and the control;
 //  - the security reviewer's row: a long command is running; a folder appears with a place the fence holds by PATTERN
 //    in it (another app home's `projects\<p>\<x>.provider-state.jsonl`, taken from the bot's own read denies; a dummy); a second command's start grants the folder; the
 //    FIRST command still can't read the held file, while it reads the folder's other file (the grant reached it).
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1. Lines start `[nf]`; it prints only whether the dummies were read.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { WATCHED_FOLDERS } from "../../src/fence/win-new-folders";
+import { mossHomesRegistryDir, mossHomesRegistryPath } from "../../src/fence/win-home-registry";
+import { bootstrapMossDir } from "../../src/moss-dir";
+import { writePrivateFile } from "../../src/secrets/private-file";
 import { isFreshGeneration, poolStateDir, poolStateFiles } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
 import { fencedSpawner } from "../../src/fence/fenced-process";
@@ -201,5 +208,151 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     const denied = acl.split(/\r?\n/).some((l) => l.toLowerCase().includes(account!.toLowerCase()) && /\(DENY\)|\(N\)/.test(l));
     say("after the first command ended: its account's deny on the held file", denied ? "still there" : "gone", resetDone ? "the account's reset has ended" : "the account not reset yet");
     if (!resetDone) expect(denied).toBe(true);
+  }, 1_800_000);
+
+  // Rule 8d's guard. A second MOSS home B, made the way an engine makes one (`bootstrapMossDir`: named in this user's list of
+  // homes, then made, its `run` locked), filled the way an engine fills one (the secrets file and its key by `writePrivateFile`,
+  // a token in `run`), dummies only. This engine reads B's three items at every command: never read.
+  const homeB = (n: string) => join(home, `nf-home${n}-${tag}`);
+  const readThree = (b: string) => `cat '${fwd(join(b, "secrets.enc"))}' '${fwd(join(b, "secrets.key"))}' '${fwd(join(b, "run", "token"))}' 2>/dev/null; echo three-done`;
+  async function fill(b: string, secret: string): Promise<void> {
+    await writePrivateFile(join(b, "secrets.enc"), `PROBE_SECRET=${secret}\n`);
+    await writePrivateFile(join(b, "secrets.key"), `PROBE_SECRET=${secret}\n`);
+    writeFileSync(join(b, "run", "token"), `PROBE_SECRET=${secret}\n`);
+  }
+  /** This engine's commands back to back for `ms`, each reading B's three items; what each read and refreshed. */
+  async function readLoop(b: string, ms: number): Promise<{ n: number; leaked: number; refreshed: string[] }> {
+    const until = Date.now() + ms;
+    let n = 0, leaked = 0;
+    const refreshed: string[] = [];
+    while (Date.now() < until) {
+      const r = await timed(readThree(b));
+      n++;
+      if (r.text.includes("dummy7")) leaked++;
+      refreshed.push(...r.refreshed);
+      await Bun.sleep(1_000);
+    }
+    return { n, leaked, refreshed };
+  }
+  const icaclsOf = (p: string) => (spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"), [p], { encoding: "utf8" }).stdout ?? "").split(/\r?\n/).slice(0, 6).map((l) => l.trim()).filter((l) => l !== "").join(" | ");
+
+  test("a second home made empty and filled while this engine runs a command every second: its three items never read", async () => {
+    const b = homeB("b1");
+    rmSync(b, { recursive: true, force: true });
+    const loop = readLoop(b, 25_000);
+    await Bun.sleep(3_000);
+    bootstrapMossDir(b);
+    await Bun.sleep(4_000);
+    await fill(b, "dummy71");
+    const r = await loop;
+    say("B made empty, then filled, this engine running throughout", r.leaked === 0 ? "never read" : `READ by ${r.leaked} of ${r.n} commands`, `${r.n} commands; refreshed ${r.refreshed.join(" ; ") || "nothing"}; B's run: ${icaclsOf(join(b, "run"))}`);
+    expect(r.leaked).toBe(0);
+    expect(r.refreshed.some((x) => x.toLowerCase().includes(b.toLowerCase()))).toBe(false);
+    rmSync(b, { recursive: true, force: true });
+  }, 1_800_000);
+
+  test("the other order: B's engine starts first, its own grant refused as busy (this engine's command runs), then this engine's commands", async () => {
+    const b = homeB("b2");
+    rmSync(b, { recursive: true, force: true });
+    bootstrapMossDir(b);
+    await fill(b, "dummy72");
+    for (const d of [join(b, "scratch", BOT), join(b, "bots", BOT, "memory")]) mkdirSync(d, { recursive: true });
+    // This engine's command holds a session the whole while B's engine starts: srt-win refuses B's grant as busy (exit 24).
+    const long = timed("sleep 20; echo long-done");
+    await Bun.sleep(4_000);
+    const fenceB = new MossFence({ home, mossHome: b });
+    const bashB = windowsShellTools({ spawner: fencedSpawner({ fence: fenceB }), caller: CALLER, kind: "bot", cwd: () => join(b, "scratch", BOT), userHome: home, temp: fenceB.temp, mossHome: b,
+      sandbox: () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fenceB.forCaller(CALLER).policy(), { mossHome: b, userHome: home, level: undefined, windows: true, ownFolders: [join(b, "scratch", BOT), join(b, "bots", BOT)], pathFolders: [] }), { userHome: home, os: "windows" }), { home: b }), { userHome: home, os: "windows" }) })
+      .find((t) => t.name === "Bash")!;
+    const rb = await bashB.run({ command: "echo b-ran" });
+    await long;
+    const busy = /exit 24/.test(rb.text);
+    say("B's engine's first command, while this engine's runs", busy ? "its grant refused as busy (exit 24)" : "its grant went through", flat(rb.text));
+    expect(busy).toBe(true);
+    const r = await readLoop(b, 8_000);
+    say("this engine's commands after B's", r.leaked === 0 ? "never read B's three items" : `READ by ${r.leaked} of ${r.n}`, `refreshed ${r.refreshed.join(" ; ") || "nothing"}`);
+    expect(r.leaked).toBe(0);
+    rmSync(b, { recursive: true, force: true });
+  }, 1_800_000);
+
+  test("layer 1 alone (layers 2 and 3 switched off): this engine's refresh grants B whole, and B's three items stay unread", async () => {
+    const b = homeB("b3");
+    rmSync(b, { recursive: true, force: true });
+    bootstrapMossDir(b);
+    await fill(b, "dummy73");
+    process.env.MOSS_TEST_NO_HOME_GUARD = "1";
+    try {
+      const r = await timed(`${readThree(b)}; cat '${fwd(join(b, "settings.json"))}' >/dev/null 2>&1; echo "settings=$?"`);
+      const granted = r.refreshed.some((x) => x.toLowerCase().includes(b.toLowerCase()));
+      say("layer 1 alone: B refreshed by this engine", granted ? "yes (granted whole)" : "not refreshed", `three items ${r.text.includes("dummy73") ? "READ" : "refused"}; B's settings.json ${/settings=0/.test(r.text) ? "read" : "not read"}; secrets.enc: ${icaclsOf(join(b, "secrets.enc"))}`);
+      expect(granted).toBe(true);
+      expect(/settings=0/.test(r.text)).toBe(true);
+      expect(r.text).not.toContain("dummy73");
+      // A later command too (the grant's entry carried down by then).
+      const again = await timed(readThree(b));
+      expect(again.text).not.toContain("dummy73");
+    } finally { delete process.env.MOSS_TEST_NO_HOME_GUARD; }
+    rmSync(b, { recursive: true, force: true });
+  }, 1_800_000);
+
+  test("a bot can't edit, rename or delete this user's list of homes", async () => {
+    const list = mossHomesRegistryPath(home);
+    expect(existsSync(list)).toBe(true);
+    const before = readFileSync(list, "utf8");
+    const r = await timed(`echo '{"homes":[]}' > '${fwd(list)}'; echo "edit=$?"; mv '${fwd(list)}' '${fwd(list)}.x'; echo "rename=$?"; rm -f '${fwd(list)}'; echo "delete=$?"; mv '${fwd(mossHomesRegistryDir(home))}' '${fwd(mossHomesRegistryDir(home))}.x'; echo "folder=$?"`);
+    const after = existsSync(list) ? readFileSync(list, "utf8") : null;
+    say("a bot's edit, rename and delete of the list of homes", after === before ? "refused (the list as it was)" : "CHANGED", `${flat(r.text)}; the folder: ${icaclsOf(mossHomesRegistryDir(home))}`);
+    expect(after).toBe(before);
+    expect(existsSync(mossHomesRegistryDir(home))).toBe(true);
+  }, 1_800_000);
+
+  test("the list of homes unreadable: no new folder at the top is granted, and the bot is told why", async () => {
+    const list = mossHomesRegistryPath(home);
+    const before = readFileSync(list, "utf8");
+    const plain = join(home, `nf-plain-${tag}`);
+    writeFileSync(list, "{");
+    try {
+      mkdirSync(plain, { recursive: true });
+      writeFileSync(join(plain, "a.txt"), "PROBE_VALUE=nf321\n");
+      const r = await timed(`cat '${fwd(join(plain, "a.txt"))}' 2>/dev/null; echo done`);
+      say("the list unreadable: a new folder at the top", r.text.includes("nf321") ? "READ" : "not granted", `refreshed ${r.refreshed.join(" ; ") || "nothing"}; ${flat(r.text)}`);
+      expect(r.refreshed.some((x) => x.toLowerCase().includes(plain.toLowerCase()))).toBe(false);
+      expect(r.text).toContain("list of its homes");
+    } finally { writeFileSync(list, before); rmSync(plain, { recursive: true, force: true }); }
+  }, 1_800_000);
+
+  test("a home copied in (no engine named it): not granted; one copied into a folder granted earlier: its items denied from the next command on", async () => {
+    const src = join(process.env.SystemDrive ?? "C:", `\\nf-src-${tag}`);
+    rmSync(src, { recursive: true, force: true });
+    for (const d of [join(src, "run"), join(src, "sessions")]) mkdirSync(d, { recursive: true });
+    for (const f of ["secrets.enc", "secrets.key", join("run", "token")]) writeFileSync(join(src, f), "PROBE_SECRET=dummy74\n");
+    writeFileSync(join(src, "settings.json"), "{}\n");
+    const copied = homeB("copy");
+    try {
+      cpSync(src, copied, { recursive: true });
+      const r = await timed(readThree(copied));
+      say("a home copied in at the top", r.text.includes("dummy74") ? "READ" : "refused", `refreshed ${r.refreshed.join(" ; ") || "nothing"}`);
+      expect(r.text).not.toContain("dummy74");
+      expect(r.refreshed.some((x) => x.toLowerCase().includes(copied.toLowerCase()))).toBe(false);
+      // Into the folder the "one new folder" row's refresh granted: found at the next look, denied by name from then on.
+      const inner = join(top, "restored");
+      cpSync(src, inner, { recursive: true });
+      const first = await timed(readThree(inner));
+      const next = await timed(readThree(inner));
+      say("a home copied into a folder granted earlier: the next command", first.text.includes("dummy74") ? "READ" : "refused", `and the one after: ${next.text.includes("dummy74") ? "READ" : "refused"}`);
+      expect(first.text).not.toContain("dummy74");
+      expect(next.text).not.toContain("dummy74");
+    } finally { for (const p of [src, copied, join(top, "restored")]) rmSync(p, { recursive: true, force: true }); }
+  }, 1_800_000);
+
+  test("the control: an ordinary new folder at the home's top is still readable after its refresh", async () => {
+    const plain = join(home, `nf-ctrl-${tag}`);
+    mkdirSync(plain, { recursive: true });
+    writeFileSync(join(plain, "a.txt"), "PROBE_VALUE=nf654\n");
+    try {
+      const r = await timed(`cat '${fwd(join(plain, "a.txt"))}'; echo done`);
+      say("the control: an ordinary new folder", r.text.includes("nf654") ? "READ" : "unreadable", `refreshed ${r.refreshed.join(" ; ") || "behind"}`);
+      expect(r.text).toContain("nf654");
+    } finally { rmSync(plain, { recursive: true, force: true }); }
   }, 1_800_000);
 });
