@@ -14,7 +14,7 @@ import {
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
-import { dropStandingStamps, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -1456,6 +1456,32 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       if (kept) expect(logs.some((l) => l.includes("was not found clean at start")), name).toBe(true);
       rmSync(h.dir, { recursive: true, force: true });
     }
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("no locked srt-win call before the start reap has answered: the start's forget of an earlier engine's roots waits for the start duties; they open it when done", async () => {
+    resetStartDuties();
+    const h = healing({});
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    const calls: string[] = [];
+    const real = h.m.deps.exec;
+    h.m.deps.exec = async (argv, o) => { if (argv[1] === "acl") calls.push(`${argv[2]}`); return real(argv, o); };
+    h.m.deps.processStart = () => null;
+    mkdirSync(join(h.m.fence.mossHome, "run"), { recursive: true });
+    const root = join(h.m.home, "granted-by-the-dead-engine");
+    writeFileSync(join(h.m.fence.mossHome, "run", "win-roots.json"), JSON.stringify({ version: 1, roots: [root] }));
+    expectStartDuties(10_000);
+    const forgot = forgetWindowsRootsAtStart({ launcher: "srt-win", exec: (argv, o) => h.m.deps.exec(argv, o) }, h.m.fence.mossHome);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(calls, "a locked srt-win call was made before the start duties ran").toEqual([]);
+    writeFileSync(h.journal("2"), JSON.stringify({ paths: [join(h.m.home, "x")], pid: 2_147_483_646, start: "1" }));
+    h.m.deps.startReapMs = 0;
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));
+    await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 });
+    await forgot;
+    // The dead holder's restore (start duties) comes before the forget of the root.
+    expect(calls.indexOf("restore")).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf("forget")).toBeGreaterThan(calls.indexOf("restore"));
+    resetStartDuties();
+    rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   test.skipIf(process.platform === "win32")("the journal's own folder may carry ONE read-only entry naming the sandbox group's own SID (srt-win's profile read grant reaches it); another trustee, or a write right, means no journal", async () => {
     for (const [acl, groupSid, journaled] of [["group-read", "S-1-5-21-77", true], ["group-read", "S-1-5-21-88", false], ["group-read", null, false], ["group-write", "S-1-5-21-77", false]] as const) {
