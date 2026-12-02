@@ -720,17 +720,45 @@ export const NEW_FOLDERS_START_MS = 3_000;
  *  denies that match inside it are stamped for its account (`stampRunningFor`), as STANDING stamps: noted and journaled
  *  before the stamp and taken off only after the account's reset, as rule 8c's late stamps are (lane WA's `noteStanding`,
  *  `holderOp`); never at the command's end, which would lift the account's other standing stamps with them. */
-interface RunningReads {
+export interface RunningReads {
   readonly denyRead: readonly string[];
+  /** How its denies are matched on the disk (a test's stand-in disk); the real one when absent. */
+  readonly walk?: WalkOptions;
   /** What was stamped for it late, folded (rule 8c's watcher and the refresh share it). */
   readonly lateStamped: Set<string>;
   /** Stamps `paths` for its account as standing stamps; false when that can't be done (no SID, past the cap, the stamp failed). */
   stamp(paths: readonly string[]): Promise<boolean>;
 }
 const runningReads = new Set<RunningReads>();
-/** The pool accounts this process leases now, every spawner of it, by `<leases folder>\0<principal>` (rule 8d: an account
- *  locked by anyone else is another engine's command, or the reset task, which this process can't stamp for). */
-const leasedHere = new Set<string>();
+/** The pool accounts this process holds now, every spawner of it, by `<leases folder>\0<principal>`, counted (rule 8d: an
+ *  account locked by anyone else is another engine's command, or the reset task, which this process can't stamp for). */
+const leasedHere = new Map<string, number>();
+const leaseKey = (leasesDir: string, principal: string) => `${fold(leasesDir)}\0${principal}`;
+
+/** Rule 8d, for whoever holds a pool account's lock on this engine's behalf: a command (its lease) and, with lane WA's
+ *  session affinity, a binding kept while its session is idle. Marks the account as this process's own, so the refresh's
+ *  probe (`otherEngineHolds`) doesn't take its lock for another engine's; the returned function lets it go (call it once,
+ *  after the lock itself is let go). */
+export function holdAccountHere(leasesDir: string, principal: string): () => void {
+  const k = leaseKey(leasesDir, principal);
+  leasedHere.set(k, (leasedHere.get(k) ?? 0) + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const n = (leasedHere.get(k) ?? 1) - 1;
+    if (n <= 0) leasedHere.delete(k); else leasedHere.set(k, n);
+  };
+}
+
+/** Rule 8d, for whatever an account may read with while a refresh grants a new folder: a running command and, with lane
+ *  WA's session affinity, an idle binding (its standing stamps hold for the whole binding). Before a refresh writes an
+ *  allow, every registered entry's read denies that match inside the new folder are stamped through its `stamp`; when one
+ *  can't be, nothing is granted. The returned function unregisters it. */
+export function holdReadsForRefresh(entry: RunningReads): () => void {
+  runningReads.add(entry);
+  return () => { runningReads.delete(entry); };
+}
 
 /** The paths a command's read denies match at or under the new `fresh` folders, on the disk now: the literal ones, and
  *  each glob whose fixed part lies under one of them, or (a `**` right after its fixed part) re-based on it; a fixed-depth
@@ -756,7 +784,7 @@ export function lateDeniesUnder(denyRead: readonly string[], fresh: readonly str
  *  stamps (`RunningReads.stamp`). False when one can't be: then nothing is granted this time. */
 async function stampRunningFor(fresh: readonly string[]): Promise<boolean> {
   for (const run of [...runningReads]) {
-    const paths = lateDeniesUnder(run.denyRead, fresh).filter((x) => !run.lateStamped.has(fold(x)));
+    const paths = lateDeniesUnder(run.denyRead, fresh, run.walk).filter((x) => !run.lateStamped.has(fold(x)));
     if (paths.length === 0) continue;
     if (!(await run.stamp(paths))) return false;
     for (const x of paths) run.lateStamped.add(fold(x));
@@ -1247,7 +1275,7 @@ export function winFencedSpawner(o: {
     try { store = deps.leases(); } catch { return []; }
     const busy: string[] = [];
     for (const m of got.marker.members) {
-      if (leasedHere.has(`${fold(deps.leasesDir)}\0${m.principal}`)) continue;
+      if (leasedHere.has(leaseKey(deps.leasesDir, m.principal))) continue;
       const g = store.tryLock(poolLockPath(deps.leasesDir, m.principal));
       if (g === null) busy.push(m.principal);
       else { try { g.release(); } catch { /* freed with the handle */ } }
@@ -1599,6 +1627,16 @@ export function winFencedSpawner(o: {
     standing.set(k, e);
     return true;
   };
+  /** Rule 8d: how a refresh stamps for an account (a running command's, or lane WA's idle binding's): as rule 8c's late
+   *  stamps, noted and journaled before the stamp, through the one holder queue, standing until the account's reset. */
+  const refreshStampFor = (principal: string, sid: string | null) => async (paths: readonly string[]): Promise<boolean> => {
+    if (sid === null || !noteStanding(principal, sid, paths, [])) return false;
+    await writeJournal(principal, [...(standingStamps.get(standKey(principal))?.paths ?? [])]);
+    const st = await holderOp(() => deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", sid],
+      { stdin: JSON.stringify({ denyRead: paths, denyWrite: [] }), timeoutMs: 60_000 }));
+    if (st.code === 0 && process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] ${principal}: stamped for a refresh: ${paths.map((x) => win32.basename(x)).join(",")}`);
+    return st.code === 0;
+  };
   /** Takes off every stamp this process holds for the account (`acl restore --holder-pid --sandbox-user-sid`), once, whoever asks; the
    *  journal goes with them. A restore that failed is said and the entry dropped: the launcher's recovery and the next lease's heal are the net. */
   const restoreStanding = (principal: string): Promise<void> => {
@@ -1752,7 +1790,7 @@ export function winFencedSpawner(o: {
       let runHome: string | null = null;
       let flight: PlanInFlight | null = null;
       heldNow.add(lease.principal);
-      leasedHere.add(`${fold(deps.leasesDir)}\0${lease.principal}`);
+      const letGoHere = holdAccountHere(deps.leasesDir, lease.principal);
       try {
         const drawn = r.sandbox !== undefined ? planFromSettings(r.sandbox) : planFromPolicy(fence, r.who.caller, r.cwd, { ...(o.bots ? { bots: o.bots() } : {}) });
         const session = r.who.caller.kind === "session" ? r.who.caller.sessionId : "shared";
@@ -1921,21 +1959,8 @@ export function winFencedSpawner(o: {
           // didn't read are denied whole (`existingDeniesOf`). And rule 3c's stray roots, by name.
           // Rule 8d: registered BEFORE its denies are drawn from the disk, so a folder made after that draw and granted by
           // another command's refresh gets this command's denies stamped first (`stampRunningFor`).
-          const lateSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
-          running = {
-            denyRead: plan.denyRead,
-            lateStamped: new Set(),
-            // As rule 8c's late stamps: noted and journaled before the stamp, through the one holder queue; standing until the reset.
-            stamp: async (paths) => {
-              if (lateSid === null || !noteStanding(lease.principal, lateSid, paths, [])) return false;
-              await writeJournal(lease.principal, [...(standingStamps.get(standKey(lease.principal))?.paths ?? [])]);
-              const st = await holderOp(() => deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", lateSid],
-                { stdin: JSON.stringify({ denyRead: paths, denyWrite: [] }), timeoutMs: 60_000 }));
-              if (st.code === 0 && process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] ${lease.principal}: stamped for a refresh: ${paths.map((x) => win32.basename(x)).join(",")}`);
-              return st.code === 0;
-            },
-          };
-          runningReads.add(running);
+          running = { denyRead: plan.denyRead, lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null) };
+          holdReadsForRefresh(running);
           const readWalk = existingDeniesOf(plan.denyRead);
           const denyRead = await perExecReadDenies(uniq([...readWalk.paths, ...stray.filter((x) => existsSync(x))]));
           // A root its caller checks by identity (`identityChecked`) is stamped with exactly what the caller recorded.
@@ -2157,7 +2182,7 @@ export function winFencedSpawner(o: {
         if (deferredForgets.size > 0) { const keys = [...deferredForgets]; void forgetBehind(keys, (line) => console.error(line)); }
         lease.release();
         heldNow.delete(lease.principal);
-        leasedHere.delete(`${fold(deps.leasesDir)}\0${lease.principal}`);
+        letGoHere();
         if (runHome !== null) { try { rmSync(runHome, { recursive: true, force: true }); } catch { /* best effort: it is in the command's own temp */ } }
         // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM; it ends every process of the
         // account and checks that none remains before it writes the new generation). The account's stamps come off then.
