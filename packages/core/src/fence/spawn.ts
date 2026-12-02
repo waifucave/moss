@@ -34,6 +34,11 @@ export interface FencedRun {
    *  the very settings its runtime's Seatbelt or bubblewrap get on macOS and Linux, `botSandboxSettings`). Without
    *  them the run's sandbox is drawn from the fence's policy for `who`. macOS and Linux ignore it. */
   readonly sandbox?: import("@waifucave/clover-agent-sdk").SandboxSettingsConfig;
+  /** Windows: the person's Read deny rules for this session (`win-read-rules.ts`): literal paths and patterns held for this
+   *  command on top of `sandbox`'s own denies, and, unlike those, never re-opened by a root or a read grant MOSS gives the
+   *  command (a grant under one is denied by name and left out of the grant's exceptions). macOS and Linux ignore it: the
+   *  runtime's own sandbox takes the rules there. */
+  readonly personReadDenies?: readonly string[];
   /** Windows: a command the person approved to leave the sandbox (a bot's escape, past its card): it runs as the
    *  escape account, which reaches the network but the cloud metadata address (`escapeMember`). macOS and Linux
    *  ignore it (their escape is the runtime's own). */

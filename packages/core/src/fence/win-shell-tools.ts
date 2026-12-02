@@ -39,6 +39,7 @@ import { LEVELS, type Caller, type Level, type SessionKind } from "@waifucave/mo
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import type { FencedSpawner } from "./spawn";
 import { SANDBOX_POOL_SIZE } from "./win-sandbox";
+import { NO_PERSON_READ_RULES, personReadDenies, personReadRulesNotice, type PersonReadRulesFor } from "./win-read-rules";
 
 /** How long a call runs when it doesn't say, and the longest it may ask for (Claude Code's limits). */
 export const WIN_SHELL_DEFAULT_TIMEOUT_MS = 120_000;
@@ -220,6 +221,11 @@ export interface WindowsShellToolsOptions {
    *  runtime never sees a host tool's command): started with its id and short label, and ended (exit, stop or refusal).
    *  Told before the end's notification (`wake`). */
   readonly tasks?: { started(id: string, label: string): void; ended(id: string): void };
+  /** The person's Read deny rules for this session (`win-read-rules.ts`), read at each command: held for it on top of the
+   *  sandbox's own denies, and never re-opened by a root or grant MOSS gives it. None: the session has no such rules. */
+  readonly personReadRules?: PersonReadRulesFor;
+  /** Told to the person once per distinct set of rules (what is held, what is not): the engine's notice door. */
+  readonly onPersonReadRules?: (notice: { kind: string; text: string }) => void;
 }
 
 /** Rule E, a command outside the sandbox on Windows: still a sandbox principal (there is no fenced way to run as the
@@ -260,6 +266,7 @@ export function agentShellTools(o: Omit<WindowsShellToolsOptions, "kind">): Core
 
 /** The two tools, for a session on Windows. */
 export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
+  const toldRules = new Set<string>();
   const tool = (name: "Bash" | "PowerShell", shell: "bash" | "powershell", description: string): CoreToolDef => ({
     name,
     description,
@@ -284,10 +291,14 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       const base = o.sandbox();
       const sandbox = escape ? escapedSandbox(base, o) : base;
       const cwd = o.cwd();
-      if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, i.description);
+      // The person's Read deny rules, read now: they hold for this command and for an escaped one too.
+      const rules = o.personReadRules?.() ?? NO_PERSON_READ_RULES;
+      const person = personReadDenies(rules);
+      if (o.onPersonReadRules !== undefined) { const n = personReadRulesNotice(rules, toldRules); if (n !== null) o.onPersonReadRules(n); }
+      if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, i.description);
       const r = await o.spawner.run({
         command: i.command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
-        who: { caller: o.caller }, shell, sandbox,
+        who: { caller: o.caller }, shell, sandbox, ...(person.length > 0 ? { personReadDenies: person } : {}),
         // Rule E: the approved escape runs as the escape account, with the network (the controller's ruling).
         ...(escape ? { network: true } : {}),
         // The runtime's abort of this call (a stop, a pause): it ends the command and everything it started at once
@@ -301,7 +312,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     },
   });
   /** Rule B: start a background command and answer at once (or with the refusal, when it comes within a second). */
-  const startBackground = async (name: string, shell: "bash" | "powershell", command: string, cwd: string, sandbox: SandboxSettingsConfig, description?: unknown): Promise<CoreToolResult> => {
+  const startBackground = async (name: string, shell: "bash" | "powershell", command: string, cwd: string, sandbox: SandboxSettingsConfig, person: readonly string[], description?: unknown): Promise<CoreToolResult> => {
     const id = `win_bg_${randomBytes(4).toString("hex")}`;
     // The log is written by the daemon, outside the sandbox, while the command runs: in a folder the command can
     // write (its own, say) the command could swap the log, or a folder above it, for a link or a junction and have the
@@ -335,7 +346,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     const abort = new AbortController();
     const run = o.spawner.run({
       command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: WIN_SHELL_BACKGROUND_MAX_MS,
-      who: { caller: o.caller }, shell, sandbox, signal: abort.signal, onOutput: (t) => onOutput(t),
+      who: { caller: o.caller }, shell, sandbox, ...(person.length > 0 ? { personReadDenies: person } : {}), signal: abort.signal, onOutput: (t) => onOutput(t),
       // Rule 8c: what the fence protects grew while it ran; it ends, and the bot is told to run it again.
       onFenceGrew: () => {
         const t = background.get(id);

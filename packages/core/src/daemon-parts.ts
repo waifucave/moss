@@ -38,6 +38,9 @@ import { currentUserSid } from "./platform/win-pipe";
 import { hostShellHeldFolders } from "./agents/bot-child";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
+import { personReadRulesFromRules } from "./fence/win-read-rules";
+import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
+import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
@@ -611,6 +614,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                     // A bot-child agent's commands carry its bot, so "its bot was removed" ends them directly.
                     spawner, caller: { kind: "session", sessionId: s.sessionId, sessionKind: "agent", ...(s.bot === undefined ? {} : { bot: s.bot }) } as Extract<Caller, { kind: "session" }>,
                     cwd: () => s.root, sandbox: s.sandbox, userHome: input.userHome, temp: fence.temp, mossHome: input.mossHome,
+                    // A coding session (no bot) holds the person's Read deny rules in its shell, as the runtime's own sandbox does on macOS and
+                    // Linux (`win-read-rules.ts`); read at each command, told once. A bot's child is a bot's: its source comes with the bots'.
+                    ...(s.bot !== undefined ? {} : {
+                      personReadRules: () => personReadRulesFromRules(sdkDenyRules(input.mossHome), { cwd: s.root, home: input.userHome, sourceHome: sdkHomeFor(input.mossHome) }),
+                      ...(input.notices === undefined ? {} : { onPersonReadRules: (n: { kind: string; text: string }) => { input.notices!.add({ kind: n.kind, text: n.text, where: { file: sdkSettingsPath(input.mossHome) } }); } }),
+                    }),
                     // A background command: its end comes back as a note in the agent's session (it wakes it), and the
                     // host's graph hears it start and end as it does the runtime's own tasks (the runtime never sees a
                     // host tool's command, so it sends no task frames for it).
