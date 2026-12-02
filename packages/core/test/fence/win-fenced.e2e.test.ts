@@ -27,7 +27,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { BotSessionContext } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
-import { settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
+import { forgetWindowsRootsAtStart, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
 import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
@@ -1671,6 +1671,29 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(typeof startOf(sleeper.pid) === "string" || startOf(sleeper.pid) === null).toBe(true); // killed just above: either is fine here
     expect(r.systemStart, "a process this engine can't open must never read as dead").not.toContain("NULL");
   }, 60_000);
+
+  test("a folder only a DEAD engine was granted, in the person's folders outside the MOSS home and temp: the next start forgets it from the engine's own record, and the folder's list is exactly as before", async () => {
+    const root = join(home, `moss-dead-root-${process.pid}`);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(root, { recursive: true });
+    const list = (): string => Bun.spawnSync(["icacls", root], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").split("\n").map((l) => l.replace(/^.*?(?=\S+:\()/, "").trim()).filter((l) => l !== "" && !/^Successfully processed/.test(l)).sort().join("\n");
+    try {
+      const before = list();
+      const tools = Object.fromEntries(windowsShellTools({
+        spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+      }).map((t) => [t.name, t]));
+      expect((await call(tools.Bash!, { command: "echo granted" })).text).toContain("granted");
+      await settleStandingStamps();
+      const during = list();
+      console.log(`[e2e] dead engine's root: the list while the engine stands: ${during === before ? "unchanged" : "carries the write-root grant"}`);
+      expect(during, "the command's cwd was not granted as a root, so this row would prove nothing").not.toBe(before);
+      // The engine is gone: nothing of it is in memory but the record on disk (`win-roots.json`) and the grant on the folder. The next start forgets from the record.
+      const out = await forgetWindowsRootsAtStart(windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), moss, (line) => console.log(`[e2e] ${line}`));
+      console.log(`[e2e] dead engine's root: forgotten ${JSON.stringify(out.forgotten.map((x) => x.slice(-40)))}, left ${JSON.stringify(out.left.map((x) => x.slice(-40)))}`);
+      expect(out.left).toEqual([]);
+      expect(list(), "a dead engine's root grant stayed on the folder after the next start").toBe(before);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, 300_000);
 
   test("the COM edit's mechanics on a COPY of the value (elevated job only; the machine's own value is never touched): an ABSENT value is refused with the plain message and nothing written; remove of a state with no original takes out only our entry", async () => {
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
