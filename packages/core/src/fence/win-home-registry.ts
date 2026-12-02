@@ -30,7 +30,8 @@ import { join, win32 } from "node:path";
 import { BOT_READ_DENIED } from "../contracts/fence";
 import { ffiLib, ffiPtr, ffiWide } from "../platform/ffi";
 import { sddlOf, sidOfAccountName } from "../platform/win-acl";
-import { installMarkerPath, parseInstallMarker } from "./win-sandbox";
+import { installMarkerPath, parseInstallMarker, poolStateDir } from "./win-sandbox";
+import { dcomStatePath } from "./win-dcom";
 import { currentUserSid } from "../platform/win-pipe";
 
 /** `%LOCALAPPDATA%` as the shell knows it (`SHGetKnownFolderPath(FOLDERID_LocalAppData)`); null when it can't be read. */
@@ -98,10 +99,14 @@ const CUT_AT_ONCE: readonly string[] = ["browser"];
  *  readable through the traverse right; propagation rewrites only what children inherit. */
 function poolReachSids(): string[] {
   const out = ["S-1-5-32-545", "S-1-5-11", "S-1-1-0", "S-1-5-4", "S-1-5-33"];
-  const group = sidOfAccountName("sandbox-runtime-users");
-  if (group !== null) out.push(group);
   const owner = currentUserSid();
   const pd = process.env.ProgramData;
+  // The group by its name, else the SID the install recorded for it (the COM block's state, `dcom.json`).
+  let group = sidOfAccountName("sandbox-runtime-users");
+  if (group === null && owner !== null && pd !== undefined) {
+    try { const g = (JSON.parse(readFileSync(dcomStatePath(poolStateDir(pd, owner)), "utf8")) as { groupSid?: unknown }).groupSid; if (typeof g === "string" && /^S-1-[0-9-]+$/.test(g)) group = g; } catch { /* not recorded */ }
+  }
+  if (group !== null) out.push(group);
   if (owner !== null && pd !== undefined) {
     try { for (const m of parseInstallMarker(readFileSync(installMarkerPath(pd, owner), "utf8"))?.members ?? []) if (m.principalSid !== null) out.push(m.principalSid); } catch { /* no install: none */ }
   }
@@ -128,6 +133,8 @@ export interface HomeRegistryDeps {
   backgroundMs?: number;
   /** Runs icacls without blocking (the folders' first lock, off the start's path): its exit code. */
   runAsync?(argv: readonly string[], timeoutMs?: number): Promise<number>;
+  /** As `runAsync`, with what icacls printed (a tree pass's `Failed processing N files` and the paths it names). */
+  runAsyncOut?(argv: readonly string[], timeoutMs?: number): Promise<{ code: number; out: string }>;
   /** How long a lock file is waited for, and when one is taken over as stale (its holder alive but stuck). */
   lockWaitMs?: number;
   staleLockMs?: number;
@@ -155,6 +162,23 @@ const runAsyncDisk = async (argv: readonly string[], timeoutMs?: number): Promis
     return await Promise.race([child.exited, late]).finally(() => clearTimeout(timer));
   } catch { return 1; }
 };
+
+const runAsyncOutDisk = async (argv: readonly string[], timeoutMs?: number): Promise<{ code: number; out: string }> => {
+  try {
+    const child = Bun.spawn([...argv], { stdout: "pipe", stderr: "pipe" });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = timeoutMs === undefined ? null : new Promise<number>((done) => { timer = setTimeout(() => { try { child.kill(); } catch { /* ended */ } done(-1); }, timeoutMs); });
+    const [out, err] = [new Response(child.stdout).text(), new Response(child.stderr).text()];
+    const code = await (late === null ? child.exited : Promise.race([child.exited, late])).finally(() => clearTimeout(timer));
+    return { code, out: `${await out.catch(() => "")}\n${await err.catch(() => "")}` };
+  } catch { return { code: 1, out: "" }; }
+};
+/** What icacls said of a tree pass that didn't end clean: its failed count and the first path it names. */
+export function treeFailure(out: string): string {
+  const n = /Failed processing (\d+) files/i.exec(out)?.[1];
+  const first = out.split(/\r?\n/).map((l) => l.trim()).find((l) => /^[A-Za-z]:\\.*?:\s/.test(l))?.split(/:\s/)[0];
+  return [n !== undefined ? `${n} file(s) not processed` : "icacls refused", first !== undefined ? `the first: ${first}` : ""].filter((x) => x !== "").join(", ");
+}
 
 /** SDDL's short trustee names for the machine's own and the well-known groups and accounts, as SIDs (every documented alias that
  *  isn't relative to a domain). The domain-relative ones (`DA`, `DG`, `DU`, `DC`, `DD`, `CA`, `EA`, `SA`, `PA`, `RS`, `RO`, `CN`,
@@ -345,6 +369,8 @@ export interface ProtectReport {
   readonly kept: { path: string; trustee: string }[];
   /** What goes on off the caller's path (`foldersInBackground`): what it couldn't set. */
   readonly folders?: Promise<string[]>;
+  /** Why a folder's tree pass didn't end clean (icacls' own count and first path; how many starts in a row), once `folders` ended. */
+  readonly treeWhy?: ReadonlyMap<string, string>;
 }
 
 const markOf = (stateDir: string, path: string): string => join(stateDir, "locked", createHash("sha256").update(homeKey(path)).digest("hex").slice(0, 32));
@@ -416,13 +442,39 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
     for (const f of firstLocks) { if (run(treeArgs(f, sids)) === 0) mark(f); else failed.push(f); }
     return { failed, links, manyNames, removed, kept };
   }
+  /** How many starts in a row a folder's first lock failed (kept beside the marks); `null` clears it. */
+  const failCount = (path: string): string => join(stateDir, "failing", createHash("sha256").update(homeKey(path)).digest("hex").slice(0, 32));
+  const failing = (path: string, why: string | null, read = false): number => {
+    try {
+      if (why === null) { rmSync(failCount(path), { force: true }); return 0; }
+      let n = 0;
+      try { n = Number(readFileSync(failCount(path), "utf8").split("\n")[0]) || 0; } catch { /* first */ }
+      if (read) return n;
+      mkdirSync(join(stateDir, "failing"), { recursive: true });
+      writeFileSync(failCount(path), `${n + 1}\n${why}\n`);
+      return n + 1;
+    } catch { return 0; }
+  };
+  const treeWhy = new Map<string, string>();
   const folders = (async (): Promise<string[]> => {
     const bad: string[] = [];
     const runAsync = deps.runAsync ?? runAsyncDisk;
     const budget = deps.backgroundMs ?? 600_000;
+    const runOut = deps.runAsyncOut ?? (deps.runAsync !== undefined ? async (a: readonly string[], t?: number) => ({ code: await deps.runAsync!(a, t), out: "" }) : runAsyncOutDisk);
     const sids = firstLocks.length + later.length > 0 ? (deps.treeReach ?? poolReachSids)() : [];
-    for (const path of later) { if ((await runAsync(lockArgs(path, true), budget)) !== 0) bad.push(path); else firstLocks.push(path); }
-    for (const f of firstLocks) { if ((await runAsync(treeArgs(f, sids), budget)) === 0) mark(f); else bad.push(f); }
+    /** A tree pass, then the mark; one that didn't end clean is said with what icacls named, and counted: a folder whose first lock
+     *  keeps failing is walked again at every start, which its notice says. */
+    const tree = async (f: string): Promise<void> => {
+      const r = await runOut(treeArgs(f, sids), budget);
+      if (r.code === 0) { mark(f); failing(f, null); return; }
+      const why = r.code === -1 ? `ran past ${Math.round(budget / 1000)} s` : treeFailure(r.out);
+      bad.push(f);
+      treeWhy.set(f, `${why}${failing(f, why) > 1 ? `; it has failed at ${failing(f, why, true)} starts in a row, and each start walks it again` : ""}`);
+    };
+    // The credential folders' tree passes first (locked at once already), then the caches' locks and theirs.
+    const atOnce = [...firstLocks];
+    for (const f of atOnce) await tree(f);
+    for (const path of later) { if ((await runAsync(lockArgs(path, true), budget)) !== 0) bad.push(path); else await tree(path); }
     // The pattern items there: one level of projects in each layout, a file at a time, those not yet so.
     for (const projects of [join(home, "projects"), join(home, "sdk", "projects")]) {
       let dirs: string[] = [];
@@ -443,7 +495,7 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
     }
     return bad;
   })();
-  return { failed, links, manyNames, removed, kept, folders };
+  return { failed, links, manyNames, removed, kept, folders, treeWhy };
 }
 
 /** A SID's account name (`DOMAIN\name`), for the person's notice; null when it doesn't resolve. */
@@ -493,7 +545,7 @@ const backgroundLocks = new Map<string, Promise<string[]>>();
 /** The start's report of a home's items, kept beside the list (the person's own folder) so a start made by a CLI command reaches
  *  the engine's notices too. */
 const reportOf = (stateDir: string, home: string): string => join(stateDir, "reports", `${createHash("sha256").update(homeKey(home)).digest("hex").slice(0, 32)}.json`);
-interface ItemsReport { links: string[]; failed: string[]; removed?: { path: string; sid: string }[]; kept?: { path: string; trustee: string }[] }
+interface ItemsReport { links: string[]; failed: string[]; removed?: { path: string; sid: string }[]; kept?: { path: string; trustee: string }[]; why?: Record<string, string> }
 const writeReport = (stateDir: string, home: string, r: ItemsReport): void => {
   try { mkdirSync(join(stateDir, "reports"), { recursive: true }); writeFileSync(reportOf(stateDir, home), JSON.stringify(r)); } catch { /* the log line stands */ }
 };
@@ -521,7 +573,7 @@ export function bootstrapHomeWin(home: string, step: "before" | "after", deps: H
     void r.folders.then((bad) => {
       if (bad.length === 0) return;
       console.error(`[moss-dir] ${bad.join(", ")}: couldn't be given an access list of their own (the person alone)`);
-      writeReport(stateDir, home, { links: r.links, failed: [...r.failed, ...bad], removed: r.removed, kept: r.kept });
+      writeReport(stateDir, home, { links: r.links, failed: [...r.failed, ...bad], removed: r.removed, kept: r.kept, why: Object.fromEntries(r.treeWhy ?? []) });
     });
   }
 }
@@ -540,6 +592,6 @@ export async function homeItemsNoticesWin(home: string, stateDir: string = mossH
     out.push({ kind: "home-item-entry-removed", text: `MOSS took an entry for ${x.sid}${name === null ? "" : ` (${name})`} off ${x.path}: it let another MOSS's bots on this computer read it. If you added it on purpose, add it again knowing that`, where: { file: x.path } });
   }
   for (const x of saved.kept ?? []) out.push({ kind: "home-item-entry-kept", text: `${x.path} still allows ${x.trustee}, which MOSS couldn't take off: another MOSS's bots on this computer may be able to read it. Remove that entry from its access list`, where: { file: x.path } });
-  for (const f of new Set([...(saved.failed ?? []), ...background])) out.push({ kind: "home-item-open", text: `${f} couldn't be made yours alone: another MOSS's bots on this computer may be able to read it. Start MOSS again; if it stays, the folder's owner or a program holding it may be the cause`, where: { file: f } });
+  for (const f of new Set([...(saved.failed ?? []), ...background])) out.push({ kind: "home-item-open", text: `${f} couldn't be made yours alone${saved.why?.[f] !== undefined ? ` (${saved.why[f]})` : ""}: another MOSS's bots on this computer may be able to read it. Start MOSS again; if it stays, the folder's owner or a program holding it may be the cause`, where: { file: f } });
   return out;
 }

@@ -447,7 +447,9 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     for (let i = 0; i < 20_000; i++) writeFileSync(join(b, "plugin-data", "p", `f${i}.txt`), "x");
     // First: a lock cut off half way (as a daemon killed mid-walk): the folder's own list set, its tree partly not.
     const cut = spawnSync(icacls, [join(b, "plugin-data"), "/inheritance:r", "/grant:r", `*${currentUserSid()}:(OI)(CI)F`, "/L"], { stdio: "ignore", timeout: 300 });
-    const groupOn = (p: string) => (sddlOf(p) ?? "").toUpperCase().includes(group!.toUpperCase());
+    // The group's INHERITED entry (from the parent's inheritable grant): only a propagation from the folder takes it off (the tree
+    // pass's /remove:g takes explicit entries alone), so its count going to 0 shows the redo's walk, not the tree pass.
+    const groupOn = (p: string) => new RegExp(`\\(A;[^;)]*ID[^;)]*;[^;)]*;;;${group!.replace(/-/g, "\\-")}\\)`, "i").test(sddlOf(p) ?? "");
     const deep = [0, 5_000, 10_000, 15_000, 19_999].map((i) => join(b, "plugin-data", "p", `f${i}.txt`));
     const beforeRedo = deep.filter(groupOn).length;
     bootstrapMossDir(b);
@@ -456,8 +458,9 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     const sid = currentUserSid()!;
     const notOwn = MOSS_HOME_ITEMS.map((rel) => join(b, ...rel)).filter((p) => existsSync(p)).filter((p) => !itemListVerdict(sddlOf(p) ?? "", sid).own);
     const afterRedo = deep.filter(groupOn).length;
-    say("a home under a parent that gives the group a read", notOwn.length === 0 ? "every item locked" : `NOT locked: ${notOwn.join(", ")}`, `the cut-off lock ${cut.error !== undefined ? "was cut" : "finished in 300 ms"}; deep files with the group's entry: ${beforeRedo} of 5 before the next start, ${afterRedo} after; notices ${notices.length}`);
+    say("a home under a parent that gives the group a read", notOwn.length === 0 ? "every item locked" : `NOT locked: ${notOwn.join(", ")}`, `the cut-off lock ${cut.error !== undefined ? "was cut" : "finished in 300 ms"}; deep files with the group's INHERITED entry: ${beforeRedo} of 5 before the next start, ${afterRedo} after; notices ${notices.length}`);
     expect(notOwn).toEqual([]);
+    if (cut.error !== undefined) expect(beforeRedo).toBeGreaterThan(0);
     expect(afterRedo).toBe(0);
     rmSync(parent, { recursive: true, force: true });
   }, 1_800_000);
