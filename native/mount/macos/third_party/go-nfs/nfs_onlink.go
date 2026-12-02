@@ -9,9 +9,18 @@ import (
 	"github.com/willscott/go-nfs-client/nfs/xdr"
 )
 
+// MOSS patch (lane FS, 12-02): hard links are refused, always: NFS3ERR_NOTSUPP, in LINK3resfail's own shape
+// (post_op_attr of the file, then wcc_data of the folder: three empty words). Upstream answered with the two-word
+// wcc_data body and parsed LINK3args as a create's arguments, so the client read a malformed reply ("RPC struct is
+// bad"). The rest of the function is never reached.
+var linkErrorFormatter = errFormatterWithBody(make([]byte, 12))
+
 // Backing billy.FS doesn't support hard links
 func onLink(ctx context.Context, w *response, userHandle Handler) error {
-	w.errorFmt = wccDataErrorFormatter
+	w.errorFmt = linkErrorFormatter
+	if userHandle != nil {
+		return &NFSStatusError{NFSStatusNotSupp, os.ErrPermission}
+	}
 	obj := DirOpArg{}
 	err := xdr.Read(w.req.Body, &obj)
 	if err != nil {
