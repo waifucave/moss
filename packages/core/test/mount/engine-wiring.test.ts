@@ -43,7 +43,7 @@ async function setup(o: { runtime?: string; running?: string[] } = {}) {
   const asCalled: string[] = [];
   const opts: MountWiringOptions = {
     os: "linux",
-    manager: { folders: () => ["Beta"], sessionsOf: () => [...place], prepare: async () => [], attach: () => {}, commandFailed: () => {} },
+    manager: { folders: () => ["Beta"], sessionsOf: () => [...place], prepare: async () => [], attach: () => {}, commandFailed: () => {}, tell: () => {} },
     tree: { mountReach: (p, c) => { asCalled.push(`${(c.as as { sessionId: string }).sessionId} ${c.level ?? ""} ${p}`); return studio.node.tree.mountReach(p, c); } },
     callerOf: (s) => (running.has(s) ? caller(s) : undefined),
     pair: () => ({ mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" }),
@@ -130,7 +130,7 @@ describe("the engine's mount pieces, wired", () => {
     const session = { id: "b_luna", scratch: "/s" };
     let pairs = 0;
     const o = (x: Partial<MountWiringOptions> = {}): MountWiringOptions => ({
-      os: "linux", manager: { folders: () => [], sessionsOf: () => [], prepare: async () => [], attach: () => {}, commandFailed: () => {} },
+      os: "linux", manager: { folders: () => [], sessionsOf: () => [], prepare: async () => [], attach: () => {}, commandFailed: () => {}, tell: () => {} },
       tree: { mountReach: () => { throw new Error("unused"); } }, callerOf: () => undefined,
       pair: () => { pairs++; return { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" }; }, runtime: "0.0.101",
       fds: () => ({ socketpair: () => [0, 0], pipeHolding: () => 0, close: () => {} }), ...x,
