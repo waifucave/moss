@@ -2,6 +2,7 @@ import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
 import { engineMounts } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
+import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
 import { otherScratchHomes, watchScratchFolders } from "./mount/scratch-homes";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
@@ -5099,7 +5100,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           callerOf: (s) => {
             const ctx = mountSessions.get(s);
             if (ctx === undefined) return undefined;
-            const level = levelOfSession(ctx);
+            // As the tree hand-off's (driver.ts): the strictest of the session's own level and this computer's (the
+            // target computer's is added by the tree's reach itself).
+            const level = strictestLevel([ctx.level, node?.registry.get(ctx.computer)?.level].filter((l): l is Level => l !== undefined));
             return { as: ctx.caller, ...(level === undefined ? {} : { level }) };
           },
         });

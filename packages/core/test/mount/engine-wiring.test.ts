@@ -106,6 +106,14 @@ describe("the engine's mount pieces, wired", () => {
     expect(readFileSync(join(s.beta.home, "proj", "out.txt"), "utf8")).toBe("made");
   });
 
+  test("writes.before never throws: a session not running here, or a computer that refuses the stat, is simply no grant", async () => {
+    setMountSwitchForTest({ linux: true });
+    const s = await setup({ running: [] });
+    if (!s) return;
+    await s.w.writes.before({ session: "b_luna", scratch: "/s", toolUseId: "t1", command: cmd, signal });
+    expect(s.w.writes.take("b_luna", "t1", cmd)).toEqual([]);
+  });
+
   test("a mount's reads go as the place's owner (the bot's own conversation) through the tree; a session not running here reaches nothing", async () => {
     setMountSwitchForTest({ linux: true });
     const s = await setup();
