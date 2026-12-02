@@ -170,6 +170,7 @@ import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecret
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
 import { onUndeniedCredential, windowsSessionEnded } from "./fence/win-fenced";
+import { undeniedCredentialNotice } from "./fence/win-credential-notice";
 import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
@@ -3750,7 +3751,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // Windows (rule 8d's layer 1): an item of the home no bot may read that is a link (MOSS never follows it, so can't protect it), or
   // one its start couldn't make the person's alone, is told to the person.
   // A moved store's credential file the person can't change (an administrator's npm prefix): MOSS can't deny it to a command, so they are told, once per file.
-  if (process.platform === "win32") onUndeniedCredential((path) => { engineNotices.add({ kind: "windows-credential-undenied", text: `MOSS can't hold ${path} back from commands: it is a credential file you can't change the permissions of (an administrator's), so commands can read it wherever Windows' own permissions let them. Give yourself control of it, or move it into your home, and MOSS holds it back.`, where: { file: path } }); });
+  if (process.platform === "win32") onUndeniedCredential((path) => { engineNotices.add(undeniedCredentialNotice(path)); });
   if (process.platform === "win32") void homeItemsNoticesWin(mossHome).then((ns) => { for (const n of ns) engineNotices.add(n); }).catch(() => undefined);
   // The user's look at what this computer's app draws (`moss-core app screenshot`): the app's own capture of its windows.
   const appDoors = {
