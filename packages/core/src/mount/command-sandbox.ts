@@ -34,7 +34,7 @@ export interface CommandCall {
 
 /** The settings for one spawn: the session's, with the launcher (Linux) the runtime's PR 107 adds. */
 export type CommandSandbox = SandboxSettingsConfig & {
-  launcher?: { outer?: LauncherStage[]; inner?: LauncherStage[]; bwrap?: string; unixSockets?: "host" };
+  launcher?: { outer?: LauncherStage[]; inner?: LauncherStage[]; bwrap?: string; unixSockets?: "host"; fdsOwned?: boolean };
 };
 
 export interface CommandSandboxDeps {
@@ -63,6 +63,9 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
   /** Each answer's own links, by the very answer object (the runtime's `sandboxForEnded` hands it back once its spawn
    *  is over: ended, refused, late, never spawned). Keyed by the engine's own object, never by anything the call says. */
   const byAnswer = new WeakMap<object, FormALink[]>();
+  /** Links the engine itself ended before their mount came (the command ended, was refused or never spawned; the
+   *  session stopped): no launcher failure, so the place stays as it is and the next command mounts anew. */
+  const endedHere = new WeakSet<FormALink>();
   const sandboxFor = async (call: CommandCall): Promise<CommandSandbox> => {
     const settings = base();
     deps.writes?.take(session.id, call.toolUseId, call.command);
@@ -91,13 +94,16 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       links.add(l);
       mine.push(l);
       void l.mounted.then((ok) => {
-        if (!ok) deps.mounts.commandFailed(session.id, computer, l.failure() ?? "the mount launcher could not start");
+        if (!ok && !endedHere.has(l)) deps.mounts.commandFailed(session.id, computer, l.failure() ?? "the mount launcher could not start");
       });
       void l.closed.then(() => { links.delete(l); });
       outer.push(l.stage);
     }
     if (outer.length === 0) return settings;
-    const answer: CommandSandbox = { ...settings, launcher: { outer, bwrap: deps.linux.bwrap } };
+    // `fdsOwned`: the runtime owns each stage's descriptors (the link's other end, the token pipe) from here and closes
+    // them once, after the spawn or on any refusal; the engine keeps only its own end, so a launcher that dies closes
+    // the link and the engine sees it.
+    const answer: CommandSandbox = { ...settings, launcher: { outer, bwrap: deps.linux.bwrap, fdsOwned: true } };
     byAnswer.set(answer, mine);
     return answer;
   };
@@ -110,10 +116,11 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       if (mine === undefined) return;
       byAnswer.delete(settings);
       // Only a link still open (one the session's end, or its own close, let go already is left alone).
-      for (const l of mine) if (links.delete(l)) l.end("the command ended");
+      // A link whose launcher already ended by itself (a refusal) closed with its own reason, said to the place.
+      for (const l of mine) if (links.delete(l)) { if (l.failure() === undefined) endedHere.add(l); l.end("the command ended"); }
     },
     /** The session stopped: every command's link still open ends. */
-    end(reason: string): void { for (const l of links) l.end(reason); links.clear(); },
+    end(reason: string): void { for (const l of links) { if (l.failure() === undefined) endedHere.add(l); l.end(reason); } links.clear(); },
     /** Open links (tests). */
     get open(): number { return links.size; },
   };

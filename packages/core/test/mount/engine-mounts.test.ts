@@ -263,6 +263,23 @@ describe("the engine's mounts", () => {
       expect(BWRAP_PATHS_UNDECIDED_MS).toBe(30_000);
     });
 
+    test("a caller with no log never swallows the line: the next caller with one still says it", () => {
+      const d = realpathSync(mkdtempSync(join(tmpdir(), "bwrap-nolog-")));
+      dirs.push(d);
+      const f = join(d, "moss-mount");
+      writeFileSync(f, "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+      expect(launcherBwrapPaths(f)).toBeUndefined();
+      const log: string[] = [];
+      expect(launcherBwrapPaths(f, { log: (l) => log.push(l) })).toBeUndefined();
+      expect(log).toHaveLength(1);
+      // Through the cache too: the log is the asking caller's.
+      const cache = bwrapPathsCache();
+      const later: string[] = [];
+      writeFileSync(f, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+      cache(f, (l) => later.push(l));
+      expect(later.join("\n")).toContain("exit 3");
+    });
+
     test("a hung launcher costs one wait per window, not one per command", () => {
       const d = realpathSync(mkdtempSync(join(tmpdir(), "bwrap-hung-")));
       dirs.push(d);

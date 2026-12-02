@@ -624,7 +624,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Lane XC: the memory block speaks of the live folder only where this computer can have one (as the driver's
         // devices block, from the same reading).
         // The same reading as the manager's (the switch first; with it on, Linux's launcher pair).
-        ...(node ? { canMount: ((support) => () => "scope" in support())(mountSupportHere(hostOs())) } : {}),
+        ...(node ? { canMount: ((support) => () => "scope" in support())(mountSupportHere(hostOs(), { log: (line) => console.error(`[mounts] ${line}`) })) } : {}),
         defaultModel: b.defaultModel,
         // Lane C's broker (#267): the bot side's one SessionGrants asks through it (the browser's person's partition).
         ...(broker ? { approvals: broker } : {}),
