@@ -10,6 +10,7 @@ import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sa
 import { botPaths } from "./bots/paths";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
+import { EditFolderGrants, editFolderOffer } from "./approvals/edit-folders";
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
 import { createCoworkSessionDeletionHook, CoworkWorkspaceEvents } from "./cowork/workspace-events";
@@ -4878,6 +4879,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // One source on every system (the security reviewer's should-fix 3): Windows' registry read, as the card's and the draw's.
           pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
+        const editFolderGrants = new EditFolderGrants();
         const grants = new SandboxGrants({ home: mossHome, isOrdinary: (f) => folderClass([f]) === "ordinary", log: (line) => console.error(line) });
         shellGrants = grants;
         const levelOfSession = (ctx: BotSessionContext) => ctx.level ?? node?.registry.get(ctx.computer)?.level;
@@ -4996,6 +4998,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // The link race's interim: while a background command runs, a write inside its folders isn't contained.
           liveShell: (ctx) => (liveTasks.get(ctx.sessionId) ?? 0) > 0,
           shellRoots: (ctx) => { try { return sandboxOf(ctx).filesystem?.allowWrite ?? []; } catch { return []; } },
+          // The card's "Let it work in <folder>" for an edit outside the shell's folders at accept edits: the file tools only, for the conversation (the shell's roots are its sandbox's alone).
+          editFolders: {
+            has: (ctx, real) => editFolderGrants.has(ctx.sessionId, ctx.botId, real, hostOs()),
+            offer: (_ctx, real) => editFolderOffer(real, { home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), pathFolders: () => hostShellHeldFolders(hostOs(), userHome), os: hostOs() }),
+            grant: (ctx, folder) => editFolderGrants.grant(ctx.sessionId, ctx.botId, folder),
+          },
         };
         const check = broker === undefined ? undefined : botApprovalCheck(broker, checkOpts);
         const baseTools = botCoreTools({
