@@ -78,6 +78,7 @@ import { noNetworkHint } from "./network-hint";
 import { TreeRouter, bashFailed, elsewhereHint, treeBashFailed, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
+import type { ShellGrantWatch } from "../../approvals/shell-grant-watch";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
@@ -337,6 +338,10 @@ export interface BotDriverDeps {
    *  out. Given, it must answer: undefined or a throw fails the turn, never "floor only". Whatever it says, a bot's
    *  commands run sandboxed (`BOT_SANDBOX`). */
   sandbox?(ctx: BotSessionContext): SandboxSettingsConfig | undefined;
+  /** The folders a bot's shell was given with no card at fully automatic (`approvals/shell-grant-watch.ts`): told when the sandbox
+   *  is drawn and when a turn ends, and asked before each shell command whether one of them stopped counting (the level went
+   *  down mid-turn): that command doesn't run, and the runtime's turn ends so the next one opens under the narrower sandbox. */
+  shellGrants?: ShellGrantWatch;
   /** The fence for the session's own Read, Glob and Grep (`fileToolFenceRefusal`): the MOSS home's default-deny, as
    *  its Bash meets it in `sandbox`. None without it. */
   fileFence?(ctx: BotSessionContext): FileFence | undefined;
@@ -1304,6 +1309,18 @@ export class BotSessionDriver implements SessionDriver {
     // one (a read-only tool) has no later check (`#gatedCanUseTool`), so the gate is asked again here.
     const after = await this.#gate(signal);
     if (after !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: after } };
+    // A folder the shell was given with no card (fully automatic) that stopped counting since the sandbox was drawn (the level
+    // went down in this turn): the runtime keeps one sandbox for the turn, so this command is not run, the runtime's turn ends
+    // after this round, and the next opens under the narrower one. Read here, before every shell command, never at the turn's start.
+    if (name === "Bash") {
+      let lapsed: string[] = [];
+      try { lapsed = this.#d.shellGrants?.lapsed(this.#ctx) ?? []; } catch { /* the watch never fails a call */ }
+      if (lapsed.length > 0) {
+        const said = `This command was not run: the level went down, so shell commands no longer write to ${lapsed.slice(0, 3).join(", ")}${lapsed.length > 3 ? " and more" : ""} (given with no card at fully automatic). MOSS goes on under the narrower sandbox: run the command again if it is still needed.`;
+        if (this.#turn !== undefined && !this.#turn.ended) this.#continueWith = said;
+        return { continue: false, stopReason: said, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: said } };
+      }
+    }
     // The folder tree (lane XC): a tree path this computer holds becomes its real path, judged below as any local path;
     // one on another computer doesn't run here. A call that names no tree path is untouched.
     const route = this.#route(name, r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input) ? r.input : input.tool_input);
@@ -1577,6 +1594,7 @@ export class BotSessionDriver implements SessionDriver {
     const testProvider = testProviderNameFor(bot.model);
     const sandbox = hostSandbox !== undefined ? hostSandbox.settings : this.#hostSandbox();
     this.#builtSandbox = canonicalSandbox(sandbox);
+    try { this.#d.shellGrants?.drawn(ctx); } catch { /* the watch never fails an open */ }
     this.#builtModel = modelKey(bot);
     this.#builtCatalog = { provider: providerOfModel(bot.model), key: this.#catalogKey(providerOfModel(bot.model)) };
     this.#catalogHeldSaid = undefined;
@@ -2105,6 +2123,7 @@ export class BotSessionDriver implements SessionDriver {
     // What a `message.out` hook held back is recorded before the turn ends.
     await this.#recordChain.catch(() => {});
     await this.#settleTurn(end);
+    try { this.#d.shellGrants?.turnEnded(this.#ctx); } catch { /* the watch never fails a turn */ }
     return end.text === undefined ? end : { ...end, text: await this.#hooks.messageOut(hs, end.text).catch(() => end.text!) };
   }
 

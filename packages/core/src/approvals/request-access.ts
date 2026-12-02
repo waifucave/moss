@@ -11,7 +11,10 @@
 //     same way when it passes the never-list (`outsideFolderVerdict`: never the home or above, a root or whole disk,
 //     a system folder, another account's home, the MOSS home, a PATH folder, ~/Library, a `.git`…), WITHOUT a card at
 //     fully automatic (recorded, and counted only while the level is fully automatic), with the one card below it.
-//     Whatever the never-list refuses is refused with no card, in a sentence that says which rule.
+//     Whatever the never-list refuses is refused with no card, in a sentence that says which rule. A folder on a network
+//     share, or one too large to look through for the hooks folders its repositories name, is asked on a card at EVERY
+//     level (fully automatic too), and the card says why. The person is told of each no-card grant (one notice per turn,
+//     `shell-grant-watch.ts`), and it ends at the next shell command once the level goes down.
 //   * Hosts: refused, with no card, while the runtime can't filter by host (agent SDK 0.0.76 refuses a domain list,
 //     and the whole network is never given): the SDK request is in docs/research/. Every unix socket stays out of
 //     reach either way: the sandbox denies the network (macOS `(deny network*)`, Linux a new network namespace and
@@ -30,7 +33,7 @@ import { plainOf, ruleKeyHash, shownCode } from "./strings";
 import { CONTROL } from "../fence/sandbox-settings";
 import { autoRunEntries } from "../contracts/fence";
 import { missingFolderKind, missingFolderSentence, runLaterExtras } from "../fence/run-later";
-import { outsideFolderVerdict } from "./outside-folders";
+import { outsideFolderVerdict, type OutsideDeps } from "./outside-folders";
 
 export const REQUEST_ACCESS_TOOL = "RequestAccess";
 /** What a network request is answered with while the runtime can't filter by host. */
@@ -139,8 +142,10 @@ export interface RequestAccessDeps {
   outside?: boolean;
   /** One plain line when a grant is made with no card (fully automatic), for the log: what was given, to which bot. */
   record?: (line: string) => void;
-  /** Tests: the never-list's disk reads (a mount point, a disk that ignores case). */
-  disk?: { mountPoint?: (real: string) => boolean; foldsCase?: (real: string) => boolean };
+  /** Told of each folder given with no card (fully automatic), once the grant is made: the engine's notice for the person (`approvals/shell-grant-watch.ts`). */
+  granted?: (ctx: BotSessionContext, folder: string) => void;
+  /** Tests: the never-list's disk reads (a mount point, a disk that ignores case, a network share, a look that is cut short, another MOSS home, a folder's identity, a disk's top). */
+  disk?: Pick<OutsideDeps, "mountPoint" | "foldsCase" | "networkShare" | "scanComplete" | "mossHomes" | "identityOf" | "volumeRoot">;
 }
 
 function realOrSelf(p: string): string {
@@ -228,8 +233,7 @@ function outsideDeps(deps: RequestAccessDeps, os: "macos" | "linux"): Parameters
     ...(deps.mossHome === undefined ? {} : { mossHome: deps.mossHome }),
     heldFolders: deps.heldFolders ?? deps.pathFolders ?? (() => []),
     ...(deps.personRule === undefined ? {} : { personRule: deps.personRule }),
-    ...(deps.disk?.mountPoint === undefined ? {} : { mountPoint: deps.disk.mountPoint }),
-    ...(deps.disk?.foldsCase === undefined ? {} : { foldsCase: deps.disk.foldsCase }),
+    ...(deps.disk ?? {}),
   };
 }
 
@@ -246,9 +250,10 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       "folders they write to and reaches no network. When one fails because it can't write somewhere (\"Operation not",
       "permitted\", \"Read-only file system\"), ask here with the folder and why. When it's granted your turn goes on at",
       "once with a note saying so: run the command again then. A project on another disk, in a folder such as /srv, or in a",
-      "dot-folder is given too: at fully automatic at once, below it on one card for that one folder. Never given to shell",
+      "dot-folder is given too: at fully automatic at once, below it on one card for that one folder (a folder on a network share, or",
+      "one too large to check fully, always asks on a card). Never given to shell",
       "commands: the home or a folder above it, a whole disk or volume, a system folder, another account's home, MOSS's own",
-      "folder, ~/Library, a .git, a folder on the PATH, and a place the person's own read rules keep you out of; the answer says",
+      "folder or another MOSS profile's, ~/Library, a .git, a folder that is or holds a folder on the PATH, and a place the person's own read rules keep you out of; the answer says",
       "which rule, and Write and Edit, which ask when they need to, are the way there. Start-up places (shell start files, login items, editor and tool settings) and the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened by this tool: ask to run that one command outside the sandbox (dangerouslyDisableSandbox: true). Inside any folder your commands write to, they never change a .git, an app, a folder of commands on the PATH or",
       `an editor's or tool's settings: ${GIT_IN_SANDBOX}.`,
       "Network access for shell commands isn't available yet: use WebFetch or WebSearch for the web.",
@@ -300,34 +305,40 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
         if (hidden !== undefined) return fail(hidden);
         const never = ordinary || os === "windows" || deps.outside === false || deps.mossHome === undefined ? neverGiven(real, deps) : undefined;
         if (never !== undefined) return fail(never);
+        // A folder outside the ordinary ones meets the never-list first, in a sentence that says which rule (even where the level's own sandbox already reaches it: another MOSS profile's home inside the home at fully automatic, say).
+        let outside = false;
+        let cardSays: string | undefined;
+        if (!ordinary) {
+          // No MOSS home known: the never-list can't be judged, so nothing outside the ordinary folders is given (fail closed).
+          if (deps.outside === false || os === "windows" || deps.mossHome === undefined) return fail(sensitiveSentence(real));
+          const v = outsideFolderVerdict(real, outsideDeps(deps, os), plainOf(real));
+          if (!v.ok) return fail(`${v.say} Use Write or Edit, which ask when they need to${v.rule === "git-internals" ? `; for a repository, ${GIT_IN_SANDBOX}` : ""}.`);
+          outside = true;
+          // A network share, or a folder too large to look through: a card at every level, fully automatic included.
+          cardSays = v.card?.say;
+        }
         if (deps.writable?.(ctx, real) === true || deps.grants.has(ctx.sessionId, ctx.botId, real, level)) {
           said.push(`Your shell commands can already write to ${real}.`);
         } else {
-          // A folder outside the ordinary ones (another disk, /srv/site, a dot-folder): the never-list first, in a sentence that says which rule.
-          let outside = false;
-          if (!ordinary) {
-            // No MOSS home known: the never-list can't be judged, so nothing outside the ordinary folders is given (fail closed).
-            if (deps.outside === false || os === "windows" || deps.mossHome === undefined) return fail(sensitiveSentence(real));
-            const v = outsideFolderVerdict(real, outsideDeps(deps, os), plainOf(real));
-            if (!v.ok) return fail(`${v.say} Use Write or Edit, which ask when they need to${v.rule === "git-internals" ? `; for a repository, ${GIT_IN_SANDBOX}` : ""}.`);
-            outside = true;
-          }
-          if (outside && level === "automatic") {
+          if (outside && level === "automatic" && cardSays === undefined) {
             // Fully automatic: no card. The grant is the session's, counts only while the level is fully automatic, and is written to the log.
             deps.grants.grantFolder(ctx.sessionId, ctx.botId, real, false, "auto");
             deps.record?.(`[approvals] ${ctx.botId} was given write access to ${plainOf(real)} for shell commands at fully automatic, with no card (session ${ctx.sessionId})`);
+            deps.granted?.(ctx, real);
             granted.push(`write access to ${real}`);
             said.push("At fully automatic no card is asked: tell the person in your reply that you now write there.");
           } else {
             // What it holds, looked down for before the card, so the user is told no less than the truth.
             const holds = holdsLine(folderHolds(real, deps.pathFolders?.() ?? []));
             const where = outside ? `This folder is outside your home's ordinary folders (${outsideWhere(real, deps.home)}). ` : "";
-            const risk = `${where}${holds ?? ""}`.trim();
+            const risk = `${where}${cardSays === undefined ? "" : `${cardSays} `}${holds ?? ""}`.trim();
             const req: MossApprovalRequest = {
               kind: "tool", session: ctx.sessionId, bot: ctx.botId, origin: origin() ?? "bot", computers: [ctx.computer],
               ...(level === undefined ? {} : { level }),
               // Judged as a delete is: a card at every level below automatic, never the reviewer; "always" is this bot's.
               effect: "delete", paths: [real], ruleKey: `access:write(${real})`,
+              // A network share, or a folder too large to look through: a card every time, at every level, and no "always".
+              ...(cardSays === undefined ? {} : { cardAlways: true }),
               // The headline names the bot as the user sees it: the broker writes it from the bot side.
               headlineByBot: `wants write access to ${real} for shell commands`,
               fields: {
