@@ -4,7 +4,6 @@ import { engineMounts, mountSwitchOn } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
-import { engineWalkStops, walkStopPushes, watchScratchFolders } from "./mount/scratch-homes";
 import { backfillEntryHomes, setEntryRecords } from "./mount/entry-records";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
@@ -2079,17 +2078,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The plugins bots built (their install records' `provenance {by: "bot"}`), once the registry opens: a bot session whose
   // sandbox names one as a write root gets it opened in its Worker's host protection (`withWorkshopOpen`).
   let workshopFolders: () => readonly string[] = () => [];
-  // Lane XC: the walk stops: the live points, and (condition 26) every scratch folder's `home/` but the session's own.
-  const embeddedSessions = createEmbeddedSessionHost({ ...(opts.embeddedHost ?? {}), home: mossHome, log: (line) => console.error(`runtime-sdk: ${line}`), workshopFolders: () => workshopFolders(), walkStops: engineWalkStops(liveMounts, mossHome) });
-  // A live folder made or ended, or a scratch folder made, the walk stops go to every live Worker (agent runtime 0.0.98's
-  // walkStops).
-  // A live mount's change (the engine's own event) pushes AT ONCE; the scratch folder's events are bot-writable, so
-  // they are coalesced (`walkStopPushes`), and the scratch watcher runs only where the mount switch is ON for this OS.
-  const walkStopPush = walkStopPushes(() => embeddedSessions.refreshProtectedPaths?.(), (line) => console.error(`[mounts] the walk stops weren't pushed: ${line}`));
-  const stopWatchingMounts = liveMounts.watch(walkStopPush.live);
-  const stopWatchingScratch = mountSwitchOn(hostOs()) ? watchScratchFolders(mossHome, walkStopPush.scratch) : () => {};
+  // Lane XC: the walk stops are the engine's live mount points and nothing else (`LiveMounts.points()`: each one a folder the engine itself
+  // made, checked and listed before the command's answer, removed when its mount ends). Never a name a bot can make: the runtime's sandbox
+  // holds NOTHING in a write root at or under a stop, so a stop is policy, and the engine builds none from what a bot can write.
+  const embeddedSessions = createEmbeddedSessionHost({ ...(opts.embeddedHost ?? {}), home: mossHome, log: (line) => console.error(`runtime-sdk: ${line}`), workshopFolders: () => workshopFolders(), walkStops: () => liveMounts.points() });
+  // A live folder made or ended, the walk stops go to every live Worker at once (agent runtime 0.0.98's walkStops).
+  const stopWatchingMounts = liveMounts.watch(() => { void embeddedSessions.refreshProtectedPaths?.()?.catch((err: unknown) => console.error(`[mounts] the walk stops weren't pushed: ${err instanceof Error ? err.message : String(err)}`)); });
   void stopWatchingMounts;
-  void stopWatchingScratch;
   // The engine's own record of the scratch entries (`mount/entry-records.ts`): a bot's by its record, a botless session's by its
   // id, never by listing a folder a bot can fill. Where the mount switch is on, the `home/` denies and the kept folders are drawn
   // from it; everywhere it also serves the start's backfill of the `home/` a recorded entry lacks.

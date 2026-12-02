@@ -7,7 +7,7 @@
 // through a link); a stop the runtime would refuse is never named (the runtime refuses the whole policy, and a session's start,
 // over one), and a bot filling the scratch folder can neither push the live points out nor past the runtime's bounds.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EmbeddedWorkerProcess } from "@waifucave/clover-agent-runtime/embedded-host";
@@ -16,10 +16,8 @@ import { commandSandboxFor, MOUNT_WRITES_RUNTIME_MIN, type CommandSandboxDeps } 
 import { formALink } from "../../src/mount/form-a";
 import { MountManager } from "../../src/mount/manager";
 import { mountHomePatterns } from "../../src/fence/mount-homes";
-import { setEntryRecords } from "../../src/mount/entry-records";
-import { engineWalkStops, walkStopPushes } from "../../src/mount/scratch-homes";
 import { createEmbeddedSessionHost } from "../../src/runtime-sdk/embedded";
-import { validWalkStop, WALK_STOPS_MAX, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "../../src/runtime-sdk/embedded-path-protection";
+import { validWalkStop, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "../../src/runtime-sdk/embedded-path-protection";
 
 const capability: EmbeddedProtectionCapability = { contractVersion: 1, capability: "host-code-path-protection-v1", coverage: {
   fileTools: ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep"], ordinarySandboxPathChecks: true, approvedEscapesKeepMainBehavior: true, contextReadChecksVersion: 1,
@@ -59,10 +57,10 @@ function wire(w: ReturnType<typeof world>, computers: string[]) {
   const spawned: { hostCodeProtection?: EmbeddedHostPathProtection }[] = [];
   const logs: string[] = [];
   const host = createEmbeddedSessionHost({ home: w.moss, hostPathProtectionCapability: capability, acceptedContextCoverageVersion: 1, log: (l) => logs.push(l),
-    walkStops: engineWalkStops(live, w.moss), spawnWorker: (o) => { spawned.push(o as never); return stubWorker(events); } });
+    walkStops: () => live.points(), spawnWorker: (o) => { spawned.push(o as never); return stubWorker(events); } });
   hosts.push(host);
-  const pushes = walkStopPushes(() => host.refreshProtectedPaths?.(), () => {});
-  live.watch(pushes.live);
+  // As the daemon: a live mount's change pushes the stops to every live Worker at once.
+  live.watch(() => { void host.refreshProtectedPaths?.()?.catch(() => {}); });
   host.spawn({ command: "moss-embedded", args: ["--run", "--config-json", JSON.stringify({ sessionId: "b_xbot", sandbox: { filesystem: { allowWrite: [w.scratch] } } })], cwd: w.scratch, env: {} });
   const manager = new MountManager({ os: "linux", live, support: () => ({ scope: "command" }), others: () => computers.map((name) => ({ name, online: true })), profileGuard: () => true, uid: process.getuid!() });
   const deps: CommandSandboxDeps = {
@@ -145,44 +143,53 @@ describe.skipIf(!POSIX)("a stop the runtime would refuse is never named, and the
     x.sandbox.end("test over");
   });
 
-  test("a scratch folder a bot made with a pattern in its name, or thousands of them: every policy the Worker is given stays one the runtime takes, the live point stays in it", async () => {
+  test("the stops a session gets are the live points and nothing else: whatever a bot makes in scratch/ or scratch/_ (a folder, a name with a pattern character, a link swapped in afterwards) is never one, for any session, before a mount, while it is live and after it ends", async () => {
     const w = world(false);
     const x = wire(w, ["Beta"]);
     const point = join(w.scratch, "home", "Beta");
-    // What an open-access bot can do from its shell under scratch/_: entries with such names, a great many of them.
-    mkdirSync(join(w.moss, "scratch", "_", "a[b"), { recursive: true });
-    mkdirSync(join(w.moss, "scratch", "_", "c*d"), { recursive: true });
-    for (let i = 0; i < WALK_STOPS_MAX + 500; i++) mkdirSync(join(w.moss, "scratch", "_", `junk${String(i).padStart(5, "0")}`), { recursive: true });
+    // Another session (a project in the person's home, or a botless chat) starts and is pushed to like any other.
+    const spawnVictim = (id: string, cwd: string) => x.host.spawn({ command: "moss-embedded", args: ["--run", "--config-json", JSON.stringify({ sessionId: id, sandbox: { filesystem: { allowWrite: [cwd] } } })], cwd, env: {} });
+    const stopsOf = () => x.spawned.at(-1)!.hostCodeProtection!.walkStops;
+    const victimHome = join(w.moss, "..", "person");
+    mkdirSync(victimHome, { recursive: true });
+    // What a bot can make: folders at the shape the engine's records would hold, junk, pattern characters, a link.
+    for (const d of ["scratch/_/X/home", "scratch/_/Y/home", "scratch/_/a[b/home", "scratch/_/c*d/home", "scratch/Q/home"]) mkdirSync(join(w.moss, d), { recursive: true });
+    spawnVictim("b_before", victimHome);
+    expect(stopsOf()).toBeUndefined(); // no mount yet: no stop, whatever is in scratch/
     await x.sandbox.sandboxFor(call);
     await x.host.refreshProtectedPaths?.();
-    const last = x.events.at(-1)!.stops;
-    console.log(`write-grant-stop: with ${WALK_STOPS_MAX + 502} entries under scratch/_ the policy names ${last.length} stops, the point among them ${last.includes(point)}, every one takes the runtime's spelling ${last.every(validWalkStop)}; the log says: ${x.logs.filter((l) => l.startsWith("walk stops")).length} line(s)`);
-    expect(last.length).toBeLessThanOrEqual(WALK_STOPS_MAX);
-    expect(last).toContain(point);
-    expect(last.every(validWalkStop)).toBe(true);
-    for (const s of x.spawned.map((p) => p.hostCodeProtection?.walkStops ?? [])) expect(s.length).toBeLessThanOrEqual(WALK_STOPS_MAX);
-    expect(x.logs.filter((l) => l.startsWith("walk stops")).length).toBe(1);
+    spawnVictim("b_live", victimHome);
+    expect(stopsOf()).toEqual([point]);
+    expect(x.events.at(-1)!.stops).toEqual([point]);
+    // The folder swapped for a link to the root after it was listed, and more entries made.
+    rmSync(join(w.moss, "scratch", "_", "X"), { recursive: true });
+    symlinkSync("/", join(w.moss, "scratch", "_", "X"));
+    mkdirSync(join(w.moss, "scratch", "_", "Z", "home"), { recursive: true });
+    await x.host.refreshProtectedPaths?.();
+    spawnVictim("b_swapped", victimHome);
+    console.log(`write-grant-stop: with entries and a swapped link in scratch/_, every push so far named ${JSON.stringify([...new Set(x.events.filter((e) => e.kind === "push").map((e) => e.stops.map((s) => s.replace(w.moss, "<moss>")).join(",")))])}; a session started then holds ${JSON.stringify((stopsOf() ?? []).map((s) => s.replace(w.moss, "<moss>")))}`);
+    for (const e of x.events.filter((e) => e.kind === "push")) expect(e.stops).toEqual([point]);
+    expect(stopsOf()).toEqual([point]);
+    expect(x.spawned.some((p) => (p.hostCodeProtection?.walkStops ?? []).some((s) => s !== point))).toBe(false);
+    // The mount ends: the point is no stop, for the live Workers and for one started after.
+    x.manager.commandFailed("b_xbot", "Beta", "the mount launcher could not start");
+    await x.host.refreshProtectedPaths?.();
+    expect(x.live.points()).toEqual([]);
+    expect(x.events.at(-1)!.stops).toEqual([]);
+    spawnVictim("b_after", victimHome);
+    expect(stopsOf()).toBeUndefined();
     x.sandbox.end("test over");
   });
+});
 
-  test("past the bound, what drops is what the listing shows, never a live point or a recorded entry's home/", async () => {
-    const w = world(false);
-    const x = wire(w, ["Beta"]);
-    const point = join(w.scratch, "home", "Beta");
-    // The engine's records name two entries; a bot made thousands of others whose names sort BEFORE them.
-    const recorded = [join(w.moss, "scratch", "zz-recorded", "home"), join(w.moss, "scratch", "_", "zz-session", "home")];
-    for (const h of recorded) mkdirSync(h, { recursive: true });
-    setEntryRecords({ bots: () => ["zz-recorded"], sessions: () => ["zz-session"] }, { draw: true });
-    try {
-      for (let i = 0; i < WALK_STOPS_MAX + 500; i++) mkdirSync(join(w.moss, "scratch", "_", `aa${String(i).padStart(5, "0")}`), { recursive: true });
-      await x.sandbox.sandboxFor(call);
-      await x.host.refreshProtectedPaths?.();
-      const last = x.events.at(-1)!.stops;
-      console.log(`write-grant-stop: past the bound the policy names ${last.length} stops: the point ${last.includes(point)}, the recorded homes ${recorded.map((h) => last.includes(h)).join("/")}`);
-      expect(last.length).toBeLessThanOrEqual(WALK_STOPS_MAX);
-      expect(last).toContain(point);
-      for (const h of recorded) expect(last).toContain(h);
-    } finally { setEntryRecords(undefined); }
-    x.sandbox.end("test over");
-  });
+test("the daemon names the live mount points as the walk stops and no other source: the one place it does is `walkStops: () => liveMounts.points()`", () => {
+  const src = readFileSync(join(import.meta.dir, "..", "..", "src", "daemon.ts"), "utf8");
+  const uses = src.match(/walkStops\s*:[^\n]*/g) ?? [];
+  expect(uses.length).toBe(1);
+  expect(uses[0]).toContain("walkStops: () => liveMounts.points() }");
+  // And nothing else in the engine hands the runtime a stop.
+  for (const f of ["src/runtime-sdk/embedded.ts"]) {
+    const t = readFileSync(join(import.meta.dir, "..", "..", f), "utf8");
+    expect((t.match(/walkStops\??\.\(/g) ?? []).length).toBe(1); // the one caller of the host's function
+  }
 });
