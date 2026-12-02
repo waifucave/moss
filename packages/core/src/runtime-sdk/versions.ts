@@ -2,7 +2,7 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.102";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.103";
 /**
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that
@@ -11,7 +11,13 @@ export const REQUIRED_WINTER_AGENT_SDK = "0.0.102";
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.102 (2026-12-02): `filesystem.allowWriteWithin`, a host's write root inside a plain `denyWrite` the
+/** Bumped to 0.0.103 (2026-12-02): a deny pattern on a folder reached through a link holds by the link's path and the real
+ *  path (macOS and Linux; the file tools too); a READ regex that names no folder is refused (`SandboxConfigError`,
+ *  `unwalkable-read-pattern`); a read walk that cannot finish hides only what it did not reach (`unfinishedReadWalks`,
+ *  `denyPatternsNotWalkedEverywhere`); a write root that is a live mount point gets nothing created, held or bound inside it
+ *  on Linux (`servedRootsRefused`; the stops a host names in `walkStops`); `allowReadWithin` for a host's own glob read
+ *  denies. No gate moves with this pin.
+ *  Earlier: bumped to 0.0.102 (2026-12-02): `filesystem.allowWriteWithin`, a host's write root inside a plain `denyWrite` the
  *  host names is re-opened (per command too; never under a pattern deny, a protected path or a deny the person or the
  *  policy also set; what stays closed is on the run's result as `writeNotReopened` with a typed code, and in Bash's
  *  note): what writes through a live folder wait for on Linux (`MOUNT_WRITES_RUNTIME_MIN`), still only behind the
