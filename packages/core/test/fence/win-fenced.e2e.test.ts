@@ -27,7 +27,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { BotSessionContext } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
-import { forgetWindowsRootsAtStart, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
+import { forgetWindowsRootsAtStart, windowsRootsRecordPath, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
 import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
@@ -1677,19 +1677,28 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root, { recursive: true });
     const list = (): string => Bun.spawnSync(["icacls", root], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").split("\n").map((l) => l.replace(/^.*?(?=\S+:\()/, "").trim()).filter((l) => l !== "" && !/^Successfully processed/.test(l)).sort().join("\n");
+    // The raw list, unfiltered: the log shows the grant's own entries before, during and after.
+    const raw = (): string => Bun.spawnSync(["icacls", root], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").trim();
     try {
       const before = list();
+      console.log(`[e2e] dead engine's root: the raw list BEFORE: ${JSON.stringify(raw())}`);
+      // The folder is a write root of the session's sandbox (`allowWrite`), the route a real session takes (a project folder): the command's grant makes it a persistent root and
+      // records it in win-roots.json. (The bot's own `sandboxFor()` names only the scratch and bot folders, so a cwd of this folder was never a root: the first version of this row.)
       const tools = Object.fromEntries(windowsShellTools({
-        spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+        spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => root,
+        sandbox: () => botSandbox(withSecretReads({ filesystem: { allowWrite: [root], denyWrite: [], denyRead: [moss] } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" }),
+        userHome: home, temp: fence.temp, mossHome: moss,
       }).map((t) => [t.name, t]));
       expect((await call(tools.Bash!, { command: "echo granted" })).text).toContain("granted");
       await settleStandingStamps();
       const during = list();
+      console.log(`[e2e] dead engine's root: the raw list DURING: ${JSON.stringify(raw())}; win-roots.json: ${(() => { try { return readFileSync(windowsRootsRecordPath(moss), "utf8").replace(/\s+/g, " ").slice(0, 600); } catch (e) { return `unreadable (${(e as Error).message})`; } })()}`);
       console.log(`[e2e] dead engine's root: the list while the engine stands: ${during === before ? "unchanged" : "carries the write-root grant"}`);
       expect(during, "the command's cwd was not granted as a root, so this row would prove nothing").not.toBe(before);
       // The engine is gone: nothing of it is in memory but the record on disk (`win-roots.json`) and the grant on the folder. The next start forgets from the record.
       const out = await forgetWindowsRootsAtStart(windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), moss, (line) => console.log(`[e2e] ${line}`));
       console.log(`[e2e] dead engine's root: forgotten ${JSON.stringify(out.forgotten.map((x) => x.slice(-40)))}, left ${JSON.stringify(out.left.map((x) => x.slice(-40)))}`);
+      console.log(`[e2e] dead engine's root: the raw list AFTER the next start's forget: ${JSON.stringify(raw())}`);
       expect(out.left).toEqual([]);
       expect(list(), "a dead engine's root grant stayed on the folder after the next start").toBe(before);
     } finally { rmSync(root, { recursive: true, force: true }); }
