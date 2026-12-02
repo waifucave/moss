@@ -26,11 +26,11 @@
 // in part (Linux: a pattern holds for commands only inside the folders they can write) is in `partial`.
 import { ruleSandboxPathsFor, splitDenyPathsByGlobShape, type RuleSandboxPaths } from "@waifucave/clover-agent-runtime/sandbox";
 import { readdirSync, statSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, posix, resolve, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { reachesInside, realPathOf } from "../agents/memory";
 import { anchorRule } from "../runtime-sdk/host/run-home/settings";
-import { escapeRulePath, fsRootAnchored } from "../runtime-sdk/host/run-home/types";
+import { escapeRulePath } from "../runtime-sdk/host/run-home/types";
 import { askedForms } from "./secret-reads";
 
 /** The runtime's reasons a rule contributed nothing (`no-path`, `unresolvable-anchor`, `tool-not-mapped`, `ask`). */
@@ -97,13 +97,22 @@ export interface PersonReadInput {
 
 const READ_RULE = /^Read\((.*)\)$/s;
 
+const osOf = (o: { os?: Os }): Os => o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+
 /** The pattern of a `Read(...)` rule, spelled absolute for a bot, or why it can't be. */
 function spell(rule: string, spec: string, o: PersonReadInput): { held: string } | { why: "up" | "user-form" } {
   const text = spec.trim();
   // `~user/x`, `$HOME/x`, `${HOME}/x`, `%USERPROFILE%\x`: forms the runtime reads as a pattern that names nothing.
   if (/^~[^/\\]/.test(text) || /^\$/.test(text) || /^%[A-Za-z_]+%/.test(text)) return { why: "user-form" };
   if (text.startsWith("//")) return { held: rule };
-  if (text === "~" || text.startsWith("~/")) return { held: `Read(${fsRootAnchored(join(escapeRulePath(o.userHome), text.slice(2)))})` };
+  if (text === "~" || text.startsWith("~/")) {
+    // The filesystem-root anchor is `//` before whatever the absolute path starts with (a Windows path starts with a drive, not a
+    // slash: `fsRootAnchored` of the run-home helpers would give the inert single slash there, so the mode options' spelling is used).
+    const win = osOf(o) === "windows";
+    const abs = win ? `${escapeRulePath(o.userHome)}${text.length > 2 ? `/${text.slice(2)}` : ""}` : join(escapeRulePath(o.userHome), text.slice(2));
+    if (!(win ? win32 : posix).isAbsolute(o.userHome)) throw new TypeError(`the user's home ${JSON.stringify(o.userHome)} is not an absolute path`);
+    return { held: `Read(${abs.startsWith("/") ? `/${abs}` : `//${abs}`})` };
+  }
   if (text.startsWith("/")) return { held: anchorRule(rule, o.sdkHome) };
   const relative = text.replace(/^(\.\/)+/, "");
   if (relative.split("/").includes("..")) return { why: "up" };
@@ -151,8 +160,11 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
     if (seen.has(spelled.held)) continue;
     // The very mapping a session's wiring applies to these rules (the one rule parser): its path for the shell's sandbox.
     const mapped = ruleSandboxPathsFor([{ rule: spelled.held, behavior: "deny" }], { cwd: "/", home: input.userHome, sourceHome: input.sdkHome });
-    const path = mapped.denyRead[0];
+    let path = mapped.denyRead[0];
     if (path === undefined) { say(rule, mapped.unmapped[0]?.why ?? "unresolvable-anchor"); continue; }
+    // Windows: the mapping joins the filesystem root ("/") with a path that starts with a drive, and a Windows join gives
+    // backslashes: the place as the disk spells it, forward slashes and no stray root before the drive.
+    if (os === "windows") path = path.replace(/\\/g, "/").replace(/^\/+(?=[A-Za-z]:)/, "");
     seen.add(spelled.held);
     held.push({ rule, held: spelled.held, path, pattern: splitDenyPathsByGlobShape([path]).regexes.length > 0 });
   }
@@ -163,7 +175,7 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
   const patterns = [...new Set(withPath.filter((h) => h.pattern).map((h) => h.path))];
   // The runtime's own rule-to-path mapping leaves an escape in a name with a bracket (`\[`), and the sandbox's grammar
   // takes that backslash as a letter: the shell's deny then names nothing. The file tools (the rule check) still hold it.
-  const odd = withPath.filter((h) => h.path.includes("\\"));
+  const odd = os === "windows" ? [] : withPath.filter((h) => h.path.includes("\\"));
   const partial: PersonReadUnmapped[] = [
     ...odd.map((h) => ({ rule: h.rule, why: "odd-name" as const, say: SAY["odd-name"](h.rule) })),
     ...(os === "linux" ? withPath.filter((h) => h.pattern && !odd.includes(h)).map((h) => ({ rule: h.rule, why: "linux-pattern" as const, say: SAY["linux-pattern"](h.rule) })) : []),
@@ -213,11 +225,6 @@ const unescaped = (p: string): string => p.replace(/\\([\\\[\]])/g, "$1");
 /** How many times a rule's own place was looked at on disk (a row counts them: a search of many files looks once). */
 export const judgeStats = { stats: 0 };
 
-/** A literal rule's file identity is looked at again after this long: a search over many files asks for it once, not once per
- *  file, and a rule's file made or replaced meanwhile counts within the second. */
-const IDENT_TTL_MS = 1_000;
-const identCache = new Map<string, { at: number; ident: string | undefined }>();
-
 function identOf(path: string): string | undefined {
   try {
     const st = statSync(path);
@@ -225,15 +232,15 @@ function identOf(path: string): string | undefined {
   } catch { return undefined; }
 }
 
-/** The identity of a ruled-out place (cached for `IDENT_TTL_MS`). */
-function ruleIdentOf(path: string): string | undefined {
-  const now = Date.now();
-  const hit = identCache.get(path);
-  if (hit !== undefined && now - hit.at < IDENT_TTL_MS) return hit.ident;
+/** What one request keeps of the rules' own files' identities: a search over many files looks at each rule's file once, not
+ *  once per file (the memo lives and dies with the request; with none, every judgement looks afresh). */
+export type RuleIdentMemo = Map<string, string | undefined>;
+
+function ruleIdentOf(path: string, memo: RuleIdentMemo | undefined): string | undefined {
+  if (memo !== undefined && memo.has(path)) return memo.get(path);
   judgeStats.stats++;
   const ident = identOf(path);
-  if (identCache.size > 4096) identCache.clear();
-  identCache.set(path, { at: now, ident });
+  memo?.set(path, ident);
   return ident;
 }
 
@@ -262,6 +269,8 @@ function compile(rules: PersonReadRules, o: { userHome: string; os: Os }): Compi
 
 export interface PersonReadJudgeOptions {
   userHome: string;
+  /** One request's memo of the rules' own files' identities (see `RuleIdentMemo`). */
+  idents?: RuleIdentMemo;
   /** Default: this system. */
   os?: Os;
 }
@@ -283,16 +292,19 @@ export function personReadDenied(path: string, rules: PersonReadRules | undefine
   forms.add(realPathOf(path, o.userHome));
   for (const form of forms) {
     for (const p of c.places) if (p.at.some((at) => reachesInside(form, at, os))) return p.rule;
+    // Windows: the patterns were spelled with forward slashes (a drive's `C:/…` or a root's `/…`), so the path is tried in that
+    // spelling, with and without the leading slash.
+    const asked = os === "windows" ? [form.replace(/\\/g, "/"), `/${form.replace(/\\/g, "/").replace(/^\/+/, "")}`] : [form];
     for (const p of c.patterns) {
       if (p.regex === undefined) return p.rule;
-      if (p.regex.test(form)) return p.rule;
+      if (asked.some((a) => p.regex!.test(a))) return p.rule;
     }
   }
   // A second name for a ruled-out FILE (a hard link): the same device and inode, read now (a rule's file made later counts).
   const real = [...forms].pop()!;
   const mine = identOf(real);
   if (mine !== undefined) {
-    for (const p of c.places) for (const at of p.at) if (ruleIdentOf(at) === mine) return p.rule;
+    for (const p of c.places) for (const at of p.at) if (ruleIdentOf(at, o.idents) === mine) return p.rule;
   }
   return undefined;
 }

@@ -59,7 +59,7 @@ import { MountGrants } from "./mount-grants";
 import { judgePeer } from "./judge";
 import { isHereJudge, type HereJudge } from "./here-judge";
 import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
-import { personReadDeniedMoving, personReadDenied, type PersonReadRules } from "../fence/person-reads";
+import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
 
 /** The most entries one `walk` call looks at, shown or not (the page ends there, with a cookie). */
 const TREE_WALK_VISIT_MAX = 50_000;
@@ -339,14 +339,23 @@ export class LocalHolder implements Holder {
   personDenied(real: string, call: HolderCall): string | undefined {
     const kind = call.as.kind;
     if (kind === "user" || kind === "core") return undefined;
-    return this.#personRefusal(real);
+    return this.#personRefusal(real, false, call);
   }
 
+  /** One request's memo of the rules' own files' identities: keyed by the request's call object, so a search over many files
+   *  looks at a rule's file once. */
+  #identsOf(call: HolderCall): RuleIdentMemo {
+    let m = this.#idents.get(call);
+    if (m === undefined) this.#idents.set(call, (m = new Map()));
+    return m;
+  }
+  readonly #idents = new WeakMap<HolderCall, RuleIdentMemo>();
+
   /** `moving`: the path is the source of a move or rename, which carries a ruled-out file inside a folder to a new name too. */
-  #personRefusal(real: string, moving = false): string | undefined {
+  #personRefusal(real: string, moving = false, call?: HolderCall): string | undefined {
     let rule: string | undefined;
     try {
-      rule = (moving ? personReadDeniedMoving : personReadDenied)(real, this.#o.personReads?.(), { userHome: this.#o.home, os: this.os });
+      rule = (moving ? personReadDeniedMoving : personReadDenied)(real, this.#o.personReads?.(), { userHome: this.#o.home, os: this.os, ...(call === undefined ? {} : { idents: this.#identsOf(call) }) });
     } catch {
       return `${real} can't be read here: this computer's read rules could not be checked`;
     }
@@ -1315,7 +1324,7 @@ export class LocalHolder implements Holder {
     // The person's read rules, for whoever asks (a local bot, another computer's bot): a read of a ruled-out place says so in words.
     // A move or rename is judged on its SOURCE as a read: it would otherwise carry a ruled-out file to a name no rule names.
     if (op.op === "read" || op.op === "move") {
-      const why = this.#personRefusal(op.path, op.op === "move");
+      const why = this.#personRefusal(op.path, op.op === "move", call);
       if (why !== undefined) throw new ContractError("fenced", why, { computer: this.#o.name(), reason: "person-read-rule" });
     }
     if (as.kind === "peer") {
@@ -1326,7 +1335,7 @@ export class LocalHolder implements Holder {
         if (why !== undefined) throw new ContractError("fenced", `${why}: ${p}`, { computer: this.#o.name(), reason: "peer-floor" });
       }
     }
-    const verdict = this.#check(op, as);
+    const verdict = this.#check(op, as, call);
     if (!verdict.allowed) {
       throw new ContractError("fenced", fencedOutText(as, verdict.path), { computer: this.#o.name(), reason: verdict.reason });
     }
@@ -1342,7 +1351,7 @@ export class LocalHolder implements Holder {
 
   #mayRead(real: string, call: HolderCall): boolean {
     if (call.as.kind === "user" || call.as.kind === "core") return this.#readDenied(real) === undefined;
-    return this.#memoryOk(real, call.as, false) && this.#check({ op: "read", path: real }, call.as).allowed;
+    return this.#memoryOk(real, call.as, false) && this.#check({ op: "read", path: real }, call.as, call).allowed;
   }
 
   /** Tells lane H's sync that a real path changed, when it is in a bot's memory (the direct path calls this for what
@@ -1432,7 +1441,7 @@ export class LocalHolder implements Holder {
   }
 
   /** The fence's verdict, as is and folded (review B1): refused when either refuses. */
-  #check(op: FenceOp, as: Caller): FenceVerdict | PersonRuleVerdict {
+  #check(op: FenceOp, as: Caller, call?: HolderCall): FenceVerdict | PersonRuleVerdict {
     // Another computer's call: never more than a bot here (fence/peer-floor.ts, the same rule its Bash is held to): no
     // write, removal or move onto a place that runs later, and none of the user's secret places, read or written.
     if (as.kind === "peer") {
@@ -1445,7 +1454,7 @@ export class LocalHolder implements Holder {
       }
     }
     // The person's read rules for every caller but the user and the core (`#fenced` says the real reason in words).
-    if ((op.op === "read" || op.op === "move") && as.kind !== "user" && as.kind !== "core" && this.#personRefusal(op.path, op.op === "move") !== undefined) return { allowed: false, path: op.path, reason: "person-read-rule" };
+    if ((op.op === "read" || op.op === "move") && as.kind !== "user" && as.kind !== "core" && this.#personRefusal(op.path, op.op === "move", call) !== undefined) return { allowed: false, path: op.path, reason: "person-read-rule" };
     const fence = this.#o.fence;
     if (!fence) return { allowed: true };
     // The caller's reach for the pattern items (`bot-memory`, `sessions-runtime`), as `Fence.forCaller` binds it, and

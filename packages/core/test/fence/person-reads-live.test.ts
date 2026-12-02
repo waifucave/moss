@@ -45,7 +45,7 @@ test("what can't be held is said once per rule, not at every open", () => {
   const { userHome, mossHome, write } = homes();
   write(JSON.stringify({ permissions: { deny: ["Read", "Read(../up/**)", "Read(~/ok/**)"] } }));
   const told: { kind: string; text: string }[] = [];
-  const read = livePersonReads({ mossHome, userHome, tell: (n) => told.push(n) });
+  const read = livePersonReads({ mossHome, userHome, os: "macos", tell: (n) => told.push(n) });
   read(); read(); read();
   expect(told).toHaveLength(2);
   expect(told.every((n) => /^[a-z][a-z0-9._-]*$/.test(n.kind))).toBe(true);

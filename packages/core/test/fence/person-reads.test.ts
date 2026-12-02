@@ -47,7 +47,7 @@ describe("spelled absolute, never against the bot's scratch folder", () => {
   });
 
   test("a user's home with a bracket or a space is escaped in the rule, and said as not held for commands", () => {
-    const r = personReadRules({ user: ["Read(~/.ssh/**)"], userHome: "/Users/pat [work]", sdkHome: "/Users/pat [work]/.moss/sdk" });
+    const r = personReadRules({ user: ["Read(~/.ssh/**)"], userHome: "/Users/pat [work]", sdkHome: "/Users/pat [work]/.moss/sdk", os: "macos" });
     expect(r.held[0]!.held).toBe("Read(//Users/pat \\\\[work\\\\]/.ssh/**)");
     // The runtime's mapping keeps the escape, which the shell's sandbox reads as a letter: said as held in part.
     expect(r.held[0]!.path).toContain("\\");
@@ -184,4 +184,10 @@ describe("personReadDenied: the one judge over a real path", () => {
       expect(judge(home, ["Read"], join(home, "notes", "diary.txt"))).toBeUndefined();
     } finally { done(); }
   });
+});
+
+test("a Windows home is spelled with the filesystem-root anchor before its drive (`//C:\\…`), never the inert single slash", () => {
+  const r = personReadRules({ user: ["Read(~/notes/**)", "Read(~)"], userHome: "C:\\Users\\pat", sdkHome: "C:\\Users\\pat\\.moss\\sdk", os: "windows" });
+  expect(r.held.map((h) => h.held.startsWith("Read(//C:"))).toEqual([true, true]);
+  expect(r.held[0]!.held).toContain("/notes/**");
 });

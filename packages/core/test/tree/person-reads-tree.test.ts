@@ -35,7 +35,8 @@ async function two(rulesFor: (name: string, home: string) => string[]) {
   }
   return { studio, laptop };
 }
-const rules = (_name: string, home: string) => [`Read(//${home}/notes/**)`, "Read(**/.env)"];
+// Spelled as a person writes them (`~/…`), so the rule mapper is exercised on every system, a Windows home included.
+const rules = (_name: string, _home: string) => ["Read(~/notes/**)", "Read(**/.env)"];
 
 describe("another computer's bot", () => {
   test("cannot Read, Grep, Glob or copy this computer's ruled-out files; what no rule names reads", async () => {
@@ -76,7 +77,7 @@ describe("another computer's bot", () => {
   });
 
   test("a hard link or a symbolic link to a ruled-out file, made on that computer, reads as the file does: refused", async () => {
-    const { studio, laptop } = await two((_n, home) => [`Read(//${join(home, "notes", "diary.txt")})`]);
+    const { studio, laptop } = await two(() => ["Read(~/notes/diary.txt)"]);
     mkdirSync(join(laptop.home, "other"), { recursive: true });
     linkSync(join(laptop.home, "notes", "diary.txt"), join(laptop.home, "other", "hard.txt"));
     symlinkSync(join(laptop.home, "notes", "diary.txt"), join(laptop.home, "other", "sym.txt"));
@@ -126,7 +127,7 @@ describe("a rename is judged as a read of its source", () => {
 
 describe("a search over many files reads the rules once and looks at a rule's file once", () => {
   test("five hundred hits: the rule's own file is looked at once, not once per file", async () => {
-    const { studio, laptop } = await two((_n, home) => [`Read(//${join(home, "notes", "diary.txt")})`]);
+    const { studio, laptop } = await two(() => ["Read(~/notes/diary.txt)"]);
     mkdirSync(join(laptop.home, "many"), { recursive: true });
     for (let i = 0; i < 500; i++) writeFileSync(join(laptop.home, "many", `f${i}.txt`), "needle\n");
     const before = judgeStats.stats;
@@ -134,7 +135,8 @@ describe("a search over many files reads the rules once and looks at a rule's fi
     expect(hits.length).toBeGreaterThan(450);
     const looked = judgeStats.stats - before;
     evidence("500 files grepped: looks at the rule's file", String(looked));
-    expect(looked).toBeLessThanOrEqual(4);
+    // A property of the request, not of the runner's speed: the one rule's file, looked at once.
+    expect(looked).toBe(1);
   }, 30_000);
 });
 
