@@ -1542,8 +1542,8 @@ export function buildMossOptions(input: MossOptionsInput): Options {
     ...(input.outputsDir === undefined ? {} : { outputsDir: input.outputsDir }),
     // The session's OTHER working directories are the runtime's `additionalDirectories`: its own file tools at accept edits (and its shell) write freely in the
     // working directories and nowhere else (the owner's ruling of 2026-12-01: tie the file tools to the shell's write roots). The shell's roots are the cwd, the outputs
-    // folder and these; naming them here makes the file tools' roots the same list. A folder granted later in the session (RequestAccess) is not in this list: its first
-    // edit asks on a card until the session restarts with it among its working directories.
+    // folder and these; naming them here makes the file tools' roots the same list. A working folder added to the running session (session.addDir/setDirs) is in neither the shell's roots nor this list until the session
+    // starts again (the runtime has no setter for it today): its edits there ask on a card. A bot's RequestAccess grant is not this case: a bot's file tools are judged by MOSS's own check against the live sandbox.
     ...(input.extraDirs !== undefined && input.extraDirs.length > 0 ? { additionalDirectories: [...input.extraDirs] } : {}),
     permissionMode: permissionModeFor(input.policy),
     canUseTool: input.canUseTool,
