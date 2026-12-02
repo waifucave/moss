@@ -25,6 +25,17 @@ echo "installed-mount: from $MM: rc=$rc, $(tr '\n' ' ' < "$work/out.txt")"
 cp "$MM" "$work/moss-mount-copy"
 rc=$(try "$work/moss-mount-copy")
 echo "installed-mount: a copy at $work/moss-mount-copy: rc=$rc, $(tr '\n' ' ' < "$work/out.txt")"
-[ "$rc" = 125 ] && grep -q "making the namespace" "$work/out.txt" || { echo "::error::a copy of the launcher was not refused the namespace"; status=1; }
+# What matters of the copy: the launcher's refusal code, no command ever ran under a mount (it would print the
+# count), and one of the known ways the system refuses an unconfined program its user namespace, in the launcher's
+# plain sentence. The known forms, by system:
+#   - the namespace refused outright (unshare: EPERM or EACCES): Ubuntu 23.10, or an AppArmor deny;
+#   - made but stripped of every capability by AppArmor's unprivileged_userns profile, so writing its maps is refused
+#     (/proc/self/setgroups, uid_map or gid_map: Permission denied): Ubuntu 24.04 and later with the restriction on.
+# Anything else is a failure.
+first=$(head -1 "$work/out.txt")
+known='^moss-mount: this copy of the mount launcher isn.t the installed one, so the system won.t let it make its private view \((making the namespace: .*(Operation not permitted|Permission denied).*|/proc/self/(setgroups|uid_map|gid_map): Permission denied.*)\)$'
+[ "$rc" = 125 ] || { echo "::error::a copy of the launcher did not exit with the refusal code (rc=$rc)"; status=1; }
+grep -qx 1 "$work/out.txt" && { echo "::error::a command ran under a mount made by a copy of the launcher"; status=1; }
+printf '%s\n' "$first" | grep -qE "$known" || { echo "::error::a copy of the launcher was refused in a way not known: $first"; status=1; }
 grep -c fuse.host-mount /proc/self/mountinfo | grep -qx 0 || { echo "::error::a mount is visible outside the command"; status=1; }
 exit $status

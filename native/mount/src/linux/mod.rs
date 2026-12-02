@@ -129,18 +129,33 @@ fn cstr(s: &str) -> std::ffi::CString {
     std::ffi::CString::new(s).expect("no NUL in a path")
 }
 
-fn write_file(path: &str, text: &str) -> Result<(), String> {
-    std::fs::OpenOptions::new().write(true).open(path).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| format!("{path}: {e}"))
-}
+/// Why the system refused the private view, in words the engine can show. Ubuntu (24.04 and later, its restriction
+/// on) refuses an unconfined program in one of two ways: `unshare` itself fails (EPERM/EACCES), or the namespace is
+/// made but stripped of every capability (AppArmor's `unprivileged_userns` profile), so writing its maps is refused.
+/// Either way the cause is that this file isn't the installed launcher its AppArmor entry names.
+const NOT_INSTALLED: &str = "this copy of the mount launcher isn't the installed one, so the system won't let it make its private view";
 
 /// The user + mount namespace, the user mapped to itself.
 fn namespace(uid: u32, gid: u32) -> Result<(), String> {
     if unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNS) } != 0 {
-        return Err(os_err("making the namespace (on Ubuntu: is the AppArmor entry for moss-mount loaded?)"));
+        let e = std::io::Error::last_os_error();
+        return Err(match e.raw_os_error() {
+            Some(libc::EPERM) | Some(libc::EACCES) => format!("{NOT_INSTALLED} (making the namespace: {e})"),
+            _ => format!("making the namespace: {e}"),
+        });
     }
-    write_file("/proc/self/setgroups", "deny")?;
-    write_file("/proc/self/uid_map", &format!("{uid} {uid} 1\n"))?;
-    write_file("/proc/self/gid_map", &format!("{gid} {gid} 1\n"))?;
+    let map = |path: &str, text: &str| -> Result<(), String> {
+        std::fs::OpenOptions::new().write(true).open(path).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::PermissionDenied {
+                format!("{NOT_INSTALLED} ({path}: {e})")
+            } else {
+                format!("{path}: {e}")
+            }
+        })
+    };
+    map("/proc/self/setgroups", "deny")?;
+    map("/proc/self/uid_map", &format!("{uid} {uid} 1\n"))?;
+    map("/proc/self/gid_map", &format!("{gid} {gid} 1\n"))?;
     let root = cstr("/");
     if unsafe { libc::mount(std::ptr::null(), root.as_ptr(), std::ptr::null(), libc::MS_REC | libc::MS_PRIVATE, std::ptr::null()) } != 0 {
         return Err(os_err("making the mounts private"));
