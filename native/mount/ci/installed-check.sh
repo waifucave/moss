@@ -7,6 +7,7 @@
 #    of the kernel (as on a system where it was removed or never loaded) is refused too, and its message names the
 #    system's causes, never "a copy"; the entry is loaded again afterwards and checked.
 set -u
+. "$(dirname "$0")/ci-only.sh"
 MM="$1"
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; mkdir -p "$work/home/Mini"

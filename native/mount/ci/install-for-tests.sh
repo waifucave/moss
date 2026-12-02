@@ -14,6 +14,8 @@
 # Each step says its name; a failure names the step and exits non-zero.
 #   bash native/mount/ci/install-for-tests.sh            (from anywhere; the checkout is found from this file)
 set -uo pipefail
+# 0. Only on a CI runner: it installs a root-owned program, writes /etc/apparmor.d and loads profiles.
+. "$(dirname "$0")/ci-only.sh"
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
 DIR=/usr/libexec/moss-test-mount

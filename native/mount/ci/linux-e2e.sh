@@ -4,7 +4,8 @@
 # Runner only. FSP_FENCE=moss: MOSS's own fence's arguments; FSP_FENCE=runtime: the agent runtime's (a nested user
 # namespace, every capability dropped), which is what a local bot's Bash runs under.
 set -u
-[ "${GITHUB_ACTIONS:-}" = true ] && [ "${MOSS_FS_MOUNT_PROBE:-}" = 1 ] || { echo "runner only"; exit 2; }
+. "$(dirname "$0")/ci-only.sh"
+[ "${MOSS_FS_MOUNT_PROBE:-}" = 1 ] || { echo "runner only"; exit 2; }
 A="$FSP_ACTOR"; H="$FSP_ACTOR_HOME"; FAR="$FSP_FAR"; MM="$FSP_MM"; BUN="$FSP_BUN"
 cp native/mount/ci/holder.ts packages/core/src/mount/ci-holder.ts
 # The standard account can't read the runner's checkout: what it runs itself is copied where it can.
