@@ -14,12 +14,15 @@
 //    FIRST command still can't read the held file, while it reads the folder's other file (the grant reached it).
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1. Lines start `[nf]`; it prints only whether the dummies were read.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { WATCHED_FOLDERS } from "../../src/fence/win-new-folders";
+import { isFreshGeneration, poolStateDir, poolStateFiles } from "../../src/fence/win-sandbox";
+import { currentUserSid } from "../../src/platform/win-pipe";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
@@ -53,7 +56,7 @@ let bash: CoreToolDef;
 let churn: ReturnType<typeof Bun.spawn> | null = null;
 
 /** One command, with the `children …` phase of its timing line. */
-async function timed(command: string): Promise<{ text: string; children: string | null; ms: number; refreshed: string[] }> {
+async function timed(command: string): Promise<{ text: string; children: string | null; ms: number; refreshed: string[]; stampedFor: string[] }> {
   const lines: string[] = [];
   const was = console.error;
   console.error = (...a: unknown[]) => { lines.push(a.map(String).join(" ")); was(...a); };
@@ -62,7 +65,8 @@ async function timed(command: string): Promise<{ text: string; children: string 
     const r = await bash.run({ command });
     const children = lines.map((l) => /\bchildren ([^,]*ms[^,]*)/.exec(l)?.[1]?.trim()).find((x) => x !== undefined) ?? null;
     const refreshed = lines.filter((l) => l.includes("[win-fence] refreshed: ")).map((l) => l.slice(l.indexOf("refreshed: ") + 11));
-    return { text: r.text, children, ms: Date.now() - t0, refreshed };
+    const stampedFor = lines.map((l) => /\[win-fence\] (\S+): stamped for a refresh:/.exec(l)?.[1]).filter((x): x is string => x !== undefined);
+    return { text: r.text, children, ms: Date.now() - t0, refreshed, stampedFor };
   } finally { console.error = was; }
 }
 
@@ -184,5 +188,18 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     expect(second.text).toContain("nf789");
     expect(second.text).not.toContain("dummy456");
     expect(first.text).not.toContain("dummy456");
+    // Lane WA's standing stamps (the Windows reviewer's item on the rebase): what the refresh stamped for the first
+    // command's account stays after that command ends, until the account's reset; nothing of rule 8d lifts it at the end.
+    const account = first.stampedFor[0] ?? null;
+    say("the account the refresh stamped for", account ?? "none logged (MOSS_WIN_FENCE_TIMING unset?)");
+    expect(account).not.toBeNull();
+    const owner = currentUserSid();
+    const state = owner !== null && process.env.ProgramData !== undefined ? poolStateFiles(poolStateDir(process.env.ProgramData, owner), account!) : null;
+    const read = (p: string) => { try { return readFileSync(p, "utf8"); } catch { return null; } };
+    const resetDone = state !== null && isFreshGeneration(read(state.gen), read(state.used));
+    const acl = spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"), [held], { encoding: "utf8" }).stdout ?? "";
+    const denied = acl.split(/\r?\n/).some((l) => l.toLowerCase().includes(account!.toLowerCase()) && /\(DENY\)|\(N\)/.test(l));
+    say("after the first command ended: its account's deny on the held file", denied ? "still there" : "gone", resetDone ? "the account's reset has ended" : "the account not reset yet");
+    if (!resetDone) expect(denied).toBe(true);
   }, 1_800_000);
 });

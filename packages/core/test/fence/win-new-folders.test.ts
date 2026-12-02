@@ -144,14 +144,15 @@ describe("the running commands' denies inside a new folder (stamped for them bef
 const BOT = { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } as Extract<Caller, { kind: "session" }>;
 
 /** A fake machine whose launcher answers `profile status --paths` with the home as srt-win's one container. */
-function machine(refresh: { code: number; stdout?: string; stderr?: string }) {
+function machine(refresh: { code: number; stdout?: string; stderr?: string }, o: { startReapMs?: number } = {}) {
   const home = temp();
   // What the engine makes at its first command (the home's temp folder, MOSS's own), there before the first look.
   for (const d of [join(home, ".moss", "git-template"), join(home, "AppData", "Local", "Temp")]) mkdirSync(d, { recursive: true });
   const held = new Set<string>();
   const leases: LeaseStore = { tryLock: (p) => (held.has(p) ? null : (held.add(p), { release: () => { held.delete(p); } })) };
   const execs: (readonly string[])[] = [];
-  const files: Record<string, string> = { "moss-sb-aaaaaa-1.gen": "1".repeat(32), "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": "2".repeat(32), "moss-sb-aaaaaa-2.used": "" };
+  const times: number[] = [];
+  const files: Record<string, string> = { "moss-sb-aaaaaa-1.gen": "1".repeat(32), "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": "2".repeat(32), "moss-sb-aaaaaa-2.used": "", "moss-sb-aaaaaa-1.reap": "", "moss-sb-aaaaaa-2.reap": "" };
   const marker = formatInstallMarker({ version: 2, ownerSid: "S-1-5-21-1", members: [
     { principal: "moss-sb-aaaaaa-1", principalSid: "S-1-5-21-1001", sublayer: "x" }, { principal: "moss-sb-aaaaaa-2", principalSid: "S-1-5-21-1002", sublayer: "y" },
   ] });
@@ -166,6 +167,7 @@ function machine(refresh: { code: number; stdout?: string; stderr?: string }) {
     leasesDir: "C:\\ProgramData\\MOSS Sandbox\\pool\\S-1-5-21-1",
     async exec(argv) {
       execs.push(argv);
+      times.push(Date.now());
       if (argv[0] === "reg") return { code: 0, stdout: "    SandboxUserSid    REG_SZ    S-1-5-21-1002\r\n", stderr: "" };
       if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "none", roots: [], pending: [] } }), stderr: "" };
       if (argv[1] === "profile" && argv[2] === "status" && argv.includes("--paths")) return { code: 0, stdout: status({ containers: [home, join(home, ".moss")], recorded: [join(home, "AppData"), join(home, ".moss", "git-template")] }), stderr: "" };
@@ -176,12 +178,15 @@ function machine(refresh: { code: number; stdout?: string; stderr?: string }) {
     writeFile: (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; return true; },
     leaseTimeoutMs: 0,
     profileBusyPollMs: 1,
+    // No start reap in these rows (lane WA's start duties: every account counts as confirmed).
+    startReapMs: o.startReapMs ?? 0,
+    comProblem: async () => null,
   };
   const fence = new MossFence({ home, mossHome: join(home, ".moss"), os: "windows" });
   const spawner = winFencedSpawner({ fence, deps, grantAhead: false });
   const run = () => spawner.run({ command: "echo hi", cwd: home, env: {}, timeoutMs: 1000, who: { caller: BOT } }).catch(() => undefined);
   const refreshes = () => execs.filter((a) => a.includes("--refresh-children"));
-  return { home, execs, run, refreshes };
+  return { home, execs, times, run, refreshes };
 }
 
 describe("the Windows spawner: srt-win's refresh only when something is new, and never in a command's way", () => {
@@ -197,6 +202,18 @@ describe("the Windows spawner: srt-win's refresh only when something is new, and
     expect(grantAt).toBeGreaterThan(refreshAt);
     await m.run();
     expect(m.refreshes()).toHaveLength(1);
+  });
+
+  test("lane WA's start duties first: no srt-win call of rule 8d (the record, a late stamp, the refresh) before the start reap has answered or run out", async () => {
+    // The reap is asked and never answers (no `.reaped` file): the start duties end at their bound, 600 ms. A new folder is
+    // there from the first look on, so the first command's start would refresh at once if it could.
+    const m = machine({ code: 0, stdout: "{}" }, { startReapMs: 600 });
+    mkdirSync(join(m.home, ".nuget"));
+    const t0 = Date.now();
+    await m.run();
+    const rule8d = m.execs.map((a, i) => ({ a, t: m.times[i]! })).filter(({ a }) => (a[1] === "profile" && ((a[2] === "status" && a.includes("--paths")) || a.includes("--refresh-children"))) || (a[1] === "acl" && a[2] === "stamp"));
+    expect(rule8d.length).toBeGreaterThan(0);
+    for (const { t } of rule8d) expect(t - t0).toBeGreaterThanOrEqual(550);
   });
 
   test("something new only in MOSS's own home: no refresh (its folders are each caller's own, never granted by one)", async () => {
