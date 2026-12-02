@@ -37,6 +37,9 @@ icacls $Shared /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 # its own (CreateProcessWithLogonW, as srt-win and the first probe did).
 function Start-Limited([string]$exe, [string[]]$argv, $cred = $null) {
   $f = Join-Path $Shared ('o-' + [guid]::NewGuid().ToString('N'))
+  # Start-Process joins the list with spaces and quotes nothing: an argument with a space (and no quote of its own) is
+  # quoted here.
+  $argv = @($argv | ForEach-Object { if ("$_" -match '\s' -and "$_" -notmatch '"') { '"' + $_ + '"' } else { $_ } })
   $p = @{ FilePath = $exe; ArgumentList = $argv; RedirectStandardOutput = "$f.out"; RedirectStandardError = "$f.err"; PassThru = $true; WorkingDirectory = $Shared }
   if ($null -ne $cred) { $p.Credential = $cred } else { $p.WindowStyle = 'Hidden' }
   try {
@@ -49,8 +52,8 @@ function Wait-Limited($j, [int]$timeoutSec = 30) {
   $ok = $j.p.WaitForExit($timeoutSec * 1000)
   $ms = $j.sw.ElapsedMilliseconds
   $out = Brief ((Get-Content "$($j.f).out" -Raw -ErrorAction SilentlyContinue) + ' ' + (Get-Content "$($j.f).err" -Raw -ErrorAction SilentlyContinue)) 300
-  if (-not $ok) { try { $j.p.Kill() } catch {}; return @{ result = "HUNG>${timeoutSec}s"; out = $out } }
-  return @{ rc = $j.p.ExitCode; ms = $ms; out = $out }
+  if (-not $ok) { try { $j.p.Kill() } catch {}; return @{ result = "HUNG>${timeoutSec}s"; out = $out; f = $j.f } }
+  return @{ rc = $j.p.ExitCode; ms = $ms; out = $out; f = $j.f }
 }
 function RunCmd([string]$cmd, $cred = $null, [int]$timeoutSec = 30) {
   Wait-Limited (Start-Limited "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', $cmd) $cred) $timeoutSec
@@ -166,4 +169,30 @@ function MountTarget([string]$path) {
 function DevicePath([string]$target) {
   if ($target -match '^\\\?\?\\(.*)$') { return "\\?\$($matches[1])" }
   return "\\?\GLOBALROOT$target"
+}
+
+# The tools a bot's shell uses, run with the working folder inside a mount: each prints `@<name>` then its output.
+function Tools-Lines([string]$dir) {
+  $git = 'C:\Program Files\Git\cmd\git.exe'; $bash = 'C:\Program Files\Git\bin\bash.exe'
+  $node = (Get-Command node -ErrorAction SilentlyContinue).Source; $py = (Get-Command python -ErrorAction SilentlyContinue).Source
+  $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  return @(
+    "cd /d `"$dir`"",
+    'echo @cd & cd',
+    "echo @bash & `"$bash`" -c `"pwd -P; ls; cat seed.txt`" 2>&1",
+    "echo @powershell & `"$ps`" -NoProfile -NonInteractive -Command `"Set-Location -LiteralPath '$dir'; (Resolve-Path .).Path; (Get-Item seed.txt).FullName; Get-Content seed.txt`" 2>&1",
+    "echo @git & `"$git`" init -q gt 2>&1 & cd gt & echo a>a.txt & `"$git`" add a.txt 2>&1 & `"$git`" -c user.email=a@b.c -c user.name=a commit -qm x 2>&1 & `"$git`" status --short 2>&1 & `"$git`" log --oneline 2>&1 & `"$git`" rev-parse --show-toplevel 2>&1 & cd ..",
+    "echo @node & `"$node`" -e `"const f=require('fs');console.log(f.realpathSync.native(process.cwd()));console.log(f.realpathSync('seed.txt'))`" 2>&1",
+    "echo @python & `"$py`" -c `"import os;print(os.path.realpath('.'));print(os.path.realpath('seed.txt'))`" 2>&1",
+    'echo @end'
+  )
+}
+function Tools-Env {
+  $node = Split-Path ((Get-Command node -ErrorAction SilentlyContinue).Source); $py = Split-Path ((Get-Command python -ErrorAction SilentlyContinue).Source)
+  return "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0;C:\Program Files\Git\cmd;C:\Program Files\Git\usr\bin;$node;$py"
+}
+
+# A long output, every line as its own evidence line: `[wm] <key>| <line>`.
+function Lines([string]$key, $r) {
+  foreach ($x in @(Get-Content "$($r.f).out", "$($r.f).err" -ErrorAction SilentlyContinue)) { if ("$x".Trim()) { Write-Output "[wm] $key| $x" } }
 }

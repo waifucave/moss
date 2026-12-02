@@ -134,6 +134,8 @@ Section 'who' {
   Fact 'who.pool1.grantEveryoneOnOwnFile' (RunCmd "icacls `"$point\seed.txt`" /grant *S-1-1-0:F" $pool1.cred)
   Fact 'who.pool1.fileSdAfterGrant' (RunCmd "icacls `"$point\seed.txt`"" $pool1.cred)
   Fact 'who.pool2.readAfterGrant' (RunCmd "type `"$point\seed.txt`"" $pool2.cred)
+  Start-Sleep -Seconds 3
+  Fact 'who.pool2.readAfterGrant3s' (RunCmd "type `"$point\seed.txt`"" $pool2.cred)
   Fact 'who.pool2.readAfterGrantViaDevice' (RunCmd "type `"$dev\seed.txt`"" $pool2.cred)
   Fact 'who.pool1.grantEveryoneOnSub' (RunCmd "icacls `"$point\sub`" /grant *S-1-1-0:(OI)(CI)F" $pool1.cred)
   Fact 'who.pool2.readSubAfterGrant' (RunCmd "type `"$point\sub\two.txt`"" $pool2.cred)
@@ -155,6 +157,42 @@ Section 'who' {
     Fact 'who.listings.driveInfo' (Brief ([IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name }) 200)
     Fact 'who.listings.netUse' (Brief (net use 2>&1) 300)
     Fact 'who.listings.pool2DriveInfo' (RunPs '[IO.DriveInfo]::GetDrives() | % Name' $pool2.cred)
+  }
+}
+
+Section 'tools' {
+  $f = Join-Path $Shared 'tools-junction.cmd'
+  Set-Content -Path $f -Encoding ascii -Value (@('@echo off') + (Tools-Lines $point))
+  $r = RunCmd $f $pool1.cred 180
+  Fact 'tools.junction.pool1' $r
+  Lines 'tools.junction.pool1' $r
+}
+
+if (-not $Lite) {
+  Section 'staleHandle' {
+    # An open handle outlives a change of the volume's security descriptor (access is checked at open).
+    $ph = 'C:\wm\scratch\botX\home\Held'
+    $hj = Start-Memfs $memfs $ph "O:SYG:SYD:P(A;OICI;0x1301ff;;;$($pool1.sid))(A;OICI;FA;;;BA)" $person.cred
+    Set-Content "$ph\held.txt" 'held'
+    $code = @'
+param($file, $go, $out)
+$fs = [IO.File]::Open($file, 'Open', 'ReadWrite', 'ReadWrite')
+while (-not (Test-Path $go)) { Start-Sleep -Milliseconds 200 }
+$r = New-Object IO.StreamReader($fs); $text = $r.ReadLine()
+$fs.Seek(0, 'End') | Out-Null; $b = [Text.Encoding]::ASCII.GetBytes("more"); $fs.Write($b, 0, $b.Length); $fs.Flush()
+Set-Content -Path $out -Value "read=$text wrote=ok"
+'@
+    $sf = Join-Path $Shared 'held.ps1'; Set-Content -Path $sf -Value $code
+    $go = Join-Path $Shared 'held.go'; $out = Join-Path $Shared 'held.out'
+    $hp = Start-Limited "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $sf, "$ph\held.txt", $go, $out) $pool1.cred
+    Start-Sleep -Seconds 4
+    $strip = icacls "$ph\held.txt" /inheritance:r /grant:r '*S-1-5-32-544:F' 2>&1
+    Fact 'staleHandle.stripped' @{ icacls = (Brief $strip 200); sd = (Get-Acl -LiteralPath "$ph\held.txt").Sddl }
+    Fact 'staleHandle.freshOpen' (RunCmd "type `"$ph\held.txt`"" $pool1.cred)
+    Set-Content -Path $go -Value 'go'
+    $hr = Wait-Limited $hp 30
+    Fact 'staleHandle.oldHandle' @{ exec = $hr; result = (Get-Content $out -Raw -ErrorAction SilentlyContinue); fileNow = (Get-Content "$ph\held.txt" -Raw -ErrorAction SilentlyContinue) }
+    Stop-Job2 $hj
   }
 }
 
@@ -263,6 +301,52 @@ if (-not $Lite) {
     Start-Sleep -Seconds 4
     Fact 'standardHost.unc' @{ hostOut = (Job-Out $u); runnerSees = (RunCmd 'dir \\wmpool2\share' $null 10); personSees = (RunCmd 'dir \\wmpool2\share' $person.cred 10); netUse = (Brief (net use 2>&1) 300) }
     Stop-Job2 $u
+  }
+
+  # ---- the Mount Manager form (`\\?\C:\...`): the volume known to Windows' Mount Manager ---------------------
+  Section 'mountmgr' {
+    $f = Join-Path $Shared 'tools-mm.cmd'
+    foreach ($case in 'admin', 'standardNoFsd', 'standardFsd') {
+      $pz = "C:\wm\scratch\botZ\home\$case"
+      if (-not (Test-Path 'C:\wm\scratch\botZ\home')) { New-OwnedFolder 'C:\wm\scratch\botZ\home' $person.sid @($pool1.sid, $pool2.sid) }
+      if ($case -eq 'standardFsd') { New-ItemProperty -Path 'HKLM:\SOFTWARE\WOW6432Node\WinFsp' -Name 'MountUseMountmgrFromFSD' -Value 1 -PropertyType DWord -Force | Out-Null }
+      $cred = if ($case -eq 'admin') { $null } else { $person.cred }
+      $mj = Start-Memfs $memfs "\\?\$pz" $sddl1 $cred
+      Start-Sleep -Seconds 2
+      $it = Get-Item -LiteralPath $pz -Force -ErrorAction SilentlyContinue
+      $tgt = MountTarget $pz
+      Fact "mountmgr.$case.mounted" @{ mounted = ($it -and ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)); target = $tgt; hostOut = (Job-Out $mj); hostAlive = ($mj.p -and -not $mj.p.HasExited) }
+      if (-not ($it -and ($it.Attributes -band [IO.FileAttributes]::ReparsePoint))) { Stop-Job2 $mj; continue }
+      Fact "mountmgr.$case.pool1.write" (RunCmd "echo seed>`"$pz\seed.txt`" && type `"$pz\seed.txt`"" $pool1.cred)
+      Fact "mountmgr.$case.pool2.read" (RunCmd "type `"$pz\seed.txt`"" $pool2.cred)
+      Fact "mountmgr.$case.personOther.read" (RunCmd "type `"$pz\seed.txt`"" $person.cred)
+      Fact "mountmgr.$case.listings" @{ mountvol = (Brief ((mountvol 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'botZ' }) 300); win32Volume = (Brief (Get-CimInstance Win32_Volume -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name)|$($_.FileSystem)" }) 500); getVolume = (Brief (Get-Volume -ErrorAction SilentlyContinue | ForEach-Object { "$($_.DriveLetter)|$($_.FileSystem)|$($_.FileSystemLabel)" }) 400); driveInfo = (Brief ([IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name }) 200) }
+      Set-Content -Path $f -Encoding ascii -Value (@('@echo off') + (Tools-Lines $pz))
+      $tr = RunCmd $f $pool1.cred 180
+      Fact "mountmgr.$case.tools" $tr
+      Lines "mountmgr.$case.tools" $tr
+      if ($case -eq 'standardFsd') {
+        [void][Wm.Nt]::NtSuspendProcess($mj.p.Handle)
+        Start-Sleep -Seconds 4
+        Fact 'mountmgr.frozen.runnerNewPowerShell' (RunPs 'Get-ChildItem C:\ | Measure-Object | % Count' $null 15)
+        Fact 'mountmgr.frozen.pool2NewPowerShell' (RunPs 'Get-ChildItem C:\ | Measure-Object | % Count' $pool2.cred 15)
+        Fact 'mountmgr.frozen.getVolume' (RunPs 'Get-Volume | Measure-Object | % Count' $null 20)
+        Fact 'mountmgr.frozen.win32Volume' (RunPs 'Get-CimInstance Win32_Volume | Measure-Object | % Count' $null 20)
+        Fact 'mountmgr.frozen.mountvol' (RunCmd 'mountvol | find /c "\"' $null 15)
+        Fact 'mountmgr.frozen.driveInfo' (RunPs '[IO.DriveInfo]::GetDrives() | % Name' $null 15)
+        Fact 'mountmgr.frozen.shellNamespace' (RunPs '(New-Object -ComObject Shell.Application).NameSpace("C:\wm\scratch\botZ\home").Items() | % Name' $null 15)
+        Stop-Process -Id $mj.p.Id -Force
+        $null = $mj.p.WaitForExit(15000)
+        Start-Sleep -Seconds 2
+        Fact 'mountmgr.afterKill' @{ point = (Test-Path -LiteralPath $pz); mountvol = (Brief ((mountvol 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'botZ' }) 300); win32Volume = (Brief (Get-CimInstance Win32_Volume -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name)|$($_.FileSystem)" }) 500) }
+        $again = Start-Memfs $memfs "\\?\$pz" $sddl1 $person.cred
+        Fact 'mountmgr.remount' @{ mounted = $again.mounted; hostOut = (Job-Out $again) }
+        Stop-Job2 $again
+      } else { Stop-Job2 $mj }
+      Start-Sleep -Seconds 1
+      Fact "mountmgr.$case.afterStop" @{ point = (Test-Path -LiteralPath $pz); mountvol = (Brief ((mountvol 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'botZ' }) 300) }
+    }
+    Remove-ItemProperty -Path 'HKLM:\SOFTWARE\WOW6432Node\WinFsp' -Name 'MountUseMountmgrFromFSD' -ErrorAction SilentlyContinue
   }
 
   # ---- 7. rough speed: memfs (RAM, no link) against a plain NTFS folder ----------------------------------------------

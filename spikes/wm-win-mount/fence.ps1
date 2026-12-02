@@ -15,9 +15,6 @@ Section 'build' {
 }
 $Srt = "$root\vendor\srt-win\srt-win.exe"
 if (-not (Test-Path $Srt)) { Fact 'abort' 'no srt-win'; exit 1 }
-Section 'install' { Fact 'install.developer' (Install-WinFsp 'F.Main,F.User,F.Developer') }
-$memfs = Find-Memfs
-$launchctl = (Get-ChildItem 'C:\Program Files (x86)\WinFsp' -Recurse -Filter 'launchctl-x64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
 
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $P1 = 'moss-sb-0a0b0c-1'; $P2 = 'moss-sb-0a0b0c-2'
@@ -33,6 +30,18 @@ $S2 = (New-Object System.Security.Principal.NTAccount($P2)).Translate([System.Se
 # grant is the sandbox group's, so every pool account's, and a root's capability SID is what a command's token carries.
 $GS = (Get-ItemProperty 'HKLM:\SOFTWARE\sandbox-runtime' -ErrorAction SilentlyContinue).SandboxUserSid
 Fact 'pool.sids' @{ p1 = $S1; p2 = $S2; grantSid = $GS; groups = (Brief (net user $P1 | Select-String -Pattern 'Local Group') 200) }
+
+Section 'install' { Fact 'install.core' (Install-WinFsp '') }
+$launchctl = (Get-ChildItem 'C:\Program Files (x86)\WinFsp' -Recurse -Filter 'launchctl-x64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+# With the Core feature only: what WinFsp's launcher (LocalSystem) does for a pool command.
+Section 'coreLauncher' {
+  $f = Join-Path $Shared 'core-launch.cmd'
+  Set-Content -Path $f -Encoding ascii -Value @('@echo off', "`"$launchctl`" list", "`"$launchctl`" start memfs64 wmc \wmcore\share Q:", "`"$launchctl`" getinfo memfs64 wmc")
+  $o = & $Srt exec --quiet --user $P1 --write-restricted-token -- "$env:SystemRoot\System32\cmd.exe" /d /c $f 2>&1
+  Fact 'coreLauncher.pool1' @{ rc = $LASTEXITCODE; out = (Brief $o 400); runnerSees = (RunCmd 'dir \\wmcore\share' $null 10) }
+}
+Section 'installDev' { Fact 'install.developer' (Install-WinFsp 'F.Main,F.User,F.Developer') }
+$memfs = Find-Memfs
 
 # A pool command: the command line goes into a .cmd file (srt-win re-quotes argv; a file keeps `&&` and quotes intact).
 function SrtExec([string]$user, [string[]]$extra, [string]$cmd, [int]$t = 90) {
@@ -78,6 +87,24 @@ Section 'exec' {
   Fact 'exec.p1.writeDacRoot' (SrtExec $P1 $wr "icacls $rw /grant *S-1-1-0:(OI)(CI)F")
   Fact 'exec.p2.readAfterDac' (SrtExec $P2 @() "type $rw\w1.txt")
   Fact 'exec.p1.fileSd' (SrtExec $P1 $wr "icacls $rw\w1.txt")
+}
+
+# ---- a bot's tools with the working folder inside the mount, through srt-win ---------------------------------------
+Section 'tools' {
+  New-Item -ItemType Directory -Force -Path "$scratch\tmp", "$scratch\h" | Out-Null
+  $envs = @('--env', "PATH=$(Tools-Env)", '--env', "SystemRoot=$env:SystemRoot", '--env', "ComSpec=$env:SystemRoot\System32\cmd.exe", '--env', 'PATHEXT=.COM;.EXE;.BAT;.CMD', '--env', "TEMP=$scratch\tmp", '--env', "TMP=$scratch\tmp", '--env', "USERPROFILE=$scratch\h", '--env', "HOME=$scratch\h")
+  $mm = "$scratch\home\Mm"
+  $m6 = Start-Memfs $memfs "\\?\$mm" "O:SYG:SYD:P(A;OICI;0x1301ff;;;$S1)(A;OICI;FA;;;BA)"
+  Set-Content "$mm\seed.txt" 'seed'
+  Fact 'tools.mountmgr.mounted' @{ mounted = $m6.mounted; target = (MountTarget $mm); hostOut = (Job-Out $m6) }
+  foreach ($c in @(@{ k = 'junction'; d = $rw }, @{ k = 'mountmgr'; d = $mm })) {
+    $f = Join-Path $Shared "tools-$($c.k).cmd"
+    Set-Content -Path $f -Encoding ascii -Value (@('@echo off') + (Tools-Lines $c.d))
+    $r = Wait-Limited (Start-Limited $Srt (@('exec', '--quiet', '--user', $P1, '--write-restricted-token') + $wr + $envs + @('--', "$env:SystemRoot\System32\cmd.exe", '/d', '/c', $f))) 240
+    Fact "tools.$($c.k).exec" $r
+    Lines "tools.$($c.k)" $r
+  }
+  Stop-Job2 $m6
 }
 
 # ---- the fence's deny stamps on a WinFsp volume ---------------------------------------------------------------------
@@ -126,6 +153,26 @@ Section 'propagation' {
   Fact 'propagation.frozen.execPlain' (SrtExec $P1 $wr "echo ran" 60)
   [void][Wm.Nt]::NtResumeProcess($m4.p.Handle)
   Stop-Job2 $m4
+}
+
+# ---- srt-win's persistent grant on a fresh root that holds a mount whose root inherits ------------------------------
+Section 'inherit' {
+  foreach ($case in 'live', 'frozen') {
+    $b = "C:\wmf\scratch\inh-$case"
+    New-Item -ItemType Directory -Force -Path "$b\home" | Out-Null
+    $mj = Start-Memfs $memfs "$b\home\Studio" 'O:SYG:SYD:(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)'
+    New-Item -ItemType Directory -Force -Path "$b\home\Studio\d" | Out-Null
+    Set-Content "$b\home\Studio\d\f.txt" 'f'
+    $f0 = (Get-Acl -LiteralPath "$b\home\Studio\d\f.txt").Sddl
+    if ($case -eq 'frozen') { [void][Wm.Nt]::NtSuspendProcess($mj.p.Handle) }
+    $jf = Join-Path $Shared "grant-$case.json"
+    Set-Content -Path $jf -Encoding ascii -Value (@{ read = @(); write = @($b) } | ConvertTo-Json -Compress)
+    $g = RunCmd "type $jf | $Srt acl grant --holder-pid $PID --sandbox-user-sid $GS --persistent" $null 90
+    if ($case -eq 'frozen') { [void][Wm.Nt]::NtResumeProcess($mj.p.Handle) }
+    $f1 = (Get-Acl -LiteralPath "$b\home\Studio\d\f.txt").Sddl
+    Fact "inherit.$case" @{ grant = $g; fileBefore = $f0; fileAfter = $f1; changed = ($f0 -ne $f1) }
+    Stop-Job2 $mj
+  }
 }
 
 # ---- can a pool command host a file system of its own? -------------------------------------------------------------
