@@ -243,7 +243,7 @@ export function openParentDir(lib: SupervisorLib, baseFd: number, dir: string, p
     let kind: "dir" | "link" | "other" = "other";
     try { const st = fstatSync(nfd); kind = st.isDirectory() ? "dir" : st.isSymbolicLink() ? "link" : "other"; } catch { /* gone */ }
     if (kind === "dir") { try { closeSync(cur); } catch { /* gone */ } cur = nfd; continue; }
-    if (kind !== "link") { try { closeSync(nfd); } catch { /* gone */ } try { closeSync(cur); } catch { /* gone */ } return { errno: 20, judged: true }; } // ENOTDIR: a file where a folder was needed, judged by `visit` already
+    if (kind !== "link") { try { closeSync(nfd); } catch { /* gone */ } try { closeSync(cur); } catch { /* gone */ } return visit !== undefined ? { errno: 20, judged: true } : { errno: 20 }; } // ENOTDIR: a file where a folder was needed, judged by `visit` already
     if (++hops > WALK_LINK_HOPS) { try { closeSync(nfd); } catch { /* gone */ } return fail(40); } // ELOOP
     const text = readLinkAt(lib, nfd, "");
     try { closeSync(nfd); } catch { /* gone */ }
@@ -527,9 +527,8 @@ export function heldTargetRefuses(lib: SupervisorLib, procFd: number, target: st
     const w = openParentDir(lib, base, target, procFd, (folderFd, name) => matchHeld(folderFd, name, held) === "exact");
     if (!("errno" in w)) { try { closeSync(w.parentFd); } catch { /* inspected */ } return false; } // the walk finished: nothing on it was held
     if (w.errno === WALK_STOPPED) return true;
-    // Anything but an ending that `visit` had already judged (the component cap, ELOOP, EACCES, ...) REFUSES: a link whose target can't be followed to its end may still lead to a held name
+    if (w.judged !== true || (w.handlePath ?? "").endsWith(" (deleted)")) { noteUnfollowableLink(target); return true; } // not followed to its end, or the last folder reached is gone: refused, and said    // Anything but an ending that `visit` had already judged (the component cap, ELOOP, EACCES, ...) REFUSES: a link whose target can't be followed to its end may still lead to a held name
     // when the kernel follows it later.
-    if (w.judged !== true) return true;
     if (w.errno === 2) return w.handlePath === undefined || w.rest === undefined || lexicallyHeld(w.handlePath, w.rest, held);
     return false;
   } catch { return true; }
@@ -927,6 +926,15 @@ function performMake(lib: SupervisorLib, procFd: number, dirfd: number, path: st
   const r = make(parentFd, name);
   if (r !== 0) return done(verdictErr(errNo(lib)));
   return done({ val: 0, error: 0, cont: false });
+}
+
+const toldUnfollowable = new Set<string>();
+/** Tells the command (on its stderr) that a link was refused because its target can't be followed to its end, once per target, at most eight. */
+function noteUnfollowableLink(target: string): void {
+  if (toldUnfollowable.size >= 8 || toldUnfollowable.has(target)) return;
+  toldUnfollowable.add(target);
+  const shown = target.replace(/[^\x20-\x7e]/g, "?").slice(0, 200);
+  try { process.stderr.write(`moss: a link whose target this sandbox can't follow to its end is refused ("${shown}"): it may lead to a protected place.\n`); } catch { /* the command ended */ }
 }
 
 const toldHeldMoves = new Set<string>();

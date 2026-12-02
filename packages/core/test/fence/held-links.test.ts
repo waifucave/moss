@@ -1002,11 +1002,14 @@ ln -s nosearch/x/.zshenv locked; echo locked=$?
 ln -s "$HOME/.config/autostart/x.desktop" missing-above; echo missing=$?
 ln -s not-yet-there dangling; echo dangling=$?
 ln -s real.txt one; ln -s one two; echo through-one=$?
-mkdir -p node_modules/.bin && ln -s ../pkg/bin.js node_modules/.bin/tool; echo bin=$?`);
+mkdir -p node_modules/.bin && ln -s ../pkg/bin.js node_modules/.bin/tool; echo bin=$?
+ln -s build/out/app deep; echo deep=$?
+ln -s /usr/lib/not-a-real-thing-here abs-missing; echo abs-missing=$?
+ln -s /usr/bin/env abs-real; echo abs-real=$?`);
       const out = text(r);
       console.log(`HELD-TARGET-UNFOLLOWABLE names: ${out.replaceAll(h.home, "~").slice(0, 500)}`);
       for (const k of ["cap", "hops", "locked", "missing"]) expect(out).not.toContain(`${k}=0`);
-      for (const k of ["dangling", "through-one", "bin"]) expect(out).toContain(`${k}=0`);
+      for (const k of ["dangling", "through-one", "bin", "deep", "abs-missing", "abs-real"]) expect(out).toContain(`${k}=0`);
       for (const n of ["cap", "hops", "locked", "missing-above"]) expect(existsSync(h.at("project", n)) || (() => { try { lstatSync(h.at("project", n)); return true; } catch { return false; } })()).toBe(false);
       expect((() => { try { return lstatSync(h.at("project", "dangling")).isSymbolicLink(); } catch { return false; } })()).toBe(true);
     } finally { try { chmodSync(h.at("project", "nosearch"), 0o755); } catch { /* gone */ } }
