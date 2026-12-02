@@ -21,7 +21,8 @@ import { join, posix } from "node:path";
 import { resolveEndpoint } from "../platform/transport";
 import { macFenceProfile } from "../fence/macos-profile";
 import { callerPlaces } from "../fence/per-caller";
-import { mountHomeDenies, mountHomePatterns, mountHomeUndrawable, TOO_MANY_HOMES_LINE, tooManyMossHomes } from "../fence/mount-homes";
+import { homeDeniesDrawn, homesDrawnFromRecords, mountHomePatterns, mountHomeUndrawable, TOO_MANY_HOMES_LINE, tooManyMossHomes } from "../fence/mount-homes";
+import { recordedHomeLiterals } from "./entry-records";
 import { currentBootId, defaultMossHomes, type EngineRecords } from "./engine-records";
 import { macosMountIsAt, volumeOf } from "./macos-mounts";
 import { MountManager, type MountHandle, type MountStarter, type MountSupport } from "./manager";
@@ -43,7 +44,10 @@ export function mountProfileDeniesInPlace(mossHome: string, os: Os): true | stri
   let s: ReturnType<typeof sandboxSettingsOf>;
   try { s = sandboxSettingsOf({ allowWrite: [], denyWrite: [], denyRead: [], closedDoors: [], blockedAddresses: [], network: "none" }, mossHome); } catch { return no; }
   const w = s.filesystem?.denyWrite ?? [], r = s.filesystem?.denyRead ?? [];
-  if (!(patterns.every((p) => w.includes(p)) && (os !== "macos" || patterns.every((p) => r.includes(p))))) return no;
+  // On Linux with the engine's records set the settings carry one literal per recorded entry's `home/` (and the per-command
+  // answer adds the same, fresh), not the patterns: the guard asks for those.
+  const need = homesDrawnFromRecords(os) ? recordedHomeLiterals(mossHome) : patterns;
+  if (!(need.every((p) => w.includes(p)) && (os !== "macos" || patterns.every((p) => r.includes(p))))) return no;
   // What MOSS's own Seatbelt profile ENFORCES, not only what the settings say: its rendering of the policy's patterns
   // must be exactly the scratch folders' `home/` (the home's path escaped character by character here, independently
   // of the renderer), for writes and reads.
@@ -424,7 +428,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     return o.registry.list().filter((c) => c.name !== self).map((c) => ({ name: c.name, online: c.state === "online" }));
   };
   // Read once, at this engine's start (the first start that draws the denies records it).
-  const outlived = mountHomeDenies(o.mossHome, o.os).length > 0
+  const outlived = homeDeniesDrawn(o.mossHome, o.os)
     ? deniesOutlivedEverything(o.mossHome, o.os, { fresh: o.fresh === true }, o.outlived)
     : { why: "not every sandbox denies writes to the live folders' place yet", person: undefined };
   let realHome = o.mossHome;
@@ -474,7 +478,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     os: o.os, live: o.live, support: o.support, others, profileGuard: guard, beforePrepare: lookForOlder,
     // A refusal at each scratch's `home/` is explained where the denies are drawn: on every computer, for a home that
     // can be spelt exactly.
-    homeHeld: () => mountHomeDenies(o.mossHome, o.os).length > 0,
+    homeHeld: () => homeDeniesDrawn(o.mossHome, o.os),
     // macOS: the mount read back from the kernel's table, on exactly the point as made (the review's condition 3).
     ...(o.verify ? { verify: o.verify } : o.os === "macos" ? { verify: (point: string, handle: MountHandle) => macosMountIsAt(point, handle) } : {}),
     ...(o.starter ? { starter: o.starter } : {}), ...(o.uid === undefined ? {} : { uid: o.uid }), ...(o.log ? { log: o.log } : {}),
