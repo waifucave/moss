@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cardLogLines, laterPictures, pressDiagnosisLine, sealedFrameLine } from "./card-diagnosis";
+import { cardLogLines, laterPictures, pressDiagnosisLine, recentIslandLines, sealedFrameLine } from "./card-diagnosis";
 
 test("only the card's own lines, newest kept, the id replaced", () => {
   const log = ["card: a tool card abc arrived", "card: abc first ask in island 12 ms after it arrived (made)", "sealed: abc button:approve visible in island", "sealed: answer accepted for other", "window: abc"].join("\n");
@@ -25,4 +25,9 @@ test("a press that found no button names what the island held, now and later, an
   expect(line).toContain("5 s later: button:approve (3 chars) plainApprove=true; island shows the card: true; 0 frame(s) silent (0 of the card)");
   expect(line).toContain("first ask in island");
   expect(pressDiagnosisLine({ ...now, shown: undefined, log: [] }, undefined, "l", "")).toContain("no island page listed");
+});
+test("the host's log lines (tag and clock in front) count as the card's own, and the island's recent lines name any card", () => {
+  const log = ["2026-12-02T16:11:52.877Z [moss-app] sealed: abc button:deny not visible in mirror-island#island", "[moss-app] card: abc fallback timer armed (a button stopped showing in mirror-island#island)", "[moss-app] card: other fallback timer armed", "unrelated"].join("\n");
+  expect(cardLogLines(log, "abc")).toEqual(["sealed: <card> button:deny not visible in mirror-island#island", "card: <card> fallback timer armed (a button stopped showing in mirror-island#island)"]);
+  expect(recentIslandLines(log, 2)).toEqual(["card: abc fallback timer armed (a button stopped showing in mirror-island#island)", "card: other fallback timer armed"]);
 });
