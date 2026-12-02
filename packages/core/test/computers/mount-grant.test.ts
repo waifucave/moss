@@ -14,7 +14,7 @@ import { RemoteHolder } from "../../src/tree/remote";
 import { darwinTest } from "../helpers/darwin-only";
 import type { ToolExecutor } from "../../src/tree/service";
 import { answersFor, makePhone } from "../tree/answer-support";
-import { Cluster } from "../tree/cluster-support";
+import { Cluster, until } from "../tree/cluster-support";
 
 let cluster: Cluster | undefined;
 afterEach(() => { cluster?.close(); cluster = undefined; });
@@ -169,6 +169,42 @@ describe("a mount's write grant, settled once on the holder", () => {
     const g = (await holder.grant(["home/Beta/Projects/via"], "make", call)).grants[0]!;
     await holder.writeAt("home/Beta/Projects/app/a.txt", 0, { encoding: "utf8", text: "Z" }, { ...call, grant: g.grant, noCard: true });
     expect(readFileSync(join(realpathSync(w.beta.home), "Projects", "app", "a.txt"), "utf8")).toBe("Z");
+  });
+
+  // The security review of engine-8: a write grant never outlives an engine that died in the middle of its command (it
+  // never sends `tree.ungrant`). Two ways it ends on the HOLDER, neither the engine's doing.
+  test("an engine that stops answering mid-command (frozen, its link still up, no ungrant): the HOLDER's hard expiry ends the grant, and a later change under it is refused, untouched", async () => {
+    const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
+    if (!w) return;
+    const { holder, call } = w.remote();
+    const g = (await holder.grant(["home/Beta/Projects/app"], "make", { ...call, ttlMs: 400 })).grants[0]!;
+    const mount = { ...call, grant: g.grant, noCard: true };
+    // Mid-command: a change under the grant lands.
+    await holder.writeAt("home/Beta/Projects/app/a.txt", 0, { encoding: "utf8", text: "1" }, mount);
+    expect(readFileSync(join(w.beta.home, "Projects", "app", "a.txt"), "utf8")).toBe("1");
+    // The engine goes silent (no ungrant); past the holder's expiry, the same grant's change is refused.
+    await Bun.sleep(500);
+    const late = await code(holder.writeAt("home/Beta/Projects/app/a.txt", 0, { encoding: "utf8", text: "2" }, mount));
+    console.log(`mount-grant: a change under the grant after the holder's expiry: ${late}`);
+    expect(late).toBe("refused:EACCES");
+    expect(readFileSync(join(w.beta.home, "Projects", "app", "a.txt"), "utf8")).toBe("1");
+    expect(w.holderBeta.mountGrants.size).toBe(0);
+  });
+
+  test("an engine killed mid-command (its link goes down, no ungrant): the holder drops every grant of that device at once, without waiting for the expiry", async () => {
+    const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
+    if (!w) return;
+    const { holder, call } = w.remote();
+    const g = (await holder.grant(["home/Beta/Projects/app"], "make", call)).grants[0]!;
+    await holder.writeAt("home/Beta/Projects/app/a.txt", 0, { encoding: "utf8", text: "1" }, { ...call, grant: g.grant, noCard: true });
+    expect(w.holderBeta.mountGrants.size).toBe(1);
+    // The engine's process dies: its node stops and its end of the link closes with it (no ungrant was sent).
+    w.studio.node.close();
+    await cluster!.net.endpoint(w.studio.device).close();
+    await until(() => w.holderBeta.mountGrants.size === 0, 3_000, "Beta dropping the dead engine's grants");
+    const peer = { kind: "peer" as const, device: w.studio.device, sessionId: SESSION };
+    expect(() => w.holderBeta.mountGrants.check(g.grant, peer, [join(realpathSync(w.beta.home), "Projects", "app", "a.txt")], "edit", "automatic")).toThrow();
+    console.log(`mount-grant: after the engine's link went down, Beta holds ${w.holderBeta.mountGrants.size} grants`);
   });
 });
 
