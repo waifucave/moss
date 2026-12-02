@@ -617,6 +617,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
   test.skipIf(process.platform === "win32")("an account's stamps stay after its command; they come off at its next lease or when its reset has remade its generation", async () => {
     dropStandingStamps(); // other tests' accounts still standing in this process would be stamped again by a restore (as they should)
     const m = machine();
+    Object.assign(m.deps, { affinity: false }); // an unbound command's stamps stand until its reset; the bound variant of this row is below
     const moss = join(m.home, ".moss");
     mkdirSync(join(moss, "elsewhere", "root1"), { recursive: true });
     const root = realpathSync(join(moss, "elsewhere", "root1"));
@@ -644,7 +645,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     const m2 = machine();
     const calls2: string[] = [];
     const exec2 = m2.deps.exec;
-    const s2 = winFencedSpawner({ fence: m2.fence, grantAhead: false, deps: { ...m2.deps, launcher: rec.launcher, resetPollMs: 600_000, async exec(argv, o) {
+    const s2 = winFencedSpawner({ fence: m2.fence, grantAhead: false, deps: { ...m2.deps, affinity: false, launcher: rec.launcher, resetPollMs: 600_000, async exec(argv, o) {
       if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [`\\\\?\\${root}`], pending: [] } }), stderr: "" };
       if (argv[1] === "acl" && (argv[2] === "stamp" || argv[2] === "restore")) calls2.push(`${argv[2]} ${argv[argv.indexOf("--sandbox-user-sid") + 1]}`);
       if (argv[0]!.toLowerCase().endsWith("schtasks.exe") && argv.includes("/query")) calls2.push("heal-diagnostic");
@@ -662,7 +663,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     const calls3: string[] = [];
     let markerThere = true;
     const exec3 = m3.deps.exec;
-    const s3 = winFencedSpawner({ fence: m3.fence, grantAhead: false, deps: { ...m3.deps, launcher: rec.launcher, resetPollMs: 20,
+    const s3 = winFencedSpawner({ fence: m3.fence, grantAhead: false, deps: { ...m3.deps, affinity: false, launcher: rec.launcher, resetPollMs: 20,
       readFile: (p) => (p.endsWith("S-1-5-21-1.json") && !markerThere ? null : m3.deps.readFile(p)),
       async exec(argv, o) {
         if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [`\\\\?\\${root}`], pending: [] } }), stderr: "" };
@@ -679,6 +680,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
   test.skipIf(process.platform === "win32")("two accounts of one engine standing on the same path: the first one's restore names its own SID and stamps nothing again (srt-win's patch 0007 keeps one record per account); the second's stays until its own reset", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });
+    Object.assign(m.deps, { affinity: false }); // an unbound command's stamps stand until its reset; the bound variant of this row is below
     const cwd = join(m.home, ".moss", "outputs", "c1");
     mkdirSync(cwd, { recursive: true });
     const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
@@ -737,6 +739,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
   test.skipIf(process.platform === "win32")("a graceful stop lifts the standing stamps through the same queue, only of an account whose reset is confirmed and that no command holds; the rest are said and left to the next start", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });
+    Object.assign(m.deps, { affinity: false }); // an unbound command's stamps stand until its reset; the bound variant of this row is below
     const cwd = join(m.home, ".moss", "outputs", "c1");
     mkdirSync(cwd, { recursive: true });
     const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
@@ -1190,7 +1193,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(sidRemoves.length).toBeGreaterThan(0);
     expect(sidRemoves.every((a) => a[2] === "/remove:d" && a[4] === "/L" && a.length === 5)).toBe(true); // argv, never a shell string; a link at the target isn't followed
     expect(h.removes.some((a) => a.includes("*S-1-5-21-1002"))).toBe(false);
-    expect(existsSync(h.journal("1"))).toBe(true); // the journal stays with the account's stamps (they are taken off after its reset)
+    expect(existsSync(h.journal("1"))).toBe(false); // healed and not used again (the session is bound to the other account): no stamp of it stands, so no journal
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   const diagnosticsOf = async (f: () => Promise<void>): Promise<string[]> => {
@@ -1768,6 +1771,43 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(await s.run(as("B", h.m.home))).toMatchObject({ kind: "exited", code: 0 }); // A's account is held: B takes the other one
     expect(accountsOf(h.dir).at(-1)).not.toBe(accountsOf(h.dir)[0]);
     expect(resetsAsked(h.m)).toBe(0);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  const aclCalls = (m: { execs: (readonly string[])[] }, what: "stamp" | "restore"): number => m.execs.filter((a) => a[1] === "acl" && a[2] === what).length;
+  const lastAcl = (m: { execs: (readonly string[])[] }): string | undefined => m.execs.filter((a) => a[1] === "acl" && (a[2] === "stamp" || a[2] === "restore")).at(-1)?.[2];
+  // The standing stamps of a bound account stand for the WHOLE binding (the design: the binding's end asks the reset, and only the remade generation
+  // lets them go; no per-command reap, which would kill a session's own background work).
+  test.skipIf(process.platform === "win32")("affinity: a bound session's account keeps its standing stamps for the whole binding; they come off only after the binding ends and its reset has remade the generation", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["ok", "ok", "ok"]), { bindIdleMs: 900, resetPollMs: 10 });
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    expect(aclCalls(h.m, "stamp")).toBeGreaterThan(0);
+    h.remake(); // a generation remade (as if the reset had run): a bound account's stamps still stand, its lock is held
+    await new Promise((res) => setTimeout(res, 300));
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    expect(new Set(accountsOf(h.dir)).size).toBe(1);
+    expect(lastAcl(h.m), "the second command re-stamped (its own restore-first is not a lift): the stamps stand").toBe("stamp");
+    await new Promise((res) => setTimeout(res, 1500)); // the binding goes idle: its end asks the reset, and the generation is already remade
+    expect(lastAcl(h.m), "the binding's end and the remade generation took them off").toBe("restore");
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: a bound session's background command survives the session's next foreground command, and the stamps of both accounts still stand after both", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["hang", "ok", "ok"]), { bindIdleMs: 60_000, resetPollMs: 10 });
+    const stop = new AbortController();
+    let settled = false;
+    const background = s.run(as("A", h.m.home, { timeoutMs: 25_000, signal: stop.signal, onFenceGrew: () => {} })).then((r) => { settled = true; return r; });
+    for (let i = 0; i < 100 && launchesOf(h.dir).length === 0; i++) await new Promise((res) => setTimeout(res, 20));
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 }); // the session's next (foreground, bound) command
+    expect(accountsOf(h.dir)).toEqual(["1", "2"]); // the background command holds its own account; the foreground one has the other
+    h.remake();
+    await new Promise((res) => setTimeout(res, 300));
+    expect(settled, "the background command is still running").toBe(false);
+    expect(resetsAsked(h.m), "nothing was reset under it").toBe(0);
+    expect(aclCalls(h.m, "stamp")).toBeGreaterThan(0);
+    expect(aclCalls(h.m, "restore"), "the stamps of both accounts still stand").toBe(0);
+    stop.abort();
+    await background;
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   test.skipIf(process.platform === "win32")("affinity: a peer, the user, core and an escape command are never bound: each ends with its reset and the next one needs a new generation", async () => {

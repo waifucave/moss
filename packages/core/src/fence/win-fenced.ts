@@ -1282,6 +1282,9 @@ export function winFencedSpawner(o: {
     if (bindings.get(b.session) === b) bindings.delete(b.session);
     b.release();
     heldNow.delete(b.principal);
+    // No reap is awaited here (`reapConfirmed` stays unwired at a bound command's end): this ask is the one reap the binding needs. The reset task ends every
+    // process of the account and checks that none remains BEFORE it writes the new generation, and `restoreAfterReset` lifts the stamps only on that
+    // generation. A reap per command of a bound session would end the session's own background work and what it left running on purpose.
     askReset(deps);
     restoreAfterReset(b.principal); // the account's stamps come off once its reset has remade the generation (they stood for the whole binding)
   };
