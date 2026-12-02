@@ -25,23 +25,25 @@ HP=""; MP=""
 ours() { mount | grep -c " on $M " ; }
 up() { # [holder options…]: the holder, then the helper; waits for the ready byte
   rm -f "$SOCK" "$W/ready"; : > "$CTL"
-  printf '%s\n' "$TOKEN" | "$BUN" "$HOLDER" --socket "$SOCK" --root "$FAR" --control "$CTL" "$@" > "$W/holder.log" 2>&1 &
+  printf '%s\n' "$TOKEN" > "$W/token"
+  "$BUN" "$HOLDER" < "$W/token" --socket "$SOCK" --root "$FAR" --control "$CTL" "$@" > "$W/holder.log" 2>&1 &
   HP=$!
   for _ in $(seq 1 200); do [ -S "$SOCK" ] && break; sleep 0.05; done
-  printf '%s\n' "$TOKEN" | "$MM" --socket "$SOCK" --mount "$M" --expect "$EXPECT" --ready-fd 3 3> "$W/ready" 2> "$W/helper.err" &
+  printf '%s\n' "$TOKEN" | "$MM" --socket "$SOCK" --mount "$M" --expect "$EXPECT" --ready-fd 3 3> "$W/ready" > /dev/null 2> "$W/helper.err" &
   MP=$!
   for _ in $(seq 1 200); do [ -s "$W/ready" ] && break; kill -0 "$MP" 2>/dev/null || break; sleep 0.05; done
-  [ -s "$W/ready" ] && echo "up" || echo "NOT UP: $(head -c 400 "$W/helper.err")"
+  # Called in this shell (never inside $(…), which would wait on the helper's open output and lose MP and HP).
+  [ -s "$W/ready" ] && UP="up" || UP="NOT UP: $(head -c 400 "$W/helper.err")"
 }
 down() { # the engine ends the mount; the helper unmounts and exits
   echo "end test" >> "$CTL"
   for _ in $(seq 1 100); do kill -0 "$MP" 2>/dev/null || break; sleep 0.05; done
   kill -0 "$MP" 2>/dev/null && { kill -TERM "$MP"; sleep 1; }
-  wait "$MP" 2>/dev/null; echo "helper rc=$?"
+  wait "$MP" 2>/dev/null; DOWN="helper rc=$?"
   kill "$HP" 2>/dev/null; wait "$HP" 2>/dev/null
 }
 
-say up "$(up)"
+up; say up "$UP"
 say table "$(mount | grep " on $M " | sed -E 's/moss-[A-Za-z0-9_-]+-[0-9a-f]+/moss-<id>-<nonce>/')"
 say semantics "$(cd "$M" && {
   echo read=$(cat stat.txt)
@@ -58,16 +60,16 @@ say semantics "$(cd "$M" && {
 })"
 say port.secondConnection "$(P=$(lsof -nP -iTCP -sTCP:LISTEN -a -p "$MP" 2>/dev/null | awk 'NR>1{print $9}' | sed 's/.*://' | head -1); echo "listening=${P:-none}")"
 say cost.delay0 "$(cd "$M" && t=$(python3 -c 'import time;print(time.time())'); git -C repo status --porcelain | wc -l | tr -d ' '; python3 -c "import time;print('gitCold=%dms'%((time.time()-$t)*1000))"; t=$(python3 -c 'import time;print(time.time())'); grep -r -l needle small | wc -l | tr -d ' '; python3 -c "import time;print('grepCold=%dms'%((time.time()-$t)*1000))")"
-say down "$(down) mounts=$(ours)"
+down; say down "$DOWN mounts=$(ours) helper: $(head -c 300 "$W/helper.err")"
 
 # The engine goes away: the helper unmounts and exits.
-say up2 "$(up)"
+up; say up2 "$UP"
 kill -9 "$HP"; for _ in $(seq 1 100); do kill -0 "$MP" 2>/dev/null || break; sleep 0.05; done
 say engineGone "helperAlive=$(kill -0 "$MP" 2>/dev/null && echo YES || echo no) mounts=$(ours) err=$(head -c 200 "$W/helper.err")"
 kill -9 "$MP" 2>/dev/null; wait "$MP" 2>/dev/null; umount -f "$M" 2>/dev/null
 
 # The helper killed hard: a dead soft mount. A program walking the home must get an error within seconds, never hang.
-say up3 "$(up)"
+up; say up3 "$UP"
 kill -9 "$MP"; sleep 1
 t=$(python3 -c 'import time;print(time.time())')
 say deadMount "$(timeout 60 ls "$M" 2>&1 | head -c 200; echo "rc=$?") after=$(python3 -c "import time;print('%dms'%((time.time()-$t)*1000))") find=$( (timeout 60 find "$W/scratch" >/dev/null 2>&1; echo rc=$?) ) mountsAfter15s=$(sleep 15; ours)"

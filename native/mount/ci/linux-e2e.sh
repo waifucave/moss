@@ -25,7 +25,10 @@ holder() { # [holder options…]
   mark "holder $* (line ${BASH_LINENO[0]})"
   stop_holder
   sudo mkdir -p "$SOCKD" && sudo chmod 0777 "$SOCKD" && rm -f "$SOCK" && : > "$CTL"
-  printf '%s\n' "$TOKEN" | "$BUN" "$HOLDER" --socket "$SOCK" --root "$FAR" --control "$CTL" "$@" >/tmp/fsprobe-holder.log 2>&1 &
+  # Not a pipeline: the job's own pid must be the holder's, or `jobs -p` names the printf and a bare wait waits on
+  # the holder forever (the 60-minute hangs of runs 46766631219 and 46776458602).
+  printf '%s\n' "$TOKEN" > /tmp/fsprobe-token
+  "$BUN" "$HOLDER" --socket "$SOCK" --root "$FAR" --control "$CTL" "$@" < /tmp/fsprobe-token >/tmp/fsprobe-holder.log 2>&1 &
   HPID=$!
   for _ in $(seq 1 200); do [ -S "$SOCK" ] && break; sleep 0.05; done
   [ -S "$SOCK" ] || { say holder.failed "$(head -c 1500 /tmp/fsprobe-holder.log)"; return 1; }
