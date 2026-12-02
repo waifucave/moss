@@ -13,6 +13,7 @@
 // a theme that restyles the pill's ✓ restyles the approval's ✓ with the question's.
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { PILL } from "../model/metrics";
 
 /** The sealed fields a card may carry (lane B's `CARD_FIELD_NAMES`); a field the card lacks draws nothing. */
 export type SealedField =
@@ -124,6 +125,8 @@ export const PILL_CARD_SOURCES: Readonly<Record<string, CardTokenSource>> = {
   "card.radius": { value: "0px" },
   "card.padding": { value: "0px" },
   "card.button.radius": { value: "999px" },
+  /** No button wider than the row it sits in (the card's 440 less its 18 px padding each side): a longer label wraps inside the core's own page, so its end is never cut. */
+  "card.button.maxwidth": { value: `${PILL.cardWidth - 2 * 18}px` },
 };
 
 /** A token's CSS custom property (lane B's mapping; catalog names hold no hyphen). */

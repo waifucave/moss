@@ -176,8 +176,8 @@ describe("the sealed buttons", () => {
     const { container } = render(withKit(<CardBody card={card} draft={emptyDraft()} />, two));
     const buttons = [...container.querySelectorAll('[data-sealed="approve"], [data-sealed="deny"]')];
     expect(buttons.map((b) => [b.getAttribute("data-option"), b.getAttribute("data-look"), b.getAttribute("aria-label")])).toEqual([
-      ["deny", "cross", "Deny"],
       ["folder", "label", "Let its file tools change files in …/work/proj"],
+      ["deny", "cross", "Deny"],
       ["once", "label", "Just this change"],
     ]);
     const looks = buttons.filter((b) => b.getAttribute("data-sealed") === "approve").map((b) => `${b.getAttribute("data-look")}:${b.getAttribute("aria-label")}`);

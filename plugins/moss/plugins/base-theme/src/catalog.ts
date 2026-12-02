@@ -93,6 +93,7 @@ export const TOKENS: readonly TokenSpec[] = [
   t("card.deny.background", "color", "The deny button."),
   t("card.deny.text", "color", "The deny button's label."),
   t("card.button.radius", "dimension", "The approve and deny buttons' corner."),
+  t("card.button.maxwidth", "dimension", "The widest an approve or deny button gets (120px to 1200px): a longer label wraps inside the button, so its end is read."),
   t("card.font.family", "fontFamily", "The card's face."),
   t("card.font.size", "dimension", "The card's text size."),
   // Type.

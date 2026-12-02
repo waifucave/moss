@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { sealedButtons } from "../src/model/cards";
 
 describe("the pill's sealed buttons", () => {
-  test("no two buttons look the same: two plain approves are both labelled, the first option (the primary one) last", () => {
+  test("no two buttons look the same: two plain approves are both labelled, the first option (the primary one) last, the ✕ just before it", () => {
     const options = [{ id: "once", kind: "approve" as const }, { id: "folder", kind: "approve" as const }, { id: "deny", kind: "deny" as const }];
     expect(sealedButtons({ kind: "approval", options })).toEqual([
-      { approve: false, option: "deny", look: "cross" },
       { approve: true, option: "folder", look: "label" },
+      { approve: false, option: "deny", look: "cross" },
       { approve: true, option: "once", look: "label" },
     ]);
   });

@@ -35,7 +35,8 @@ export function SealedCardBody({ card, waiting = 0, hover }: SealedCardBodyProps
         <kit.Field name="what" lines={4} className="clp-card-ask" />
         {card.kind === "approval" ? <kit.Field name="command" lines={5} className="clp-card-command" /> : <kit.Field name="host" className="clp-card-command" />}
         {card.kind === "approval" ? <kit.Field name="risk" lines={2} className="clp-card-risk" /> : null}
-        <div className="clp-card-actions">
+        {/* Two or more approves: each sits on a row of its own width (a long label wraps in its frame), never past the card. */}
+        <div className="clp-card-actions" data-multi={sealedButtons(card).filter((button) => button.approve).length > 1 ? "" : undefined}>
           <span className="clp-card-status" />
           {sealedButtons(card).map((button) => {
             const Button = button.approve ? kit.Approve : kit.Deny;

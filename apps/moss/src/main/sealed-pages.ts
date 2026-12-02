@@ -13,7 +13,7 @@
  * where a parsable page sees only its own). */
 
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
-import { CHILDREN_HEAD_TEXT, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, type DrawnChildren } from "@waifucave/moss-protocol";
+import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, type DrawnChildren } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import type { CardSummary, PreviewBlock } from "./card-summary";
 
@@ -182,6 +182,11 @@ export function readable(name: string, value: string): boolean {
     const px = Number(m[1]) * (m[2]!.toLowerCase() === "px" ? 1 : 16);
     return px >= 11 && px <= 40;
   }
+  // A button never narrower than a word is wide: the cap takes a measure of 120 px to 1200 px, in px alone, so no value hides a label.
+  if (name === "card.button.maxwidth") {
+    const m = /^(\d*\.?\d+)px$/i.exec(value.trim());
+    return m !== null && Number(m[1]) >= 120 && Number(m[1]) <= 1200;
+  }
   if (TEXT_COLOURS.has(name)) {
     const a = colourAlpha(value);
     return a !== undefined && a >= 0.5;
@@ -297,9 +302,9 @@ export function previewHtml(s: CardSummary): string {
  *  button shows, uncovered, at its own visible size (IOv2 in the page; S4's run of it keeps the count honest), and
  *  the answer passes the option (B1: plain JS, the button's own dataset). Nothing in production relaxes `isTrusted`
  *  or the open-delay: a trusted press from the real input path is the only way an answer leaves this page. */
-export function buttonPage(input: { cardId: string; token: string; option: string; label: string; kind: "approve" | "deny"; look?: "label" | "check" | "cross" | "open"; remember?: "always"; tokens?: Readonly<Record<string, TokenValue>> }): string {
+export function buttonPage(input: { cardId: string; token: string; option: string; label: string; kind: "approve" | "deny"; look?: "label" | "check" | "cross" | "open"; remember?: "always"; /** One of the card's other plain approves, beside its primary one: drawn quiet, so no two buttons look the same. */ secondary?: boolean; tokens?: Readonly<Record<string, TokenValue>> }): string {
   const glyph = input.look !== undefined && input.look !== "label" ? GLYPHS[input.look] : undefined;
-  const body = `<button type="button" class="seal-button${glyph !== undefined ? " glyph" : ""}${input.remember === "always" ? " quiet" : ""}" data-option="${esc(input.option)}" data-kind="${esc(input.kind)}" aria-label="${esc(sealedEscape(input.label))}">${glyph ?? ""}
+  const body = `<button type="button" class="seal-button${glyph !== undefined ? " glyph" : ""}${input.remember === "always" || input.secondary === true ? " quiet" : ""}" data-option="${esc(input.option)}" data-kind="${esc(input.kind)}" aria-label="${esc(sealedEscape(input.label))}">${glyph ?? ""}
   <span class="label">${esc(sealedEscape(input.label))}</span>
 </button>
 <p class="state" data-state="waiting" role="status"></p>`;
@@ -474,12 +479,14 @@ export function ownCardPage(input: {
   const kids = drawChildren(input.children);
   // A card whose boxes can't be drawn whole is never approved from here: its Deny stays (a no grants nothing).
   const offered = kids.drawn ? input.options : input.options.filter((o) => o.kind === "deny");
-  const ordered = [
+  // With more than one plain approve, the protocol's one order (`orderCardOptions`: the primary, the narrow answer, last); else deny, an "always", the plain one.
+  const several = offered.filter((o) => o.kind === "approve" && o.remember !== "always").length > 1;
+  const ordered = several ? orderCardOptions(offered) : [
     ...offered.filter((o) => o.kind === "deny"),
     ...offered.filter((o) => o.kind === "approve" && o.remember === "always"),
     ...offered.filter((o) => o.kind === "approve" && o.remember !== "always"),
   ];
-  const buttons = ordered.map((o) => `<button type="button" class="seal-button" data-option="${esc(o.id)}" data-kind="${esc(o.kind)}"${o.remember === "always" ? ` data-remember="always"${input.always !== undefined ? ` title="${esc(sealedEscape(input.always))}"` : ""}` : ""}><span class="label">${esc(sealedEscape(labelOf(o.label)))}</span></button>`).join("\n");
+  const buttons = ordered.map((o) => `<button type="button" class="seal-button"${several && isSecondaryApprove(offered, o.id) ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}"${o.remember === "always" ? ` data-remember="always"${input.always !== undefined ? ` title="${esc(sealedEscape(input.always))}"` : ""}` : ""}><span class="label">${esc(sealedEscape(labelOf(o.label)))}</span></button>`).join("\n");
   // The card's own who: a plugin's own asking with its name, a bot's with its name, else the core's (the words are
   // said by the core's own strings — the page's own type carries what its table holds). The page's own footer holds
   // what a plugin's own strip would: the asking's own source (§5.5's `source` field rides the card's own table),
@@ -825,7 +832,7 @@ body:has(.seal-button.glyph) { overflow: hidden }
    room left over (none in a frame of the button's size: the button's title says the same). */
 .seal-approve, .seal-deny { overflow: hidden; scrollbar-width: none }
 .seal-approve body, .seal-deny body { box-sizing: border-box; height: 100vh; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start }
-.seal-approve .seal-button:not(.glyph), .seal-deny .seal-button:not(.glyph) { flex: none; box-sizing: border-box; width: max-content; max-width: 1200px; white-space: normal }
+.seal-approve .seal-button:not(.glyph), .seal-deny .seal-button:not(.glyph) { flex: none; box-sizing: border-box; width: max-content; max-width: min(1200px, var(--moss-card-button-maxwidth, 1200px)); white-space: normal }
 .seal-approve .state, .seal-deny .state { flex: 1 1 0; min-height: 0; overflow: hidden; align-self: stretch }
 /* The own card (the fallback card, the window's strip) may run taller than its window (the window's cap); it scrolls under its
    sticky buttons with no bar taking room, so its buttons never move or get cut by one. */
@@ -858,7 +865,7 @@ body:has(.seal-button.glyph) .state { display: none }
 .own-foot { position: sticky; bottom: 0; margin: auto -16px 0; padding: 10px 16px 12px; background: var(--seal-surface); border-top: 1px solid var(--seal-hairline) }
 .own .buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
 .own .seal-button[data-kind="deny"] { background: var(--seal-control); color: var(--seal-text) }
-.own .seal-button[data-remember="always"] { background: var(--seal-control); color: var(--seal-text) }
+.own .seal-button[data-remember="always"], .own .seal-button[data-secondary="yes"] { background: var(--seal-control); color: var(--seal-text) }
 .own .who { margin: 6px 0 0; font-size: 0.85em; color: var(--seal-muted) }
 .own .review { margin: 4px 0 10px; border-top: 1px solid var(--seal-hairline); padding-top: 8px }
 .own .review-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
