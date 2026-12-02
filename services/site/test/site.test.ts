@@ -469,10 +469,14 @@ describe("the sandbox page's network sentence", () => {
     // MOSS's own fenced process: Seatbelt denies the network, bubblewrap takes a network namespace of its own.
     expect(src("fence", "macos-profile.ts")).toContain('lines.push("(deny network*)");');
     expect(src("fence", "linux-bwrap.ts")).toContain('"--unshare-net"');
-    // Windows: only the escape account is installed network-open; a filter that opens loopback isn't ready.
+    // Windows: only the escape account is installed network-open; a pool account's filters permit loopback and nothing else (the page says
+    // so, and says who can reach a bot's local port), and a pool account whose filters keep loopback closed isn't ready.
     const win = src("fence", "win-sandbox.ts");
     expect(win).toContain('...(o.networkOpen === true ? ["--network-open"] : [])');
-    expect(win).toContain("if (wfp.allowLoopback) return no(");
+    expect(win).toContain('...(o.allowLoopback === true ? ["--allow-loopback"] : [])');
+    expect(win).toContain("if (wfp.allowLoopback !== wantLoopback) return no(");
+    expect(page).toContain("except to your own computer's loopback address (127.0.0.1 and ::1)");
+    expect(page).toContain("other bots' commands, can reach it too");
     // No grant gives a command the network.
     expect(src("approvals", "request-access.ts")).toContain("Network access for shell commands isn't available yet");
     expect(page).toContain("No level, folder or saved rule opens the network to a command");

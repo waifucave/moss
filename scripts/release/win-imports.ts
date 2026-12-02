@@ -5,8 +5,9 @@
 // imports and exits 1 when one names a runtime DLL.
 import { readFileSync } from "node:fs";
 
-/** A DLL that is not on every Windows computer (the C++ runtime, the C runtime and its API-set forwarders). */
-export const RUNTIME_DLL = /^(vcruntime|msvcp|concrt|vccorlib|ucrtbase|msvcr\d|api-ms-win-crt-)/i;
+/** A DLL that is not on every Windows computer (the C++ runtime, the C runtime and its API-set forwarders), by the redistributable's own
+ *  names: a version number follows the family name (`vcruntime140.dll`, `msvcp140_1.dll`, `msvcr100.dll`), so Windows' own `msvcp_win.dll` is not one. */
+export const RUNTIME_DLL = /^(?:(?:vcruntime|msvcp|concrt|vccorlib|msvcr)\d+(?:_\d+)?d?\.dll|ucrtbased?\.dll|api-ms-win-crt-.*)$/i;
 
 /** The names of the DLLs a PE file imports (normal and delay-loaded). Throws on a file that is not a PE image. */
 export function importedDlls(buf: Uint8Array): string[] {
