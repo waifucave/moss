@@ -30,6 +30,8 @@ describe("the engine records", () => {
     const boot2 = new EngineRecords({ dir, boot: "BOOT-2", ...(uid === undefined ? {} : { uid }) });
     expect(boot2.ranSinceBoot("/u/.moss")).toBe(false);
     expect(boot2.thisBoot()).toEqual([]);
+    // Yet the home an earlier boot named is still one to look for a running engine at.
+    expect(boot2.everyHome()).toEqual(["/u/.moss"]);
     // No boot id: unknown, so "ran" (never fresh) and no records to trust.
     const none = new EngineRecords({ dir, boot: undefined });
     expect(none.ranSinceBoot("/u/.moss")).toBe(true);

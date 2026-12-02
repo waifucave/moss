@@ -12,11 +12,13 @@ import type { Unsubscribe } from "../contracts/common";
 import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { posix } from "node:path";
+import { createConnection } from "node:net";
+import { join, posix } from "node:path";
+import { resolveEndpoint } from "../platform/transport";
 import { macFenceProfile } from "../fence/macos-profile";
 import { callerPlaces } from "../fence/per-caller";
 import { mountHomeDenies, mountHomePatterns, mountHomeUndrawable } from "../fence/mount-homes";
-import { currentBootId, type EngineRecords } from "./engine-records";
+import { currentBootId, defaultMossHomes, type EngineRecords } from "./engine-records";
 import { macosMountIsAt } from "./macos-mounts";
 import { MountManager, type MountHandle, type MountStarter, type MountSupport } from "./manager";
 
@@ -147,6 +149,38 @@ export function otherHomesDenyThis(realHome: string, records: Pick<EngineRecords
   return other === undefined ? true : `another MOSS install on this account (${other.home}) doesn't keep this one's live folders apart yet`;
 }
 
+/** This engine's own record of this boot is there (the security review: a start whose record couldn't be written, or a
+ *  records folder an older install's bot renamed away, reads "nothing ran" for every other home). */
+export function ownRecordThere(realHome: string, records: Pick<EngineRecords, "thisBoot">): true | string {
+  const rs = records.thisBoot();
+  return rs !== undefined && rs.some((r) => r.home === realHome) ? true : "MOSS's record of its own start on this Mac is missing";
+}
+
+/** Whether something accepts a connection at a Unix socket: connect only, send nothing, close. A refusal or no socket is
+ *  "nothing running"; anything else (a connection, a timeout, another error) is taken as running (the safe side). */
+export type SocketProbe = (path: string) => Promise<boolean>;
+export const connectProbe: SocketProbe = (path) => new Promise<boolean>((resolve) => {
+  let done = false;
+  const finish = (running: boolean) => { if (done) return; done = true; clearTimeout(timer); s.destroy(); resolve(running); };
+  const s = createConnection({ path });
+  const timer = setTimeout(() => finish(true), 1500);
+  s.once("connect", () => finish(true));
+  s.once("error", (err: NodeJS.ErrnoException) => finish(!(err.code === "ECONNREFUSED" || err.code === "ENOENT" || err.code === "ENOTDIR")));
+});
+
+export const OLDER_MOSS_RUNNING = "another MOSS on this computer is an older version; folders from other computers appear once it is updated or closed";
+
+/** THE OLDER INSTALL (the security review): an engine of a build before the records writes none and draws none of these
+ *  denies, so its bots can write this home's live folders (and rename the records folder away). True unless a MOSS
+ *  engine is RUNNING at another home with no record of that home this boot: each default home and each home a record
+ *  names (any boot), probed at its `run/core.sock`. A home only on disk, nothing running, never blocks. */
+export async function olderMossRunning(realHome: string, records: Pick<EngineRecords, "thisBoot" | "everyHome">, homes: readonly string[], probe: SocketProbe = connectProbe): Promise<true | string> {
+  const recorded = new Set((records.thisBoot() ?? []).map((r) => r.home));
+  const candidates = [...new Set([...homes, ...records.everyHome()])].filter((h) => h !== realHome && !recorded.has(h));
+  const running = await Promise.all(candidates.map((h) => probe(resolveEndpoint(join(h, "run")).path).catch(() => true)));
+  return running.some((r) => r) ? OLDER_MOSS_RUNNING : true;
+}
+
 export interface EngineMountsOptions {
   os: Os;
   /** The MOSS home, whose scratch folders' `home/` every profile must deny writes to (the hard guard). */
@@ -164,7 +198,11 @@ export interface EngineMountsOptions {
   /** This MOSS home was made by this engine's own `mkdir` and no engine ran on its path since boot (the daemon's start). */
   fresh?: boolean;
   /** The engines that ran since boot (the daemon's, made at its start); absent: none can be read, so no session mount. */
-  records?: Pick<EngineRecords, "thisBoot">;
+  records?: Pick<EngineRecords, "thisBoot" | "everyHome">;
+  /** The other MOSS homes to look for a running older engine at (`defaultMossHomes()` unless a test gives its own). */
+  otherHomes?: () => readonly string[];
+  /** Tests: how a running engine is found at a socket (`connectProbe`). */
+  probe?: SocketProbe;
   /** Tells the person, where they see it, why their other computers' folders aren't here yet (once per engine). */
   tellPerson?: (line: string) => void;
 }
@@ -201,12 +239,28 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
       if (!told && outlived.person !== undefined) { told = true; try { o.tellPerson?.(outlived.person); } catch { /* told in the log */ } }
       return outlived.why;
     }
-    // macOS's session mounts sit at a path every install's bots could reach: every other one must deny it too.
-    if (o.os === "macos") return o.records === undefined ? "which other MOSS installs ran since this Mac started can't be read" : otherHomesDenyThis(realHome, o.records);
+    // macOS's session mounts sit at a path every install's bots could reach: every other one must deny it too, this
+    // engine's own record must be there, and no older MOSS (no record) may be running.
+    if (o.os === "macos") {
+      if (o.records === undefined) return "which other MOSS installs ran since this Mac started can't be read";
+      const own = ownRecordThere(realHome, o.records);
+      if (own !== true) return own;
+      const others = otherHomesDenyThis(realHome, o.records);
+      if (others !== true) return others;
+      return older;
+    }
     return true;
   };
+  // The older-install probe is a connect, so it runs ahead of the guard: at this engine's start and before each
+  // command's preparation; until the first one answers, the guard says no.
+  let older: true | string = "another MOSS on this computer is being looked for";
+  const lookForOlder = async () => {
+    if (o.os !== "macos" || o.records === undefined) return;
+    try { older = await olderMossRunning(realHome, o.records, o.otherHomes?.() ?? defaultMossHomes(), o.probe); } catch { older = OLDER_MOSS_RUNNING; }
+  };
+  void lookForOlder();
   const manager = new MountManager({
-    os: o.os, live: o.live, support: o.support, others, profileGuard: guard,
+    os: o.os, live: o.live, support: o.support, others, profileGuard: guard, beforePrepare: lookForOlder,
     // A refusal at each scratch's `home/` is explained where the denies are drawn: on every computer, for a home that
     // can be spelt exactly.
     homeHeld: () => mountHomeDenies(o.mossHome, o.os).length > 0,
