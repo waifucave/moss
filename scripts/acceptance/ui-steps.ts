@@ -817,8 +817,15 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         return ` [diagnosis: ${loadNote()}; frames in the island: ${state === undefined ? "not readable" : state.join(", ") || "none"}; sealed documents: ${docs.map((d) => sealedFrameLine(d.url, card.id, d.text.length)).join(", ") || "none"}; ${silent} sealed frame(s) silent; the island's picture ${laterPictures(shots)}; the app's lines about the card: ${cardLogLines(ctx.appLog(), card.id).join(" | ") || "none"}]`;
       };
       await until("the island to show the card (not held back)", 30_000, async () => ((await cdp.evaluate(part.session, cardShownJs(card.id)).catch(() => false)) === true ? true : undefined), async () => `${await dumpIsland()}${await diagnose()}`);
-      const mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
-      const words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
+      // A listing leaves out a frame that does not answer within its time (cdp.documents), so under load a field document can be missing while the card is
+      // whole: the read is asked again, within 10 s times the scale, until the fields' words are there. A card still without words then fails.
+      let mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
+      let words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
+      for (const end = Date.now() + scaled(10_000); words === "" && Date.now() < end;) {
+        await sleep(500);
+        mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
+        words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
+      }
       if (words === "") fail(`the island's card frames hold no words (${frames} frames, ${mine.length} sealed documents)${await diagnose()}`);
       // The line names the file the core resolved and sealed into the card, whole (its folder and its name), never only a name.
       const got = await rpc.request<{ card: { fields?: { paths?: { code?: string } } } }>("card.get", { id: card.id }).catch(() => undefined);
