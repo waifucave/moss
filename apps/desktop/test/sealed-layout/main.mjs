@@ -31,6 +31,23 @@ const MEASURE = `(() => {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// A frame's own script, asked of the page's first child frame as it is NOW: on a loaded runner the frame the page just made is not yet a document of its
+// own (Electron says "Failed to load iframe page", NotSupportedError, or hands none back), and the answer is to ask again until it is, within a bound,
+// never to wait a fixed time. A different error, or one that lasts past the bound, goes up as it was.
+async function inChild(win, js, boundMs = 20000) {
+  const end = Date.now() + boundMs;
+  for (;;) {
+    try {
+      const frame = win.webContents.mainFrame.frames[0];
+      if (frame !== undefined) return await frame.executeJavaScript(js);
+      if (Date.now() > end) throw new Error("the page's frame never became a document");
+    } catch (err) {
+      if (Date.now() > end || !/Failed to load iframe page|NotSupportedError|Render frame was disposed|frame.*(detached|disposed)/i.test(String(err && err.message ? err.message : err))) throw err;
+    }
+    await wait(50);
+  }
+}
+
 async function inFrame(win, html, classic) {
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(PARENT)}`);
   await win.webContents.executeJavaScript(`(() => { const f = document.getElementById("f"); f.srcdoc = ${JSON.stringify(withStub(html))}; })()`);
@@ -42,10 +59,9 @@ async function inFrame(win, html, classic) {
   const height = Math.min(Math.ceil(size.height ?? 0), 4000);
   await win.webContents.executeJavaScript(`(() => { const f = document.getElementById("f"); f.style.width = "${width}px"; f.style.height = "${height}px"; })()`);
   await wait(150);
-  const frame = win.webContents.mainFrame.frames[0];
-  if (classic) await frame.executeJavaScript(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(CLASSIC)}; document.head.append(s); })()`);
+  if (classic) await inChild(win, `(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(CLASSIC)}; document.head.append(s); })()`);
   await wait(150);
-  return { frame: { width, height }, ...(await frame.executeJavaScript(MEASURE)) };
+  return { frame: { width, height }, ...(await inChild(win, MEASURE)) };
 }
 
 async function asWindow(win, html, classic, o) {
