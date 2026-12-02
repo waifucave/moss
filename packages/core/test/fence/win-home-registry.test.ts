@@ -61,6 +61,28 @@ describe("this user's list of MOSS homes", () => {
     expect(existsSync(`${mossHomesRegistryFile(dir)}.lock`)).toBe(false);
   });
 
+  test("a writer stuck past a takeover: it reads the list again instead of dropping another's name (three engines, one of them stalling)", async () => {
+    const dir = join(temp(), "MOSS");
+    const N = 40;
+    const mod = join(import.meta.dir, "../../src/fence/win-home-registry.ts");
+    const script = (who: string, stall: boolean) => `
+      const { registerMossHomeWin } = require(${JSON.stringify(mod)});
+      const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      let bad = 0, n = 0;
+      for (let i = 0; i < ${N}; i++) if (!registerMossHomeWin(${JSON.stringify(dir)}, "C:\\\\homes\\\\${who}-" + i, { run: () => 0, userSid: "S-1-5-21-1", staleLockMs: 60, lockWaitMs: 5000, beforeRename: () => { if (${stall} && n++ % 4 === 0) sleep(150); } })) bad++;
+      console.log("bad=" + bad);`;
+    const procs = [["a", true], ["b", false], ["c", false]].map(([w, s]) => Bun.spawn([process.execPath, "-e", script(w as string, s as boolean)], { stdout: "pipe", stderr: "pipe" }));
+    const outs = await Promise.all(procs.map(async (p) => { await p.exited; return (await new Response(p.stdout).text()).trim(); }));
+    const s = registryStateWin(dir);
+    const homes = new Set(s.kind === "ok" ? s.homes : []);
+    const missing: string[] = [];
+    for (const w of ["a", "b", "c"]) for (let i = 0; i < N; i++) if (!homes.has(`C:\\homes\\${w}-${i}`)) missing.push(`${w}-${i}`);
+    // A registration may give up (its own answer false), never lose a name another's call was told is there.
+    const told = outs.map((o) => Number(o.replace("bad=", "")));
+    expect(missing.length).toBeLessThanOrEqual(told.reduce((a, b) => a + b, 0));
+    expect(told[1]! + told[2]!).toBe(0);
+  }, 180_000);
+
   test("three engines registering at once, a few hundred times: every name is there", async () => {
     const dir = join(temp(), "MOSS");
     const N = 120;
@@ -105,7 +127,7 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     writeFileSync(join(home, "secrets.enc"), "x");
     const { calls, deps } = icacls();
     const r = protectHomeItemsWin(home, { ...deps, ownList: (p) => p.endsWith("secrets.enc") });
-    expect(r).toEqual({ failed: [], skipped: [] });
+    expect(r).toEqual({ failed: [], links: [], manyNames: [] });
     expect(calls).toEqual([["C:\\Windows\\System32\\icacls.exe", join(home, "run"), "/inheritance:r", "/grant:r", `*${SID}:(OI)(CI)F`, "/L"]]);
     const made2 = icacls();
     protectHomeItemsWin(home, made2.deps, { make: true });
@@ -115,7 +137,7 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     expect(made2.calls.some((c) => c[1] === join(home, "credentials") && c.includes(`*${SID}:(OI)(CI)F`))).toBe(true);
   });
 
-  test("a link at an item (a symlink or junction) and a hard-linked secrets file: never touched, each said", () => {
+  test("a link at an item (a symlink or junction): never touched, said; a secrets file with two names: locked (its list is the file's), said", () => {
     const home = temp();
     const outside = temp();
     mkdirSync(join(outside, "target"));
@@ -124,10 +146,9 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     linkSync(join(outside, "elsewhere.txt"), join(home, "secrets.enc"));
     const { calls, deps } = icacls();
     const r = protectHomeItemsWin(home, deps);
-    expect(calls).toEqual([]);
-    expect(r.skipped.map((s) => s.path).sort()).toEqual([join(home, "run"), join(home, "secrets.enc")].sort());
-    expect(r.skipped.find((s) => s.path === join(home, "run"))!.why).toContain("never followed");
-    expect(r.skipped.find((s) => s.path === join(home, "secrets.enc"))!.why).toContain("hard link");
+    expect(calls).toEqual([["C:\\Windows\\System32\\icacls.exe", join(home, "secrets.enc"), "/inheritance:r", "/grant:r", `*${SID}:F`, "/L"]]);
+    expect(r.links).toEqual([join(home, "run")]);
+    expect(r.manyNames).toEqual([{ path: join(home, "secrets.enc"), names: 2 }]);
   });
 
   test("a file made after a start: born with its own list (made empty, locked, then renamed in); one there is left; files only when asked", () => {
@@ -148,6 +169,20 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     const files = icacls();
     protectHomeItemsWin(home, files.deps, { filesOnly: true });
     expect(files.calls.map((c) => c[1])).toEqual([f]);
+  });
+
+  test("folders off the caller's path: run and the files at once, the other folders and the pattern items after; a folder with another program's own entry beside the person's counts as its own", async () => {
+    const home = temp();
+    for (const d of ["run", "credentials", "browser", join("projects", "p1")]) mkdirSync(join(home, d), { recursive: true });
+    writeFileSync(join(home, "secrets.enc"), "x");
+    writeFileSync(join(home, "projects", "p1", "s.provider-state.jsonl"), "x");
+    writeFileSync(join(home, "projects", "p1", "s.jsonl"), "x");
+    const sync: string[] = [];
+    const later: string[] = [];
+    const r = protectHomeItemsWin(home, { run: (a) => { sync.push(a[1]!); return 0; }, runAsync: async (a) => { later.push(a[1]!); return a[1]!.endsWith("credentials") ? 5 : 0; }, userSid: SID, systemRoot: "C:\\Windows", ownList: (p) => p.endsWith("browser") }, { foldersInBackground: true });
+    expect(sync.sort()).toEqual([join(home, "run"), join(home, "secrets.enc")].sort());
+    expect(await r.folders).toEqual([join(home, "credentials")]);
+    expect(later.sort()).toEqual([join(home, "credentials"), join(home, "projects", "p1", "s.provider-state.jsonl")].sort());
   });
 
   test("icacls refusing: the item is said as failed", () => {
