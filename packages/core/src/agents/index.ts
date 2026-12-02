@@ -60,6 +60,7 @@ import { AgentPeers, type AgentPeersOptions } from "./remote";
 import { inProcessAgentBackend, type BotChildSandbox, type InProcessBackendDeps } from "../runtime-sdk/turn-loop/subagent-backend";
 import { botChildFor, botChildRunsLater, grantsCover, type BotChildHomes } from "./bot-child";
 import { hostOsOf } from "../runtime-sdk/turn-loop/home-deny";
+import { sessionScratchDir } from "../bots/paths";
 import { homedir } from "node:os";
 
 export { AcpAgentSession, onceOnly, type WireTap } from "./acp/session";
@@ -257,7 +258,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   const cache = new ContributedBackendCache(build);
   // Core backends: MOSS's own coding agent and lane A's in-process subagents.
   const core: AgentBackend[] = [
-    ...(o.mossCode ? [new MossCodeBackend({ ...o.mossCode, clock: o.clock, wire, selections, pause: o.pause ?? OPEN_PAUSE_GATE, botChild, ...(o.log ? { log: o.log } : {}) })] : []),
+    ...(o.mossCode ? [new MossCodeBackend({ ...o.mossCode, clock: o.clock, wire, selections, pause: o.pause ?? OPEN_PAUSE_GATE, botChild, socketRoots: (s) => [sessionScratchDir(o.home, { id: s.shellSession, ...(s.bot !== undefined ? { bot: s.bot } : {}) })], ...(o.log ? { log: o.log } : {}) })] : []),
     ...(o.inProcess ? [inProcessBackend({ ...(o.log ? { log: o.log } : {}), ...o.inProcess, botChild }, { home: o.home, ...(o.pause ? { pause: o.pause } : {}) })] : []),
   ];
   if (o.backends) {

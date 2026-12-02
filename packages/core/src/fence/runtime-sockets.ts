@@ -43,3 +43,13 @@ export function runtimeSocketSettings(o: RuntimeSocketOptions): Record<string, u
     },
   };
 }
+
+/** A runtime session's drawn sandbox settings with its own Unix sockets added: the stage and the folders `runtimeSocketSettings` gives, but only for the `roots` the settings already let the
+ *  session WRITE (a socket folder the sandbox can't write is no use, and this never widens a write root). The settings come back unchanged when none qualifies. */
+export function withOwnSockets<T extends { filesystem?: { allowWrite?: readonly string[] } }>(settings: T, o: RuntimeSocketOptions): T {
+  const writable = settings.filesystem?.allowWrite ?? [];
+  const under = (root: string, folder: string): boolean => root === folder || root.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+  const roots = o.roots.filter((r) => writable.some((w) => under(r, w)));
+  if (roots.length === 0) return settings;
+  return { ...settings, ...runtimeSocketSettings({ ...o, roots }) };
+}
