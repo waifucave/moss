@@ -12,6 +12,8 @@ HANDDOWN=/tmp/fsprobe-handdown.py; install -m 0644 native/mount/ci/handdown.py "
 HOLDER="$PWD/packages/core/src/mount/ci-holder.ts"
 SCR="$H/.moss-sim/scratch/bot1"; M="$SCR/home/Studio"; SOCKD=/tmp/fsprobe-sock; SOCK="$SOCKD/m.sock"; CTL=/tmp/fsprobe-ctl
 say() { printf '[e2e] %s=%s\n' "$1" "$(printf '%s' "$2" | tr '\n' '|' | cut -c1-1800)"; }
+# A trail on stderr (straight to the log, never into a row's captured output): where a stuck run stopped.
+mark() { printf '[e2e] mark=%s %s\n' "$(date +%T)" "$1" >&2; }
 case "${FSP_FENCE:-moss}" in
   moss) BW="/usr/bin/bwrap --die-with-parent --new-session --unshare-net --unshare-pid --unshare-ipc --unshare-uts --ro-bind / / --dev /dev --proc /proc --bind $SCR $SCR --" ;;
   runtime) BW="/usr/bin/bwrap --die-with-parent --new-session --unshare-user --disable-userns --cap-drop ALL --unshare-net --unshare-pid --unshare-ipc --unshare-uts --ro-bind / / --dev /dev --proc /proc --bind $SCR $SCR --" ;;
@@ -20,6 +22,7 @@ HPID=""
 TOKEN="$(openssl rand -hex 32)"
 
 holder() { # [holder options…]
+  mark "holder $* (line ${BASH_LINENO[0]})"
   stop_holder
   sudo mkdir -p "$SOCKD" && sudo chmod 0777 "$SOCKD" && rm -f "$SOCK" && : > "$CTL"
   printf '%s\n' "$TOKEN" | "$BUN" "$HOLDER" --socket "$SOCK" --root "$FAR" --control "$CTL" "$@" >/tmp/fsprobe-holder.log 2>&1 &
@@ -34,6 +37,7 @@ wait() { if [ $# -eq 0 ]; then for p in $(jobs -p); do [ "$p" = "$HPID" ] || bui
 calls() { sleep 0.3; grep -o 'calls {.*}' /tmp/fsprobe-holder.log | tail -1; }
 # A command inside the mount, as a bot's Bash runs it under the fence. $1: the script; $2: timeout seconds.
 inmount() {
+  mark "inmount (line ${BASH_LINENO[0]}, timeout ${2:-120})"
   printf '%s\n' "$TOKEN" | sudo -n -u "$A" -H timeout -k 5 "${2:-120}" "$MM" --socket "$SOCK" ${MMX:-} --mount "$M" -- $BW /bin/bash -c "$1" 2>&1
   echo "rc=$?"
 }
@@ -89,10 +93,12 @@ say direct.fds "$(inmount "$FDS" 30)"
 # The launcher from outside: not dumpable, so the same user can't trace it.
 holder
 ( inmount 'sleep 4' 20 >/dev/null ) &
+BG=$!
 sleep 2
 LP=$(pgrep -u "$A" -x moss-mount | head -1)
-say launcher.outside "pid=${LP:-none} dumpable=$(sudo grep -s '^' /proc/${LP:-0}/status >/dev/null && sudo -u "$A" cat /proc/${LP:-0}/environ >/dev/null 2>&1 && echo readable || echo refused) traceBySameUser=$(sudo -u "$A" timeout 3 gdb -batch -p "${LP:-0}" >/dev/null 2>&1 && echo ATTACHED || echo refused)"
-wait
+say launcher.outside "pid=${LP:-none} dumpable=$(sudo grep -s '^' /proc/${LP:-0}/status >/dev/null && sudo -u "$A" cat /proc/${LP:-0}/environ >/dev/null 2>&1 && echo readable || echo refused) traceBySameUser=$(sudo -u "$A" timeout 3 gdb -batch -p "${LP:-0}" </dev/null >/dev/null 2>&1 && echo ATTACHED || echo refused)"
+mark "launcher.outside done; waiting for its command"
+timeout 60 tail --pid="$BG" -f /dev/null; mark "its command ended"
 
 # ---- 1b. A bot's command swaps <scratch>/home for a link to another folder between the engine's check and the mount:
 # the launcher opens the point through no link and mounts onto that handle, so it refuses, and nothing is mounted.
