@@ -70,20 +70,23 @@ jobs:
           go version -m "$RUNNER_TEMP/moss-mount"
           # Every module linked into the binary is named in CRATES.md.
           for m in $(go version -m "$RUNNER_TEMP/moss-mount" | awk '$1=="dep"{print $2}'); do grep -q "| $m |" ../CRATES.md || { echo "::error::$m is linked but not in CRATES.md"; exit 1; }; done
-          # The rows' own build (SIGUSR1 closes the helper's connections), never a release one.
+          # The rows' own build (SIGUSR1 closes the helper's connections), never a release one: the shipped build's
+          # recorded build settings carry no tags (the release build's argv is MOUNT_MAC_BUILD, held by packaging.test.ts).
           go vet -tags testhooks ./...
           CGO_ENABLED=1 go build -trimpath -tags testhooks -o "$RUNNER_TEMP/moss-mount-hooks" .
+          echo "shipped build settings: $(go version -m "$RUNNER_TEMP/moss-mount" | grep -E '^\s+build\s+-tags' || echo 'no -tags')"
+          ! go version -m "$RUNNER_TEMP/moss-mount" | grep -qE '^\s+build\s+-tags' || { echo "::error::the shipped build carries build tags"; exit 1; }
+          go version -m "$RUNNER_TEMP/moss-mount-hooks" | grep -qE '^\s+build\s+-tags=testhooks' || { echo "::error::the hooks build lacks its tag"; exit 1; }
       # Signed as a release signs it (scripts/release/lib.ts: the hardened runtime, its own identifier, no
       # entitlements), ad hoc: the kernel and dyld apply the runtime flag to any signer, so the end to end below runs
       # the binary under the rules a Developer ID build has. What this can't show: notarization and the Developer ID
       # chain, which only the owner's signed build has.
-      - name: Sign ad hoc with the hardened runtime
+      - name: Sign ad hoc with the hardened runtime, and the signature check verify.sh makes (scripts/mount-helper-signature.sh)
         run: |
           set -e
           codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount"
           codesign -dvvv "$RUNNER_TEMP/moss-mount" 2>&1 | grep -E '^(Identifier|CodeDirectory)'
-          codesign -dvvv "$RUNNER_TEMP/moss-mount" 2>&1 | grep -qE 'flags=0x[0-9a-f]+\([^)]*runtime' || { echo "::error::not hardened"; exit 1; }
-          ! codesign -d --entitlements - --xml "$RUNNER_TEMP/moss-mount" 2>/dev/null | grep -q get-task-allow || { echo "::error::get-task-allow"; exit 1; }
+          bash scripts/mount-helper-signature.sh "$RUNNER_TEMP/moss-mount"
           codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount-hooks"
       - name: End to end
         run: bash native/mount/macos/ci/e2e.sh "$RUNNER_TEMP/moss-mount" "$(command -v bun)" "$RUNNER_TEMP/moss-mount-hooks"

@@ -148,23 +148,35 @@ func (c *tconn) Close() error {
 }
 
 func (g *gate) Accept() (net.Conn, error) {
-	c, err := g.Listener.Accept()
-	if err != nil {
-		return nil, err
-	}
-	g.accepted.Add(1)
-	t := &tconn{Conn: c}
-	g.mu.Lock()
-	kept := g.conns[:0]
-	for _, o := range g.conns {
-		if !o.done.Load() {
-			kept = append(kept, o)
+	for {
+		c, err := g.Listener.Accept()
+		if err != nil {
+			return nil, err
 		}
+		g.accepted.Add(1)
+		t := &tconn{Conn: c}
+		g.mu.Lock()
+		kept := g.conns[:0]
+		for _, o := range g.conns {
+			if !o.done.Load() {
+				kept = append(kept, o)
+			}
+		}
+		// The kernel's client uses one connection; a few more cover its reconnects. Past the bound, a new one is
+		// closed at once: strangers can't pile up connections (each holds a goroutine and buffers) in the helper.
+		if len(kept) >= maxConns {
+			g.conns = kept
+			g.mu.Unlock()
+			c.Close()
+			continue
+		}
+		g.conns = append(kept, t)
+		g.mu.Unlock()
+		return t, nil
 	}
-	g.conns = append(kept, t)
-	g.mu.Unlock()
-	return t, nil
 }
+
+const maxConns = 8
 
 // live: how many accepted connections are still open.
 func (g *gate) live() int {

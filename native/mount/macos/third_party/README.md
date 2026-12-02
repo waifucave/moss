@@ -36,6 +36,13 @@ ours (`cachinghandler_clover_test.go`):
   LINK3resfail's three-word shape. Upstream parsed LINK3args as a create's and answered with a
   two-word body, so the client read a malformed reply. Hard links are refused by the mount
   contract, so nothing else of the procedure is reached.
+* `conn.go` and `nfs_onfsinfo.go` (MOSS's macOS mount helper, 12-02, the security review): the
+  sizes are bounded. FSINFO advertises `MaxIO` (1 MiB) as rtmax/wtmax and the preferred sizes,
+  so the client never sends a larger WRITE; a record announcing more than `MaxRecord` (MaxIO plus
+  64 KiB of headers) ends the connection before anything is allocated (upstream allocated up to
+  2 GiB on the announced length), and any call but WRITE above `MaxSmallRecord` (64 KiB) ends it
+  too, so the 64 calls a connection runs at once stay small. A record in several fragments was
+  already refused. A refused record now closes the connection (upstream left it open, unread).
 
 Known gaps, for M2 (the report's rules): WRITE always answers FILE_SYNC and COMMIT never
 reaches the holder, so an fsync on the Mac does not sync the holder's disk; each WRITE costs a

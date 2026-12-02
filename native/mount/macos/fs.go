@@ -78,11 +78,13 @@ type linkFS struct {
 	data       map[string]cdata
 	dataBytes  int
 	siblingsAt map[string]time.Time
+	// Folders listed whole, with when (absent).
+	listed map[string]listed
 }
 
 func newLinkFS(l *link, ttl time.Duration, writable func() bool) *linkFS {
 	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
-		data: map[string]cdata{}, siblingsAt: map[string]time.Time{}}
+		data: map[string]cdata{}, siblingsAt: map[string]time.Time{}, listed: map[string]listed{}}
 }
 
 // rel turns go-nfs's path ("/a/b", "a/b", "" or "/") into the contract's ("a/b", "" for the root), refusing `.` and `..`.
@@ -175,9 +177,13 @@ func (f *linkFS) attr(p string) (mattr, error) {
 	}
 	// Not kept: the folder's first listing page brings this name's attributes and its neighbours' in one round trip
 	// (the kernel looks up a tree's names one by one; at most once per folder per 5 s).
-	if p != "" && f.ttl > 0 && f.siblings(p) {
+	if p != "" && f.ttl > 0 {
+		f.siblings(p)
 		if a, ok := f.attrKept(p); ok {
 			return a, nil
+		}
+		if f.absent(p) {
+			return mattr{}, syscall.ENOENT
 		}
 	}
 	var r struct {
@@ -358,7 +364,40 @@ func (f *linkFS) readdirPage(p, cookie string) ([]os.FileInfo, string, error) {
 		}
 		out = append(out, &info{name: e.Name, a: e.Attr, uid: f.uid, gid: f.gid})
 	}
+	// The whole folder in one page: which names it has, as of now (a miss within the attribute lifetime needs no call).
+	if cookie == "" && r.Cookie == "" && f.ttl > 0 {
+		names := make(map[string]struct{}, len(r.Entries))
+		for _, e := range r.Entries {
+			names[e.Name] = struct{}{}
+		}
+		f.mu.Lock()
+		if len(f.listed) >= 4096 {
+			f.listed = map[string]listed{}
+		}
+		f.listed[p] = listed{names, time.Now()}
+		f.mu.Unlock()
+	}
 	return out, r.Cookie, nil
+}
+
+type listed struct {
+	names map[string]struct{}
+	at    time.Time
+}
+
+// absent: p's folder was listed whole within the attribute lifetime, and p wasn't in it. The kernel asks for many
+// names that aren't there (the AppleDouble `._<name>` beside every file a tool opens): each would be a call.
+func (f *linkFS) absent(p string) bool {
+	parent, name := path.Split("/" + p)
+	parent = strings.Trim(parent, "/")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l, ok := f.listed[parent]
+	if !ok || time.Since(l.at) >= f.ttl {
+		return false
+	}
+	_, there := l.names[name]
+	return !there
 }
 
 // ---- small files' data, kept by stamp (id, size, modification time): a sibling that changed is never served from it.

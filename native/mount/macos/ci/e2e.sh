@@ -174,6 +174,15 @@ if [ -n "$MMT" ]; then
   echo after-reset > "$FAR/reset.txt"
   say reset "connsBefore=$b connsAfterClose=$m read=$(timeout 30 cat "$M/reset.txt" 2>&1 | head -c 60) connsAfterRead=$(conns) helperAlive=$(kill -0 "$MP" 2>/dev/null && echo yes || echo NO)"
   say stranger "$(timeout 20 python3 native/mount/macos/ci/stranger.py "$PORT" 2>&1 | head -c 200) mountStill=$(ours) read=$(timeout 10 cat "$M/stat.txt" 2>&1 | head -c 40)"
+  # A stranger trying to exhaust the helper: a 2 GiB record, 200 connections (the kernel's mount keeps working), a
+  # record in endless fragments.
+  rss() { ps -o rss= -p "$MP" | tr -d ' '; }
+  r0=$(rss); o=$(timeout 20 python3 native/mount/macos/ci/flood.py big "$PORT" 2>&1); say flood.big "$o rssKB=$r0->$(rss) helperAlive=$(kill -0 "$MP" 2>/dev/null && echo yes || echo NO)"
+  timeout 40 python3 native/mount/macos/ci/flood.py many "$PORT" 200 10 > "$W/many.out" 2>&1 &
+  FP=$!; sleep 4; echo during-flood > "$FAR/flood.txt"
+  rd=$(timeout 20 cat "$M/flood.txt" 2>&1 | head -c 40); wait "$FP" 2>/dev/null
+  say flood.many "$(head -1 "$W/many.out") kernelRead=$rd rssKB=$(rss) helperAlive=$(kill -0 "$MP" 2>/dev/null && echo yes || echo NO)"
+  r0=$(rss); o=$(timeout 30 python3 native/mount/macos/ci/flood.py frag "$PORT" 2>&1); say flood.frag "$o rssKB=$r0->$(rss) read=$(timeout 10 cat "$M/stat.txt" 2>&1 | head -c 20)"
   # Can a sandboxed command unmount it? MOSS's own profile for a bot's command (rendered by the product).
   "$BUN" native/mount/macos/ci/seatbelt.ts "$W/scratch" "$HOME" "$HOME/.moss-sim" "$W/bot.sb"
   FSID=$(python3 native/mount/macos/ci/fsid.py "$M"); FROM=$(mount | grep " on $M " | awk '{print $1}')

@@ -424,28 +424,23 @@ func run() int {
 // testHook is set only in a build with the `testhooks` tag (CI's rows; never a release build).
 var testHook func(g *gate)
 
-// watch tells when the mount is dead while the helper lives: its entry gone from the mount table (the system ended
-// it), or no connection from the kernel's client for 30 s AND the mount not answering a statfs within 10 s (a client
-// that dropped an idle connection reconnects for the statfs, and that is fine).
-func watch(g *gate, mntfrom string, broken chan<- string) {
-	var none time.Time
+// watch tells when the mount is dead while the helper lives, from what only the kernel decides, never from the
+// connections (it can't tell the kernel's from a stranger's, and needn't): every 2 s, whether our entry is still in
+// the mount table (the system ends a dead soft mount after its dead timeout); every 30 s, whether a statfs of the
+// mount answers within 10 s (the kernel asks this helper over its own connection, reconnecting if it must; FSSTAT is
+// answered here, never by the engine, so a slow far computer doesn't count). A stranger's connection changes neither.
+func watch(_ *gate, mntfrom string, broken chan<- string) {
+	last := time.Now()
 	for range time.Tick(2 * time.Second) {
 		n, _, on := findMount(mntfrom)
 		if n != 1 {
 			broken <- "the system ended the mount"
 			return
 		}
-		if g.live() > 0 {
-			none = time.Time{}
+		if time.Since(last) < 30*time.Second {
 			continue
 		}
-		if none.IsZero() {
-			none = time.Now()
-			continue
-		}
-		if time.Since(none) < 30*time.Second {
-			continue
-		}
+		last = time.Now()
 		answered := make(chan error, 1)
 		go func() {
 			var st syscall.Statfs_t
@@ -454,12 +449,11 @@ func watch(g *gate, mntfrom string, broken chan<- string) {
 		select {
 		case err := <-answered:
 			if err == nil {
-				none = time.Time{}
 				continue
 			}
 			broken <- fmt.Sprintf("the mount doesn't answer (%v)", err)
 		case <-time.After(10 * time.Second):
-			broken <- "the kernel's client has no connection and the mount doesn't answer"
+			broken <- "the mount doesn't answer"
 		}
 		return
 	}

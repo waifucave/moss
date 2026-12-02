@@ -29,6 +29,16 @@ var (
 	ErrAlreadySent = errors.New("response already started")
 )
 
+// MOSS patch: the sizes this server accepts. MaxIO is the most data one READ or WRITE moves: FSINFO advertises it as
+// rtmax/wtmax (and as the preferred sizes), so a client never sends a WRITE with more. MaxRecord is the largest
+// record read off a connection: a MaxIO WRITE plus its RPC and NFS headers (credential up to 400 bytes, file handle
+// up to 64, the arguments), with room to spare. MaxSmallRecord bounds every other call, which carries no data.
+const (
+	MaxIO          = 1 << 20
+	MaxRecord      = MaxIO + 64<<10
+	MaxSmallRecord = 64 << 10
+)
+
 // ResponseCode is a combination of accept_stat and reject_stat.
 type ResponseCode uint32
 
@@ -72,11 +82,9 @@ func (c *conn) serve(ctx context.Context) {
 	for {
 		w, err := c.readRequestHeader(connCtx, bio)
 		if err != nil {
-			if err == io.EOF {
-				// Clean close.
-				c.Close()
-				return
-			}
+			// A clean close, or a record this server refuses (too large, fragmented, malformed): the connection
+			// ends either way (MOSS patch: upstream left a refused one open with nothing reading it).
+			c.Close()
 			return
 		}
 		if h := w.req.Header; h.Prog == nfsServiceID && (h.Proc == uint32(NFSProcedureWrite) || h.Proc == uint32(NFSProcedureCommit)) {
@@ -347,6 +355,12 @@ func (c *conn) readRequestHeader(ctx context.Context, reader *bufio.Reader) (w *
 	if reqLen < 40 {
 		return nil, ErrInputInvalid
 	}
+	// MOSS patch: never allocate what a record announces beyond the largest a client of this server sends: a WRITE of
+	// MaxIO (the wtmax FSINFO advertises) plus its headers. A larger one ends the connection before anything is
+	// allocated. (A record in several fragments is refused above, so no fragment chain can grow past this either.)
+	if reqLen > MaxRecord {
+		return nil, ErrInputInvalid
+	}
 
 	// Clover: read the whole record first, so the next request can be read while this one is
 	// handled (serve).
@@ -375,6 +389,11 @@ func (c *conn) readRequestHeader(ctx context.Context, reader *bufio.Reader) (w *
 	}
 	if err = xdr.Read(&r, &req.Header); err != nil {
 		return nil, err
+	}
+	// MOSS patch: only a WRITE carries data; any other call (handled concurrently, up to 64 at a time) is small, so
+	// one larger than MaxSmallRecord ends the connection: what a connection can hold at once stays bounded.
+	if reqLen > MaxSmallRecord && !(req.Header.Prog == nfsServiceID && req.Header.Proc == uint32(NFSProcedureWrite)) {
+		return nil, ErrInputInvalid
 	}
 
 	w = &response{
