@@ -7,7 +7,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeRuntimeBotProfile } from "./runtime-profile";
-import { darwinTest } from "./darwin-only";
+// Through `../helpers/`: scripts/platform-tests.ts finds a mixed file by an import naming `helpers/darwin-only`, so the
+// macOS job runs this file and the Linux shards account for its skips.
+import { darwinTest } from "../helpers/darwin-only";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
