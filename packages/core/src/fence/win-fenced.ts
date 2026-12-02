@@ -734,6 +734,19 @@ const runningReads = new Set<RunningReads>();
  *  account locked by anyone else is another engine's command, or the reset task, which this process can't stamp for). */
 const leasedHere = new Map<string, number>();
 const leaseKey = (leasesDir: string, principal: string) => `${fold(leasesDir)}\0${principal}`;
+/** Rule 8d: the generation each of this process's ended commands used, by account, until a different one is read (its reset
+ *  remade it). The account's lock held while that generation is still the one marked used can only be its reset's: a lease
+ *  takes only a generation not yet used, and this process held the lock from that lease to the command's end. */
+const resetAskedHere = new Map<string, string>();
+/** `tryLock` with why it gave no lock, where the store can say (`unavailable`: the lock file can't be opened, so nobody can
+ *  lease the account either); a store that can't say reads every refusal as `held`. */
+type LockWhy = { guard: { release(): void }; why?: undefined } | { guard: null; why: "held" | "unavailable" };
+function lockWhy(store: LeaseStore, path: string): LockWhy {
+  const ex = (store as LeaseStore & { tryLockEx?: (p: string) => LockWhy }).tryLockEx;
+  if (ex !== undefined) return ex.call(store, path);
+  const g = store.tryLock(path);
+  return g === null ? { guard: null, why: "held" } : { guard: g };
+}
 
 /** Rule 8d, for whoever holds a pool account's lock on this engine's behalf: a command (its lease) and, with lane WA's
  *  session affinity, a binding kept while its session is idle. Marks the account as this process's own, so the refresh's
@@ -759,6 +772,8 @@ export function holdReadsForRefresh(entry: RunningReads): () => void {
   runningReads.add(entry);
   return () => { runningReads.delete(entry); };
 }
+/** How many entries a refresh stamps for now (`holdReadsForRefresh`); a test's look at what a command left registered. */
+export function refreshReadsCount(): number { return runningReads.size; }
 
 /** The paths a command's read denies match at or under the new `fresh` folders, on the disk now: the literal ones, and
  *  each glob whose fixed part lies under one of them, or (a `**` right after its fixed part) re-based on it; a fixed-depth
@@ -1266,8 +1281,22 @@ export function winFencedSpawner(o: {
   //  - A refresh that fails, meets another profile operation past its bound, or names more than `NEW_FOLDERS_MAX`
   //    paths doesn't stop the command: the names are looked at again at the next commands (`NEW_FOLDER_TRIES`), then
   //    left readable after the engine's next start, with one log line and a note.
-  /** The pool accounts locked now by a process other than this one (another engine's command, or a reset): each lock taken
-   *  without waiting and let go at once; none when the pool or its locks can't be read (no command of any engine runs then). */
+  /** Whether an account's lock is held by the reset this process asked for after its own command (`resetAskedHere`): the
+   *  generation that command used is still there and still marked used. Read stale (another generation), the entry goes. */
+  const ownResetHolds = (principal: string): boolean => {
+    const k = leaseKey(deps.leasesDir, principal);
+    const asked = resetAskedHere.get(k);
+    if (asked === undefined) return false;
+    const files = poolStateFiles(deps.leasesDir, principal);
+    const gen = (deps.readFile(files.gen) ?? "").trim();
+    if (gen !== asked) { resetAskedHere.delete(k); return false; }
+    return !isFreshGeneration(gen, deps.readFile(files.used));
+  };
+  /** The pool accounts locked now by a process other than this one: another engine's command, or a reset another engine
+   *  asked for (this process's own leases and bindings, `holdAccountHere`, and the resets it asked for itself, `ownResetHolds`,
+   *  are not: the reset ends every process of the account before it remakes it). Each lock taken without waiting and let go
+   *  at once; an account whose lock file can't be opened is skipped (nobody can lease it); none when the pool or its locks
+   *  can't be read (no command of any engine runs then). */
   const otherEngineHolds = (): string[] => {
     const got = install();
     if ("why" in got) return [];
@@ -1276,9 +1305,10 @@ export function winFencedSpawner(o: {
     const busy: string[] = [];
     for (const m of got.marker.members) {
       if (leasedHere.has(leaseKey(deps.leasesDir, m.principal))) continue;
-      const g = store.tryLock(poolLockPath(deps.leasesDir, m.principal));
-      if (g === null) busy.push(m.principal);
-      else { try { g.release(); } catch { /* freed with the handle */ } }
+      const g = lockWhy(store, poolLockPath(deps.leasesDir, m.principal));
+      if (g.guard !== null) { try { g.guard.release(); } catch { /* freed with the handle */ } continue; }
+      if (g.why === "unavailable" || ownResetHolds(m.principal)) continue;
+      busy.push(m.principal);
     }
     return busy;
   };
@@ -1324,8 +1354,8 @@ export function winFencedSpawner(o: {
         state.watch.defer(fresh);
         const unsaid = fresh.filter((f) => !state.toldWaiting.has(f.toLowerCase()));
         for (const f of unsaid) state.toldWaiting.add(f.toLowerCase());
-        if (unsaid.length > 0) console.error(`[win-fence] the new folders in the home (${named}) wait: ${busy.join(", ")} ${busy.length === 1 ? "is" : "are"} in use by another process (another MOSS home's command, or a reset)`);
-        return { listMs, stampMs: 0, note: unsaid.length === 0 ? null : `${unsaid.slice(0, 3).join(", ")}${unsaid.length > 3 ? ", …" : ""} ${unsaid.length === 1 ? "is" : "are"} new in your home and will be readable to commands once another MOSS on this computer has finished the command it is running` };
+        if (unsaid.length > 0) console.error(`[win-fence] the new folders in the home (${named}) wait: ${busy.join(", ")} ${busy.length === 1 ? "is" : "are"} in use by another process (another MOSS home's command, or a reset it asked for)`);
+        return { listMs, stampMs: 0, note: unsaid.length === 0 ? null : `${unsaid.slice(0, 3).join(", ")}${unsaid.length > 3 ? ", …" : ""} ${unsaid.length === 1 ? "is" : "are"} new in your home and will be readable to commands once another MOSS on this computer has finished with its sandbox accounts (a command it runs, or the clean-up after one)` };
       }
       if (!(await stampRunningFor(fresh))) return failed("a command already running couldn't be kept from what the fence holds inside them");
       const until = refreshAt + (deps.newFoldersRefreshMs ?? NEW_FOLDERS_REFRESH_MS);
@@ -1661,6 +1691,27 @@ export function winFencedSpawner(o: {
     })();
     return e.restoring;
   };
+  /** Rule 8d, after an ordinary command's reset was asked: what it registered for the refresh (`holdReadsForRefresh`) stays
+   *  until the account's generation is no longer the one it used (the reset ended every process of the account before it
+   *  remade it), the sandbox is removed, or the watch runs out. Lane WA's bindings let go of theirs the same way. */
+  const letGoAtRemade = (principal: string, usedGen: string, releases: readonly (() => void)[]): void => {
+    const k = leaseKey(deps.leasesDir, principal);
+    const files = poolStateFiles(deps.leasesDir, principal);
+    const until = Date.now() + (deps.resetWatchMs ?? 300_000);
+    const done = (remade: boolean): void => {
+      if (remade && resetAskedHere.get(k) === usedGen) resetAskedHere.delete(k);
+      for (const r of releases) { try { r(); } catch { /* each one alone */ } }
+    };
+    const look = (): void => {
+      const remade = (deps.readFile(files.gen) ?? "").trim() !== usedGen;
+      if (remade || "why" in install() || Date.now() >= until) { done(remade); return; }
+      const t = setTimeout(look, deps.resetPollMs ?? 1_000);
+      (t as { unref?: () => void }).unref?.();
+    };
+    if (usedGen === "") { done(true); return; }
+    const t = setTimeout(look, deps.resetPollMs ?? 1_000);
+    (t as { unref?: () => void }).unref?.();
+  };
   /** After an account's reset was asked: the moment its generation is remade (the reset ended every process of the account and checked that
    *  none remains before it wrote it) its stamps come off, if no command holds it by then (a new lease takes them off itself). */
   const restoreAfterReset = (principal: string): void => {
@@ -1791,6 +1842,8 @@ export function winFencedSpawner(o: {
       let flight: PlanInFlight | null = null;
       heldNow.add(lease.principal);
       const letGoHere = holdAccountHere(deps.leasesDir, lease.principal);
+      /** Rule 8d: lets go of the command's reads entry, at its account's remade generation (`letGoAtRemade`). */
+      let releaseReads: (() => void) | null = null;
       try {
         const drawn = r.sandbox !== undefined ? planFromSettings(r.sandbox) : planFromPolicy(fence, r.who.caller, r.cwd, { ...(o.bots ? { bots: o.bots() } : {}) });
         const session = r.who.caller.kind === "session" ? r.who.caller.sessionId : "shared";
@@ -1935,7 +1988,8 @@ export function winFencedSpawner(o: {
             r.signal?.addEventListener("abort", onAbort, { once: true });
           });
         }
-        /** Rule 8d: this command's reads, while it may read what a refresh grants (from its denies' draw to its end). */
+        /** Rule 8d: this command's reads, while it or a process it left may read what a refresh grants (from its denies' draw
+         *  until its account is remade). */
         let running: RunningReads | null = null;
         try {
           mark("grant");
@@ -1960,7 +2014,7 @@ export function winFencedSpawner(o: {
           // Rule 8d: registered BEFORE its denies are drawn from the disk, so a folder made after that draw and granted by
           // another command's refresh gets this command's denies stamped first (`stampRunningFor`).
           running = { denyRead: plan.denyRead, lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null) };
-          holdReadsForRefresh(running);
+          releaseReads = holdReadsForRefresh(running);
           const readWalk = existingDeniesOf(plan.denyRead);
           const denyRead = await perExecReadDenies(uniq([...readWalk.paths, ...stray.filter((x) => existsSync(x))]));
           // A root its caller checks by identity (`identityChecked`) is stamped with exactly what the caller recorded.
@@ -2105,8 +2159,6 @@ export function winFencedSpawner(o: {
           const ran = await runCommand({ ...r, env: minimalChildEnv() }, { shell: runShell, argv })
             .finally(() => { if (fenceWatch !== null) clearInterval(fenceWatch); });
           // A command ended from outside (a stop, a time limit) had its
-          // Rule 8d: no refresh stamps for it from here on. What one stamped stays with the account's standing stamps until its reset.
-          runningReads.delete(running);
           // launcher killed with its job, which never takes them off: its journal stays and the account is READ (and healed only if a deny
           // for it is found) at its next lease. Why a launcher is ever refused entering its folder (`cwd_unusable`, exit 27) is NOT
           // established: a leftover per-account deny was seen together with it in probes 1 and 4, but planting that deny does not make
@@ -2165,8 +2217,8 @@ export function winFencedSpawner(o: {
           }
           return notes.length === 0 ? result : { ...result, stderr: result.stderr + notes.join("") };
         } finally {
-          // Rule 8d: a command that never ran (or ended early) is no longer one a refresh stamps for.
-          if (running !== null) runningReads.delete(running);
+          // Rule 8d: the command's entry stays registered until its account is remade (`letGoAtRemade`, in the end below): a
+          // process of the account that outlived the command is still covered by its denies until the reset ends it.
           // The per-session claims end with the last command of this process (`heldGrants`); the persistent roots stay
           // (only a token carrying a root's capability SID writes there, and only a command whose sandbox names it). The account's STAMPS
           // stay (`restoreStanding`).
@@ -2182,7 +2234,11 @@ export function winFencedSpawner(o: {
         if (deferredForgets.size > 0) { const keys = [...deferredForgets]; void forgetBehind(keys, (line) => console.error(line)); }
         lease.release();
         heldNow.delete(lease.principal);
+        // Rule 8d: the generation this command used; its lock held while that is still the used one is the reset's (`ownResetHolds`).
+        const usedGen = (deps.readFile(poolStateFiles(deps.leasesDir, lease.principal).gen) ?? "").trim();
+        if (usedGen !== "") resetAskedHere.set(leaseKey(deps.leasesDir, lease.principal), usedGen);
         letGoHere();
+        letGoAtRemade(lease.principal, usedGen, releaseReads === null ? [] : [releaseReads]);
         if (runHome !== null) { try { rmSync(runHome, { recursive: true, force: true }); } catch { /* best effort: it is in the command's own temp */ } }
         // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM; it ends every process of the
         // account and checks that none remains before it writes the new generation). The account's stamps come off then.
