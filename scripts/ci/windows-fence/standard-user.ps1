@@ -8,7 +8,7 @@
 # "session0" (only the password startup task's pass) or "both". The workflow runs the two as parallel jobs: each pass is
 # 25-30 minutes on the shared runner, and together they outgrew one step's cap as tests were added.
 # -Part (the Session 0 pass only; the interactive pass always runs everything, and fails closed at the first launch):
-# "rows" (the four small files: no-placeholders, new-folders, automatic-level, win-path), "suite" (win-fenced.e2e.test.ts,
+# "rows" (the small files: no-placeholders, new-folders, automatic-level, win-path, read-rules), "suite" (win-fenced.e2e.test.ts,
 # the long one) or "all". The workflow runs "rows" and "suite" as two parallel jobs, each with its own runner, setup,
 # 5400 s task and removal: the one task that ran all of them ended at its limit (rows 229 + 837 + 812 + 871 s, then the
 # suite's 2661 s and more) while every row it had run passed. Each part prints its own total (the "[part]" line).
@@ -149,7 +149,10 @@ $e2eRows = @(
   # Lane PW: a fenced command's PATH and tools, and the write roots' should-fixes (run-later folders, links, forgets): facts
   # and proof rows, before the suite (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-path.e2e.test.ts",
-  "echo win-path=%ERRORLEVEL%"
+  "echo win-path=%ERRORLEVEL%",
+  # Lane PW2: the person's Read deny rules in a coding session's Bash (its own marker, never `exit=`).
+  "`"$bun`" test --timeout 1800000 test/fence/win-read-rules.e2e.test.ts",
+  "echo read-rules=%ERRORLEVEL%"
 )
 $e2eSuite = @(
   "`"$bun`" test --timeout 900000 test/fence/win-fenced.e2e.test.ts",
@@ -234,6 +237,7 @@ if ($Pass -ne "interactive") {
     if ($text -notmatch "no-placeholders=0") { throw "the home's no-placeholder rows failed as the standard user in Session 0 (win-no-placeholders.e2e.test.ts)" }
     if ($text -notmatch "new-folders=0") { throw "the new-folder rows failed as the standard user in Session 0 (win-new-folders.e2e.test.ts)" }
     if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
+    if ($text -notmatch "read-rules=0") { throw "the person's Read deny rules failed in a coding session's Bash as the standard user in Session 0 (win-read-rules.e2e.test.ts)" }
     if ($text -notmatch "win-path=0") { throw "the PATH and write-root rows failed as the standard user in Session 0 (win-path.e2e.test.ts)" }
   }
   Write-Output "the fenced suite passed as the standard user in Session 0 (part: $Part)"
