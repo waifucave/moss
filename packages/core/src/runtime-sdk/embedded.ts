@@ -214,9 +214,12 @@ export interface EmbeddedSessionHostDeps {
    *  start: a session whose own sandbox names one as a write root gets it opened in its host protection
    *  (`withWorkshopOpen`). Default none. */
   workshopFolders?: () => readonly string[];
-  /** The engine's live mount points, read at each policy (lane XC): each Worker's host protection names them as walk stops,
-   *  and a change is pushed to every live Worker (`refreshProtectedPaths`, called on `LiveMounts`' change). Default none. */
-  walkStops?: () => readonly string[];
+  /** The folders no walk of a session's file tools enters (lane XC), read at each policy with that session's write roots:
+   *  the engine's live mount points and every OTHER scratch folder's `home/` (condition 26: a Glob or Grep from above
+   *  never walks into another bot's live folders, one made after the session started included). Each Worker's host
+   *  protection names them as walk stops, and a change is pushed to every live Worker (`refreshProtectedPaths`, called
+   *  on `LiveMounts`' change and on a scratch folder made). Default none. */
+  walkStops?: (roots: readonly string[]) => readonly string[];
 }
 
 /** How often, while any Worker is live, the process-group ledger follows the Workers' reports (A-M1 review S2). */
@@ -333,7 +336,8 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     try { workshop = deps.workshopFolders?.() ?? []; } catch { workshop = []; } // the records can't be read: none opened
     const base = withWorkshopOpen(embeddedHostPathProtection(deps.home, 0), deps.home, roots, workshop);
     let stops: string[] = [];
-    try { stops = [...new Set(deps.walkStops?.() ?? [])].sort(); } catch { stops = []; } // a stop spares the walks, it never denies
+    // With the session's own write roots: a stop drawn per session (another scratch's `home/`) leaves its own out.
+    try { stops = [...new Set(deps.walkStops?.(roots) ?? [])].sort(); } catch { stops = []; } // a stop spares the walks, it never denies
     const paths = stops.length === 0 ? base : { ...base, walkStops: Object.freeze(stops) };
     const key = JSON.stringify([paths.denyReadPaths, paths.denyWritePaths, stops]);
     const last = policyKeys.get(sessionId);
