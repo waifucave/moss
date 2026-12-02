@@ -39,8 +39,9 @@ describe("the supervisor's filter and decisions", () => {
     expect(nrs).not.toContain(2); // no legacy open
     expect(nrs).not.toContain(257); // no x64 openat
     // symlinkat's linkpath is its third argument, under its second (the new dirfd).
-    expect(trapTable("x64")!.find((t) => t.nr === 266)).toMatchObject({ dirfd: 1, paths: [2] });
-    expect(trapTable("arm64")!.find((t) => t.nr === 36)).toMatchObject({ dirfd: 1, paths: [2] });
+    const symlinkat = (arch: string, nr: number) => { const e = trapTable(arch)!.find((t) => t.nr === nr); expect([arch, e !== undefined]).toEqual([arch, true]); return e!; };
+    expect(symlinkat("x64", 266)).toMatchObject({ dirfd: 1, paths: [2] });
+    expect(symlinkat("arm64", 36)).toMatchObject({ dirfd: 1, paths: [2] });
     expect(trapTable("ia32")).toBeNull();
   });
 
@@ -143,17 +144,25 @@ linuxOnly("the supervisor's walk and identity (Linux: real fds)", () => {
     expect(targetUmask(-1)).toBeNull();
   });
 
-  test("trap tables: legacy rename/renameat/link carry no flags word; renameat2/linkat do", () => {
-    const x64 = trapTable("x64")!;
-    expect(x64.find((t) => t.nr === 316)).toMatchObject({ flagsAt: 4 }); // renameat2
-    expect(x64.find((t) => t.nr === 265)).toMatchObject({ flagsAt: 4 }); // linkat
-    expect(x64.find((t) => t.nr === 264)?.flagsAt).toBeUndefined(); // renameat: no flags
-    expect(x64.find((t) => t.nr === 38)?.flagsAt).toBeUndefined(); // rename: no flags
-    expect(x64.find((t) => t.nr === 86)?.flagsAt).toBeUndefined(); // link: no flags
-    const arm = trapTable("arm64")!;
-    expect(arm.find((t) => t.nr === 382)).toMatchObject({ flagsAt: 4 }); // renameat2
-    expect(arm.find((t) => t.nr === 37)).toMatchObject({ flagsAt: 4 }); // linkat
-    expect(arm.find((t) => t.nr === 38)?.flagsAt).toBeUndefined(); // renameat: no flags
+  test("trap tables: legacy rename/renameat/link carry no flags word; renameat2/linkat do (every entry must be FOUND first: a wrong number is no entry)", () => {
+    const entry = (table: ReturnType<typeof trapTable>, nr: number, name: string) => {
+      const e = table!.find((t) => t.nr === nr);
+      expect([name, e !== undefined]).toEqual([name, true]);
+      return e!;
+    };
+    const x64 = trapTable("x64");
+    expect(entry(x64, 316, "x86-64 renameat2").flagsAt).toBe(4);
+    expect(entry(x64, 265, "x86-64 linkat").flagsAt).toBe(4);
+    expect(entry(x64, 264, "x86-64 renameat").flagsAt).toBeUndefined(); // no flags word
+    expect(entry(x64, 82, "x86-64 rename").flagsAt).toBeUndefined();
+    expect(entry(x64, 86, "x86-64 link").flagsAt).toBeUndefined();
+    const arm = trapTable("arm64");
+    expect(entry(arm, 276, "arm64 renameat2").flagsAt).toBe(4);
+    expect(entry(arm, 37, "arm64 linkat").flagsAt).toBe(4);
+    expect(entry(arm, 38, "arm64 renameat").flagsAt).toBeUndefined();
+    // The numbers that were wrong are no entries: 38 on x86-64 is setitimer, 382 on arm64 is 32-bit ARM's renameat2.
+    expect(x64!.find((t) => t.nr === 38)).toBeUndefined();
+    expect(arm!.find((t) => t.nr === 382)).toBeUndefined();
   });
 
   test("openParentDir resolves with the kernel: links refused, escapes pinned, identity stable", () => {
