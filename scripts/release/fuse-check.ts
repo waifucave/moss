@@ -50,11 +50,24 @@ export function wantedFuses(texts: readonly string[]): { want: Record<string, "o
 
 /** What a fuse state breaks, as names: every fuse the builder files set must read as set (the integrity one not on Linux), and the three
  *  that run foreign code are off whatever the files say. Empty when nothing is wrong. */
-export function fuseProblems(fuses: Record<string, string>, want: Record<string, "on" | "off">, platform: NodeJS.Platform): string[] {
+export function requiredFuses(want: Record<string, "on" | "off">, platform: NodeJS.Platform): Record<string, "on" | "off"> {
   const required: Record<string, "on" | "off"> = { ...want };
   for (const n of MUST_BE_OFF) required[n] = "off";
   if (platform === "linux") for (const n of NOT_ON_LINUX) delete required[n];
-  return Object.entries(required).filter(([n, state]) => fuses[n] !== state).map(([n, state]) => `${n} not ${state}`);
+  return required;
+}
+
+export function fuseProblems(fuses: Record<string, string>, want: Record<string, "on" | "off">, platform: NodeJS.Platform): string[] {
+  return Object.entries(requiredFuses(want, platform)).filter(([n, state]) => fuses[n] !== state).map(([n, state]) => `${n} not ${state}`);
+}
+
+/** The result line's fuses: every fuse the decision requires, in the wire's order, with the state read (from the same set `fuseProblems` uses),
+ *  and the ones a platform leaves out said so. */
+export function fuseWire(fuses: Record<string, string>, want: Record<string, "on" | "off">, platform: NodeJS.Platform): string {
+  const required = requiredFuses(want, platform);
+  const parts = NAMES.filter((n) => required[n] !== undefined).map((n) => `${n} ${fuses[n] ?? "unread"}`);
+  const left = NAMES.filter((n) => want[n] !== undefined && required[n] === undefined).map((n) => `${n} not required on ${platform === "linux" ? "Linux" : platform} (reads ${fuses[n] ?? "unread"})`);
+  return [...parts, ...left].join(", ");
 }
 const ALIVE_AFTER_MS = 3_000;
 const WATCH_MS = 8_000;
@@ -165,7 +178,7 @@ export async function fuseLine(label: string, target: string): Promise<{ ok: boo
   const asked = wantedFuses(BUILDER_FILES.map((f) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }));
   if ("error" in asked) return { ok: false, line: `${label}: ${target}: no (${asked.error})` };
   const on = fuseProblems(fuses, asked.want, process.platform);
-  const wire = `RunAsNode ${fuses.RunAsNode}, NodeOptions ${fuses.EnableNodeOptionsEnvironmentVariable}, CliInspect ${fuses.EnableNodeCliInspectArguments}, OnlyLoadAppFromAsar ${fuses.OnlyLoadAppFromAsar}`;
+  const wire = fuseWire(fuses, asked.want, process.platform);
   if (on.length > 0) return { ok: false, line: `${label}: ${target}: no (${on.join(", ")}; ${wire})` };
   if (process.platform !== "linux" && process.platform !== "win32") return { ok: true, line: `${label}: ${target}: yes (${wire}; not started on this system)` };
   const root = mkdtempSync(join(tmpdir(), "moss-fuse-check-"));

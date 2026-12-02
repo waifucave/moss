@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fuseProblems, readFuses, wantedFuses } from "./fuse-check";
+import { fuseProblems, fuseWire, readFuses, wantedFuses } from "./fuse-check";
 
 const S = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
 const wire = (version: number, states: string): Buffer => Buffer.concat([Buffer.from("junk"), Buffer.from(S), Buffer.from([version, states.length]), Buffer.from(states), Buffer.from("tail")]);
@@ -53,4 +53,21 @@ test("asar integrity off fails on macOS and Windows, and is no condition on Linu
 
 test("an unread (short) wire fails closed", () => {
   expect(fuseProblems(states("0"), asked.want, "linux").length).toBeGreaterThan(0);
+});
+
+test("the result line names every required fuse with its state, from the set the decision uses", () => {
+  const f = states(GOOD);
+  const mac = fuseWire(f, asked.want, "darwin");
+  for (const n of Object.keys(asked.want)) expect(mac).toContain(`${n} ${f[n]}`);
+  expect(mac).toContain("EnableEmbeddedAsarIntegrityValidation on");
+  const win = fuseWire(f, asked.want, "win32");
+  expect(win).toContain("EnableEmbeddedAsarIntegrityValidation on");
+  const lin = fuseWire(f, asked.want, "linux");
+  expect(lin).toContain("EnableEmbeddedAsarIntegrityValidation not required on Linux (reads on)");
+  expect(lin).toContain("OnlyLoadAppFromAsar on");
+  // a fuse the line shows is a fuse the decision judges: a wrong state in any shown fuse is a problem
+  for (const n of Object.keys(asked.want).filter((k) => k !== "EnableEmbeddedAsarIntegrityValidation")) {
+    const wrong = { ...f, [n]: f[n] === "on" ? "off" : "on" };
+    expect(fuseProblems(wrong, asked.want, "linux").length).toBeGreaterThan(0);
+  }
 });
