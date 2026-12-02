@@ -78,10 +78,14 @@ public struct CardView: View {
                 }
                 (card.options.count > 2 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                     ForEach(card.options) { option in
+                        // With two plain approvals the first ("Just this change") is the one filled button; the other approval is
+                        // outlined in the accent and the refusal is quiet: no two buttons look alike, and the narrow answer leads.
+                        let plain = card.options.filter { $0.kind == .approve && !$0.rememberAlways }
+                        let primary = plain.count > 1 && option.id == plain.first?.id
                         Button { onAnswer(option) } label: {
                             Text(Sealed.visible(option.label)).frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
+                        .modifier(CardButtonLook(filled: primary))
                         .tint(option.kind == .approve ? Theme.accent : Theme.subtle)
                         .controlSize(.regular)
                         .disabled(busy || !ready(option) || (option.kind == .approve && unopened > 0))
@@ -274,5 +278,13 @@ public struct CardsScreen: View {
         }
         .navigationTitle("Needs you")
         .task { model.start() }
+    }
+}
+
+/// The look of one card button: filled for the one primary approval of a card that has two plain approvals, outlined otherwise.
+private struct CardButtonLook: ViewModifier {
+    let filled: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if filled { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
     }
 }
