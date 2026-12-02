@@ -1585,8 +1585,11 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     writeFileSync(cmd, `@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "${loop}"\r\n`);
     const start = join(root, "start.ps1");
     writeFileSync(start, `$m = New-Object -ComObject MMC20.Application\r\n$m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7')\r\nStart-Sleep -Seconds 120\r\n`);
-    // Not compared: the explicit read-control entries (`:(OI)(CI)(Rc)`) srt-win's profile read grant puts on a folder under the person's profile when the NEXT engine's first command grants it. They name no pool account and stamp nothing (run 46757945733: they were the whole difference).
-    const acl = (): string => ps(`icacls '${root}'; icacls '${join(root, ".git", "hooks")}'`).replace(/\r/g, "").split("\n").map((l) => l.replace(/^.*?(?=\S+:\()/, "").trim()).filter((l) => l !== "" && !/sandbox-runtime-users|^S-1-0-/.test(l) && !/:\(OI\)\(CI\)\(Rc(,WDAC)?\)$/.test(l)).sort().join("\n"); // the persistent root grant (a group and a capability SID) stays after a command by design
+    // Not compared: the two explicit entries a persistent WRITE-ROOT grant puts on a root (srt-win's `persistent_aces`: `OWNER RIGHTS:(OI)(CI)(Rc)` and the real user's `(OI)(CI)(Rc,WDAC)`), here the live NEXT engine's own grant of its cwd,
+    // standing until that engine's stop (run 46757945733: they were the whole difference). Only those two trustees: the same mask on a pool account (WRITE_DAC is an escalation) still fails the comparison.
+    const person = `${process.env.USERDOMAIN ?? ""}\\${process.env.USERNAME ?? ""}`.toLowerCase();
+    const ownGrantPair = (l: string): boolean => { const m = /^(.*?):\(OI\)\(CI\)\(Rc(?:,WDAC)?\)$/.exec(l); return m !== null && (m[1] === "RIGHTS" || m[1]!.toLowerCase() === person); };
+    const acl = (): string => ps(`icacls '${root}'; icacls '${join(root, ".git", "hooks")}'`).replace(/\r/g, "").split("\n").map((l) => l.replace(/^.*?(?=\S+:\()/, "").trim()).filter((l) => l !== "" && !/sandbox-runtime-users|^S-1-0-/.test(l) && !ownGrantPair(l)).sort().join("\n"); // the persistent root grant (a group and a capability SID) stays after a command by design
     const survivors = (): string => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and $_.CommandLine -like '*${tag}*loop*' } | ForEach-Object { $_.Name + ':' + $_.ProcessId }`).replace(/\s+/g, " ");
     const aclBefore = acl();
     const childFile = join(import.meta.dir, "win-engine-child.ts");
