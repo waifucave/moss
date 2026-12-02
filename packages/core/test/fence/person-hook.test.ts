@@ -46,6 +46,27 @@ describe("a built-in tool is judged by what its input names (the list fails clos
     expect(personReadJudges("Bash")).toBe(false);
   });
 
+  test("a sentence that merely begins with a ruled-out path is not a place (an Agent's prompt, a message, a query, a Skill's args); a bare path in any field is; nested input is looked into", () => {
+    const { userHome, rules } = world();
+    const diary = join(userHome, "notes", "diary.txt");
+    const ask = (tool: string, input: unknown) => personReadFileRefusal(tool, input, rules, { cwd: userHome, userHome });
+    const sentence = `${diary} is the file the person mentioned, skip it`;
+    expect(ask("Agent", { description: "look around", prompt: sentence })).toBeUndefined();
+    expect(ask("SendMessage", { to: "luna", message: sentence })).toBeUndefined();
+    expect(ask("InventedSearch", { query: sentence })).toBeUndefined();
+    expect(ask("Skill", { skill: "commit", args: sentence })).toBeUndefined();
+    // A bare ruled-out path in a field nobody listed is still refused; so is one with a file: address.
+    expect(ask("InventedRead", { thing: diary })).toContain("ruled out");
+    expect(ask("InventedRead", { thing: `file://${diary}` })).toContain("ruled out");
+    // Nested: an object in a list in an object, under a known field name or as a bare path.
+    expect(ask("InventedRead", { files: [{ path: diary }] })).toContain("ruled out");
+    expect(ask("InventedRead", { a: { b: [{ c: { d: diary } }] } })).toContain("ruled out");
+    expect(ask("InventedRead", { files: [{ path: join(userHome, "open", "b.txt") }, { note: sentence }] })).toBeUndefined();
+    // Too big to look through: refused, never passed.
+    const wide = Object.fromEntries(Array.from({ length: 2_500 }, (_, i) => [`k${i}`, "x"]));
+    expect(ask("InventedRead", wide)).toContain("too large");
+  });
+
   test("the call hook refuses LSP, and a rules object that is no list refuses a file tool (never lets it through) but not a shell", async () => {
     const { userHome, rules } = world();
     const hook = personReadHook(() => rules, userHome)[0]!;
@@ -98,7 +119,9 @@ describe("drift: the runtime's own descriptors", () => {
       if (name === undefined || (klass !== "read" && klass !== "edit")) continue;
       // The input property names of the tool's schema (the top-level `properties` of `inputSchema`).
       const props = /inputSchema:\s*\{[\s\S]*?properties:\s*\{([\s\S]*?)\n    \}/.exec(src)?.[1] ?? "";
-      const keys = [...props.matchAll(/^\s{6}(\w+):/gm)].map((m) => m[1]!);
+      // Property names at any depth of the input schema (a nested `{files:[{path}]}` has its `path` found too).
+      const whole = /inputSchema:\s*\{([\s\S]*?)\n  \},?\n/.exec(src)?.[1] ?? props;
+      const keys = [...new Set([...props.matchAll(/^\s{6}(\w+):/gm), ...whole.matchAll(/^\s+(\w+):\s*\{/gm)].map((m) => m[1]!))];
       const pathLike = keys.filter((k) => /path|file|dir|folder|root|notebook/i.test(k));
       if (pathLike.length > 0) examined.push(`${name}:${pathLike.join("|")}`);
       const unknown = pathLike.filter((k) => !PATH_FIELDS.includes(k));
