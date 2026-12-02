@@ -32,8 +32,10 @@ export const PER_COMMAND_RUNTIME_MIN = "0.0.101";
 export const MOUNT_WRITES_RUNTIME_MIN = "0.0.102";
 
 /** Why a live folder's point stayed closed to a granted command's writes: the runtime's `WriteNotReopenedCode`
- *  (0.0.102), and the engine's own `runtime` (below `MOUNT_WRITES_RUNTIME_MIN`). */
-export type WriteClosedCode = "runtime" | "denied-path-itself" | "floor" | "unnamed-deny" | "protected" | "pattern" | "link" | "missing";
+ *  (0.0.102), and the engine's own `runtime` (below `MOUNT_WRITES_RUNTIME_MIN`) and `deny-around` (a plain deny in the
+ *  DRAWN settings around the point, other than the own `home/` literal: the engine cannot know whose it is from its own
+ *  draw, so its line names no cause; the runtime's structured `floor` is what names settings). */
+export type WriteClosedCode = "runtime" | "deny-around" | "denied-path-itself" | "floor" | "unnamed-deny" | "protected" | "pattern" | "link" | "missing";
 
 /** The bot's one line for a point a granted command can't write through, BY ITS CODE (never by the runtime's text). */
 export function writeClosedLine(computer: string, code: WriteClosedCode): string {
@@ -41,6 +43,7 @@ export function writeClosedLine(computer: string, code: WriteClosedCode): string
   const way = `Change files there with \`cd ${where}/…\` (the command then runs on ${computer}) or the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths).`;
   switch (code) {
     case "runtime": return `${where} was read-only to this command although it may write there: this computer's agent runtime can't open a live folder for writing yet. ${way}`;
+    case "deny-around": return `${where} was read-only to this command: a deny around this folder keeps it read-only, and MOSS never lifts one. ${way}`;
     case "floor": return `${where} was read-only to this command: your settings deny writes there (a deny of yours, a permission rule or the managed policy covers it), and MOSS never lifts one. ${way}`;
     case "missing": return `${where} was read-only to this command: the live folder wasn't there when the command started. The next command tries again.`;
     case "protected": return `${where} was read-only to this command: it lies in a place this computer's sandbox always protects. ${way}`;
@@ -113,7 +116,7 @@ export function withWritesThrough(fs: Fs, o: { scratch: string; points: readonly
     // ONLY the own `home/` literal is ever named: it is the one plain deny MOSS draws around a point (the row over the
     // real drawn settings pins it). Any other plain deny around it is the person's or the policy's (one that reached
     // the drawn settings), and MOSS never lifts it: the point stays closed and the bot is told so.
-    if (denyWrite.some((d) => !GLOB.test(d) && d !== ownHome && strictlyWithin(point, d))) { closed.push({ computer, code: "floor" }); continue; }
+    if (denyWrite.some((d) => !GLOB.test(d) && d !== ownHome && strictlyWithin(point, d))) { closed.push({ computer, code: "deny-around" }); continue; }
     open.push(point);
   }
   if (open.length === 0) return { fs, closed };
