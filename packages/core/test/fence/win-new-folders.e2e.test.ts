@@ -27,7 +27,7 @@ import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { WATCHED_FOLDERS } from "../../src/fence/win-new-folders";
-import { MOSS_HOME_ITEMS, mossHomesRegistryDirWin, mossHomesRegistryFile, protectHomeFilesWin, protectHomeItemsWin } from "../../src/fence/win-home-registry";
+import { homeItemsNoticesWin, MOSS_HOME_ITEMS, mossHomesRegistryDirWin, mossHomesRegistryFile, protectHomeFilesWin, protectHomeItemsWin } from "../../src/fence/win-home-registry";
 import { ownerOnlyProblemOfSddl, sddlOf } from "../../src/platform/win-acl";
 import { updateSdkGlobalConfig, updateSdkSettings } from "../../src/sdk-files";
 import { recordPutAway } from "../../src/fence/quarantine-log";
@@ -346,7 +346,7 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     rmSync(b, { recursive: true, force: true });
   }, 1_800_000);
 
-  test("layer 1 never follows a link: a junction at run and a hard link at a secrets name keep their targets' lists, and each is said", async () => {
+  test("layer 1 never follows a link: a junction at run keeps its target's list and is said (to the person too); a secrets file with a second name is locked under both", async () => {
     const b = homeB("b5");
     const target = join(process.env.SystemDrive ?? "C:", `\\nf-target-${tag}`);
     rmSync(b, { recursive: true, force: true });
@@ -356,14 +356,58 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     mkdirSync(b, { recursive: true });
     symlinkSync(join(target, "dir"), join(b, "run"), "junction");
     linkSync(join(target, "file.txt"), join(b, "secrets.enc"));
-    const before = [icaclsOf(join(target, "dir")), icaclsOf(join(target, "file.txt"))];
+    const before = icaclsOf(join(target, "dir"));
     const report = protectHomeItemsWin(b, { userSid: currentUserSid() });
-    const after = [icaclsOf(join(target, "dir")), icaclsOf(join(target, "file.txt"))];
-    say("a junction at run, a hard link at secrets.enc", after[0] === before[0] && after[1] === before[1] ? "targets' lists unchanged" : "a target's list CHANGED", report.skipped.map((x) => `${x.path}: ${x.why}`).join(" ; "));
+    const after = icaclsOf(join(target, "dir"));
+    const own = (p: string) => { const sddl = sddlOf(p); const sid = currentUserSid(); return sddl !== null && sid !== null && /D:P/.test(sddl) && ownerOnlyProblemOfSddl(sddl, sid) === null; };
+    const notices = await homeItemsNoticesWin(b);
+    say("a junction at run, a second name at secrets.enc", after === before ? "the junction's target unchanged" : "the junction's target CHANGED", `secrets.enc ${own(join(b, "secrets.enc")) ? "the person's alone" : "NOT locked"}, its other name ${own(join(target, "file.txt")) ? "the person's alone" : "NOT locked"}; notices: ${notices.map((n) => n.text).join(" ; ")}`);
     expect(after).toEqual(before);
-    expect(report.skipped.map((x) => x.path).sort()).toEqual([join(b, "run"), join(b, "secrets.enc")].sort());
+    expect(report.links).toEqual([join(b, "run")]);
+    expect(report.manyNames.map((m) => m.path)).toEqual([join(b, "secrets.enc")]);
+    expect([own(join(b, "secrets.enc")), own(join(target, "file.txt"))]).toEqual([true, true]);
+    expect(notices.some((n) => n.kind === "home-item-link" && n.text.includes(join(b, "run")))).toBe(true);
     rmSync(b, { recursive: true, force: true });
     rmSync(target, { recursive: true, force: true });
+  }, 1_800_000);
+
+  test("the folders' first lock is off the start's path: its time on 20,000 files; a browser's own entry on its profile; a second start walks nothing", async () => {
+    const b = homeB("b7");
+    rmSync(b, { recursive: true, force: true });
+    mkdirSync(join(b, "plugin-data", "nf"), { recursive: true });
+    for (let i = 0; i < 20_000; i++) writeFileSync(join(b, "plugin-data", "nf", `f${i}.txt`), "x");
+    // The browser: Edge as the person (as the headless browser runs), its profile inside the home's browser folder.
+    const profile = join(b, "browser", "profiles", "nf");
+    mkdirSync(profile, { recursive: true });
+    const edge = [join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Microsoft", "Edge", "Application", "msedge.exe"), join(process.env.ProgramFiles ?? "C:\\Program Files", "Microsoft", "Edge", "Application", "msedge.exe")].find((x) => existsSync(x));
+    if (edge !== undefined) {
+      const p = Bun.spawn([edge, "--headless=new", `--user-data-dir=${profile}`, "--no-first-run", "--dump-dom", "about:blank"], { stdout: "ignore", stderr: "ignore" });
+      await Promise.race([p.exited, Bun.sleep(60_000)]);
+      try { p.kill(); } catch { /* ended */ }
+    }
+    const explicitOn = (path: string) => { const sddl = sddlOf(path) ?? ""; return [...sddl.matchAll(/\(A;([^;)]*);[^)]*\)/g)].filter((m) => !m[1]!.includes("ID")).length; };
+    say("Edge's own entries on its profile", edge === undefined ? "Edge not found" : `profile: ${explicitOn(profile)} explicit allow entr${explicitOn(profile) === 1 ? "y" : "ies"}; browser: ${explicitOn(join(b, "browser"))}`, icaclsOf(profile));
+    const counted = (): { syncN: () => number; asyncN: () => number; deps: Parameters<typeof protectHomeItemsWin>[1] } => {
+      let s = 0, a = 0;
+      return { syncN: () => s, asyncN: () => a, deps: {
+        userSid: currentUserSid(),
+        run: (argv) => { s++; return spawnSync(argv[0]!, argv.slice(1), { stdio: "ignore" }).status ?? 1; },
+        runAsync: async (argv) => { a++; return Bun.spawn([...argv], { stdout: "ignore", stderr: "ignore" }).exited; },
+      } };
+    };
+    const first = counted();
+    const t0 = Date.now();
+    const r1 = protectHomeItemsWin(b, first.deps, { make: true, foldersInBackground: true });
+    const onPath = Date.now() - t0;
+    const bad1 = await r1.folders;
+    const all = Date.now() - t0;
+    const second = counted();
+    const r2 = protectHomeItemsWin(b, second.deps, { make: true, foldersInBackground: true });
+    await r2.folders;
+    say("the folders' first lock (20,000 files in plugin-data)", `${onPath} ms on the start's path, ${all} ms in all`, `${first.syncN()} at once, ${first.asyncN()} behind; failed ${bad1?.join(", ") || "none"}; the second start: ${second.syncN() + second.asyncN()} icacls`);
+    expect(bad1).toEqual([]);
+    expect(second.syncN() + second.asyncN()).toBe(0);
+    rmSync(b, { recursive: true, force: true });
   }, 1_800_000);
 
   test("the file items made after a start: the SDK's settings and config copy written with their own list, the put-away record born with one, the runtime's own write put back", async () => {
