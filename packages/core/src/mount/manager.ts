@@ -37,6 +37,7 @@ import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { pathKey } from "../fence/fold";
 import type { LiveMounts } from "../fence/live-mounts";
+import { validWalkStop } from "../runtime-sdk/embedded-path-protection";
 
 /** How this computer can have a live folder now, or why it can't. Read at each use (a helper installed later counts). */
 export type MountSupport = { scope: "session" | "command" } | { none: string };
@@ -606,6 +607,9 @@ export class MountManager implements SessionMounts {
     }
     const home = join(base, "home");
     const point = join(home, computer);
+    // The point is named to the agent runtime as a walk stop while it is live (`HostCodeProtection.walkStops`), and the runtime takes a
+    // stop only as a literal, canonical path: one with a pattern character in it can't be named, so nothing is mounted there.
+    if (!validWalkStop(point)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the computer, or the folder it sits in, and the live folder comes back` };
     const parts: [string, string, boolean][] = [[home, "home/ in your scratch folder", false]];
     if (mode !== "above") parts.push([point, `home/${computer} in your scratch folder`, mode === "make"]);
     for (const [path, shown, mustBeEmpty] of parts) {

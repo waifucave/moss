@@ -1,5 +1,5 @@
 import { readdirSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { canonicalizeForWrite, resolveLeafSymlinks } from "../agent/paths";
 import { escapeSandboxGlobPath } from "./host";
 import { homeFenceFor } from "./home-fence";
@@ -15,6 +15,18 @@ export interface EmbeddedHostPathProtection {
    *  the mount table shows a mount there). Sent only when there is one, so an older runtime never sees the field. */
   walkStops?: readonly string[];
 }
+/** The most walk stops one policy names (the runtime refuses a list of more than 4096 paths, and a session can't start on a
+ *  refused policy): the live mount points come first and are kept, the other scratch folders' `home/` fill what is left. */
+export const WALK_STOPS_MAX = 2048;
+
+/** Whether the agent runtime takes `path` as a walk stop (`copyHostCodeProtection`, 0.0.98+): an absolute, canonical,
+ *  literal path (no glob character, no trailing slash, nothing a `normalize` or `resolve` would change). It refuses the WHOLE
+ *  policy over one that isn't, so every stop the engine names is checked here first. */
+export function validWalkStop(path: string): boolean {
+  return typeof path === "string" && isAbsolute(path) && path !== "/" && path.length <= 8192 && !/[\0\r\n]/.test(path) && normalize(path) === path
+    && !/[*?[\]{}]/.test(path) && !path.endsWith("/") && resolve(path) === path;
+}
+
 export interface EmbeddedProtectionCoverage {
   fileTools: readonly string[];
   ordinarySandboxPathChecks: boolean;
