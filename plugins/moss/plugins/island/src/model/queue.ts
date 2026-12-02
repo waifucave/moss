@@ -97,6 +97,14 @@ export class IslandQueue {
     if (next > cur.compactAt) this.current = { ...cur, compactAt: next };
   }
 
+  /** The card on top is shown for the first time (a card whose frames arrive late is held back until they are whole): its untouched time starts now, not when it arrived, so it never folds before a
+   *  person could have seen it. Only the card on top, and only one that folds by itself; a card the person is holding keeps its wait (`graceAfterRelease`). */
+  startClock(id: string, now: number): void {
+    const cur = this.current;
+    if (!cur || cur.id !== id || cur.compactAt === null) return;
+    this.current = { ...cur, compactAt: now + (cur.holdFor ?? IslandQueue.selfCompactAfter) };
+  }
+
   private place(next: QueueEntry): void {
     if (!next.selfCompacts && this.inLine.length > 0) {
       this.inLine.push(next);
