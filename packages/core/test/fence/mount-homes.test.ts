@@ -121,4 +121,25 @@ describe("each scratch's home/ in every profile", () => {
       for (const w of [own, bots, botless, join(moss, "scratch", "sol", "home")]) expect(bot.denyWrite).toContain(w);
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
+
+  darwinTest("condition 26: a caller WITHOUT open access has no own scratch in its policy (only a bot caller owns one, and every bot caller has open access), so it keeps BOTH patterns for reads and a scratch made later is denied to it; the window is a bot's alone", () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-homes-nonopen-")));
+    try {
+      const moss = join(home, ".moss");
+      for (const d of ["luna", "_/c1"]) mkdirSync(join(moss, "scratch", d), { recursive: true });
+      const fence = new MossFence({ os: "macos", home, mossHome: moss, temp: join(home, "tmp") });
+      const policy = fence.policy({ sessionId: "c1" } as never);
+      expect(policy.ownScratch).toBeUndefined();
+      expect(policy.botAccess).toBeUndefined();
+      const s = sandboxSettingsOf(policy, moss).filesystem!;
+      for (const g of mountHomePatterns(moss, "macos")) {
+        expect(s.denyRead).toContain(g);
+        expect(s.denyWrite).toContain(g);
+      }
+      // A bot caller: an own scratch AND open access, always together.
+      const bot = fence.policy({ sessionId: "s1", memoryOf: "luna" } as never);
+      expect(bot.ownScratch).toBeDefined();
+      expect(bot.botAccess).toBeDefined();
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
 });
