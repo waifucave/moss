@@ -7,6 +7,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HookJSONOutput, UserPromptSubmitHookInput } from "@waifucave/clover-agent-sdk";
 import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service";
 import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, type BotDriverDeps, type IncarnationLife } from "../../../src/runtime-sdk/turn-loop/driver";
@@ -30,18 +31,18 @@ function driver() {
   return { d, asked };
 }
 
-const start = { hook_event_name: "UserPromptSubmit", prompt: "hello", session_id: "x", transcript_path: "", cwd: "/" };
-const ENDED = { decision: "block", reason: "The session ended while the bots were paused." };
+const start: UserPromptSubmitHookInput = { hook_event_name: "UserPromptSubmit", prompt: "hello", session_id: "x", transcript_path: "", cwd: "/" };
+const ENDED: HookJSONOutput = { decision: "block", reason: "The session ended while the bots were paused." };
 
-const REOPENED = { decision: "block", reason: "The bot's runtime restarted while the bots were paused; this is kept for the next turn." };
+const REOPENED: HookJSONOutput = { decision: "block", reason: "The bot's runtime restarted while the bots were paused; this is kept for the next turn." };
 
 test("a turn start reached while the runtime's close (the session's end) is under way, or after it completed, is refused at once: blocked, the pause never asked, nothing carried", async () => {
   const { d, asked } = driver();
   const life: IncarnationLife = { closing: "end" };
   const hook = d.promptHoldForTest(life).hooks[0]!;
   // During the close (and, as `closing` is never cleared, after it): at once, no wait on the pause.
-  expect(await hook(start as never, "t1", { signal: new AbortController().signal })).toEqual(ENDED);
-  expect(await hook(start as never, "t2", { signal: new AbortController().signal })).toEqual(ENDED);
+  expect(await hook(start, "t1", { signal: new AbortController().signal })).toEqual(ENDED);
+  expect(await hook(start, "t2", { signal: new AbortController().signal })).toEqual(ENDED);
   expect(asked).toHaveLength(0);
   expect(d.carriedForTest()).toEqual([]);
 });
@@ -50,7 +51,7 @@ test("a REOPEN (the session goes on): the start is refused all the same (paused:
   const { d, asked } = driver();
   const life: IncarnationLife = { closing: "reopen" };
   const hook = d.promptHoldForTest(life).hooks[0]!;
-  expect(await hook(start as never, "t1", { signal: new AbortController().signal })).toEqual(REOPENED);
+  expect(await hook(start, "t1", { signal: new AbortController().signal })).toEqual(REOPENED);
   expect(asked).toHaveLength(0);
   expect(d.carriedForTest()).toEqual(["hello"]);
 });
@@ -60,7 +61,7 @@ test("a hold made BEFORE the close is let go by it: refused, and on a reopen car
     const { d, asked } = driver();
     const life: IncarnationLife = { closing: false };
     const hook = d.promptHoldForTest(life).hooks[0]!;
-    const p = hook(start as never, "t1", { signal: new AbortController().signal });
+    const p = hook(start, "t1", { signal: new AbortController().signal });
     await Bun.sleep(20);
     expect(asked).toHaveLength(1); // held
     d.closeHoldsForTest(life, kind);
@@ -75,7 +76,7 @@ test("control: the same start on a runtime that isn't closing is held by the pau
   const hook = d.promptHoldForTest(life).hooks[0]!;
   const ac = new AbortController();
   let settled = false;
-  const p = hook(start as never, "t1", { signal: ac.signal }).then((r) => { settled = true; return r; });
+  const p = hook(start, "t1", { signal: ac.signal }).then((r) => { settled = true; return r; });
   await Bun.sleep(50);
   expect(settled).toBe(false);
   expect(asked).toHaveLength(1); // the pause was asked: it holds
