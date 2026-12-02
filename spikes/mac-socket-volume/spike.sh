@@ -48,6 +48,21 @@ for fs in "HFS+" "APFS" "Case-sensitive APFS" "Case-sensitive HFS+"; do
   say "smallest.$tag" "${smallest:-none up to 128m}"
 done
 
+# ---------------------------------------------------------------- 1b. below 1 MB: the real smallest size that works (create, attach, a file written), per filesystem
+for fs in "HFS+" "APFS" "Case-sensitive APFS" "Case-sensitive HFS+"; do
+  tag=$(echo "$fs" | tr -c 'A-Za-z0-9\n' '_')
+  for size in 64k 128k 192k 256k 384k 512k 768k; do
+    img="$W/s-$tag-$size.sparseimage"; rm -f "$img"; mp="$W/smp-$tag-$size"; mkdir -p "$mp"; chmod 700 "$mp"
+    out=$(to 60 hdiutil create -quiet -size $size -type SPARSE -fs "$fs" -volname spike "$img" 2>&1); crc=$?
+    if [ $crc -ne 0 ] || [ ! -f "$img" ]; then say "tiny.$tag.$size" "create FAILED rc=$crc $(echo "$out" | head -c 100 | tr '\n' ' ')"; rm -f "$img"; continue; fi
+    aout=$(to 60 hdiutil attach -nobrowse -owners on -mountpoint "$mp" "$img" 2>&1); arc=$?
+    if [ $arc -ne 0 ]; then say "tiny.$tag.$size" "create ok, attach FAILED rc=$arc $(echo "$aout" | head -c 100 | tr '\n' ' ')"; rm -f "$img"; continue; fi
+    w=$( (cd "$mp" && echo hi > f 2>&1 && cat f) 2>&1 | head -c 60 | tr '\n' ' ')
+    say "tiny.$tag.$size" "ok; free=$(df -k "$mp" | tail -1 | awk '{print $4}')KiB; write-a-file=[$w]"
+    to 60 hdiutil detach "$mp" >/dev/null 2>&1; rm -f "$img"
+  done
+done
+
 # ---------------------------------------------------------------- 2. the working volume (the engine's bot-socket volume)
 IMG="$ENGINE/bot-sockets.sparseimage"; MP="$W/mp"; mkdir -p "$MP"; chmod 700 "$MP"
 to 60 hdiutil create -quiet -size 16m -type SPARSE -fs "HFS+" -volname moss-sockets "$IMG" >/dev/null 2>&1; say work.create "rc=$? file=$(stat -f %z "$IMG" 2>/dev/null)B"
@@ -125,6 +140,19 @@ for dom in "gui/$(id -u)" "user/$(id -u)"; do
 done
 # the same with the window server out of reach: a clean environment, no controlling terminal
 say nowindow.env-i "$(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/bash -c "hdiutil create -quiet -size 8m -type SPARSE -fs HFS+ -volname ei '$W/ei.sparseimage' && mkdir -p '$W/eimp' && hdiutil attach -nobrowse -owners on -mountpoint '$W/eimp' '$W/ei.sparseimage' >/dev/null && echo attached && hdiutil detach '$W/eimp' >/dev/null && echo detached" </dev/null 2>&1 | tr '\n' ' ' | head -c 250)"
+# the nearest things to "no window session": launchctl asuser (as root, which the product does not have: labelled), over ssh localhost
+cat > "$W/asuser.sh" <<'EOS'
+#!/bin/bash
+D="$1"; mkdir -p "$D/mp"; chmod 700 "$D/mp"
+hdiutil create -quiet -size 8m -type SPARSE -fs HFS+ -volname au "$D/i.sparseimage" || { echo "create rc=$?"; exit 0; }
+out=$(hdiutil attach -nobrowse -owners on -mountpoint "$D/mp" "$D/i.sparseimage" 2>&1); echo "attach rc=$? mounted=$(mount | grep -c " on $D/mp (") out=[$(echo "$out" | head -c 120 | tr '\n' ' ')]"
+hdiutil detach "$D/mp" >/dev/null 2>&1; echo "detach mounted-after=$(mount | grep -c " on $D/mp (")"
+EOS
+chmod +x "$W/asuser.sh"; mkdir -p "$W/au1" "$W/au2" "$W/ssh1"
+say asuser.no-sudo "$(to 60 launchctl asuser "$(id -u)" "$W/asuser.sh" "$W/au1" 2>&1 | head -c 300 | tr '\n' '|')"
+say WITHSUDO.asuser "(root, which the product has not) $(to 90 sudo -n launchctl asuser "$(id -u)" sudo -n -u "$(id -un)" "$W/asuser.sh" "$W/au2" 2>&1 | head -c 300 | tr '\n' '|')"
+say ssh.sshd "remote login listening on 22: $(nc -z -G 2 127.0.0.1 22 >/dev/null 2>&1 && echo yes || echo no); keys: $(ls ~/.ssh 2>/dev/null | tr '\n' ' ')"
+say ssh.attach "$(to 60 ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=5 "$(id -un)@localhost" "$W/asuser.sh" "$W/ssh1" 2>&1 | head -c 300 | tr '\n' '|')"
 rm -f "$W/ei.sparseimage"
 
 # ---------------------------------------------------------------- 7. a RAM-backed image: attach -nomount ram://, then a filesystem on it
