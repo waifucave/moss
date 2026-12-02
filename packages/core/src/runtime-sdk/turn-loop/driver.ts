@@ -256,8 +256,8 @@ export interface BotDriverDeps {
   commandSandbox?: (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) => { sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>; end(reason: string): void } | undefined;
   /** Linux: the session's ONE private network namespace for its commands' loopback (`fence/session-network.ts`, the owner's decision of
    *  2 December 2026): a command's server is reached by the next command of the session. Its launcher goes into the runtime's sandbox
-   *  only when the session's settings carry `network.allowLocalBinding` and this is a bot's own session. Undefined: each command keeps a
-   *  network namespace of its own, as before. */
+   *  for every session this driver runs (a bot's conversation and its side threads). Undefined (no bubblewrap or `nsenter`, another
+   *  system, an older runtime): each command keeps a network namespace of its own, as before. */
   localNetwork?: { open(session: string): Promise<{ readonly launcher: unknown } | undefined>; close(session: string): void };
   /** macOS: the process holder (`EmbeddedSessionDeps.processHolder`); default, the one beside the daemon. */
   processHolder?: string;
@@ -1603,8 +1603,8 @@ export class BotSessionDriver implements SessionDriver {
       ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
       : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome());
     // Linux: the session's one private network namespace, joined by an outer stage before each command's bubblewrap (the same one at every
-    // reopen: it lives with the driver). Only for settings that ask for local ports; none made leaves the settings as they are.
-    const joined = runtimeSandbox.network?.allowLocalBinding === true ? await this.#d.localNetwork?.open(ctx.sessionId) : undefined;
+    // reopen: it lives with the driver). None made leaves the settings as they are.
+    const joined = await this.#d.localNetwork?.open(ctx.sessionId);
     const sandboxWithPorts = joined === undefined ? runtimeSandbox : { ...runtimeSandbox, launcher: joined.launcher as NonNullable<SandboxSettingsConfig["launcher"]> };
     // Lane XC: the shell's per-command sandbox, where this computer hands a command its mounts (dormant until then: the
     // daemon gives none). Each answer starts from a fresh copy of these settings (the runtime ends each by its object).

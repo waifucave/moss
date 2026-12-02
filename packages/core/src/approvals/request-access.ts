@@ -192,7 +192,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
     name: REQUEST_ACCESS_TOOL,
     description: [
       "Ask the user to let your shell commands (Bash) write to a folder. Your commands run in a sandbox that limits the",
-      "folders they write to and reaches no network beyond this computer's own localhost ports (macOS and Linux). When one fails because it can't write somewhere (\"Operation not",
+      "folders they write to and reaches no network. When one fails because it can't write somewhere (\"Operation not",
       "permitted\", \"Read-only file system\"), ask here with the folder and why. When it's granted your turn goes on at",
       "once with a note saying so: run the command again then. Sensitive folders (dot-folders, ~/Library, .git, folders on",
       "the PATH, outside the home) are never given to shell commands; use Write and Edit there, which ask when they need",

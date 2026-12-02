@@ -1,5 +1,5 @@
 // Linux: ONE private network namespace per bot SESSION, for its shell commands' loopback (the owner's decision of 2 December 2026:
-// local ports are open to every bot's commands, no card, no setting). The runtime makes a network namespace for each command, so
+// a bot's commands may use localhost ports, no card, no setting). The runtime makes a network namespace for each command, so
 // a server one command started could not be reached by the next. This holds one for the session instead:
 //   * a holder: one bubblewrap with its own user and network namespaces (`--unshare-user --unshare-net`: bubblewrap brings `lo`
 //     up in it, and there is no other interface), running a shell that writes its own pid and waits. The holder lives as long

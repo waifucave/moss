@@ -56,7 +56,7 @@ export function hostShellHeldFolders(os: Os, userHome: string): readonly string[
  *  write roots are its policy's (temp: `botChildPolicy`), never wider than the bot's at that level. */
 export function botChildSandboxSettings(policy: SandboxPolicy, o: BotChildHomes & { root: string; level: Level | undefined }): SandboxSettingsConfig {
   return botSandboxSettings(policy, {
-    mossHome: o.mossHome, userHome: o.userHome, level: o.level, ownFolders: [o.root], localPorts: true,
+    mossHome: o.mossHome, userHome: o.userHome, level: o.level, ownFolders: [o.root],
     pathFolders: (o.pathFolders ?? (() => hostShellHeldFolders(o.os, o.userHome)))(),
     ...(o.os === "windows" ? { windows: true } : {}),
   });

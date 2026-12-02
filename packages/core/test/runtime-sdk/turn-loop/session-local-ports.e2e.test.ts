@@ -1,6 +1,6 @@
-// The session's own network namespace reaches the runtime (Linux): a bot session whose sandbox asks for local ports hands the runtime
-// the launcher its `SessionNetworks` made, once per session whatever the reopens, and ends it with the session; a sandbox that doesn't
-// ask, and a computer that can't make one, leave the settings as they were. Measured at the runtime's `query` (`Options.sandbox`).
+// The session's own network namespace reaches the runtime (Linux): a bot session hands the runtime the launcher its `SessionNetworks`
+// made, once per session whatever the reopens, and ends it with the session; a driver given none, and a computer that can't make one,
+// leave the settings as they were. Measured at the runtime's `query` (`Options.sandbox`).
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,22 +43,20 @@ describeWithEmbeddedRuntime("a bot session's network namespace, as the runtime r
     return { seen };
   }
 
-  test("a sandbox that asks for local ports gets the session's launcher; the session's end closes its namespace once", async () => {
+  test("a session gets the launcher its namespace made, and the session's end closes the namespace once", async () => {
     const calls: string[] = [];
-    const { seen } = await run(() => ({ network: { allowLocalBinding: true } }), { open: async (s) => { calls.push(`open ${s}`); return { launcher: LAUNCHER }; }, close: (s) => { calls.push(`close ${s}`); } });
-    console.log(`[local-ports] the runtime's sandbox: network=${JSON.stringify(seen[0]?.network)} launcher=${JSON.stringify(seen[0]?.launcher)}; calls: ${calls.join(", ")}`);
+    const { seen } = await run(() => ({}), { open: async (s) => { calls.push(`open ${s}`); return { launcher: LAUNCHER }; }, close: (s) => { calls.push(`close ${s}`); } });
+    console.log(`[local-ports] the runtime's sandbox: launcher=${JSON.stringify(seen[0]?.launcher)}; calls: ${calls.join(", ")}`);
     expect(seen[0]?.launcher).toEqual(LAUNCHER as never);
-    expect(seen[0]?.network?.allowLocalBinding).toBe(true);
+    expect(seen[0]?.network).toBeUndefined();
     expect(calls).toEqual(["open b_luna", "close b_luna"]);
   }, 60_000);
 
-  test("a sandbox that does not ask, and a computer that makes no namespace, leave the settings without a launcher", async () => {
-    const calls: string[] = [];
-    const none = await run(() => ({}), { open: async () => { calls.push("open"); return { launcher: LAUNCHER }; }, close: () => {} });
+  test("a driver given no namespaces, and a computer that makes none, leave the settings without a launcher", async () => {
+    const none = await run(() => ({}), undefined);
     expect(none.seen[0]?.launcher).toBeUndefined();
-    expect(calls).toEqual([]);
-    const failed = await run(() => ({ network: { allowLocalBinding: true } }), { open: async () => undefined, close: () => {} });
+    const failed = await run(() => ({}), { open: async () => undefined, close: () => {} });
     expect(failed.seen[0]?.launcher).toBeUndefined();
-    expect(failed.seen[0]?.network?.allowLocalBinding).toBe(true);
+    expect(failed.seen[0]?.network).toBeUndefined();
   }, 60_000);
 });
