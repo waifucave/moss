@@ -17,6 +17,7 @@
 import { closeSync, constants as fsConstants, existsSync, fchmodSync, fstatSync, lstatSync, readFileSync, readlinkSync, realpathSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { ffiLib, ffiPtr } from "../platform/ffi";
+import { sendFds } from "./socket-table";
 
 /** This machine's supervisor arch, or null where there is none (x86-64 measured live; arm64 by table). */
 export function supervisorArch(arch: string = process.arch): "x64" | "arm64" | null {
@@ -510,7 +511,24 @@ function recordBoundSocket(lib: SupervisorLib, parentFd: number, name: string): 
       try { closeSync(oldFd); } catch { /* dropped */ }
     }
     boundSockets.set(key, h);
+    if (tableChannel >= 0) sendFds(tableChannel, [h]); // the session's table (`socket-table.ts`) keeps its own copy of the handle; a failed send only means this run alone knows it
   } catch { try { closeSync(h); } catch { /* gone */ } }
+}
+/** The channel to the engine's session table (the shim's end of a socketpair), or -1: each socket this run's bind makes is sent down it. */
+let tableChannel = -1;
+export function setTableChannel(fd: number): void { tableChannel = fd; }
+/** Loads the session's earlier entries (descriptors the engine sent): each is kept under the identity of the descriptor itself, and dropped when it is not a socket. */
+export function loadBoundSockets(fds: readonly number[]): void {
+  for (const fd of fds) {
+    const st = (() => { try { return fstatSync(fd, { bigint: true }); } catch { return null; } })();
+    if (st === null || !st.isSocket() || boundSockets.has(socketKey(st))) { try { closeSync(fd); } catch { /* gone */ } continue; }
+    while (boundSockets.size >= BOUND_MAX) {
+      const [oldKey, oldFd] = boundSockets.entries().next().value as [string, number];
+      boundSockets.delete(oldKey);
+      try { closeSync(oldFd); } catch { /* dropped */ }
+    }
+    boundSockets.set(socketKey(st), fd);
+  }
 }
 /** Whether `fd` (a handle on a socket) is one this run's `bind` made. */
 export function boundHere(fd: number): boolean {

@@ -11,7 +11,8 @@
 // bwrap's seccomp filter on fd 3.
 import { closeSync, writeSync } from "node:fs";
 import { COMPILED_SUPERVISOR_WORKER_ENTRY, inCompiledBinary, SHIM_ARG } from "./linux-fence-args";
-import { buildHeldIndex, openSupervisorLib, refusedSockets, supervise, supervisorSelfRefusal } from "./linux-supervisor";
+import { buildHeldIndex, loadBoundSockets, openSupervisorLib, refusedSockets, setTableChannel, supervise, supervisorSelfRefusal } from "./linux-supervisor";
+import { recvAll } from "./socket-table";
 import { unixSocketNoteText } from "./unix-socket-note";
 import { SupervisorState, type SupervisorRequest } from "./linux-supervisor-worker";
 
@@ -125,6 +126,10 @@ async function main(): Promise<number> {
   delete env.MOSS_SOCKET_NOTES;
   const readySpec = env.MOSS_SHIM_READY; // the command's environment never carries it
   delete env.MOSS_SHIM_READY;
+  // The session's table of sockets (`socket-table.ts`): the engine's end already sent what it holds; load it before the command runs, and send each new socket down the same channel.
+  const tableFd = /^\d+$/.test(env.MOSS_SOCKET_TABLE ?? "") ? Number(env.MOSS_SOCKET_TABLE) : -1;
+  delete env.MOSS_SOCKET_TABLE;
+  if (tableFd >= 0 && socketRoots.length > 0) { loadBoundSockets(recvAll(tableFd)); setTableChannel(tableFd); }
   const req: SupervisorRequest = { argv: [bwrap, ...args], env, seccompFd: 3, extraFds, shared, sockets: socketRoots.length > 0 };
   worker.postMessage(req);
   // Wait for the worker to install (or give up): it signals before spawning anything that could trap.
