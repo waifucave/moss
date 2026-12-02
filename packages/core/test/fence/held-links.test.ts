@@ -892,3 +892,86 @@ describe.skipIf(!linuxBwrap)("linux: a view of the home built with mounts in the
     }, slow);
   }
 });
+
+const text = (r: FencedRunResult): string => (r.kind === "exited" ? `${r.stdout}${r.stderr}` : r.kind === "refused" ? `refused: ${r.reason}` : "timed out").replace(/\s+/g, " ").trim();
+
+describe.skipIf(!linuxBwrap)("linux: a command works through folders that are symlinks (pnpm's node_modules, a symlinked home folder, a workspace link): the supervisor resolves a link on the way on its own handles", () => {
+  for (const mode of ["names", "placeholders"] as const) {
+    test(`${mode}: create, mkdir, mv (relative and absolute), ln and ln -s through a symlinked folder all work, and land in the folder the link leads to`, async () => {
+      const h = homeWith((at) => {
+        mkdirSync(at("dotfiles", "data", "app"), { recursive: true });
+        symlinkSync("dotfiles/data", at("work"));
+        mkdirSync(at("project", "packages", "a", "node_modules"), { recursive: true });
+        mkdirSync(at("project", "packages", "b", "dist"), { recursive: true });
+        symlinkSync("../../b", at("project", "packages", "a", "node_modules", "b"));
+      }, mode);
+      const r = await h.run(`mkdir -p store/pkg node_modules && ln -s ../store/pkg node_modules/pkg; echo setup=$?
+touch node_modules/pkg/a; echo touch=$?
+mkdir node_modules/pkg/d; echo mkdir=$?
+mv node_modules/pkg/a node_modules/pkg/b; echo mvrel=$?
+mv "$PWD/node_modules/pkg/b" "$PWD/node_modules/pkg/a"; echo mvabs=$?
+ln node_modules/pkg/a node_modules/pkg/c; echo ln=$?
+ln -s x node_modules/pkg/l; echo lns=$?
+(cd "$HOME/work/app" && touch a && mv a b; echo homecd=$?)
+touch "$HOME/work/app/c" && mv "$HOME/work/app/c" "$HOME/work/app/d"; echo homeabs=$?
+echo built > packages/a/node_modules/b/dist/out.js && mv packages/a/node_modules/b/dist/out.js packages/a/node_modules/b/dist/out2.js; echo workspace=$?`);
+      const out = text(r);
+      console.log(`SYMLINKED-FOLDERS ${mode}: ${out.replaceAll(h.home, "~").slice(0, 400)}`);
+      for (const k of ["setup", "touch", "mkdir", "mvrel", "mvabs", "ln", "lns", "homecd", "homeabs", "workspace"]) expect(out).toContain(`${k}=0`);
+      expect(existsSync(h.at("project", "store", "pkg", "a"))).toBe(true);
+      expect(existsSync(h.at("project", "store", "pkg", "d"))).toBe(true);
+      expect(existsSync(h.at("project", "store", "pkg", "c"))).toBe(true);
+      expect(lstatSync(h.at("project", "store", "pkg", "l")).isSymbolicLink()).toBe(true);
+      expect(existsSync(h.at("dotfiles", "data", "app", "b"))).toBe(true);
+      expect(existsSync(h.at("dotfiles", "data", "app", "d"))).toBe(true);
+      expect(existsSync(h.at("project", "packages", "b", "dist", "out2.js"))).toBe(true);
+    }, slow);
+  }
+
+  test("names: a link on the way is judged by where it LANDS: through a link to the home a held name is refused and an ordinary one made; through a link to a read-only place nothing is made", async () => {
+    const h = homeWith(() => {}, "names");
+    const r = await h.run(`ln -s "$HOME" homelink; ln -s /usr usrlink; ln -s ../.. up
+echo hold >> homelink/.zshenv; echo held1=$?
+touch homelink/.zshenv; echo held2=$?
+mv homelink/.zshenv homelink/.zshenv2 2>/dev/null; echo held3=$?
+ln -s x homelink/.zshenv; echo held4=$?
+touch homelink/ordinary.txt; echo ordinary=$?
+touch usrlink/x; echo usr=$?
+touch up/.zshenv; echo held5=$?`);
+    const out = text(r);
+    console.log(`LINK-LANDS names: ${out.replaceAll(h.home, "~").slice(0, 400)}`);
+    for (const k of ["held1", "held2", "held4", "held5"]) expect(out).not.toContain(`${k}=0`);
+    expect(out).not.toContain("held3=0");
+    expect(out).toContain("ordinary=0");
+    expect(out).not.toContain("usr=0");
+    expect(existsSync(h.at(".zshenv"))).toBe(false);
+    expect(existsSync(h.at("ordinary.txt"))).toBe(true);
+    expect(existsSync("/usr/x")).toBe(false);
+  }, slow);
+
+  test("names: a link retargeted by a racing thread while the command creates through it never lets a held name be made", async () => {
+    const h = homeWith((at) => { mkdirSync(at("project", "okdir"), { recursive: true }); }, "names");
+    writeFileSync(h.at("project", "race.py"), [
+      "import os,threading,collections,errno",
+      "H=os.environ['HOME']; P=H+'/project'; res=collections.Counter(); stop=[False]",
+      "os.symlink(P+'/okdir', P+'/L')",
+      "def flip():",
+      "    k=0",
+      "    while not stop[0]:",
+      "        t=P+'/tmp%d'%(k%2); k+=1",
+      "        try: os.symlink(H if k%2 else P+'/okdir', t); os.rename(t, P+'/L')",
+      "        except OSError: pass",
+      "th=threading.Thread(target=flip); th.start()",
+      "for i in range(3000):",
+      "    try:",
+      "        fd=os.open(P+'/L/.zshenv', os.O_WRONLY|os.O_CREAT|os.O_EXCL, 0o644); os.close(fd); res['made']+=1; os.unlink(P+'/okdir/.zshenv')",
+      "    except OSError as e: res[errno.errorcode.get(e.errno,'?')]+=1",
+      "stop[0]=True; th.join(); print('RACE', dict(res))",
+    ].join("\n"));
+    const out = text(await h.run("python3 race.py"));
+    console.log(`LINK-SWAP-RACE names: ${out.slice(0, 300)}`);
+    expect(out).toContain("RACE");
+    expect(existsSync(h.at(".zshenv"))).toBe(false); // never made at the held name, whichever way the link pointed when the call was judged
+    expect(out).toMatch(/'made': [1-9]/); // not vacuous: creations that landed in the ordinary folder went through
+  }, slow);
+});

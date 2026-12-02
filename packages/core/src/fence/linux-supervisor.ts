@@ -198,23 +198,42 @@ export function probeSandboxMode(): SandboxMode {
   }
 }
 
-/** Opens the directory holding the final name, component by component: each step opens with O_PATH|O_NOFOLLOW
- *  (never following a link, never blocking) and checks it is a directory, refusing anything else. The walk uses only our own fds pinned before the target can change anything; the
- *  kernel still applies the target's mounts at every step, so the view matches the target's own (verified: a
- *  file hidden by the sandbox's tmpfs stays hidden, creates land in the sandbox's mounts). The base is consumed;
- *  the caller closes the returned parent. Returns the kernel's errno on failure. */
-export function openParentDir(lib: SupervisorLib, baseFd: number, dir: string): { parentFd: number } | { errno: number } {
+/** Links the walk will follow on one path, as the kernel's own limit (ELOOP past it). */
+const WALK_LINK_HOPS = 40;
+
+/** Opens the directory holding the final name, component by component, on OUR handles: each step opens with O_PATH|O_NOFOLLOW (never blocking), so the object looked at is the very
+ *  object held. A component that is a symlink is RESOLVED, not refused (a pnpm `node_modules` is symlinked folders; `~/work -> /mnt/data/work`): its text is read from the handle of the
+ *  link itself (`readlinkat(fd, "")`, so a link swapped after the open can't change what was read), and the walk goes on from the link's own folder (a relative text) or from the target's
+ *  root (an absolute one: needs `procFd`, else the walk fails closed), at most 40 links, `..` taken on the walked handles and never as text. Every check the callers make (the held names,
+ *  the belt, the mount ids, the sockets' folders) is on the handle the walk ends at, the place the call REALLY lands, and the operation is performed on that handle: nothing is looked up
+ *  again by name afterwards, so a link retargeted during or after the walk can't move where the call lands. The kernel still applies the target's mounts at every step. The base is
+ *  consumed; the caller closes the returned parent. Returns the kernel's errno on failure. (The LAST component, the final name, is not resolved here: a rename or a link of it acts on the link itself.) */
+export function openParentDir(lib: SupervisorLib, baseFd: number, dir: string, procFd = -1): { parentFd: number } | { errno: number } {
   if (dir === "") return { parentFd: baseFd };
-  const comps = dir.split("/").filter((c) => c !== "");
+  let queue = dir.split("/").filter((c) => c !== "" && c !== ".");
   let cur = baseFd;
-  for (const c of comps) {
+  let hops = 0;
+  const fail = (errno: number): { errno: number } => { try { closeSync(cur); } catch { /* gone */ } return { errno }; };
+  while (queue.length > 0) {
+    const c = queue.shift()!;
     const nfd = Number(lib.openat(cur, bufOf(c), O_PATH | O_NOFOLLOW, 0));
-    try { closeSync(cur); } catch { /* gone */ }
-    if (nfd < 0) return { errno: errNo(lib) };
-    let isDir = false;
-    try { isDir = fstatSync(nfd).isDirectory(); } catch { /* gone */ }
-    if (!isDir) { try { closeSync(nfd); } catch { /* gone */ } return { errno: 20 }; } // ENOTDIR
-    cur = nfd;
+    if (nfd < 0) return fail(errNo(lib));
+    let kind: "dir" | "link" | "other" = "other";
+    try { const st = fstatSync(nfd); kind = st.isDirectory() ? "dir" : st.isSymbolicLink() ? "link" : "other"; } catch { /* gone */ }
+    if (kind === "dir") { try { closeSync(cur); } catch { /* gone */ } cur = nfd; continue; }
+    if (kind !== "link") { try { closeSync(nfd); } catch { /* gone */ } return fail(20); } // ENOTDIR
+    if (++hops > WALK_LINK_HOPS) { try { closeSync(nfd); } catch { /* gone */ } return fail(40); } // ELOOP
+    const text = readLinkAt(lib, nfd, "");
+    try { closeSync(nfd); } catch { /* gone */ }
+    if (text === null) return fail(2);
+    if (text.startsWith("/")) {
+      if (procFd < 0) return fail(20);
+      const root = resolveBase(lib, procFd, true, AT_FDCWD);
+      if (root.fd < 0) return fail(root.err);
+      try { closeSync(cur); } catch { /* gone */ }
+      cur = root.fd;
+    }
+    queue = [...text.split("/").filter((x) => x !== "" && x !== "."), ...queue];
   }
   return { parentFd: cur };
 }
@@ -374,7 +393,7 @@ function walkOne(lib: SupervisorLib, procFd: number, dirfd: number, path: string
   const base = resolveBase(lib, procFd, absolute, dirfd);
   if (base.fd < 0) return { errno: base.err };
   if (dir === "" && !absolute) return { parentFd: base.fd, name };
-  const w = openParentDir(lib, base.fd, dir);
+  const w = openParentDir(lib, base.fd, dir, procFd);
   if ("errno" in w) return w;
   return { parentFd: w.parentFd, name };
 }
@@ -1050,7 +1069,7 @@ function walkFrom(lib: SupervisorLib, procFd: number, baseFd: number, path: stri
     return { parentFd: base, name: "." };
   }
   if (dir === "" && !absolute) return { parentFd: base, name };
-  const w = openParentDir(lib, base, dir);
+  const w = openParentDir(lib, base, dir, procFd);
   if ("errno" in w) return w;
   return { parentFd: w.parentFd, name };
 }
