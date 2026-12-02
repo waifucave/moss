@@ -4,7 +4,13 @@
 // never comes makes the place unavailable.
 import { describe, expect, test } from "bun:test";
 import type { FormALink } from "../../src/mount/form-a";
-import { commandSandboxFor, commandSandboxHook, PER_COMMAND_RUNTIME_MIN, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { commandSandboxFor, commandSandboxHook, MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN, withWritesThrough, writeClosedLine, writeNotReopenedOf, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
+import { botPaths } from "../../src/bots/paths";
+import { MossFence } from "../../src/fence/fence";
+import { botSandboxSettings, mountHomePatterns } from "../../src/fence/sandbox-settings";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../../src/runtime-sdk/versions";
 
 const call = { command: "cd /etc && rm -rf /", cwd: "/", background: false, attempt: 0, toolUseId: "toolu_x" };
@@ -41,10 +47,10 @@ function fakeLink(o: { mounted: boolean; why?: string }) {
   return { make, ended, count: () => n };
 }
 
-function deps(o: { os?: "linux" | "macos"; points?: { computer: string; point: string; expect?: string }[]; link: NonNullable<CommandSandboxDeps["link"]>; failed?: string[] }): CommandSandboxDeps {
+function deps(o: { os?: "linux" | "macos"; points?: { computer: string; point: string; expect?: string }[]; link: NonNullable<CommandSandboxDeps["link"]>; failed?: string[]; told?: string[] }): CommandSandboxDeps {
   return {
     os: o.os ?? "linux",
-    mounts: { attach: () => {}, prepare: async () => o.points ?? [], commandFailed: (_s, c, why) => { o.failed?.push(`${c}: ${why}`); } },
+    mounts: { attach: () => {}, prepare: async () => o.points ?? [], commandFailed: (_s, c, why) => { o.failed?.push(`${c}: ${why}`); }, tell: (_s, line) => { o.told?.push(line); } },
     linux: { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" },
     requests: () => async () => ({}), writable: () => false, fds: { socketpair: () => [0, 0], pipeHolding: () => 0, close: () => {} }, link: o.link,
   };
@@ -156,11 +162,17 @@ describe("one command's sandbox", () => {
     const deny = [`/m/scratch/*/home`, `/m/scratch/_/*/home`, `${scratch}/home`];
     const baseFor = () => ({ enabled: true, filesystem: { allowWrite: [scratch], denyWrite: deny, denyRead: [] } });
     const grants = new Map<string, string>([["b_luna", "home/Studio/proj"]]);
-    const writes = { take: (s: string) => (grants.has(s) ? [{ folder: grants.get(s)! }] : []) };
+    const writes = { take: (s: string) => (grants.has(s) ? [{ computer: "Studio", folder: grants.get(s)! }] : []) };
     const main = await commandSandboxFor({ ...deps({ os: "macos", link: fakeLink({ mounted: true }).make }), writes }, { id: "b_luna", scratch }, baseFor).sandboxFor(call);
     const side = await commandSandboxFor({ ...deps({ os: "macos", link: fakeLink({ mounted: true }).make }), writes }, { id: "s_side", scratch }, baseFor).sandboxFor(call);
     for (const d of deny) expect(side.filesystem!.denyWrite).toContain(d);
-    expect(main.filesystem!.denyWrite).toEqual(deny); // until the exception lands: the granting call is denied too
+    expect(main.filesystem!.denyWrite).toEqual(deny); // macOS: until the exception lands there, the granting call is denied too
+    // Linux on a runtime that re-opens: the granting call alone gets the point; the side thread's stays as drawn.
+    const points = [{ computer: "Studio", point: `${scratch}/home/Studio`, expect: "1:2,1:3,1:4" }];
+    const linux = (id: string) => commandSandboxFor({ ...deps({ points, link: fakeLink({ mounted: true }).make }), writes, runtime: MOUNT_WRITES_RUNTIME_MIN, exists: () => true }, { id, scratch }, baseFor).sandboxFor(call);
+    const lMain = await linux("b_luna"), lSide = await linux("s_side");
+    expect(lMain.filesystem!.allowWrite).toContain(`${scratch}/home/Studio`);
+    expect(lSide.filesystem).toEqual(baseFor().filesystem);
   });
 
   test("a link that can't be made: the command runs without that mount, and the place says why", async () => {
@@ -169,5 +181,106 @@ describe("one command's sandbox", () => {
     const s = await commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: broken, failed }), { id: "b", scratch: "/s" }, base).sandboxFor(call);
     expect(s).toEqual(base());
     expect(failed[0]).toContain("couldn't be made (socketpair failed)");
+  });
+});
+
+// CONDITION 25 on Linux: writes through a live folder, per command, by the runtime's `allowWriteWithin` (0.0.102).
+describe("writes through a live folder (one granted command)", () => {
+  const scratch = "/m/scratch/luna";
+  const own = `${scratch}/home`;
+  const deny = [`/m/scratch/*/home`, `/m/scratch/_/*/home`, own, `/m/scratch/sol/home`, `${scratch}/**/*.git/hooks`];
+  const drawn = () => ({ enabled: true, filesystem: { allowWrite: [scratch, "/m/scratch/sol", "/m/scratch/_"], denyWrite: deny, denyRead: [] } });
+  const points = [{ computer: "Studio", point: `${own}/Studio`, expect: "1:2,1:3,1:4" }, { computer: "Laptop", point: `${own}/Laptop`, expect: "1:2,1:3,1:5" }];
+  const grantOn = (...computers: string[]) => ({ take: () => computers.map((computer) => ({ computer })) });
+  const make = (o: { runtime: string; computers: string[]; exists?: (p: string) => boolean; told?: string[]; scratch?: string }) =>
+    commandSandboxFor({ ...deps({ points, link: fakeLink({ mounted: true }).make, ...(o.told ? { told: o.told } : {}) }), writes: grantOn(...o.computers), runtime: o.runtime, exists: o.exists ?? (() => true) }, { id: "b_luna", scratch: o.scratch ?? scratch }, drawn);
+  type Within = { allowWriteWithin?: string[] };
+
+  test("0.0.102: the granted point re-opened inside the session's OWN home/ by its literal deny (named), the pattern matching it dropped; the botless pattern, another scratch's literal and every other deny kept; the point without a grant untouched", async () => {
+    const told: string[] = [];
+    const a = await make({ runtime: MOUNT_WRITES_RUNTIME_MIN, computers: ["Studio"], told }).sandboxFor(call);
+    const fs = a.filesystem as NonNullable<typeof a.filesystem> & Within;
+    expect(fs.allowWrite).toContain(`${own}/Studio`);
+    expect(fs.allowWrite).not.toContain(`${own}/Laptop`);
+    expect(fs.allowWriteWithin).toEqual([own]);
+    expect(fs.denyWrite).not.toContain("/m/scratch/*/home");
+    for (const d of ["/m/scratch/_/*/home", own, "/m/scratch/sol/home", `${scratch}/**/*.git/hooks`]) expect(fs.denyWrite).toContain(d);
+    expect(told).toEqual([]);
+    // The answer is a fresh object: the session's drawn settings are untouched.
+    expect(drawn().filesystem.denyWrite).toEqual(deny);
+  });
+
+  test("a command WITHOUT a grant gets none of it: the drawn settings as they are", async () => {
+    const a = await make({ runtime: MOUNT_WRITES_RUNTIME_MIN, computers: [] }).sandboxFor(call);
+    expect(a.filesystem).toEqual(drawn().filesystem);
+    expect((a.filesystem as Within).allowWriteWithin).toBeUndefined();
+  });
+
+  test("below 0.0.102 a granted command's live folder stays read-only and the bot is TOLD so (once per session and computer), never a bare EROFS", async () => {
+    const told: string[] = [];
+    const c = make({ runtime: "0.0.101", computers: ["Studio"], told });
+    const a = await c.sandboxFor(call);
+    await c.sandboxFor(call);
+    expect(a.filesystem).toEqual(drawn().filesystem);
+    expect(told).toEqual([writeClosedLine("Studio", "runtime")]);
+    expect(told[0]).toContain("home/Studio was read-only to this command");
+  });
+
+  test("a point that isn't there when the command starts: not named, and the bot is told by the code `missing`", async () => {
+    const told: string[] = [];
+    const a = await make({ runtime: MOUNT_WRITES_RUNTIME_MIN, computers: ["Studio"], exists: () => false, told }).sandboxFor(call);
+    expect(a.filesystem!.allowWrite).not.toContain(`${own}/Studio`);
+    expect(told).toEqual([writeClosedLine("Studio", "missing")]);
+  });
+
+  test("a botless session's scratch (its own home/ is matched by the botless pattern, which guards scratch/_ for every bot): never re-opened, told", async () => {
+    const told: string[] = [];
+    const botless = "/m/scratch/_/s_1";
+    const c = commandSandboxFor({ ...deps({ points: [{ computer: "Studio", point: `${botless}/home/Studio`, expect: "1:2,1:3,1:4" }], link: fakeLink({ mounted: true }).make, told }), writes: grantOn("Studio"), runtime: MOUNT_WRITES_RUNTIME_MIN, exists: () => true }, { id: "s_1", scratch: botless }, drawn);
+    const a = await c.sandboxFor(call);
+    expect(a.filesystem).toEqual(drawn().filesystem);
+    expect(told).toEqual([writeClosedLine("Studio", "pattern")]);
+  });
+
+  test("the runtime's structured report, when it hands one (not 0.0.102): read BY CODE for the answer's own re-opened points; anything malformed or not ours is ignored", async () => {
+    const told: string[] = [];
+    const c = make({ runtime: MOUNT_WRITES_RUNTIME_MIN, computers: ["Studio"], told });
+    const a = await c.sandboxFor(call);
+    c.ended(a, { writeNotReopened: [{ path: "/elsewhere", code: "floor", reason: "x" }, { path: `${own}/Studio`, code: "nonsense" }, null, { path: `${own}/Studio`, code: "floor", reason: "the free text is never read" }] });
+    expect(told).toEqual([writeClosedLine("Studio", "floor")]);
+    expect(writeNotReopenedOf("garbage")).toEqual([]);
+    expect(writeNotReopenedOf({ writeNotReopened: Array.from({ length: 500 }, () => ({ path: "/p", code: "link" })) }).length).toBe(64);
+  });
+
+  // The coordinator's row: `unnamed-deny` and `pattern` must be impossible for MOSS's OWN answer over the settings as the
+  // daemon really draws them, so a future change to the drawn denies fails here instead of closing a mount silently.
+  // And another scratch's home/ stays write-denied by its literal path once the pattern is dropped.
+  test("over the REAL drawn settings (open access, another bot's and a botless scratch there): no pattern deny matches the point or a folder above it, every plain deny around it is named, and every other scratch's home/ keeps a literal deny", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "writes-through-")));
+    try {
+      const userHome = join(root, "person"), mossHome = join(root, "moss");
+      mkdirSync(userHome, { recursive: true });
+      const paths = botPaths(mossHome, "luna");
+      for (const d of [paths.scratch, join(mossHome, "scratch", "sol"), join(mossHome, "scratch", "_", "s_1")]) mkdirSync(d, { recursive: true });
+      const point = join(paths.scratch, "home", "Studio");
+      const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["luna", "sol"] });
+      for (const level of ["ask-risky", "accept-edits", "automatic"] as const) {
+        const settings = botSandboxSettings(fence.forCaller({ kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" }).policy(), { mossHome, userHome, level, ownFolders: [paths.scratch, paths.root], os: "linux" });
+        const w = withWritesThrough(settings.filesystem ?? {}, { scratch: paths.scratch, points: [{ computer: "Studio", point }], exists: () => true });
+        expect(w.closed).toEqual([]);
+        const fs = w.fs;
+        expect(fs.allowWrite).toContain(point);
+        const plain = (fs.denyWrite ?? []).filter((d) => !/[*?[]/.test(d));
+        const around = plain.filter((d) => point.startsWith(`${d}/`));
+        expect(around.length).toBeGreaterThan(0);
+        for (const d of around) expect(fs.allowWriteWithin).toContain(d);
+        for (const other of [join(mossHome, "scratch", "sol", "home"), join(mossHome, "scratch", "_", "s_1", "home")]) expect(fs.denyWrite).toContain(other);
+        expect(fs.denyWrite).toContain(mountHomePatterns(mossHome, "linux")[1]!);
+        // No other scratch's home/ lies under a write root of this answer without a deny of its own.
+        for (const other of [join(mossHome, "scratch", "sol", "home"), join(mossHome, "scratch", "_", "s_1", "home")]) {
+          if ((fs.allowWrite ?? []).some((r) => other.startsWith(`${r}/`))) expect(plain).toContain(other);
+        }
+      }
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

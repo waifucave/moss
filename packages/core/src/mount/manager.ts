@@ -377,6 +377,14 @@ export class MountManager implements SessionMounts {
     return this.detach(session);
   }
 
+  /** A line for `session`'s bot after its next command (the per-command sandbox's word on a live folder's writes):
+   *  said once by `notes`, beside the place's other lines. The caller words it and says it once. */
+  tell(session: string, line: string): void {
+    const lines = this.#pending.get(session) ?? [];
+    if (lines.length < 16) lines.push(line);
+    this.#pending.set(session, lines);
+  }
+
   /** "command" scope: a command's launcher for `computer` exited before its ready byte (nothing of the command ran). */
   commandFailed(session: string, computer: string, reason: string): void {
     const place = this.#placeOf(session);
