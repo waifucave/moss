@@ -320,6 +320,9 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
             return { kind: "refused", reason: `a fenced process can't be started here: a login-start place can't be made (${e instanceof Error ? e.message : String(e)})` };
           }
           const beltBefore = new Map([...new Set([...supervisedFiles, ...heldNamesOf()])].map((p) => [p, existsNoFollow(p)]));
+          // The identity (device and inode) of every such name that is there now: a name that is still there afterwards under ANOTHER identity was replaced (a folder above it moved aside and
+          // another put in its place), which "it did not exist before" can never see.
+          const beltIds = identitiesOf(beltBefore);
           const between = recheckBefore(configs, r); // as on macOS: never a key set between two runs as a baseline
           const configBefore = snapshotFiles(watchedConfigFiles(o.fence.home, r.cwd));
           // Fail closed: no supervisor, no run. The shim exits 127 with a `(closed)` marker when it can't start
@@ -394,7 +397,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const notes = [
             between,
             heldFolderNote(result.stderr, plan.held),
-            quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home, undefined, callerWords(r.who.caller), o.onPutAway),
+            quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home, undefined, callerWords(r.who.caller), o.onPutAway, beltIds),
             revertPlantedGitKeys(configBefore),
           ].filter((n): n is string => n !== null);
           configs.settled(sessionOf(r), configBefore.keys());
@@ -575,11 +578,35 @@ function existsNoFollow(path: string): boolean {
 /** Quarantines files that appeared since the snapshot (spec item 1116's belt while the supervisor is new): moves
  *  each aside under the MOSS home (outside every runner view) and locks it down, without following links.
  *  Returns the report line, or null when nothing appeared. */
-export function quarantinePlanted(before: Map<string, boolean>, mossHome: string, home?: string, now: () => Date = () => new Date(), by = "a command", onPutAway?: (e: PutAway) => void): string | null {
+/** The identity (device:inode, no link followed) of each name in `before` that was there, for `quarantinePlanted`'s comparison afterwards. */
+export function identitiesOf(before: ReadonlyMap<string, boolean>): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const [p, wasThere] of before) {
+    if (!wasThere) continue;
+    try { const st = lstatSync(p, { bigint: true }); ids.set(p, `${st.dev}:${st.ino}`); } catch { /* gone already */ }
+  }
+  return ids;
+}
+
+export function quarantinePlanted(before: Map<string, boolean>, mossHome: string, home?: string, now: () => Date = () => new Date(), by = "a command", onPutAway?: (e: PutAway) => void, identities?: ReadonlyMap<string, string>): string | null {
   const stamp = now().toISOString().replace(/[:.]/g, "-");
   const where: string[] = [];
+  const moved: string[] = [];
+  const replaced: string[] = [];
   for (const [p, wasThere] of before) {
-    if (wasThere) continue;
+    if (wasThere) {
+      // A name that was there: still the same one, or not? With no identities given (an older caller) it is left alone, as before.
+      const was = identities?.get(p);
+      if (was === undefined) continue;
+      let now_: string | null = null;
+      try { const s2 = lstatSync(p, { bigint: true }); now_ = `${s2.dev}:${s2.ino}`; } catch { /* gone */ }
+      if (now_ === null) { moved.push(quoted(p)); continue; } // moved out of its place by the run: told below, never put back by guessing
+      if (now_ === was) continue;
+      // Replaced: whatever stands at the name now is not what was there. Told, never moved: the person's own editor saves by replacing a file too, and a run that lasts can overlap
+      // such a save; a replacement the run made under a read-only bind is refused by the supervisor first, so this line is the second one.
+      replaced.push(quoted(p));
+      continue;
+    }
     let st: ReturnType<typeof lstatSync>;
     try { st = lstatSync(p); } catch { continue; } // still missing
     // `<MOSS home>/quarantine/<time>/<path relative to the home>`: never beside the original while it can be avoided (a renamed file in a PATH folder still runs); the folder is the
@@ -612,7 +639,10 @@ export function quarantinePlanted(before: Map<string, boolean>, mossHome: string
       note("in-place", inert); where.push(`${quoted(p)} -> ${quoted(inert)} (in place: the quarantine is on another disk)`);
     } catch { /* stays: the fence still judges every tool call that reaches it */ }
   }
-  return where.length === 0 ? null : `moss: the run made a protected start-up place and it was moved aside: ${where.join("; ")}. MOSS has told the user.\n`;
+  const goneNote = moved.length === 0 ? "" : `moss: the run moved a protected start-up place out of its name and it was not put back: ${moved.join(", ")}.\n`;
+  const madeNote = where.length === 0 ? "" : `moss: the run made a protected start-up place and it was moved aside: ${where.join("; ")}. MOSS has told the user.\n`;
+  const replacedNote = replaced.length === 0 ? "" : `moss: a protected start-up place is a different file than before the run: ${replaced.join(", ")}. It was not moved (it may be your own edit); check it.\n`;
+  return madeNote === "" && goneNote === "" && replacedNote === "" ? null : madeNote + goneNote + replacedNote;
 }
 
 /** Whether every folder holding `path` is a plain folder, without following links. */
