@@ -22,6 +22,7 @@ export const ISLAND_LINES: Readonly<Record<string, string>> = {
   "peer-folder-unchecked": "A command left files MOSS couldn't check. Open MOSS.",
   "peer-folder-not-moved": "A command left a file MOSS couldn't move aside. Open MOSS.",
   "peer-folder-moved-aside": "A command's files were moved aside. Open MOSS.",
+  "windows-credential-undenied": "A credential file can't be held back. Open MOSS.",
 };
 /** For a kind with no line of its own. */
 export const ISLAND_LINE_OTHER = "MOSS has a notice. Open MOSS.";

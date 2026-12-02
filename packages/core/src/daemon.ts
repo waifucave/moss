@@ -171,7 +171,8 @@ import { ClientBuilds } from "./registry/client-builds";
 import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
-import { windowsSessionEnded } from "./fence/win-fenced";
+import { onUndeniedCredential, windowsSessionEnded } from "./fence/win-fenced";
+import { undeniedCredentialNotice } from "./fence/win-credential-notice";
 import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
@@ -3751,6 +3752,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, laneMethodHandlers(noticeMethods({ store: engineNotices })));
   // Windows (rule 8d's layer 1): an item of the home no bot may read that is a link (MOSS never follows it, so can't protect it), or
   // one its start couldn't make the person's alone, is told to the person.
+  // A moved store's credential file the person can't change (an administrator's npm prefix): MOSS can't deny it to a command, so they are told, once per file.
+  if (process.platform === "win32") onUndeniedCredential((path) => { engineNotices.add(undeniedCredentialNotice(path)); });
   if (process.platform === "win32") void homeItemsNoticesWin(mossHome).then((ns) => { for (const n of ns) engineNotices.add(n); }).catch(() => undefined);
   // And what a setup from before the local ports left (its filters closed): said once at each start, gone once Bash is set up again.
   if (process.platform === "win32") { try { windowsPortsNotice({ programData: process.env.ProgramData ?? null, ownerSid: currentUserSid(), sink: engineNotices, log: (line) => console.error(line) }); } catch { /* the notice is only a notice */ } }

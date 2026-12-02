@@ -247,7 +247,7 @@ export const commandRLibrary = (runHome: string): string => win32.join(runHome, 
 
 /** The credential files beside the stores where the person MOVED them (their own variables, resolved as the stores are):
  *  Gradle's `gradle.properties` under GRADLE_USER_HOME, Cargo's `credentials` and `credentials.toml` under CARGO_HOME, npm's
- *  global config under NPM_CONFIG_PREFIX (`etc\npmrc`) and the one `npm_config_globalconfig` names. The default places are
+ *  global config under NPM_CONFIG_PREFIX (`etc\npmrc`) and the one `npm_config_globalconfig` names, the per-user one `npm_config_userconfig` names and pip's `PIP_CONFIG_FILE`. The default places are
  *  the secret-read list's; these are read-denied to every fenced command with them. */
 export function movedStoreSecrets(env: PersonEnv | null, processEnv?: Record<string, string | undefined>): string[] {
   if (env === null) return [];
@@ -260,19 +260,40 @@ export function movedStoreSecrets(env: PersonEnv | null, processEnv?: Record<str
   if (prefix !== undefined && win32.isAbsolute(prefix)) out.push(win32.join(prefix, "etc", "npmrc"));
   const global = regValue(env, "NPM_CONFIG_GLOBALCONFIG", processEnv);
   if (global !== undefined && win32.isAbsolute(global)) out.push(win32.normalize(global));
+  // npm's per-user config (`npm_config_userconfig`, the person's `.npmrc` moved) and pip's (`PIP_CONFIG_FILE`: index URLs with a token): the
+  // default places are the secret-read list's, these are the same files where the person moved them.
+  const user = regValue(env, "NPM_CONFIG_USERCONFIG", processEnv);
+  if (user !== undefined && win32.isAbsolute(user)) out.push(win32.normalize(user));
+  const pip = regValue(env, "PIP_CONFIG_FILE", processEnv);
+  if (pip !== undefined && win32.isAbsolute(pip)) out.push(win32.normalize(pip));
   return out;
+}
+
+/** Whether the person can change a file's permissions, from one try at opening it for WRITE_DAC (`open`: whether it opened, and the Windows error when
+ *  not). Only ACCESS_DENIED (5) is a no: that is a file the person can't change (a machine-wide npm prefix an administrator installed). A file another
+ *  program has open (a sharing or lock violation, 32 and 33) is tried again briefly; if it is still busy it counts as changeable, so the stamp is tried
+ *  and, failing, REFUSES the command: a credential file the person could deny is never left undenied for a lock. Any other error (the path is gone, a
+ *  name Windows can't open) is not an answer about the permissions either: changeable, the stamp decides. */
+export function canChangePermissions(open: () => { opened: boolean; error: number }, o: { sleep: (ms: number) => void; retries?: number; pauseMs?: number }): boolean {
+  for (let i = 0; ; i++) {
+    const r = open();
+    if (r.opened) return true;
+    if (r.error === 5) return false;
+    if ((r.error === 32 || r.error === 33) && i < (o.retries ?? 3)) { o.sleep(o.pauseMs ?? 150); continue; }
+    return true;
+  }
 }
 
 /** `movedStoreSecrets` that a deny can be stamped on: a file the person can't write (a machine-wide npm prefix an administrator
  *  installed, outside their home) can't carry a deny of theirs either (SetNamedSecurityInfo answers access denied), and one
  *  such path would refuse every command. Those are left out and named once to `say`; a path inside the home, or one that
  *  isn't there, stays (the home is the person's own). `writable` is the person's own write test of a file. */
-export function stampableStoreSecrets(paths: readonly string[], o: { home: string; exists?: (p: string) => boolean; writable: (p: string) => boolean; say?: (line: string) => void }): string[] {
+export function stampableStoreSecrets(paths: readonly string[], o: { home: string; exists?: (p: string) => boolean; writable: (p: string) => boolean; say?: (line: string, path: string) => void }): string[] {
   const exists = o.exists ?? existsSync;
   const out: string[] = [];
   for (const p of paths) {
     if (pathWithin(p, o.home, "windows") || !exists(p) || o.writable(p)) { out.push(p); continue; }
-    o.say?.(`a credential file the person can't change (${p}) can't be denied by name to a command; it is left to its own permissions`);
+    o.say?.(`a credential file the person can't change (${p}) can't be denied by name to a command; it is left to its own permissions`, p);
   }
   return out;
 }
