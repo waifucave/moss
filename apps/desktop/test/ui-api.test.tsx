@@ -628,6 +628,45 @@ describe("a document loaded again keeps the user's place", () => {
   });
 });
 
+describe("useKept over a remount in one document", () => {
+  // The acceptance window fixture's shape (scripts/acceptance/fixtures/acceptance-window/client/index.tsx): a child counts in useKept, and its parent
+  // gives it a new key (a remount) right after the count. The new child must read the count the old one had: the write is not left pending when the
+  // old one goes (its value is stored as it renders, and the unmount clears the key only after the new child has read it and written it back).
+  test("two counts and then a remount (a new key) in the same document: the new child starts at 2, and the storage still holds 2", async () => {
+    sessionStorage.clear();
+    const seen: number[] = [];
+    let count: (() => void) | undefined;
+    let remount: (() => void) | undefined;
+    const Child = () => {
+      const [n, setN] = ui.useKept<number>("count", 0);
+      count = () => setN((v) => v + 1);
+      seen.push(n);
+      return h("button", { "data-count": n }, `kept ${n}`);
+    };
+    const Parent = () => {
+      const [key, setKey] = useState(0);
+      remount = () => setKey((k) => k + 1);
+      return h(Child, { key });
+    };
+    const view = render(h(Parent));
+    await act(async () => count!());
+    await act(async () => count!());
+    expect(view.container.querySelector("button")?.getAttribute("data-count")).toBe("2");
+    seen.length = 0;
+    // The remount follows the second count at once: no wait between them.
+    await act(async () => remount!());
+    expect(seen[0]).toBe(2);
+    expect(view.container.querySelector("button")?.getAttribute("data-count")).toBe("2");
+    expect(sessionStorage.getItem("moss.kept:moss:count")).toBe("2");
+    // And again, and a count after it goes on from 2.
+    await act(async () => remount!());
+    await act(async () => count!());
+    expect(view.container.querySelector("button")?.getAttribute("data-count")).toBe("3");
+    expect(sessionStorage.getItem("moss.kept:moss:count")).toBe("3");
+    view.unmount();
+  });
+});
+
 describe("the example PNGtuber renderer's framing", async () => {
   const pngtuber = await import("../../../packages/plugin-sdk/examples/example-pngtuber/client/index");
   const host = { width: 600, height: 800 };
