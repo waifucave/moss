@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { callTurn, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
 import { F5_IDS, f5Wrong, SURF_TOOL, writeF5, type F5Seen } from "./f5-step";
 import { linesSince } from "./log-since";
+import { holdCard, type Hold } from "./hold-card";
 import { islandCardHolds, islandDrawsOkCard, islandShooter, islandStripLine, islandStripLineShown, islandUsageText, settingsDrawnProblem, settingsUsageText, usageDrawnProblem } from "./usage-drawn";
 import { scaled } from "./time-scale";
 
@@ -334,6 +335,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     const okCard = await until("the third-party tab's OK card", 60_000, async () => (await ctx.rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list")).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === tabId));
     // A failure in what follows leaves the OK card waiting on the island, and every later row of the run then meets it (try 17: rows 91,
     // 92 and 66 failed behind this one): it is denied, and the window let go, before the failure goes on.
+    let okHold: Hold | undefined;
     try {
     // The card on the island's top, the pointer on it: the window it sits in keeps the size it was given (a hovered card is drawn
     // a little grown, and was once read as a bigger room: the window followed, the pointer left, and the card flipped between
@@ -348,6 +350,8 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     if (hidden.length > 0) fail(`the island card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it`);
     if (!held.review) fail("the plugin's OK card on the island has no Review row to measure with");
     lines.push(`island plugin-ok card: its window held its size for 5 s under the pointer, its buttons kept showing, ${held.states.length} reading(s) of the card`);
+    // From here the card is held as a person holds a card they read (the pointer over it), so the island does not fold it into the strip while the window's moves and the reads below go on.
+    okHold = holdCard(islandCdp, okCard.id);
     // One place at a time (the owner's ruling): the window in front, the island lets go of the card and the app's own card takes it
     // (no conversation draws a plugin's OK); the window back, the island takes it again. The seam says which, a headless window
     // never being the focused one.
@@ -362,8 +366,11 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
       await until("the island drew the OK card again", 30_000, async () => ((await islandDrawsOkCard(islandCdp)) ? true : undefined));
       lines.push("one place at a time: with the window in front the OK card left the island for the app's own card, and with it back the island drew it again");
     }
+    await okHold.stop();
+    okHold = undefined;
     } catch (err) {
       ctx.setMainFront?.(false);
+      await okHold?.stop();
       await ctx.denyCard(okCard.id).catch(() => undefined);
       throw err;
     }

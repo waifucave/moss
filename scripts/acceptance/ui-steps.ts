@@ -17,6 +17,7 @@ import { ACTIVE_IDS, ACTIVE_NAMES, ACTIVE_POINT, ACTIVE_TITLE, activeWrong, writ
 import { FIGURE_PACK_STEP, FIGURE_REACTS_STEP, FIGURE_RENDERER_STEP, GENERAL_POINTS_STEP, figurePackStep, figureReactsStep, figureRendererStep, generalPointsStep, type FigureCtx } from "./figure-steps";
 import { cardLogLines, laterPictures, loadNote, sealedFrameLine } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
+import { holdCard } from "./hold-card";
 import { linesSince } from "./log-since";
 import { scaled } from "./time-scale";
 import { MEASURED_ON_MAC_ONLY, MEASURED_ROWS, measuredOnMacOnly } from "./measured";
@@ -783,6 +784,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     if (idle > IDLE_MAX) fail(`${idle} surface requests in ${IDLE_MS / 1000} s with nothing happening (at most ${IDLE_MAX}) [plugins/moss/plugins/island/src/ui/coalesce.ts, plugins/moss/plugins/island/src/ui/IslandSurface.tsx]`);
     let said = "";
     await ctx.cardTurn(async (card) => {
+      // Held as a person holds a card they read (the pointer over it): the island folds an untouched card into the strip after 12 s, and these reads (words, picture) come late on a loaded runner.
+      const hold = holdCard(cdp, card.id);
+      try {
       // The island's own part draws in a frame of the island's surface page; its card is the element that carries the card's id.
       const surfacePage = await until("the island's surface page", 20_000, async () => (await cdp.documents()).find((d) => /[?&]surface=island/.test(d.url)), undefined);
       const dumpIsland = async () => `island surface text: "${surfacePage.text.slice(0, 120)}"`;
@@ -845,6 +849,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       const { colours, width, height } = distinctColours(Buffer.from(shot.data, "base64"));
       if (colours < 3) fail(`the island's picture (${width}x${height}) has ${colours} colour(s): an empty or one-colour card [plugins/moss/plugins/island/src/ui/CardContent.tsx, apps/desktop/src/layer/moss/hosts.tsx APP_KIT]${await diagnose()}`);
       said = `${frames} sealed frames, words "${words.replace(/\s+/g, " ").slice(0, 70)}", ${colours} colours in a ${width}x${height} picture; idle ${idle} surface requests in ${IDLE_MS / 1000} s`;
+      } finally { await hold.stop(); }
     });
     if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");
     return said === "" ? fail("the card turn ended with no card inspected") : said;
