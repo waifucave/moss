@@ -2,6 +2,7 @@
 // this computer's holder and the service that serves it to the others, the tree that routes every call to the
 // computer holding its files, and the tool layer the runtime calls. The daemon builds one of these once it has a
 // link (lane H's `LinkTransport`); tests build several on the fake link, each on its own temp home.
+import type { Level } from "@waifucave/moss-protocol";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
@@ -72,6 +73,8 @@ export interface ComputerNodeOptions {
   askUser?: AnswerAsker;
   /** This computer's reviewer for another computer's calls at `ask-risky` (R1; lane C's). */
   reviewer?: PeerReviewer;
+  /** The write roots a bot's shell has here at a level with no card (`levelShellRoots`): the holder lets another computer's file write through at accept edits only inside them. */
+  peerEditRoots?: (level: Level) => readonly string[];
   /** MCP across computers (lanes B and D's host): where each server runs, the fields the session's prompt gave its
    *  tools, this computer's host, a session's scratch folder, and how a mirrored server installs here. */
   mcp?: {
@@ -312,6 +315,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     runsBot: (bot) => bots().includes(bot),
     os,
     level: () => registry.self().level,
+    ...(o.peerEditRoots ? { peerEditRoots: o.peerEditRoots } : {}),
     watches: new FolderWatches(),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.memoryChanged ? { memoryChanged: o.memoryChanged } : {}),
