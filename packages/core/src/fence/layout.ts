@@ -32,6 +32,7 @@
 // the folders that come ahead on PATH, and the desktop's autostart, systemd and session-script folders.
 // Kinds the fence enforces ahead of B's contract naming them live in `pendingFenced` below.
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { haveEntryRecords, isPlainFolder, recordedNames } from "../mount/entry-records";
 import { isAbsolute, join, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { agentConfigEntries, type FencedKind, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
@@ -300,6 +301,9 @@ export function selfUpdateFiles(mossHome: string, os: Os): string[] {
 
 /** The folder names under `<home>/bots/` on this computer, read each time a command's policy is built. */
 export function botFolders(mossHome: string): string[] {
+  // Where the engine draws from its records (`mount/entry-records.ts`): `bots/` is a folder a bot can fill, and this runs for
+  // every command's policy, so the recorded bots' folders (those there as folders), never a listing.
+  if (haveEntryRecords()) return recordedNames().bots.filter((b) => isPlainFolder(join(mossHome, "bots", b)));
   try { return readdirSync(join(mossHome, "bots"), { withFileTypes: true }).filter((d) => d.isDirectory() || d.isSymbolicLink()).map((d) => d.name); }
   catch { return []; }
 }
