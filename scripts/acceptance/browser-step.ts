@@ -131,11 +131,20 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     const nav = await browse(ctx, session, { verb: "navigate", url });
     if (nav.isError) fail(`navigate ${url}: ${nav.text.slice(0, 200)}`);
     if (nav.cards.length > 0) fail(`navigate (a looking verb) raised ${nav.cards.join("; ")}`);
-    const page = await browse(ctx, session, { verb: "read" });
     // A read lists each element as `<ref> <role> "<name>" at …`: the button's own line, not the first ref on the page (the link's).
-    const m = /\b(e\d+) button "Say hello"/.exec(page.text);
-    if (page.isError || m === null) fail(`read of ${url} showed no "Say hello" element: ${page.text.slice(0, 300)}`);
-    return m![1]!;
+    // The navigation's own answer does not wait for the page on a loaded runner (load 16 to 70 on 3 cores: runs 46885691807, 44849759265), so a read
+    // straight after it can show the page without its elements (the tab's address right, the list short). The read is asked again until the button is
+    // listed, within 20 s times the scale, and the failure says how many reads it took and what the last one showed.
+    const readOnce = async () => {
+      const page = await browse(ctx, session, { verb: "read" });
+      return { page, m: /\b(e\d+) button "Say hello"/.exec(page.text) };
+    };
+    const t0 = Date.now();
+    let reads = 1;
+    let got = await readOnce();
+    for (const end = t0 + scaled(20_000); (got.page.isError || got.m === null) && Date.now() < end;) { await sleep(500); reads++; got = await readOnce(); }
+    if (got.page.isError || got.m === null) fail(`read of ${url} showed no "Say hello" element in ${reads} read(s) over ${Date.now() - t0} ms: ${got.page.text.slice(0, 300)}`);
+    return got.m[1]!;
   };
   const ref = await buttonRef(fixture.url);
   const first = await browse(ctx, session, { verb: "click", ref }, { always: true });
