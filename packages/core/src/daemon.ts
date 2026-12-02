@@ -5861,6 +5861,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           .then(() => console.error(`[stop] the embedded host shut down (${since()})`))
           // One macrotask for the iterations whose stdout just ended to run their `finally` blocks.
           .then(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+      // The bots' socket disks (switch on only): detached once the runtime's sessions have ended, so a stopped engine leaves no disk of ours attached (the images stay in the home for the next start). This is the
+      // path an uninstall takes on a Mac: nothing of MOSS runs when an app is dragged to the Trash, and `autostart remove --stop` stops the engine through here.
+      const disksDone = socketDisks === undefined
+        ? undefined
+        : tracked("the bots' socket disks", Promise.resolve(mossDone).then(() => socketDisks.shutdown()))
+          .catch((err: unknown) => { console.error(`[socket-disk] detaching at stop failed: ${(err as Error)?.name ?? "unknown"}`); })
+          .then(() => console.error(`[stop] the bots' socket disks detached (${since()})`));
       const closeRest = (): void | Promise<void> => {
         console.error(`[stop] closing the stores (${since()})`);
         dispatchChildren?.stop();
@@ -5871,7 +5878,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       };
       // Synchronous when there is no MOSS handle — `stop()`'s existing contract for every pre-8b
       // caller is unchanged (everything but the runtime drain has already happened on return).
-      const drains = [botsReleased, mossDone, guestsTracked, partsClosed].filter((p): p is Promise<void> => p !== undefined);
+      const drains = [botsReleased, mossDone, guestsTracked, partsClosed, disksDone].filter((p): p is Promise<void> => p !== undefined);
       const settled = drains.length === 0 ? undefined : drains.length === 1 ? drains[0] : Promise.all(drains).then(() => undefined);
       return settled === undefined ? closeRest() : settled.then(closeRest);
     },

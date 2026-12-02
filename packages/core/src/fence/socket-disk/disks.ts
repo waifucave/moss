@@ -83,6 +83,8 @@ export class SocketDisks {
   readonly #state = new Map<string, State>();
   readonly #pending = new Map<string, Promise<Ensured>>();
   #stopWatch: (() => void) | undefined;
+  /** Why a bot's last background attach was refused, until its next `begin`: a command that finds no root says so once (the hook) and does not ask again. */
+  readonly #refused = new Map<string, string>();
 
   constructor(d: SocketDiskDeps) {
     this.#d = d;
@@ -104,6 +106,26 @@ export class SocketDisks {
     const p = this.#ensure(bot).catch((err): Ensured => ({ ok: false, reason: `the private socket disk could not be made (${err instanceof Error ? err.message : String(err)})` })).finally(() => { this.#pending.delete(bot); });
     this.#pending.set(bot, p);
     return p;
+  }
+
+  /** The root of the bot's disk if it is attached and a volume of its own right now; never waits and never makes one. */
+  rootOf(bot: string): string | undefined {
+    const have = this.#state.get(bot);
+    return have !== undefined && this.#isRoot(have.root) ? have.root : undefined;
+  }
+
+  /** Whether the bot's disk is being made or attached right now. */
+  pending(bot: string): boolean { return this.#pending.has(bot); }
+
+  /** Why the bot's last background attach was refused (undefined: none was, or it worked). */
+  refusal(bot: string): string | undefined { return this.#refused.get(bot); }
+
+  /** The bot starts: its disk is made and attached in the background (the same budget and checks as `ensure`), and nothing waits for it. A command that runs before it is attached gets no root (the
+   *  hook), and, if it needs sockets, the approval card as before. A refusal is kept (`refusal`) until the next `begin`. Does nothing when the disk is there or being made. */
+  begin(bot: string): void {
+    if (this.rootOf(bot) !== undefined || this.#pending.has(bot)) return;
+    this.#refused.delete(bot);
+    void this.ensure(bot).then((r) => { if (r.ok) this.#refused.delete(bot); else this.#refused.set(bot, r.reason); });
   }
 
   async #ensure(bot: string): Promise<Ensured> {
