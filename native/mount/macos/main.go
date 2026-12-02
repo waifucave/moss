@@ -234,7 +234,7 @@ func unmountMode(v []string) int {
 		return fail("%v", err)
 	}
 	defer syscall.Close(home)
-	switch err := unmountByHome(home, from, fsid); err {
+	switch err := unmountIn(home, from, fsid, true); err {
 	case nil:
 		return 0
 	case syscall.ESRCH:

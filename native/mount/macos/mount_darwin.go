@@ -155,10 +155,12 @@ static int moss_top_is_ours(const char *on, const char *mntfrom, fsid_t want) {
 // The unmount, by the held `home` handle (the helper's at its end, and `--unmount`, the engine's). Our entry is found
 // first, by type, mount-from name and fsid, in the mount table; it must sit directly inside the held `home` (its real
 // path, from the handle; a point renamed meanwhile is found under its new name) and be the TOP mount there. Only then,
-// from inside `home`: unmount(<its name>, MNT_NOFOLLOW), forced when busy (the mount is ours and soft).
+// from inside `home`: unmount(<its name>, MNT_NOFOLLOW), forced when busy (the mount is ours and soft); with `force`
+// (the engine's, after the helper died: whatever answers on the port now isn't ours) forced at once, so a stand-in
+// server can't hold the unmount up for the soft mount's retries.
 // Returns 0, or an errno: ESRCH when nothing of ours is left, EXDEV when ours isn't directly inside `home`, EBUSY when
 // something else is mounted over it (left alone).
-static int moss_unmount(int home, const char *mntfrom, fsid_t want) {
+static int moss_unmount(int home, const char *mntfrom, fsid_t want, int force) {
   char homepath[MAXPATHLEN];
   if (fcntl(home, F_GETPATH, homepath) != 0) return errno;
   fsid_t fsid; char on[MAXPATHLEN];
@@ -169,6 +171,7 @@ static int moss_unmount(int home, const char *mntfrom, fsid_t want) {
   if (!moss_top_is_ours(on, mntfrom, want)) return EBUSY;
   if (fchdir(home) != 0) return errno;
   const char *leaf = on + hl + 1;
+  if (force) return unmount(leaf, MNT_NOFOLLOW | MNT_FORCE) == 0 ? 0 : errno;
   if (unmount(leaf, MNT_NOFOLLOW) == 0) return 0;
   if (errno == EBUSY && unmount(leaf, MNT_NOFOLLOW | MNT_FORCE) == 0) return 0;
   return errno;
@@ -236,9 +239,18 @@ func findMount(mntfrom string) (int, [2]int32, string) {
 }
 
 func unmountByHome(home int, mntfrom string, fsid [2]int32) error {
+	return unmountIn(home, mntfrom, fsid, false)
+}
+
+// unmountIn: the checked unmount; `force` unmounts forced at once (the engine's, after the helper died).
+func unmountIn(home int, mntfrom string, fsid [2]int32, force bool) error {
 	cf := C.CString(mntfrom)
 	defer C.free(unsafe.Pointer(cf))
-	if e := C.moss_unmount(C.int(home), cf, C.fsid_of(C.int32_t(fsid[0]), C.int32_t(fsid[1]))); e != 0 {
+	f := C.int(0)
+	if force {
+		f = 1
+	}
+	if e := C.moss_unmount(C.int(home), cf, C.fsid_of(C.int32_t(fsid[0]), C.int32_t(fsid[1])), f); e != 0 {
 		return syscall.Errno(e)
 	}
 	return nil
