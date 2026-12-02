@@ -23,11 +23,11 @@
 //     command; a glob is expanded over what exists, one walk per folder with its own budget, and past it the folders
 //     not read are denied whole (`existingDeniesOf`); a deny wins over every allow (an explicit deny ACE comes first).
 //     A fenced path that doesn't exist yet can only be made inside a write root; rule 7 puts it away after the run.
-//  5. Network: a pool principal's WFP filters (installed by setup, loopback closed) refuse every connection but the
-//     loopback proxy range 60080–60089, as `srt-win install` sets them; no `--allow-loopback` is ever passed. A
-//     command the person approved to leave the sandbox runs as the escape account instead (`FencedRun.network`,
-//     `escapeMember`), whose filter blocks only the cloud metadata address (srt-win patch 0003); no other command
-//     ever runs as it.
+//  5. Network: a pool principal's WFP filters (installed by setup with `--allow-loopback`) refuse every connection but loopback
+//     (127.0.0.0/8 and ::1: one PERMIT over the BLOCK, so a command reaches a program on this computer and nothing else)
+//     and the loopback proxy range 60080–60089 srt-win keeps. A command the person approved to leave the sandbox runs as the
+//     escape account instead (`FencedRun.network`, `escapeMember`), whose filter blocks only the cloud metadata address
+//     (srt-win patch 0003); no other command ever runs as it.
 //  6. Environment: built here, whole. The broker gets a fixed system environment; the child gets a home folder of its
 //     own, made for the command inside its temp folder and removed after it, as HOME/USERPROFILE/APPDATA (never the
 //     user's: the controller's ruling 2, and the M1 floor's "HOME and TEMP in the session's own temp"), its run's temp

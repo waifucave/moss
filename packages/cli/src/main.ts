@@ -1890,7 +1890,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // A command that ended seconds ago still has its stamps on the account until its reset (20-30 s): srt-win answers busy (22/24)
         // and setup waits, up to a minute, for it.
         const { result: { code, out } } = await retryWhileBusy(
-          () => run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true }), ...(force ? ["--force"] : [])]),
+          () => run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true, allowLoopback: slot.network !== true }), ...(force ? ["--force"] : [])]),
           { say: (line) => console.error(`sandbox setup: ${principal}: ${line}`) });
         const message = setupExitMessage(code);
         if (message !== null) { fail(`${message}${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}`); break; }
@@ -2507,7 +2507,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
         if (members.length === 0) firstUser = user;
         const merged = JSON.stringify({ user, wfp });
-        const base = parseSrtStatus(merged, { launcher, arch });
+        const base = parseSrtStatus(merged, { launcher, arch, loopback: slot.network === true ? "closed" : "open" });
         // The owner-SID check (Addendum 9): the principal's description must name this user.
         let owned: boolean | null = null;
         if (base.user?.exists === true) {
@@ -2527,7 +2527,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           if (owned === false) {
             verdict = { ...base, ready: false, reason: `${slot.principal} belongs to another user; set it up again`, exit: SANDBOX_EXIT.FAILED };
           } else {
-            verdict = parseSrtStatus(merged, { launcher, arch, profile, profileChecked: true });
+            verdict = parseSrtStatus(merged, { launcher, arch, profile, profileChecked: true, loopback: slot.network === true ? "closed" : "open" });
           }
         }
         members.push({ principal: slot.principal, ready: verdict.ready, reason: verdict.reason });

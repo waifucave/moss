@@ -149,7 +149,10 @@ $e2eRows = @(
   # Lane PW: a fenced command's PATH and tools, and the write roots' should-fixes (run-later folders, links, forgets): facts
   # and proof rows, before the suite (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-path.e2e.test.ts",
-  "echo win-path=%ERRORLEVEL%"
+  "echo win-path=%ERRORLEVEL%",
+  # Lane PW2: a pool account's loopback (its own marker, never `exit=`).
+  "`"$bun`" test --timeout 1800000 test/fence/win-loopback.e2e.test.ts",
+  "echo loopback=%ERRORLEVEL%"
 )
 $e2eSuite = @(
   "`"$bun`" test --timeout 900000 test/fence/win-fenced.e2e.test.ts",
@@ -234,6 +237,7 @@ if ($Pass -ne "interactive") {
     if ($text -notmatch "no-placeholders=0") { throw "the home's no-placeholder rows failed as the standard user in Session 0 (win-no-placeholders.e2e.test.ts)" }
     if ($text -notmatch "new-folders=0") { throw "the new-folder rows failed as the standard user in Session 0 (win-new-folders.e2e.test.ts)" }
     if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
+    if ($text -notmatch "loopback=0") { throw "a bot's loopback rows failed as the standard user in Session 0 (win-loopback.e2e.test.ts)" }
     if ($text -notmatch "win-path=0") { throw "the PATH and write-root rows failed as the standard user in Session 0 (win-path.e2e.test.ts)" }
   }
   Write-Output "the fenced suite passed as the standard user in Session 0 (part: $Part)"

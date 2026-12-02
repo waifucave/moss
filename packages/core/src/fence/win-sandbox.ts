@@ -149,11 +149,13 @@ export const SANDBOX_EXIT = { OK: 0, FAILED: 1, NOT_ELEVATED: 2, HASH_MISMATCH: 
 
 /** `srt-win install`: one elevated step provisioning the principal and its WFP filters (the launcher
  *  self-elevates via UAC; idempotent — re-running rotates the password and refreshes the filters).
- *  Loopback stays closed (the default): Bash gets no network, as on macOS and Linux.
+ *  A pool account's network is its filter's: every connection is blocked except the loopback (`allowLoopback`: srt-win's own
+ *  `--allow-loopback`, one PERMIT of 127.0.0.0/8 and ::1 over the BLOCK, so a command may reach a program on this computer
+ *  and nothing else). The escape account is installed `networkOpen` (its filter blocks the metadata addresses alone).
  *  The principal is required: the bare prefix is not an account. `ownerSid` is recorded on the
  *  install (`--owner-sid`) and gates later use to that owner (admins/SYSTEM excepted). */
-export function setupArgs(launcher: string, sublayer: string, principal: string, ownerSid: string, o: { networkOpen?: boolean } = {}): readonly string[] {
-  return [launcher, "install", "--sandbox-user", principal, "--sublayer-guid", sublayer, "--owner-sid", ownerSid, ...(o.networkOpen === true ? ["--network-open"] : [])];
+export function setupArgs(launcher: string, sublayer: string, principal: string, ownerSid: string, o: { networkOpen?: boolean; allowLoopback?: boolean } = {}): readonly string[] {
+  return [launcher, "install", "--sandbox-user", principal, "--sublayer-guid", sublayer, "--owner-sid", ownerSid, ...(o.networkOpen === true ? ["--network-open"] : []), ...(o.allowLoopback === true ? ["--allow-loopback"] : [])];
 }
 
 /** `srt-win uninstall`: undoes everything (`--keep-user` is never passed: remove removes all of it).
@@ -1165,6 +1167,9 @@ export function parseSrtStatus(
     pins?: Readonly<Record<SrtWinArch, string>>;
     profile?: { sid: string; path: string } | null;
     profileChecked?: boolean;
+    /** What the member's filters must say of loopback: `open` for a pool account (default), `closed` for the escape account, whose
+     *  filter is the network-open one (it has no loopback PERMIT of its own to report). */
+    loopback?: "open" | "closed";
   },
 ): SandboxStatus {
   const arch = o.arch ?? srtWinArch();
@@ -1189,7 +1194,8 @@ export function parseSrtStatus(
   if (user.hiddenFromLogon === false) return no("the principal is visible at logon; set it up again", SANDBOX_EXIT.FAILED);
   if (user.seclogon !== undefined && user.seclogon !== "ok") return no("Secondary Logon isn't running", SANDBOX_EXIT.FAILED);
   if (wfp === null || wfp.state !== "installed") return no("the network filters aren't installed", SANDBOX_EXIT.FAILED);
-  if (wfp.allowLoopback) return no("the network filters open loopback; set it up again", SANDBOX_EXIT.FAILED);
+  const wantLoopback = (o.loopback ?? "open") === "open";
+  if (wfp.allowLoopback !== wantLoopback) return no(wantLoopback ? "the network filters keep loopback closed; set it up again (`moss-core sandbox setup --force`)" : "the network filters open loopback on an account that must not have it; set it up again", SANDBOX_EXIT.FAILED);
   if (user.sid !== undefined && wfp.userSid !== undefined && wfp.userSid !== user.sid)
     return no("the network filters belong to another principal; set it up again", SANDBOX_EXIT.FAILED);
   // No profile is the ready state: each command logs on to a principal whose profile the reset deleted (a fresh one

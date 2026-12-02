@@ -243,7 +243,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
   }, 900_000);
 
-  test("no network: a public address, a loopback listener outside the proxy range and the metadata address are refused", async () => {
+  test("network: a public address and the metadata address are refused; a loopback listener (outside the proxy range too) is reached", async () => {
     // Controls: the test's own process reaches each (the metadata address answers on GitHub's Azure runners).
     const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
     const proxyRange = Bun.listen({ hostname: "127.0.0.1", port: 60081, socket: { data() {} } });
@@ -256,8 +256,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const probe = (host: string, port: number) => `timeout 8 bash -c 'exec 3<>/dev/tcp/${host}/${port}' && echo CONNECTED || echo REFUSED`;
     const pub = await call(tools.Bash!, { command: probe("1.1.1.1", 443) });
     expect(pub.text).toContain("REFUSED");
+    // Loopback is permitted for a pool account (srt-win --allow-loopback: 127.0.0.0/8 and ::1, nothing else); win-loopback.e2e.test.ts has the rows.
     const lo = await call(tools.Bash!, { command: probe("127.0.0.1", listener.port) });
-    expect(lo.text).toContain("REFUSED");
+    expect(lo.text).toContain("CONNECTED");
     if (controls.metadata) {
       const md = await call(tools.Bash!, { command: probe("169.254.169.254", 80) });
       expect(md.text).toContain("REFUSED");

@@ -128,11 +128,17 @@ describe("the pinned launcher", () => {
 });
 
 describe("the sandbox command's args", () => {
-  test("setup provisions the principal under MOSS's sublayer, loopback closed", () => {
+  test("setup provisions the principal under MOSS's sublayer; a pool account's filters also permit loopback, the escape account's are the network-open ones", () => {
     // The principal and owner are required: no bare-prefix default.
     const a = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1", "S-1-5-21-1");
     expect(a).toEqual(["C:\\MOSS\\srt-win.exe", "install", "--sandbox-user", "moss-sb-f41c96d1", "--sublayer-guid", MOSS_WFP_SUBLAYER, "--owner-sid", "S-1-5-21-1"]);
     expect(a.join(" ")).not.toContain("allow-loopback");
+    const pool = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1-1", "S-1-5-21-1", { allowLoopback: true });
+    expect(pool.slice(-1)).toEqual(["--allow-loopback"]);
+    expect(pool.join(" ")).not.toContain("network-open");
+    const escape = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1-e", "S-1-5-21-1", { networkOpen: true });
+    expect(escape.slice(-1)).toEqual(["--network-open"]);
+    expect(escape.join(" ")).not.toContain("allow-loopback");
   });
 
   test("remove undoes everything; status never elevates", () => {
@@ -179,13 +185,20 @@ describe("the status verdict", () => {
     const file = join(dir, "srt-win.exe");
     writeFileSync(file, bytes);
     const pins = { x64: authenticodeDigest(bytes), arm64: authenticodeDigest(bytes) };
-    const parse = (u: unknown) => parseSrtStatus(JSON.stringify({
+    const parse = (u: unknown, o: { loopback?: "open" | "closed"; open?: boolean } = {}) => parseSrtStatus(JSON.stringify({
       user: u,
-      wfp: { state: "installed", filters: 4, allow_loopback: false },
-    }), { launcher: file, pins });
+      wfp: { state: "installed", filters: 4, allow_loopback: o.open ?? true },
+    }), { launcher: file, pins, ...(o.loopback === undefined ? {} : { loopback: o.loopback }) });
     const ready = parse({ exists: true, marker_version: 3, setup_version: 3, seclogon: "ok", owner_sid: "S-1-5-21-1" });
     expect(ready.ready).toBe(true);
     expect(ready.exit).toBe(SANDBOX_EXIT.OK);
+    // Loopback: a pool account's filters must permit it, the escape account's must not carry the permit; the other way is "set it up again".
+    const user = { exists: true, marker_version: 3, setup_version: 3, seclogon: "ok", owner_sid: "S-1-5-21-1" };
+    const closed = parse(user, { open: false });
+    expect(closed.ready).toBe(false);
+    expect(closed.reason).toContain("keep loopback closed");
+    expect(parse(user, { open: false, loopback: "closed" }).ready).toBe(true);
+    expect(parse(user, { open: true, loopback: "closed" }).ready).toBe(false);
     // A marker from another build is still refused, numeric or string.
     expect(parse({ exists: true, marker_version: "2", setup_version: "3", seclogon: "ok", owner_sid: "S-1-5-21-1" }).ready).toBe(false);
     expect(parse({ exists: true, marker_version: "3", setup_version: "3", seclogon: "ok", owner_sid: "S-1-5-21-1" }).ready).toBe(true);
