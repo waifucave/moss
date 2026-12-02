@@ -14,7 +14,7 @@
 // A mount that never comes (the launcher's link ended without `mount.mounted`) makes that computer's place unavailable
 // (`commandFailed`): the runtime refuses the run (its ready byte never came) and the bot is told once, in plain words;
 // the next command runs without that mount.
-import { lstatSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { posix } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Os } from "@waifucave/moss-protocol";
@@ -92,7 +92,7 @@ function globMatches(pattern: string, path: string): boolean {
  * that one) gets no re-opening. Reads are untouched.
  * Returns the answer's filesystem and, for each point that can't be re-opened, why (by code); never throws.
  */
-export function withWritesThrough(fs: Fs, o: { scratch: string; points: readonly { computer: string; point: string }[]; exists: (path: string) => boolean }): { fs: Fs; closed: { computer: string; code: WriteClosedCode }[] } {
+export function withWritesThrough(fs: Fs, o: { scratch: string; /** The scratch folder's other spelling, when the daemon's path to it goes through a link (`scratch` is then the canonical one, where the points lie and the sandbox matches). */ literalScratch?: string; points: readonly { computer: string; point: string }[]; exists: (path: string) => boolean }): { fs: Fs; closed: { computer: string; code: WriteClosedCode }[] } {
   const closed: { computer: string; code: WriteClosedCode }[] = [];
   const ownHome = posix.join(o.scratch, "home");
   const scratchRoot = posix.dirname(o.scratch);
@@ -101,8 +101,13 @@ export function withWritesThrough(fs: Fs, o: { scratch: string; points: readonly
   }
   // The one pattern matching the own `home/`: `<MOSS home, its [ escaped>/scratch/*/home`.
   const ownPattern = `${scratchRoot.replace(/\[/g, "[[]")}/*/home`;
-  const denyWrite = [...(fs.denyWrite ?? []).filter((d) => d !== ownPattern)];
-  if (!denyWrite.includes(ownHome)) denyWrite.push(ownHome);
+  // A drawn deny in the daemon's linked spelling of the same scratch folder is the same folder: its own pattern drops,
+  // and its own literal stays (denies only ever grow: both spellings are denied).
+  const lit = o.literalScratch !== undefined && o.literalScratch !== o.scratch && posix.basename(posix.dirname(o.literalScratch)) === "scratch" ? o.literalScratch : undefined;
+  const ownHomes = lit === undefined ? [ownHome] : [ownHome, posix.join(lit, "home")];
+  const ownPatterns = lit === undefined ? [ownPattern] : [ownPattern, `${posix.dirname(lit).replace(/\[/g, "[[]")}/*/home`];
+  const denyWrite = [...(fs.denyWrite ?? []).filter((d) => !ownPatterns.includes(d))];
+  for (const h of ownHomes) if (!denyWrite.includes(h)) denyWrite.push(h);
   const open: string[] = [];
   for (const { computer, point } of o.points) {
     if (!strictlyWithin(point, ownHome)) { closed.push({ computer, code: "denied-path-itself" }); continue; }
@@ -116,7 +121,7 @@ export function withWritesThrough(fs: Fs, o: { scratch: string; points: readonly
     // ONLY the own `home/` literal is ever named: it is the one plain deny MOSS draws around a point (the row over the
     // real drawn settings pins it). Any other plain deny around it is the person's or the policy's (one that reached
     // the drawn settings), and MOSS never lifts it: the point stays closed and the bot is told so.
-    if (denyWrite.some((d) => !GLOB.test(d) && d !== ownHome && strictlyWithin(point, d))) { closed.push({ computer, code: "deny-around" }); continue; }
+    if (denyWrite.some((d) => !GLOB.test(d) && !ownHomes.includes(d) && strictlyWithin(point, d))) { closed.push({ computer, code: "deny-around" }); continue; }
     open.push(point);
   }
   if (open.length === 0) return { fs, closed };
@@ -185,6 +190,9 @@ export function sandboxedOnly(s: SandboxSettingsConfig): SandboxSettingsConfig {
   const { allowUnsandboxedCommands: _a, excludedCommands: _e, hostFenced: _h, ...rest } = s as SandboxSettingsConfig & { hostFenced?: boolean };
   return { ...rest, allowUnsandboxedCommands: false };
 }
+
+/** A folder as the disk resolves it (its own spelling when it can't be resolved). */
+const canonicalFolder = (path: string): string => { try { return realpathSync.native(path); } catch { return path; } };
 
 const isFolder = (path: string): boolean => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
 
@@ -267,7 +275,9 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     const reopened = new Map<string, string>();
     if (writePoints.length > 0 && !writesOn) for (const p of writePoints) tell(p.computer, "runtime");
     else if (writePoints.length > 0) {
-      const w = withWritesThrough(fs ?? {}, { scratch: session.scratch, points: writePoints, exists: deps.exists ?? isFolder });
+      // The points lie under the scratch folder as the disk resolves it (the manager makes every point there: the launcher refuses
+      // a link in the path, and the sandbox matches real paths); the bot reaches them by its usual spelling.
+      const w = withWritesThrough(fs ?? {}, { scratch: canonicalFolder(session.scratch), literalScratch: session.scratch, points: writePoints, exists: deps.exists ?? isFolder });
       fs = w.fs;
       for (const c of w.closed) tell(c.computer, c.code);
       for (const p of writePoints) if (!w.closed.some((c) => c.computer === p.computer)) reopened.set(p.point, p.computer);
