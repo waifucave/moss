@@ -60,12 +60,19 @@ export function namedPaths(command: string, o: { computers: readonly string[]; s
   const at = leadingCdBase(command, o.scratch);
   if (at === undefined) return out;
   const moved = at.base !== o.scratch.replace(/\\/g, "/").replace(/\/+$/, "");
-  for (const m of at.rest.matchAll(QUOTED_OR_BARE)) {
-    let token = m[1] ?? m[2] ?? m[3] ?? "";
+  // The folder a leading `cd` moved the command into, when it is in a live folder: granted itself (as a folder, never
+  // its parent), so `cd home/Studio/proj && ./build.sh` may write where it runs. Marked by a trailing `/`.
+  const tokens: { token: string; folder: boolean; bare: boolean }[] = moved ? [{ token: at.base, folder: true, bare: false }] : [];
+  for (const m of at.rest.matchAll(QUOTED_OR_BARE)) tokens.push({ token: m[1] ?? m[2] ?? m[3] ?? "", folder: false, bare: m[3] !== undefined });
+  for (const t of tokens) {
+    let token = t.token;
     // `--out=home/Studio/x`, `of=home/…`: the value after an `=`.
     const eq = token.lastIndexOf("=");
-    if (m[3] !== undefined && eq >= 0) token = token.slice(eq + 1);
-    if (token === "" || (m[3] !== undefined && token.startsWith("-"))) continue;
+    if (t.bare && eq >= 0) token = token.slice(eq + 1);
+    if (token === "" || (t.bare && token.startsWith("-"))) continue;
+    // `./x` is `x`.
+    while (token.startsWith("./")) token = token.slice(2);
+    if (token === "" || token === ".") continue;
     if (token.includes("$") || token.includes("`") || /[*?[\]{}]/.test(token)) continue;
     let segs = token.replace(/\\/g, "/").split("/").filter((s) => s !== "");
     if (segs.some((s) => s === "." || s === "..")) continue;
@@ -89,7 +96,9 @@ export function namedPaths(command: string, o: { computers: readonly string[]; s
     if (parts.length < 2 || parts.some((p) => p === "" || p === "." || p === "..")) continue;
     const computer = byFold.get(fold(parts[1]!));
     if (computer === undefined) continue;
-    const tree = ["home", computer, ...parts.slice(2)].join("/");
+    // A `cd` to a computer's whole home is never a grant of it (the root is never granted).
+    if (t.folder && parts.length === 2) continue;
+    const tree = ["home", computer, ...parts.slice(2)].join("/") + (t.folder && parts.length > 2 ? "/" : "");
     const list = out.get(computer) ?? [];
     if (!list.includes(tree)) list.push(tree);
     out.set(computer, list);
@@ -105,6 +114,8 @@ export async function grantFolders(computer: string, paths: readonly string[], i
   for (const p of paths) {
     let f: string;
     if (p === root) f = root;
+    // The folder a leading `cd` moved the command into (`namedPaths`' trailing `/`): itself.
+    else if (p.endsWith("/")) f = p.slice(0, -1);
     else {
       let folder = false;
       try { folder = await isFolder(p); } catch { folder = false; }

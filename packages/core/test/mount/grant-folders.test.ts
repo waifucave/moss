@@ -20,16 +20,22 @@ describe("the paths a command names", () => {
   test("a leading literal `cd` moves the base later relative paths resolve against", async () => {
     // `cd home/Studio/proj && touch a b`: against the working folder, never `cd`'s word or the command's.
     const m = namedPaths("cd home/Studio/proj && touch a b", o);
-    expect(m.get("Studio")).toEqual(["home/Studio/proj/touch", "home/Studio/proj/a", "home/Studio/proj/b"]);
+    expect(m.get("Studio")).toEqual(["home/Studio/proj/", "home/Studio/proj/touch", "home/Studio/proj/a", "home/Studio/proj/b"]);
     expect(await grantFolders("Studio", m.get("Studio")!, isFolder)).toEqual(["home/Studio/proj"]);
+    // `cd home/Studio/proj && ./build.sh`: the working folder itself, whether or not the holder says it is a folder.
+    const build = namedPaths("cd home/Studio/proj && ./build.sh", o);
+    expect(build.get("Studio")).toEqual(["home/Studio/proj/", "home/Studio/proj/build.sh"]);
+    expect(await grantFolders("Studio", build.get("Studio")!, async () => false)).toEqual(["home/Studio/proj"]);
+    // `cd` to a computer's whole home: never a grant of the root.
+    expect(await grantFolders("Studio", namedPaths("cd home/Studio && ./x", o).get("Studio")!, isFolder)).toEqual([]);
     // Chained: each `cd` from where the last one left it.
     const chained = namedPaths("cd home/Studio && cd proj && rm -f c", o);
     expect(await grantFolders("Studio", chained.get("Studio")!, isFolder)).toEqual(["home/Studio/proj"]);
     // `cd a && cd b && rm c`: the base is scratch/a/b, not a live folder: nothing named there.
     expect(namedPaths("cd a && cd b && rm c home/Studio/x", o).size).toBe(0);
     // `;`, a newline, `pushd`, the absolute live folder: followed too; a later absolute path is read as written.
-    expect(namedPaths("cd /m/scratch/luna/home/Laptop/docs; touch n", o).get("Laptop")).toEqual(["home/Laptop/docs/touch", "home/Laptop/docs/n"]);
-    expect(namedPaths("pushd home/Studio/a\ntouch y /m/scratch/luna/home/Studio/b/z", o).get("Studio")).toEqual(["home/Studio/a/touch", "home/Studio/a/y", "home/Studio/b/z"]);
+    expect(namedPaths("cd /m/scratch/luna/home/Laptop/docs; touch n", o).get("Laptop")).toEqual(["home/Laptop/docs/", "home/Laptop/docs/touch", "home/Laptop/docs/n"]);
+    expect(namedPaths("pushd home/Studio/a\ntouch y /m/scratch/luna/home/Studio/b/z", o).get("Studio")).toEqual(["home/Studio/a/", "home/Studio/a/touch", "home/Studio/a/y", "home/Studio/b/z"]);
     // `cd` to a folder outside the live folder: a relative `home/…` then stands for a path under that folder.
     expect(namedPaths("cd /tmp && touch home/Studio/x", o).size).toBe(0);
   });
