@@ -823,6 +823,7 @@
 .clp-slot[data-look="label"]:has(> iframe[data-moss-sealed]) {
   background: transparent;
   min-width: 0;
+  height: auto;
 }
 
 .clp-slot[data-look="label"] > iframe[data-moss-sealed] {

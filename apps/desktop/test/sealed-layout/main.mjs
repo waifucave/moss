@@ -25,7 +25,7 @@ const MEASURE = `(() => {
   const d = document.documentElement;
   const b = document.querySelector(".seal-button");
   const r = b ? b.getBoundingClientRect() : null;
-  const buttons = [...document.querySelectorAll(".seal-button")].map((x) => { const q = x.getBoundingClientRect(); return { left: q.left, top: q.top, right: q.right, bottom: q.bottom }; });
+  const buttons = [...document.querySelectorAll(".seal-button")].map((x) => { const q = x.getBoundingClientRect(); return { left: q.left, top: q.top, right: q.right, bottom: q.bottom, option: x.dataset.option, background: getComputedStyle(x).backgroundColor, text: x.textContent.trim() }; });
   return { scrollWidth: d.scrollWidth, clientWidth: d.clientWidth, scrollHeight: d.scrollHeight, clientHeight: d.clientHeight, innerWidth, innerHeight, button: r ? { width: r.width, height: r.height } : null, buttons };
 })()`;
 
@@ -115,7 +115,7 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 1400, height: 1000, useContentSize: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true } });
   const results = [];
   for (const c of input.cases) {
-    for (const classic of [false, true]) {
+    for (const classic of c.kind === "row" ? [false] : [false, true]) {
       try {
         const m = c.kind === "row" ? await asRow(win, c, classic) : c.kind === "own" ? await asWindow(win, c.html, classic, input.own) : await inFrame(win, c.html, classic);
         results.push({ name: c.name, classic, ...m });

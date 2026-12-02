@@ -878,7 +878,9 @@ body:has(.seal-button.glyph) .state { display: none }
 .own-foot { position: sticky; bottom: 0; margin: auto -16px 0; padding: 10px 16px 12px; background: var(--seal-surface); border-top: 1px solid var(--seal-hairline) }
 .own .buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
 .own .seal-button[data-kind="deny"] { background: var(--seal-control); color: var(--seal-text) }
-.own .seal-button[data-remember="always"], .own .seal-button[data-secondary="yes"] { background: var(--seal-control); color: var(--seal-text) }
+.own .seal-button[data-remember="always"] { background: var(--seal-control); color: var(--seal-text) }
+/* A card's other plain approve (beside its primary one) is outlined: not the accent of the narrow answer, not the grey of a Deny, so no two buttons look the same. */
+.own .seal-button[data-secondary="yes"] { background: transparent; color: var(--seal-text); border-color: var(--seal-muted) }
 .own .who { margin: 6px 0 0; font-size: 0.85em; color: var(--seal-muted) }
 .own .review { margin: 4px 0 10px; border-top: 1px solid var(--seal-hairline); padding-top: 8px }
 .own .review-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
