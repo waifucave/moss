@@ -251,7 +251,7 @@ export async function islandUsageText(cdp: Cdp, shoot?: (name: string) => Promis
     }, async () => `the island's lines read ${JSON.stringify(await drawn())}`);
     if (second.bar !== "66") throw new Error(`the updated line's progress reads ${second.bar}`);
     await say({});
-    await until("the line removed", 40_000, async () => ((await drawn()) === undefined ? true : undefined), async () => `the island's lines read ${JSON.stringify(await drawn())}`);
+    await until("the line removed", 40_000, async () => (((await drawn()) === undefined && !cdp.silent.some((f) => /[?&]surface=island/.test(f.url) || f.url.startsWith("moss-plugin://moss/"))) ? true : undefined), async () => `the island's lines read ${JSON.stringify(await drawn())}`);
     lineNote = `\n[line] ${first.from} | ${first.text} (${first.bar}%) -> ${second.text} (${second.bar}%) -> removed`;
   }
   return `${text}\n[devices] ${rows.slice(0, 300)}${lineNote}`;

@@ -162,7 +162,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     await until("the window's program to place the OK card on the island", 30_000, async () => (seen(/router: \S+ placed island/) ? true : undefined), async () => `the window's log of the card: ${ctx.appLog().split("\n").filter((l) => l.includes(card.id)).slice(-3).join(" | ") || "nothing"}`);
     setFront(true);
     await until("the OK card moved to the window's own card", 20_000, async () => (seen(/moved to the window's own card \(window foreground\)/) ? true : undefined));
-    await until("the copy island to let go of the frames", 20_000, async () => ((await sealedFramesOf(ctx, MIRROR_ID.island, card.id)) === 0 ? true : undefined));
+    await until("the copy island to let go of the frames", 20_000, async () => (((await sealedFramesOf(ctx, MIRROR_ID.island, card.id)) === 0 && !cdp.silent.some((f) => f.url.startsWith(`moss-plugin://${MIRROR_ID.island}/`))) ? true : undefined));
     // The card's first move back to the island came with the window's first move to the front (the log has that line already): the
     // move this wait is for is the NEXT one, after the window goes back.
     const toIsland = /moved to the island \(window not foreground\)/;

@@ -346,7 +346,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
       const seen = (re: RegExp) => ctx.appLog().split("\n").some((l) => re.test(l) && l.includes(okCard.id));
       ctx.setMainFront!(true);
       await until("the OK card moved to the window's own card", 20_000, async () => (seen(/moved to the window's own card \(window foreground\)/) ? true : undefined));
-      await until("the island let go of the OK card", 20_000, async () => ((await islandDrawsOkCard(islandCdp)) ? undefined : true));
+      await until("the island let go of the OK card", 20_000, async () => (((await islandDrawsOkCard(islandCdp)) || islandCdp.silent.length > 0) ? undefined : true));
       ctx.setMainFront!(false);
       await until("the OK card moved back to the island", 20_000, async () => (seen(/moved to the island \(window not foreground\)/) ? true : undefined));
       await until("the island drew the OK card again", 30_000, async () => ((await islandDrawsOkCard(islandCdp)) ? true : undefined));
@@ -362,7 +362,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     await until("the third-party tab's plugin running", 60_000, async () => ((await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: tabId }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     // The app's own card is gone with the answer. The window that took the card while MOSS was in front was once kept in no
     // list (the island had shown the card's buttons first), so nothing closed it: it stayed open beside the island's card.
-    await until("the app's own card for the answered OK card closed", 15_000, async () => ((await ctx.cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(okCard.id)}/own`)) ? undefined : true));
+    await until("the app's own card for the answered OK card closed", 15_000, async () => ((await ctx.cdp.absent((u) => u.startsWith(`moss-sealed://card/${encodeURIComponent(okCard.id)}/own`))) ? true : undefined));
     lines.push("the app's own card closed with the answer");
     if (process.env.MOSS_ACCEPT_RENDERS) writeFileSync(join(process.env.MOSS_ACCEPT_RENDERS, "third-party-tab-ok-card.json"), okText);
     lines.push(`third-party tab OK card says: ${okText.replace(/\s+/g, " ").slice(0, 600)}`);
@@ -396,7 +396,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     // Removed again, so no later step meets its tab.
     const gone = await ctx.rpc.request<{ card?: string }>("plugin.remove", { id: tabId }).catch(() => undefined);
     if (gone?.card !== undefined) {
-      await until("the strip's line gone while a card waits", 30_000, async () => ((await islandStripLineShown(islandCdp)) ? undefined : true));
+      await until("the strip's line gone while a card waits", 30_000, async () => (((await islandStripLineShown(islandCdp)) || islandCdp.silent.length > 0) ? undefined : true));
       await sleep(2_500);
       if (await islandStripLineShown(islandCdp)) fail("the strip's line came back over a waiting card");
       lines.push("closed strip line: a waiting card took the strip (the line went, and stayed gone while the card waited)");

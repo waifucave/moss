@@ -158,7 +158,7 @@ import { loadavg } from "node:os";
 import { FAKE_INDEX_URL, publishIndexVersion, publishNpm } from "./plugin-world";
 import { CAPABILITIES } from "../../packages/plugin-sdk/src/catalogs/capabilities";
 import { OUTSIDE_FOLDER, OUTSIDE_TOOL, outsideWrong, writeOutside, type ProbeAnswer } from "./outside-step";
-import { scaled } from "./time-scale";
+import { TIME_SCALE, scaled } from "./time-scale";
 import { pressTurnedDownAsEarly, waitSealedReady } from "./sealed-press";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -583,12 +583,15 @@ function hostCommandOf(argv: string[]): string {
  *  one place: by the window, never also by the host (its island or its own card), past the fallback's 2-second timer. The
  *  conversation's card is answered by the run, the strip's pressed in the window; the Browser call's page loads in the host. */
 async function oneCardEach(appCdp: Cdp, appLog: string, hostCdp: Cdp, hostLog: string, c: MossClient, session: string, front: (on: boolean) => void, viewportPressFile: string): Promise<string> {
-  const drawn = async (cdp: Cdp, id: string) => (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/`)).map((d) => d.url.replace(/^moss-sealed:\/\/card\/[^/]+\//, "").split("?")[0]!);
+  const cardPrefix = (id: string) => `moss-sealed://card/${encodeURIComponent(id)}/`;
+  const drawn = async (cdp: Cdp, id: string) => (await cdp.documents()).filter((d) => d.url.startsWith(cardPrefix(id))).map((d) => d.url.replace(/^moss-sealed:\/\/card\/[^/]+\//, "").split("?")[0]!);
   const placed = (id: string, re: string) => until(`the router placing ${id} ${re}`, 30_000, () => (new RegExp(`router: ${id} placed ${re}`).test(readLog(appLog)) ? true : undefined), 300);
   const onlyWindow = async (id: string, what: string): Promise<string[]> => {
     await sleep(3_000);
     const host = await drawn(hostCdp, id);
-    if (host.length > 0 || new RegExp(`fallback card for ${id}[^\n]*(is shown|drawn offscreen)`).test(readLog(hostLog))) fail(`${what}: the host drew it too (${host.join(", ") || "its own card"})`);
+    // A card frame in the host that did not answer is not known to be gone: "the host drew nothing" cannot be said over it (it fails, never passes).
+    const hostSilent = hostCdp.silent.filter((f) => f.url.startsWith(cardPrefix(id))).length;
+    if (host.length > 0 || hostSilent > 0 || new RegExp(`fallback card for ${id}[^\n]*(is shown|drawn offscreen)`).test(readLog(hostLog))) fail(`${what}: the host drew it too (${host.join(", ") || (hostSilent > 0 ? "a card frame of its own that did not answer" : "its own card")})`);
     const win = await drawn(appCdp, id);
     if (win.length === 0) fail(`${what}: MOSS Code's window drew nothing`);
     return win;
@@ -1645,7 +1648,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       }
     }
     const searchedAt = Date.now();
-    const found = await until(`the ${card.kind} card's Approve (the island's button or the fallback page, drawn offscreen)`, Math.max(1_000, Math.min(20_000, deadline - Date.now())), async () => {
+    const found = await until(`the ${card.kind} card's Approve (the island's button or the fallback page, drawn offscreen)`, Math.max(100, Math.min(20_000, (deadline - Date.now()) / TIME_SCALE)), async () => {
       const docs = await cdp.documents();
       const own = docs.find((d) => d.url.startsWith(`${cardUrl}own`));
       if (own !== undefined) return own;
