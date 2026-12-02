@@ -64,6 +64,38 @@ test("lane XC: a per-command sandbox the deps give reaches the runtime's spawn (
   expect(spawned[1]![1]).toBeUndefined();
 });
 
+test("lane XC: the per-command sandbox's end hook reaches the runtime's spawn as sandboxForEnded, and the whole sandbox ends when the runtime reopens, is let go, and when the session stops", async () => {
+  const opened: { spawnClaudeCodeProcess?: (o: unknown) => unknown }[] = [];
+  const query = ((args: { options: never }) => { opened.push(args.options); throw new Error("no runtime in this test"); }) as never;
+  const spawned: unknown[][] = [];
+  const spawn = ((...a: unknown[]) => { spawned.push(a); return {} as never; }) as never;
+  const made: { ended: (s: object) => void; why: string[] }[] = [];
+  const commandSandbox: BotDriverDeps["commandSandbox"] = () => {
+    const h = { ended: (_s: object) => {}, why: [] as string[] };
+    made.push(h);
+    return { sandboxFor: async () => ({ enabled: true }), ended: h.ended, end: (why) => { h.why.push(why); } };
+  };
+  const { d } = driver(fakeMounts().m, undefined, { query, spawn, commandSandbox, sandbox: () => ({ enabled: true, filesystem: { allowWrite: [], denyWrite: [], denyRead: ["/x"] } }) });
+  const turn = (id: string) => d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: id } as never, turnControl()).catch(() => {});
+  await turn("m1");
+  opened[0]!.spawnClaudeCodeProcess!({ command: "x" });
+  const handed = spawned[0]![1] as { sandboxFor?: unknown; sandboxForEnded?: unknown };
+  expect(handed.sandboxForEnded).toBe(made[0]!.ended);
+  // A new runtime (this one never opened, so the next turn opens again): the old sandbox ends, a fresh one is made.
+  await turn("m2");
+  expect(made).toHaveLength(2);
+  expect(made[0]!.why).toEqual(["the runtime reopened"]);
+  // Let go (a shutdown): the open one ends.
+  await d.release();
+  expect(made[1]!.why).toEqual(["the runtime was let go"]);
+  // The session stops after another open: that one ends with the session.
+  await turn("m3");
+  await d.stop();
+  expect(made[2]!.why).toEqual(["the session ended"]);
+  // Each ended once, by the step that let it go.
+  expect(made.map((h) => h.why.length)).toEqual([1, 1, 1]);
+});
+
 function fakeMounts(o: { folders?: string[]; notes?: string[]; held?: boolean } = {}) {
   const calls: string[] = [];
   let notes = o.notes ?? [];

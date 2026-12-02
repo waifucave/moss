@@ -253,7 +253,12 @@ export interface BotDriverDeps {
    *  this computer hands no command a mount (macOS until the runtime can re-open a write inside a plain deny; any OS
    *  with no per-command mount support). `base` is the session's settings as its runtime has them; the answer is drawn
    *  after this call's PreToolUse (`mounts.before`). */
-  commandSandbox?: (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) => { sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>; end(reason: string): void } | undefined;
+  commandSandbox?: (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) => {
+    sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>;
+    /** The runtime's `sandboxForEnded`: once per answer, with that very answer, when its spawn is over. */
+    ended?: (settings: object) => void;
+    end(reason: string): void;
+  } | undefined;
   /** macOS: the process holder (`EmbeddedSessionDeps.processHolder`); default, the one beside the daemon. */
   processHolder?: string;
   /** Test seam: the agent SDK's `query`. */
@@ -1604,7 +1609,8 @@ export class BotSessionDriver implements SessionDriver {
     this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,
-      ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor }) } : {}),
+      // With its end hook, so each command's links end with its spawn (`sandboxForEnded`), not only with the runtime.
+      ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor, ...(perCommand.ended === undefined ? {} : { sandboxForEnded: perCommand.ended }) }) } : {}),
       systemPrompt,
       tools: [...BOT_BUILTIN_TOOLS],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
