@@ -16,12 +16,12 @@ function world() {
   const moss = join(root, ".moss");
   const own = join(moss, "scratch", "luna");
   for (const d of [join(own, "home"), join(moss, "scratch", "sol", "home"), join(moss, "scratch", "_", "c1", "home")]) mkdirSync(d, { recursive: true });
-  const fence: FileFence = { check: () => ({ allowed: true }) as never, home: moss, os: process.platform === "darwin" ? "macos" : "linux" };
+  const fence: FileFence = { check: () => ({ allowed: true }) as never, home: moss, os: "linux" };
   const refuse = (name: string, p: string) => fileToolFenceRefusal(name, { file_path: p }, fence, own);
   return { root, moss, own, refuse };
 }
 
-describe.skipIf(process.platform === "win32")("no file tool makes a scratch entry", () => {
+describe("no file tool makes a scratch entry", () => {
   test("a write that would make a new folder in scratch/ or scratch/_/ is refused with a plain sentence, whichever write tool", () => {
     const { moss, refuse } = world();
     for (const tool of ["Write", "Edit", "MultiEdit", "NotebookEdit"]) {
