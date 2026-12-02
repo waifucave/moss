@@ -52,14 +52,22 @@ jobs:
           bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build moss-mount for macOS (and list every module in the binary, with what go.mod pins)
+      - name: Build moss-mount for macOS (go.mod and go.sum as committed; every linked module listed in CRATES.md)
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
         run: |
           set -e
           cd native/mount/macos
-          go mod tidy
+          # The committed go.mod and go.sum are what a tidy would make (printed for the record, and checked).
+          GOFLAGS= go mod tidy
+          echo "::group::go.mod"; cat go.mod; echo "::endgroup::"; echo "::group::go.sum"; cat go.sum; echo "::endgroup::"
+          git diff --exit-code go.mod go.sum
           go vet ./...
           CGO_ENABLED=1 go build -trimpath -o "$RUNNER_TEMP/moss-mount" .
           go version -m "$RUNNER_TEMP/moss-mount"
+          # Every module linked into the binary is named in CRATES.md.
+          for m in $(go version -m "$RUNNER_TEMP/moss-mount" | awk '$1=="dep"{print $2}'); do grep -q "| $m |" ../CRATES.md || { echo "::error::$m is linked but not in CRATES.md"; exit 1; }; done
       - name: End to end
         run: bash native/mount/macos/ci/e2e.sh "$RUNNER_TEMP/moss-mount" "$(command -v bun)"
 
