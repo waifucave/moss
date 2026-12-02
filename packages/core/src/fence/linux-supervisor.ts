@@ -141,6 +141,7 @@ export function buildUserNotifFilter(arch: string = process.arch, o: { sockets?:
 
 /** Flags that make an open a write (`O_ACCMODE` and the creating/truncating flags). */
 const O_WRONLY = 0o1, O_RDWR = 0o2, O_CREAT = 0o100, O_TRUNC = 0o1000, O_APPEND = 0o2000;
+const O_NOCTTY = 0o400;
 const O_CLOEXEC = 0o2000000, O_EXCL = 0o200, O_PATH = 0o10000000;
 /** O_NOFOLLOW and therefore O_TMPFILE (`__O_TMPFILE|O_DIRECTORY`) differ by platform (i386 values on some ARM
  *  kernels): always take them from the platform's own constants, never hardcode them. Everything else above is
@@ -868,14 +869,14 @@ function performOpen(lib: SupervisorLib, listener: number, id: bigint, procFd: n
     // The ONE link a write-open may follow: `/dev/ptmx`, which the sandbox's own `/dev` makes a link to `pts/ptmx` (bubblewrap's `--dev`). Every program that allocates a terminal opens it (tmux, script, ssh -t, a REPL
     // under a pty); refusing it left a command no terminal. Served by the supervisor, never continued (the kernel must not re-read the pointer): the link's text must be exactly `pts/ptmx`, the name it leads to is
     // walked from the caller's root like any other and opened WITHOUT following, and what came back must be the pseudo-terminal master device (char 5:2). It is the master of the devpts instance in the
-    // CALLER's own mount tree (that walk), which `--dev` made private to the sandbox. No create, truncate or append; anything else about the link is refused as before.
+    // CALLER's own mount tree (that walk), which `--dev` made private to the sandbox. Names mode only: placeholders mode (kernels below 5.6) does not serve it, so a bot's command has NO pseudo-terminal there. No create, truncate or append; anything else about the link is refused as before.
     if (path === "/dev/ptmx" && (f & (O_CREAT | O_TRUNC | O_APPEND | O_TMPFILE)) === 0 && readLinkAt(lib, parentFd, name) === "pts/ptmx") {
       const target = walkOne(lib, procFd, AT_FDCWD, "/dev/pts/ptmx", true);
       if ("errno" in target) return done(verdictErr(target.errno));
       try {
         const t = lstatFinal(lib, target.parentFd, target.name);
         if ("errno" in t || t.kind !== "other") return done(VERDICT_DENY);
-        const fd = Number(lib.openat(target.parentFd, bufOf(target.name), (f | O_NOFOLLOW) >>> 0, 0));
+        const fd = Number(lib.openat(target.parentFd, bufOf(target.name), (f | O_NOFOLLOW | O_CLOEXEC | O_NOCTTY) >>> 0, 0)); // the supervisor's OWN copy is close-on-exec and never a controlling terminal; the injected copy's close-on-exec is the caller's
         if (fd < 0) return done(verdictErr(errNo(lib)));
         let isMaster = false;
         try { const st = fstatSync(fd, { bigint: true }); const rdev = st.rdev; isMaster = st.isCharacterDevice() && ((rdev >> 8n) & 0xfffn) === 5n && (((rdev & 0xffn) | ((rdev >> 12n) & 0xfff00n)) === 2n); } catch { isMaster = false; }
