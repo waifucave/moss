@@ -1545,6 +1545,20 @@ jobs:
           echo "MOSS_GIT_CREDENTIAL_LIBSECRET=$RUNNER_TEMP/git-credential-libsecret" >> "$GITHUB_ENV"
           echo "MOSS_BROKER_E2E=1" >> "$GITHUB_ENV"
 
+      # Lane XC's real-bubblewrap mount rows (test/mount/linux-launcher.e2e.test.ts): lane FS's launcher, built as the
+      # packages build it and installed root-owned at a test path with its AppArmor entry (`native/mount/ci/
+      # install-for-tests.sh`, which prints the path last). The rows read MOSS_TEST_MOUNT_LAUNCHER and say so when they skip.
+      # Until lane FS's script is in this tree, this step says it isn't and the rows skip, visibly.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        if: hashFiles('native/mount/ci/install-for-tests.sh') != ''
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: The mount launcher for the mount rows
+        run: |
+          if [ ! -f native/mount/ci/install-for-tests.sh ]; then echo "::notice::the mount rows skip: native/mount/ci/install-for-tests.sh isn't in this tree yet"; exit 0; fi
+          mm="$(bash native/mount/ci/install-for-tests.sh | tail -1)"
+          echo "MOSS_TEST_MOUNT_LAUNCHER=$mm" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
         env:
