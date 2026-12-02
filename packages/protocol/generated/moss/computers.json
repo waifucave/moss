@@ -6479,7 +6479,7 @@
       }
     },
     "tree.grant": {
-      "doc": "A mount's write grant (tree 1.2): writes under `folder` on this computer for the session's one command, judged once as `tool.run` with that command would be judged running in that folder here (level, reviewer, or the person's signed yes to this computer's card). Refused for a read-only command (nothing to grant) and wherever the command running here would not be let write the folder.",
+      "doc": "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant).",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -6989,11 +6989,16 @@
             "minLength": 1,
             "maxLength": 64
           },
-          "folder": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
+          "folders": {
+            "minItems": 1,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^(home|bots)(\\/|$)"
+            }
           },
           "command": {
             "type": "string",
@@ -7007,7 +7012,7 @@
           }
         },
         "required": [
-          "folder",
+          "folders",
           "command"
         ]
       },
@@ -7015,27 +7020,40 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "grant": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "folder": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "pattern": "^(home|bots)(\\/|$)"
-          },
-          "expiresAt": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
+          "grants": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "grant": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "folder": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "pattern": "^(home|bots)(\\/|$)"
+                },
+                "expiresAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "grant",
+                "folder",
+                "expiresAt"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
-          "grant",
-          "folder",
-          "expiresAt"
+          "grants"
         ],
         "additionalProperties": false
       }

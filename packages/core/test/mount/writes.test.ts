@@ -11,10 +11,11 @@ function make(o: { on?: boolean; refuse?: string } = {}) {
   let n = 0;
   const d: MountWritesDeps = {
     os: "linux", on: () => o.on ?? true, folders: () => ["Studio"], isFolder: async (_s, p) => p === "home/Studio/proj",
-    grant: async (_s, c, folder, command) => {
-      asked.push(`${c} ${folder} ${command}`);
+    grant: async (_s, c, folders, command) => {
+      asked.push(`${c} ${folders.join(",")} ${command}`);
       if (o.refuse !== undefined) throw new ContractError("refused", "no", { reason: o.refuse });
-      return { grant: `mg_${++n}`, expiresAt: 1e15 };
+      // A folder never asked for, should a holder name one: never kept.
+      return { grants: [...folders.map((folder) => ({ grant: `mg_${++n}`, folder, expiresAt: 1e15 })), { grant: "mg_stray", folder: "home/Studio", expiresAt: 1e15 }] };
     },
     ungrant: async (_c, g) => { ungranted.push(g); }, now: () => 0,
   };
@@ -41,6 +42,14 @@ describe("writes around a command", () => {
     const note = await w.after({ session: "b_luna", toolUseId: "t1", command: cmd });
     expect(ungranted).toEqual(["mg_1"]);
     expect(note).toContain("1 change through the live folder was refused (home/Studio/other/x)");
+  });
+
+  test("a command's folders on one computer: one call (one card), a grant each", async () => {
+    const { w, asked } = make();
+    const two = "cp a home/Studio/proj/a && cp b home/Studio/docs/b";
+    await w.before({ session: "b_luna", scratch: "/s", toolUseId: "t1", command: two, signal });
+    expect(asked).toEqual([`Studio home/Studio/docs,home/Studio/proj ${two}`]);
+    expect(w.take("b_luna", "t1", two).map((g) => g.folder).sort()).toEqual(["home/Studio/docs", "home/Studio/proj"]);
   });
 
   test("the holder's no (read_only, not_granted): no grant, no error", async () => {

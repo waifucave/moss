@@ -124,8 +124,12 @@ const NoFollow = z.boolean().optional();
 /** The folder tree's protocol between computers, `major.minor`. A daemon names it in `peer.hello`'s `features` as
  *  `tree/<major>.<minor>` (`treeFeature`); a peer that names none speaks 1.0. 1.1 adds `noFollow`. 1.2 adds what a mount
  *  needs (`mount.ts`): `tree.writeAt`, `tree.create`, `tree.setattr`, `replace` on `tree.move`, `exact` on
- *  `tree.mkdir`, `kind` on `tree.remove`, `tree.walk`, and `id` in `FileStat`. */
-export const TREE_PROTOCOL = { major: 1, minor: 2 } as const;
+ *  `tree.mkdir`, `kind` on `tree.remove`, `tree.walk`, and `id` in `FileStat`. 1.3: `tree.grant` takes a command's
+ *  folders on one computer together (`folders`, one card and one answer for them all) and gives one grant per folder. */
+export const TREE_PROTOCOL = { major: 1, minor: 3 } as const;
+
+/** The most folders one command's write grant names on one computer (`tree.grant`'s `folders`). */
+export const TREE_GRANT_FOLDERS_MAX = 4;
 
 /** The `peer.hello` feature naming a tree protocol version. */
 export function treeFeature(v: { major: number; minor: number } = TREE_PROTOCOL): string {
@@ -148,7 +152,8 @@ export function treeProtocolOf(features: readonly string[] | undefined): { major
  *  `tree.read`, else 1.0. */
 export function treeCallNeeds(method: string, params: unknown): { major: number; minor: number } {
   const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
-  if (["tree.writeAt", "tree.create", "tree.setattr", "tree.walk", "tree.grant", "tree.ungrant"].includes(method)) return { major: 1, minor: 2 };
+  if (method === "tree.grant") return { major: 1, minor: 3 };
+  if (["tree.writeAt", "tree.create", "tree.setattr", "tree.walk", "tree.ungrant"].includes(method)) return { major: 1, minor: 2 };
   if ((params as { grant?: unknown } | null)?.grant !== undefined) return { major: 1, minor: 2 };
   if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
   if (method === "tree.remove" && (p as { kind?: unknown } | null)?.kind !== undefined) return { major: 1, minor: 2 };
@@ -274,12 +279,16 @@ export const COMPUTERS_METHODS = {
   treeGrant: defineMethod({
     name: "tree.grant", owner: "J", roles: ["peer"],
     params: z.object({
-      ...ViaPeer, folder: TreePath, command: utf16(100_000, 1),
+      ...ViaPeer,
+      /** The command's folders on this computer, each written whole (tree 1.3): different, none inside another (the
+       *  holder refuses a list that repeats or nests one). */
+      folders: z.array(TreePath).min(1).max(TREE_GRANT_FOLDERS_MAX),
+      command: utf16(100_000, 1),
       /** How long the command may run; the holder caps it (`MOUNT_GRANT_MAX_MS`). */
       ttlMs: z.number().int().positive().max(3_600_000).optional(),
     }),
-    result: z.object({ grant: utf16(64, 1), folder: TreePath, expiresAt: Timestamp }),
-    doc: "A mount's write grant (tree 1.2): writes under `folder` on this computer for the session's one command, judged once as `tool.run` with that command would be judged running in that folder here (level, reviewer, or the person's signed yes to this computer's card). Refused for a read-only command (nothing to grant) and wherever the command running here would not be let write the folder.",
+    result: z.object({ grants: z.array(z.object({ grant: utf16(64, 1), folder: TreePath, expiresAt: Timestamp })).max(TREE_GRANT_FOLDERS_MAX) }),
+    doc: "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant).",
   }),
   treeUngrant: defineMethod({
     name: "tree.ungrant", owner: "J", roles: ["peer"],

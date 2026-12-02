@@ -129,7 +129,7 @@ describe("a mount's requests", () => {
   test("a change under a grant rides it, stamped with the grant's session; outside its folder the holder refuses and the note says so", async () => {
     const w = await setup();
     if (!w) return;
-    const g = await w.holder.grant("home/Beta/proj/src", "make", w.callFor("s_side"));
+    const g = (await w.holder.grant(["home/Beta/proj/src"], "make", w.callFor("s_side"))).grants[0]!;
     w.grants.settle("k", [{ id: g.grant, session: "s_side", computer: "Beta", folder: "home/Beta/proj/src", expiresAt: g.expiresAt }]);
     w.grants.take("k", "c");
     w.reached.length = 0;

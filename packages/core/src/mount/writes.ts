@@ -20,8 +20,9 @@ export interface MountWritesDeps {
   folders: (session: string) => readonly string[];
   /** Whether a tree path is an existing folder on its computer (the holder's stat). */
   isFolder: (session: string, treePath: string) => Promise<boolean>;
-  /** `tree.grant` on the holder, for `session`'s `command`: the grant, or the holder's refusal. */
-  grant: (session: string, computer: string, folder: string, command: string, signal: AbortSignal) => Promise<{ grant: string; expiresAt: number }>;
+  /** `tree.grant` on the holder, for `session`'s `command` and its folders there (one card for them all): a grant per
+   *  folder let, or the holder's refusal. */
+  grant: (session: string, computer: string, folders: readonly string[], command: string, signal: AbortSignal) => Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }>;
   ungrant: (computer: string, grant: string) => Promise<void>;
   now: () => number;
   log?: (line: string) => void;
@@ -41,14 +42,15 @@ export class MountWrites {
     const held: HeldGrant[] = [];
     for (const [computer, paths] of named) {
       const folders = await grantFolders(computer, paths, (p) => this.d.isFolder(s.session, p));
-      for (const folder of folders) {
-        try {
-          const g = await this.d.grant(s.session, computer, folder, s.command, s.signal);
-          held.push({ id: g.grant, session: s.session, computer, folder, expiresAt: g.expiresAt });
-        } catch (err) {
-          // `read_only`, `not_granted`, a refusal: no grant (the command still runs; its changes there are refused).
-          if (!(err instanceof ContractError)) this.d.log?.(`mount: a write grant on ${computer} failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
+      if (folders.length === 0) continue;
+      // One call, one card, for all of this command's folders on that computer.
+      try {
+        const r = await this.d.grant(s.session, computer, folders, s.command, s.signal);
+        // Only what was asked: a folder the holder names that wasn't is never kept.
+        for (const g of r.grants) if (folders.includes(g.folder)) held.push({ id: g.grant, session: s.session, computer, folder: g.folder, expiresAt: g.expiresAt });
+      } catch (err) {
+        // `read_only`, `not_granted`, a refusal: no grant (the command still runs; its changes there are refused).
+        if (!(err instanceof ContractError)) this.d.log?.(`mount: a write grant on ${computer} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     this.grants.settle(EngineGrants.key(s.session, s.toolUseId, s.command), held);
