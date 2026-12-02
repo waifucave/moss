@@ -57,6 +57,19 @@ describe("the person's tools for a fenced command (registry)", () => {
     expect(childToolEnv(null, { home: HOME, writeRoots: [] })).toEqual({ path: [], vars: {} });
   });
 
+  test("a tool-home variable is passed on only as an absolute folder that exists: a value that is a token, a flag, a relative path, a UNC share or a missing folder never reaches the child", () => {
+    const reg = (head: string, rows: [string, string][]) => [head, ...rows.map(([n, v]) => `    ${n}    REG_SZ    ${v}`), ""].join("\r\n");
+    const odd = readPersonEnv("C:\\Windows", {
+      query: (k) => (k.startsWith("HKLM")
+        ? reg("HKEY_LOCAL_MACHINE\\X", [["JAVA_HOME", "sk-dummy123"], ["GOROOT", "-Xmx1g"], ["ANDROID_HOME", "..\\sdk"], ["DOTNET_ROOT", "\\\\evil\\share\\dotnet"], ["NVM_HOME", "C:\\gone"]])
+        : reg("HKEY_CURRENT_USER\\Environment", [["PNPM_HOME", "dummy-token-9"], ["VOLTA_HOME", "C:\\hostedtoolcache\\jdk"]])),
+    })!;
+    const vars = childToolEnv(odd, { home: HOME, writeRoots: [], exists, processEnv: PROC }).vars;
+    expect(vars).toEqual({ VOLTA_HOME: "C:\\hostedtoolcache\\jdk", RUSTUP_HOME: `${HOME}\\.rustup` });
+    expect(Object.values(vars).every((v) => /^[A-Za-z]:\\/.test(v) && exists(v))).toBe(true);
+    expect(JSON.stringify(vars)).not.toMatch(/dummy|-Xmx|evil|\.\.|gone/);
+  });
+
   test("winChildEnv: the fixed folders first, then the person's; a tool home never overrides a fixed variable", () => {
     const e = winChildEnv({ profileRoot: "C:\\t\\h", temp: "C:\\t", systemRoot: "C:\\Windows", gitRoot: "C:\\Program Files\\Git", gitTemplate: "C:\\m\\tpl",
       tools: { path: ["C:\\Windows\\System32", "C:\\Program Files\\nodejs"], pathext: ".EXE;.CMD", vars: { JAVA_HOME: "C:\\jdk", USERPROFILE: "C:\\Users\\me", CARGO_HOME: "C:\\Users\\me\\.cargo" } } });
