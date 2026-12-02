@@ -23,7 +23,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { liveMounts } from "../../src/fence/live-mounts";
 import { peerFolderRefusal } from "../../src/fence/peer-floor";
 import { MossFence } from "../../src/fence/fence";
-import { botSandboxSettings, rootCovered } from "../../src/fence/sandbox-settings";
+import { botSandboxSettings, rootCovered, shellRunLaterDenies } from "../../src/fence/sandbox-settings";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -598,5 +598,42 @@ describe("what the first review round found", () => {
     level = undefined;
     expect(watch.lapsed(w.ctx)).toContain(b);
     expect(watch.lapsed(w.ctx)).not.toContain(join(w.disk, "work", "proj", "src"));
+  });
+
+  test("a folder given with no card is looked through whole again at each draw: a look now cut short, or a share it moved onto, ends it; a card's yes stays", () => {
+    const w = world();
+    const a = join(w.disk, "work", "proj"), b = join(w.base, "srv", "site");
+    let complete = true, share = false;
+    const grants = new SandboxGrants({
+      isOrdinary: () => false,
+      isOutside: (f, o) => { const v = outsideFolderVerdict(f, { ...w.deps, scanComplete: () => complete, networkShare: () => share, ...(o?.auto === true ? {} : { recheck: true }) }); return v.ok && (o?.auto !== true || v.card === undefined); },
+    });
+    grants.grantFolder("s1", "luna", a, false, "auto");
+    grants.grantFolder("s1", "luna", b, false); // a card's yes
+    expect(grants.folders("s1", "luna", "automatic")).toEqual([a, b]);
+    complete = false;
+    expect(grants.folders("s1", "luna", "automatic")).toEqual([b]);
+    complete = true; share = true;
+    expect(grants.folders("s1", "luna", "automatic")).toEqual([b]);
+    share = false;
+    expect(grants.folders("s1", "luna", "automatic")).toEqual([a, b]);
+  });
+
+  test("a granted folder's look for the hooks folders its repositories name has a budget of its own: a huge home can't cut it short", () => {
+    const w = world();
+    const big = join(w.base, "srv", "huge");
+    mkdirSync(big, { recursive: true });
+    for (let i = 0; i < 6_100; i++) writeFileSync(join(big, `f${i}`), "");
+    const granted = join(w.disk, "work", "small");
+    mkdirSync(join(granted, "sub", ".git"), { recursive: true });
+    mkdirSync(join(granted, "sub", ".git", "objects"), { recursive: true });
+    writeFileSync(join(granted, "sub", ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(granted, "sub", ".git", "config"), "[core]\n\thooksPath = named-hooks\n");
+    const o = { userHome: w.user, mossHome: w.moss, os: w.deps.os, pathFolders: [] as string[] };
+    const hooks = join(granted, "sub", "named-hooks");
+    // On the one shared budget the huge root spends it first, and the hooks folder the small root's repository names isn't found.
+    expect(shellRunLaterDenies([big, granted], o)).not.toContain(hooks);
+    // With a budget of its own the granted folder is looked through whole.
+    expect(shellRunLaterDenies([big, granted], { ...o, ownBudgetRoots: [granted] })).toContain(hooks);
   });
 });

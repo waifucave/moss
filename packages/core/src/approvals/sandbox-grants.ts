@@ -31,7 +31,8 @@ export interface SandboxGrantsOptions {
   isOrdinary: (folder: string) => boolean;
   /** Whether a folder that isn't ordinary is (still) one the person's decision opens: it passes the never-list now
    *  (`outsideFolderVerdict`), read at each look like `isOrdinary`, so a folder that went onto the PATH stops being given. */
-  isOutside?: (folder: string) => boolean;
+  /** Whether a folder outside the ordinary ones still passes the never-list. `auto`: it was given with no card (fully automatic), so it is judged whole again, the two card-only rules (a network share, a look cut short) included. */
+  isOutside?: (folder: string, o?: { auto: boolean }) => boolean;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -70,11 +71,11 @@ export class SandboxGrants {
   }
 
   /** A folder still as it was granted: its real path unchanged, and still ordinary, or (a person's decision) still passing the never-list. */
-  #holds(folder: string): boolean {
+  #holds(folder: string, auto = false): boolean {
     let real: string;
     try { real = realpathSync.native(folder); } catch { return false; }
     try { if (!lstatSync(folder).isDirectory()) return false; } catch { return false; }
-    return real === folder && (this.#o.isOrdinary(folder) || this.#o.isOutside?.(folder) === true);
+    return real === folder && (this.#o.isOrdinary(folder) || this.#o.isOutside?.(folder, { auto }) === true);
   }
 
   /** The folders a session's shell commands may write to beyond its level's: its own grants and its bot's kept ones.
@@ -84,7 +85,7 @@ export class SandboxGrants {
     const s = this.#sessions.get(sessionId);
     const own = s !== undefined && s.bot === bot ? s.folders.filter((f) => !s.auto.has(f) || level === "automatic") : [];
     const kept = this.#kept.filter((g) => g.bot === bot).map((g) => g.folder);
-    return [...new Set([...own, ...kept])].filter((f) => this.#holds(f));
+    return [...new Set([...own, ...kept])].filter((f) => this.#holds(f, s?.auto.has(f) === true && !kept.includes(f)));
   }
 
   /** Whether `folder` (a real path) is already given to the session. */
@@ -98,7 +99,7 @@ export class SandboxGrants {
     for (const g of this.#kept) if (g.bot === bot && this.#holds(g.folder)) out.push({ folder: g.folder, how: "always" });
     for (const [session, s] of this.#sessions) {
       if (s.bot !== bot) continue;
-      for (const folder of s.folders) if (this.#holds(folder) && !out.some((o) => o.folder === folder && o.how === "always")) out.push({ folder, how: s.auto.has(folder) ? "auto" : "card", session });
+      for (const folder of s.folders) if (this.#holds(folder, s.auto.has(folder)) && !out.some((o) => o.folder === folder && o.how === "always")) out.push({ folder, how: s.auto.has(folder) ? "auto" : "card", session });
     }
     return out;
   }

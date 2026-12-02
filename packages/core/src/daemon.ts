@@ -4915,10 +4915,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         });
         // A folder outside the ordinary ones (another disk, /srv/site, a dot-folder) that the person's decision opens: it must still pass the never-list at each look (macOS and Linux; Windows' fence is another lane's).
         // `personRule` (lane BR's read rules) is a hook of the never-list that this wiring doesn't pass yet: it is wired once BR's source has merged.
-        const outsideOk = (f: string) => hostOs() !== "windows" && outsideFolderVerdict(f, {
-          home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : "linux",
-          heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass, recheck: true,
-        }).ok;
+        // A folder given with no card is judged whole at each draw (a share it moved onto, or a look through it that is now cut short, ends it); one a card answered keeps the person's yes.
+        const outsideOk = (f: string, o?: { auto: boolean }) => {
+          if (hostOs() === "windows") return false;
+          const v = outsideFolderVerdict(f, {
+            home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : "linux",
+            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass, ...(o?.auto === true ? {} : { recheck: true }),
+          });
+          return v.ok && (o?.auto !== true || v.card === undefined);
+        };
         const grants = new SandboxGrants({ home: mossHome, isOrdinary: (f) => folderClass([f]) === "ordinary", isOutside: outsideOk, log: (line) => console.error(line) });
         shellGrants = grants;
         const levelOfSession = (ctx: BotSessionContext) => ctx.level ?? node?.registry.get(ctx.computer)?.level;
