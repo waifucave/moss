@@ -2066,7 +2066,8 @@ export function winFencedSpawner(o: {
         // The person's places are denied to every root another command was granted under them, also one inside this command's OWN folders (a project
         // folder that holds another session's root): the fence's own denies leave a folder under an own root open (the command may read it), a rule of
         // the person's does not (`strayRootsUnder`).
-        const stray = uniq([...strayRoots(grantedRoots.values(), planLiteral, own), ...strayRootsUnder(grantedRoots.values(), personHeld, own)]);
+        const strayFence = strayRoots(grantedRoots.values(), planLiteral, own);
+        const stray = [...strayFence, ...strayRootsUnder(grantedRoots.values(), personHeld, own).filter((x) => !strayFence.some((y) => fold(y) === fold(x)))];
         // Only what is granted opens anything: the roots that exist (a missing one isn't granted) and the read grants.
         flight = { caller: callerKey(r.who.caller), opens: uniq([...roots, ...plan.readGrants]), denyRead: [...literalDenies, ...stray], roots };
         const waitUntil = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
