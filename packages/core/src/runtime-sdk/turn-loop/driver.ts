@@ -369,9 +369,10 @@ interface RunningTurn {
   ended: boolean;
 }
 
-/** One runtime's lifetime as its hooks see it: `closing` from the moment its close begins, never cleared. */
+/** One runtime's lifetime as its hooks see it: `closing` from the moment its close begins, never cleared: "reopen" when
+ *  a new runtime takes over the same session, "end" when the session stops or its runtime is let go. */
 export interface IncarnationLife {
-  closing: boolean;
+  closing: false | "reopen" | "end";
 }
 
 interface Incarnation {
@@ -925,6 +926,17 @@ export class BotSessionDriver implements SessionDriver {
     return this.#promptHold(life);
   }
 
+  /** Tests: what `#closeIncarnation` does to the holds first (`life` marked, every hold let go), and what is carried to
+   *  lead the next turn. */
+  closeHoldsForTest(life: IncarnationLife, kind: "reopen" | "end"): void {
+    life.closing = kind;
+    this.#releasePromptHolds("closing");
+  }
+
+  carriedForTest(): string[] {
+    return [...this.#carry];
+  }
+
   #releasePromptHolds(why: "interrupt" | "closing"): void {
     for (const h of this.#promptHolds) {
       h.why ??= why;
@@ -979,10 +991,18 @@ export class BotSessionDriver implements SessionDriver {
         if (hold.why === undefined && !signal.aborted && !this.#stopped && may.now()) return {};
         const t = this.#turn;
         const prompt = (raw as { prompt?: unknown }).prompt;
+        // A runtime closed to REOPEN (a model or effort change, its settings changed, a resume) while the session goes
+        // on: the prompt is refused here (paused: nothing runs) and carried, to lead the session's next turn, never lost.
+        // A reopen happens only between runtime turns (`#ensureOpen`, at a host turn's start or after one's runtime turn
+        // ended; the host runs one turn at a time and folds the rest), so what reaches here is the runtime's own turn (a
+        // background task's notification where the host takes no wakes) or a late fold.
+        const reopening = hold.why === "closing" && life.closing === "reopen" && !this.#stopped;
         const reason = hold.why === "interrupt" ? "Interrupted while the bots were paused."
-          : hold.why === "closing" || this.#stopped ? "The session ended while the bots were paused."
-            : signal.aborted ? "The bots stayed paused too long." : "Stopped: this computer no longer runs the bot.";
-        if (t !== undefined && typeof prompt === "string" && prompt === t.first) {
+          : reopening ? "The bot's runtime restarted while the bots were paused; this is kept for the next turn."
+            : hold.why === "closing" || this.#stopped ? "The session ended while the bots were paused."
+              : signal.aborted ? "The bots stayed paused too long." : "Stopped: this computer no longer runs the bot.";
+        if (reopening && typeof prompt === "string") this.#carry.push(prompt);
+        else if (t !== undefined && typeof prompt === "string" && prompt === t.first) {
           if (hold.why === "interrupt") this.#carry.push(prompt);
           else t.heldOff = reason;
         }
@@ -1806,7 +1826,7 @@ export class BotSessionDriver implements SessionDriver {
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: the sandbox could not be read: ${err instanceof Error ? err.message : String(err)}`);
       if (this.#inc !== undefined) {
-        await this.#closeIncarnation(this.#inc);
+        await this.#closeIncarnation(this.#inc, "reopen");
         this.#inc = undefined;
       }
       throw err;
@@ -1837,7 +1857,7 @@ export class BotSessionDriver implements SessionDriver {
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: its MCP servers could not be read: ${err instanceof Error ? err.message : String(err)}`);
       if (this.#inc !== undefined) {
-        await this.#closeIncarnation(this.#inc);
+        await this.#closeIncarnation(this.#inc, "reopen");
         this.#inc = undefined;
       }
       throw err;
@@ -1879,7 +1899,7 @@ export class BotSessionDriver implements SessionDriver {
     if (catalogChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its provider ${this.#builtCatalog?.provider} changed in the model plugins`);
     if (instructionsChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its instructions changed`);
     // A rebuild resumes the transcript under the new prompt; the old runtime ends first (one engine per transcript).
-    if (this.#inc !== undefined) await this.#closeIncarnation(this.#inc);
+    if (this.#inc !== undefined) await this.#closeIncarnation(this.#inc, "reopen");
     this.#inc = await this.#open({ settings });
     return this.#inc;
   }
@@ -1935,9 +1955,9 @@ export class BotSessionDriver implements SessionDriver {
     }
   }
 
-  async #closeIncarnation(inc: Incarnation): Promise<void> {
+  async #closeIncarnation(inc: Incarnation, kind: "reopen" | "end"): Promise<void> {
     // First: from now on this runtime's turn starts are blocked at once (`#promptHold`), then every hold is let go.
-    inc.life.closing = true;
+    inc.life.closing = kind;
     this.#releasePromptHolds("closing");
     if (inc.taskWatch !== undefined) clearInterval(inc.taskWatch);
     inc.taskWatch = undefined;
@@ -2200,7 +2220,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#stopped = true;
     await this.interrupt();
     const inc = this.#inc;
-    if (inc !== undefined) await this.#closeIncarnation(inc);
+    if (inc !== undefined) await this.#closeIncarnation(inc, "end");
     await this.#sweepCopies(true);
     const session = this.#ctx.sessionId;
     for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#d.mounts?.close(session), () => this.#d.mountWrites?.dropSession(session)]) {
@@ -2215,7 +2235,7 @@ export class BotSessionDriver implements SessionDriver {
   /** Lets the runtime go without ending the session (a shutdown): it resumes with the next daemon. */
   async release(): Promise<void> {
     const inc = this.#inc;
-    if (inc !== undefined) await this.#closeIncarnation(inc);
+    if (inc !== undefined) await this.#closeIncarnation(inc, "end");
     await this.#sweepCopies(true);
     // Its live folders end with the runtime (nothing of them outlives the engine); the next one makes them again.
     try {
