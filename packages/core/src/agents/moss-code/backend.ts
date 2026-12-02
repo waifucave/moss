@@ -46,6 +46,8 @@ import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandbox
 import { botChildSandboxOf, botChildWriteRefusal, type BotChildSandbox } from "../../runtime-sdk/turn-loop/subagent-backend";
 import { fillProvider } from "../../runtime-sdk/turn-loop/embedded-session";
 import { mergedHooks } from "../../runtime-sdk/turn-loop/hook-merge";
+import { personReadHook } from "../../fence/person-hook";
+import type { PersonReadRules } from "../../fence/person-reads";
 import { coreToolsServer, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 
 export const MOSS_CODE_ID = "moss-code";
@@ -110,7 +112,7 @@ export interface MossCodeDeps {
   baseOptions(o: { model: string; effort?: string; cwd: string }): Options;
   /** The person's read rules as they bind a session now (`fence/person-reads.ts`): the runtime holds the rules it started
    *  with, so a session whose signature changed starts again (resuming) before its next turn. */
-  readRules?(): { signature: string } | undefined;
+  readRules?(): ({ signature: string } & Partial<PersonReadRules>) | undefined;
   /** The daemon's provider fill for a real model (lane A's `fillProvider`); a test model needs none. */
   fillProvider?(model: string, options: Options): void | Promise<void>;
   /** The model when the delegation names none (the user's default). */
@@ -524,7 +526,7 @@ export class MossCodeBackend implements AgentBackend {
         return why === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
       }],
     }];
-    const ownCalls = [...pauseHook, ...fenceHook, ...escapeHook];
+    const ownCalls = [...pauseHook, ...fenceHook, ...personReadHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, spec.root), ...escapeHook];
     // Windows: the core's background commands answer the runtime's task tools (only the first list: it runs once).
     const windowsTask = deps.windowsTask;
     const taskCalls: HookCallbackMatcher[] = windowsTask === undefined ? [] : [{

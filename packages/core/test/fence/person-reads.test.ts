@@ -123,7 +123,7 @@ describe("the forms that name nothing, and the Windows commands", () => {
   test("on Windows the engine says once that the rules hold for the file tools and not yet for commands; nowhere else", () => {
     const w = rules(["Read(~/a/**)", "Read(~/b/**)"], { os: "windows" });
     expect(w.partial.filter((p) => p.why === "windows-commands")).toHaveLength(1);
-    expect(w.partial.find((p) => p.why === "windows-commands")!.say).toBe("On Windows your read rules hold for a bot's file tools, not yet for its commands, nor for a command another of your computers runs on this one.");
+    expect(w.partial.find((p) => p.why === "windows-commands")!.say).toBe("On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one), and a background agent's search from above a ruled-out place is checked by the agent runtime alone.");
     expect(w.partial.map((p) => p.why).sort()).toEqual(["plugins-unfenced", "windows-commands"]);
     expect(rules(["Read(~/a/**)"], { os: "macos" }).partial.some((p) => p.why === "windows-commands")).toBe(false);
     expect(rules([], { os: "windows" }).partial).toEqual([]);

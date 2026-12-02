@@ -70,6 +70,8 @@ export interface PersonReadRules {
   /** Rules held in part on this system: a pattern on Linux holds for the shell only inside the folders it can write. */
   partial: readonly PersonReadUnmapped[];
   /** The runtime's own deny rules, to be carried as `Options.managedSettings`; undefined with none. */
+  /** The user's home these rules were spelled against (the judge needs it). */
+  userHome: string;
   managedSettings: { permissions: { deny: string[] } } | undefined;
   /** Changes when the held rules change (a running session reopens on it). */
   signature: string;
@@ -136,7 +138,7 @@ const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   "too-long": (r) => `${r} is longer than a rule can be (${PERSON_READ_RULE_MAX_CHARS} characters), so a bot is not held to it.`,
   "odd-name": (r) => `${r} names a folder with a bracket or a backslash in its name: a bot's file tools are held to it, but its commands may not be, because the sandbox reads those characters as part of a pattern.`,
   "user-form": (r) => `${r} uses a form (~name or $HOME) that MOSS can't turn into a place, so a bot is not held to it. Write the place as ~/… or as an absolute path starting with //.`,
-  "windows-commands": () => "On Windows your read rules hold for a bot's file tools, not yet for its commands, nor for a command another of your computers runs on this one.",
+  "windows-commands": () => "On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one), and a background agent's search from above a ruled-out place is checked by the agent runtime alone.",
   "plugins-unfenced": () => "Your read rules don't hold for the programs plugins start on this system: they aren't sandboxed here (only on macOS). A plugin you allowed can read a file you ruled out.",
   "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this computer, and its commands only inside the folders they can write; a command another of your computers runs here is held to exact paths only, never to a pattern.`,
 };
@@ -192,7 +194,7 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
   if (os === "windows" && held.length > 0) partial.push({ rule: "Read rules", why: "windows-commands", say: SAY["windows-commands"]("Read rules") });
   const deny = held.map((h) => h.held);
   return {
-    held, denyRead, literal: denyRead.filter((p) => !patterns.includes(p)), patterns, unmapped, partial,
+    held, denyRead, literal: denyRead.filter((p) => !patterns.includes(p)), patterns, unmapped, partial, userHome: input.userHome,
     managedSettings: deny.length === 0 ? undefined : { permissions: { deny } },
     signature: JSON.stringify([...deny].sort()),
   };
@@ -203,8 +205,9 @@ export function personReadRefusal(tool: string, asked: string, rule: string): st
   return `${tool} was not run: ${asked} is ruled out by a read rule the person set (${rule}), which bots follow too. Don't look for another way to it: if it matters, tell them it was refused by their rule.`;
 }
 
-/** The file tools whose path the person's rules rule on (a read of any kind). */
-const READING_TOOLS: ReadonlySet<string> = new Set(["Read", "Glob", "Grep", "NotebookRead"]);
+/** The file tools whose path the person's rules rule on: a read of any kind, and the editing tools, which read the file they change
+ *  (an edit's result shows the text around it) and which the runtime itself refuses on a ruled-out path. */
+const READING_TOOLS: ReadonlySet<string> = new Set(["Read", "Glob", "Grep", "NotebookRead", "Edit", "MultiEdit", "Write", "NotebookEdit"]);
 
 /** The folder a Glob pattern or Grep `glob` starts in, against `base` for a relative one. */
 function globStart(pattern: string, base: string): string {

@@ -83,8 +83,12 @@ test("a file tool's call at a ruled-out place is refused in plain words: its pat
   // A search from above is the runtime's to filter (it leaves the ruled-out hits out); an open file reads.
   expect(refuse("Grep", { pattern: "x", path: userHome })).toBeUndefined();
   expect(refuse("Read", { file_path: join(userHome, "open", "b.txt") })).toBeUndefined();
-  // Not a reading tool.
-  expect(refuse("Write", { file_path: join(userHome, "notes", "d.txt") })).toBeUndefined();
+  // The editing tools read the file they change (and the runtime refuses them on a ruled-out path): refused there, free elsewhere.
+  expect(refuse("Write", { file_path: join(userHome, "notes", "d.txt") })).toContain("ruled out by a read rule");
+  expect(refuse("Edit", { file_path: join(userHome, "notes", "diary.txt"), old_string: "a", new_string: "b" })).toContain("ruled out by a read rule");
+  expect(refuse("Write", { file_path: join(userHome, "open", "new.txt") })).toBeUndefined();
+  // Not a file tool.
+  expect(refuse("Bash", { command: "cat x" })).toBeUndefined();
   // A pattern rule is judged here too (the runtime's own regex), in any letter case on APFS, so a rewritten tree path or another case is no way round it.
   expect(refuse("Read", { file_path: join(cwd, ".env") })).toContain("ruled out by a read rule the person set (Read(**/.env))");
   expect(refuse("Read", { file_path: join(cwd, ".ENV") })).toContain("ruled out by a read rule");
@@ -173,7 +177,7 @@ test("on Windows the person is told once, in the engine's notices, that the rule
   const told: { kind: string; text: string }[] = [];
   const read = livePersonReads({ mossHome, userHome, os: "windows", tell: (n) => told.push(n), log: () => {} });
   read(); read();
-  expect(told.map((n) => n.text)).toContain("On Windows your read rules hold for a bot's file tools, not yet for its commands, nor for a command another of your computers runs on this one.");
+  expect(told.map((n) => n.text)).toContain("On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one), and a background agent's search from above a ruled-out place is checked by the agent runtime alone.");
   expect(told).toHaveLength(2);
   expect(told.every((n) => /^read-rule\.held-in-part\./.test(n.kind))).toBe(true);
 });

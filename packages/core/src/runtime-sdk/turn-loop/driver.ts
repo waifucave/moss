@@ -74,7 +74,7 @@ import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFla
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
 import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
-import { personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
+import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
 import { noNetworkHint } from "./network-hint";
 import { TreeRouter, bashFailed, elsewhereHint, treeBashFailed, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
@@ -1063,6 +1063,20 @@ export class BotSessionDriver implements SessionDriver {
     }
   }
 
+  /** A search's hits the person's read rules rule out are dropped by MOSS itself (not only by the runtime's matcher). A rules reader
+   *  that throws hides every hit (a read that can't be checked is not shown). */
+  #personHidden(): ((path: string) => boolean) | undefined {
+    const userHome = this.#fileFence?.userHome;
+    if (userHome === undefined || this.#d.readRules === undefined) return undefined;
+    const os = this.#fileFence?.os;
+    return (path) => {
+      try {
+        const person = this.#d.readRules?.();
+        return person !== undefined && personReadDenied(path, person, { userHome, ...(os === undefined ? {} : { os }) }) !== undefined;
+      } catch { return true; }
+    };
+  }
+
   #fileFenceRefusal(input: ToolUseInput): string | undefined {
     if (this.#fileFence === undefined) return undefined;
     const fenced = fileToolFenceRefusal(input.tool_name ?? "", input.tool_input, this.#fileFence, this.#ctx.paths.scratch);
@@ -1429,7 +1443,7 @@ export class BotSessionDriver implements SessionDriver {
     // fence has no say over its paths.
     const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
     // A search's hits through a link out of the session's folders are dropped before anyone sees them, plugins too.
-    const fenced = this.#fileFence === undefined || remote ? undefined : fenceSearchOutput(name, input.tool_response, this.#fileFence, this.#ctx.paths.scratch, input.tool_input);
+    const fenced = this.#fileFence === undefined || remote ? undefined : fenceSearchOutput(name, input.tool_response, this.#fileFence, this.#ctx.paths.scratch, input.tool_input, this.#personHidden());
     // Linux (0.0.90): the roots the runtime's own walk dropped this command, said in plain words too.
     const noted = remote || name !== "Bash" ? undefined : droppedRootsNote(fenced ?? input.tool_response);
     const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }, noted ?? fenced ?? response, signal);
