@@ -464,7 +464,9 @@ fn run() -> Result<i32, String> {
                 return Err(std::io::Error::last_os_error());
             }
             // The descriptor is close-on-exec, so this runs an ELF (bubblewrap is one) but not a script: its interpreter
-            // would be handed /dev/fd/N, closed by then, and the exec fails with ENOENT (a row shows it).
+            // would be handed /dev/fd/N, closed by then, and the exec fails with ENOENT (a row shows it). The ready byte
+            // above is already written by then, so the runtime sees an exec that fails here as a failed command (exit
+            // 125), not a sandbox that failed to start: as it was with the plain exec before.
             libc::syscall(libc::SYS_execveat, program, c"".as_ptr(), argv.ptrs(), envp.ptrs(), libc::AT_EMPTY_PATH);
             Err(std::io::Error::last_os_error())
         });
