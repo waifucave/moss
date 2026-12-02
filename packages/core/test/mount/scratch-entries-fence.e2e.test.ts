@@ -27,7 +27,7 @@ const user = (text: string): TurnInput => ({ from: "user", text, device: "d_1", 
 const bashOut = (end: { text?: string }) => (JSON.parse(end.text ?? "[]") as { name: string | null; content: string }[]).filter((r) => r.name === "Bash").map((r) => r.content).join("\n");
 
 // Every OS with a sandbox the runtime draws from these settings (Windows' boundary is the volume's DACL).
-test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw can't be moved into the bot's own scratch; a write inside it still works (real sandbox)", async () => {
+test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw can't be moved into the bot's own scratch; a write to a file inside it still works, a new name there is made on macOS and held on Linux (real sandbox)", async () => {
   const unavailable = embeddedVersionCheck();
   if (unavailable !== undefined) throw new Error(`the embedded runtime is unavailable: ${unavailable.message}`);
   const os = process.platform === "linux" ? "linux" as const : "macos" as const;
@@ -61,12 +61,19 @@ test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw
   });
   stops.push(() => driver.stop());
   const moved = join(paths.scratch, "x");
-  const command = `echo mine > "${early}/mine.txt"; echo "w=$?"; mv "${early}" "${moved}" 2>&1; echo "mv=$?"`;
+  // A new name AND an existing file inside the early entry, then the move.
+  const command = `echo mine > "${early}/mine.txt"; echo "w=$?"; echo more >> "${early}/theirs.txt"; echo "a=$?"; mv "${early}" "${moved}" 2>&1; echo "mv=$?"`;
   const out = bashOut(await driver.turn(user(`CALL Bash ${JSON.stringify({ command })}`), control()));
   console.log(`scratch-entries (${os}): ${JSON.stringify(out)}`);
-  expect(out).toContain("w=0");
+  // What the REAL sandboxes answer (the first run of the Linux half, runtime 0.0.102): the move is refused on both, and an
+  // existing file inside the entry is still written. A NEW name there is made on macOS (Seatbelt's deny is the literal
+  // `home/` alone); on Linux the entry has no `home/` yet, so the runtime holds the nearest existing folder as a "naming
+  // folder": read-only for new names, its present children bound back writable ("nothing new appears there").
+  expect(out).toContain("a=0");
   expect(out).toMatch(/mv=[1-9]/);
-  expect(readFileSync(join(early, "mine.txt"), "utf8")).toBe("mine\n");
-  expect(readFileSync(join(early, "theirs.txt"), "utf8")).toBe("theirs\n");
+  expect(out).toContain(os === "linux" ? "w=1" : "w=0");
+  if (os === "linux") expect(out).toContain("Read-only file system");
+  expect(existsSync(join(early, "mine.txt"))).toBe(os !== "linux");
+  expect(readFileSync(join(early, "theirs.txt"), "utf8")).toBe("theirs\nmore\n");
   expect(existsSync(moved)).toBe(false);
 }, 120_000);
