@@ -27,6 +27,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { ffiLib, ffiPtr } from "../platform/ffi";
+import { canonicalPath } from "../fence/canonical";
 import { isUnitTestProcess } from "../fence/real-home-guard";
 
 /** This boot's id, or undefined where it can't be read (then nothing counts as "since a restart"). */
@@ -108,9 +109,20 @@ export function engineRecordsDir(): string {
   return engineRecordsPlace(process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux").dir;
 }
 
-/** The MOSS homes every engine denies besides its own, whatever ran: the two profiles' default homes on this account. */
+/** The MOSS homes every engine denies besides its own, whatever ran: the two profiles' default homes on this account, under
+ *  the person's home as the disk resolves it (the sandbox matches real paths, as does the other-install probe: behind a
+ *  HOME that is a link the written spelling is a folder no sandbox ever meets). Only the person's HOME is walked: the
+ *  homes themselves are never looked at here (they may be another install's, running). */
 export function defaultMossHomes(home: string = homedir()): string[] {
-  return [join(home, ".moss"), join(home, ".moss-dev")];
+  let real = home;
+  try { real = canonicalPath(home); } catch { /* as written (a loop of links) */ }
+  return [join(real, ".moss"), join(real, ".moss-dev")];
+}
+
+/** The same homes in every spelling a caller may compare by: as the disk resolves them, then as written (denies only ever
+ *  grow: a pattern in the literal spelling matches nothing the canonical one doesn't, and costs two entries). */
+export function defaultMossHomeSpellings(home: string = homedir()): string[] {
+  return [...new Set([...defaultMossHomes(home), join(home, ".moss"), join(home, ".moss-dev")])];
 }
 
 export interface EngineRecord {

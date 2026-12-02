@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { currentBootId, darwinUserTempDir, defaultMossHomes, EngineRecords, engineRecordsPlace, recordsPlaceFor, systemRecordsDir } from "../../src/mount/engine-records";
+import { currentBootId, darwinUserTempDir, defaultMossHomes, defaultMossHomeSpellings, EngineRecords, engineRecordsPlace, recordsPlaceFor, systemRecordsDir } from "../../src/mount/engine-records";
 import { deniedMossHomes, MOSS_HOMES_MAX, setOtherMossHomes, tooManyMossHomes } from "../../src/fence/mount-homes";
 import { bootstrapMossDir } from "../../src/moss-dir";
 import { hostOs } from "../../src/tree/names";
@@ -67,6 +67,18 @@ describe("the engine records", () => {
     expect(defaultMossHomes("/Users/u")).toEqual(["/Users/u/.moss", "/Users/u/.moss-dev"]);
   });
 
+  test("the default homes are the disk's own spelling, behind a HOME that is a link; the written spelling is kept beside them (denies only grow)", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "default-homes-")));
+    try {
+      mkdirSync(join(root, "real", "elsewhere"), { recursive: true });
+      symlinkSync(join(root, "real"), join(root, "link"));
+      expect(defaultMossHomes(join(root, "link"))).toEqual([join(root, "real", ".moss"), join(root, "real", ".moss-dev")]);
+      expect(defaultMossHomeSpellings(join(root, "link"))).toEqual([join(root, "real", ".moss"), join(root, "real", ".moss-dev"), join(root, "link", ".moss"), join(root, "link", ".moss-dev")]);
+      // A HOME that is no link: one spelling each.
+      expect(defaultMossHomeSpellings(join(root, "real", "elsewhere"))).toEqual([join(root, "real", "elsewhere", ".moss"), join(root, "real", "elsewhere", ".moss-dev")]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   test("the fresh-home rule's own half: the start's own mkdir made the home, or it didn't", () => {
     const home = join(temp(), "made-here");
     expect(bootstrapMossDir(home).createdHome).toBe(true);
@@ -111,14 +123,15 @@ describe("condition 20: the records folder comes from the system, never the envi
     const own = "/u/a/.moss-custom";
     const extra = (n: number) => Array.from({ length: n }, (_, i) => `/u/other-${i}`);
     try {
-      setOtherMossHomes(extra(MOSS_HOMES_MAX - 3)); // own + 2 defaults + 29 = 32
+      const defaults = defaultMossHomeSpellings().length; // 2 (4 behind a HOME that is a link)
+      setOtherMossHomes(extra(MOSS_HOMES_MAX - 1 - defaults)); // own + the defaults + the rest = 32
       expect(deniedMossHomes(own).length).toBe(32);
       expect(tooManyMossHomes(own)).toBe(false);
-      setOtherMossHomes(extra(MOSS_HOMES_MAX - 2)); // 33
+      setOtherMossHomes(extra(MOSS_HOMES_MAX - defaults)); // 33
       expect(tooManyMossHomes(own)).toBe(true);
       const denied = deniedMossHomes(own);
       expect(denied.length).toBe(32);
-      expect(denied.slice(0, 3)).toEqual([own, ...defaultMossHomes()]);
+      expect(denied.slice(0, 1 + defaults)).toEqual([own, ...defaultMossHomeSpellings()]);
     } finally { setOtherMossHomes([]); }
   });
 });
