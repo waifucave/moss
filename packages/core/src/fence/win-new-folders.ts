@@ -19,6 +19,8 @@
 //  - A name removed and made again is the same name: not new (a deleted and remade `.cargo\registry` waits for the
 //    engine's next start).
 //  - Every look is off the event loop (`fs/promises`).
+//  - Never a MOSS home (`holdsMossHome`): one made while this engine runs has no exclusions recorded until its own
+//    engine's grant, and granted whole it would open its secrets to this engine's commands.
 import { lstat, readdir } from "node:fs/promises";
 import { join, win32 } from "node:path";
 
@@ -33,6 +35,8 @@ export interface ChildrenFs {
   stamp(dir: string): Promise<number | null>;
   /** The folder's entries, one level, links not followed; null when it can't be listed. */
   list(dir: string): Promise<readonly ChildEntry[] | null>;
+  /** Whether something is at the path (lstat, links not followed); from `list` of its folder when absent. */
+  exists?(path: string): Promise<boolean>;
 }
 
 export const diskChildrenFs: ChildrenFs = {
@@ -44,7 +48,57 @@ export const diskChildrenFs: ChildrenFs = {
       return (await readdir(dir, { withFileTypes: true })).map((e) => ({ name: e.name, dir: e.isDirectory(), link: e.isSymbolicLink() }));
     } catch { return null; }
   },
+  async exists(path) {
+    try { await lstat(path); return true; } catch { return false; }
+  },
 };
+
+/** What marks a MOSS home (layout.ts: the secrets file, the key file and its sealed form; the run folder with the home's own
+ *  marker or beside the settings; the settings beside the sessions' records). */
+const MOSS_HOME_MARKS: readonly (readonly string[])[] = [["secrets.enc"], ["secrets.key"], ["secrets.key.cred"], ["run", "settings.json"], ["settings.json", "sessions"], ["run\\home.marker"]];
+/** How many folders one level inside a new folder are looked at for a MOSS home; past it, the new folder is taken for one. */
+export const MOSS_HOME_LOOK_MAX = 256;
+const MOSS_NAME = /^\.moss($|[-._])/i;
+/** Where a name may be, or hold one level down, a MOSS home (layer 3 of rule 8d's guard, for a home no engine named in
+ *  win-home-registry.ts: copied in, restored, an older build's): the folder itself or the folder in it; null when none.
+ *  A dot-folder named `.moss…` (the default homes, `.moss` and `.moss-dev`, and their likes) is one by its name, whatever it
+ *  holds yet; any other folder by what it holds. `failClosed` (a NEW name, before it is granted): a folder that can't be
+ *  listed, or with more than `MOSS_HOME_LOOK_MAX` folders in it, counts as one (the folder itself is returned). Without it (a
+ *  folder already granted, looked at again): only what can be read is judged, the first `MOSS_HOME_LOOK_MAX` folders in it.
+ *  A file is none. */
+export async function mossHomeIn(path: string, fs: ChildrenFs = diskChildrenFs, o: { failClosed?: boolean } = {}): Promise<string | null> {
+  const failClosed = o.failClosed ?? true;
+  if (MOSS_NAME.test(win32.basename(plain(path)))) return path;
+  const entries = await fs.list(path);
+  if (entries === null) return failClosed && (await fs.stamp(path)) !== null ? path : null;
+  const has = async (dir: string, names: readonly ChildEntry[] | null, n: string): Promise<boolean> => {
+    if (names !== null && !n.includes("\\")) return names.some((e) => e.name.toLowerCase() === n);
+    if (fs.exists !== undefined) return fs.exists(join(dir, ...n.split("\\")));
+    const parts = n.split("\\");
+    const l = await fs.list(join(dir, ...parts.slice(0, -1)));
+    return l !== null && l.some((e) => e.name.toLowerCase() === parts[parts.length - 1]);
+  };
+  const marked = async (dir: string, names: readonly ChildEntry[] | null): Promise<boolean> => {
+    for (const set of MOSS_HOME_MARKS) {
+      let all = true;
+      for (const n of set) if (!(await has(dir, names, n))) { all = false; break; }
+      if (all) return true;
+    }
+    return false;
+  };
+  if (await marked(path, entries)) return path;
+  const inner = entries.filter((e) => e.dir && !e.link);
+  if (inner.length > MOSS_HOME_LOOK_MAX && failClosed) return path;
+  for (const e of inner.slice(0, MOSS_HOME_LOOK_MAX)) {
+    const at = join(path, e.name);
+    if (MOSS_NAME.test(e.name) || (await marked(at, null))) return at;
+  }
+  return null;
+}
+/** Whether a NEW name may be, or hold, a MOSS home (`mossHomeIn`, failing closed). */
+export async function holdsMossHome(path: string, fs: ChildrenFs = diskChildrenFs): Promise<boolean> {
+  return (await mossHomeIn(path, fs)) !== null;
+}
 
 /** The folders under the home whose new children are looked at (with the home itself): where the tools' package stores
  *  and homes live, each one only when srt-win made it a container. Paths relative to the home, `/`-separated. */
