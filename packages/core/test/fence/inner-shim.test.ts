@@ -15,13 +15,13 @@ const made: string[] = [];
 afterAll(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
 /** Runs `python3 probe` as the command under the inner shim inside bubblewrap the way the runtime sets it up (user namespace, no user namespaces for the command, no capabilities, own pid and net namespace). */
-function underShim(probe: string): { out: string; scratch: string } {
+function underShim(probe: string, o: { pidNs?: boolean } = {}): { out: string; scratch: string } {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "moss-inner-")));
   made.push(scratch);
   const script = join(scratch, "probe.py");
   writeFileSync(script, probe);
   const shim = [process.execPath, join(import.meta.dir, "../../src/fence/linux-sandbox-shim.ts"), "--inner", "--roots", JSON.stringify([scratch]), "--"];
-  const r = Bun.spawnSync([bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", scratch, scratch, "--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--unshare-pid", "--unshare-net", "--new-session", "--die-with-parent", "--", ...shim, "python3", script], { env: { PATH: "/usr/bin:/bin", HOME: scratch, TMPDIR: scratch }, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync([bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", scratch, scratch, "--unshare-user", "--disable-userns", "--cap-drop", "ALL", ...(o.pidNs === false ? [] : ["--unshare-pid"]), "--unshare-net", "--new-session", "--die-with-parent", "--", ...shim, "python3", script], { env: { PATH: "/usr/bin:/bin", HOME: scratch, TMPDIR: scratch }, stdout: "pipe", stderr: "pipe" });
   return { out: `${r.stdout.toString()}${r.stderr.toString()}`.replace(/\s+/g, " ").trim(), scratch };
 }
 
@@ -57,25 +57,33 @@ describe.skipIf(!usable)("the inner socket shim can't be controlled by the comma
     for (const what of ["attach", "seize", "memw", "memr", "environ", "fds", "vmw"]) expect(out).not.toMatch(new RegExp(`${what} OK`));
   });
 
-  test("a killed supervisor leaves every trapped call failing: none is continued", () => {
+  test("a killed supervisor leaves every trapped call failing: none is continued (bind, connect and the belt's rename and link too)", () => {
+    // The supervisor is a thread of the shim, which is the sandbox's process 2: killing it ends a sandbox that has its own pid namespace (the namespace dies with its init), so this row runs the
+    // sandbox without one (`pidNs: false`): the command outlives the shim, its filter has no listener, and every trapped call must fail (ENOSYS), never be let through.
     const { out, scratch } = underShim(PRELUDE + [
       "import time, signal",
+      "S = os.environ['TMPDIR']",
+      "open(S + '/f1', 'w').close()",
       "os.kill(sup, signal.SIGKILL)",
       "time.sleep(0.5)",
       "def t(f):",
       "    try: f(); return 'OK'",
       "    except OSError as e: return errno.errorcode.get(e.errno, str(e.errno))",
       "def mk():",
-      "    a = socket.socket(socket.AF_UNIX); a.bind(os.environ['TMPDIR'] + '/after-kill.sock')",
+      "    a = socket.socket(socket.AF_UNIX); a.bind(S + '/after-kill.sock')",
       "def cn():",
       "    c = socket.socket(socket.AF_UNIX); c.connect('/run/docker.sock')",
-      "print('R', 'bind', t(mk), 'connect', t(cn))",
-    ].join("\n"));
+      "print('R', 'bind', t(mk), 'connect', t(cn), 'rename', t(lambda: os.rename(S + '/f1', S + '/f2')), 'link', t(lambda: os.link(S + '/f1', S + '/f3')))",
+    ].join("\n"), { pidNs: false });
     console.log(`sockets: after the supervisor is killed: ${out.slice(0, 200)}`);
-    expect(out).toMatch(/R bind \S+ connect \S+/);
+    expect(out).toMatch(/R bind \S+ connect \S+ rename \S+ link \S+/);
     expect(out).not.toMatch(/bind OK/);
     expect(out).not.toMatch(/connect OK/);
+    expect(out).not.toMatch(/rename OK/);
+    expect(out).not.toMatch(/link OK/);
     expect(existsSync(join(scratch, "after-kill.sock"))).toBe(false);
+    expect(existsSync(join(scratch, "f2"))).toBe(false);
+    expect(existsSync(join(scratch, "f3"))).toBe(false);
   });
 
   test("racing a rename of the person's listener (and of its folder) over a name the command is binding, thousands of rounds: nothing is moved and no connect reaches the listener", async () => {

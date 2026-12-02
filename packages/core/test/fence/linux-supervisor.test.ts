@@ -189,7 +189,8 @@ linuxOnly("the supervisor's walk and identity (Linux: real fds)", () => {
       expect({ dev: BigInt(st.dev), ino: BigInt(st.ino) }).toEqual(id);
       try { closeSync(w.parentFd); } catch { /* pinned */ }
       // Through a link: RESOLVED on handles, to the place it really leads (a pnpm node_modules, a symlinked home folder), never refused.
-      const wl = openParentDir(l, freshBase(), "slink/b");
+      const procForLinks = openProcPid(l, process.pid); // `slink` is an absolute link: walked from the target's root
+      const wl = openParentDir(l, freshBase(), "slink/b", procForLinks.fd);
       if (!("parentFd" in wl)) throw new Error(`link walk failed: ${JSON.stringify(wl)}`);
       const bst = lstatSync(join(root, "a", "b"));
       expect(parentIdentity(wl.parentFd)).toEqual({ dev: BigInt(bst.dev), ino: BigInt(bst.ino) });

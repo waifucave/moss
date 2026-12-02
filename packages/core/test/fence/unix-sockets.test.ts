@@ -382,6 +382,7 @@ describe.skipIf(!linuxBwrap)("a command's own Unix sockets, on the real sandbox 
     expect(text(await w.run(connect, "s2"))).toMatch(/^ERR (EACCES|EPERM)$/);
     expect(w.sockets.table("s1", "luna").size).toBeGreaterThan(0);
     w.sockets.end("s1");
+    w.sockets.end("s2"); // the refused run above made the other session's (empty) table too
     expect(w.sockets.size).toBe(0);
     expect(text(await w.run(connect))).toMatch(/^ERR (EACCES|EPERM)$/); // a resumed session starts with none
   });

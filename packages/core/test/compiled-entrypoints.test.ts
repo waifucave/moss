@@ -36,6 +36,7 @@ const COVERED: Record<string, Cover> = {
   "workflows/runtime.ts:subprocess-entry.ts": { kind: "dispatch", main: '"__workflow-worker"', note: "compiled: `<moss-core> __workflow-worker`" },
   "fence/fenced-process.ts:linux-bus-relay.ts": { kind: "dispatch", main: '"__linux-bus-relay"', note: "`<moss-core> __linux-bus-relay`, routed by main.ts" },
   "fence/fenced-process.ts:linux-sandbox-shim.ts": { kind: "dispatch", main: '"__linux-sandbox-shim"', note: "`<moss-core> __linux-sandbox-shim`, routed by main.ts" },
+  "fence/runtime-sockets.ts:linux-sandbox-shim.ts": { kind: "dispatch", main: '"__linux-sandbox-shim"', note: "the agent runtime's inner socket shim: `<moss-core> __linux-sandbox-shim --inner`, routed by main.ts" },
   "fence/linux-sandbox-shim.ts:linux-supervisor-worker.ts": { kind: "entry", compile: "src/linux-supervisor-worker.ts", note: "the supervisor thread, by its plain name inside the binary" },
 };
 
