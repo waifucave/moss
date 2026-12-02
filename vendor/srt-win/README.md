@@ -53,6 +53,8 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   `0011-launch-checks-its-own-sublayers-loopback-mode.patch`: `exec --user <name> --allow-loopback` checks the loopback mode recorded for THAT account's
   sublayer (`Users\<name>\SublayerGuid`), not the machine-wide reading, which is open only when every recorded sublayer is: one account installed without loopback
   (the escape account's network-open filters) made every launch as a pool account exit 19. Without `--user` the machine-wide reading is used as before.
+  `0010-stamp-deny-delete-on-the-folders-above-a-target.patch`: `acl stamp` also reads `denyDelete: [...]` from its stdin: each existing folder named there carries the sandbox
+  account's DELETE deny on the object alone (no inheritance), so a folder above a denied target can't be renamed away with it (the person's Read rules in a coding session's shell).
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed

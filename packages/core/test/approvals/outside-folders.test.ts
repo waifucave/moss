@@ -23,6 +23,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { liveMounts } from "../../src/fence/live-mounts";
 import { peerFolderRefusal } from "../../src/fence/peer-floor";
 import { MossFence } from "../../src/fence/fence";
+import { judgeStats, personReadDeniedForGrant, personReadRules } from "../../src/fence/person-reads";
 import { botSandboxSettings, rootCovered, shellRunLaterDenies } from "../../src/fence/sandbox-settings";
 
 const temps: string[] = [];
@@ -44,6 +45,38 @@ function world(os: "macos" | "linux" = hostOs as "macos" | "linux") {
   return { base, user, moss, disk, held, pathClass, deps, ctx, other };
 }
 const ruleOf = (real: string, deps: OutsideDeps): OutsideRule | "ok" => { const v = outsideFolderVerdict(real, deps); return v.ok ? "ok" : v.rule; };
+
+describe("the person's read rules, through the real judge (the daemon's wiring of `personRule`)", () => {
+  test("a folder a rule names, inside one, or an ancestor of one is never given; a folder that only HOLDS a pattern's files is given, with no walk", () => {
+    const w = world();
+    const secret = join(w.disk, "work", "secret");
+    mkdirSync(join(secret, "deep"), { recursive: true });
+    writeFileSync(join(secret, "k.txt"), "x");
+    const holds = join(w.disk, "work", "holds");
+    mkdirSync(join(holds, "inner"), { recursive: true });
+    writeFileSync(join(holds, "inner", ".env"), "x");
+    const rules = personReadRules({ user: [`Read(//${secret}/**)`, `Read(//${join(w.disk, "work", "proj", "src", "vault.txt")})`, "Read(**/.env)", `Read(//${join(w.disk, "work", "proj")}/*.key)`], userHome: w.user, sdkHome: join(w.moss, "sdk") });
+    const personRule = (f: string) => personReadDeniedForGrant(f, rules, { userHome: w.user });
+    const deps = { ...w.deps, personRule };
+    const walked = judgeStats.walked;
+    expect(ruleOf(secret, deps)).toBe("person-rule");
+    expect(ruleOf(join(secret, "deep"), deps)).toBe("person-rule");
+    // An ancestor of a ruled-out file: the grant would put it inside.
+    expect(ruleOf(join(w.disk, "work", "proj", "src"), deps)).toBe("person-rule");
+    // Holding a file a pattern names (`.env`, `*.key`): granted. The rule holds inside it by the sandbox and the file tools.
+    expect(ruleOf(holds, deps)).toBe("ok");
+    expect(ruleOf(join(w.disk, "work", "proj", "src", "..", "..", "holds"), deps)).toBe("ok");
+    // A folder whose own path a pattern names is refused.
+    mkdirSync(join(w.disk, "work", "x.env"), { recursive: true });
+    expect(ruleOf(join(w.disk, "work", "x.env"), deps)).toBe("ok"); // `**/.env` names the name `.env`, not `x.env`
+    mkdirSync(join(w.disk, "work", ".env"), { recursive: true });
+    expect(ruleOf(join(w.disk, "work", ".env"), deps)).toBe("person-rule");
+    // The judge never walks a folder (a counter).
+    expect(judgeStats.walked).toBe(walked);
+    const v = outsideFolderVerdict(secret, deps);
+    expect(!v.ok && v.say).toContain("your own read rules");
+  });
+});
 
 describe("the never-list, on real paths", () => {
   test("what is given: another disk's project, a folder in /srv-like places, a dot-folder in the home", () => {

@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { storeHomeFor } from "../../agent/paths";
 import { buildCoreBrand } from "../brand";
 import { testProviderNameFor } from "../provider-selection";
+import type { PersonReadRules } from "../../fence/person-reads";
 
 /** What the daemon hands every in-process session. */
 export interface EmbeddedSessionDeps {
@@ -28,6 +29,12 @@ export interface EmbeddedSessionDeps {
    *  `moss-process-holder` beside the daemon's executable, when it is there; without one, the command's process group
    *  stands for what it leaves. */
   processHolder?: string;
+  /** The read rules the person wrote, as they bind every session of the bot side (`fence/person-reads.ts`), read when a
+   *  session opens. They go to the runtime as its managed tier, so they are the person's, never MOSS's own deny: nothing
+   *  MOSS allows (a mount point, a scratch folder, a per-command answer) re-opens a place inside one. A reader that throws
+   *  fails the open; `livePersonReads` never does: a file that can't be read keeps the last good rules, and with none says
+   *  so (`PersonReadRules.unreadable`), never "no rules" in silence. */
+  readRules?(): PersonReadRules | undefined;
 }
 
 /** The file name of the process holder beside the daemon (lane M's layout). */
@@ -55,7 +62,7 @@ export const EMBEDDED_ENV_ALLOW = ["PATH", "HOME", "TMPDIR", "LANG"] as const;
 
 /** The options every in-process session starts from: brand, model, folder, environment and spawn hook. The caller
  *  adds its prompt, tools, servers, permissions and transcript (`resume` or `sessionId`). */
-export function embeddedSessionOptions(deps: Pick<EmbeddedSessionDeps, "home" | "profile" | "spawn" | "env" | "processHolder">, s: { model: string; effort?: string; cwd: string }): Options {
+export function embeddedSessionOptions(deps: Pick<EmbeddedSessionDeps, "home" | "profile" | "spawn" | "env" | "processHolder" | "readRules">, s: { model: string; effort?: string; cwd: string }): Options {
   const env: Record<string, string> = {};
   for (const key of EMBEDDED_ENV_ALLOW) {
     const v = process.env[key];
@@ -75,6 +82,7 @@ export function embeddedSessionOptions(deps: Pick<EmbeddedSessionDeps, "home" | 
   else delete env.MOSS_PROCESS_HOLDER;
   const testProvider = testProviderNameFor(s.model);
   if (testProvider !== undefined) env.WINTER_TEST_PROVIDER = testProvider;
+  const managed = deps.readRules?.()?.managedSettings;
   return {
     brand: buildCoreBrand(undefined, deps.home),
     model: s.model,
@@ -83,6 +91,8 @@ export function embeddedSessionOptions(deps: Pick<EmbeddedSessionDeps, "home" | 
     env,
     spawnClaudeCodeProcess: deps.spawn,
     settingSources: [],
+    // The person's own read rules (the runtime's managed tier): see `EmbeddedSessionDeps.readRules`.
+    ...(managed === undefined ? {} : { managedSettings: managed }),
   };
 }
 

@@ -555,6 +555,12 @@ export class TreeTools {
         leaving.push(...under.paths);
         if (leaving.length > TRANSFER_WALK_MAX) return fail(`${verb}: the sources hold more than ${TRANSFER_WALK_MAX} entries; move or copy them in parts`);
       }
+      // The person's read rules, before anything is asked or sent: a source they rule out is never copied or moved away
+      // (the engine reads it outside any sandbox; the holder's own walk refuses it again).
+      for (const p of leaving) {
+        const why = local.holder.personDenied(p, { as });
+        if (why !== undefined) return fail(`${verb}: ${why}`);
+      }
       await ctx.here.judge({ effect: "read", paths: leaving, top: false });
       if (d.move) await ctx.here.judge({ effect: "delete", paths: leaving, top: true });
     }

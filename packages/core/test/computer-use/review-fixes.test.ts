@@ -16,6 +16,7 @@ import { ComputerPolicy, type SessionFacts } from "../../src/computer-use/policy
 import { ComputerV2Service, normaliseScriptError, type ScriptResult } from "../../src/computer-use/service";
 import { AutomationTelemetry } from "../../src/computer-use/telemetry";
 import { createComputerUseRuntime } from "../../src/computer-use/wiring";
+import { setLocalReadJudge } from "../../src/computer-use/local-reads";
 import { sessionHooksFor } from "../../src/runtime-sdk/hooks";
 import { SessionHub } from "../../src/sessions/hub";
 import { SessionStore } from "../../src/sessions/store";
@@ -352,3 +353,24 @@ describe("the ToolSearch hook — narrow by construction", () => {
 });
 
 void FakeHelperError;
+
+describe("the person's read rules: apps.open of a local file", () => {
+  afterEach(() => setLocalReadJudge(undefined));
+
+  macOnly("a ruled-out path or file URL is refused before the helper is asked anything; an open one goes on", async () => {
+    const w = world();
+    w.fake.handlers["apps.defaultOpener"] = () => ({ bundleId: "com.apple.TextEdit", name: "TextEdit", path: "/System/Applications/TextEdit.app" });
+    w.fake.handlers["apps.openDocument"] = () => ({ app: { name: "TextEdit", bundleId: "com.apple.TextEdit", pid: 9 }, windowID: 4 });
+    setLocalReadJudge((p) => (p.includes("/notes/") ? `${p} is ruled out by a read rule the person set` : undefined));
+    const byPath = await w.run("await apps.open('/Users/someone/notes/diary.txt')");
+    expect(byPath.isError).toBe(true);
+    expect(text(byPath)).toContain("ruled out by a read rule the person set");
+    const byUrl = await w.run("await apps.open('file:///Users/someone/notes/diary.txt')");
+    expect(byUrl.isError).toBe(true);
+    expect(text(byUrl)).toContain("ruled out by a read rule the person set");
+    expect(w.fake.calls("apps.defaultOpener").length).toBe(0);
+    expect(w.fake.calls("apps.openDocument").length).toBe(0);
+    await w.run("await apps.open('/Users/someone/open/b.txt')");
+    expect(w.fake.calls("apps.defaultOpener").length).toBe(1);
+  }, 30_000);
+});

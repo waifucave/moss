@@ -38,6 +38,9 @@ import { currentUserSid } from "./platform/win-pipe";
 import { hostShellHeldFolders } from "./agents/bot-child";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
+import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read-rules";
+import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
+import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
@@ -64,6 +67,10 @@ import { approvalCoreEvents } from "./approvals/core-events";
 import type { CoreEventInput, CoreEventOptions } from "./ipc/core-events";
 import { MossRpcError, type BridgeGate, type CodeAgentDoor, type MossConn } from "./ipc/moss";
 import { embeddedSessionOptions } from "./runtime-sdk/turn-loop/embedded-session";
+import { livePersonReads } from "./fence/person-reads-live";
+import { setPluginFenceReadDenies } from "./registry/plugin-fence";
+import { withPersonReads } from "./fence/person-fence";
+import type { PersonReadRules } from "./fence/person-reads";
 import { ERR } from "@waifucave/moss-protocol";
 import type { BotSide, BotSideOptions, ComposerSources } from "./bots/wiring";
 import { commandViews } from "./commands/views";
@@ -160,6 +167,8 @@ export interface BotRelayMailbox {
 }
 
 export interface DaemonPartsInput {
+  /** The person's read rules (`livePersonReads`), shared with the rest of the daemon; left out, this one makes its own. */
+  personReads?: () => PersonReadRules;
   /** The MOSS home. */
   mossHome: string;
   /** The user's home folder: `home/<this computer>/` in the tree. */
@@ -290,6 +299,9 @@ export interface DaemonAgentsInput {
   /** The tarball fetch for an adapter MOSS provides (agents/adapter): the pinned public fetch by default; a test build's
    *  own outside world through the same pinned fetch, as the plugins' npm downloads reach theirs. */
   adapterDownload?: AgentsOptions["adapterDownload"];
+  /** A coding session's trusted project's own Read deny rules (`win-project-rules.ts`) and the root they are anchored at, for a session
+   *  at `cwd`: held in its Windows shell beside the user's. */
+  projectDenyRules?: (cwd: string) => { root: string; rules: readonly string[] };
 }
 
 export type DaemonAgents = ReturnType<typeof createAgents>;
@@ -353,8 +365,14 @@ export const refuseUntilApprovals: CanUseTool = async () => ({
 
 export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonParts> {
   const log = input.log ?? (() => {});
+  // The read rules the person wrote (fence/person-reads.ts): one reader for this daemon (the one it hands in), read at each use.
+  const personReads = input.personReads ?? livePersonReads({ mossHome: input.mossHome, userHome: input.userHome, ...(input.notices === undefined ? {} : { tell: (notice: { kind: string; text: string }) => { input.notices?.add(notice); } }) });
+  // The programs plugins start under the Seatbelt fence (macOS) get the person's read denies too (registry/plugin-fence.ts);
+  // a daemon started again in the same process (a test) sets its own, and a daemon with no rules clears it.
+  setPluginFenceReadDenies(() => { try { return hostOs() === "macos" ? personReads()?.denyRead : undefined; } catch { return undefined; } });
   const links = input.links;
   const closers: Array<() => void | Promise<void>> = [];
+  closers.push(() => setPluginFenceReadDenies(undefined));
   const close = async () => {
     for (const c of closers.splice(0).reverse()) {
       try {
@@ -428,6 +446,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ? windowsPeerFolders({ fence, userHome: input.userHome, mossHome: input.mossHome, log: (line) => log(line), computerName: (device) => node?.registry.byDevice(device)?.name,
           ...(input.notices === undefined ? {} : { notice: (x: { kind: string; text: string; where: { computer?: string; folder?: string; file?: string } }) => { input.notices?.add(x); } }) }) : undefined;
       if (winPeer !== undefined) { void winPeer.start(); closers.push(() => winPeer.stop()); }
+      // Another computer's command here, and a command this computer's own Bash runs through the fence, hold the person's read
+      // rules too (fence/person-fence.ts): their files are protected from whoever asks.
+      const spawnFence = withPersonReads(fence, personReads, hostOs());
       const own = nodeParts({
         computer: () => node?.registry.self().name ?? nodeLinks.self.name,
         // The broker below, bound late: it needs the node's own registry for each computer's level.
@@ -438,11 +459,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Another computer's command runs on a view of the same fence whose one write root is the call's own temp folder
         // (fence/peer-floor.ts): never more than a bot here gets.
         ...(input.spawner === false ? {} : { bash: {
-          spawner: input.spawner ?? fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }), home: input.userHome, mossHome: input.mossHome, temp: fence.temp,
+          spawner: input.spawner ?? fencedSpawner({ fence: spawnFence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }), home: input.userHome, mossHome: input.mossHome, temp: fence.temp,
           // A Linux holder runs a peer's call that was given its folder under the agent runtime's own sandbox, the one a
           // local bot's Bash gets (fence/peer-folder-linux.ts); a temp-only call, and every call elsewhere, under the fence.
           peerSpawner: input.peerSpawner ?? ((root: string, folder?: PeerWriteFolder) => {
-            const peer = peerFence(fence, root, { userHome: input.userHome, mossHome: input.mossHome, os: hostOs() }, folder);
+            const peer = peerFence(spawnFence, root, { userHome: input.userHome, mossHome: input.mossHome, os: hostOs() }, folder);
             if (folder !== undefined && winPeer !== undefined) return winPeer.spawner(root, folder);
             return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
           }),
@@ -462,6 +483,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const n = startComputerNode({
         ...nodeLinks,
         fence,
+        personReads,
         ...own,
         ...(input.node ?? {}),
         // A test's own shell launcher keeps the paste card.
@@ -564,16 +586,23 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (a && node && links && broker) {
         const n = node;
         const approvals = broker;
+        // The read rules the person wrote bind a bot's agents as they bind the bot (fence/person-reads.ts).
+        const readRules = personReads;
         agentsFactory = (d) => {
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
+            // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
+            // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
+            readRules: personReads,
+            ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
             registry: b.registry, levelOf: d.levelOf, pause, userHome: input.userHome,
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).
             ...(a.hooks ? { hooks: a.hooks } : {}),
             // A computer's level changing (the user lowers it, or it goes off) reaches every running agent's mode floor.
             watchLevels: (fn) => n.registry.watch(() => fn()),
             mossCode: {
-              baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn }, s),
+              baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
+              readRules: () => readRules(),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
@@ -588,6 +617,17 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                     // A bot-child agent's commands carry its bot, so "its bot was removed" ends them directly.
                     spawner, caller: { kind: "session", sessionId: s.sessionId, sessionKind: "agent", ...(s.bot === undefined ? {} : { bot: s.bot }) } as Extract<Caller, { kind: "session" }>,
                     cwd: () => s.root, sandbox: s.sandbox, userHome: input.userHome, temp: fence.temp, mossHome: input.mossHome,
+                    // A coding session (no bot) holds the person's Read deny rules in its shell, as the runtime's own sandbox does on macOS and
+                    // Linux (`win-read-rules.ts`); read at each command, told once. A bot's child is a bot's: its source comes with the bots'.
+                    ...(s.bot !== undefined ? {} : {
+                      personReadRules: () => {
+                        const user = personReadRulesFromRules(sdkDenyRules(input.mossHome), { cwd: s.root, home: input.userHome, sourceHome: sdkHomeFor(input.mossHome) });
+                        // A trusted project's own deny rules hold as they do on macOS and Linux (`win-project-rules.ts`), their paths anchored at the project.
+                        const project = a.projectDenyRules?.(s.root);
+                        return project === undefined || project.rules.length === 0 ? user : mergePersonReadRules(user, personReadRulesFromRules(project.rules, { cwd: s.root, home: input.userHome, sourceHome: project.root }));
+                      },
+                      ...(input.notices === undefined ? {} : { onPersonReadRules: (n: { kind: string; text: string }) => { input.notices!.add({ kind: n.kind, text: n.text, where: { file: sdkSettingsPath(input.mossHome) } }); } }),
+                    }),
                     // A background command: its end comes back as a note in the agent's session (it wakes it), and the
                     // host's graph hears it start and end as it does the runtime's own tasks (the runtime never sees a
                     // host tool's command, so it sends no task frames for it).
@@ -603,7 +643,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               })() : {}),
             },
             inProcess: {
-              home: input.mossHome, spawn: a.spawn, defaultModel: a.defaultModel, ...(a.fillProvider ? { provider: a.fillProvider } : {}),
+              home: input.mossHome, spawn: a.spawn, readRules, defaultModel: a.defaultModel, ...(a.fillProvider ? { provider: a.fillProvider } : {}),
               // The plugins' tool hooks cover a delegation's calls as a bot's: a guard a bot holds covers the agents it starts.
               ...(a.hooks ? { hooks: a.hooks } : {}), computer: () => here,
             },

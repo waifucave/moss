@@ -131,7 +131,7 @@ export interface AgentsOptions {
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady">;
+  mossCode?: Pick<MossCodeDeps, "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -142,6 +142,9 @@ export interface AgentsOptions {
   /** The user's home folder, which `home/<Computer>/` names (the OS's by default): where an outside ACP client's folder
    *  is placed in the tree (`moss-core code-agent`). */
   userHome?: string;
+  /** The person's read rules, and what is said when an agent starts outside MOSS's sandbox while they hold (the manager's). */
+  readRules?: AgentManagerOptions["readRules"];
+  readRulesGap?: AgentManagerOptions["readRulesGap"];
   /** Each agent or coding session's turn as it starts (the manager's `turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
@@ -203,6 +206,8 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   const manager: AgentManager = new AgentManager({
     home: o.home, computer: o.computer, host: o.host, approvals: o.approvals, tree: o.tree, fence: o.fence, clock: o.clock, tokens,
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
+    ...(o.readRules ? { readRules: o.readRules } : {}),
+    ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
     backends: () => backends(),
     bridge: { ...bridgeCommand(), socketPath },
     watchdog: new StallWatchdog({ clock: o.clock }),

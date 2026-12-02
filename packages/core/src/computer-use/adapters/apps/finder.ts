@@ -155,7 +155,7 @@ export const finderAdapter: AppAdapter = {
       summary: "shows the item's folder in the bound Finder window and selects the item, in the background",
       doc: "The BOUND Finder window shows the item's folder; the item is selected only when Finder's selection is provably that window's (it is Finder's frontmost window and the user's focus in Finder is on it) — selected: false otherwise, the folder shown all the same. The path must exist. Finder stays in the background.",
       async run(scope, args) {
-        const path = pathArg(args[0], "reveal(path)");
+        const path = pathArg(args[0], "reveal(path)", { read: true });
         existing(path, "reveal(path)");
         const w = scope.window();
         const result = await scope.applescript(appScript(scope.app.bundleId, [
@@ -236,7 +236,7 @@ export const finderAdapter: AppAdapter = {
       summary: "opens a file in another app, in the background, and binds its window",
       doc: "apps.open(path, { app }) for a file: the app (a name, bundle id or .app path) opens it without coming forward, and its window is bound — its state follows, and app is its handle. The app is asked for like any app you bind.",
       async run(scope, args) {
-        const path = pathArg(args[0], "openWith(path, app)");
+        const path = pathArg(args[0], "openWith(path, app)", { read: true });
         const app = stringArg(args[1], "openWith(path, app)'s app", 300).trim();
         if (app.length === 0) throw bad("openWith(path, app) takes the app to open it with");
         existing(path, "openWith(path, app)");

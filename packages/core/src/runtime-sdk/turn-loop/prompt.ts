@@ -57,6 +57,11 @@ export interface HarnessPromptInput {
   /** This computer can give the session's shell the other computers' files as a live folder (lane XC's mount,
    *  `MountManager.canMount`): one computer's state never changes the prompt (a change would reopen the runtime). */
   mounted?: boolean;
+  /** The read rules the person wrote, as they wrote them (`Read(~/.ssh/**)`), which the session is held to. */
+  /** The person has read rules that bind this session (never listed in the prompt). */
+  readRulesHeld?: boolean;
+  /** The person's read rules could not be read (no good copy): the prompt says they are not followed. */
+  readRulesUnreadable?: boolean;
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -68,7 +73,7 @@ export const MCP_BLOCK_MAX_CHARS = 64_000;
 
 /** Tag-like text a plugin or a bot wrote can't open or close one of the harness's blocks, however it is spelled
  *  (`defuse.ts`: look-alike brackets and letters, invisible characters, any case). */
-export const HARNESS_TAG_NAMES = ["bot-instructions", "mcp-servers-update", "mcp-server-removed", "mcp-servers", "mcp-server", "devices", "memory-index", "memory", "safety", "harness"] as const;
+export const HARNESS_TAG_NAMES = ["bot-instructions", "mcp-servers-update", "mcp-server-removed", "mcp-servers", "mcp-server", "devices", "memory-index", "memory", "safety", "read-rules", "harness"] as const;
 export function defuseTags(text: string): string {
   return defuseTagNames(text, HARNESS_TAG_NAMES);
 }
@@ -175,6 +180,23 @@ const SAFETY = [
   "</safety>",
 ].join("\n");
 
+/** The person's read rules, said in one sentence (never listed), so a refusal at one is understood as theirs. */
+export function readRulesBlock(unreadable?: boolean): string {
+  // The rules themselves are never listed: that list is exactly what the person keeps private, and the refusal names the
+  // rule when it happens.
+  return unreadable === true
+    ? [
+      "<read-rules>",
+      "The user's read rules could not be read, so they are not being followed right now, by you or by anything you start, until the file is fixed (the user has been told): if what they ask might touch a place they would have ruled out, say so and ask first.",
+      "</read-rules>",
+    ].join("\n")
+    : [
+      "<read-rules>",
+      "The user has read rules that hold for you and for anything you start: a read they refuse is their rule, not a fault, so carry on with what is open and mention it only if it matters.",
+      "</read-rules>",
+    ].join("\n");
+}
+
 /** Where a bot's memory is in its folder tree (the owner's decision, November 6). */
 export const MEMORY_TREE_PATH = "home/memory";
 
@@ -187,7 +209,7 @@ const HOW_YOU_WORK = [
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session, and TaskStop stops a background agent.",
   "- Your shell commands run in a sandbox that limits the folders they write to and reaches no network; try each command normally first. When one fails because it can't write somewhere, ask with RequestAccess (the folder, and why); once it's granted your turn goes on, and you run the command again. To read the web, use WebFetch or WebSearch instead of the shell.",
   "- Only when a command truly needs the network or a place the sandbox blocks (a `git push`, a package install, a commit in a project folder), run it again with the outside-the-sandbox option (`dangerouslyDisableSandbox: true`): the user is asked on a card each time, and it never runs without one.",
-  "- Writes to protected start-up places (shell start files, login items, editor and tool settings) and to the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened by RequestAccess: a bot can ask to run that one command outside the sandbox (`dangerouslyDisableSandbox: true`; the user approves it on a card); a coding session can't, so it says which command and place and tells the person.",
+  "- Writes to protected start-up places (shell start files, login items, editor and tool settings) and to the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened by RequestAccess, nor is a folder the user's read rules rule out or hold a ruled-out place in: a bot can ask to run that one command outside the sandbox (`dangerouslyDisableSandbox: true`; the user approves it on a card); a coding session can't, so it says which command and place and tells the person.",
   `- Your memory lives at ${MEMORY_TREE_PATH} in your folder tree. Keep ${MEMORY_TREE_PATH}/MEMORY.md as its index: one line per memory file, linking to it (the index is shown to you below). Read the other memory files with Read when they bear on what you are doing, and write them with Write and Edit; there is no memory tool. Your background agents can't see your memory: put what they need in their brief.`,
   "</harness>",
 ].join("\n");
@@ -207,6 +229,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
     whoBlock(i),
     HOW_YOU_WORK,
     SAFETY,
+    ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock()] : []),
     "<bot-instructions>",
     instructions.length > 0 ? instructions : "(none)",
     "</bot-instructions>",

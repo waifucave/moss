@@ -86,6 +86,7 @@ import { noticeLineEntry } from "./engine-notices/island";
 import { homeItemsNoticesWin } from "./fence/win-home-registry";
 import { windowsPortsNotice } from "./fence/win-ports-notice";
 import { currentUserSid } from "./platform/win-pipe";
+import { projectDenyRules } from "./fence/win-project-rules";
 import { cardMethods } from "./approvals/card-methods";
 import { ProgramKeyTable } from "./surfaces/program-keys";
 import { cardPressGate, routeBrokerCards } from "./surfaces/routing";
@@ -169,6 +170,8 @@ import { PluginWorkshop } from "./registry/workshop";
 import { plainText } from "./bots/service";
 import { ClientBuilds } from "./registry/client-builds";
 import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
+import { livePersonReads } from "./fence/person-reads-live";
+import { personReadDeniedForGrant, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
 import { onUndeniedCredential, windowsSessionEnded } from "./fence/win-fenced";
@@ -1787,8 +1790,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // (cheap: nothing connects or spawns until a script runs); the capability is built per session only while
   // computer use is on. `interrupt` reaches `mossDrivers` late (the helper's Esc), as the capability
   // closures below do.
+  // The person's read rules (set below, once the notices exist): Computer use reads them late, at each open it is asked for.
+  let personReadsLate: (() => PersonReadRules) | undefined;
   const computerUseRuntime = createComputerUseRuntime({
     home: mossHome,
+    personReads: () => personReadsLate?.(),
     ...(opts.parts?.userHome === undefined ? {} : { userHome: opts.parts.userHome }),
     profile,
     settings: () => settings,
@@ -3757,6 +3763,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   if (process.platform === "win32") void homeItemsNoticesWin(mossHome).then((ns) => { for (const n of ns) engineNotices.add(n); }).catch(() => undefined);
   // And what a setup from before the local ports left (its filters closed): said once at each start, gone once Bash is set up again.
   if (process.platform === "win32") { try { windowsPortsNotice({ programData: process.env.ProgramData ?? null, ownerSid: currentUserSid(), sink: engineNotices, log: (line) => console.error(line) }); } catch { /* the notice is only a notice */ } }
+  // The read rules the person wrote (fence/person-reads.ts): ONE reader for the daemon, read at each use; the bots, their agents,
+  // the tree holder and the fenced processes all take it. What can't be held is told to the person once (the notices).
+  const personReads = livePersonReads({ mossHome, userHome: opts.parts?.userHome ?? homedir(), tell: (notice) => void engineNotices.add(notice) });
+  personReadsLate = personReads;
   // The user's look at what this computer's app draws (`moss-core app screenshot`): the app's own capture of its windows.
   const appDoors = {
     connections: () => mossServer?.connections() ?? [],
@@ -4925,13 +4935,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
         // A folder outside the ordinary ones (another disk, /srv/site, a dot-folder) that the person's decision opens: it must still pass the never-list at each look (macOS and Linux; Windows' fence is another lane's).
-        // `personRule` (lane BR's read rules) is a hook of the never-list that this wiring doesn't pass yet: it is wired once BR's source has merged.
+        // The person's read rules are a hook of the never-list (`personRule`): a folder a rule names (or one inside it, or one that holds a ruled-out place) is never given to a shell, by path comparison alone: no walk runs here. A folder that only holds files a pattern rule names is given, and the rule holds inside it through the sandbox and the file tools.
+        const personRule = (f: string): string | undefined => {
+          try { return personReadDeniedForGrant(f, personReads(), { userHome }); } catch { return "its read rules could not be checked"; }
+        };
         // A folder given with no card is judged whole at each draw (a share it moved onto, or a look through it that is now cut short, ends it); one a card answered keeps the person's yes.
         const outsideOk = (f: string, o?: { auto: boolean }) => {
           if (hostOs() === "windows") return false;
           const v = outsideFolderVerdict(f, {
             home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : "linux",
-            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass, ...(o?.auto === true ? {} : { recheck: true }),
+            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass, personRule, ...(o?.auto === true ? {} : { recheck: true }),
           });
           return v.ok && (o?.auto !== true || v.card === undefined);
         };
@@ -4980,7 +4993,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // Each conversation's running background commands and monitors (the driver's count), for the link race's interim.
         const liveTasks = new Map<string, number>();
+        // Read once now, so a settings file that can't be read is told to the person at each start, not at the first bot's turn.
+        try { personReads(); } catch (err) { console.error(`person-reads: ${(err as Error).message}`); }
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
+          // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.
+          readRulesHeld: () => { try { return personReads().held.length > 0; } catch { return false; } },
           // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
           // and lane C's RequestAccess.
           hostTools: (ctx) => [...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])],
@@ -5108,6 +5125,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }).manager;
         return botDriverFactory({
         home: mossHome,
+        readRules: personReads,
         ...(mounts === undefined ? {} : { mounts }),
         spawn: (options, perCommand) => embeddedSessions.spawn(options, perCommand),
         // Lane XC: a bot shell's per-command sandbox, DORMANT: no launcher deps are given (Linux's Form A waits for the
@@ -5132,7 +5150,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...(broker === undefined ? [] : [requestAccessTool({
             broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, mossHome,
             pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
-            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
+            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), personRule, record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
           }, ctx, origin)]),
           ...winShellTools(ctx),
         ],
@@ -5416,7 +5434,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The tree folder only for the default home: a dev or test daemon never makes the shared one.
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
       daemonParts = await startDaemonParts({
-        mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices,
+        mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices, personReads,
         // A card from another computer needs an answer a device signs (lane XC): this computer's apps' keys (MOSS Code's
         // single key, MOSS's, the host's), or a paired phone's or desktop's.
         // A file's id on this computer's holder (tree 1.2, the mount link): keyed by a device item, so it stays the same
@@ -5475,6 +5493,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // The same provider fill as the bots': an agent's turn gets its provider and credential as a bot's does.
           fillProvider: p.agents?.fillProvider ?? ((model, options) => partsProviderFill(model, options)),
           ...(p.agents?.backends ? { backends: p.agents.backends } : {}),
+          // A trusted project's own Read deny rules for a coding session's Windows shell, as the runtime holds them elsewhere.
+          projectDenyRules: (cwd: string) => { const root = projectScopeRootFor(cwd); return { root, rules: projectDenyRules(root, { trusted: projectScopeTrusted(cwd, trustStore), userHome: p.userHome ?? homedir() }) }; },
           // An adapter MOSS provides is downloaded through the same pinned fetch as a plugin's npm download: a test build's
           // seam (the acceptance run's fake registry) reaches only its own names; a real build uses the plain pinned fetch.
           ...(() => {

@@ -39,6 +39,9 @@ import { CoreComputerRegistry, type SelfStateStore } from "./registry";
 import { FileAnswerLedger, FileSelfStateStore, selfStatePath, usedCardsPath } from "./store";
 
 export interface ComputerNodeOptions {
+  /** The read rules the person wrote on this computer (`fence/person-reads.ts`): they protect its files through the tree
+   *  from every caller but the user and the core (a local bot, another computer's bot). */
+  personReads?: () => import("../fence/person-reads").PersonReadRules | undefined;
   clock: Pick<Clock, "now">;
   transport: LinkTransport;
   /** This computer: its name in the tree and its device id (the link's). */
@@ -322,6 +325,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.fence ? { fence: o.fence } : {}),
     ...(o.answers ? { answers: o.answers } : {}),
     ...(o.fileIdKey ? { fileIdKey: o.fileIdKey } : {}),
+    ...(o.personReads ? { personReads: o.personReads } : {}),
   });
   const mayCall = (device: string) => {
     const d = o.devices.get(device);

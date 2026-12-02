@@ -46,6 +46,8 @@ import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandbox
 import { botChildSandboxOf, botChildWriteRefusal, type BotChildSandbox } from "../../runtime-sdk/turn-loop/subagent-backend";
 import { fillProvider } from "../../runtime-sdk/turn-loop/embedded-session";
 import { mergedHooks } from "../../runtime-sdk/turn-loop/hook-merge";
+import { personReadHook } from "../../fence/person-hook";
+import type { PersonReadRules } from "../../fence/person-reads";
 import { coreToolsServer, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 
 export const MOSS_CODE_ID = "moss-code";
@@ -108,6 +110,9 @@ export interface MossCodeDeps {
   /** The base options of a session on the embedded runtime (lane A's `embeddedSessionOptions`): the brand on the MOSS
    *  home, an allow-listed environment, the embedded spawn hook, no settings files. */
   baseOptions(o: { model: string; effort?: string; cwd: string }): Options;
+  /** The person's read rules as they bind a session now (`fence/person-reads.ts`): the runtime holds the rules it started
+   *  with, so a session whose signature changed starts again (resuming) before its next turn. */
+  readRules?(): ({ signature: string } & Partial<PersonReadRules>) | undefined;
   /** The daemon's provider fill for a real model (lane A's `fillProvider`); a test model needs none. */
   fillProvider?(model: string, options: Options): void | Promise<void>;
   /** The model when the delegation names none (the user's default). */
@@ -306,6 +311,65 @@ export class MossCodeBackend implements AgentBackend {
   }
 
   async start(spec: AcpStartSpec): Promise<AcpAgentSession> {
+    const readRules = this.#deps.readRules;
+    if (readRules === undefined) return this.#startOnce(spec);
+    // The signature before the start: rules that change between the two make one restart too many, never one too few.
+    let signature = readRules()?.signature;
+    let current = await this.#startOnce(spec);
+    // What the host did to the session since it started (the level, the read-only switch, an option), kept so a restart
+    // gives the new runtime the same.
+    const applied = new Map<string, () => Promise<void>>();
+    let permission: Parameters<AcpAgentSession["onPermission"]>[0] | undefined;
+    const listeners = new Set<Parameters<AcpAgentSession["onEvent"]>[0]>();
+    const off = new Map<Parameters<AcpAgentSession["onEvent"]>[0], () => void>();
+    const attach = (to: AcpAgentSession) => {
+      if (permission !== undefined) to.onPermission(permission);
+      for (const fn of listeners) off.set(fn, to.onEvent(fn));
+    };
+    const restart = async (): Promise<void> => {
+      const id = current.agentSessionId;
+      await current.stop();
+      // Resuming: the transcript is the runtime's own, and the instructions went with the first turn.
+      const { instructions: _first, ...rest } = spec;
+      const next = await this.#startOnce({ ...rest, reattach: { agentSessionId: id } });
+      current = next;
+      attach(next);
+      for (const redo of applied.values()) await redo().catch(() => { /* a switch the new runtime refuses is the host's to see next time */ });
+      this.#deps.log?.(`moss-code ${id}: started again for the person's changed read rules`);
+    };
+    const remember = (key: string, redo: () => Promise<void>) => { applied.set(key, redo); };
+    return new Proxy(current, {
+      get(_target, prop) {
+        if (prop === "prompt") {
+          return async (input: Parameters<AcpAgentSession["prompt"]>[0]) => {
+            const now = readRules()?.signature;
+            // Only between turns: a turn that is running is the session's own to refuse (a conflict), and goes on.
+            if (now !== signature && current.state() !== "prompting" && current.state() !== "cancelling" && current.state() !== "stopped") {
+              await restart();
+              signature = now;
+            }
+            return current.prompt(input);
+          };
+        }
+        if (prop === "onPermission") return (fn: Parameters<AcpAgentSession["onPermission"]>[0]) => { permission = fn; current.onPermission(fn); };
+        if (prop === "onEvent") {
+          return (fn: Parameters<AcpAgentSession["onEvent"]>[0]) => {
+            listeners.add(fn);
+            off.set(fn, current.onEvent(fn));
+            return () => { listeners.delete(fn); off.get(fn)?.(); off.delete(fn); };
+          };
+        }
+        if (prop === "setLevel") return (level: Parameters<AcpAgentSession["setLevel"]>[0]) => { remember("level", () => current.setLevel(level)); return current.setLevel(level); };
+        if (prop === "setReadOnly") return (on: boolean) => { remember("readOnly", () => current.setReadOnly(on)); return current.setReadOnly(on); };
+        if (prop === "setOption") return (id: string, value: string) => { remember(`option:${id}`, () => current.setOption(id, value)); return current.setOption(id, value); };
+        if (prop === "setConfig") return (option: "model" | "effort", value: string) => { remember(`config:${option}`, () => current.setConfig(option, value)); return current.setConfig(option, value); };
+        const v = Reflect.get(current, prop, current) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(current) : v;
+      },
+    });
+  }
+
+  async #startOnce(spec: AcpStartSpec): Promise<AcpAgentSession> {
     const deps = this.#deps;
     const bridge = spec.inProcessBridge;
     if (!bridge) throw new ContractError("refused", "MOSS's coding agent needs its in-process bridge");
@@ -462,7 +526,7 @@ export class MossCodeBackend implements AgentBackend {
         return why === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
       }],
     }];
-    const ownCalls = [...pauseHook, ...fenceHook, ...escapeHook];
+    const ownCalls = [...pauseHook, ...fenceHook, ...personReadHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, spec.root), ...escapeHook];
     // Windows: the core's background commands answer the runtime's task tools (only the first list: it runs once).
     const windowsTask = deps.windowsTask;
     const taskCalls: HookCallbackMatcher[] = windowsTask === undefined ? [] : [{

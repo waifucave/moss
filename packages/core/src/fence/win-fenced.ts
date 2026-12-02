@@ -80,6 +80,7 @@ import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
 import { canChangePermissions, childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, stampableStoreSecrets, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
+import { foldersAboveHeld, MAX_PROTECTED_FOLDERS } from "./win-read-rules";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
 import { ffiLib, ffiPtr } from "../platform/ffi";
@@ -1085,6 +1086,18 @@ export function strayRoots(granted: Iterable<string>, denyRead: readonly string[
   const same = (a: string, b: string) => win32.normalize(a).toUpperCase() === win32.normalize(b).toUpperCase();
   return [...granted].filter((g) => !own.some((o) => winUnder(g, o)) && !denyRead.some((d) => same(d, g)) && denyRead.some((d) => winUnder(g, d)));
 }
+/** The roots this process granted that lie strictly under a place the person's rules hold (`held`: what exists of them now) without being denied by name
+ *  there, and that are not the command's own roots or read grants (`own`; those are `personRootsUnder`'s): each gets a read deny of its own for the
+ *  command, since the root's own allow would beat the deny it inherits, whoever's folder it lies in. */
+export function strayRootsUnder(granted: Iterable<string>, held: readonly string[], own: readonly string[]): string[] {
+  const same = (a: string, b: string) => win32.normalize(a).toUpperCase() === win32.normalize(b).toUpperCase();
+  return [...granted].filter((g) => !own.some((o) => same(o, g)) && !held.some((d) => same(d, g)) && held.some((d) => winUnder(g, d)));
+}
+/** The command's own roots and read grants that lie at or under a place the person's rules deny (`held`: what exists of them
+ *  now): each is denied by name for the command and left out of its grant's exceptions, so a grant never re-opens a rule. */
+export function personRootsUnder(held: readonly string[], own: readonly string[]): string[] {
+  return held.length === 0 ? [] : uniq(own).filter((g) => held.some((d) => winUnder(g, d)));
+}
 const callerKey = (c: Caller): string => c.kind === "session" ? `session:${c.sessionId}` : c.kind === "plugin" ? `plugin:${c.pluginId}` : c.kind;
 /** Two commands of different callers where one's read grant lies STRICTLY under the other's read deny and the other
  *  doesn't deny that very folder too. Windows orders an object's explicit deny before its explicit allow, and a
@@ -2004,7 +2017,11 @@ export function winFencedSpawner(o: {
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
           // granted, existing or not).
           excluded: [...profileExcludeCandidates(fence), ...inForce] });
-        const plan: WinPlan = { ...drawn, writeRoots: mapped, denyReadExcept: uniq([...mapped, ...drawn.readGrants]) };
+        // The person's Read deny rules (`win-read-rules.ts`) join the command's read denies: stamped for what exists now, watched while the
+        // command runs for a literal place or a fixed-depth pattern's new match (a `**` pattern's later match is held from the next command,
+        // `watchedReadDenies`), their folders above protected against a rename, and (below) never re-opened by a grant.
+        const personDenies = uniq(r.personReadDenies ?? []);
+        const plan: WinPlan = { ...drawn, writeRoots: mapped, denyRead: personDenies.length === 0 ? drawn.denyRead : uniq([...drawn.denyRead, ...personDenies]), denyReadExcept: uniq([...mapped, ...drawn.readGrants]) };
         // The caller's own folders exist before they are granted: a root must be on the disk to carry its ACE.
         for (const root of plan.writeRoots) {
           if (winUnder(root, fence.mossHome)) { try { mkdirSync(root, { recursive: true }); } catch { /* the grant below reports it */ } }
@@ -2012,7 +2029,20 @@ export function winFencedSpawner(o: {
         // Each root `lstat`ed again just before its grant (the folders made above included): a link put in since the draw
         // is no root (should-fix b).
         const roots = plan.writeRoots.filter((p) => existsSync(p) && noLinkOnTheWay(p));
-        const grantPlan = { ...plan, writeRoots: roots };
+        // A root or a read grant strictly under a place the person's rules deny (an existing one, a pattern's matches too):
+        // the fence's own denies leave the command's own folders out (`denyReadExcept`: a bot's scratch lies under the MOSS
+        // home it may not read), but the person's rule is theirs, so such a folder is denied by name and not excepted. An
+        // explicit allow on it (the grant) would otherwise beat the deny it inherits from its parent.
+        // The walk of the rules is made ONCE per command (its matches are the command's stamps below, not walked again with the fence's own).
+        const personHeld = personDenies.length === 0 ? [] : existingDeniesOf(personDenies).paths;
+        const personStray = personRootsUnder(personHeld, [...roots, ...plan.readGrants]);
+        // A rename of a folder ABOVE a held place (inside a write root, whose MODIFY includes DELETE) would take the place with it, and the place's
+        // own deny (this account's alone) would not follow it to a later command on another account: each such folder carries the account's DELETE
+        // deny (srt-win `acl stamp` `denyDelete`). Past the cap the command is refused, never left with a folder it could rename away.
+        const personAbove = foldersAboveHeld(personHeld, roots);
+        if (personAbove.length > MAX_PROTECTED_FOLDERS) return refuse(`your Read deny rules hold places under ${personAbove.length} folders of this session's folders, more than the ${MAX_PROTECTED_FOLDERS} a command protects against a rename; narrow a rule (a \`**\` pattern over a large tree is the usual cause)`);
+        if (personDenies.length > 0) phases.push(`the person's read rules ${personDenies.length} (held now: ${personHeld.length}; a root or grant under one: ${personStray.length}; folders above them: ${personAbove.length})`);
+        const grantPlan = { ...plan, writeRoots: roots, denyReadExcept: personStray.length === 0 ? plan.denyReadExcept : plan.denyReadExcept.filter((e) => !personStray.some((x) => fold(x) === fold(e))) };
         // The standing denies (should-fix a, and the reviewer's should-fix 2): the run-later folders, the person's PATH
         // folders and tool homes, each that exists under a root (`~\\projA\\node_modules\\.bin` on the Path with `~\\projA` a root).
         const standingDenyList = standingDenies(roots, [...runLater, ...neverRoots]);
@@ -2047,8 +2077,15 @@ export function winFencedSpawner(o: {
         // folder a root while another's runs, so both count. Rule 3c: a root this process granted earlier, strictly
         // under one of this plan's read denies, is denied by name for this command (`strayRoots`).
         const own = uniq([...plan.writeRoots, ...plan.readGrants]);
-        const literalDenies = plan.denyRead.filter((d) => !GLOB.test(d));
-        const stray = strayRoots(grantedRoots.values(), literalDenies, own);
+        // The person's pattern matches that exist now count as literal denies here too: another session's root still granted under one (rule
+        // `Read(**/secrets)` with `C:\\proj\\secrets\\gen` another command's root) carries an explicit allow that beats the deny it inherits.
+        const planLiteral = plan.denyRead.filter((d) => !GLOB.test(d));
+        const literalDenies = uniq([...planLiteral, ...personHeld]);
+        // The person's places are denied to every root another command was granted under them, also one inside this command's OWN folders (a project
+        // folder that holds another session's root): the fence's own denies leave a folder under an own root open (the command may read it), a rule of
+        // the person's does not (`strayRootsUnder`).
+        const strayFence = strayRoots(grantedRoots.values(), planLiteral, own);
+        const stray = [...strayFence, ...strayRootsUnder(grantedRoots.values(), personHeld, own).filter((x) => !strayFence.some((y) => fold(y) === fold(x)))];
         // Only what is granted opens anything: the roots that exist (a missing one isn't granted) and the read grants.
         flight = { caller: callerKey(r.who.caller), opens: uniq([...roots, ...plan.readGrants]), denyRead: [...literalDenies, ...stray], roots };
         const waitUntil = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
@@ -2129,8 +2166,9 @@ export function winFencedSpawner(o: {
           const readDenies = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? []), ...stampableStoreSecrets(movedStoreSecrets(personEnv), { home: fence.home, writable: personCanWrite, say: sayOnce })];
           running = { denyRead: readDenies, ...(deps.lateWalk !== undefined ? { walk: deps.lateWalk } : {}), lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null, lease.usedGen) };
           releaseReads = holdReadsForRefresh(running);
-          const readWalk = existingDeniesOf(readDenies);
-          const denyRead = await perExecReadDenies(uniq([...readWalk.paths, ...stray.filter((x) => existsSync(x))]));
+          const personKeys = new Set(personDenies.map(fold));
+          const readWalk = existingDeniesOf(personDenies.length === 0 ? readDenies : readDenies.filter((d) => !personKeys.has(fold(d))));
+          const denyRead = await perExecReadDenies(uniq([...readWalk.paths, ...personHeld, ...stray.filter((x) => existsSync(x)), ...personStray.filter((x) => existsSync(x))]));
           // A root its caller checks by identity (`identityChecked`) is stamped with exactly what the caller recorded.
           const split = checkedRootSplit(plan.denyWrite, roots, o.identityChecked);
           const beltRoots = split.beltRoots;
@@ -2196,23 +2234,23 @@ export function winFencedSpawner(o: {
           // record and here) can then never leave the person's entry unstamped and a decoy stamped: the command is refused instead.
           const standSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
           if (standSid === null) return refuse("the sandbox account's SID isn't recorded, so the command's held places can't be stamped");
-          const stampNow = (read: readonly string[], write: readonly string[]) => {
+          const stampNow = (read: readonly string[], write: readonly string[], above: readonly string[] = []) => {
             // Noted BEFORE the stamp: a stamp that half happened is known and taken off.
-            if (!noteStanding(lease.principal, standSid, read, write)) return Promise.resolve({ code: 1, stdout: "", stderr: `more than ${MAX_STAMPED_PATHS} paths would carry this account's stamps` });
+            if (!noteStanding(lease.principal, standSid, read, [...write, ...above])) return Promise.resolve({ code: 1, stdout: "", stderr: `more than ${MAX_STAMPED_PATHS} paths would carry this account's stamps` });
             return holderOp(() => deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", standSid],
-              { stdin: JSON.stringify({ denyRead: [...read], denyWrite: [...write] }), timeoutMs: 120_000 }));
+              { stdin: JSON.stringify({ denyRead: [...read], denyWrite: [...write], ...(above.length > 0 ? { denyDelete: [...above] } : {}) }), timeoutMs: 120_000 }));
           };
           const checkedFirst = o.identityChecked;
           // The paths about to carry this account's stamps, kept until they are taken off.
-          await writeJournal(lease.principal, [...new Set([...(standingStamps.get(standKey(lease.principal))?.paths ?? []), ...checkedFirst?.stamped ?? [], ...denyRead, ...denyWrite])].slice(0, MAX_STAMPED_PATHS));
+          await writeJournal(lease.principal, [...new Set([...(standingStamps.get(standKey(lease.principal))?.paths ?? []), ...checkedFirst?.stamped ?? [], ...denyRead, ...denyWrite, ...personAbove])].slice(0, MAX_STAMPED_PATHS));
           if (checkedFirst?.verify !== undefined && checkedFirst.stamped.length > 0) {
             const st = await stampNow([], checkedFirst.stamped);
             if (st.code !== 0) return refuse(`the held places in ${checkedFirst.root} couldn't be stamped before the command (srt-win acl stamp exited ${st.code})`);
             const changed = checkedFirst.verify();
             if (changed !== undefined) return refuse(`${changed}, so it didn't run; try it again`);
           }
-          if (denyRead.length > 0 || denyWrite.length > 0) {
-            const st = await stampNow(denyRead, denyWrite);
+          if (denyRead.length > 0 || denyWrite.length > 0 || personAbove.length > 0) {
+            const st = await stampNow(denyRead, denyWrite, personAbove);
             if (st.code !== 0) return refuse(`the command's held places couldn't be stamped (srt-win acl stamp exited ${st.code}: ${(st.stderr || st.stdout).trim().slice(0, 300)})`);
           }
           mark("stamp");
@@ -2245,6 +2283,7 @@ export function winFencedSpawner(o: {
           const memberSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
           const fenceWatch = r.onFenceGrew === undefined ? null : (() => {
             const had = new Set(watchedReadDenies(plan.denyRead).map(fold));
+            const aboveDone = new Set(personAbove.map(fold));
             let busy = false, done = false;
             const end = () => { done = true; clearInterval(t); try { r.onFenceGrew!(); } catch { /* the caller's own */ } };
             const t = setInterval(() => {
@@ -2260,11 +2299,14 @@ export function winFencedSpawner(o: {
                 if (step.kind === "end") return end();
                 if (step.kind === "none") return;
                 // Noted (and journaled) BEFORE the stamp, as at the command's start: a stamp that half happened is known and taken off. Past the cap it ends the command, as a failed stamp does.
-                if (!noteStanding(lease.principal, memberSid!, step.paths, [])) return end();
+                // A new match's folders above it (a new folder in a root) carry the rename guard too, the ones already guarded left out.
+                const aboveNew = foldersAboveHeld(step.paths, roots).filter((x) => !aboveDone.has(fold(x)));
+                if (!noteStanding(lease.principal, memberSid!, step.paths, aboveNew)) return end();
                 await writeJournal(lease.principal, [...(standingStamps.get(standKey(lease.principal))?.paths ?? [])]);
                 const stamped = await holderOp(() => deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", memberSid!],
-                  { stdin: JSON.stringify({ denyRead: step.paths, denyWrite: [] }), timeoutMs: 60_000 }));
+                  { stdin: JSON.stringify({ denyRead: step.paths, denyWrite: [], ...(aboveNew.length > 0 ? { denyDelete: aboveNew } : {}) }), timeoutMs: 60_000 }));
                 if (stamped.code !== 0) return end();
+                for (const x of aboveNew) aboveDone.add(fold(x));
                 for (const x of step.paths) had.add(fold(x));
                 if (process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] ${lease.principal}: stamped late: ${step.paths.map((x) => win32.basename(x)).join(",")}`);
               })().catch(() => end()).finally(() => { busy = false; });

@@ -150,7 +150,7 @@ function opened(raw: string, cwd: string): string {
 
 /** Whether a search's hit may be shown: the fence lets the session read it, as it really is, it carries no keys, and
  *  it is in none of the user's secret places. A relative hit is the search's folder's. */
-function hitShown(hit: string, fence: FileFence, root: string, cwd: string, places: ReturnType<typeof placesOf> | undefined): boolean {
+function hitShown(hit: string, fence: FileFence, root: string, cwd: string, places: ReturnType<typeof placesOf> | undefined, hidden?: (path: string) => boolean): boolean {
   const path = isAbsolute(hit) ? resolve(hit) : resolve(root, hit);
   const real = realPathOf(path, root);
   if (windowsRefused(path, fence, cwd, real)) return false;
@@ -158,6 +158,8 @@ function hitShown(hit: string, fence: FileFence, root: string, cwd: string, plac
     if (!fence.check({ op: "read", path: p }).allowed) return false;
   }
   if (botReadDenied(fence.home, path, root)) return false;
+  // The person's read rules (`hidden`): a hit they rule out is never shown, whatever the runtime's own matcher did.
+  if (hidden !== undefined && (hidden(path) || hidden(real))) return false;
   const secrets = secretsOf(fence, cwd);
   return secrets === undefined || secretPlaceOf(path, secrets, places) === undefined;
 }
@@ -176,7 +178,7 @@ const SEARCH_ERROR = /^Error: [^\n]*$/;
  *  note at the end when there are more; Grep's is JSON with `files`, `counts` or `content` rows' `file`. A result in
  *  neither form, but the runtime's one-line error, is replaced (`UNCHECKED_SEARCH`), never passed. When the search's
  *  folder holds any of the user's secret places, the result says some were skipped (`SKIPPED_NOTE`), naming none. */
-export function fenceSearchOutput(name: string, output: unknown, fence: FileFence, cwd: string, input?: unknown): string | undefined {
+export function fenceSearchOutput(name: string, output: unknown, fence: FileFence, cwd: string, input?: unknown, hidden?: (path: string) => boolean): string | undefined {
   if (name !== "Glob" && name !== "Grep") return undefined;
   if (typeof output !== "string") return UNCHECKED_SEARCH;
   if (SEARCH_ERROR.test(output)) return undefined;
@@ -187,7 +189,7 @@ export function fenceSearchOutput(name: string, output: unknown, fence: FileFenc
   const secrets = secretsOf(fence, cwd);
   const places = secrets === undefined ? undefined : placesOf(secrets.userHome, secrets.os);
   const skipped = secrets !== undefined && secretPlacesUnder(root, secrets, places);
-  const shownHere = (f: string) => hitShown(f, fence, base, cwd, places);
+  const shownHere = (f: string) => hitShown(f, fence, base, cwd, places, hidden);
   if (name === "Glob") {
     const lines = output.split("\n");
     const kept = lines.filter((l) => l === "" || /^\[Truncated to \d+ of \d+ total matches/.test(l) || shownHere(l));
