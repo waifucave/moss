@@ -7,7 +7,7 @@
 import { expect, test } from "bun:test";
 import { chmodSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { MossFence } from "../../src/fence/fence";
 import { macFenceProfile } from "../../src/fence/macos-profile";
 import { callerPlaces } from "../../src/fence/per-caller";
@@ -28,10 +28,16 @@ darwinDescribe("Seatbelt, live: a hard link to a protected file is refused", () 
   };
   for (const d of [P, M, TMP, OUT]) mkdirSync(d, { recursive: true });
 
+  // What a bot may not read under the MOSS home, taken from the fence's own policy (a file, and a folder whose files are denied by the folder above them), so the rows follow the product.
+  const probe = new MossFence({ os: "macos", home: H, mossHome: M, temp: TMP });
+  const ownDenied = probe.policy(probe.contextFor({ kind: "session", sessionId: "s_l", sessionKind: "bot", bot: "luna" } as never)).denyRead.filter((p) => p.startsWith(`${M}/`) && !p.includes("*"));
+  const deniedFile = ownDenied.find((p) => basename(p).includes("."))!;
+  const deniedFolder = ownDenied.find((p) => !basename(p).includes("."))!;
+  expect([typeof deniedFile, typeof deniedFolder]).toEqual(["string", "string"]);
   /** Each protected file, why it is protected, and the one step that proves it is (a direct read or write, refused) before any link is tried. */
   const files = [
-    { id: "read-denied", why: "read", path: mk(join(H, ".winter", "secrets.key"), MARK) },
-    { id: "denied-folder", why: "read", path: mk(join(H, ".winter", "credentials", "k"), MARK) },
+    { id: "read-denied", why: "read", path: mk(deniedFile, MARK) },
+    { id: "denied-folder", why: "read", path: mk(join(deniedFolder, "k"), MARK) },
     { id: "zshrc", why: "write", path: mk(join(H, ".zshrc"), MARK) },
     { id: "gitconfig", why: "write", path: mk(join(H, ".gitconfig"), MARK) },
     { id: "git-hook", why: "write", path: mk(join(P, ".git", "hooks", "pre-commit"), MARK) },
