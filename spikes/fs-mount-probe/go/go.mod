@@ -9,6 +9,6 @@ require (
 )
 
 // The S6 spike's go-nfs with its patches (concurrent calls, a flat handle cache, a refused MOUNT
-// that answers cleanly): spikes/s6-mounts/native/third_party/README.md. go.sum is made on the
+// that answers cleanly): native/mount/macos/third_party/README.md. go.sum is made on the
 // runner (`go mod tidy`); nothing is built or fetched on a developer's machine.
-replace github.com/willscott/go-nfs => ../../s6-mounts/native/third_party/go-nfs
+replace github.com/willscott/go-nfs => ../../../native/mount/macos/third_party/go-nfs
