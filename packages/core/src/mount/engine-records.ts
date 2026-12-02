@@ -82,6 +82,16 @@ export class EngineRecords {
   /** This boot's records, or undefined when they can't be read soundly (no boot id, the folder not as made). */
   thisBoot(): EngineRecord[] | undefined {
     if (this.d.boot === undefined) return undefined;
+    return this.#read(false);
+  }
+
+  /** Every home any record names, of this boot or an earlier one (a temp folder a restart didn't clear): the homes to
+   *  look for a running engine at. Empty when none can be read. */
+  everyHome(): string[] {
+    return [...new Set((this.#read(true) ?? []).map((r) => r.home))];
+  }
+
+  #read(anyBoot: boolean): EngineRecord[] | undefined {
     const dir = this.#folder(false);
     if (dir === undefined) {
       // No folder yet: nothing started this boot (a fresh temp folder after restart).
@@ -97,7 +107,7 @@ export class EngineRecords {
         if (!st.isFile() || st.size > 64 * 1024) continue;
         const r = JSON.parse(readFileSync(join(dir, n), "utf8")) as Partial<EngineRecord>;
         if (typeof r.home !== "string" || typeof r.boot !== "string" || !Array.isArray(r.denies) || !r.denies.every((x) => typeof x === "string")) continue;
-        if (r.boot !== this.d.boot || nameOf(r.home) !== n) continue;
+        if ((!anyBoot && r.boot !== this.d.boot) || nameOf(r.home) !== n) continue;
         out.push({ home: r.home, boot: r.boot, denies: r.denies });
       } catch { /* unreadable: skipped */ }
     }

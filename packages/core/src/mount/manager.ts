@@ -101,6 +101,9 @@ export interface MountManagerOptions {
   /** Whether each scratch's `home/` is denied to every command now (`mountHomeDenies` drew it): a refusal there is then
    *  explained once, and a bot's own files left there are told of. Absent: not held. */
   homeHeld?: () => boolean;
+  /** Run before each command's preparation, where this computer can have a live folder (the engine's check for a
+   *  running older MOSS, which the guard then reads). */
+  beforePrepare?: () => Promise<void>;
   /** After a session-scoped start, and before every later command: whether THIS mount is at `point`, read back by the
    *  engine itself (macOS: the point's entry, `f_fstypename` `nfs` and `f_mntfromname` `localhost:/<export path>`
    *  naming the handle's mount id and `f_mntonname` EXACTLY `point` as made (never another recorded path), read from the mount table WITHOUT waiting (`getfsstat` with `MNT_NOWAIT`: a `statfs`
@@ -287,6 +290,8 @@ export class MountManager implements SessionMounts {
     const place = key === undefined ? undefined : this.#places.get(key);
     if (place === undefined) return [];
     this.#leftovers(session, place);
+    // What the guard reads that needs a wait of its own (a connect to another engine's socket), freshly.
+    if ("scope" in this.#o.support()) { try { await this.#o.beforePrepare?.(); } catch { /* the guard says no */ } }
     const support = this.#o.support();
     // No live folder on this computer at all (no helper for this OS yet, bubblewrap not where the launcher accepts it):
     // a normal state, and the prompt already says so (`canMount`: only `cp` and `mv` carry files); nothing is made or
@@ -307,7 +312,7 @@ export class MountManager implements SessionMounts {
         // aren't in place): every live folder ends; each online computer unavailable with it, said once; nothing made,
         // nothing mounted.
         await this.#endLive(refused.why);
-        for (const c of this.#o.others()) if (c.online && !place.computers.has(c.name)) place.computers.set(c.name, { state: { kind: "unavailable", why: refused.why } });
+        for (const c of this.#o.others()) if (c.online && !place.computers.has(c.name)) place.computers.set(c.name, { state: { kind: "unavailable", why: refused.why }, retry: true }); // tried again once the guard says yes
         return [];
       }
     }

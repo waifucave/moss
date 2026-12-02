@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, otherHomesDenyThis, RESTART_LINE, supportHere, thisComputerMountSupport, type OutlivedDeps } from "../../src/mount/engine-mounts";
+import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderMossRunning, otherHomesDenyThis, ownRecordThere, RESTART_LINE, supportHere, thisComputerMountSupport, type OutlivedDeps } from "../../src/mount/engine-mounts";
+import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
 import { hostOs } from "../../src/tree/names";
 
@@ -102,6 +103,71 @@ describe("the engine's mounts", () => {
     expect(otherHomesDenyThis("/u/.moss", { thisBoot: () => undefined })).toContain("can't be read");
   });
 
+  test("an older MOSS RUNNING at another home (a live socket, no record this boot) refuses; with a record that denies this home, or only on disk, it doesn't", async () => {
+    if (process.platform === "win32") return;
+    // Temp homes only, short paths (a Unix socket's path holds about 100 bytes); never the person's real ~/.moss.
+    const root = mkdtempSync(join(tmpdir(), "em-"));
+    dirs.push(root);
+    const ours = join(root, "a"), other = join(root, "b");
+    mkdirSync(join(other, "run"), { recursive: true });
+    mkdirSync(ours, { recursive: true });
+    const none = { thisBoot: () => [{ home: ours, boot: "B", denies: [ours] }], everyHome: () => [] };
+    // Only on disk, nothing listening: never blocks.
+    expect(await olderMossRunning(ours, none, [other])).toBe(true);
+    // A stand-in engine listening at the other home's socket, no record of that home this boot: refused, with the line.
+    const server = createServer((s) => s.destroy());
+    await new Promise<void>((r) => server.listen(join(other, "run", "core.sock"), r));
+    const seen: string[] = [];
+    server.on("connection", () => seen.push("connected"));
+    try {
+      expect(await olderMossRunning(ours, none, [other])).toBe(OLDER_MOSS_RUNNING);
+      expect(OLDER_MOSS_RUNNING).toBe("another MOSS on this computer is an older version; folders from other computers appear once it is updated or closed");
+      // A home a record names from an earlier boot is looked at too.
+      expect(await olderMossRunning(ours, { thisBoot: none.thisBoot, everyHome: () => [other] }, [])).toBe(OLDER_MOSS_RUNNING);
+      // The same engine with a record this boot (one that denies this home): it is no older MOSS (otherHomesDenyThis
+      // judges its denies).
+      const recorded = { thisBoot: () => [...none.thisBoot(), { home: other, boot: "B", denies: [other, ours] }], everyHome: () => [] };
+      expect(await olderMossRunning(ours, recorded, [other])).toBe(true);
+      expect(otherHomesDenyThis(ours, recorded)).toBe(true);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+    // Connect only: nothing was sent (the stand-in saw connections and no data).
+    expect(seen.length).toBeGreaterThan(0);
+  });
+
+  test("the guard with an older MOSS running: no live folder, the reason in the bot's unavailable line; once it closes, the next command mounts", async () => {
+    if (process.platform === "win32") return;
+    const root = mkdtempSync(join(tmpdir(), "em-"));
+    dirs.push(root);
+    const ours = realpathSync(root), other = join(root, "b");
+    const scratch = join(ours, "scratch");
+    mkdirSync(scratch, { recursive: true });
+    mkdirSync(join(other, "run"), { recursive: true });
+    const server = createServer((s) => s.destroy());
+    await new Promise<void>((r) => server.listen(join(other, "run", "core.sock"), r));
+    const registry = { list: () => [view("Alpha", { isMain: true }), view("Studio")], self: () => view("Alpha", { isMain: true }), watch: () => () => {} };
+    const { manager } = engineMounts({
+      os: "macos", mossHome: ours, registry, live: new LiveMounts(), support: () => ({ scope: "session" }),
+      verify: () => true, outlived: restartedSince, otherHomes: () => [other],
+      records: { thisBoot: () => [{ home: ours, boot: "BOOT-2", denies: [ours] }], everyHome: () => [] },
+      starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async () => {} }) satisfies MountHandle },
+    });
+    manager.attach("s1", scratch);
+    try {
+      expect(await manager.prepare("s1")).toEqual([]);
+      expect(manager.notes("s1")[0]).toContain(OLDER_MOSS_RUNNING);
+    } finally { await new Promise<void>((r) => server.close(() => r())); }
+    // No registry change needed: a computer the guard alone kept out is tried again at the next command.
+    expect((await manager.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+  });
+
+  test("the engine's own record missing (never written, or the folder renamed away): no session mount", () => {
+    expect(ownRecordThere("/u/.moss", { thisBoot: () => [] })).toContain("record of its own start");
+    expect(ownRecordThere("/u/.moss", { thisBoot: () => undefined })).not.toBe(true);
+    expect(ownRecordThere("/u/.moss", { thisBoot: () => [{ home: "/u/.moss", boot: "B", denies: [] }] })).toBe(true);
+  });
+
   test("the guard at work: the person told once while a live folder waits; mounts once the boot changed", async () => {
     if (process.platform === "win32") return;
     const scratch = join(realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-"))), "scratch");
@@ -112,7 +178,7 @@ describe("the engine's mounts", () => {
     const { d } = markers();
     const { manager } = engineMounts({
       os: "macos", mossHome: join(scratch, ".."), registry, live: new LiveMounts(), support: () => ({ scope: "session" }),
-      verify: () => true, outlived: d, records: { thisBoot: () => [] }, tellPerson: (l) => told.push(l),
+      verify: () => true, outlived: d, records: { thisBoot: () => [], everyHome: () => [] }, otherHomes: () => [], tellPerson: (l) => told.push(l),
       starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async () => {} }) satisfies MountHandle },
     });
     manager.attach("s1", scratch);
@@ -134,7 +200,8 @@ describe("the engine's mounts", () => {
     const live = new LiveMounts();
     const { manager } = engineMounts({
       os: hostOs(), mossHome: join(scratch, ".."), registry, live, support: () => ({ scope: "session" }),
-      verify: () => true, outlived: restartedSince, records: { thisBoot: () => [] },
+      verify: () => true, outlived: restartedSince, otherHomes: () => [], probe: async () => false,
+      records: { thisBoot: () => [{ home: realpathSync(join(scratch, "..")), boot: "BOOT-2", denies: [] }], everyHome: () => [] },
       starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async (r: string) => { ended.push(r); } }) satisfies MountHandle },
     });
     manager.attach("s1", scratch);
