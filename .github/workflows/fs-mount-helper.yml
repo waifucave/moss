@@ -102,7 +102,7 @@ jobs:
     if: ${{ github.ref_name == 'lane/fs-mount-helper' }}
     name: linux · ${{ matrix.runner }} · ${{ matrix.fence }} fence · moss-mount end to end
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -152,7 +152,7 @@ jobs:
           sudo mkdir -p /mnt/fsprobe-far && sudo mount -t tmpfs -o size=1200m tmpfs /mnt/fsprobe-far && sudo chown "$USER" /mnt/fsprobe-far
       - name: End to end
         run: FSP_BUN="$(command -v bun)" bash native/mount/ci/linux-e2e.sh
-        timeout-minutes: 60
+        timeout-minutes: 75
         env:
           FSP_FENCE: ${{ matrix.fence }}
           FSP_ACTOR: fsprobe

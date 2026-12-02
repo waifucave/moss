@@ -194,13 +194,28 @@ COST='cd '"$M"'
   t=$(date +%s%N); git -C repo status --porcelain | wc -l; echo gitCold=$(( ($(date +%s%N)-t)/1000000 ))ms
   t=$(date +%s%N); git -C repo status --porcelain >/dev/null 2>&1; echo gitWarm=$(( ($(date +%s%N)-t)/1000000 ))ms
   t=$(date +%s%N); grep -r -l needle small | wc -l; echo grepCold=$(( ($(date +%s%N)-t)/1000000 ))ms
-  t=$(date +%s%N); grep -r -l needle small >/dev/null; echo grepWarm=$(( ($(date +%s%N)-t)/1000000 ))ms'
+  t=$(date +%s%N); grep -r -l needle small >/dev/null; echo grepWarm=$(( ($(date +%s%N)-t)/1000000 ))ms
+  sleep 6; t=$(date +%s%N); git -C repo status --porcelain >/dev/null 2>&1; echo gitAfter6s=$(( ($(date +%s%N)-t)/1000000 ))ms
+  sleep 6; t=$(date +%s%N); git -C repo status --porcelain >/dev/null 2>&1; echo gitAfter12s=$(( ($(date +%s%N)-t)/1000000 ))ms'
+# The repository as the other computer left it: its index refreshed there (its own stat data, nothing racily clean).
+far_index() { sleep 1.1; git -C "$FAR/repo" status --porcelain >/dev/null 2>&1; }
 for d in 0 20 150; do
   for mode in watched unwatched; do
+    far_index
     if [ $mode = watched ]; then holder --watch subtrees --watched --delay-ms "$d"; else holder --watch subtrees --delay-ms "$d"; fi
-    say "cost.${mode}.delay${d}ms" "$(inmount "$COST" 600)"
+    say "cost.${mode}.delay${d}ms" "$(inmount "$COST" 900)"
     say "cost.${mode}.delay${d}ms.calls" "$(stop_holder; calls)"
   done
+done
+# Read-only (git can't write its refreshed index back), and with git told to compare only size and whole-second mtime.
+GITS='cd '"$M"'/repo
+  for i in 1 2 3; do t=$(date +%s%N); git $GITARGS status --porcelain 2>/dev/null | wc -l | tr -d " "; echo git$i=$(( ($(date +%s%N)-t)/1000000 ))ms; sleep 6; done'
+for v in plain minimal; do
+  far_index
+  holder --watch subtrees --watched --read-only --delay-ms 20
+  if [ $v = minimal ]; then ga="-c core.checkStat=minimal -c core.trustctime=false"; else ga=""; fi
+  say "cost.readOnly.$v.delay20ms" "$(inmount "GITARGS='$ga'; $GITS" 900)"
+  say "cost.readOnly.$v.delay20ms.calls" "$(stop_holder; calls)"
 done
 say restrictionAtEnd "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)"
 exit 0

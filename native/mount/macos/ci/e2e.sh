@@ -118,17 +118,31 @@ down; say swap.renamedWhileUp "$DOWN ours=$(mount | grep -c " on $W/scratch/home
 
 # Cost: git status on a 2,000-file repository and a grep over 2,000 small files, cold then warm in one session, at
 # 20 and 150 ms per answer; the holder watching the whole mount (macOS holders do) and not.
+# The repository as the other computer left it: its index refreshed there (its own stat data, nothing racily clean).
+far_index() { sleep 1.1; git -C "$FAR/repo" status --porcelain >/dev/null 2>&1; }
 for d in 20 150; do
   for w in mount none; do
+    far_index
     up --delay-ms "$d" --watch "$w"
     r=$(cd "$M" && t=$(ms); git -C repo status --porcelain >/dev/null 2>&1; a=$(( $(ms) - t ))
       t=$(ms); git -C repo status --porcelain >/dev/null 2>&1; b=$(( $(ms) - t ))
       t=$(ms); grep -r -l needle small | wc -l | tr -d ' ' >/dev/null; c=$(( $(ms) - t ))
       t=$(ms); grep -r -l needle small >/dev/null; e=$(( $(ms) - t ))
-      echo "gitCold=${a}ms gitWarm=${b}ms grepCold=${c}ms grepWarm=${e}ms")
+      sleep 6; t=$(ms); git -C repo status --porcelain >/dev/null 2>&1; g6=$(( $(ms) - t ))
+      sleep 6; t=$(ms); git -C repo status --porcelain >/dev/null 2>&1; g12=$(( $(ms) - t ))
+      echo "gitCold=${a}ms gitWarm=${b}ms grepCold=${c}ms grepWarm=${e}ms gitAfter6s=${g6}ms gitAfter12s=${g12}ms")
     down
     say "cost.watch-$w.delay${d}ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1)"
   done
+done
+# Read-only (git can't write its refreshed index back), and with git told to compare only size and whole-second mtime.
+for v in plain minimal; do
+  far_index
+  up --delay-ms 20 --watch mount --read-only
+  if [ $v = minimal ]; then ga="-c core.checkStat=minimal -c core.trustctime=false"; else ga=""; fi
+  r=$(cd "$M/repo" && for i in 1 2 3; do t=$(ms); n=$(git $ga status --porcelain 2>/dev/null | wc -l | tr -d ' '); echo "git$i=$(( $(ms) - t ))ms($n)"; sleep 6; done | tr '\n' ' ')
+  down
+  say "cost.readOnly.$v.delay20ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1)"
 done
 say leftAtEnd "$(ours) mounts"
 exit 0
