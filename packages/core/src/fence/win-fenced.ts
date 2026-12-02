@@ -790,6 +790,8 @@ export function expectStartDuties(maxWaitMs = 120_000): void {
 /** For tests: the gate as if no engine had armed it. */
 export function resetStartDuties(): void { startGate?.open(); startGate = null; }
 const startGateOpen = (): Promise<void> => startGate?.promise ?? Promise.resolve();
+/** Resolves when the start duties' gate is open (at once when no engine armed it): for a caller outside this module that runs a locked srt-win call at start. */
+export const startDutiesDone = startGateOpen;
 /** The forgets running now, by root: a command that grants one of these waits for it (its own root), no other. */
 const forgetting = new Map<string, Promise<boolean>>();
 /** How many times each root got its FIRST grant in this process (not a persistent root when it was granted): tests. */
