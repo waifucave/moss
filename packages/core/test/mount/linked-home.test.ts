@@ -67,12 +67,36 @@ describe.skipIf(!POSIX)("a scratch folder reached through a link", () => {
     const fs = a.filesystem as { allowWrite: string[]; denyWrite: string[]; allowWriteWithin?: string[] };
     expect(fs.allowWrite).toContain(point);
     expect(fs.allowWriteWithin).toEqual([join(w.real, "home")]);
-    // The pattern matching the own home/ is dropped in either spelling; the own literal is denied in both (denies only grow).
+    // The pattern matching the own home/ is dropped in either spelling; the plain denies stay (denies only grow) and the canonical own home/ is named.
     for (const root of [w.mossLiteral, w.mossReal]) expect(fs.denyWrite).not.toContain(mountHomePatterns(root, "linux")[0]!);
     expect(fs.denyWrite).toContain(join(w.literal, "home"));
     expect(fs.denyWrite).toContain(join(w.real, "home"));
     // The botless pattern is untouched.
     expect(fs.denyWrite).toContain(mountHomePatterns(w.mossLiteral, "linux")[1]!);
+    c.end("test over");
+  });
+  // What the daemon really has behind a linked HOME: the MOSS home as it holds it (never resolved: the session's scratch is spelt
+  // through the link) and the settings drawn on the fence's canonical one.
+  test("the drawn settings canonical, the session's scratch through the link (the daemon's own case): the points are re-opened and the canonical own home/ is named", async () => {
+    const w = linkedWorld();
+    const m = new MountManager({ os: "linux", live: new LiveMounts(), support: () => ({ scope: "command" }), others: () => [{ name: "Studio", online: true }], profileGuard: () => true, uid: process.getuid!() });
+    const deps: CommandSandboxDeps = {
+      os: "linux", mounts: m, runtime: MOUNT_WRITES_RUNTIME_MIN,
+      linux: { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" },
+      requests: () => async () => ({}), writable: () => true, fds: { socketpair: () => [10, 11], pipeHolding: () => 12, close: () => {} },
+      link: (o) => formALink({ ...o, startMs: 60_000, connect: async () => ({ write: (b: Uint8Array) => b.length, flush() {}, end() {} }) }),
+      writes: { take: () => [{ computer: "Studio" }] },
+    };
+    const base = () => ({ enabled: true, filesystem: { allowWrite: [w.real], denyRead: [], denyWrite: [...mountHomePatterns(w.mossReal, "linux"), join(w.real, "home")] } });
+    const c = commandSandboxFor(deps, { id: "s1", scratch: w.literal }, base);
+    const a = await c.sandboxFor({ command: "touch home/Studio/x", cwd: w.literal, background: false, attempt: 0, toolUseId: "toolu_1" });
+    const point = join(w.real, "home", "Studio");
+    const fs = a.filesystem as { allowWrite: string[]; denyWrite: string[]; allowWriteWithin?: string[] };
+    expect(fs.allowWrite).toContain(point);
+    expect(fs.allowWriteWithin).toEqual([join(w.real, "home")]);
+    expect(fs.denyWrite).not.toContain(mountHomePatterns(w.mossReal, "linux")[0]!);
+    expect(fs.denyWrite).toContain(join(w.real, "home"));
+    expect(fs.denyWrite).toContain(mountHomePatterns(w.mossReal, "linux")[1]!);
     c.end("test over");
   });
 });

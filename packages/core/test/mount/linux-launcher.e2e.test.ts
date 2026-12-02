@@ -15,9 +15,9 @@
 // per-command answer (0.0.101+, `PER_COMMAND_RUNTIME_MIN`). When either is missing the file says which, in ONE line,
 // and its rows skip (listed with why in platform-ci.json's linuxSkips).
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
@@ -71,7 +71,7 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 const bashOut = (end: { text?: string }) => results(end).filter((r) => r.name === "Bash").map((r) => r.content).join("\n");
 
 /** Studio (this engine: the bots, their scratch folders) and Beta (the other computer, holding `proj/`). */
-async function world(o: { personDeniesScratch?: boolean } = {}) {
+async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "linux-launcher-")));
   temps.push(root);
   const phone = await makePhone();
@@ -92,7 +92,15 @@ async function world(o: { personDeniesScratch?: boolean } = {}) {
 
   // This computer's engine, as the daemon wires it: the switch on (this process only), the real launcher pair.
   setMountSwitchForTest({ linux: true });
-  const userHome = join(root, "person"), mossHome = join(root, "moss");
+  const userHome = join(root, "person");
+  // `linkedHome`: the MOSS home reached through a link (an atomic Linux's /home, a HOME put behind one), as the daemon holds it
+  // (never resolved: every bot's scratch path is spelt through the link) while the fence draws it canonical.
+  let mossHome = join(root, "moss");
+  if (o.linkedHome === true) {
+    mkdirSync(join(root, "real"), { recursive: true });
+    symlinkSync(join(root, "real"), join(root, "link"));
+    mossHome = join(root, "link", "moss");
+  }
   mkdirSync(userHome, { recursive: true });
   mkdirSync(mossHome, { recursive: true });
   const pair = () => linuxLauncherPair({ mossMount: LAUNCHER, exists: (p) => existsSync(p), rootOwned: (p) => rootOwnedAlone(p), accepted: (m) => launcherBwrapPaths(m, { log: (l) => console.log(l) }) });
@@ -133,7 +141,7 @@ async function world(o: { personDeniesScratch?: boolean } = {}) {
       // The person's drawn sandbox for this bot, as the daemon draws it (every scratch's home/ write-denied).
       // `personDeniesScratch`: a deny of the person's own over the bot's scratch folder reached the drawn settings.
       sandbox: () => {
-        const s = botSandboxSettings(fence.forCaller(ctx.caller).policy(), { mossHome, userHome, level, ownFolders: [ctx.paths.scratch, ctx.paths.root], os: "linux" });
+        const s = botSandboxSettings(fence.forCaller(ctx.caller).policy(), { mossHome: fence.mossHome, userHome, level, ownFolders: [ctx.paths.scratch, ctx.paths.root], os: "linux" });
         return o.personDeniesScratch === true ? { ...s, filesystem: { ...s.filesystem, denyWrite: [...(s.filesystem?.denyWrite ?? []), ctx.paths.scratch] } } : s;
       },
       mounts: manager.manager, mountWrites: wiring.writes, commandSandbox: wiring.commandSandbox,
@@ -225,6 +233,27 @@ writeRow("the first command that brings a mount up reads through it and writes p
   console.log(`linux-launcher row 2: ${JSON.stringify(next)}`);
   expect(next).toContain(`${MARK} from Beta`);
   expect(next).toMatch(/w=[1-9]/);
+  expect(readFileSync(join(w.beta.home, "proj", "made.txt"), "utf8")).toBe("made\n");
+}, 180_000);
+
+// THE LINKED HOME (the launcher refuses a scratch path with a link in it, ELOOP, exit 125): the bot's scratch path is spelt
+// through the link, the drawn settings are canonical; the launcher is given the canonical path and the bot reaches the mount
+// by its usual spelling, reads and (granted) writes.
+writeRow("a MOSS home reached through a link: the launcher is given the canonical path; a read and a granted write through the bot's usual spelling work", async () => {
+  const unavailable = embeddedVersionCheck();
+  if (unavailable !== undefined) throw new Error(`the embedded runtime is unavailable: ${unavailable.message}`);
+  const w = await world({ linkedHome: true });
+  const x = w.bot("xbot");
+  expect(w.mossHome).toContain("/link/");
+  expect(realpathSync(w.mossHome)).not.toBe(w.mossHome);
+  const out = await x.bash(`cat home/Beta/proj/a.txt; echo made > home/Beta/proj/made.txt; echo "w=$?"`);
+  const argv = w.links.map((l) => l.stage.argv);
+  const mountArgs = argv.map((a) => a[a.indexOf("--mount") + 1]!);
+  console.log(`linux-launcher linked-home row: ${JSON.stringify(out)}; --mount ${JSON.stringify(mountArgs)}; told ${JSON.stringify(w.told)}`);
+  expect(mountArgs.length).toBeGreaterThan(0);
+  for (const m of mountArgs) { expect(m).not.toContain("/link/"); expect(realpathSync(dirname(m))).toBe(dirname(m)); }
+  expect(out).toContain(`${MARK} from Beta`);
+  expect(out).toContain("w=0");
   expect(readFileSync(join(w.beta.home, "proj", "made.txt"), "utf8")).toBe("made\n");
 }, 180_000);
 

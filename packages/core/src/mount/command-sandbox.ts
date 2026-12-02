@@ -101,13 +101,13 @@ export function withWritesThrough(fs: Fs, o: { scratch: string; /** The scratch 
   }
   // The one pattern matching the own `home/`: `<MOSS home, its [ escaped>/scratch/*/home`.
   const ownPattern = `${scratchRoot.replace(/\[/g, "[[]")}/*/home`;
-  // A drawn deny in the daemon's linked spelling of the same scratch folder is the same folder: its own pattern drops,
-  // and its own literal stays (denies only ever grow: both spellings are denied).
+  // The daemon's own spelling of this scratch folder, when it goes through a link: a pattern drawn on it names the same folder
+  // (the runtime resolves a glob's fixed folder), so it drops too. A plain deny drawn on it stays as drawn (denies only ever
+  // grow) and is not added to: the runtime resolves it to the canonical own `home/` literal named below.
   const lit = o.literalScratch !== undefined && o.literalScratch !== o.scratch && posix.basename(posix.dirname(o.literalScratch)) === "scratch" ? o.literalScratch : undefined;
-  const ownHomes = lit === undefined ? [ownHome] : [ownHome, posix.join(lit, "home")];
   const ownPatterns = lit === undefined ? [ownPattern] : [ownPattern, `${posix.dirname(lit).replace(/\[/g, "[[]")}/*/home`];
   const denyWrite = [...(fs.denyWrite ?? []).filter((d) => !ownPatterns.includes(d))];
-  for (const h of ownHomes) if (!denyWrite.includes(h)) denyWrite.push(h);
+  if (!denyWrite.includes(ownHome)) denyWrite.push(ownHome);
   const open: string[] = [];
   for (const { computer, point } of o.points) {
     if (!strictlyWithin(point, ownHome)) { closed.push({ computer, code: "denied-path-itself" }); continue; }
@@ -121,7 +121,7 @@ export function withWritesThrough(fs: Fs, o: { scratch: string; /** The scratch 
     // ONLY the own `home/` literal is ever named: it is the one plain deny MOSS draws around a point (the row over the
     // real drawn settings pins it). Any other plain deny around it is the person's or the policy's (one that reached
     // the drawn settings), and MOSS never lifts it: the point stays closed and the bot is told so.
-    if (denyWrite.some((d) => !GLOB.test(d) && !ownHomes.includes(d) && strictlyWithin(point, d))) { closed.push({ computer, code: "deny-around" }); continue; }
+    if (denyWrite.some((d) => !GLOB.test(d) && d !== ownHome && strictlyWithin(point, d))) { closed.push({ computer, code: "deny-around" }); continue; }
     open.push(point);
   }
   if (open.length === 0) return { fs, closed };
