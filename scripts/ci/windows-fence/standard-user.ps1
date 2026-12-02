@@ -189,8 +189,8 @@ if ($Pass -ne "session0") {
 if ($Pass -ne "interactive") {
   # 5400 s a part (was 2400, then 3300, which a slow runner reached: task result 267014, then 4500, then 5400 for all of it, which
   # the stack's 20 new rows passed: 5249 s of row time and 15 rows to go). Now two parts, each in a job of its own: "rows" (the four
-  # small files, about 2,800 s: npm, cargo and go builds, ten more commands, a junction row, the engine stop's forgets, the
-  # new-folder rows on a populated profile) and "suite" (win-fenced, about 2,700 s on the stack's base). Neither is near 5400 s.
+  # small files, about 2,160 s (run 46883195497): npm, cargo and go builds, ten more commands, a junction row, the engine stop's forgets, the
+  # new-folder rows on a populated profile) and "suite" (win-fenced, about 2,420 s on that run). Neither is near 5400 s.
   $limit = 5400
   $clock = [System.Diagnostics.Stopwatch]::StartNew()
   $code = Invoke-AsUser "e2e" $e2e $limit
