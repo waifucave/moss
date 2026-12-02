@@ -7,6 +7,8 @@ set -u
 [ "${GITHUB_ACTIONS:-}" = true ] && [ "${MOSS_FS_MOUNT_PROBE:-}" = 1 ] || { echo "runner only"; exit 2; }
 A="$FSP_ACTOR"; H="$FSP_ACTOR_HOME"; FAR="$FSP_FAR"; MM="$FSP_MM"; BUN="$FSP_BUN"
 cp native/mount/ci/holder.ts packages/core/src/mount/ci-holder.ts
+# The standard account can't read the runner's checkout: what it runs itself is copied where it can.
+HANDDOWN=/tmp/fsprobe-handdown.py; install -m 0644 native/mount/ci/handdown.py "$HANDDOWN"
 HOLDER="$PWD/packages/core/src/mount/ci-holder.ts"
 SCR="$H/.moss-sim/scratch/bot1"; M="$SCR/home/Studio"; SOCKD=/tmp/fsprobe-sock; SOCK="$SOCKD/m.sock"; CTL=/tmp/fsprobe-ctl
 say() { printf '[e2e] %s=%s\n' "$1" "$(printf '%s' "$2" | tr '\n' '|' | cut -c1-1800)"; }
@@ -26,7 +28,9 @@ holder() { # [holder options…]
   [ -S "$SOCK" ] || { say holder.failed "$(head -c 1500 /tmp/fsprobe-holder.log)"; return 1; }
   chmod 0666 "$SOCK"
 }
-stop_holder() { [ -n "$HPID" ] && kill -9 "$HPID" 2>/dev/null; wait "$HPID" 2>/dev/null; HPID=""; }
+stop_holder() { [ -n "$HPID" ] && kill -9 "$HPID" 2>/dev/null; builtin wait "$HPID" 2>/dev/null; HPID=""; }
+# A bare `wait` waits for the row's own background steps, never for the running holder (which never exits by itself).
+wait() { if [ $# -eq 0 ]; then for p in $(jobs -p); do [ "$p" = "$HPID" ] || builtin wait "$p" 2>/dev/null; done; else builtin wait "$@"; fi; }
 calls() { sleep 0.3; grep -o 'calls {.*}' /tmp/fsprobe-holder.log | tail -1; }
 # A command inside the mount, as a bot's Bash runs it under the fence. $1: the script; $2: timeout seconds.
 inmount() {
@@ -79,7 +83,7 @@ say mountsLeftAfter "$(mounts_left)"
 # command: every descriptor the command has open, with what it points at.
 holder
 FDS='for f in /proc/self/fd/*; do printf "%s>%s " "${f##*/}" "$(readlink "$f")"; done; echo; cat '"$M"'/stat.txt'
-say formA.fds "$(printf '%s\n' "$TOKEN" | sudo -n -u "$A" -H timeout -k 5 30 python3 "$PWD/native/mount/ci/handdown.py" "$SOCK" -- "$MM" --mount "$M" -- $BW /bin/bash -c "$FDS" 2>&1; echo "rc=$?")"
+say formA.fds "$(printf '%s\n' "$TOKEN" | sudo -n -u "$A" -H timeout -k 5 30 python3 "$HANDDOWN" "$SOCK" -- "$MM" --mount "$M" -- $BW /bin/bash -c "$FDS" 2>&1; echo "rc=$?")"
 holder
 say direct.fds "$(inmount "$FDS" 30)"
 # The launcher from outside: not dumpable, so the same user can't trace it.
