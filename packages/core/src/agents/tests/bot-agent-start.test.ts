@@ -325,6 +325,25 @@ describe("what holds the child to its bot", () => {
     expect((await heldRequests("accept-edits")).map((r) => r.cardAlways)).toEqual([undefined]);
   });
 
+  // The owner's "tie them" ruling reaches a bot's OWN coding agent too (lane mq-25): at accept edits a file edit is free only where the agent's sandbox writes
+  // (a relative path is the agent's own root; an absolute one under /etc is outside every folder it writes).
+  const editRequests = async (level: Level, paths: string[]) => {
+    const w = make({ level, script: [[{ tool: { kind: "edit" as const, title: "Edit a file", rawInput: {}, paths } }, { say: "Done." }]] });
+    const seen: ApprovalRequest[] = [];
+    const real = w.approvals.request.bind(w.approvals);
+    (w.approvals as { request: typeof real }).request = async (r, opts) => { seen.push(r); return real(r, opts); };
+    await w.delegate();
+    await waitFor(() => seen.filter((r) => r.kind === "agent-permission" && r.effect === "edit").length >= 1 && seen, "the agent's edit request");
+    return seen.filter((r) => r.kind === "agent-permission" && r.effect === "edit") as (ApprovalRequest & { outsideWriteRoots?: boolean })[];
+  };
+
+  test("a bot's coding agent's edit inside its root runs as before; one outside its sandbox's folders is marked and asks, at accept edits only", async () => {
+    expect((await editRequests("accept-edits", ["a.ts"])).map((r) => r.outsideWriteRoots)).toEqual([undefined]);
+    expect((await editRequests("accept-edits", ["/etc/mq-outside.txt"])).map((r) => r.outsideWriteRoots)).toEqual([true]);
+    expect((await editRequests("accept-edits", ["a.ts", "/etc/mq-outside.txt"])).map((r) => r.outsideWriteRoots)).toEqual([true]);
+    for (const level of ["ask-risky", "automatic"] as const) expect((await editRequests(level, ["/etc/mq-outside.txt"])).map((r) => r.outsideWriteRoots)).toEqual([undefined]);
+  });
+
   test("the same root at the default level (the bot's roots are its own folders and temp): every command cards", async () => {
     expect((await heldRequests("ask-risky")).map((r) => r.cardAlways)).toEqual([true]);
   });
