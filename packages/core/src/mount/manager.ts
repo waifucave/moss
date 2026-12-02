@@ -626,7 +626,7 @@ export class MountManager implements SessionMounts {
       if (mustBeEmpty) {
         let names: string[];
         try { names = fs.readdir(path); } catch { return { why: `${shown} can't be read` }; }
-        if (names.length > 0) return { why: `${shown} holds files of yours from before, read-only to you now (no command or file tool of yours can change, move or remove them there); copy what you need out of it, then ask the person to move or empty that folder, and the live folder comes back` };
+        if (names.length > 0) return { why: `${shown} holds files of yours from before, read-only to you now (no command or file tool of yours can change, move or remove them there); copy what you need out of it, then ask the person to move or empty that folder, and the live folder comes back. If you didn't put them there, another bot made this scratch folder before MOSS did (only MOSS makes them; one a bot made is in no record and is never mounted into until a person clears it).` };
       }
     }
     // The three folders' identities, read right after they were made or checked (the helper and the launcher mount by
