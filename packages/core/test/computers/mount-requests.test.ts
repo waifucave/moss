@@ -46,10 +46,22 @@ async function setup() {
     reach: (_path, session) => { reached.push(session); return { holder, call: callFor(session) }; },
   });
   const signal = new AbortController().signal;
-  return { beta, holder, callFor, grants, refused, reached, requests, signal };
+  return { beta, studio, holder, callFor, grants, refused, reached, requests, signal };
 }
 
 describe("a mount's requests", () => {
+  test("reached through the tree as any tree call (CoreTree.mountReach): Beta's holder, the session's caller and level", async () => {
+    const w = await setup();
+    if (!w) return;
+    const requests = mountRequests({
+      computer: "Beta", grants: w.grants, refused: w.refused, sessions: () => ["b_luna"],
+      reach: (path, session, signal) => w.studio.node.tree.mountReach(path, { ...w.callFor(session), signal }),
+    });
+    const dir = (await requests("mount.readdir", { path: "proj" }, w.signal)) as { entries: { name: string }[] };
+    expect(dir.entries.map((e) => e.name)).toEqual(["a.txt", "src"]);
+    expect(() => w.studio.node.tree.mountReach("home/Nobody/x", w.callFor("b_luna"))).toThrow();
+  });
+
   test("reads: attributes with ids, a folder's entries, a file's first bytes and a part, stamped as the place's owner", async () => {
     const w = await setup();
     if (!w) return;
