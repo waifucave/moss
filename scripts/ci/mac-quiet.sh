@@ -6,7 +6,8 @@
 # environment), then waits until the one-minute load is under a bound for three samples in a row, up to a limit, and prints it again with the
 # seconds it waited.
 #
-# It changes nothing on the machine (it only waits and reads), but it is a runner's script: it refuses unless CI=true, GITHUB_ACTIONS=true and
+# By default it changes nothing on the machine (it only waits and reads); with MOSS_QUIET_MDUTIL=1 it first turns Spotlight's indexing off
+# (`sudo mdutil -a -i off`: the runner is thrown away after the job). It is a runner's script: it refuses unless CI=true, GITHUB_ACTIONS=true and
 # the system is macOS. Usage: scripts/ci/mac-quiet.sh   (env: MOSS_QUIET_LOAD, the bound, default 3; MOSS_QUIET_MAX_S, the limit, default 300)
 set -u
 if [ "${CI:-}" != "true" ] || [ "${GITHUB_ACTIONS:-}" != "true" ] || [ "$(uname -s)" != "Darwin" ]; then
@@ -28,6 +29,10 @@ state "at the start"
 echo "mac-quiet: disk-image services loaded: $(launchctl list 2>/dev/null | awk '{print $3}' | grep -i -E 'simdisk|diskimage|coresimulator' | sort -u | head -8 | tr '\n' ' ')"
 echo "mac-quiet: simulator runtimes: $(xcrun simctl runtime list 2>/dev/null | grep -c -i -E 'ready|mounted|unusable|ios|watchos|tvos|xros') line(s) of 'xcrun simctl runtime list'"
 echo "mac-quiet: mounted disk images: $(mount | grep -c -i -E 'CoreSimulator|diskimages') (CoreSimulator or diskimages mounts)"
+
+if [ "${MOSS_QUIET_MDUTIL:-}" = "1" ]; then
+  echo "mac-quiet: Spotlight indexing turned off: $(sudo mdutil -a -i off 2>&1 | tr '\n' ' ' | cut -c1-300)"
+fi
 
 started="$(date +%s)"
 calm=0
