@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildHeldIndex, buildUserNotifFilter, foldName, lstatFinal, matchSupervised, mntIdOf, openParentDir, openProcPid, openSupervisorLib, openWrites, parentIdentity, readCString, readPathOnce, reapAdopted, resolveBase, selfIds, splitParent, supervisorArch, supervisorSelfRefusal, targetIds, targetUmask, translateMagic, trapTable, typeSupervisorLib, WALK_COMPONENT_CAP, WALK_STOPPED, yamaRefusal } from "../../src/fence/linux-supervisor";
+import { buildHeldIndex, buildUserNotifFilter, foldName, lstatFinal, matchSupervised, mntIdOf, openParentDir, openProcPid, openSupervisorLib, openWrites, parentIdentity, readCString, readPathOnce, reapAdopted, resolveBase, selfIds, splitParent, supervisorArch, supervisorSelfRefusal, targetIds, targetUmask, translateMagic, trapTable, type SupervisorLib, WALK_COMPONENT_CAP, WALK_STOPPED, yamaRefusal } from "../../src/fence/linux-supervisor";
 import { parseGitConfigWatched, parseGitConfigWithGit, revertWatchedGitChanges, watchedGitChanges } from "../../src/fence/git-config";
 
 describe("the supervisor's filter and decisions", () => {
