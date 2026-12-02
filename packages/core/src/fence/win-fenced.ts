@@ -53,7 +53,7 @@
 import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
-import { accessSync, closeSync, constants as fsConstants, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -78,8 +78,21 @@ import { childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedS
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
-/** Whether the person (this process) can write a file: the test for a moved store's credential file a deny can be stamped on. */
-function personCanWrite(p: string): boolean { try { accessSync(p, fsConstants.W_OK); return true; } catch { return false; } }
+import { ffiLib, ffiPtr } from "../platform/ffi";
+/** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
+ *  deny can be stamped on. `fs.access(W_OK)` on Windows reads only the read-only attribute, never the ACL, so the file is opened
+ *  for WRITE_DAC itself. Where that can't be asked (no FFI) the answer is yes: the stamp is tried, as before. */
+function personCanWrite(p: string): boolean {
+  if (process.platform !== "win32") return true;
+  const k = ffiLib("wf-write-dac", "kernel32.dll", { CreateFileW: { args: ["ptr", "u32", "u32", "ptr", "u32", "u32", "ptr"], returns: "i64" }, CloseHandle: { args: ["i64"], returns: "i32" } });
+  if (k === null) return true;
+  try {
+    const h = BigInt(k.CreateFileW!(ffiPtr(Buffer.from(`${p}\0`, "utf16le")), 0x00040000, 7, null, 3, 0x02000000, null) as number | bigint);
+    if (h === 0n || h === -1n || h === 0xffffffffffffffffn) return false;
+    k.CloseHandle!(h);
+    return true;
+  } catch { return true; }
+}
 const saidOnce = new Set<string>();
 function sayOnce(line: string): void { if (saidOnce.has(line)) return; saidOnce.add(line); console.error(`[win-fence] ${line}`); }
 
