@@ -5,6 +5,7 @@ on:
     paths: ['.github/workflows/name-scan-matrix.yml']
 permissions:
   contents: read
+  packages: read
 jobs:
   row:
     name: name-scan.test.ts on a fresh macOS job ${{ matrix.n }}
