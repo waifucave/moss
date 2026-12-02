@@ -72,10 +72,14 @@ const okCardOf = (ctx: ExampleCtx, id: string) => async (): Promise<PluginCard |
 async function sealedFramesOf(ctx: ExampleCtx, plugin: string, cardId: string): Promise<number> {
   let most = 0;
   const cdp = ctx.islandCdp ?? ctx.cdp;
-  for (const d of await layerDocs(cdp, plugin)) {
-    const n = Number(await cdp.evaluate(d.session, `document.querySelectorAll('[data-moss-card="${cardId}"] iframe[data-moss-sealed]').length`).catch(() => 0));
+  // Asked of the plugin's own frames only, each given 2 s: NOT through `cdp.documents()`, which waits for every frame of the host (a throttled page of the window that never answers held the
+  // listing 24 s a time on a runner, run 46928871728 job "surface-copy-host 5"), and the island shows an untouched card for 12 s before it folds it into the strip (queue.ts, `readSeconds`;
+  // the card stays pending and the app's fallback card is drawn): one slow listing could span the whole time the frames were there, and the row then read "no frames" of a card that had been drawn.
+  const mine = [...cdp.frames.values()].filter((f) => (f.type === "page" || f.type === "iframe") && f.url.startsWith(`moss-plugin://${plugin}/`));
+  await Promise.all(mine.map(async (f) => {
+    const n = Number(await Promise.race([cdp.evaluate(f.session, `document.querySelectorAll('[data-moss-card="${cardId}"] iframe[data-moss-sealed]').length`).catch(() => 0), sleep(2_000).then(() => 0)]));
     most = Math.max(most, n);
-  }
+  }));
   return most;
 }
 
