@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { runtimeSessionTemp, runtimeSocketSettings, withOwnSockets } from "../../src/fence/runtime-sockets";
+import { ownSocketSandbox, runtimeSessionTemp, runtimeSocketSettings, withOwnSockets } from "../../src/fence/runtime-sockets";
 import { botSandbox, BOT_SANDBOX } from "../../src/runtime-sdk/turn-loop/driver";
 
 const shim = ["/opt/moss/moss-core", "__linux-sandbox-shim"];
@@ -79,5 +79,12 @@ describe("withOwnSockets and an existing launcher; the session's temp folder as 
     expect(runtimeSessionTemp({ cwd: "/w", sessionId: undefined })).toBeUndefined();
     expect(runtimeSessionTemp({ cwd: "/w", sessionId: "../x" })).toBeUndefined();
     expect(runtimeSessionTemp({ cwd: "/w", sessionId: "a/b" })).toBeUndefined();
+  });
+});
+
+describe("ownSocketSandbox: the sandbox, and TMUX_TMPDIR into the session's own temp folder", () => {
+  test("no sandbox drawn or no usable root: nothing changes; macOS and Windows get no TMUX_TMPDIR (no sockets there yet)", () => {
+    expect(ownSocketSandbox({}, "/w", ["/s"])).toBeUndefined();
+    expect(ownSocketSandbox({ sandbox: { filesystem: { allowWrite: ["/w"] } } }, "/w", [])).toBeUndefined();
   });
 });
