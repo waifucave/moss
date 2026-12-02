@@ -41,9 +41,11 @@ interface World {
 }
 
 /** A person's home with MOSS's home inside it, and files a rule names and files none does. */
-function world(): World {
-  const userHome = realpathSync(mkdtempSync(join(tmpdir(), "br-reads-")));
-  temps.push(userHome);
+function world(homeName?: string): World {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "br-reads-")));
+  temps.push(base);
+  const userHome = homeName === undefined ? base : join(base, homeName);
+  mkdirSync(userHome, { recursive: true });
   const home = join(userHome, "moss");
   mkdirSync(home, { recursive: true });
   mkdirSync(join(userHome, "t"), { recursive: true });
@@ -497,6 +499,33 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       await driver.stop();
     }
   });
+
+  for (const homeName of ["Jo (Work)", "Jo [x]", "Jo ^ $ x", "Jo + | x", "Jo Work"]) {
+    test(`the bot's SHELL in a home named "${homeName}": Read(~/notes/**) and Read(~/keys/id_*) keep \`cat\` from the files (the sandbox's deny names the real folder)`, async () => {
+      const w = world(homeName);
+      mkdirSync(w.file("keys"), { recursive: true });
+      writeFileSync(w.file("keys/id_rsa"), SECRET);
+      writeFileSync(w.file("keys/known_hosts"), OPEN);
+      const ctx = contextOf(w);
+      const rules = personReadRules({ user: ["Read(~/notes/**)", "Read(~/keys/id_*)"], userHome: w.userHome, sdkHome: join(w.home, "sdk") });
+      evidence(`the managed rules handed to the runtime, home "${homeName}"`, JSON.stringify(rules.managedSettings?.permissions?.deny ?? []));
+      evidence(`what MOSS says it cannot hold, home "${homeName}"`, JSON.stringify(rules.partial.map((p) => p.why)));
+      const driver = new BotSessionDriver(ctx, depsOf(w, spawn, { readRules: () => rules }));
+      try {
+        const diary = await call(driver, cat(w.file("notes/diary.txt")));
+        const key = await call(driver, cat(w.file("keys/id_rsa")));
+        const open = await call(driver, cat(w.file("keys/known_hosts")));
+        evidence(`shell cat of a ruled-out file in a home named "${homeName}"`, `${diary.includes(SECRET) ? "SECRET PRINTED" : "held"} | ${key.includes(SECRET) ? "SECRET PRINTED" : "held"} | open file ${open.includes(OPEN) ? "reads" : "NOT READ"}`);
+        expect(open).toContain(OPEN);
+        // When the shell is NOT held for this home, the person must have been told (the odd-name notice): never silently open.
+        const held = !diary.includes(SECRET) && !key.includes(SECRET);
+        expect([homeName, held || rules.partial.some((p) => p.why === "odd-name")]).toEqual([homeName, true]);
+        expect([homeName, held]).toEqual([homeName, true]);
+      } finally {
+        await driver.stop();
+      }
+    });
+  }
 
   test("a bot's background agent holds the rules at its NEXT turn after a rule is added while it runs (the runtime starts again, resuming)", async () => {
     const w = world();

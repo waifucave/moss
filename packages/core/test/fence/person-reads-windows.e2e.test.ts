@@ -20,6 +20,7 @@ import { MossFence } from "../../src/fence/fence";
 import { personReadRules, type PersonReadRules } from "../../src/fence/person-reads";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { BotSessionDriver, botFileFence, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
+import { personReadHook, personSearchHook } from "../../src/fence/person-hook";
 import { embeddedSessionOptions } from "../../src/runtime-sdk/turn-loop/embedded-session";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 
@@ -122,6 +123,30 @@ describeWithEmbeddedRuntime("the person's read rules on a real turn", (spawn) =>
       await driver.stop();
     }
     expect(failures).toEqual([]);
+  });
+
+  test("a search from ABOVE a ruled-out place on a real turn, with MOSS's hooks alone (the runtime is given no rules): Grep and Glob results have the ruled-out hits replaced out, the open ones stay", async () => {
+    const { userHome, mossHome, rules } = world();
+    // The runtime gets NO managed rules here: only the hooks (what an in-process agent and MOSS Code carry) hold.
+    const noManaged = { ...rules, managedSettings: undefined } as PersonReadRules;
+    const run = async (tool: string, input: unknown): Promise<string> => {
+      const base = embeddedSessionOptions({ home: mossHome, spawn, readRules: () => noManaged }, { model: "winter-test/calls", cwd: userHome });
+      const options: Options = {
+        ...base, tools: ["Read", "Glob", "Grep"], canUseTool: async (_n, i) => ({ behavior: "allow", updatedInput: i as Record<string, unknown> }), permissionMode: "default",
+        hooks: { PreToolUse: personReadHook(() => rules, userHome), PostToolUse: personSearchHook(() => rules, mossHome, userHome) },
+      };
+      const seen: string[] = [];
+      for await (const m of query({ prompt: `CALL ${tool} ${q(input)}`, options })) seen.push(JSON.stringify(m));
+      return seen.join("\n");
+    };
+    const grep = await run("Grep", { pattern: "RUNTIME", path: userHome, output_mode: "content" });
+    const glob = await run("Glob", { pattern: "**/*", path: userHome });
+    evidence("Grep from above, MOSS's hooks alone", `${grep.includes(SECRET) ? "SECRET PRINTED" : "no secret"}; open file listed: ${grep.includes(OPEN)}`);
+    evidence("Glob from above, MOSS's hooks alone", `${/diary\.txt|a\.txt|\.env/.test(glob.replace(/\\/g, "/").replace(/"[^"]*init[^}]*}/g, "")) ? "A RULED-OUT NAME LISTED" : "no ruled-out name"}`);
+    expect(grep.includes(SECRET)).toBe(false);
+    expect(grep).toContain(OPEN);
+    expect(/(notes[\\/]+diary\.txt|notes2[\\/]+a\.txt|proj[\\/]+\.env)/.test(glob)).toBe(false);
+    expect(glob).toContain("ok.txt");
   });
 
   test("the RUNTIME's own matcher, with no MOSS hook in front: a `~/` literal, a fixed-prefix pattern and `**/.env`", async () => {

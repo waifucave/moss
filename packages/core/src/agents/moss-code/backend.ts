@@ -301,6 +301,8 @@ export class MossCodeBackend implements AgentBackend {
   readonly #selections: UserSelections;
 
   constructor(deps: MossCodeDeps) {
+    // The person's read rules need the MOSS home (the search filter's own never-read places): never an empty one.
+    if (deps.readRules !== undefined && (deps.home === undefined || deps.home === "")) throw new Error("MossCodeBackend: readRules needs the MOSS home (`home`)");
     this.#deps = deps;
     this.#selections = deps.selections ?? new UserSelections();
   }
@@ -541,7 +543,7 @@ export class MossCodeBackend implements AgentBackend {
         return answer === null ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content: answer.text, ...(answer.isError ? { isError: true } : {}) } } };
       }],
     }];
-    const hooks = mergedHooks(base.hooks, { PreToolUse: [...ownCalls, ...taskCalls], UserPromptSubmit: turnHook, PostToolUse: [...personSearchHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, deps.home ?? "", spec.root), ...afterCall], PostToolUseFailure: afterCall }, { last: { PreToolUse: ownCalls } });
+    const hooks = mergedHooks(base.hooks, { PreToolUse: [...ownCalls, ...taskCalls], UserPromptSubmit: turnHook, PostToolUse: [...personSearchHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, deps.home!, spec.root), ...afterCall], PostToolUseFailure: afterCall }, { last: { PreToolUse: ownCalls } });
     // Spelled as the runtime can check them (`runtimeDenyForms`): a rule's place is also a sandbox deny inside it.
     const denyOs = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
     const denials = [...(base.permissions?.deny ?? []), ...fileToolDenials(runtimeDenyForms(fence.denyRead, { os: denyOs }), runtimeDenyForms(fence.denyWrite, { os: denyOs }))];

@@ -228,3 +228,16 @@ describe("Windows spellings", () => {
     expect(r.held[1]!.held).toBe("Read(//C:/Users/pat/keys/id_*)");
   });
 });
+
+describe("a home the runtime cannot map back to the real folder is SAID, never silently left open", () => {
+  test("a backslash or a trailing space in the home has no spelling the runtime maps right: the odd-name sentence is given; an ordinary odd name is held and not said", () => {
+    for (const home of ["/Users/Jo\\x", "/Users/pat "]) {
+      const r = personReadRules({ user: ["Read(~/notes/**)"], userHome: home, sdkHome: `${home}/.moss/sdk`, os: "macos" });
+      expect([home, r.partial.map((p) => p.why)]).toEqual([home, ["odd-name"]]);
+    }
+    for (const home of ["/Users/Jo (Work)", "/Users/Jo [x]", "/Users/Jo ^ $ x", "/Users/Jo + | x"]) {
+      const r = personReadRules({ user: ["Read(~/notes/**)", "Read(~/keys/id_*)"], userHome: home, sdkHome: `${home}/.moss/sdk`, os: "macos" });
+      expect([home, r.partial.map((p) => p.why)]).toEqual([home, []]);
+    }
+  });
+});
