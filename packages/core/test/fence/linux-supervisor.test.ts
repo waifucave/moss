@@ -208,6 +208,7 @@ linuxOnly("the supervisor's walk and identity (Linux: real fds)", () => {
       expect(missing).toMatchObject({ errno: 2, judged: true, rest: ["gone", "deeper", "x"], handlePath: join(root, "a") });
       expect(openParentDir(l, fresh(), "a/gone", -1)).toEqual({ errno: 2 }); // no visit: not judged
       expect(openParentDir(l, fresh(), "a/f/x", -1, visitAll)).toEqual({ errno: 20, judged: true });
+      expect(openParentDir(l, fresh(), "a/f/x", -1)).toEqual({ errno: 20 }); // no visit: exactly { errno }
       expect(openParentDir(l, fresh(), "loop1/x", -1, visitAll)).toEqual({ errno: 40 });
       const cap = openParentDir(l, fresh(), Array.from({ length: WALK_COMPONENT_CAP / 2 + 5 }, () => "a/..").join("/"), -1, visitAll);
       expect(cap).toEqual({ errno: 36 });
