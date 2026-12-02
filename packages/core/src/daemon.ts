@@ -1,7 +1,8 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
-import { engineMounts, thisComputerMountSupport } from "./mount/engine-mounts";
-import { commandSandboxHook } from "./mount/command-sandbox";
+import { engineMounts } from "./mount/engine-mounts";
+import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
+import type { SessionMounts } from "./mount/manager";
 import { otherScratchHomes, watchScratchFolders } from "./mount/scratch-homes";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
@@ -5079,21 +5080,43 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Lane XC: the other computers' live folders in a bot's shell (mount/engine-mounts.ts). None can be had on this
         // computer yet (each OS's way lands with lane FS's helper and the runtime's per-command callback), so nothing is
         // made or told and the prompt keeps the cp/mv form; the manager already follows the registry.
+        // Support is read before every command: THE SWITCH first (off in production on every OS), and only with it on
+        // (Linux) the launcher pair (`moss-mount` beside the engine, root's alone, asked `--bwrap-paths`).
+        const mountLog = (line: string) => console.error(`[mounts] ${line}`);
+        const mountSupport = mountSupportHere(hostOs(), { log: mountLog });
         const mounts = node === undefined ? undefined : engineMounts({
-          os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: () => thisComputerMountSupport(hostOs()),
+          os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: mountSupport,
           fresh: mountHomeFresh, records: engineRecords, recordsShared: recordsPlace.shared,
           // Told to the person where they see it (the engine notices), once: why their other computers' folders wait.
           tellPerson: (text) => void engineNotices.add({ kind: "mount-restart", text }),
-          ...(process.getuid ? { uid: process.getuid() } : {}), log: (line) => console.error(`[mounts] ${line}`),
+          ...(process.getuid ? { uid: process.getuid() } : {}), log: mountLog,
         }).manager;
-        return botDriverFactory({
+        // The sessions the factory made, for a mount's requests and grants (each reaches the other computer as that
+        // session's own tree call: its caller, its level now); let go with the session's live folders.
+        const mountSessions = new Map<string, BotSessionContext>();
+        const mountWired = mounts === undefined || node === undefined ? undefined : mountWiring({
+          os: hostOs(), manager: mounts, tree: node.tree, log: mountLog,
+          callerOf: (s) => {
+            const ctx = mountSessions.get(s);
+            if (ctx === undefined) return undefined;
+            const level = levelOfSession(ctx);
+            return { as: ctx.caller, ...(level === undefined ? {} : { level }) };
+          },
+        });
+        const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
+          canMount: () => mounts.canMount(), before: (s, scratch) => mounts.before(s, scratch), notes: (s) => mounts.notes(s),
+          folders: (s) => mounts.folders(s), homeHeld: () => mounts.homeHeld(),
+          close: async (s) => { mountSessions.delete(s); await mounts.close(s); },
+        };
+        const makeDriver = botDriverFactory({
         home: mossHome,
-        ...(mounts === undefined ? {} : { mounts }),
+        ...(sessionMounts === undefined ? {} : { mounts: sessionMounts }),
         spawn: (options, perCommand) => embeddedSessions.spawn(options, perCommand),
-        // Lane XC: a bot shell's per-command sandbox, DORMANT: no launcher deps are given (Linux's Form A waits for the
-        // runtime to keep the person's denies under an answer, and its production pieces), and macOS never gets one
-        // until writes can be re-opened per command (`commandSandboxHook`).
-        ...(mounts === undefined ? {} : { commandSandbox: commandSandboxHook({ os: hostOs(), support: () => thisComputerMountSupport(hostOs()) }) }),
+        // Lane XC: a bot shell's per-command sandbox and its writes through live folders (`mount/engine-wiring.ts`):
+        // nothing acts while the switch is off; with it on, Linux only, the launcher pair there, and the pinned agent
+        // runtime keeping the person's denies under a per-command answer (`commandSandboxHook`); never macOS until writes
+        // can be re-opened per command.
+        ...(mountWired === undefined ? {} : { commandSandbox: mountWired.commandSandbox, mountWrites: mountWired.writes }),
         canUseTool: (ctx, origin) => {
           const own = check ? check(ctx, origin) : refuseUntilApprovals;
           return side()?.questions.canUseTool(ctx.sessionId, own) ?? own;
@@ -5202,6 +5225,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         } : {}),
         log: (line) => console.error(`[bots] ${line}`),
         });
+        return (ctx: BotSessionContext) => { mountSessions.set(ctx.sessionId, ctx); return makeDriver(ctx); };
       },
     };
   };

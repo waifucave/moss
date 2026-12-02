@@ -1346,7 +1346,15 @@ export class BotSessionDriver implements SessionDriver {
       // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
       // runtime's per-command callback); for exactly this call's command text.
       const command = (writtenInput as { command?: unknown } | null)?.command;
-      if (typeof command === "string" && callId !== "") await this.#d.mountWrites?.before({ session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal });
+      // The holder's card for them carries the turn's origin, and the pause and the lease are asked again after the
+      // person's answer (as any tree call's card).
+      if (typeof command === "string" && callId !== "") {
+        await this.#d.mountWrites?.before({
+          session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal,
+          ...(this.#origin === undefined ? {} : { origin: this.#origin }),
+          afterAnswer: async () => { const stop = await this.#gate(signal); if (stop !== undefined) throw new Error(stop); },
+        });
+      }
       // A command that asks to run OUTSIDE the sandbox and names a live folder's path: no mount launcher reaches it (on
       // Linux it sees the empty folder; on macOS it can't write there without a grant): its result says so.
       if (typeof command === "string" && callId !== "" && this.#d.mounts !== undefined && (writtenInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true) {
