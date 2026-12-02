@@ -56,6 +56,7 @@ import {
   leasesDirAccessProblem,
   minimalChildEnv,
   execArgs,
+  warmUpArgs,
   profileQueryArgs,
   poolPrincipalName,
   poolSublayerGuid,
@@ -139,6 +140,14 @@ describe("the sandbox command's args", () => {
     const escape = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1-e", "S-1-5-21-1", { networkOpen: true });
     expect(escape.slice(-1)).toEqual(["--network-open"]);
     expect(escape.join(" ")).not.toContain("allow-loopback");
+  });
+
+  test("exec and the warm-up name the session's loopback mode for a pool account (srt-win checks it against the install's), not for the escape account", () => {
+    const o = { launcher: "s", shell: ["bash"], denyRead: [], denyWrite: [], env: {}, writeRoots: [], user: "moss-sb-a-1" };
+    expect(execArgs({ ...o, allowLoopback: true }).slice(0, 7)).toEqual(["s", "exec", "--quiet", "--user", "moss-sb-a-1", "--allow-loopback", "--write-restricted-token"]);
+    expect(execArgs(o)).not.toContain("--allow-loopback");
+    expect(warmUpArgs({ launcher: "s", systemRoot: "C:\\Windows", user: "moss-sb-a-1", allowLoopback: true })).toContain("--allow-loopback");
+    expect(warmUpArgs({ launcher: "s", systemRoot: "C:\\Windows", user: "moss-sb-a-e" })).not.toContain("--allow-loopback");
   });
 
   test("remove undoes everything; status never elevates", () => {

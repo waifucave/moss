@@ -314,8 +314,11 @@ export function execArgs(o: {
   /** The pool principal to launch as (patched launcher `--user`): the launch names its identity. */
   user: string;
   heldBy?: number;
+  /** The session's loopback mode, which srt-win checks against the install's (`wfp_loopback_mismatch`): true for a pool account
+   *  (installed `--allow-loopback`), false for the escape account. */
+  allowLoopback?: boolean;
 }): readonly string[] {
-  const a: string[] = [o.launcher, "exec", "--quiet", "--user", o.user, "--write-restricted-token"];
+  const a: string[] = [o.launcher, "exec", "--quiet", "--user", o.user, ...(o.allowLoopback === true ? ["--allow-loopback"] : []), "--write-restricted-token"];
   for (const p of o.denyRead) a.push("--deny-read", p);
   for (const p of o.denyWrite) a.push("--deny-write", p);
   for (const r of o.writeRoots) a.push("--write-root", r);
@@ -382,10 +385,10 @@ export function sessionRestoreArgs(launcher: string): readonly string[] {
 }
 
 /** A warm-up launch: the principal's first logon creates its profile. Nothing is written. */
-export function warmUpArgs(o: { launcher: string; systemRoot: string; user?: string }): readonly string[] {
+export function warmUpArgs(o: { launcher: string; systemRoot: string; user?: string; allowLoopback?: boolean }): readonly string[] {
   // `--user`: the principal just installed. Without it the machine-wide record's user logs on, which is the last
   // install's, so a setup run again (each install then changes nothing) would warm only the last pool member up.
-  return [o.launcher, "exec", "--quiet", ...(o.user === undefined ? [] : ["--user", o.user]), "--", win32.join(o.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"];
+  return [o.launcher, "exec", "--quiet", ...(o.user === undefined ? [] : ["--user", o.user]), ...(o.allowLoopback === true ? ["--allow-loopback"] : []), "--", win32.join(o.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"];
 }
 
 /** `reg query HKLM\…\ProfileList\<sid> /v ProfileImagePath`: the principal's profile, resolved by SID. */

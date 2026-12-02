@@ -436,8 +436,10 @@ export const WIN_ARGV_LIMIT = 30_000;
 export function winExecArgv(o: {
   launcher: string; user: string; plan: WinPlan; denyRead: readonly string[]; denyWrite: readonly string[];
   env: Readonly<Record<string, string>>; shell: readonly string[]; heldBy: number;
+  /** A pool account's session says its loopback mode (its filters carry the loopback PERMIT); the escape account's does not. */
+  allowLoopback?: boolean;
 }): { argv: string[] } | { refused: string } {
-  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy })];
+  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy, allowLoopback: o.allowLoopback === true })];
   // `--deny-read-except` sits with the other options, before `--`.
   const dash = base.indexOf("--");
   const except = o.plan.denyReadExcept.flatMap((p) => ["--deny-read-except", p]);
@@ -2141,7 +2143,7 @@ export function winFencedSpawner(o: {
           const healSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
           const healHere = (paths: readonly string[], cause: "refusal" | "journal"): Promise<string | null> => healSid === null ? Promise.resolve("its SID isn't recorded") : healAccount(lease.proof, healSid, paths, async () => {
             const noop = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: { ...grantPlan, denyRead: [], denyWrite: [] }, denyRead: [], denyWrite: [], env,
-              shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid });
+              shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid, allowLoopback: r.network !== true });
             if ("refused" in noop) return noop.refused;
             const v = await runCommand({ command: "exit 0", cwd: temp, env: minimalChildEnv(), timeoutMs: 60_000, who: r.who }, { shell: "none", argv: noop.argv });
             return v.kind === "exited" && v.code === 0 ? null : v.kind === "exited" ? `it still can't start a command in ${temp} (exit ${v.code})` : `a launch as it ${v.kind === "refused" ? "was refused" : "didn't end"}`;
@@ -2165,7 +2167,7 @@ export function winFencedSpawner(o: {
             if (why !== null) return leaveOut(why);
             clearJournal(lease.principal);
           }
-          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid });
+          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid, allowLoopback: r.network !== true });
           if ("refused" in built) return refuse(built.refused);
           // The stamps are this process's, not the launcher's (`acl stamp --holder-pid`): the launcher takes the denies it stamped per exec
           // off when it ends, and a process the command left outside its job (a COM server, anything that outlived it) holds the command's

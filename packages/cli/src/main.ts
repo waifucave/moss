@@ -1905,7 +1905,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           const gone = await run([...deleteProfileArgs(before.sid)]);
           if (gone.code !== 0) { fail(`its old profile couldn't be deleted (exit ${gone.code}); a command may be running as it`); break; }
         }
-        const warm = await run([...warmUpArgs({ launcher, systemRoot, user: principal })]);
+        const warm = await run([...warmUpArgs({ launcher, systemRoot, user: principal, allowLoopback: slot.network !== true })]);
         if (warm.code !== 0) { fail(`the first logon failed (exit ${warm.code})${warm.out.trim() ? `\n${warm.out.trim().slice(0, 2000)}` : ""}`); break; }
         const { sid: principalSid } = await memberSid(launcher, principal);
         if (principalSid === null) { fail("the principal's SID isn't reported; set up again"); break; }
