@@ -152,7 +152,8 @@ chmod +x "$W/asuser.sh"; mkdir -p "$W/au1" "$W/au2" "$W/ssh1"
 say asuser.no-sudo "$(to 60 launchctl asuser "$(id -u)" "$W/asuser.sh" "$W/au1" 2>&1 | head -c 300 | tr '\n' '|')"
 say WITHSUDO.asuser "(root, which the product has not) $(to 90 sudo -n launchctl asuser "$(id -u)" sudo -n -u "$(id -un)" "$W/asuser.sh" "$W/au2" 2>&1 | head -c 300 | tr '\n' '|')"
 say ssh.sshd "remote login listening on 22: $(nc -z -G 2 127.0.0.1 22 >/dev/null 2>&1 && echo yes || echo no); keys: $(ls ~/.ssh 2>/dev/null | tr '\n' ' ')"
-say ssh.attach "$(to 60 ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=5 "$(id -un)@localhost" "$W/asuser.sh" "$W/ssh1" 2>&1 | head -c 300 | tr '\n' '|')"
+mkdir -p ~/.ssh; chmod 700 ~/.ssh; ssh-keygen -q -t ed25519 -N "" -f "$W/sshkey" >/dev/null 2>&1; cat "$W/sshkey.pub" >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys
+say ssh.attach "$(to 60 ssh -i "$W/sshkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=5 "$(id -un)@localhost" "$W/asuser.sh" "$W/ssh1" 2>&1 | head -c 300 | tr '\n' '|')"
 rm -f "$W/ei.sparseimage"
 
 # ---------------------------------------------------------------- 7. a RAM-backed image: attach -nomount ram://, then a filesystem on it
