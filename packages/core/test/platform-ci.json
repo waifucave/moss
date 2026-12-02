@@ -11,7 +11,7 @@
     }
   },
   "linuxSkips": {
-    "test/mount/linux-launcher.e2e.test.ts": "the real-bubblewrap live-folder rows need lane FS's mount launcher installed (MOSS_TEST_MOUNT_LAUNCHER, core · linux's install step) and agent runtime 0.0.101 or later; the file prints one line naming which is missing",
+    "test/mount/linux-launcher.e2e.test.ts": "the real-bubblewrap live-folder rows need lane FS's mount launcher installed (MOSS_TEST_MOUNT_LAUNCHER, core · linux's install step) and agent runtime 0.0.101 or later (the write rows 0.0.102 or later, the read-only row below it); the file prints one line naming which is missing and which half runs",
     "test/fence/fold-paths.test.ts": "one case needs a real 8.3 short name on the way (the runner's TEMP, `diskSpelling`): Windows only (the windows-fence unit jobs run it there)",
     "test/fence/long-path.test.ts": "one case makes a real directory junction (mklink /J) and a short 8.3 temp name: Windows only (the windows-fence unit jobs run it there)",
     "test/tree/windows-shell.test.ts": "one case types into the real Windows shell a terminal opens: Windows only (the windows-fence unit jobs run it there); its pure cases run everywhere",
