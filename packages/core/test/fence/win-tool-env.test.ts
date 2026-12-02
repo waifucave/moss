@@ -1,7 +1,7 @@
 // The person's tools for a fenced command on Windows (lane PW): the PATH and tool homes read from the registry, never
 // the rest of the environment; the PATH folders under the home never write roots.
 import { describe, expect, test } from "bun:test";
-import { childStoreEnv, childToolEnv, enginePathFolders, expandEnv, goFileProxy, homePathFolders, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, storeCandidates, STORE_VARS, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
+import { childStoreEnv, childToolEnv, enginePathFolders, expandEnv, goFileProxy, homePathFolders, movedStoreSecrets, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, storeCandidates, STORE_VARS, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
 import { standingDenies } from "../../src/fence/win-credential-roots";
 import { onPathNote, planFromSettings, winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
@@ -176,15 +176,16 @@ describe("the person's dependency stores for a fenced command", () => {
       NUGET_FALLBACK_PACKAGES: `${HOME}\\.nuget\\packages`,
       GRADLE_RO_DEP_CACHE: `${HOME}\\.gradle\\caches`,
       MAVEN_ARGS: `-Dmaven.repo.local.tail=${HOME}\\.m2\\repository`,
-      GOPROXY: "file:///C:/Users/me/go/pkg/mod/cache/download,https://proxy.golang.org,direct",
+      GOPROXY: "file:///C:/Users/me/go/pkg/mod/cache/download,off",
       PYTHONUSERBASE: `${HOME}\\AppData\\Roaming\\Python`,
-      R_LIBS_USER: `${HOME}\\Documents\\R\\win-library\\%v`,
+      R_LIBS_USER: `${RUN}\\R\\library`,
+      R_LIBS: `${RUN}\\R\\library;${HOME}\\Documents\\R\\win-library\\%v`,
     });
     for (const k of Object.keys(childStoreEnv(env, { home: HOME, runHome: RUN, exists: all, processEnv: PROC }))) expect(STORE_VARS).toContain(k);
   });
 
   test("none there: only the redirects; the registry read: nothing; the person's own variables are followed", () => {
-    expect(Object.keys(childStoreEnv(env, { home: HOME, runHome: RUN, exists: () => false, processEnv: PROC })).sort()).toEqual(["BUN_INSTALL_CACHE_DIR", "GOFLAGS", "npm_config_store_dir"]);
+    expect(Object.keys(childStoreEnv(env, { home: HOME, runHome: RUN, exists: () => false, processEnv: PROC })).sort()).toEqual(["BUN_INSTALL_CACHE_DIR", "GOFLAGS", "R_LIBS", "R_LIBS_USER", "npm_config_store_dir"]);
     expect(Object.keys(childStoreEnv(null, { home: HOME, runHome: RUN })).sort()).toEqual(["BUN_INSTALL_CACHE_DIR", "GOFLAGS", "npm_config_store_dir"]);
     const own = readPersonEnv("C:\\Windows", { query: (k) => (k.startsWith("HKLM") ? MACHINE : [
       "HKEY_CURRENT_USER\\Environment",
@@ -195,16 +196,36 @@ describe("the person's dependency stores for a fenced command", () => {
     expect([c.goDownload, c.nuget, c.gradle]).toEqual(["D:\\gomod\\cache\\download", "D:\\nuget", "D:\\gradle\\caches\\modules-2"]);
     const there = new Set(["d:\\gomod\\cache\\download", "d:\\nuget", "d:\\gradle\\caches\\modules-2"]);
     const out = childStoreEnv(own, { home: HOME, runHome: RUN, exists: (p) => there.has(p.toLowerCase()), processEnv: PROC });
-    expect(out.GOPROXY).toBe("file:///D:/gomod/cache/download,https://corp.example/go,off");
+    // Never the person's own proxy (a URL can carry their credentials; a pool account has no network for it).
+    expect(out.GOPROXY).toBe("file:///D:/gomod/cache/download,off");
     expect(out.NUGET_FALLBACK_PACKAGES).toBe("D:\\nuget");
     expect(out.GRADLE_RO_DEP_CACHE).toBe("D:\\gradle\\caches");
-    expect(out.R_LIBS_USER).toBe("D:\\rlib\\%v");
+    // R installs into the command's own library; the person's is read behind it.
+    expect(out.R_LIBS_USER).toBe(`${RUN}\\R\\library`);
+    expect(out.R_LIBS).toBe(`${RUN}\\R\\library;D:\\rlib\\%v`);
+  });
+
+  test("a person's GOPROXY with a credential in it never reaches a command; the credential files beside a moved store are named", () => {
+    const own = readPersonEnv("C:\\Windows", { query: (k) => (k.startsWith("HKLM") ? MACHINE : [
+      "HKEY_CURRENT_USER\\Environment",
+      "    GOPROXY    REG_SZ    https://me:dummytoken@proxy.corp,direct", "    GRADLE_USER_HOME    REG_SZ    D:\\gradle",
+      "    CARGO_HOME    REG_SZ    %USERPROFILE%\\tools\\cargo", "    NPM_CONFIG_PREFIX    REG_SZ    D:\\npm", "",
+    ].join("\r\n")) })!;
+    const out = childStoreEnv(own, { home: HOME, runHome: RUN, exists: () => true, processEnv: PROC });
+    expect(JSON.stringify(out)).not.toContain("dummytoken");
+    expect(movedStoreSecrets(own, PROC)).toEqual(["D:\\gradle\\gradle.properties", `${HOME}\\tools\\cargo\\credentials`, `${HOME}\\tools\\cargo\\credentials.toml`, "D:\\npm\\etc\\npmrc"]);
+    expect(movedStoreSecrets(null)).toEqual([]);
   });
 
   test("MAVEN_ARGS is left out for a path it can't carry; GOPROXY's file URL escapes and refuses its separators", () => {
     const spaced = "C:\\Users\\Mo Ss";
     const there = (p: string) => p.toLowerCase() === `${spaced}\\.m2\\repository`.toLowerCase();
     expect(childStoreEnv(env, { home: spaced, runHome: RUN, exists: there, processEnv: PROC }).MAVEN_ARGS).toBeUndefined();
+    // Nor one with a character `mvn.cmd` would take for its own when it expands MAVEN_ARGS.
+    for (const c of ["&", "|", "^", "<", ">"]) {
+      const odd = `C:\\Users\\a${c}b`;
+      expect(childStoreEnv(env, { home: odd, runHome: RUN, exists: (p) => p.toLowerCase() === `${odd}\\.m2\\repository`.toLowerCase(), processEnv: PROC }).MAVEN_ARGS).toBeUndefined();
+    }
     expect(goFileProxy("C:\\Users\\Mo Ss\\go\\pkg\\mod\\cache\\download")).toBe("file:///C:/Users/Mo%20Ss/go/pkg/mod/cache/download");
     expect(goFileProxy("C:\\a,b\\x")).toBeUndefined();
     expect(goFileProxy("\\\\server\\share\\x")).toBeUndefined();

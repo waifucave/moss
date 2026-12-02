@@ -222,14 +222,18 @@ export function personPathValue(systemRoot = process.env.SystemRoot ?? "C:\\Wind
  *   - Gradle: GRADLE_RO_DEP_CACHE, the person's `caches` (GRADLE_USER_HOME or `~\.gradle`), when it holds `modules-2`.
  *     The wrapper's distribution isn't shared: a `gradlew` whose version isn't in the command's own home downloads it.
  *   - Maven 3.9 and later: MAVEN_ARGS `-Dmaven.repo.local.tail=` the person's `~\.m2\repository`, a read-only tail
- *     (left out when the path holds a space, a quote or a `%`: MAVEN_ARGS is split on spaces). Their settings.xml stays
+ *     (left out when the path holds a space, a quote, a `%` or one of `&|^<>`: MAVEN_ARGS is split on spaces and expanded
+ *     inside `mvn.cmd`). Their settings.xml stays
  *     read-denied (a secret place), so a `localRepository` it moves isn't followed.
- *   - Go: GOPROXY led by the person's module download cache as a file proxy (`file:///…/pkg/mod/cache/download`), then
- *     the person's own GOPROXY (or Go's default): modules they fetched come from their cache into the command's own.
+ *   - Go: GOPROXY the person's module download cache as a file proxy (`file:///…/pkg/mod/cache/download`), then `off`:
+ *     modules they fetched come from their cache into the command's own; never the person's own GOPROXY (a proxy URL can
+ *     carry their credentials, `https://user:token@proxy`, and a pool account has no network to use it anyway).
  *   - Python: PYTHONUSERBASE, the person's user base (`%APPDATA%\Python`): what they installed with `--user` imports; a
  *     `pip install --user` from a command is refused there (use a virtual environment).
- *   - R: R_LIBS_USER, the person's user library (`%LOCALAPPDATA%\R\win-library` or `Documents\R\win-library`, `%v` for
- *     R's version), or theirs as set.
+ *   - R: R_LIBS the command's own library first (`<run home>\R\library`, where `install.packages` writes: the first
+ *     library that can be written), then the person's user library read-only behind it (theirs as set, else
+ *     `%LOCALAPPDATA%\R\win-library` or `Documents\R\win-library`, `%v` for R's version); R_LIBS_USER the command's own
+ *     too, so a writable `Documents` (the fully automatic level) never takes a bot's install into the person's library.
  *   - Yarn's global folder needs nothing: it is under the person's AppData, read through the profile grant, and its
  *     `bin` is on their PATH.
  *  And two redirects to the command's own folders: pnpm's store (`npm_config_store_dir`: with PNPM_HOME passed on, its
@@ -237,7 +241,27 @@ export function personPathValue(systemRoot = process.env.SystemRoot ?? "C:\\Wind
  *  (`BUN_INSTALL_CACHE_DIR`: with BUN_INSTALL passed on, in the person's tool home), and GOFLAGS `-modcacherw` for the
  *  command's own module cache. Never CARGO_HOME: see the runner
  *  proofs (win-path.e2e). */
-export const STORE_VARS: readonly string[] = ["NUGET_FALLBACK_PACKAGES", "GRADLE_RO_DEP_CACHE", "MAVEN_ARGS", "GOPROXY", "GOFLAGS", "PYTHONUSERBASE", "R_LIBS_USER", "npm_config_store_dir", "BUN_INSTALL_CACHE_DIR"];
+export const STORE_VARS: readonly string[] = ["NUGET_FALLBACK_PACKAGES", "GRADLE_RO_DEP_CACHE", "MAVEN_ARGS", "GOPROXY", "GOFLAGS", "PYTHONUSERBASE", "R_LIBS", "R_LIBS_USER", "npm_config_store_dir", "BUN_INSTALL_CACHE_DIR"];
+/** The command's own R library, in its run folder (made with it). */
+export const commandRLibrary = (runHome: string): string => win32.join(runHome, "R", "library");
+
+/** The credential files beside the stores where the person MOVED them (their own variables, resolved as the stores are):
+ *  Gradle's `gradle.properties` under GRADLE_USER_HOME, Cargo's `credentials` and `credentials.toml` under CARGO_HOME, npm's
+ *  global config under NPM_CONFIG_PREFIX (`etc\npmrc`) and the one `npm_config_globalconfig` names. The default places are
+ *  the secret-read list's; these are read-denied to every fenced command with them. */
+export function movedStoreSecrets(env: PersonEnv | null, processEnv?: Record<string, string | undefined>): string[] {
+  if (env === null) return [];
+  const out: string[] = [];
+  const gradle = regValue(env, "GRADLE_USER_HOME", processEnv);
+  if (gradle !== undefined && win32.isAbsolute(gradle)) out.push(win32.join(gradle, "gradle.properties"));
+  const cargo = regValue(env, "CARGO_HOME", processEnv);
+  if (cargo !== undefined && win32.isAbsolute(cargo)) out.push(win32.join(cargo, "credentials"), win32.join(cargo, "credentials.toml"));
+  const prefix = regValue(env, "NPM_CONFIG_PREFIX", processEnv);
+  if (prefix !== undefined && win32.isAbsolute(prefix)) out.push(win32.join(prefix, "etc", "npmrc"));
+  const global = regValue(env, "NPM_CONFIG_GLOBALCONFIG", processEnv);
+  if (global !== undefined && win32.isAbsolute(global)) out.push(win32.normalize(global));
+  return out;
+}
 
 const regValue = (env: PersonEnv, name: string, processEnv?: Record<string, string | undefined>): string | undefined => {
   const v = env.user.get(name.toUpperCase()) ?? env.machine.get(name.toUpperCase());
@@ -283,14 +307,15 @@ export function childStoreEnv(env: PersonEnv | null, o: { home: string; runHome:
   const c = storeCandidates(env, o.home, o.processEnv);
   if (exists(c.nuget)) out.NUGET_FALLBACK_PACKAGES = c.nuget;
   if (exists(c.gradle)) out.GRADLE_RO_DEP_CACHE = win32.dirname(c.gradle);
-  if (exists(c.maven) && !/[\s"'%]/.test(c.maven)) out.MAVEN_ARGS = `-Dmaven.repo.local.tail=${c.maven}`;
+  if (exists(c.maven) && !/[\s"'%&|^<>]/.test(c.maven)) out.MAVEN_ARGS = `-Dmaven.repo.local.tail=${c.maven}`;
   const proxy = exists(c.goDownload) ? goFileProxy(c.goDownload) : undefined;
-  if (proxy !== undefined) out.GOPROXY = `${proxy},${regValue(env, "GOPROXY", o.processEnv) ?? "https://proxy.golang.org,direct"}`;
+  if (proxy !== undefined) out.GOPROXY = `${proxy},off`;
   if (exists(c.python)) out.PYTHONUSERBASE = c.python;
+  const own = commandRLibrary(o.runHome);
   const rSet = regValue(env, "R_LIBS_USER", o.processEnv);
-  if (rSet !== undefined) out.R_LIBS_USER = rSet;
-  else if (exists(c.rLocal)) out.R_LIBS_USER = `${c.rLocal}\\%v`;
-  else if (exists(c.rDocs)) out.R_LIBS_USER = `${c.rDocs}\\%v`;
+  const person = rSet ?? (exists(c.rLocal) ? `${c.rLocal}\\%v` : exists(c.rDocs) ? `${c.rDocs}\\%v` : undefined);
+  out.R_LIBS_USER = own;
+  out.R_LIBS = person === undefined ? own : `${own};${person}`;
   return out;
 }
 
