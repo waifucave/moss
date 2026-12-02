@@ -7,7 +7,7 @@
 // through a link); a stop the runtime would refuse is never named (the runtime refuses the whole policy, and a session's start,
 // over one), and a bot filling the scratch folder can neither push the live points out nor past the runtime's bounds.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EmbeddedWorkerProcess } from "@waifucave/clover-agent-runtime/embedded-host";
@@ -97,6 +97,8 @@ describe.skipIf(!POSIX)("a command with a write grant: its point is a walk stop 
       // Every spelling the runtime could compare: the allowWrite entry is, byte for byte, a stop, and the disk resolves it to itself.
       expect(x.live.points()).toContain(point);
       expect(realpathSync.native(point)).toBe(point);
+      // The runtime treats a stop that is a link as no served root: the engine makes the point itself, a plain folder (never a link; manager `#point` refuses one).
+      expect([lstatSync(point).isDirectory(), lstatSync(point).isSymbolicLink()]).toEqual([true, false]);
       expect(validWalkStop(point)).toBe(true);
       // The next command (a read-only one too) has it still: the stop stays while the live folder does.
       x.events.length = 0;

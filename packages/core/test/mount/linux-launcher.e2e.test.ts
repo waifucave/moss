@@ -15,7 +15,7 @@
 // per-command answer (0.0.101+, `PER_COMMAND_RUNTIME_MIN`). When either is missing the file says which, in ONE line,
 // and its rows skip (listed with why in platform-ci.json's linuxSkips).
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
@@ -72,7 +72,7 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 const bashOut = (end: { text?: string }) => results(end).filter((r) => r.name === "Bash").map((r) => r.content).join("\n");
 
 /** Studio (this engine: the bots, their scratch folders) and Beta (the other computer, holding `proj/`). */
-async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean } = {}) {
+async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean; /** Runs between the engine's check of a point and the launcher's start (a bot's swap in that window). */ beforeLink?: (a: { point: string }) => void } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "linux-launcher-")));
   temps.push(root);
   const phone = await makePhone();
@@ -124,7 +124,7 @@ async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean } 
   const level: Level = "accept-edits";
   // Every Form A link the engine makes, as made (row 4 ends one mid-command).
   const links: FormALink[] = [];
-  const link = (async (a: Parameters<typeof formALink>[0]) => { const l = await formALink(a); links.push(l); return l; }) as typeof formALink;
+  const link = (async (a: Parameters<typeof formALink>[0]) => { o.beforeLink?.(a); const l = await formALink(a); links.push(l); return l; }) as typeof formALink;
   const wiring = mountWiring({ os: "linux", link, manager: manager.manager, tree: studio.node.tree, pair, callerOf: (s) => { const c = sessions.get(s); return c === undefined ? undefined : { as: c.caller, level }; }, log: (l) => console.log(l) });
   const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["xbot", "zbot"] });
   const host = createEmbeddedSessionHost({ home: mossHome, walkStops: engineWalkStops(live, mossHome) });
@@ -278,4 +278,54 @@ row("bot X's command, running from before bot Z's mount comes up until after it,
   expect(xOut).not.toContain("a.txt");
   expect(xOut).not.toContain("proj");
   expect(xOut).toMatch(/x3=[1-9]/);
+}, 180_000);
+
+// THE LAUNCHER STAGE NEVER RUNS THE COMMAND WITHOUT THE MOUNT (the runtime's reviewer's condition on a write root served from
+// elsewhere: inside it the runtime holds nothing, so a command must never start in the plain empty host folder under it).
+// The REAL launcher refuses before its ready byte when a check fails (`moss-mount`'s `run`: the command is spawned only after
+// the hello, the namespace, the point opened by handle, the identities, the FUSE mount, the mount table's word and the engine's
+// `mount.mounted`; every failure before that is exit 125 and nothing is exec'd), and the runtime then refuses the command.
+// (A) Before the ready byte: the point is swapped for another folder between the engine's check and the launcher's start (the
+// identities no longer match): the command never runs, nothing is written under the point or by the command, and the place says why.
+row("a mount the launcher refuses before its ready byte (the point replaced between the engine's check and the start): the command never runs, nothing is made under the point", async () => {
+  const swapped: string[] = [];
+  const w = await world({ beforeLink: ({ point }) => {
+    // Another folder at the point, the old one still there (so the new one's identity differs, an inode freed is not handed out again).
+    renameSync(point, `${point}.swapped`);
+    mkdirSync(point);
+    swapped.push(point);
+  } });
+  const x = w.bot("xbot");
+  const ran = join(x.ctx.paths.scratch, "ran.txt");
+  const out = await x.bash(`echo ran > "${ran}"; cat home/Beta/proj/a.txt; echo RAN-THROUGH`);
+  const point = swapped[0]!;
+  console.log(`linux-launcher row A (refused before ready): swapped ${swapped.length}; ${JSON.stringify(out)}; ran.txt ${existsSync(ran)}; under the point ${JSON.stringify(readdirSync(point))}; told ${JSON.stringify(w.told)}`);
+  expect(swapped.length).toBeGreaterThan(0);
+  expect(out).not.toContain("RAN-THROUGH");
+  expect(out).not.toContain(MARK);
+  expect(existsSync(ran)).toBe(false);
+  expect(readdirSync(point)).toEqual([]);
+  expect(readFileSync("/proc/self/mountinfo", "utf8").split("\n").filter((l) => l.includes("fuse.host-mount"))).toEqual([]);
+}, 180_000);
+
+// (B) After the ready byte: the link dies under a WRITE-granted command (the point is a writable root there, so a command
+// that kept running on a plain folder would write into the host disk): the command is killed with its mount, and nothing it
+// wrote lands in the host folder under the point, which stays empty.
+writeRow("the link dies mid-command under a write grant: the command is stopped, and nothing it wrote lands in the plain host folder under the point", async () => {
+  const w = await world();
+  const x = w.bot("xbot");
+  const run = x.bash(`for i in $(seq 1 300); do echo "$i" >> home/Beta/proj/leak.txt || echo "write-failed $i"; sleep 0.1; done; echo finished`);
+  for (let i = 0; i < 300 && w.links.length === 0; i++) await Bun.sleep(50);
+  const first = w.links[0]!;
+  expect(await first.mounted).toBe(true);
+  await Bun.sleep(1_500);
+  first.end("the far end of the live folder's link went away (test)");
+  const out = await run;
+  const point = join(x.ctx.paths.scratch, "home", "Beta");
+  const onBeta = existsSync(join(w.beta.home, "proj", "leak.txt")) ? readFileSync(join(w.beta.home, "proj", "leak.txt"), "utf8").split("\n").filter((l) => l !== "").length : 0;
+  console.log(`linux-launcher row B (dropped after ready): ${JSON.stringify(out)}; lines that reached Beta ${onBeta}; under the host point ${JSON.stringify(readdirSync(point))}`);
+  expect(out).not.toContain("finished");
+  expect(onBeta).toBeGreaterThan(0);
+  expect(readdirSync(point)).toEqual([]);
+  expect(readFileSync("/proc/self/mountinfo", "utf8").split("\n").filter((l) => l.includes("fuse.host-mount"))).toEqual([]);
 }, 180_000);
