@@ -1418,7 +1418,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
           expect(line("maskAt") === home || line("maskAt").startsWith(`${home}/`)).toBe(true);
           // Agent runtime 0.0.103: a masked folder is made read-only (`--remount-ro`), so the write into it fails and the
           // same command reads nothing back (it used to succeed into the mask and read back).
-          expect(line("readSame")).not.toBe("FORGED");
+          expect(line("readSame")).toBe("none");
           expect(second).not.toBe("FORGED");
         }
         // The controls: its own places, and the person's home itself. On a bubblewrap that binds by path the runtime leaves
