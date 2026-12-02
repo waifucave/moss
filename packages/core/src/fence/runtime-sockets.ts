@@ -1,7 +1,7 @@
 // A command's own Unix sockets inside the AGENT RUNTIME's sandbox (a bot's Bash and background commands, MOSS Code's agent, a coding session): the settings
 // the host adds to the runtime's sandbox so its seccomp filter stops refusing every Unix socket (clover-sdk `SandboxSettings.launcher`, `unixSockets: "host"`)
 // and our inner shim decides `bind` and `connect` by the resolved path, allowed only inside the session's own folders (the scratch folder). On macOS the same
-// folders go to the Seatbelt profile as `unixSocketRoots`. Anywhere the supervisor can't run (the older mode, another architecture) the runtime keeps its
+// folders would go to the Seatbelt profile as `unixSocketRoots`; they do not yet (see below). Anywhere the supervisor can't run (the older mode, another architecture) the runtime keeps its
 // blanket refusal and nothing is added. Never silent: the runtime reports which mode a run had (`RunCommandResult.launcher`).
 import type { Os } from "@waifucave/moss-protocol";
 import { inCompiledBinary, SHIM_ARG } from "./linux-fence-args";
@@ -28,7 +28,10 @@ export function innerShimProgram(): string[] {
 export function runtimeSocketSettings(o: RuntimeSocketOptions): Record<string, unknown> {
   const roots = [...new Set(o.roots.filter(clean))];
   if (roots.length === 0) return {};
-  if (o.os === "macos") return { unixSocketRoots: roots };
+  // macOS: NONE, for now. Seatbelt judges a socket by the path of its own vnode, and a rename updates that path, so a command whose write roots hold another program's socket (or the folder
+  // above it) can MOVE it into a socket root and connect (measured: 300 of 300; gpg-agent, Docker, 1Password and Secretive sockets sit where a home-writable shell can move them). Until that is
+  // read and ruled on, MOSS passes no `unixSocketRoots`; the runtime keeps its blanket refusal of Unix sockets there.
+  if (o.os === "macos") return {};
   if (o.os !== "linux") return {};
   if ((o.arch === undefined ? supervisorArch() : o.arch) === null) return {};
   if ((o.namesMode ?? probeSandboxMode().mode === "names") !== true) return {};
