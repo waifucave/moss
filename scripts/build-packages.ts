@@ -158,9 +158,10 @@ export const CONPTY_OUTPUT = "native/conpty/target/release/moss-conpty.exe";
 /**
  * The privacy scrub for the sidecar's build: a Rust binary keeps the absolute paths of the sources it was built from
  * (for panic messages), which on the owner's Mac name their home folder. They are remapped to fixed names: the
- * home folder to /home, the cargo home to /cargo, the checkout to /moss. Any RUSTFLAGS already set come first.
+ * home folder to /home, the cargo home to /cargo, the checkout to /moss. Any RUSTFLAGS already set come first. On Windows the
+ * C runtime is linked in (`+crt-static`).
  */
-export function linkBuildEnv(env: Record<string, string | undefined>, root: string): Record<string, string | undefined> {
+export function linkBuildEnv(env: Record<string, string | undefined>, root: string, platform: NodeJS.Platform = process.platform): Record<string, string | undefined> {
   const home = env.HOME ?? env.USERPROFILE;
   const cargoHome = env.CARGO_HOME ?? (home === undefined ? undefined : join(home, ".cargo"));
   // rustc takes the last remapping that matches, so the home folder comes first and the paths inside it after.
@@ -168,6 +169,9 @@ export function linkBuildEnv(env: Record<string, string | undefined>, root: stri
     ...(home === undefined ? [] : [`--remap-path-prefix=${home}=/home`]),
     ...(cargoHome === undefined ? [] : [`--remap-path-prefix=${cargoHome}=/cargo`]),
     `--remap-path-prefix=${root}=/moss`,
+    // Windows: the C runtime linked in (as srt-win is), so moss-link.exe and moss-conpty.exe import no VCRUNTIME140.dll: the
+    // package ships no Microsoft redistributable, and a computer without one still starts them (scripts/release/win-imports.ts checks it).
+    ...(platform === "win32" ? ["-Ctarget-feature=+crt-static"] : []),
   ];
   // CARGO_ENCODED_RUSTFLAGS, one flag per 0x1f: a path with a space (the owner's checkout has one) stays one flag.
   // Flags already set (either form) come first; RUSTFLAGS is then dropped, as cargo would ignore it.
