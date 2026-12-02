@@ -13,7 +13,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import type { BotSessionContext } from "../../src/bots/service";
-import { EditFolderGrants, editFolderOffer, shortFolder } from "../../src/approvals/edit-folders";
+import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops, shortFolder } from "../../src/approvals/edit-folders";
 
 setDefaultTimeout(60_000);
 const temps: string[] = [];
@@ -141,6 +141,23 @@ describe("the grant's life", () => {
     expect(g.has("main-1", "other-bot", "/srv/proj/a.ts", "linux")).toBe(false);
     g.end("main-1");
     expect(g.has("main-1", "luna", "/srv/proj/a.ts", "linux")).toBe(false);
+  });
+});
+
+describe("the daemon's hook", () => {
+  test("a session that stops or fails ends its grants; a running one's stay", () => {
+    let fire: (v: { id: string; status: string }) => void = () => {};
+    const host = { watch: (fn: (v: { id: string; status: string }) => void) => { fire = fn; return () => {}; } };
+    const g = new EditFolderGrants();
+    endGrantsWhenSessionStops(host, g);
+    g.grant("s1", "luna", "/srv/proj");
+    g.grant("s2", "luna", "/srv/proj");
+    fire({ id: "s1", status: "running" });
+    expect(g.has("s1", "luna", "/srv/proj/a.ts", "linux")).toBe(true);
+    fire({ id: "s1", status: "stopped" });
+    expect(g.has("s1", "luna", "/srv/proj/a.ts", "linux")).toBe(false);
+    fire({ id: "s2", status: "failed" });
+    expect(g.has("s2", "luna", "/srv/proj/a.ts", "linux")).toBe(false);
   });
 });
 

@@ -104,3 +104,10 @@ export function editFolderOffer(real: string, deps: OfferDeps): string | undefin
   for (const c of [top, folder]) if (c !== undefined && qualifies(c)) return c;
   return undefined;
 }
+
+/** Ends a conversation's folder grants when its session stops or fails (a resumed conversation asks again). Returns the unwatch. */
+export function endGrantsWhenSessionStops(host: { watch(fn: (view: { id: string; status: string }) => void): () => void }, grants: EditFolderGrants): () => void {
+  return host.watch((view) => {
+    if (view.status === "stopped" || view.status === "failed") grants.end(view.id);
+  });
+}
