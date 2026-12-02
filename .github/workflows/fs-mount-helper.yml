@@ -28,7 +28,7 @@ jobs:
   macos-helper:
     name: macos · ${{ matrix.runner }} · moss-mount end to end
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +70,9 @@ jobs:
           go version -m "$RUNNER_TEMP/moss-mount"
           # Every module linked into the binary is named in CRATES.md.
           for m in $(go version -m "$RUNNER_TEMP/moss-mount" | awk '$1=="dep"{print $2}'); do grep -q "| $m |" ../CRATES.md || { echo "::error::$m is linked but not in CRATES.md"; exit 1; }; done
+          # The rows' own build (SIGUSR1 closes the helper's connections), never a release one.
+          go vet -tags testhooks ./...
+          CGO_ENABLED=1 go build -trimpath -tags testhooks -o "$RUNNER_TEMP/moss-mount-hooks" .
       # Signed as a release signs it (scripts/release/lib.ts: the hardened runtime, its own identifier, no
       # entitlements), ad hoc: the kernel and dyld apply the runtime flag to any signer, so the end to end below runs
       # the binary under the rules a Developer ID build has. What this can't show: notarization and the Developer ID
@@ -81,8 +84,9 @@ jobs:
           codesign -dvvv "$RUNNER_TEMP/moss-mount" 2>&1 | grep -E '^(Identifier|CodeDirectory)'
           codesign -dvvv "$RUNNER_TEMP/moss-mount" 2>&1 | grep -qE 'flags=0x[0-9a-f]+\([^)]*runtime' || { echo "::error::not hardened"; exit 1; }
           ! codesign -d --entitlements - --xml "$RUNNER_TEMP/moss-mount" 2>/dev/null | grep -q get-task-allow || { echo "::error::get-task-allow"; exit 1; }
+          codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount-hooks"
       - name: End to end
-        run: bash native/mount/macos/ci/e2e.sh "$RUNNER_TEMP/moss-mount" "$(command -v bun)"
+        run: bash native/mount/macos/ci/e2e.sh "$RUNNER_TEMP/moss-mount" "$(command -v bun)" "$RUNNER_TEMP/moss-mount-hooks"
 
   # The packaging slice's own tests (the files it touches and their direct readers), before the lane is offered.
   packaging-tests:

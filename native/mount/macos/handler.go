@@ -113,16 +113,16 @@ func (h *handler) InvalidateHandle(f billy.Filesystem, fh []byte) error {
 
 func (h *handler) HandleLimit() int { return 1 << 22 }
 
-// gate is the listener the server takes connections from: it hands out connections only while the helper is
-// mounting. Once the mount is made it stays BOUND but shut: every connection after that is closed at once. This guards
-// the port only WHILE THE HELPER LIVES: no other process can listen there then, so a client that reconnects reaches
-// only this helper's refusal. When the helper dies (a panic, a kill, the engine gone) the port is free and the mount
-// would reconnect to whoever binds it next: that is closed by the ENGINE, which unmounts at once on the helper's exit
+// gate is the listener the server takes connections from, kept BOUND for the helper's whole life and accepting:
+// the kernel's client reconnects there after a reset or an idle drop, and finds this helper. What a connection can do
+// rests on the run key, not on the gate: MOUNT answers once (already used by the kernel), and every other call needs a
+// handle carrying the key, so a process that connects can do nothing but be told "stale". Holding the port guards it
+// only WHILE THE HELPER LIVES: when the helper dies (a panic, a kill, the engine gone) the port is free and the mount
+// would reconnect to whoever binds it next; that is closed by the ENGINE, which unmounts at once on the helper's exit
 // or its link closing (`moss-mount --unmount`), never by this listener. Nothing keeps the port past the helper's own
 // life: it never starts another process, and Go opens every descriptor close-on-exec.
 type gate struct {
 	net.Listener
-	open     atomic.Bool
 	accepted atomic.Int64
 	mu       sync.Mutex
 	conns    []*tconn
@@ -148,22 +148,22 @@ func (c *tconn) Close() error {
 }
 
 func (g *gate) Accept() (net.Conn, error) {
-	for {
-		c, err := g.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
-		if !g.open.Load() {
-			c.Close()
-			continue
-		}
-		g.accepted.Add(1)
-		t := &tconn{Conn: c}
-		g.mu.Lock()
-		g.conns = append(g.conns, t)
-		g.mu.Unlock()
-		return t, nil
+	c, err := g.Listener.Accept()
+	if err != nil {
+		return nil, err
 	}
+	g.accepted.Add(1)
+	t := &tconn{Conn: c}
+	g.mu.Lock()
+	kept := g.conns[:0]
+	for _, o := range g.conns {
+		if !o.done.Load() {
+			kept = append(kept, o)
+		}
+	}
+	g.conns = append(kept, t)
+	g.mu.Unlock()
+	return t, nil
 }
 
 // live: how many accepted connections are still open.

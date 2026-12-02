@@ -360,7 +360,6 @@ func run() int {
 		return fail("the loopback listener: %v", err)
 	}
 	g := &gate{Listener: ln}
-	g.open.Store(true)
 	h := newHandler(fs, export)
 	go func() { _ = nfs.Serve(g, h) }()
 	port := ln.Addr().(*net.TCPAddr).Port
@@ -368,8 +367,6 @@ func run() int {
 	h.expecting.Store(true)
 	err = fmountNFS(point, port, export, mntfrom)
 	h.expecting.Store(false)
-	// Shut, but still bound (see gate): from here every new connection is closed at once.
-	g.open.Store(false)
 	syscall.Close(point)
 	if err != nil {
 		g.closeAll()
@@ -399,17 +396,71 @@ func run() int {
 		return fail("the ready descriptor: %v", err)
 	}
 	ready.Close()
+	if testHook != nil {
+		testHook(g)
+	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	broken := make(chan string, 1)
+	go watch(g, mntfrom, broken)
+	code := 0
 	select {
 	case <-stop:
 	case <-ended:
 	case <-l.done:
+	case why := <-broken:
+		// Never a dead mount reported live: the helper ends (the engine sees it exit) and says why.
+		fmt.Fprintf(os.Stderr, "moss-mount: %s: the live folder ended\n", why)
+		code = 1
 	}
 	if err := unmountByHome(home, mntfrom, fsid); err != nil && err != syscall.ESRCH {
 		fmt.Fprintf(os.Stderr, "moss-mount: the unmount: %v\n", err)
 		return 1
 	}
-	return 0
+	return code
+}
+
+// testHook is set only in a build with the `testhooks` tag (CI's rows; never a release build).
+var testHook func(g *gate)
+
+// watch tells when the mount is dead while the helper lives: its entry gone from the mount table (the system ended
+// it), or no connection from the kernel's client for 30 s AND the mount not answering a statfs within 10 s (a client
+// that dropped an idle connection reconnects for the statfs, and that is fine).
+func watch(g *gate, mntfrom string, broken chan<- string) {
+	var none time.Time
+	for range time.Tick(2 * time.Second) {
+		n, _, on := findMount(mntfrom)
+		if n != 1 {
+			broken <- "the system ended the mount"
+			return
+		}
+		if g.live() > 0 {
+			none = time.Time{}
+			continue
+		}
+		if none.IsZero() {
+			none = time.Now()
+			continue
+		}
+		if time.Since(none) < 30*time.Second {
+			continue
+		}
+		answered := make(chan error, 1)
+		go func() {
+			var st syscall.Statfs_t
+			answered <- syscall.Statfs(on, &st)
+		}()
+		select {
+		case err := <-answered:
+			if err == nil {
+				none = time.Time{}
+				continue
+			}
+			broken <- fmt.Sprintf("the mount doesn't answer (%v)", err)
+		case <-time.After(10 * time.Second):
+			broken <- "the kernel's client has no connection and the mount doesn't answer"
+		}
+		return
+	}
 }

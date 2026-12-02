@@ -1,10 +1,10 @@
 #!/bin/bash
 # macOS runner only: the macOS moss-mount end to end against lane XC's fake holder (served by native/mount/ci/holder.ts,
 # which can also send the engine's notes), as the runner's ordinary user. Prints "[mac] key=value" lines.
-#   e2e.sh <moss-mount> <bun>
+#   e2e.sh <moss-mount> <bun> [<moss-mount built with -tags testhooks>]
 set -u
 [ "${GITHUB_ACTIONS:-}" = true ] && [ "${MOSS_FS_MOUNT_PROBE:-}" = 1 ] || { echo "runner only"; exit 2; }
-MM="$1"; BUN="$2"
+MM="$1"; BUN="$2"; MMT="${3:-}"
 cp native/mount/ci/holder.ts packages/core/src/mount/ci-holder.ts
 HOLDER="$PWD/packages/core/src/mount/ci-holder.ts"
 say() { printf '[mac] %s=%s\n' "$1" "$(printf '%s' "$2" | tr '\n' '|' | cut -c1-1500)"; }
@@ -161,6 +161,33 @@ say impostor "stand-in: $(head -1 "$W/impostor.out") unmount: $(printf '%s' "$uo
 uo2=$(timeout 10 "$MM" --unmount --mount "$M" --expect "$EXP2" --fsid "$FSID" --from "$FROM" 2>&1; echo "rc=$?")
 say impostor.again "$(printf '%s' "$uo2" | tr '\n' ' ')"
 kill "$IP" "$HP" 2>/dev/null; wait "$IP" "$HP" 2>/dev/null; umount -f "$M" 2>/dev/null
+
+# With the test-hooks build (SIGUSR1 closes the helper's connections, as a reset would): the kernel's client
+# reconnects and is served; a stranger that connects after the mount gets "stale" and nothing else; idle for more
+# than 10 minutes, a read still works. Then: can a command under MOSS's own Seatbelt profile take the mount down?
+if [ -n "$MMT" ]; then
+  conns() { lsof -nP -iTCP -sTCP:ESTABLISHED -a -p "$MP" 2>/dev/null | awk 'NR>1' | wc -l | tr -d ' '; }
+  MM="$MMT" up; say hooks.up "$UP"
+  PORT=$(lsof -nP -iTCP -sTCP:LISTEN -a -p "$MP" 2>/dev/null | awk 'NR>1{print $9}' | sed 's/.*://' | head -1)
+  b=$(conns); kill -USR1 "$MP"; sleep 1; m=$(conns)
+  # A name the client has never seen: its lookup must go to the server, over a new connection.
+  echo after-reset > "$FAR/reset.txt"
+  say reset "connsBefore=$b connsAfterClose=$m read=$(timeout 30 cat "$M/reset.txt" 2>&1 | head -c 60) connsAfterRead=$(conns) helperAlive=$(kill -0 "$MP" 2>/dev/null && echo yes || echo NO)"
+  say stranger "$(timeout 20 python3 native/mount/macos/ci/stranger.py "$PORT" 2>&1 | head -c 200) mountStill=$(ours) read=$(timeout 10 cat "$M/stat.txt" 2>&1 | head -c 40)"
+  # Can a sandboxed command unmount it? MOSS's own profile for a bot's command (rendered by the product).
+  "$BUN" native/mount/macos/ci/seatbelt.ts "$W/scratch" "$HOME" "$HOME/.moss-sim" "$W/bot.sb"
+  FSID=$(python3 native/mount/macos/ci/fsid.py "$M"); FROM=$(mount | grep " on $M " | awk '{print $1}')
+  EXP2="$(di "$W/scratch"),$(di "$W/scratch/home")"
+  for c in "/sbin/umount $M" "/sbin/umount -f $M" "/usr/sbin/diskutil unmount $M" "/usr/sbin/diskutil unmount force $M" "$MMT --unmount --mount $M --expect $EXP2 --fsid $FSID --from $FROM"; do
+    r=$(timeout 30 sandbox-exec -f "$W/bot.sb" $c > "$W/sb.out" 2>&1; echo $?)
+    say "seatbelt.moss.$(echo "$c" | awk '{print $1 "_" $2 "_" $3}' | tr -c 'A-Za-z0-9_\n-' '_')" "rc=$r out=[$(head -c 160 "$W/sb.out" | tr '\n' ' ')] mountStill=$(ours)"
+  done
+  say seatbelt.control "unsandboxedCanSeeIt=$(mount | grep -c " on $M ")"
+  # The soak: idle over 10 minutes, then a read.
+  b=$(conns); sleep 630; echo after-soak > "$FAR/soak.txt"
+  say soak "connsBefore=$b connsAfterIdle=$(conns) read=$(timeout 60 cat "$M/soak.txt" "$M/stat.txt" 2>&1 | tr '\n' ' ' | head -c 80) connsAfterRead=$(conns) helperAlive=$(kill -0 "$MP" 2>/dev/null && echo yes || echo NO)"
+  down; say hooks.down "$DOWN mounts=$(ours) helper: $(head -c 200 "$W/helper.err")"
+fi
 
 # Cost: git status on a 2,000-file repository and a grep over 2,000 small files, cold then warm in one session, at
 # 20 and 150 ms per answer; the holder watching the whole mount (macOS holders do) and not.
