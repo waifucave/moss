@@ -40,6 +40,8 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   an installed account). An old row with no account is released for every installed account, each converged on its
   own recorded holds. Before it, a release deleted every row of the holder and lifted one account's ACE, and recovery
   used the setup record's one SID: another account's inheritable deny stayed on disk with no row to lift it.
+  `0009-unrecorded-holds-count-for-every-account.patch`: a hold with no recorded account (an older launcher's) counts for every account while its holder lives, so an
+  old engine's deny survives another account's converge during an upgrade (0008 is lane PW's).
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed
