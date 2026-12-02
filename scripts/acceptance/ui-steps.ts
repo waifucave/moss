@@ -2362,7 +2362,18 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await press("remount", '[data-acceptance-window="remount"]');
       await sleep(600);
       const kept = (await find('[data-acceptance-window="kept"]'))?.attrs["data-count"];
-      if (kept !== "2") fail(`useKept lost its count over a remount: ${String(kept)}`);
+      if (kept !== "2") {
+        // Say whether the count was late or lost, and where each document of the plugin's layer held it (the one `find` reads is the first listed).
+        const sample = async () => (await Promise.all((await layerDocs()).map(async (d) => {
+          const v = await cdp.evaluate(d.session, `(() => { const e = document.querySelector('[data-acceptance-window="kept"]'); const kept = Object.keys(sessionStorage).filter((k) => k.startsWith("moss.kept")).map((k) => k.slice(-40) + "=" + String(sessionStorage.getItem(k)).slice(0, 60)); return JSON.stringify({ count: e ? e.getAttribute("data-count") : null, state: document.visibilityState, kept }); })()`).catch(() => undefined);
+          return `${d.url.split("?")[0]!.slice(0, 70)} ${typeof v === "string" ? v : "no answer"}`;
+        }))).join(" | ");
+        const first = await sample();
+        const t0 = Date.now();
+        let later: number | undefined;
+        for (; Date.now() - t0 < 10_000 && later === undefined;) { await sleep(250); if ((await find('[data-acceptance-window="kept"]'))?.attrs["data-count"] === "2") later = Date.now() - t0; }
+        fail(`useKept lost its count over a remount: ${String(kept)} at 600 ms; ${later !== undefined ? `the count read 2 again ${later} ms later (it arrived late)` : "it never read 2 in 10 s more (lost)"}; the layer's documents at 600 ms: ${first}; after: ${await sample()}`);
+      }
       // useDrag: offer then claim returns the text.
       await press("drag", '[data-acceptance-window="drag"]');
       const dragged = await until("the drag's claim", 15_000, async () => { const v = await attrOf("drag"); return v !== "" ? v : undefined; });
