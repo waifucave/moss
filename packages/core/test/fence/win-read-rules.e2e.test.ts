@@ -115,25 +115,29 @@ describe.skipIf(!run)("the person's Read deny rules in a coding session's Bash o
     expect(again).not.toContain("dummy-rr1");
   }, 1_800_000);
 
-  test("a grant never re-opens a rule: the command's own write root lies under a denied folder", async () => {
-    roots = [work];
-    cwdNow = work;
+  test("a grant never re-opens a rule: the session's own write root lies under a denied folder", async () => {
+    roots = [proj, work];
     try {
       rules = NO_PERSON_READ_RULES;
       const control = await cat(coding, join(work, "f.txt"));
-      say("control, no rules: the session reads its own root's file", control.includes("dummy-rr2"), flat(control));
+      say("control, no rules: the session reads the file in its own second root ~\\rr-held\\work", control.includes("dummy-rr2"), flat(control));
       expect(control).toContain("dummy-rr2");
       rules = rulesOf("Read(~/rr-held)");
       const r = await cat(coding, join(work, "f.txt"));
-      say("Read(~/rr-held) with the session's root ~\\rr-held\\work (granted): its own file is refused", !r.includes("dummy-rr2"), flat(r));
+      say("Read(~/rr-held) with ~\\rr-held\\work granted as a root: its file is refused", !r.includes("dummy-rr2"), flat(r));
       expect(r).not.toContain("dummy-rr2");
       // What the command can still do there is told, not asserted: the rule is about reading.
       const w = await coding.run({ command: `echo wrote-rr > '${fwd(join(work, "w.txt"))}'; echo "rc=$?"` });
       say("a write in that root", flat(w.text));
-      // The command's own folders a rule does not touch still work: the session's temp folder.
       const t = await coding.run({ command: "echo temp-ok" });
-      say("an ordinary command runs", t.text.includes("temp-ok"), flat(t.text));
+      say("an ordinary command runs from the project folder", t.text.includes("temp-ok"), flat(t.text));
       expect(t.text).toContain("temp-ok");
+      // A command whose WORKING folder is inside the denied one: the sandbox account may not enter it (the deny on the folder
+      // above is not undone by the grant of the one below), so it does not start, and says why: the rule holds.
+      cwdNow = work;
+      const inside = await coding.run({ command: `cat '${fwd(join(work, "f.txt"))}'; echo "rc=$?"` });
+      say("a command whose working folder is under the denied folder", !inside.text.includes("dummy-rr2"), flat(inside.text));
+      expect(inside.text).not.toContain("dummy-rr2");
     } finally { roots = [proj, plain]; cwdNow = proj; }
   }, 1_800_000);
 
