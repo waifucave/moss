@@ -132,8 +132,22 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     installed.push(r.id);
     const card = await until(`${FIXTURE_ID}'s OK card`, 30_000, okCardOf(ctx, FIXTURE_ID));
     fixtureCard = card.id;
+    // What the island's document held at each poll (every two seconds at most, the last twelve kept): a failure reads as a timeline (when
+    // the frames came, how big the page was, whether each frame had a size) and not as one picture after the card has gone.
+    const timeline: string[] = [];
+    let lastSample = 0;
+    const sample = async (n: number): Promise<void> => {
+      if (Date.now() - lastSample < 2000) return;
+      lastSample = Date.now();
+      for (const d of await layerDocs(cdp, MIRROR_ID.island)) {
+        const dom = await cdp.evaluate(d.session, `JSON.stringify({ page: innerWidth + 'x' + innerHeight, vis: document.visibilityState, cards: document.querySelectorAll('[data-moss-card="${card.id}"]').length, frames: [...document.querySelectorAll('[data-moss-card="${card.id}"] iframe')].map((f) => { const r = f.getBoundingClientRect(); return (f.hasAttribute('data-moss-sealed') ? 's' : 'o') + Math.round(r.width) + 'x' + Math.round(r.height); }) })`).catch((e: unknown) => `evaluate failed: ${String(e).slice(0, 60)}`);
+        timeline.push(`${new Date().toISOString().slice(11, 23)} n=${n} ${String(dom)}`);
+      }
+      while (timeline.length > 12) timeline.shift();
+    };
     const frames = await until("the copy island to place the OK card's sealed frames", 30_000, async () => {
       const n = await sealedFramesOf(ctx, MIRROR_ID.island, card.id);
+      await sample(n).catch(() => undefined);
       return n >= 3 ? n : undefined;
     }, async () => {
       // What each of the island's documents holds at the cut: a failure with the buttons reported visible and fewer than three sealed frames
@@ -143,7 +157,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
         return `${d.url.slice(0, 60)} ${String(dom)}`;
       };
       const docs = await layerDocs(cdp, MIRROR_ID.island);
-      return `the copy island's documents: ${(await Promise.all(docs.map(look))).join(" ; ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`;
+      return `the copy island's documents: ${(await Promise.all(docs.map(look))).join(" ; ")}; timeline: ${timeline.join(" | ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`;
     });
     said.push(`the copy island drew the plugin OK card's ${frames} sealed frames, a card of no bot`);
     const surfaceLines = (ref: string) => ctx.appLog().split("\n").filter((l) => l.includes(`surface: ${ref} `));
