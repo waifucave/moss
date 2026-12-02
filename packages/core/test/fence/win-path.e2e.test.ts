@@ -718,6 +718,15 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
       const r = await eb.run({ command: `timeout 120 '${w(edge)}' --headless=new --disable-gpu --no-first-run --no-default-browser-check --user-data-dir='${w(profile)}' --dump-dom 'file:///${w(page)}' > "$TEMP/edge.txt" 2>&1; echo "edge=$?"; grep -c edge123 "$TEMP/edge.txt"; grep -v edge123 "$TEMP/edge.txt" | head -c 1200`, timeout: 300_000 });
       const works = /edge=0/.test(r.text) && /^\s*[1-9]/m.test(r.text.split("edge=")[1] ?? "");
       say("browser Edge --headless=new --dump-dom of a local page, from a default-level bot's shell", works ? "WORKS" : "fails", oneLine(r.text, 1500));
+      // Run 46764815440: Edge's network service couldn't grant its own sandbox access to the profile's cache folders
+      // ("network_sandbox.cc: Failed to grant sandbox access … Access is denied"). The same with that sandbox off, and with
+      // Chromium's whole sandbox off: facts for the coordinator, nothing asserted.
+      for (const [label, extra] of [["--disable-features=NetworkServiceSandbox", "--disable-features=NetworkServiceSandbox"], ["--no-sandbox", "--no-sandbox"]] as const) {
+        rmSync(profile, { recursive: true, force: true });
+        const t = await eb.run({ command: `timeout 120 '${w(edge)}' --headless=new --disable-gpu --no-first-run --no-default-browser-check ${extra} --user-data-dir='${w(profile)}' --dump-dom 'file:///${w(page)}' > "$TEMP/edge.txt" 2>&1; echo "edge=$?"; grep -c edge123 "$TEMP/edge.txt"; grep -v edge123 "$TEMP/edge.txt" | grep -iv "EdgeUpdate" | head -c 900`, timeout: 300_000 });
+        const ok = /edge=0/.test(t.text) && /^\s*[1-9]/m.test(t.text.split("edge=")[1] ?? "");
+        say(`browser Edge with ${label}`, ok ? "WORKS" : "fails", oneLine(t.text, 1200));
+      }
     } finally {
       rmSync(page, { force: true });
       rmSync(profile, { recursive: true, force: true });
