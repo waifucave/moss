@@ -15,6 +15,7 @@ import type { MossClient } from "./client";
 import { BOT_PARTS_BOT, BOT_PARTS_CLIENT, BOT_PARTS_SETTINGS, BACKGROUND_IDS, FIELDS_IDS, MIC_IDS, OFFICE_ID, OFFICE_REFUSAL, writeBackground, writeBotParts, writeMicrophone, writeOfficePanels } from "./manifest-fields-step";
 import { ACTIVE_IDS, ACTIVE_NAMES, ACTIVE_POINT, ACTIVE_TITLE, activeWrong, writeActiveOne, type ActiveSeen } from "./active-one-step";
 import { FIGURE_PACK_STEP, FIGURE_REACTS_STEP, FIGURE_RENDERER_STEP, GENERAL_POINTS_STEP, figurePackStep, figureReactsStep, figureRendererStep, generalPointsStep, type FigureCtx } from "./figure-steps";
+import { cardLogLines, laterPictures, loadNote, sealedFrameLine } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
 import { linesSince } from "./log-since";
 import { scaled } from "./time-scale";
@@ -798,7 +799,21 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       const frames = part.n;
       const mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
       const words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
-      if (words === "") fail(`the island's card frames hold no words (${frames} frames, ${mine.length} sealed documents)`);
+      // What a failing line says besides the failure: the card's own log lines, the runner's load, each sealed frame as the island holds it and as
+      // its document reads, and the island's picture again seconds later (a card that is whole by then was only late; one that is not is empty).
+      const diagnose = async (): Promise<string> => {
+        const state = (await cdp.evaluate(part.session, `[...document.querySelectorAll(${JSON.stringify(`[data-moss-card="${card.id}"] iframe[data-moss-sealed]`)})].map((f) => { const r = f.getBoundingClientRect(); return Math.round(r.width) + "x" + Math.round(r.height) + " " + getComputedStyle(f).visibility; })`).catch(() => undefined)) as string[] | undefined;
+        const docs = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
+        const silent = cdp.silent.filter((f) => f.url.startsWith("moss-sealed://card/")).length;
+        const shots: { afterMs: number; colours: number }[] = [];
+        const t0 = Date.now();
+        for (const wait of [2_000, 6_000]) {
+          await sleep(Math.max(0, wait - (Date.now() - t0)));
+          try { shots.push({ afterMs: Date.now() - t0, colours: distinctColours(Buffer.from(((await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string }).data, "base64")).colours }); } catch { /* a page that cannot be captured */ }
+        }
+        return ` [diagnosis: ${loadNote()}; frames in the island: ${state === undefined ? "not readable" : state.join(", ") || "none"}; sealed documents: ${docs.map((d) => sealedFrameLine(d.url, card.id, d.text.length)).join(", ") || "none"}; ${silent} sealed frame(s) silent; the island's picture ${laterPictures(shots)}; the app's lines about the card: ${cardLogLines(ctx.appLog(), card.id).join(" | ") || "none"}]`;
+      };
+      if (words === "") fail(`the island's card frames hold no words (${frames} frames, ${mine.length} sealed documents)${await diagnose()}`);
       // The line names the file the core resolved and sealed into the card, whole (its folder and its name), never only a name.
       const got = await rpc.request<{ card: { fields?: { paths?: { code?: string } } } }>("card.get", { id: card.id }).catch(() => undefined);
       const resolved = got?.card.fields?.paths?.code?.split("\n")[0];
@@ -817,7 +832,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await sleep(600);
       const shot = (await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string };
       const { colours, width, height } = distinctColours(Buffer.from(shot.data, "base64"));
-      if (colours < 3) fail(`the island's picture (${width}x${height}) has ${colours} colour(s): an empty or one-colour card [plugins/moss/plugins/island/src/ui/CardContent.tsx, apps/desktop/src/layer/moss/hosts.tsx APP_KIT]`);
+      if (colours < 3) fail(`the island's picture (${width}x${height}) has ${colours} colour(s): an empty or one-colour card [plugins/moss/plugins/island/src/ui/CardContent.tsx, apps/desktop/src/layer/moss/hosts.tsx APP_KIT]${await diagnose()}`);
       said = `${frames} sealed frames, words "${words.replace(/\s+/g, " ").slice(0, 70)}", ${colours} colours in a ${width}x${height} picture; idle ${idle} surface requests in ${IDLE_MS / 1000} s`;
     });
     if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");
