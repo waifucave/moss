@@ -23,6 +23,8 @@ export interface QueueEntry {
 export class IslandQueue {
   static readonly selfCompactAfter = 6;
   static readonly hoverLeaveGrace = 1.5;
+  /** How long a card on top that has never been shown (its frames never whole) stays there before it folds into the strip, still pending (seconds). */
+  static readonly heldFoldAfter = 60;
 
   current: QueueEntry | null = null;
   waiting: QueueEntry | null = null;
@@ -103,6 +105,17 @@ export class IslandQueue {
     const cur = this.current;
     if (!cur || cur.id !== id || cur.compactAt === null) return;
     this.current = { ...cur, compactAt: now + (cur.holdFor ?? IslandQueue.selfCompactAfter) };
+  }
+
+  /** The card on top was held back and never shown for `heldFoldAfter`: it folds into the strip like any other (still pending), and the next comes up. */
+  foldUnseen(id: string, now: number): void {
+    const cur = this.current;
+    if (!cur || cur.id !== id) return;
+    this.compact(cur);
+    this.current = null;
+    this.currentHovered = false;
+    this.currentTyping = false;
+    this.promoteWaiting(now);
   }
 
   private place(next: QueueEntry): void {
