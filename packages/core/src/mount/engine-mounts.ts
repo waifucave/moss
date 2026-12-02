@@ -11,7 +11,9 @@ import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
-import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { homedir } from "node:os";
 import { renamedFromHomes } from "../other-installs";
 import { createConnection } from "node:net";
@@ -254,30 +256,99 @@ export function mountSwitchOn(os: Os): boolean {
   return switchForTest?.[os] ?? MOUNT_SWITCH[os];
 }
 
-/** Where the runtime's per-command launcher finds bubblewrap (agent runtime `launcherBwrapPath`: the first of its system
- *  paths there; not exported by the runtime yet, so the same list read the same way). */
-const RUNTIME_BWRAP_PATHS = ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"] as const;
-
 export interface LauncherPairDeps {
   /** The installed launcher (`moss-mount` beside the engine's own executable, root-owned in a deb or rpm). */
   mossMount: string;
   exists: (path: string) => boolean;
-  /** Whether a file and every folder above it are owned by root and writable by no one else. */
+  /** Whether a file and every folder above it are owned by root and writable by no one else (`rootOwnedAlone`). */
   rootOwned: (path: string) => boolean;
-  /** `moss-mount --bwrap-paths`: the bubblewrap paths it will run (undefined: it couldn't be asked). */
+  /** `moss-mount --bwrap-paths`: the bubblewrap paths it will run, [] for none (undefined: it couldn't decide;
+   *  `launcherBwrapPaths`). Asked only of a launcher `rootOwned` passed. */
   accepted: (mossMount: string) => readonly string[] | undefined;
 }
 
-/** Linux: the launcher pair both the launcher and the runtime accept, or why there is none (for the log). */
+/** Linux: the launcher pair both the launcher and the runtime accept, or why there is none (for the log). The bubblewrap
+ *  is the one the agent runtime's own per-command launcher picks (its `launcherBwrapPath`, the first of its system paths
+ *  there: `launcher.bwrap` must equal it), asked of the runtime itself, never a copy of its list. */
 export function linuxLauncherPair(d: LauncherPairDeps): { mossMount: string; bwrap: string } | { why: string } {
   if (!d.exists(d.mossMount)) return { why: "no mount launcher is installed beside the engine" };
   if (!d.rootOwned(d.mossMount)) return { why: "the mount launcher isn't root-owned (an AppImage or a copy), so it isn't used" };
-  const bwrap = RUNTIME_BWRAP_PATHS.find((p) => d.exists(p));
+  const bwrap = launcherBwrapPath(d.exists);
   if (bwrap === undefined) return { why: "bubblewrap isn't installed" };
   const ok = d.accepted(d.mossMount);
   if (ok === undefined) return { why: "the mount launcher couldn't say which bubblewrap it runs" };
   if (!ok.includes(bwrap)) return { why: `the mount launcher doesn't run the bubblewrap the agent runtime uses (${bwrap})` };
   return { mossMount: d.mossMount, bwrap };
+}
+
+/** How long the engine waits for `moss-mount --bwrap-paths` (the approved rule: 2 s). */
+export const BWRAP_PATHS_TIMEOUT_MS = 2000;
+/** The most of its output read: three paths fit many times over; more is not an answer. */
+const BWRAP_PATHS_MAX_BYTES = 16 * 1024;
+
+/** `moss-mount --bwrap-paths`, lane FS's contract: one absolute path per line, in the runtime's spelling and order, exit
+ *  0 (nothing printed: no bubblewrap passes its checks, so no live folder). Exit 2 (it could not decide), any other exit,
+ *  a signal, a timeout, too much output, or a line that isn't a plain absolute path: undefined (no live folder), said
+ *  once in the log for each new reason (the support check runs before every command). Run by its absolute path, no
+ *  shell, nothing on stdin, no environment of the engine's; called only for a launcher `rootOwnedAlone` passed. */
+export function launcherBwrapPaths(mossMount: string, o: { log?: (line: string) => void; timeoutMs?: number } = {}): readonly string[] | undefined {
+  const fail = (why: string): undefined => {
+    if (lastBwrapPathsProblem !== why) { lastBwrapPathsProblem = why; o.log?.(`mount: ${mossMount} --bwrap-paths: ${why}; no live folder on this computer`); }
+    return undefined;
+  };
+  if (!posix.isAbsolute(mossMount)) return fail("the launcher's path isn't absolute");
+  const r = spawnSync(mossMount, ["--bwrap-paths"], {
+    stdio: ["ignore", "pipe", "ignore"], env: { PATH: "/usr/bin:/bin" }, shell: false, timeout: o.timeoutMs ?? BWRAP_PATHS_TIMEOUT_MS,
+    killSignal: "SIGKILL", maxBuffer: BWRAP_PATHS_MAX_BYTES, windowsHide: true,
+  });
+  if (r.error !== undefined) {
+    const code = (r.error as NodeJS.ErrnoException).code;
+    return fail(code === "ETIMEDOUT" ? `no answer within ${o.timeoutMs ?? BWRAP_PATHS_TIMEOUT_MS} ms` : code === "ENOBUFS" ? "too much output" : `it couldn't be run (${code ?? "error"})`);
+  }
+  if (r.signal !== null) return fail(`it ended on ${r.signal}`);
+  if (r.status === 2) return fail("it couldn't decide (exit 2)");
+  if (r.status !== 0) return fail(`exit ${String(r.status)}`);
+  const out = r.stdout ?? Buffer.alloc(0);
+  if (out.length > BWRAP_PATHS_MAX_BYTES) return fail("too much output");
+  const text = out.toString("utf8");
+  if (text === "") { lastBwrapPathsProblem = undefined; return []; }
+  const lines = (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
+  for (const l of lines) {
+    if (!posix.isAbsolute(l) || posix.normalize(l) !== l || l.endsWith("/") || /[\0\r]/.test(l)) return fail("its output isn't one absolute path per line");
+  }
+  lastBwrapPathsProblem = undefined;
+  return lines;
+}
+let lastBwrapPathsProblem: string | undefined;
+
+/** Whether `path` is root's alone: the file it resolves to is a regular file, and it and every folder above it, along
+ *  the name as given and along its real path, are owned by root (uid 0) and writable by no group or other (so no bot,
+ *  and no user, can replace what the engine then runs). Anything that can't be read: no. */
+export function rootOwnedAlone(path: string, st: (p: string) => { uid: number; mode: number; isFile(): boolean } = statSync, real: (p: string) => string = realpathSync): boolean {
+  if (!posix.isAbsolute(path)) return false;
+  let resolved: string;
+  try { resolved = real(path); } catch { return false; }
+  const above = (p: string): string[] => { const out: string[] = []; for (let d = posix.dirname(p); ; d = posix.dirname(d)) { out.push(d); if (d === "/") return out; } };
+  try {
+    const file = st(resolved);
+    if (!file.isFile() || file.uid !== 0 || (file.mode & 0o022) !== 0) return false;
+    for (const d of new Set([...above(path), ...above(resolved)])) {
+      const s = st(d);
+      if (s.uid !== 0 || (s.mode & 0o022) !== 0) return false;
+    }
+  } catch { return false; }
+  return true;
+}
+
+/** The launcher pair's real deps on this computer: `moss-mount` beside the engine's own executable (a deb or rpm
+ *  installs it root-owned there). */
+export function realLauncherPairDeps(o: { log?: (line: string) => void; execPath?: string } = {}): LauncherPairDeps {
+  return {
+    mossMount: posix.join(posix.dirname(o.execPath ?? process.execPath), "moss-mount"),
+    exists: (p) => existsSync(p),
+    rootOwned: (p) => rootOwnedAlone(p),
+    accepted: (m) => launcherBwrapPaths(m, o.log === undefined ? {} : { log: o.log }),
+  };
 }
 
 /** This computer's support now: the one place both the manager and the bots' prompt read it. None unless the switch is
