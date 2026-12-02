@@ -32,6 +32,10 @@ ours (`cachinghandler_clover_test.go`):
   NFS3ERR_IO instead of a short read. Unpatched, macOS's NFS client padded such a read with
   zeros up to the size it held (FSKit's short-read corruption, in NFS: report §2), and it did so
   even when the reply's post-op attributes carried the new size, which was the first try.
+* `nfs_onlink.go` (MOSS's macOS mount helper, 12-02): LINK answers NFS3ERR_NOTSUPP at once, in
+  LINK3resfail's three-word shape. Upstream parsed LINK3args as a create's and answered with a
+  two-word body, so the client read a malformed reply. Hard links are refused by the mount
+  contract, so nothing else of the procedure is reached.
 
 Known gaps, for M2 (the report's rules): WRITE always answers FILE_SYNC and COMMIT never
 reaches the holder, so an fsync on the Mac does not sync the holder's disk; each WRITE costs a

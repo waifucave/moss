@@ -28,7 +28,7 @@ jobs:
   macos-helper:
     name: macos · ${{ matrix.runner }} · moss-mount end to end
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

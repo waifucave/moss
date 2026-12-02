@@ -45,6 +45,7 @@ down() { # the engine ends the mount; the helper unmounts and exits
 
 up; say up "$UP"
 say table "$(mount | grep " on $M " | sed -E 's/moss-[A-Za-z0-9_-]+-[0-9a-f]+/moss-<id>-<nonce>/')"
+say nfsMountOptions "$(nfsstat -m 2>/dev/null | grep -A3 " $M" | sed -E 's/moss-[A-Za-z0-9_-]+-[0-9a-f]+/moss-<id>-<nonce>/')"
 say semantics "$(cd "$M" && {
   echo read=$(cat stat.txt)
   printf AB | dd of=o.txt bs=1 seek=4 conv=notrunc 2>/dev/null && echo offset=$(cat o.txt)
@@ -75,5 +76,59 @@ t=$(python3 -c 'import time;print(time.time())')
 say deadMount "$(timeout 60 ls "$M" 2>&1 | head -c 200; echo "rc=$?") after=$(python3 -c "import time;print('%dms'%((time.time()-$t)*1000))") find=$( (timeout 60 find "$W/scratch" >/dev/null 2>&1; echo rc=$?) ) mountsAfter15s=$(sleep 15; ours)"
 umount -f "$M" 2>/dev/null
 kill "$HP" 2>/dev/null; wait "$HP" 2>/dev/null
+
+ms() { python3 -c 'import time;print(int(time.time()*1000))'; }
+other() { mount | grep -c " on $W/elsewhere/Studio " ; }
+
+# Another program of the person's tries a second MOUNT of the same export while ours is up: there is no port left to
+# reach (the listener closed when the mount was made).
+up; say up4 "$UP"
+EXP=$(mount | grep " on $M " | sed -E 's/^localhost:([^ ]+) on .*/\1/')
+PORTS=$(lsof -nP -iTCP -a -p "$MP" 2>/dev/null | awk 'NR>1{print $9}' | tr '\n' ' ')
+mkdir -p "$W/elsewhere/Studio"
+say secondMount "$(for p in $(lsof -nP -iTCP -a -p "$MP" 2>/dev/null | awk 'NR>1{print $9}' | sed -E 's/.*:([0-9]+)(->.*)?$/\1/' | sort -u); do timeout 20 /sbin/mount_nfs -o vers=3,tcp,port=$p,mountport=$p,soft,noresvport,nobrowse 127.0.0.1:$EXP "$W/elsewhere/Studio" 2>&1 | head -c 160; echo " port $p rc=$?;"; done) helperSockets=[$PORTS] secondMounts=$(other)"
+down; say down4 "$DOWN mounts=$(ours)"
+
+# The four swap rows, with the shipped helper.
+# 1. home swapped for a link to another folder of the person's BEFORE the mount: refused, nothing mounted, the other
+#    folder untouched.
+mv "$W/scratch/home" "$W/scratch/home.real"; ln -s "$W/elsewhere" "$W/scratch/home"
+up; say swap.beforeMount "$UP mountsAnywhere=$(mount | grep -c " on $W/") elsewhere=$(ls -A "$W/elsewhere/Studio" | wc -l | tr -d ' ')"
+kill -9 "$MP" "$HP" 2>/dev/null; wait 2>/dev/null
+rm "$W/scratch/home"; mv "$W/scratch/home.real" "$W/scratch/home"
+# 2. home swapped WHILE mounted, the other folder holding a mount of the person's own (a disk image): the helper's
+#    unmount takes down ours and nothing else.
+hdiutil create -quiet -size 2m -fs HFS+ -volname Other "$W/other.dmg" >/dev/null 2>&1
+hdiutil attach -quiet -nobrowse -mountpoint "$W/elsewhere/Studio" "$W/other.dmg" >/dev/null 2>&1
+up; say swap.whileMounted.up "$UP theirs=$(other)"
+mv "$W/scratch/home" "$W/scratch/home.real" && ln -s "$W/elsewhere" "$W/scratch/home"
+down; say swap.whileMounted "$DOWN ours=$(mount | grep -c " on $W/scratch/home.real/Studio ") theirs=$(other) helper: $(head -c 200 "$W/helper.err")"
+rm "$W/scratch/home"; mv "$W/scratch/home.real" "$W/scratch/home"
+hdiutil detach -quiet "$W/elsewhere/Studio" >/dev/null 2>&1
+# 3. The point replaced by another folder (no link): not the folder the engine made.
+mv "$M" "$M.old"; mkdir "$M"
+up; say swap.pointReplaced "$UP mountsAnywhere=$(mount | grep -c " on $W/")"
+kill -9 "$MP" "$HP" 2>/dev/null; wait 2>/dev/null
+rmdir "$M"; mv "$M.old" "$M"
+# 4. The point renamed while mounted: the helper finds its mount again by fsid inside the held home.
+up; say swap.renamedWhileUp.up "$UP"
+mv "$M" "$M.moved"
+down; say swap.renamedWhileUp "$DOWN ours=$(mount | grep -c " on $W/scratch/home/") helper: $(head -c 200 "$W/helper.err")"
+[ -d "$M.moved" ] && mv "$M.moved" "$M"
+
+# Cost: git status on a 2,000-file repository and a grep over 2,000 small files, cold then warm in one session, at
+# 20 and 150 ms per answer; the holder watching the whole mount (macOS holders do) and not.
+for d in 20 150; do
+  for w in mount none; do
+    up --delay-ms "$d" --watch "$w"
+    r=$(cd "$M" && t=$(ms); git -C repo status --porcelain >/dev/null 2>&1; a=$(( $(ms) - t ))
+      t=$(ms); git -C repo status --porcelain >/dev/null 2>&1; b=$(( $(ms) - t ))
+      t=$(ms); grep -r -l needle small | wc -l | tr -d ' ' >/dev/null; c=$(( $(ms) - t ))
+      t=$(ms); grep -r -l needle small >/dev/null; e=$(( $(ms) - t ))
+      echo "gitCold=${a}ms gitWarm=${b}ms grepCold=${c}ms grepWarm=${e}ms")
+    down
+    say "cost.watch-$w.delay${d}ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1)"
+  done
+done
 say leftAtEnd "$(ours) mounts"
 exit 0
