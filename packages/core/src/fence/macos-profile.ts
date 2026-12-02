@@ -189,6 +189,9 @@ export function macFenceProfile(input: MacProfileInput): string {
     const innerR = policy.denyRead.filter((d) => readOpen.some((o) => d !== o && inside(d, o)));
     if (innerW.length > 0) lines.push(`(deny file-write* ${innerW.map(filterOf).join(" ")})`);
     if (innerR.length > 0) lines.push(`(deny file-read* ${innerR.map(filterOf).join(" ")})`);
+    // Its own live folders (lane XC): every scratch's `home/` is read-denied above; the runner's own scratch's comes
+    // back for reads only (writes there stay denied for everyone: nothing it runs swaps or renames a point).
+    if (c.ownScratch !== null && policy.denyRead.some((d) => d.endsWith("/scratch/*/home"))) lines.push(`(allow file-read* (regex #"^${rx(c.ownScratch)}/home(/|$)"))`);
   }
   // A hook planted in any repo under the home runs later, outside the sandbox (spec item 1116): refused everywhere
   // under it, after the caller's own allows (a runner's own folders may hold a repo too). Bare repos (`*.git`)

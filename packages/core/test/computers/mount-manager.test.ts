@@ -373,6 +373,21 @@ describe("the mount manager: a session-scoped mount's life", () => {
     expect(m.notes("s1")[0]).toContain("is no longer at home/Studio");
   });
 
+  test("home/ renamed away while a mount is live (the table keeps the old text) and made again: another folder, the mount ends", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const h = new FakeHandle();
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => h }, verify: () => true });
+    m.attach("s1", scratch);
+    expect((await m.prepare("s1")).length).toBe(1);
+    renameSync(join(scratch, "home"), join(scratch, "home-away"));
+    mkdirSync(join(scratch, "home", "Studio"), { recursive: true });
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(h.ended.length).toBe(1);
+    expect(live.points()).toEqual([]);
+    expect(m.notes("s1")[0]).toContain("isn't the one the live folder for Studio was made in");
+  });
+
   test("a mount that didn't land at its folder is ended, never listed", async () => {
     const h = new FakeHandle();
     const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => h }, verify: () => false });
