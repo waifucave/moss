@@ -1,10 +1,10 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
-import { engineMounts } from "./mount/engine-mounts";
+import { engineMounts, mountSwitchOn } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
-import { otherScratchHomes, watchScratchFolders } from "./mount/scratch-homes";
+import { coalescedPush, otherScratchHomes, watchScratchFolders } from "./mount/scratch-homes";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
 import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
@@ -2082,9 +2082,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const embeddedSessions = createEmbeddedSessionHost({ ...(opts.embeddedHost ?? {}), home: mossHome, log: (line) => console.error(`runtime-sdk: ${line}`), workshopFolders: () => workshopFolders(), walkStops: (roots) => [...liveMounts.points(), ...otherScratchHomes(mossHome, roots)] });
   // A live folder made or ended, or a scratch folder made, the walk stops go to every live Worker (agent runtime 0.0.98's
   // walkStops).
-  const pushWalkStops = () => { void embeddedSessions.refreshProtectedPaths?.()?.catch((err: unknown) => console.error(`[mounts] the walk stops weren't pushed: ${err instanceof Error ? err.message : String(err)}`)); };
+  // Coalesced (`coalescedPush`): the scratch folder's events are bot-writable, so they never drive one push each. And
+  // the scratch watcher only where the mount switch is ON for this OS: with it off nothing is live to protect.
+  const walkStopPush = coalescedPush(async () => { await embeddedSessions.refreshProtectedPaths?.(); }, { log: (line) => console.error(`[mounts] the walk stops weren't pushed: ${line}`) });
+  const pushWalkStops = () => walkStopPush.event();
   const stopWatchingMounts = liveMounts.watch(pushWalkStops);
-  const stopWatchingScratch = watchScratchFolders(mossHome, pushWalkStops);
+  const stopWatchingScratch = mountSwitchOn(hostOs()) ? watchScratchFolders(mossHome, pushWalkStops) : () => {};
   void stopWatchingMounts;
   void stopWatchingScratch;
   onEmbeddedHost(embeddedSessions);
