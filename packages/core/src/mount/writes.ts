@@ -1,0 +1,78 @@
+// WRITES AROUND A COMMAND (lane XC's engine slice 3): what the driver does for a Bash command that runs here.
+//   * BEFORE (its PreToolUse, where a card may take as long as the person does): for each other computer whose live
+//     folder the session has, the folders the command names there (`grant-folders.ts`), each asked with `tree.grant`;
+//     the holder's `read_only` / `not_granted` answers mean "no grant". The grants are settled for exactly this call
+//     (the session, the tool-use id and the very command text): the runtime's per-command callback takes them.
+//   * AFTER (its PostToolUse): the command's grants let go (`tree.ungrant`), and the note on refused changes.
+//   * The session's level changing, or the session ending: every grant of it let go.
+// OFF until the runtime's per-command callback exists (the coordinator's ruling): `on()` false, nothing is asked and
+// nothing granted; the note still reports refused changes (EROFS through a read-only mount).
+import type { Os } from "@waifucave/moss-protocol";
+import { ContractError } from "../contracts/common";
+import { grantFolders, namedPaths } from "./grant-folders";
+import { EngineGrants, RefusedChanges, type HeldGrant } from "./grants";
+
+export interface MountWritesDeps {
+  os: Os;
+  /** Whether writes through a live folder may be granted at all now. */
+  on: () => boolean;
+  /** The computers whose live folder `session` has now (`SessionMounts.folders`). */
+  folders: (session: string) => readonly string[];
+  /** Whether a tree path is an existing folder on its computer (the holder's stat). */
+  isFolder: (session: string, treePath: string) => Promise<boolean>;
+  /** `tree.grant` on the holder, for `session`'s `command`: the grant, or the holder's refusal. */
+  grant: (session: string, computer: string, folder: string, command: string, signal: AbortSignal) => Promise<{ grant: string; expiresAt: number }>;
+  ungrant: (computer: string, grant: string) => Promise<void>;
+  now: () => number;
+  log?: (line: string) => void;
+}
+
+export class MountWrites {
+  readonly grants: EngineGrants;
+  readonly refused = new RefusedChanges();
+  constructor(private readonly d: MountWritesDeps) { this.grants = new EngineGrants(d.now); }
+
+  /** Before a command that runs here (never throws: what isn't granted is simply not writable). */
+  async before(s: { session: string; scratch: string; toolUseId: string; command: string; signal: AbortSignal }): Promise<void> {
+    if (!this.d.on()) return;
+    const computers = this.d.folders(s.session);
+    if (computers.length === 0) return;
+    const named = namedPaths(s.command, { computers, scratch: s.scratch, os: this.d.os });
+    const held: HeldGrant[] = [];
+    for (const [computer, paths] of named) {
+      const folders = await grantFolders(computer, paths, (p) => this.d.isFolder(s.session, p));
+      for (const folder of folders) {
+        try {
+          const g = await this.d.grant(s.session, computer, folder, s.command, s.signal);
+          held.push({ id: g.grant, session: s.session, computer, folder, expiresAt: g.expiresAt });
+        } catch (err) {
+          // `read_only`, `not_granted`, a refusal: no grant (the command still runs; its changes there are refused).
+          if (!(err instanceof ContractError)) this.d.log?.(`mount: a write grant on ${computer} failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    this.grants.settle(EngineGrants.key(s.session, s.toolUseId, s.command), held);
+  }
+
+  /** The runtime's per-command callback: the grants settled for exactly this call, live from now under `liveKey`. */
+  take(session: string, toolUseId: string | undefined, command: string, liveKey: string): HeldGrant[] {
+    if (toolUseId === undefined) return [];
+    return this.grants.take(EngineGrants.key(session, toolUseId, command), liveKey);
+  }
+
+  /** After a command: its grants let go; the note on refused changes, once. */
+  async after(s: { session: string; toolUseId: string; command: string; liveKey?: string }): Promise<string | undefined> {
+    const gone = [...this.grants.release(EngineGrants.key(s.session, s.toolUseId, s.command)), ...(s.liveKey === undefined ? [] : this.grants.release(s.liveKey))];
+    await this.#ungrant(gone);
+    return this.refused.take(s.session);
+  }
+
+  /** The session's level changed, or it ended: every grant of it let go. */
+  async dropSession(session: string): Promise<void> {
+    await this.#ungrant(this.grants.dropSession(session));
+  }
+
+  async #ungrant(gs: readonly HeldGrant[]): Promise<void> {
+    await Promise.all(gs.map((g) => this.d.ungrant(g.computer, g.id).catch(() => { /* it expires on the holder anyway */ })));
+  }
+}

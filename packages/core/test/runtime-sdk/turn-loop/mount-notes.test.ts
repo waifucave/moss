@@ -11,7 +11,7 @@ import { botPaths } from "../../../src/bots/paths";
 import type { SessionMounts } from "../../../src/mount/manager";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 
-function driver(mounts: SessionMounts) {
+function driver(mounts: SessionMounts, mountWrites?: BotDriverDeps["mountWrites"]) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-notes-")));
   const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
@@ -23,7 +23,7 @@ function driver(mounts: SessionMounts) {
   mkdirSync(ctx.paths.scratch, { recursive: true });
   const allow: BotDriverDeps["canUseTool"] = () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> });
   const d = new BotSessionDriver(ctx, {
-    home, spawn: (() => { throw new Error("no runtime in this test"); }) as never, canUseTool: allow, sandbox: () => ({}), log: () => {}, mounts,
+    home, spawn: (() => { throw new Error("no runtime in this test"); }) as never, canUseTool: allow, sandbox: () => ({}), log: () => {}, mounts, ...(mountWrites ? { mountWrites } : {}),
     tree: { directory: { self: () => "Alpha", list: () => [] } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Alpha", "Studio", "Laptop"] },
   });
   return { d, ctx };
@@ -77,4 +77,20 @@ test("the session's stop lets its live folders go", async () => {
   const { d } = driver(m);
   await d.stop();
   expect(calls).toContain("close b_luna");
+});
+
+test("write grants: asked before a command that runs here for its very text, let go after it with the note, dropped at stop", async () => {
+  const seen: string[] = [];
+  const writes: NonNullable<BotDriverDeps["mountWrites"]> = {
+    before: async (s) => { seen.push(`before ${s.session} ${s.toolUseId} ${s.command}`); },
+    after: async (s) => { seen.push(`after ${s.toolUseId}`); return "1 change through the live folder was refused (home/Studio/x)."; },
+    dropSession: async (s) => { seen.push(`drop ${s}`); },
+  };
+  const { d } = driver(fakeMounts().m, writes);
+  const h = d.treeHooksForTest();
+  await h.preTool(bash("make -C home/Studio/proj"), "t1", new AbortController().signal);
+  const out = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1", tool_input: { command: "make -C home/Studio/proj" }, tool_response: "ok\n[exit 0]" }, "t1", new AbortController().signal);
+  expect(JSON.stringify(out)).toContain("change through the live folder was refused");
+  await d.stop();
+  expect(seen).toEqual(["before b_luna t1 make -C home/Studio/proj", "after t1", "drop b_luna"]);
 });

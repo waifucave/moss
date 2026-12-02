@@ -43,6 +43,7 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import { remoteReadsFolder, withOwnMountReads, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import type { SessionMounts } from "../../mount/manager";
+import type { MountWrites } from "../../mount/writes";
 import { strictestLevel } from "../../contracts/approval-broker";
 import type { Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
@@ -293,6 +294,9 @@ export interface BotDriverDeps {
    *  before each Bash command that runs here, the once-told line for a computer whose folder can't be had added to its
    *  result, and let go when the session stops. Without it no live folder, as before. */
   mounts?: SessionMounts;
+  /** Writes through those live folders (lane XC's slice 3, `mount/writes.ts`): grants asked before a command that runs
+   *  here, let go after it with the note on refused changes. Off until the runtime's per-command callback exists. */
+  mountWrites?: Pick<MountWrites, "before" | "after" | "dropSession">;
   /** The folder tree (lane XC, `tree/route.ts`): a call on a tree path this computer holds runs on its real path; one
    *  on another computer's goes there. Without it every call is the runtime's own, as before. */
   tree?: TreeRouteDeps & {
@@ -1256,7 +1260,13 @@ export class BotSessionDriver implements SessionDriver {
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
     // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount;
     // never throws: what can't be had is told once after the command).
-    if (name === "Bash") await this.#d.mounts?.before(this.#ctx.sessionId, this.#ctx.paths.scratch);
+    if (name === "Bash") {
+      await this.#d.mounts?.before(this.#ctx.sessionId, this.#ctx.paths.scratch);
+      // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
+      // runtime's per-command callback); for exactly this call's command text.
+      const command = (writtenInput as { command?: unknown } | null)?.command;
+      if (typeof command === "string" && callId !== "") await this.#d.mountWrites?.before({ session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal });
+    }
     // A command asking to leave the sandbox always reaches the approval check: the runtime handles a hook's ask
     // before its own allow rules and permission mode, and the check cards every such call. Seen on the input as
     // the plugins left it (a hook that strips the flag leaves a sandboxed call, which needs no card; one that
@@ -1318,6 +1328,12 @@ export class BotSessionDriver implements SessionDriver {
     const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined);
     // A computer whose live folder can't be had: said once per session, after the first command that ran here since.
     if (!remote && name === "Bash" && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
+    // Its write grants let go, and the changes through a live folder that were refused, said once.
+    if (!remote && name === "Bash" && this.#d.mountWrites !== undefined) {
+      const command = (input.tool_input as { command?: unknown } | null)?.command;
+      const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
+      if (refused !== undefined) lines.push(refused);
+    }
     const hint = lines.length > 0 ? lines.join("\n") : undefined;
     if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
     if (result === input.tool_response) return stop;
@@ -1352,6 +1368,11 @@ export class BotSessionDriver implements SessionDriver {
           const said = (raw as { error?: unknown }).error;
           const lines = input.tool_name === "Bash" ? [this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
           if (!remote && input.tool_name === "Bash" && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
+          if (!remote && input.tool_name === "Bash" && this.#d.mountWrites !== undefined) {
+            const command = (input.tool_input as { command?: unknown } | null)?.command;
+            const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
+            if (refused !== undefined) lines.push(refused);
+          }
           const hint = lines.length > 0 ? lines.join("\n") : undefined;
           return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
         }
@@ -2117,7 +2138,7 @@ export class BotSessionDriver implements SessionDriver {
     if (inc !== undefined) await this.#closeIncarnation(inc);
     await this.#sweepCopies(true);
     const session = this.#ctx.sessionId;
-    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#d.mounts?.close(session)]) {
+    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#d.mounts?.close(session), () => this.#d.mountWrites?.dropSession(session)]) {
       try {
         await step();
       } catch (err) {
