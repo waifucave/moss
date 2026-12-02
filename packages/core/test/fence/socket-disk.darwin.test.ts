@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { join } from "node:path";
 import { ATTACH_BUDGET_MS, SocketDisks, type Measure } from "../../src/fence/socket-disk/disks";
 import { hdiutilOps } from "../../src/fence/socket-disk/hdiutil";
+import { socketsFolder } from "../../src/fence/socket-disk/paths";
 import { writeRuntimeBotProfile } from "../helpers/runtime-profile";
 import { sandboxedBatch, type Step } from "./seatbelt-batch";
 
@@ -53,12 +54,12 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     } finally { server.stop(true); }
   }, 60_000);
 
-  // The profile a bot's command meets: the runtime's own Seatbelt rendering of the bot's settings at a level (the helper), with the disk's root appended to the write roots and named as the one Unix
+  // The profile a bot's command meets (the sockets folder named in allowWriteWithin, as the hook does when the settings deny it): the runtime's own Seatbelt rendering of the bot's settings at a level (the helper), with the disk's root appended to the write roots and named as the one Unix
   // socket root, as the hook hands it over (the fence's own `macFenceProfile` is not what a bot's shell runs under: its first version of this row measured that profile, whose home deny
   // closed the root, and so said nothing).
   const scratch = join(M, "scratch", "luna");
   mkdirSync(scratch, { recursive: true });
-  const profile = (level: "automatic" | "ask-risky", root: string): string => readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level, extraWrite: [root], unixSocketRoots: [root] }), "utf8");
+  const profile = (level: "automatic" | "ask-risky", root: string): string => readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level, extraWrite: [root], unixSocketRoots: [root], allowWriteWithin: [socketsFolder(M)] }), "utf8");
 
   for (const level of [{ name: "fully automatic (the home is a write root)", level: "automatic" as const }, { name: "a lower level (ask for risky actions)", level: "ask-risky" as const }]) {
     test(`${level.name}: a sandboxed command cannot detach, attach, rename or write what the disk stands on, and the disk is still mounted after`, async () => {
@@ -119,7 +120,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       expect((await ops.attached()).filter((e) => e.mountPoint.startsWith(M) || e.image.startsWith(M))).toEqual([]);
       expect(existsSync(join(M, "sockets"))).toBe(false);
       expect(existsSync(join(M, "socket-disks"))).toBe(false);
-      expect(readdirSync(M)).toEqual([]);
+      expect(readdirSync(M).filter((n) => n !== "scratch")).toEqual([]); // the bot\'s scratch folder is the profile helper\'s, not the disk\'s
     } finally {
       await ops.detach(strangerMp, true).catch(() => undefined);
     }
