@@ -1,0 +1,73 @@
+From: MOSS Windows lane <moss@example.com>
+Date: Wed, 2 Dec 2026 00:00:00 +0000
+Subject: [PATCH] acl stamp: a DELETE deny on the folders above a denied target
+
+---
+
+Upstream: anthropics/sandbox-runtime, tag v0.0.81 (c40cf14), after 0001-0009.
+Reason: a deny stamped on a file (or folder) the person's rules name, plus the delete-child deny on its parent, stops the sandbox account renaming or deleting
+the target itself; the folders further up keep the write root's inherited MODIFY, which includes DELETE, so a command could rename a folder ABOVE the target (taking
+the target with it) and a later command, on another pool account that carries no deny of its own on the moved object, could read it. `acl stamp` now also reads
+`denyDelete: [...]` from its stdin JSON: each existing folder named there carries the account's DELETE deny on the object alone (no inheritance: `SbAce::DenyDelete`,
+the entry the placeholder ancestors already use), held, refcounted and taken off like every other stamp of the holder. A path that isn't there is skipped; a stdin
+without the field is as before.
+Files: src/cli.rs (the input field, the one added target list, one parse test).
+
+diff --git a/src/cli.rs b/src/cli.rs
+index 2eb3dd3..9d031ad 100644
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -614,7 +614,7 @@ enum UserCmd {
+ 
+ #[derive(Subcommand)]
+ enum AclCmd {
+-    /// Read `{denyRead:[…], denyWrite:[…]}` from stdin and add an
++    /// Read `{denyRead:[…], denyWrite:[…], denyDelete:[…]}` from stdin and add an
+     /// additive `(D;OICI;mask;;;<sid>)` ACE for the sandbox user on
+     /// each target plus a `(D;OICI;FILE_DELETE_CHILD;;;<sid>)` on
+     /// the parent — NO PROTECTED rewrite, no SD snapshot.
+@@ -788,6 +788,11 @@ struct AclStampInput {
+     deny_read: Vec<String>,
+     #[serde(default)]
+     deny_write: Vec<String>,
++    /// MOSS patch 0010: folders that carry the sandbox user's DELETE deny on the object alone (`SbAce::DenyDelete`, no
++    /// inheritance): the folders above a denied target, so a rename of one of them (which takes the target with it) is
++    /// refused. A path that is not there is skipped, as any non-deny target is.
++    #[serde(default)]
++    deny_delete: Vec<String>,
+ }
+ 
+ #[derive(serde::Deserialize, Default)]
+@@ -2096,7 +2101,7 @@ fn run(cli: Cli, args: &[OsString]) -> anyhow::Result<()> {
+             let mut buf = String::new();
+             std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf).context("read stdin")?;
+             let input: AclStampInput = serde_json::from_str(&buf)
+-                .context("parse stdin JSON {denyRead:[…], denyWrite:[…]}")?;
++                .context("parse stdin JSON {denyRead:[…], denyWrite:[…], denyDelete:[…]}")?;
+             let ((at, witnesses, failed), report) =
+                 state_db::with_init_lock(holder, false, |db| {
+                     let at = canonicalize_ace_targets(
+@@ -2108,6 +2113,7 @@ fn run(cli: Cli, args: &[OsString]) -> anyhow::Result<()> {
+                                 &input.deny_write,
+                                 acl::SbAce::Deny(acl::DenyMask::WriteDeny),
+                             ),
++                            (&input.deny_delete, acl::SbAce::DenyDelete),
+                         ],
+                         &[],
+                     )?;
+@@ -4018,6 +4024,15 @@ mod tests {
+         assert!(plain.deny_read.is_empty() && plain.deny_write.is_empty());
+     }
+ 
++    #[test]
++    fn acl_stamp_input_takes_deny_delete_and_old_inputs_still_parse() {
++        let i: AclStampInput = serde_json::from_str(r#"{"denyRead":["C:\\a"],"denyWrite":[],"denyDelete":["C:\\p","C:\\p\\q"]}"#).unwrap();
++        assert_eq!(i.deny_read, [r"C:\a"]);
++        assert_eq!(i.deny_delete, [r"C:\p", r"C:\p\q"]);
++        let old: AclStampInput = serde_json::from_str(r#"{"denyRead":["C:\\a"],"denyWrite":["C:\\b"]}"#).unwrap();
++        assert!(old.deny_delete.is_empty() && old.deny_write == [r"C:\b"]);
++    }
++
+     /// `probe token` / `probe parent-access` parse only in a `test-hooks` build.
+     #[test]
+     fn profile_subcommands_parse() {

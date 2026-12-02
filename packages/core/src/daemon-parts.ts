@@ -38,7 +38,7 @@ import { currentUserSid } from "./platform/win-pipe";
 import { hostShellHeldFolders } from "./agents/bot-child";
 import { sweepPeerFolders } from "./computers/fenced-executor";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
-import { personReadRulesFromRules } from "./fence/win-read-rules";
+import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read-rules";
 import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
 import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
@@ -299,6 +299,9 @@ export interface DaemonAgentsInput {
   /** The tarball fetch for an adapter MOSS provides (agents/adapter): the pinned public fetch by default; a test build's
    *  own outside world through the same pinned fetch, as the plugins' npm downloads reach theirs. */
   adapterDownload?: AgentsOptions["adapterDownload"];
+  /** A coding session's trusted project's own Read deny rules (`win-project-rules.ts`) and the root they are anchored at, for a session
+   *  at `cwd`: held in its Windows shell beside the user's. */
+  projectDenyRules?: (cwd: string) => { root: string; rules: readonly string[] };
 }
 
 export type DaemonAgents = ReturnType<typeof createAgents>;
@@ -617,7 +620,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                     // A coding session (no bot) holds the person's Read deny rules in its shell, as the runtime's own sandbox does on macOS and
                     // Linux (`win-read-rules.ts`); read at each command, told once. A bot's child is a bot's: its source comes with the bots'.
                     ...(s.bot !== undefined ? {} : {
-                      personReadRules: () => personReadRulesFromRules(sdkDenyRules(input.mossHome), { cwd: s.root, home: input.userHome, sourceHome: sdkHomeFor(input.mossHome) }),
+                      personReadRules: () => {
+                        const user = personReadRulesFromRules(sdkDenyRules(input.mossHome), { cwd: s.root, home: input.userHome, sourceHome: sdkHomeFor(input.mossHome) });
+                        // A trusted project's own deny rules hold as they do on macOS and Linux (`win-project-rules.ts`), their paths anchored at the project.
+                        const project = a.projectDenyRules?.(s.root);
+                        return project === undefined || project.rules.length === 0 ? user : mergePersonReadRules(user, personReadRulesFromRules(project.rules, { cwd: s.root, home: input.userHome, sourceHome: project.root }));
+                      },
                       ...(input.notices === undefined ? {} : { onPersonReadRules: (n: { kind: string; text: string }) => { input.notices!.add({ kind: n.kind, text: n.text, where: { file: sdkSettingsPath(input.mossHome) } }); } }),
                     }),
                     // A background command: its end comes back as a note in the agent's session (it wakes it), and the

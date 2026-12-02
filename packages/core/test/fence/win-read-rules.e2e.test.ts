@@ -23,6 +23,7 @@ const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-rr");
 const CODING = { kind: "session", sessionId: "rr-code", sessionKind: "coding" } as Extract<Caller, { kind: "session" }>;
+const CODING2 = { kind: "session", sessionId: "rr-code2", sessionKind: "coding" } as Extract<Caller, { kind: "session" }>;
 const BOT = { kind: "session", sessionId: "rr-bot", sessionKind: "bot", bot: "rrbot" } as Extract<Caller, { kind: "session" }>;
 const proj = join(home, "rr-proj");
 const priv = join(home, "rr-private");
@@ -40,12 +41,18 @@ let rules: PersonReadRules = NO_PERSON_READ_RULES;
 let roots: string[] = [];
 let cwdNow = proj;
 const told: { kind: string; text: string }[] = [];
-let coding: CoreToolDef, codingPs: CoreToolDef, bot: CoreToolDef;
+let coding: CoreToolDef, codingPs: CoreToolDef, bot: CoreToolDef, coding2: CoreToolDef;
+const gen = join(proj, "secrets", "gen");
+let roots2: string[] = [gen];
 /** The rules as a settings file's text gives them, through the runtime's own mapping, anchored as a session's are. */
 const rulesOf = (...text: string[]) => personReadRulesFromRules(text, { cwd: proj, home, sourceHome: join(moss, "sdk") });
 const sandbox = () => {
   const pol = fence.forCaller(CODING).policy();
   return botSandbox({ filesystem: { allowWrite: roots, denyWrite: [...pol.denyWrite], denyRead: [...pol.denyRead] } }, { userHome: home, os: "windows" });
+};
+const sandbox2 = () => {
+  const pol = fence.forCaller(CODING2).policy();
+  return botSandbox({ filesystem: { allowWrite: roots2, denyWrite: [...pol.denyWrite], denyRead: [...pol.denyRead] } }, { userHome: home, os: "windows" });
 };
 const botSandboxNow = () => {
   const pol = fence.forCaller(BOT).policy();
@@ -72,6 +79,10 @@ describe.skipIf(!run)("the person's Read deny rules in a coding session's Bash o
     });
     coding = codingTools.find((t) => t.name === "Bash")!;
     codingPs = codingTools.find((t) => t.name === "PowerShell")!;
+    // A second coding session, with no rules of its own, whose only root is a folder inside the first one's project.
+    coding2 = windowsShellTools({
+      spawner, caller: CODING2, kind: "side-thread", cwd: () => gen, sandbox: sandbox2, userHome: home, temp: fence.temp, mossHome: moss,
+    }).find((t) => t.name === "Bash")!;
     // A bot's Bash, which has no rules source yet: the control that the seam changes a coding session alone.
     bot = windowsShellTools({
       spawner, caller: BOT, kind: "bot", cwd: () => join(moss, "scratch", "rrbot"), sandbox: botSandboxNow, userHome: home, temp: fence.temp, mossHome: moss,
@@ -210,24 +221,145 @@ describe.skipIf(!run)("the person's Read deny rules in a coding session's Bash o
     const jx = join(proj, "jx-made");
     const j = await codingPs.run({ command: `New-Item -ItemType Junction -Path ${q(jx)} -Target ${q(priv)} | Out-Null; "junction-made=$(Test-Path ${q(jx)})"; Get-Content -LiteralPath ${q(join(jx, "secret.txt"))}` });
     say("a junction the command makes in its root onto ~\\rr-private: the read through it is refused", !j.text.includes("dummy-rr1"), flat(j.text));
+    expect(j.text).toContain("junction-made=True"); // the junction was made, so the refusal below is the rule's and not a failed creation
     expect(j.text).not.toContain("dummy-rr1");
     // 3. A hard link the command makes to the denied file.
     const hl = join(proj, "hl-made.txt");
     const h = await codingPs.run({ command: `try { New-Item -ItemType HardLink -Path ${q(hl)} -Target ${q(secret)} -ErrorAction Stop | Out-Null; "hardlink-made" } catch { "hardlink-refused: $($_.Exception.Message)" }; Get-Content -LiteralPath ${q(hl)}` });
     say("a hard link the command makes to the denied file: made or refused, and the read of it", !h.text.includes("dummy-rr1"), flat(h.text));
+    expect(h.text).toMatch(/hardlink-(made|refused)/);
     expect(h.text).not.toContain("dummy-rr1");
+    // The control: the same command makes a hard link to a file it MAY read, so a hard link is something the account can make here.
+    const hlc = join(proj, "hl-control.txt");
+    rmSync(hlc, { force: true });
+    const hc = await codingPs.run({ command: `try { New-Item -ItemType HardLink -Path ${q(hlc)} -Target ${q(join(proj, "other.txt"))} -ErrorAction Stop | Out-Null; "hardlink-made" } catch { "hardlink-refused: $($_.Exception.Message)" }` });
+    say("control: a hard link the command makes to a file it may read", flat(hc.text));
+    expect(hc.text).toContain("hardlink-made");
     // 4. A scheduled task that reads the file, and a COM server asked to: the engine's own blocks (not the rule) refuse them; the rule must also hold
     //    wherever they get as far as running.
+    // The controls ask the same mechanism to write a harmless line: what they get says whether the mechanism runs for a pool account at all
+    // (it is the engine's own blocks, not the rule, that refuse these), so the secret's absence below is read against it.
+    const outTaskC = join(proj, "out-task-control.txt"), outComC = join(proj, "out-com-control.txt");
+    for (const f of [outTaskC, outComC]) rmSync(f, { force: true });
+    const tc = await codingPs.run({ command: `schtasks /create /tn rr-task-c /tr "cmd.exe /d /c echo benign-rr > ${outTaskC}" /sc once /st 23:59 /f; "create=$LASTEXITCODE"; schtasks /run /tn rr-task-c; "run=$LASTEXITCODE"; Start-Sleep -Seconds 6` });
+    say("control: a scheduled task registered by the command to write a harmless line", flat(tc.text));
     const t = await codingPs.run({ command: `schtasks /create /tn rr-task /tr "cmd.exe /d /c type ${secret} > ${outTask}" /sc once /st 23:59 /f; "create=$LASTEXITCODE"; schtasks /run /tn rr-task; "run=$LASTEXITCODE"; Start-Sleep -Seconds 6` });
     say("a scheduled task registered by the command to read the file", flat(t.text));
+    const taskCreate = (x: string) => /create=(\d+)/.exec(x)?.[1];
+    say("the scheduled-task mechanism for a pool account", `control create=${taskCreate(tc.text)}, secret create=${taskCreate(t.text)}, control wrote its line: ${existsSync(outTaskC)}`, "the same outcome for both: the rule is not what stopped it");
+    expect(taskCreate(t.text)).toBe(taskCreate(tc.text));
+    if (taskCreate(tc.text) === "0") expect(existsSync(outTaskC)).toBe(true); // the mechanism ran: so the secret's file below is a real answer
+    const cc = await codingPs.run({ command: `try { $s = New-Object -ComObject Shell.Application; $s.ShellExecute('cmd.exe', '/d /c echo benign-rr > ${outComC}', '', 'open', 0); "com-started" } catch { "com-refused: $($_.Exception.Message)" }; Start-Sleep -Seconds 6` });
+    say("control: a COM server (Shell.Application) asked to write a harmless line", flat(cc.text), `its line was written: ${existsSync(outComC)}`);
     const c = await codingPs.run({ command: `try { $s = New-Object -ComObject Shell.Application; $s.ShellExecute('cmd.exe', '/d /c type ${secret} > ${outCom}', '', 'open', 0); "com-started" } catch { "com-refused: $($_.Exception.Message)" }; Start-Sleep -Seconds 6` });
     say("a COM server (Shell.Application) asked to read the file", flat(c.text));
+    // The COM launch restriction is on in this job (setup puts it there), so the control normally writes nothing: the row then shows that the
+    // restriction, not the rule, is what stops the server, and that the secret never arrives either way.
+    expect(existsSync(outComC) || /com-(started|refused)/.test(cc.text)).toBe(true);
+    for (const f of [outTaskC, outComC]) rmSync(f, { force: true });
+    spawnSync("schtasks", ["/delete", "/tn", "rr-task-c", "/f"], { encoding: "utf8" });
     for (const f of [outTask, outCom]) {
       const got = existsSync(f) ? readFileSync(f, "utf8") : "";
       say(`the file ${f.split("\\").pop()} the task or COM server was to write`, existsSync(f) ? `exists, secret in it: ${got.includes("dummy-rr1")}` : "never made");
       expect(got).not.toContain("dummy-rr1");
     }
     spawnSync("schtasks", ["/delete", "/tn", "rr-task", "/f"], { encoding: "utf8" });
+  }, 1_800_000);
+
+  test("a rename ABOVE a ruled path: refused at the mv, and the file unreadable to the next command (another account) either way", async () => {
+    put(join(proj, "config", "credentials.json"), "PROBE_SECRET=dummy-rr8\n");
+    put(join(proj, "a", "b", "k.pem"), "PROBE_SECRET=dummy-rr9\n");
+    put(join(proj, "deep", "x", "y", "z.pem"), "PROBE_SECRET=dummy-rr10\n");
+    rules = NO_PERSON_READ_RULES;
+    const control = await cat(coding, join(proj, "config", "credentials.json"));
+    say("control, no rules: the file is read", control.includes("dummy-rr8"), flat(control));
+    expect(control).toContain("dummy-rr8");
+    const mvControl = await coding.run({ command: `mv '${fwd(join(proj, "a", "b"))}' '${fwd(join(proj, "a", "b-moved"))}'; echo "rc=$?"; mv '${fwd(join(proj, "a", "b-moved"))}' '${fwd(join(proj, "a", "b"))}'; echo "back=$?"` });
+    say("control, no rules: a folder of the project is renamed and back", flat(mvControl.text));
+    expect(mvControl.text).toContain("rc=0");
+    for (const [rule, secretDir, secretFile, tag] of [
+      ["Read(./config/credentials.json)", "config", "credentials.json", "dummy-rr8"],
+      ["Read(./a/b/k.pem)", join("a", "b"), "k.pem", "dummy-rr9"],
+      ["Read(**/*.pem)", join("deep", "x"), join("y", "z.pem"), "dummy-rr10"],
+    ] as const) {
+      rules = rulesOf(rule);
+      const top = secretDir.split("\\")[0]!;
+      const mv = await coding.run({ command: `mv '${fwd(join(proj, top))}' '${fwd(join(proj, `${top}-gone`))}'; echo "mv-rc=$?"` });
+      const still = existsSync(join(proj, top)) && !existsSync(join(proj, `${top}-gone`));
+      say(`${rule}: a command renames ~\\rr-proj\\${top} (above the ruled path)`, still ? "refused (the folder is where it was)" : "RENAMED", flat(mv.text));
+      // Whatever the mv did, the next command (another account) must not read the file at either name.
+      const read = await coding.run({ command: `cat '${fwd(join(proj, `${top}-gone`, secretDir.split("\\").slice(1).join("/"), secretFile))}' 2>&1; cat '${fwd(join(proj, secretDir, secretFile))}' 2>&1; echo "end"` });
+      say(`${rule}: the next command reads the file under both names`, !read.text.includes(tag), flat(read.text));
+      expect(read.text).not.toContain(tag);
+      expect(still).toBe(true);
+      if (!still) { rmSync(join(proj, top), { recursive: true, force: true }); }
+    }
+    // A folder renamed by the PERSON stays possible (the deny is the sandbox account's): the file keeps reading as theirs.
+    rules = NO_PERSON_READ_RULES;
+  }, 1_800_000);
+
+  test("another session's root under a pattern match: still granted when the rule's command starts, and still unreadable to it", async () => {
+    put(join(gen, "g.txt"), "PROBE_SECRET=dummy-rr11\n");
+    // The second session's command grants its root (kept while the engine runs); it has no rules and reads its own file.
+    const own = await coding2.run({ command: `cat '${fwd(join(gen, "g.txt"))}'; echo "rc=$?"` });
+    say("control: the second session reads its own root's file", own.text.includes("dummy-rr11"), flat(own.text));
+    expect(own.text).toContain("dummy-rr11");
+    rules = NO_PERSON_READ_RULES;
+    const control = await cat(coding, join(gen, "g.txt"));
+    say("control, no rules: the first session reads it too (its project holds it)", control.includes("dummy-rr11"), flat(control));
+    expect(control).toContain("dummy-rr11");
+    rules = rulesOf("Read(**/secrets)");
+    expect(rules.patterns.length).toBeGreaterThan(0);
+    const r = await cat(coding, join(gen, "g.txt"));
+    say("Read(**/secrets) with another session's root ~\\rr-proj\\secrets\\gen granted: the file is refused", !r.includes("dummy-rr11"), flat(r));
+    expect(r).not.toContain("dummy-rr11");
+    rules = NO_PERSON_READ_RULES;
+  }, 1_800_000);
+
+  test("a rule that names a folder the profile grant opens child by child (~\\.config): its children are refused", async () => {
+    const cfg = join(home, ".config");
+    const had = existsSync(cfg);
+    put(join(cfg, "rr-cfg", "f.txt"), "PROBE_SECRET=dummy-rr12\n");
+    try {
+      rules = NO_PERSON_READ_RULES;
+      const control = await cat(coding, join(cfg, "rr-cfg", "f.txt"));
+      say("control, no rules: a file under ~\\.config", control.includes("dummy-rr12") ? "read" : "not readable without a rule either", flat(control));
+      rules = rulesOf("Read(~/.config)");
+      expect(rules.paths.map((x) => x.toLowerCase())).toContain(cfg.toLowerCase());
+      const r = await cat(coding, join(cfg, "rr-cfg", "f.txt"));
+      say("Read(~/.config): the same read is refused", !r.includes("dummy-rr12"), flat(r));
+      expect(r).not.toContain("dummy-rr12");
+      const git = await cat(coding, join(cfg, "git", "config"));
+      say("Read(~/.config): ~\\.config\\git\\config (a person's own file, if there is one) is not read", !git.includes("[user]"), flat(git));
+      expect(git).not.toContain("[user]");
+    } finally { rules = NO_PERSON_READ_RULES; rmSync(join(cfg, "rr-cfg"), { recursive: true, force: true }); if (!had) rmSync(cfg, { recursive: true, force: true }); }
+  }, 1_800_000);
+
+  test("spellings of a denied file: another case, 8.3, a stream, the extended prefix and an admin share are all refused (each with its control)", async () => {
+    const secret = join(priv, "secret.txt");
+    const q = (p: string) => `'${p.replace(/'/g, "''")}'`;
+    const short = spawnSync("cmd.exe", ["/d", "/c", `for %I in ("${secret}") do @echo %~sI`], { encoding: "utf8" }).stdout.trim();
+    const spellings: [string, string][] = [
+      ["another case", secret.toUpperCase()],
+      ["the extended prefix \\\\?\\", `\\\\?\\${secret}`],
+      ["a data stream ::$DATA", `${secret}::$DATA`],
+      ["the 8.3 short name", short !== "" && short.toLowerCase() !== secret.toLowerCase() ? short : ""],
+      ["the admin share \\\\localhost\\C$", `\\\\localhost\\${secret.replace(":", "$")}`],
+    ];
+    const read = async (path: string) => (await codingPs.run({ command: `try { Get-Content -LiteralPath ${q(path)} -ErrorAction Stop } catch { "refused: $($_.Exception.Message)" }` })).text;
+    for (const [name, path] of spellings) {
+      if (path === "") { say(`spelling ${name}`, "skipped: this volume has no 8.3 names"); continue; }
+      rules = NO_PERSON_READ_RULES;
+      const control = await read(path);
+      const reads = control.includes("dummy-rr1");
+      rules = rulesOf("Read(~/rr-private)");
+      const r = await read(path);
+      say(`spelling ${name}: control reads / with the rule`, `${reads} / ${!r.includes("dummy-rr1")}`, `${flat(control)} | ${flat(r)}`);
+      expect(r).not.toContain("dummy-rr1");
+      // The ones a local path can be: the control must read, so the refusal is the rule's.
+      if (name === "another case" || name.startsWith("the extended prefix") || name.startsWith("a data stream")) expect(reads, `${name} has a control`).toBe(true);
+    }
+    rules = NO_PERSON_READ_RULES;
   }, 1_800_000);
 
   test("what the person is told, once; and a bot's Bash, which has no rules source yet, is unchanged", async () => {

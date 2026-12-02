@@ -67,8 +67,54 @@ export function personReadRulesFromRules(
   return { paths, patterns, unmapped };
 }
 
+/** Two sources' rules as one set (the user's settings and a trusted project's): each place or pattern once, every unmapped rule kept. */
+export function mergePersonReadRules(...sets: readonly PersonReadRules[]): PersonReadRules {
+  const paths: string[] = [], patterns: string[] = [], unmapped: { rule: string; why: PersonRuleWhy }[] = [];
+  const seen = new Set<string>();
+  for (const r of sets) {
+    for (const [list, into] of [[r.paths, paths], [r.patterns, patterns]] as const) {
+      for (const d of list) { const k = win32.normalize(d).toLowerCase(); if (seen.has(k)) continue; seen.add(k); into.push(d); }
+    }
+    for (const u of r.unmapped) if (!unmapped.some((x) => x.rule === u.rule && x.why === u.why)) unmapped.push(u);
+  }
+  if (paths.length + patterns.length > MAX_PERSON_READ_DENIES) {
+    const keep = [...paths, ...patterns].slice(0, MAX_PERSON_READ_DENIES), rest = [...paths, ...patterns].slice(MAX_PERSON_READ_DENIES);
+    for (const d of rest) unmapped.push({ rule: d, why: "too-many" });
+    return { paths: paths.filter((d) => keep.includes(d)), patterns: patterns.filter((d) => keep.includes(d)), unmapped };
+  }
+  return { paths, patterns, unmapped };
+}
+
 /** Every deny of the rules, as the run's one list. */
 export const personReadDenies = (r: PersonReadRules): string[] => [...r.paths, ...r.patterns];
+
+/** The most folders one command stamps a DELETE deny on above the places the rules hold (each is a DACL write); past it the command
+ *  is refused rather than left with a folder it could rename away. */
+export const MAX_PROTECTED_FOLDERS = 1500;
+
+const foldKey = (p: string): string => win32.normalize(p).replace(/[\\/]+$/, "").toLowerCase();
+const within = (p: string, root: string): boolean => { const a = foldKey(p), b = foldKey(root); return a === b || a.startsWith(`${b}\\`); };
+
+/** The folders a command must not be able to rename or delete: every folder from a write root down to the parent of a place the rules
+ *  hold (`held`: what exists of them now), the root included. A rename of one of them takes the held place with it, and the place's own
+ *  deny (the pool account's alone) would not follow it to a later command on another account; the root's inherited MODIFY includes
+ *  DELETE, so only a DELETE deny on each folder closes it (srt-win `acl stamp` `denyDelete`). A held place outside every root is not
+ *  writable to the shell and needs none. Parents first, each once. */
+export function foldersAboveHeld(held: readonly string[], roots: readonly string[]): string[] {
+  const out = new Map<string, string>();
+  for (const h of held) {
+    for (const r of roots) {
+      if (!within(h, r) || foldKey(h) === foldKey(r)) continue;
+      const chain: string[] = [];
+      for (let d = win32.dirname(win32.normalize(h)); within(d, r); d = win32.dirname(d)) {
+        chain.push(d);
+        if (foldKey(d) === foldKey(r) || win32.dirname(d) === d) break;
+      }
+      for (const d of chain.reverse()) if (!out.has(foldKey(d))) out.set(foldKey(d), d);
+    }
+  }
+  return [...out.values()];
+}
 
 /** What the person is told of their rules in this shell, or null when there is nothing to say: said once per distinct
  *  set (`told`), whatever the number of commands. */
@@ -85,7 +131,8 @@ export function personReadRulesNotice(r: PersonReadRules, told: Set<string>): { 
     "too-many": `only the first ${MAX_PERSON_READ_DENIES} denies are held in one command`,
   };
   const parts = [`Your Read deny rules hold in a coding session's shell on this computer: ${r.paths.length} place(s) and ${r.patterns.length} pattern(s).`];
-  if (r.patterns.length > 0) parts.push("A pattern covers the files that exist when a command starts; a file a command makes later is not held until the next command.");
+  if (r.patterns.some((p) => win32.normalize(p).split("\\").includes("**"))) parts.push("A `**` pattern covers the files that exist when a command starts: a file made while a command runs stays readable to that command until it ends (a background command's own too), and is held from the next command.");
+  else if (r.patterns.length > 0) parts.push("A pattern covers the files that exist when a command starts and those that appear in its folders while it runs.");
   if (r.unmapped.length > 0) parts.push(`Not held in the shell: ${r.unmapped.slice(0, 5).map((u) => `${u.rule} (${reason[u.why]})`).join("; ")}${r.unmapped.length > 5 ? ` and ${r.unmapped.length - 5} more` : ""}. The file tools still follow them.`);
   return { kind: "read-rules-shell", text: parts.join(" ") };
 }
