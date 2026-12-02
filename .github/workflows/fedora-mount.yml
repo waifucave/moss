@@ -233,7 +233,7 @@ jobs:
             sudo useradd -m probe; sudo useradd -m -d /home/mosslink -s /bin/bash mosslink
             echo "[atomic] homes: probe=$(getent passwd probe | cut -d: -f6) real=$(readlink -f /home/probe); mosslink=$(getent passwd mosslink | cut -d: -f6) real=$(readlink -f /home/mosslink) label=$(ls -dZ /var/home/mosslink | cut -d" " -f1)"
             sudo install -m 0755 -d /tmp/rows && sudo install -m 0644 /tmp/fedora-check.sh /tmp/linked-home-rows.sh /tmp/mini-holder.py /tmp/rows/
-            echo "$MM" > /tmp/rows/mm'
+            echo "$MM" | sudo tee /tmp/rows/mm >/dev/null'
           rc=0
           t0=$($S core@127.0.0.1 'date +%s')
           $S core@127.0.0.1 'sudo -u probe -H bash /tmp/rows/fedora-check.sh "$(cat /tmp/rows/mm)" /tmp/rows/mini-holder.py' | tee "$RUNNER_TEMP/atomic1.txt" || rc=1
