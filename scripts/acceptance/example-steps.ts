@@ -103,6 +103,8 @@ export const treeDocs = async (cdp: Cdp) => (await cdp.documents()).filter((d) =
 /** The window's own sidebar's items: the stock sidebar is beside every tab, Alpha's too (Bots doesn't offer a bot the sidebar). */
 export const SIDEBAR_ITEMS = ".cl-sidebar button, .cl-sidebar a, .cl-sidebar [role=link]";
 export const layerDocs = async (cdp: Cdp, id: string) => (await cdp.documents()).filter((d) => d.url.startsWith(`moss-plugin://${id}/`));
+/** True when NO frame of the plugin's layer is drawn: none listed and none that failed to answer (a silent frame is not known to be gone). */
+export const layerGone = (cdp: Cdp, id: string) => cdp.absent((u) => u.startsWith(`moss-plugin://${id}/`));
 export const frames = async (cdp: Cdp) => (await cdp.documents()).map((d) => `${d.url.slice(0, 50)}: ${d.text.replace(/\s+/g, " ").slice(0, 80)}`).join(" || ");
 
 async function clickIn(cdp: Cdp, what: string, docs: () => Promise<{ session: string }[]>, selector: string, text?: string, ms = 20_000): Promise<void> {
@@ -486,7 +488,7 @@ async function notesSteps(ctx: ExampleCtx, session: string): Promise<string> {
   await openDetail(cdp, "Notes");
   await clickTree(cdp, "Turn off", "button", "Turn off");
   await until(`${id} off`, 20_000, async () => ((await stateOf(rpc, id)) === "off" ? true : undefined));
-  await until("its frames out of the window", 20_000, async () => ((await layerDocs(cdp, id)).length === 0 ? true : undefined), () => frames(cdp));
+  await until("its frames out of the window", 20_000, async () => ((await layerGone(cdp, id)) ? true : undefined), () => frames(cdp));
   await until("its layer's connection closed", 15_000, async () => ((ctx.appLog().match(new RegExp(`layers: ${id}'s layer connection closed`, "g")) ?? []).length > closedBefore ? true : undefined));
   await clickTree(cdp, "Remove…", "button", "Remove");
   const removal = await ctx.pressCard(`${id}'s removal card`, (c) => c.kind === "change" && c.change === "plugin-remove");

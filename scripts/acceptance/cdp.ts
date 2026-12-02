@@ -32,6 +32,17 @@ export const CLIPPED_AWAY_JS = `const clippedAway = (el, x, y) => {
   return false;
 };`;
 
+/** What a log line may say of an address: its scheme and, when it has one, its host (`moss-sealed://card`), never a path, a query, a fragment or
+ *  a `user@`. Any shape that has no host (`about:blank`, `data:…`, `blob:…`, `view-source:…`) prints its scheme alone; anything else prints `?`. */
+export function hostOf(url: string): string {
+  const m = /^([A-Za-z][A-Za-z0-9+.-]*:)(?:\/\/([^/?#]*))?/s.exec(url);
+  if (m === null) return "?";
+  const authority = m[2];
+  if (authority === undefined) return m[1]!;
+  const host = authority.slice(authority.lastIndexOf("@") + 1);
+  return `${m[1]}//${host.slice(0, 80)}`;
+}
+
 export class Cdp {
   private seq = 0;
   private readonly pending = new Map<number, Pending>();
@@ -136,12 +147,17 @@ export class Cdp {
   /** How long `documents()` waits for one frame to answer before it goes on without it (a seam for the stand-in test). */
   frameAnswerMs = scaled(8_000);
 
+  /** The frames the LAST `documents()` left out because they did not answer in time (the frame's address as the target list has it: for a check
+   *  here, never printed). A frame that is silent is not known to be gone: a check that something is NOT drawn must not pass over one (`absent`). */
+  silent: { session: string; type: string; url: string }[] = [];
+
   /** Every attached document: its session, URL now, and title. The frames are asked all at once and each is given `frameAnswerMs`: a page that
    *  cannot answer (a throttled or still-loading window) used to hold the whole listing for a command's full wait (60 s on a runner), so the page
    *  that was drawn and ready was not seen in time (step 61, runs 46809233808 and 46836715443). A frame that did not answer is named (its kind and
-   *  address up to the host: never a token) and left out of that listing. */
+   *  address up to the host: never a token) and left out of the listing, and kept in `silent`. */
   async documents(): Promise<{ session: string; url: string; text: string }[]> {
     const asked = [...this.frames.values()].filter((f) => f.type === "page" || f.type === "iframe" || f.type === "webview");
+    const silent: { session: string; type: string; url: string }[] = [];
     const answers = await Promise.all(asked.map(async (f) => {
       const slow = Symbol("slow");
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -151,14 +167,23 @@ export class Cdp {
           new Promise<typeof slow>((r) => { timer = setTimeout(() => r(slow), this.frameAnswerMs); }),
         ]);
         if (v === slow) {
-          console.error(`cdp: a ${f.type} (${f.url.replace(/^([a-z-]+:\/\/[^/?#]*).*$/, "$1")}) did not answer in ${Math.round(this.frameAnswerMs / 1000)} s; the listing goes on without it`);
+          silent.push({ session: f.session, type: f.type, url: f.url });
+          console.error(`cdp: a ${f.type} (${hostOf(f.url)}) did not answer in ${Math.round(this.frameAnswerMs / 1000)} s; the listing goes on without it`);
           return undefined;
         }
         const o = JSON.parse(v as string) as { u: string; t: string };
         return { session: f.session, url: o.u, text: o.t };
       } catch { return undefined; /* a frame that is gone */ } finally { if (timer !== undefined) clearTimeout(timer); }
     }));
+    this.silent = silent;
     return answers.filter((x): x is { session: string; url: string; text: string } => x !== undefined);
+  }
+
+  /** Whether NO document whose address `match` takes is drawn: none listed, and none silent in the last listing (a frame that did not answer may
+   *  well be the one looked for, so it is not "gone": the check says no, and a caller that polls looks again). */
+  async absent(match: (url: string) => boolean): Promise<boolean> {
+    const listed = await this.documents();
+    return !listed.some((d) => match(d.url)) && !this.silent.some((f) => match(f.url));
   }
 
   /** Waits until `probe` is truthy for some document, polling; the document that satisfied it. */

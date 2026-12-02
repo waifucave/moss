@@ -1343,7 +1343,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // nothing is confirmed before the press on the card.
       const ageCard = await ctx.pressCard!("the age card", (c) => c.kind === "change" && c.change === "plugin-confirm-adult");
       await until("plugin.list adultConfirmed true", 20_000, async () => ((await adultOf()) ? true : undefined));
-      await until("the adult section gone", 15_000, async () => ((await treeText(cdp)).includes("I am 18 or older") ? undefined : true), () => dumpFrames(cdp));
+      await until("the adult section gone", 15_000, async () => (((await treeText(cdp)).includes("I am 18 or older") || cdp.silent.some((f) => f.url.startsWith("moss-plugin://moss/") || f.url.startsWith("moss-plugin://alpha"))) ? undefined : true), () => dumpFrames(cdp));
       said.push(`adult: ${adultId} (adult:true, OK card ${adultCard}) showed the confirm until "I am 18 or older" was pressed and its sealed card ${ageCard} answered (plugin.list adultConfirmed true)`);
       await clickScrolled("Remove…", "button", "Remove");
       await ctx.pressCard!("its removal card", (c) => c.kind === "change" && c.change === "plugin-remove" && (c.pluginId === undefined || c.pluginId === adultId));
@@ -1522,7 +1522,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await clickText("Open Acceptance UI", `button[aria-label=${JSON.stringify("Open Acceptance UI")}]`, undefined);
       await clickText("Turn off", "button", "Turn off");
       await until(`${id} off`, 20_000, async () => ((await stateOf()) === "off" ? true : undefined));
-      await until("its frames out of the window", 20_000, async () => ((await layerDocs()).length === 0 ? true : undefined), () => dumpFrames(cdp));
+      await until("its frames out of the window", 20_000, async () => ((await cdp.absent((u) => u.startsWith(`moss-plugin://${id}/`))) ? true : undefined), () => dumpFrames(cdp));
       await until("its layer's connection closed", 15_000, async () => (ctx.appLog().includes(`layers: ${id}'s layer connection closed`) ? true : undefined));
       summary13 = `${keyed}; ${id} installed from its folder as it is (a TSX client, no react shipped; built by the registry at load), OK'd on its card ${ok}, its page (opened from its sidebar button) in ${frames} frame(s) of its own layer, answered by the core; Turn off in the Plugins page: off, no frame of its layer left, and main closed its layer's connection`;
     } finally {

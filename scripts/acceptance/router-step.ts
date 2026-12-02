@@ -19,6 +19,7 @@ export async function routerStep(ctx: ExampleCtx): Promise<string> {
   const { rpc, cdp } = ctx;
   const lines: string[] = [];
   const logHas = (re: RegExp) => ctx.appLog().split("\n").some((l) => re.test(l));
+  const ownGone = (id: string) => cdp.absent((u) => u.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/own`));
   const ownPage = async (id: string) => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/own`));
   const stateOf = async () => (await rpc.request<{ plugin?: { state?: string } }>("plugin.get", { id: ID }).catch(() => undefined))?.plugin?.state;
   try {
@@ -34,7 +35,7 @@ export async function routerStep(ctx: ExampleCtx): Promise<string> {
     // 2. Visible but not focused: the island takes it, and the strip lets go.
     front(false);
     await until("the router moving the OK card to the island", 20_000, () => (logHas(placed(ok.id, "island from strip")) ? true : undefined));
-    await until("the window's strip letting go of the OK card", 20_000, async () => ((await ownPage(ok.id)) ? undefined : true));
+    await until("the window's strip letting go of the OK card", 20_000, async () => ((await ownGone(ok.id)) ? true : undefined));
     lines.push("the window visible but not focused: the router moved it to the island and the strip let go");
     // 3. Focused again: back in the strip, and its Approve there is taken.
     front(true);
