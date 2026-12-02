@@ -112,6 +112,14 @@ test("permissionMode is set from the policy for every mode × policy cell", () =
   }
 });
 
+test("the session's other working directories are the runtime's additionalDirectories (its file tools at accept edits write freely in the cwd and these, the shell's roots), and none without them", () => {
+  const o = buildMossOptions(optionsInput({ mode: "code", policy: "accept-edits", extraDirs: ["/work/a", "/work/b"] }));
+  expect(o.permissionMode).toBe("acceptEdits");
+  expect(o.additionalDirectories).toEqual(["/work/a", "/work/b"]);
+  expect("additionalDirectories" in buildMossOptions(optionsInput({ mode: "code", policy: "accept-edits" }))).toBe(false);
+  expect("additionalDirectories" in buildMossOptions(optionsInput({ mode: "code", policy: "accept-edits", extraDirs: [] }))).toBe(false);
+});
+
 test("bypass is the only cell that sets allowDangerouslySkipPermissions", () => {
   // `bypassPermissions` cannot be selected without it — startup refuses otherwise (surface map §5.2).
   for (const mode of MODES) {

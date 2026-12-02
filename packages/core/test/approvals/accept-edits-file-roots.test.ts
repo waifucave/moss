@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card, Level, Os } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
-import { botApprovalCheck, runsLaterPlace } from "../../src/approvals/bot-check";
+import { botApprovalCheck, botPathsJudge, runsLaterPlace } from "../../src/approvals/bot-check";
 import { pathsClass, pathsClassOnDisk } from "../../src/approvals/ordinary-paths";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
@@ -20,7 +20,7 @@ const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const os: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
 
-function world(level: Level, grant?: (places: Record<string, string>) => string[]) {
+function world(level: Level, grant?: (places: Record<string, string>) => string[], kind: "bot" | "side-thread" = "bot") {
   const user = realpathSync(mkdtempSync(join(tmpdir(), "accept-edits-roots-")));
   temps.push(user);
   const outside = realpathSync(mkdtempSync(join(tmpdir(), "accept-edits-elsewhere-")));
@@ -34,7 +34,7 @@ function world(level: Level, grant?: (places: Record<string, string>) => string[
   for (const d of [scratch, places.documents, places.projects, places.appSupport, places.dotConfig, places.elsewhere]) mkdirSync(d, { recursive: true });
   writeFileSync(join(places.documents, "notes.md"), "ordinary");
   const ctx = {
-    botId: "luna", sessionId: "s1", computer: "Studio", level, paths: { scratch, root: join(moss, "bots", "luna") },
+    botId: "luna", sessionId: "s1", kind, computer: "Studio", level, paths: { scratch, root: join(moss, "bots", "luna") },
     caller: { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" },
   } as unknown as BotSessionContext;
   const fence = new MossFence({ home: user, mossHome: moss, temp: join(user, "tmp") });
@@ -52,12 +52,14 @@ function world(level: Level, grant?: (places: Record<string, string>) => string[
     void broker.answer(e.card.id, { optionId: "deny", hash: e.card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(e.card.id)!, input: "click", at: 1 } }, { role: "app" });
   });
   const classOf = (paths: readonly string[]) => pathsClassOnDisk(paths, { home: user, os, mossHome: moss, pathFolders });
-  const check = botApprovalCheck(broker, {
+  const checkOpts = {
     localComputer: "Studio", home: user, levelOf: () => level, shellRoots: () => sandboxOf().filesystem?.allowWrite ?? [],
-    runsLater: (_c, path) => runsLaterPlace(path, sandboxOf().filesystem?.denyWrite ?? [], { os, userHome: user, mossHome: moss }, classOf),
-  })(ctx, () => "user");
+    runsLater: (_c: unknown, path: string) => runsLaterPlace(path, sandboxOf().filesystem?.denyWrite ?? [], { os, userHome: user, mossHome: moss }, classOf),
+  };
+  const check = botApprovalCheck(broker, checkOpts)(ctx, () => "user");
+  const judge = botPathsJudge(broker, checkOpts)(ctx, () => "user");
   const call = (tool: string, input: Record<string, unknown>) => check(tool, input, { signal: new AbortController().signal, toolUseID: "t1", requestId: "r1" } as never);
-  return { user, places, scratch, call, cards, reviews };
+  return { user, places, scratch, call, cards, reviews, judge };
 }
 
 const write = (path: string) => ["Write", { file_path: path, content: "x" }] as const;
@@ -115,5 +117,34 @@ describe("at accept edits a bot's Write and Edit are tied to its shell's folders
     expect(d?.behavior).toBe("deny");
     expect((d as { message: string }).message).toContain("run or apply later outside any sandbox");
     expect(w.cards).toEqual([]);
+  });
+});
+
+// Every caller of the bot check: the daemon builds ONE check with `shellRoots` from the session's own drawn sandbox for every kind of bot-side session (a bot's conversation, a side thread, a routine's
+// thread; the runtime's in-process agents and a bot's child run under the driver's same `canUseTool`); the only other constructions of it are tests. A row per session kind.
+describe("every kind of bot-side session is tied the same way", () => {
+  for (const kind of ["bot", "side-thread"] as const) {
+    test(`a ${kind} session: inside its shell's folders runs, outside asks on a card`, async () => {
+      const w = world("accept-edits", undefined, kind);
+      expect((await w.call(...write(join(w.places.documents, "notes.md"))))?.behavior).toBe("allow");
+      expect(w.cards.length).toBe(0);
+      expect((await w.call(...write(join(w.places.dotConfig, "c.toml"))))?.behavior).toBe("deny");
+      expect(w.cards.length).toBe(1);
+    });
+  }
+});
+
+// A core tool of a bot's with a path that is a write or a removal: the folder tree's transfer (a bot's file moved or copied between computers). It is judged by botPathsJudge, built in the daemon with the SAME
+// options (so the same shellRoots) as the bot's file tools: each landing path is judged as the bot's Write of it, so the rule above applies. The agent tools (Agent, SendMessage, ListAgents, TaskStop) name no file.
+describe("a transfer's landing is tied the same way", () => {
+  test("a path inside the shell's folders lands with no card; one outside asks on the small card", async () => {
+    const w = world("accept-edits");
+    await w.judge({ effect: "write", paths: [join(w.places.documents, "a.txt")], command: "mount copy", top: true });
+    expect(w.cards.length).toBe(0);
+    await expect(w.judge({ effect: "write", paths: [join(w.places.dotConfig, "c.toml")], command: "mount copy", top: true })).rejects.toThrow();
+    expect(w.cards.length).toBe(1);
+    expect(w.cards[0]!.fields.detail).toBeUndefined();
+    await expect(w.judge({ effect: "delete", paths: [join(w.places.homeFile)], command: "mount move", top: true })).rejects.toThrow();
+    expect(w.cards.length).toBe(2);
   });
 });

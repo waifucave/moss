@@ -1441,8 +1441,9 @@ export class AgentManager {
     // A built-in tool the in-process backend can't classify: a card every time, for every agent (never "other").
     const alwaysCard = ask.toolKind === UNCLASSIFIED_TOOL_KIND || (e.bot !== undefined && effect === "execute" && !this.#childCommandsHeld(e));
     // At accept edits a coding session's file edit is free only where its sandbox writes (the owner's ruling, 2026-12-01):
-    // a path outside those folders asks on a card (the broker, `outsideWriteRoots`). A bot's agent keeps what it had.
-    const outsideRoots = effect === "edit" && !unlisted && ask.paths.length > 0 && e.bot === undefined && this.#levelOf(e) === "accept-edits" && !this.#insideWriteRoots(e, ask.paths);
+    // a path outside those folders asks on a card (the broker, `outsideWriteRoots`). A bot's OWN coding agent is judged the same way,
+    // against its sandbox's write folders (`writable`: its policy's, or its root), as the owner's "tie them" ruling reaches it too.
+    const outsideRoots = effect === "edit" && !unlisted && ask.paths.length > 0 && this.#levelOf(e) === "accept-edits" && !this.#insideWriteRoots(e, ask.paths);
     const req: ApprovalRequest & { pathsUnresolved?: boolean; pathsUnlisted?: boolean; cardAlways?: boolean; outsideWriteRoots?: boolean } = {
       ...(unlisted ? { pathsUnresolved: true, pathsUnlisted: true } : {}),
       ...(outsideRoots ? { outsideWriteRoots: true } : {}),
