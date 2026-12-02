@@ -4,8 +4,9 @@
 //   * a holder: one bubblewrap with its own user and network namespaces (`--unshare-user --unshare-net`: bubblewrap brings `lo`
 //     up in it, and there is no other interface), running a shell that writes its own pid and waits. The holder lives as long
 //     as the session's driver (`--die-with-parent` ends it with the engine);
-//   * descriptors of the holder's two namespaces (`/proc/<pid>/ns/user`, `…/net`), kept open for the session, so the namespaces
-//     outlive the holder's process and no pid can be reused under them;
+//   * descriptors of the holder's network namespace and of the user namespace that OWNS it (the kernel's NS_GET_USERNS: bubblewrap's
+//     shell is one user namespace below the owner, and joining a network namespace needs rights in its owner), kept open for the
+//     session, so the namespaces outlive the holder's process and no pid can be reused under them;
 //   * the settings the session's runtime gets: an OUTER launcher stage (`nsenter` joins the two namespaces before bubblewrap) and
 //     `launcher.networkNamespace: "joined"`, which makes the runtime leave out its own `--unshare-net` and refuse any command
 //     whose shell is not in a namespace other than the engine's with `lo` alone (agent runtime, `joinedNetworkCheck`).
@@ -13,6 +14,7 @@
 // session and none of the host's (a model server, a database on the person's localhost: see docs/local-ports.md for the way to
 // them), and nothing leaves the machine from it. A system without bubblewrap, `nsenter` or user namespaces gets nothing here
 // (`undefined`), and its commands keep a namespace each, as before.
+import { dlopen, FFIType } from "bun:ffi";
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,11 +80,24 @@ function realHolder(bwrap: string, dir: string, timeoutMs: number): HolderProces
   };
 }
 
+/** The user namespace that OWNS a network namespace, as a new descriptor (`ioctl(fd, NS_GET_USERNS)`): joining a network namespace needs
+ *  CAP_SYS_ADMIN in its owner, and bubblewrap's shell runs one nested user namespace below the owner, so the shell's own is no use. */
+function ownerUserNamespace(netFd: number): number {
+  let lib: { symbols: { ioctl(fd: number, request: bigint, arg: number): number } } | undefined;
+  for (const name of ["libc.so.6", "libc.musl-x86_64.so.1", "libc.musl-aarch64.so.1"]) {
+    try { lib = dlopen(name, { ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.i32], returns: FFIType.i32 } }); break; } catch { /* the next name */ }
+  }
+  if (lib === undefined) throw new Error("no libc to ask the kernel for a namespace's owner");
+  const fd = lib.symbols.ioctl(netFd, 0xb701n, 0);
+  if (fd < 0) throw new Error("the kernel gave no owner for the holder's network namespace");
+  return fd;
+}
+
 function realNamespaces(pid: number): { user: number; net: number; name: string } {
-  const user = openSync(`/proc/${pid}/ns/user`, "r");
-  let net: number;
-  try { net = openSync(`/proc/${pid}/ns/net`, "r"); } catch (e) { closeSync(user); throw e; }
-  return { user, net, name: readlinkSync(`/proc/${pid}/ns/net`) };
+  const net = openSync(`/proc/${pid}/ns/net`, "r");
+  try {
+    return { user: ownerUserNamespace(net), net, name: readlinkSync(`/proc/${pid}/ns/net`) };
+  } catch (e) { closeSync(net); throw e; }
 }
 
 /** The sessions' namespaces, one each, made at the session's first open and ended with it. */
