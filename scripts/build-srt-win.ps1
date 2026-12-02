@@ -57,6 +57,7 @@ $PinnedPatches = @{
   "0005-cwd-unusable-is-not-a-mapped-drive.patch" = "251bb4f8f1279b9a99421e601a7f45a45ffc1467f7c673bddef640ba7185af8b"
   "0006-no-placeholder-folders-in-the-profile.patch" = "7c9140ed46f103e80865c1dcef18f001833652e215fc0d31768c880ceeb079bf"
   "0007-one-holder-several-accounts.patch" = "54223db0194fe3e61e5452c75141401bbede2c35810ed68cd240171b5c1e423c"
+  "0008-profile-grant-refresh-children.patch" = "fca57f31ad5b3b79bd38d84f4c8918f0dc3cf85fbaf4837289d9d1f70b285b40"
   "0009-unrecorded-holds-count-for-every-account.patch" = "37a56d6f683e6cafb0984ecc41d2fecd7b96bc26d5894d55e9e3d29415a5a494"
 }
 
@@ -82,8 +83,8 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/state_db.rs",
   "vendor/srt-win-src/tests/persistent_grant_access_check.rs"
 )
-$ExpectedPatchAdded = 1410
-$ExpectedPatchDeleted = 108
+$ExpectedPatchAdded = 2112
+$ExpectedPatchDeleted = 111
 
 function Check-Tools {
   foreach ($t in @("git", "cargo") ) {

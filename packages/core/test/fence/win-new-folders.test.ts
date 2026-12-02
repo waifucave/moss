@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
-import { lateDeniesUnder, winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
+import { holdAccountHere, holdReadsForRefresh, lateDeniesUnder, winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
 import { diskChildrenFs, NEW_FOLDER_TRIES, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "../../src/fence/win-new-folders";
 import { formatInstallMarker, poolLockPath, type LeaseStore } from "../../src/fence/win-sandbox";
 
@@ -235,6 +235,54 @@ describe("the Windows spawner: srt-win's refresh only when something is new, and
     m.held.delete(other);
     await m.run();
     expect(m.refreshes().map((a) => a[a.length - 1])).toEqual([join(m.home, ".gradle")]);
+  });
+
+  // Lane WA's session affinity (the Windows reviewer's conditions for whichever branch merges second): a session keeps its
+  // account between commands, its lock held by THIS engine while idle. A stand-in "bound, idle" lease: account 2's lock
+  // held, marked as this process's own (`holdAccountHere`), its denies registered (`holdReadsForRefresh`).
+  test("an idle binding of THIS engine: its account's lock is not another engine's, and the refresh goes on", async () => {
+    const m = machine({ code: 0, stdout: "{}" });
+    await m.run();
+    const lock = poolLockPath(m.leasesDir, "moss-sb-aaaaaa-2");
+    m.held.add(lock);
+    const letGo = holdAccountHere(m.leasesDir, "moss-sb-aaaaaa-2");
+    try {
+      mkdirSync(join(m.home, ".m2"));
+      await m.run();
+      expect(m.refreshes().map((a) => a[a.length - 1])).toEqual([join(m.home, ".m2")]);
+    } finally { letGo(); m.held.delete(lock); }
+  });
+
+  test("an idle binding's denies inside the new folder are stamped before the allow; a stamp that can't be made grants nothing", async () => {
+    const m = machine({ code: 0, stdout: "{}" });
+    await m.run();
+    const order: string[] = [];
+    const fresh = join(m.home, "newproj");
+    const secret = join(fresh, "id_key.pem");
+    const disk = new Set([fresh, secret]);
+    let allow = false;
+    const stamped: string[][] = [];
+    const winSecret = secret.replaceAll("/", "\\");
+    const release = holdReadsForRefresh({
+      denyRead: [secret],
+      walk: { exists: (p) => disk.has(p), isDir: (p) => p === fresh, list: (d) => (d === fresh ? ["id_key.pem"] : []) },
+      lateStamped: new Set(),
+      stamp: async (paths) => { stamped.push([...paths]); order.push(`stamp ${m.execs.length}`); return allow; },
+    });
+    try {
+      mkdirSync(fresh);
+      await m.run();
+      // The stamp couldn't be made: nothing granted, the name still owed.
+      expect(stamped).toEqual([[winSecret]]);
+      expect(m.refreshes()).toHaveLength(0);
+      allow = true;
+      await m.run();
+      expect(stamped).toEqual([[winSecret], [winSecret]]);
+      const refreshAt = m.execs.findIndex((a) => a.includes("--refresh-children"));
+      expect(refreshAt).toBeGreaterThanOrEqual(0);
+      // The second stamp came before the refresh was asked for.
+      expect(Number(order[1]!.split(" ")[1])).toBeLessThanOrEqual(refreshAt);
+    } finally { release(); }
   });
 
   test("something new only in MOSS's own home: no refresh (its folders are each caller's own, never granted by one)", async () => {
