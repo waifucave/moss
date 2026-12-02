@@ -49,8 +49,14 @@ row(peer.id !== null && check(peer.id).ok === true, "host.ready from that host i
 const ex = mkdtempSync(join(tmpdir(), "ai-extract-")); spawnSync(appimage, ["--appimage-extract"], { cwd: ex, stdio: "ignore" });
 const xmain = join(ex, "squashfs-root", "moss-code");
 const copy = join(scratch, "moss-code-copy"); copyFileSync(xmain, copy);
-const cp = await peerOf(copy, () => true, { APPIMAGE: appimage });
-row(cp.id !== null && !cp.id.includes(MOUNT_MARK) && check(cp.id).ok === false, "a copy of the program outside the mount, with APPIMAGE set, is refused", JSON.stringify(cp.id));
+/** A refusal row must tell "no answer" from "refused": the peer's id is read again (up to 3 starts, each bounded by `peerOf`'s own 30 s) when a start gave none (a program that ended before its id could be read), and a row that still has none FAILS saying so. */
+const verdictOf = async (exe: string, env: Record<string, string>): Promise<{ id: string | null; tries: number }> => {
+  for (let tries = 1; tries <= 3; tries++) { const r = await peerOf(exe, () => true, env); if (r.id !== null) return { id: r.id, tries }; }
+  return { id: null, tries: 3 };
+};
+const cp = await verdictOf(copy, { APPIMAGE: appimage });
+if (cp.id === null) row(false, "a copy of the program outside the mount, with APPIMAGE set, is refused", `no answer: its image id could not be read in ${cp.tries} starts of up to 30 s each (the process ended or never showed one), so there is no verdict to call a refusal`);
+else row(!cp.id.includes(MOUNT_MARK) && check(cp.id).ok === false, "a copy of the program outside the mount, with APPIMAGE set, is refused", JSON.stringify(cp.id) + (cp.tries > 1 ? ` (read at start ${cp.tries})` : ""));
 const xp = await peerOf(xmain);
 console.log("extracted run (no FUSE): peer image id", JSON.stringify(xp.id), "verdict", JSON.stringify(xp.id === null ? null : check(xp.id)));
 row(xp.id !== null && check(xp.id).ok === false, "the extracted program is refused (nothing ties it to the file by identity)");
