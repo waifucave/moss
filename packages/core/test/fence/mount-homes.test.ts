@@ -11,7 +11,7 @@ import { callerPlaces } from "../../src/fence/per-caller";
 import { botSandboxSettings, mountHomePatterns, ownScratchPattern, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { hostOs } from "../../src/tree/names";
 import { deniedMossHomes, setOtherMossHomes } from "../../src/fence/mount-homes";
-import { defaultMossHomes, engineRecordsDir } from "../../src/mount/engine-records";
+import { defaultMossHomeSpellings, engineRecordsDir } from "../../src/mount/engine-records";
 import { darwinTest } from "../helpers/darwin-only";
 
 describe("the other MOSS homes on this account (the security review's question)", () => {
@@ -21,10 +21,10 @@ describe("the other MOSS homes on this account (the security review's question)"
       const moss = join(home, ".moss-dev");
       const custom = join(home, "custom-moss");
       setOtherMossHomes([custom]);
-      expect(deniedMossHomes(moss)).toEqual([moss, ...defaultMossHomes(), custom]);
+      expect(deniedMossHomes(moss)).toEqual([moss, ...defaultMossHomeSpellings(), custom]);
       for (const os of ["macos", "linux"] as const) {
         const p = new MossFence({ os, home, mossHome: moss, temp: join(home, "tmp") }).policy({ sessionId: "s1", memoryOf: "luna" } as never);
-        for (const other of [...defaultMossHomes(), custom]) for (const x of mountHomePatterns(other, os)) {
+        for (const other of [...defaultMossHomeSpellings(), custom]) for (const x of mountHomePatterns(other, os)) {
           expect(p.denyWrite).toContain(x);
           expect(p.denyRead.includes(x)).toBe(os === "macos");
         }

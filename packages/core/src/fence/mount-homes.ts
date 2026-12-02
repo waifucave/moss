@@ -8,7 +8,7 @@
 // (`HOME_HELD_LINE`, the driver).
 import { posix } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import { defaultMossHomes } from "../mount/engine-records";
+import { defaultMossHomeSpellings } from "../mount/engine-records";
 
 /** Every scratch folder's `home/` (a bot's, `scratch/<bot>/home`, and a botless session's, `scratch/_/<id>/home`) as
  *  deny patterns, in the agent runtime's glob form (the MOSS home's own `[` escaped as `[[]`, so it stays literal).
@@ -29,7 +29,7 @@ let others: readonly string[] = [];
 
 /** The other MOSS homes on this account whose live folders this engine's profiles deny too (the security review: a
  *  development and a release install on one account, each one's bots at accept edits writing the user's home): the two
- *  profiles' default homes always (`defaultMossHomes`), and every home whose engine recorded a start since boot
+ *  profiles' default homes always (`defaultMossHomeSpellings`: as the disk resolves them, and as written), and every home whose engine recorded a start since boot
  *  (`engine-records.ts`), set at this engine's start. */
 export function setOtherMossHomes(homes: readonly string[]): void {
   others = [...new Set(homes)];
@@ -43,7 +43,7 @@ export const MOSS_HOMES_MAX = 32;
 /** The person's line when more MOSS homes started since boot than are kept apart. */
 export const TOO_MANY_HOMES_LINE = "Too many MOSS installs have started on this computer since it was last restarted. Folders from other computers come back after a restart.";
 
-const allHomes = (mossHome: string) => [...new Set([mossHome, ...defaultMossHomes(), ...others])];
+const allHomes = (mossHome: string) => [...new Set([mossHome, ...defaultMossHomeSpellings(), ...others])];
 
 /** The MOSS homes this engine's profiles deny the live folders of: its own, then the default homes and the others
  *  known (`setOtherMossHomes`), at most `MOSS_HOMES_MAX` (the rest are named by `tooManyMossHomes`). */
