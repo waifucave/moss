@@ -64,6 +64,17 @@ test("the line for a computer whose folder can't be had is added to the command'
   expect(JSON.stringify(second)).not.toContain("live folder");
 });
 
+test("a result the driver changes (the dropped-roots note) still carries the once-said line, never losing it", async () => {
+  const { m } = fakeMounts({ notes: ["The live folder for Laptop could not be made here (x); …"] });
+  const { d } = driver(m);
+  const h = d.treeHooksForTest();
+  const response = "done\n[sandbox] not writable this run, too large to check for protected paths (budget): /home/u/big\n[exit 0]";
+  const out = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1", tool_input: { command: "ls" }, tool_response: response }, "t1", new AbortController().signal);
+  const text = JSON.stringify(out);
+  expect(text).toContain("couldn't finish checking");
+  expect(text).toContain("The live folder for Laptop could not be made here");
+});
+
 test("the 'that path is on another computer' hint stays quiet for a computer whose live folder the command had", async () => {
   const failed = (id: string) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command: "cat home/Studio/p/a.txt" }, tool_response: "cat: home/Studio/p/a.txt: No such file or directory\n[exit 1]" });
   const withFolder = driver(fakeMounts({ folders: ["Studio"] }).m).d.treeHooksForTest();

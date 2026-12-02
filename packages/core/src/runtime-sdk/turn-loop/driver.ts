@@ -1345,23 +1345,30 @@ export class BotSessionDriver implements SessionDriver {
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
     const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined);
+    // The live folders' lines (lane XC), each said ONCE and consumed here, so carried whatever happens to the result.
+    const once: string[] = [];
     // A computer whose live folder can't be had: said once per session, after the first command that ran here since.
-    if (!remote && name === "Bash" && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
+    if (!remote && name === "Bash" && this.#d.mounts !== undefined) once.push(...this.#d.mounts.notes(this.#ctx.sessionId));
     // Its write grants let go, and the changes through a live folder that were refused, said once.
     if (!remote && name === "Bash" && this.#d.mountWrites !== undefined) {
       const command = (input.tool_input as { command?: unknown } | null)?.command;
       const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
-      if (refused !== undefined) lines.push(refused);
+      if (refused !== undefined) once.push(refused);
     }
     const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
-    if (outside !== undefined) lines.push(outside);
+    if (outside !== undefined) once.push(outside);
+    lines.push(...once);
     const hint = lines.length > 0 ? lines.join("\n") : undefined;
     if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
+    const onceText = once.length > 0 ? once.join("\n") : undefined;
     if (result === input.tool_response) return stop;
     // A picture's result is its image block alone (the runtime's Read hands the model no text with it): replacing the
     // text would drop the picture, so only a plugin's own change replaces it.
     if (copy !== undefined && result === response && typeof response === "string" && response.startsWith("[image: ")) return stop;
-    return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: result } : { updatedToolOutput: result }) } };
+    // A changed result (the dropped-roots note, a plugin's tool.after) still carries the live folders' once-said lines:
+    // never lost because the text changed.
+    const carried = onceText !== undefined && typeof result === "string" ? `${result}\n${onceText}` : result;
+    return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: carried } : { updatedToolOutput: carried }), ...(onceText !== undefined && typeof result !== "string" ? { additionalContext: onceText } : {}) } };
   }
 
   /** The tool hooks: the pause and the lease first, then the plugins' `tool.before`; `tool.after` after the call. */
