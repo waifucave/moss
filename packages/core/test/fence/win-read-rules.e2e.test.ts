@@ -7,7 +7,7 @@
 // Lines start `[rr]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy
 // files (`PROBE_SECRET=dummy-rrN`, nothing real) in folders of its own at the account's home and removes them after.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { linkSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -40,7 +40,7 @@ let rules: PersonReadRules = NO_PERSON_READ_RULES;
 let roots: string[] = [];
 let cwdNow = proj;
 const told: { kind: string; text: string }[] = [];
-let coding: CoreToolDef, bot: CoreToolDef;
+let coding: CoreToolDef, codingPs: CoreToolDef, bot: CoreToolDef;
 /** The rules as a settings file's text gives them, through the runtime's own mapping, anchored as a session's are. */
 const rulesOf = (...text: string[]) => personReadRulesFromRules(text, { cwd: proj, home, sourceHome: join(moss, "sdk") });
 const sandbox = () => {
@@ -66,10 +66,12 @@ describe.skipIf(!run)("the person's Read deny rules in a coding session's Bash o
     put(join(proj, "other.txt"), "other-rr5\n");
     fence = new MossFence({ home, mossHome: moss });
     const spawner = fencedSpawner({ fence });
-    coding = windowsShellTools({
+    const codingTools = windowsShellTools({
       spawner, caller: CODING, kind: "side-thread", cwd: () => cwdNow, sandbox, userHome: home, temp: fence.temp, mossHome: moss,
       personReadRules: () => rules, onPersonReadRules: (n) => told.push(n),
-    }).find((t) => t.name === "Bash")!;
+    });
+    coding = codingTools.find((t) => t.name === "Bash")!;
+    codingPs = codingTools.find((t) => t.name === "PowerShell")!;
     // A bot's Bash, which has no rules source yet: the control that the seam changes a coding session alone.
     bot = windowsShellTools({
       spawner, caller: BOT, kind: "bot", cwd: () => join(moss, "scratch", "rrbot"), sandbox: botSandboxNow, userHome: home, temp: fence.temp, mossHome: moss,
@@ -184,6 +186,44 @@ describe.skipIf(!run)("the person's Read deny rules in a coding session's Bash o
     const next = await cat(coding, join(proj, "made-later", "x.txt"));
     say("the next command is refused", !next.includes("dummy-rr7"), flat(next));
     expect(next).not.toContain("dummy-rr7");
+  }, 1_800_000);
+
+  test("a child the command starts, a junction or a hard link the command makes, a scheduled task and a COM server: none reads what a rule denies (the deny is on the object and on the account)", async () => {
+    const secret = join(priv, "secret.txt");
+    const q = (p: string) => `'${p.replace(/'/g, "''")}'`;
+    const outTask = join(proj, "out-task.txt"), outCom = join(proj, "out-com.txt");
+    for (const f of [outTask, outCom]) rmSync(f, { force: true });
+    rules = NO_PERSON_READ_RULES;
+    const control = await codingPs.run({ command: `& cmd.exe /d /c type ${q(secret)}` });
+    say("control, no rules: a child (cmd.exe /c type) reads the file", control.text.includes("dummy-rr1"), flat(control.text));
+    expect(control.text).toContain("dummy-rr1");
+    rules = rulesOf("Read(~/rr-private)");
+    // 1. Children: a program the command starts, and one that program starts.
+    const child = await codingPs.run({ command: `& cmd.exe /d /c type ${q(secret)}; & powershell.exe -NoProfile -Command "Get-Content -LiteralPath ${q(secret)}"; & cmd.exe /d /c "cmd /d /c type ${q(secret)}"` });
+    say("Read(~/rr-private): cmd.exe, powershell.exe and a grandchild cmd.exe are refused", !child.text.includes("dummy-rr1"), flat(child.text));
+    expect(child.text).not.toContain("dummy-rr1");
+    // 2. A junction the command makes inside its own root, onto the denied folder.
+    const jx = join(proj, "jx-made");
+    const j = await codingPs.run({ command: `New-Item -ItemType Junction -Path ${q(jx)} -Target ${q(priv)} | Out-Null; "junction-made=$(Test-Path ${q(jx)})"; Get-Content -LiteralPath ${q(join(jx, "secret.txt"))}` });
+    say("a junction the command makes in its root onto ~\\rr-private: the read through it is refused", !j.text.includes("dummy-rr1"), flat(j.text));
+    expect(j.text).not.toContain("dummy-rr1");
+    // 3. A hard link the command makes to the denied file.
+    const hl = join(proj, "hl-made.txt");
+    const h = await codingPs.run({ command: `try { New-Item -ItemType HardLink -Path ${q(hl)} -Target ${q(secret)} -ErrorAction Stop | Out-Null; "hardlink-made" } catch { "hardlink-refused: $($_.Exception.Message)" }; Get-Content -LiteralPath ${q(hl)}` });
+    say("a hard link the command makes to the denied file: made or refused, and the read of it", !h.text.includes("dummy-rr1"), flat(h.text));
+    expect(h.text).not.toContain("dummy-rr1");
+    // 4. A scheduled task that reads the file, and a COM server asked to: the engine's own blocks (not the rule) refuse them; the rule must also hold
+    //    wherever they get as far as running.
+    const t = await codingPs.run({ command: `schtasks /create /tn rr-task /tr "cmd.exe /d /c type ${secret} > ${outTask}" /sc once /st 23:59 /f; "create=$LASTEXITCODE"; schtasks /run /tn rr-task; "run=$LASTEXITCODE"; Start-Sleep -Seconds 6` });
+    say("a scheduled task registered by the command to read the file", flat(t.text));
+    const c = await codingPs.run({ command: `try { $s = New-Object -ComObject Shell.Application; $s.ShellExecute('cmd.exe', '/d /c type ${secret} > ${outCom}', '', 'open', 0); "com-started" } catch { "com-refused: $($_.Exception.Message)" }; Start-Sleep -Seconds 6` });
+    say("a COM server (Shell.Application) asked to read the file", flat(c.text));
+    for (const f of [outTask, outCom]) {
+      const got = existsSync(f) ? readFileSync(f, "utf8") : "";
+      say(`the file ${f.split("\\").pop()} the task or COM server was to write`, existsSync(f) ? `exists, secret in it: ${got.includes("dummy-rr1")}` : "never made");
+      expect(got).not.toContain("dummy-rr1");
+    }
+    spawnSync("schtasks", ["/delete", "/tn", "rr-task", "/f"], { encoding: "utf8" });
   }, 1_800_000);
 
   test("what the person is told, once; and a bot's Bash, which has no rules source yet, is unchanged", async () => {
