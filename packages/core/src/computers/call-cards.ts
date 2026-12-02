@@ -143,10 +143,12 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
     }
     case "tree.grant":
       // A mount's write grant (lane XC's slice b): the command runs on the other computer, and through the live folder
-      // it may change files here under the folder below (create, change, rename, delete), until it ends.
+      // it may change files here under the folder below (create, change, rename, delete), until it ends. The folder is
+      // opened WHOLE for that command (a path it names opens its containing folder), so the text names it and where it is,
+      // not only the command (the security review's should-fix); a command with more folders asks one card for each.
       return { kind: "tool", fields: {
         title: text("Let a command from another computer change files here"),
-        what: text("While this command runs on the other computer, let it create, change, rename and delete files in the folder below on this one? Never in the folders around it, never its .git or settings that run later."),
+        what: text(`While this command runs on the other computer, let it create, change, rename and delete anything in ${named(str(p.folder), "(no folder)")} on ${named(computer, "this computer")}, the whole folder? Never in the folders around it, never its .git or settings that run later.`),
         computer: on, ...codeOr(str(p.command) ?? "", "Command"), paths: pathsField([str(p.folder)]),
       } };
     case "tool.run": {
