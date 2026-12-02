@@ -217,7 +217,9 @@ if apparmor_status --enabled > /dev/null 2>&1; then
       # A profile that parses can still fail to load (a nested container): the package installs regardless.
       apparmor_parser --replace --write-cache --skip-read-cache "$APPARMOR_PROFILE_TARGET" || true
     fi
-  else
+  elif [ "$(cat "$USERNS_SYSCTL_FILE" 2>/dev/null)" = 1 ]; then
+    # Said only where it matters: this system restricts user namespaces and can't read the entry. An older AppArmor
+    # (Debian 12, Ubuntu 22.04: no `abi <abi/4.0>`, no `userns` rule) has no such restriction, needs no entry, and skips it quietly.
     echo "Skipping the AppArmor profile: this AppArmor can't parse it"
   fi
 fi
