@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { runtimeSocketSettings, withOwnSockets } from "../../src/fence/runtime-sockets";
+import { runtimeSessionTemp, runtimeSocketSettings, withOwnSockets } from "../../src/fence/runtime-sockets";
 import { botSandbox, BOT_SANDBOX } from "../../src/runtime-sdk/turn-loop/driver";
 
 const shim = ["/opt/moss/moss-core", "__linux-sandbox-shim"];
@@ -50,5 +50,34 @@ describe("withOwnSockets: only a socket folder the sandbox already lets the sess
     const base = { filesystem: { allowWrite: ["/s"] } };
     expect(withOwnSockets(base, { ...opts, os: "macos", roots: ["/s"] })).toEqual(base);
     expect(withOwnSockets(base, { ...opts, os: "windows", roots: ["/s"] })).toEqual(base);
+  });
+});
+
+describe("withOwnSockets and an existing launcher; the session's temp folder as a root", () => {
+  const opts = { os: "linux" as const, namesMode: true, arch: "x64" as const, shimArgv: ["/bin/shim"] };
+  const base = { filesystem: { allowWrite: ["/w"] } };
+  test("the session's temp folder counts as writable only when named in alwaysWritable, and nothing else outside the write roots does", () => {
+    const tmp = "/tmp/moss-1000/moss-1000/key/sess";
+    expect((withOwnSockets(base, { ...opts, roots: [tmp], alwaysWritable: [tmp] }) as { launcher?: unknown }).launcher).toBeDefined();
+    expect(withOwnSockets(base, { ...opts, roots: [tmp] })).toBe(base);
+    expect(withOwnSockets(base, { ...opts, roots: ["/tmp"], alwaysWritable: [tmp] })).toBe(base); // the per-user temp is never the root
+  });
+  test("an existing launcher is MERGED: its outer stage stays, our stage is appended to its inner stages, once", () => {
+    const have = { ...base, launcher: { outer: [{ argv: ["/o"] }], inner: [{ argv: ["/other-inner"] }], unixSockets: "host" } };
+    const merged = withOwnSockets(have, { ...opts, roots: ["/w"] }) as { launcher: { outer: unknown[]; inner: { argv: string[] }[]; unixSockets: string } };
+    expect(merged.launcher.outer).toEqual([{ argv: ["/o"] }]);
+    expect(merged.launcher.inner.map((x) => x.argv[0])).toEqual(["/other-inner", "/bin/shim"]);
+    expect(merged.launcher.unixSockets).toBe("host");
+    const twice = withOwnSockets(merged, { ...opts, roots: ["/w"] });
+    expect(twice).toBe(merged);
+    expect(have.launcher.inner).toHaveLength(1); // the input is not changed
+  });
+  test("a launcher asking for another unixSockets mode is REFUSED with a reason, never replaced", () => {
+    expect(() => withOwnSockets({ ...base, launcher: { unixSockets: "none" } }, { ...opts, roots: ["/w"] })).toThrow(/unixSockets "none"/);
+  });
+  test("runtimeSessionTemp is the runtime's own sessionTempDir root for the session's start folder and id; an unsafe or missing id gives none", () => {
+    expect(runtimeSessionTemp({ cwd: "/w", sessionId: undefined })).toBeUndefined();
+    expect(runtimeSessionTemp({ cwd: "/w", sessionId: "../x" })).toBeUndefined();
+    expect(runtimeSessionTemp({ cwd: "/w", sessionId: "a/b" })).toBeUndefined();
   });
 });

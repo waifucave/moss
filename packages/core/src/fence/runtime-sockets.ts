@@ -4,6 +4,9 @@
 // folders would go to the Seatbelt profile as `unixSocketRoots`; they do not yet (see below). Anywhere the supervisor can't run (the older mode, another architecture) the runtime keeps its
 // blanket refusal and nothing is added. Never silent: the runtime reports which mode a run had (`RunCommandResult.launcher`).
 import type { Os } from "@waifucave/moss-protocol";
+import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
+import { sessionTempDir } from "@waifucave/clover-agent-runtime";
+import { hostOsOf } from "../runtime-sdk/turn-loop/home-deny";
 import { inCompiledBinary, SHIM_ARG } from "./linux-fence-args";
 import { probeSandboxMode, supervisorArch } from "./linux-supervisor";
 
@@ -44,12 +47,48 @@ export function runtimeSocketSettings(o: RuntimeSocketOptions): Record<string, u
   };
 }
 
+interface LauncherShape { outer?: readonly unknown[]; inner?: readonly { argv?: readonly string[] }[]; unixSockets?: string }
+
+/** Whether a launcher stage is OUR inner socket shim (so a second call adds nothing). */
+const isSocketStage = (stage: { argv?: readonly string[] }): boolean => (stage.argv ?? []).includes("--inner") && (stage.argv ?? []).includes("--roots");
+
 /** A runtime session's drawn sandbox settings with its own Unix sockets added: the stage and the folders `runtimeSocketSettings` gives, but only for the `roots` the settings already let the
- *  session WRITE (a socket folder the sandbox can't write is no use, and this never widens a write root). The settings come back unchanged when none qualifies. */
-export function withOwnSockets<T extends { filesystem?: { allowWrite?: readonly string[] } }>(settings: T, o: RuntimeSocketOptions): T {
+ *  session WRITE (a socket folder the sandbox can't write is no use, and this never widens a write root), plus `alwaysWritable`: folders the RUNTIME itself always grants the command as write
+ *  roots and the host knows by name (the session's temp folder, `sessionTempDir(..).root`); a root named there counts as writable, and nothing else does. The settings come back unchanged when
+ *  none qualifies.
+ *
+ *  A `launcher` the settings already carry is MERGED: its `outer` stages stay, our stage is appended to its `inner` stages (once), and `unixSockets` is "host". One that asks for something this can't
+ *  sit beside (`unixSockets` other than "host") is REFUSED with a reason, never replaced. */
+export function withOwnSockets<T extends { filesystem?: { allowWrite?: readonly string[] }; launcher?: unknown }>(settings: T, o: RuntimeSocketOptions & { alwaysWritable?: readonly string[] }): T {
   const writable = settings.filesystem?.allowWrite ?? [];
   const under = (root: string, folder: string): boolean => root === folder || root.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
-  const roots = o.roots.filter((r) => writable.some((w) => under(r, w)));
+  const always = o.alwaysWritable ?? [];
+  const roots = o.roots.filter((r) => always.includes(r) || writable.some((w) => under(r, w)));
   if (roots.length === 0) return settings;
-  return { ...settings, ...runtimeSocketSettings({ ...o, roots }) };
+  const added = runtimeSocketSettings({ ...o, roots }) as { launcher?: { inner: { argv: string[]; ready: boolean }[]; unixSockets: string } };
+  if (added.launcher === undefined) return settings;
+  const have = settings.launcher as LauncherShape | undefined;
+  if (have === undefined) return { ...settings, launcher: added.launcher };
+  if (have.unixSockets !== undefined && have.unixSockets !== "host") throw new Error(`this session's sandbox already has a launcher with unixSockets "${have.unixSockets}", which can't sit beside the socket stage; the session was not started`);
+  if ((have.inner ?? []).some(isSocketStage)) return settings;
+  return { ...settings, launcher: { ...have, inner: [...(have.inner ?? []), ...added.launcher.inner], unixSockets: "host" } };
+}
+
+/** The runtime session's own temp folder (what it sets `TMPDIR` to, and always grants as a write root), named as the runtime names it: `sessionTempDir` of the session's START folder and id. Undefined when the id isn't
+ *  known yet or isn't a safe path segment, or the folder can't be made. */
+export function runtimeSessionTemp(o: { cwd: string; sessionId: string | undefined; brand?: unknown }): string | undefined {
+  if (o.sessionId === undefined || !/^[A-Za-z0-9_.:-]{1,128}$/.test(o.sessionId) || o.sessionId.includes("..")) return undefined;
+  try {
+    return sessionTempDir({ tempProjectKey: compatibilityKeys(o.cwd).tempProjectKey, backendUuid: o.sessionId, ...(o.brand !== undefined ? { brand: o.brand as never } : {}) }).root;
+  } catch { return undefined; }
+}
+
+/** The sandbox a runtime query should run with: its drawn one plus its own Unix sockets in the given scratch folders and in the session's temp folder. Undefined when nothing changes. */
+export function ownSocketSandbox(options: { sandbox?: unknown; cwd?: string; sessionId?: string; resume?: string; brand?: unknown }, root: string, scratch: readonly string[]): never | undefined {
+  const drawn = options.sandbox as { filesystem?: { allowWrite?: readonly string[] }; launcher?: unknown } | undefined;
+  if (drawn === undefined) return undefined;
+  const temp = runtimeSessionTemp({ cwd: options.cwd ?? root, sessionId: options.sessionId ?? options.resume, ...(options.brand !== undefined ? { brand: options.brand } : {}) });
+  const roots = [...scratch, ...(temp === undefined ? [] : [temp])];
+  const next = withOwnSockets(drawn, { os: hostOsOf(), roots, ...(temp === undefined ? {} : { alwaysWritable: [temp] }) });
+  return next === drawn ? undefined : next as never;
 }
