@@ -2,8 +2,9 @@
 // replaced by a Windows-shaped stand-in: the real one spells paths for the machine it runs on, and the real-machine
 // rows are `win-read-rules.e2e.test.ts`), what is told, and which of a command's own folders a rule keeps denied.
 import { describe, expect, test } from "bun:test";
-import { foldersAboveHeld, isReadRule, MAX_PERSON_READ_DENIES, mergePersonReadRules, NO_PERSON_READ_RULES, personReadDenies, personReadRulesFromRules, personReadRulesNotice } from "../../src/fence/win-read-rules";
+import { denyListOfSharedRules, expandDriveless, foldersAboveHeld, isReadRule, MAX_PERSON_READ_DENIES, mergePersonReadRules, NO_PERSON_READ_RULES, personReadDenies, personReadRulesFromRules, personReadRulesNotice } from "../../src/fence/win-read-rules";
 import { projectDenyRules } from "../../src/fence/win-project-rules";
+import { personReadRules } from "../../src/fence/person-reads";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -188,5 +189,25 @@ describe("another command's root under a place the person's rules hold", () => {
     expect(strayRootsUnder(["c:\\PROJ\\Secrets\\gen"], held, own)).toEqual(["c:\\PROJ\\Secrets\\gen"]);
     expect(strayRootsUnder(granted, [], own)).toEqual([]);
     expect(strayRootsUnder(["C:\\proj\\secrets\\gen"], held, ["C:\\proj\\secrets\\gen"])).toEqual([]); // its own: `personRootsUnder`'s
+  });
+});
+
+describe("the shared source's rules for a Windows command", () => {
+  const shared = (rules: string[]) => personReadRules({ user: rules, userHome: "C:\\Users\\bob (x)\\h", sdkHome: "C:\\Users\\bob (x)\\h\\.moss\\sdk", os: "windows" });
+  test("each place and pattern in the Windows spelling, a home with a space and parentheses included; a pattern with no drive is expanded over the command's write folders", () => {
+    const r = shared(["Read(~/keys)", "Read(~/pre/**/*.key)", "Read(**/.env)", "Read(//C:/abs/x/**)"]);
+    const list = denyListOfSharedRules(r);
+    expect(list).toContain("C:\\Users\\bob (x)\\h\\keys");
+    expect(list).toContain("C:\\Users\\bob (x)\\h\\pre\\**\\*.key");
+    expect(list.some((d) => /^\\\*\*\\\.env$/.test(d))).toBe(true); // driveless
+    expect(list).toContain("C:\\abs\\x\\**");
+    const roots = ["C:\\Users\\bob (x)\\h\\proj", "C:\\w"];
+    const out = expandDriveless(list, roots);
+    expect(out).toContain("C:\\Users\\bob (x)\\h\\proj\\**\\.env");
+    expect(out).toContain("C:\\w\\**\\.env");
+    expect(out).toContain("C:\\Users\\bob (x)\\h\\keys"); // anchored ones are as they were
+    expect(out.some((d) => /^\\/.test(d))).toBe(false);
+    expect(expandDriveless(["**\\.env"], [])).toEqual([]); // no write folder, nothing to hold it in
+    expect(denyListOfSharedRules(undefined)).toEqual([]);
   });
 });

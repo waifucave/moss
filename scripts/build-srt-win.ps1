@@ -60,6 +60,7 @@ $PinnedPatches = @{
   "0008-profile-grant-refresh-children.patch" = "fca57f31ad5b3b79bd38d84f4c8918f0dc3cf85fbaf4837289d9d1f70b285b40"
   "0009-unrecorded-holds-count-for-every-account.patch" = "37a56d6f683e6cafb0984ecc41d2fecd7b96bc26d5894d55e9e3d29415a5a494"
   "0010-stamp-deny-delete-on-the-folders-above-a-target.patch" = "5a7d0fbd62cece1cc5b300a76db2da307f0c4a0ab89b6ca5b6a1be47b0181695"
+  "0012-stamp-delete-child-deny-with-the-delete-deny.patch" = "d096c2545ffb47f8157c01ab12605dbc700868760e5f7380ea3f51732b47b64c"
 }
 
 # What the pinned patch set must change (per-principal records; session 0's named objects; a network-open principal;
@@ -85,7 +86,7 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/state_db.rs",
   "vendor/srt-win-src/tests/persistent_grant_access_check.rs"
 )
-$ExpectedPatchAdded = 2129
+$ExpectedPatchAdded = 2135
 $ExpectedPatchDeleted = 113
 
 function Check-Tools {

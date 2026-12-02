@@ -157,6 +157,7 @@ export function personReadRulesNotice(r: PersonReadRules, told: Set<string>): { 
   const parts = [`Your Read deny rules hold in a coding session's shell on this computer: ${r.paths.length} place(s) and ${r.patterns.length} pattern(s).`];
   if (r.patterns.some((p) => win32.normalize(p).split("\\").includes("**"))) parts.push("A `**` pattern covers the files that exist when a command starts: a file made while a command runs stays readable to that command until it ends (a background command's own too), and is held from the next command.");
   else if (r.patterns.length > 0) parts.push("A pattern covers the files that exist when a command starts and those that appear in its folders while it runs.");
+  if (r.paths.length + r.patterns.length > 0) parts.push("A command can't rename or delete a folder above a place a rule holds, so `rm -rf` of a folder with a held file inside it (a `.env` deep in node_modules) fails in that session.");
   if (r.unmapped.length > 0) parts.push(`Not held in the shell: ${r.unmapped.slice(0, 5).map((u) => `${u.rule} (${reason[u.why]})`).join("; ")}${r.unmapped.length > 5 ? ` and ${r.unmapped.length - 5} more` : ""}. The file tools still follow them.`);
   return { kind: "read-rules-shell", text: parts.join(" ") };
 }

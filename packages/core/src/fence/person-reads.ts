@@ -150,6 +150,22 @@ function spell(rule: string, spec: string, o: PersonReadInput): { held: string; 
   return { held: `Read(//${relative.startsWith("**/") ? "" : "**/"}${relative})` };
 }
 
+/** The place a rule names, spelled for Windows (forward slashes, a drive's `C:/` first), from the rule's own text: `~` is the user's home as it is, `//x` is
+ *  as written, `/x` is under the settings source's own root, a relative pattern is for any folder (`/**` + `/x`). Undefined when the text isn't one of these. */
+export function windowsPlaceOf(spec: string, o: { userHome: string; sdkHome: string }): string | undefined {
+  let t = spec.trim();
+  if (/^~\\/.test(t) || /^[A-Za-z]:[\\/]/.test(t)) t = t.replace(/\\/g, "/");
+  const fwd = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (/^[A-Za-z]:\//.test(t)) return t;
+  if (t.startsWith("//")) return t.slice(2);
+  if (t === "~") return fwd(o.userHome);
+  if (t.startsWith("~/")) return `${fwd(o.userHome)}/${t.slice(2)}`;
+  if (t.startsWith("/")) return `${fwd(o.sdkHome)}${t}`;
+  const rel = t.replace(/^(\.\/)+/, "");
+  if (rel === "" || rel.split("/").includes("..")) return undefined;
+  return `/${rel.startsWith("**/") ? "" : "**/"}${rel}`;
+}
+
 const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   "no-path": (r) => `${r} names no folder or file, so only the file tools of a bot follow it: its commands can still read.`,
   "unresolvable-anchor": (r) => `${r} points at no place MOSS can work out, so a bot is not held to it.`,
@@ -160,7 +176,7 @@ const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   "too-long": (r) => `${r} is longer than a rule can be (${PERSON_READ_RULE_MAX_CHARS} characters), so a bot is not held to it.`,
   "odd-name": (r) => `${r} names a folder whose name (a backslash, a trailing space, or characters the sandbox reads as a pattern) the agent runtime does not map to the real folder: a bot's file tools are held to it, but its commands are not.`,
   "user-form": (r) => `${r} uses a form (~name or $HOME) that MOSS can't turn into a place, so a bot is not held to it. Write the place as ~/… or as an absolute path starting with //.`,
-  "windows-pattern": (r) => `${r} is a pattern with no drive: a bot's file tools are held to it everywhere on this computer, and its commands, and a command another of your computers runs here, only inside the folders they can write (a file the command can only read is not held back by it). A rule that names a drive (//C:/...) or ~/... is held wherever it points.`,
+  "windows-pattern": (r) => `${r} is a pattern with no drive: a bot's file tools are held to it everywhere on this computer, and its commands, and a command another of your computers runs here, only inside the folders they can write (a file the command can only read is not held back by it). A rule that names a drive (//C:/...) or ~/... is held wherever it points. A command can't rename or delete a folder above a file a rule holds, so rm -rf of a folder with a held file inside it (a .env deep in node_modules) fails in that session.`,
   "plugins-unfenced": () => "Your read rules don't hold for the programs plugins start on this system: they aren't sandboxed here (only on macOS). A plugin you allowed can read a file you ruled out.",
   "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this computer, and its commands only inside the folders they can write; a command another of your computers runs here is held to exact paths only, never to a pattern.`,
 };

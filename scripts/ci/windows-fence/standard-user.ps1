@@ -150,6 +150,9 @@ $e2eRowsA = @(
   # Lane PW: the folder of the sessions without a bot (`scratch\_`) is written only by its own session; a bot's commands read there and write nowhere in it (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-store-scratch.e2e.test.ts",
   "echo store-scratch=%ERRORLEVEL%"
+  # Lane PW3: the person's Read deny rules in the shells of bots, their children, a routine and another computer (its own marker, never `exit=`).
+  "`"$bun`" test --timeout 1800000 test/fence/win-bots-read-rules.e2e.test.ts",
+  "echo bots-read-rules=%ERRORLEVEL%"
 )
 $e2eRowsB = @(
   # Lane PW: a fenced command's PATH and tools, and the write roots' should-fixes (run-later folders, links, forgets): facts
@@ -245,6 +248,7 @@ if ($Pass -ne "interactive") {
     if ($text -notmatch "new-folders=0") { throw "the new-folder rows failed as the standard user in Session 0 (win-new-folders.e2e.test.ts)" }
     if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
     if ($text -notmatch "store-scratch=0") { throw "the folder of the sessions without a bot was written by a bot's command, or its rows failed, as the standard user in Session 0 (win-store-scratch.e2e.test.ts)" }
+    if ($text -notmatch "bots-read-rules=0") { throw "the Read rules in bots' shells failed as the standard user in Session 0 (win-bots-read-rules.e2e.test.ts)" }
   }
   if ($Part -in @("all", "rows-b")) {
     if ($text -notmatch "read-rules=0") { throw "the person's Read deny rules failed in a coding session's Bash as the standard user in Session 0 (win-read-rules.e2e.test.ts)" }

@@ -173,7 +173,7 @@ test("a file of five thousand rules the system can't hold is at most eleven noti
 
 test("on Windows the person is told once, in the engine's notices, that plugins are not fenced and which pattern holds only inside a command's folders; nothing says the shell is not held", () => {
   const { userHome, mossHome, write } = homes();
-  write(JSON.stringify({ permissions: { deny: ["Read(~/a/**)", "Read(**/.env)"] } }));
+  write(JSON.stringify({ permissions: { deny: ["Read(**/.env)"] } }));
   const told: { kind: string; text: string }[] = [];
   const read = livePersonReads({ mossHome, userHome, os: "windows", tell: (n) => told.push(n), log: () => {} });
   read(); read();

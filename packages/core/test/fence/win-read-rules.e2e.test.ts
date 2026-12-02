@@ -333,6 +333,11 @@ describe.skipIf(!run)("the person's Read deny rules in a coding session's Bash o
         expect(control, `control: the command reads a new child of ~\\${container}`).toContain(tag);
         const acl = spawnSync("icacls.exe", [join(dir, child)], { encoding: "utf8" }).stdout.replace(/\s+/g, " ").slice(0, 300);
         say(`the child's own entries (an explicit allow of the sandbox group is the case this row is about)`, acl);
+        // What the row claims is asserted: ~\\.cargo's new child carries the group's allow as an entry of its OWN (no `(I)` on it: the profile grant's refresh
+        // wrote it), the inherited-allow case is ~\\.rustup's.
+        const groupEntry = /sandbox-runtime-users:(\(I\))?/.exec(acl);
+        expect(groupEntry, `the child of ~\\${container} carries an entry of the sandbox group`).not.toBeNull();
+        expect(groupEntry![1] === undefined ? "explicit" : "inherited", `the group's entry on the child of ~\\${container}`).toBe(container === ".cargo" ? "explicit" : "inherited");
         rules = rulesOf(`Read(~/${container})`);
         expect(rules.paths.map((x) => x.toLowerCase())).toContain(dir.toLowerCase());
         const r = await cat(coding, file);

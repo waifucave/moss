@@ -1,0 +1,244 @@
+// The person's Read deny rules in the Windows shells of everyone but a coding session (lane PW3): a bot's own commands, its child agent's, a routine's (a
+// bot session) and a command another computer runs on this one, all held to the shared source's rules (`person-reads.ts`, `personReadRules`: what the file
+// tools and the macOS and Linux shells hold), through the same stamps a coding session's rules get. Every refusal has its control (the same read without the
+// rule lands), on a home whose folder name has a space and parentheses.
+//
+// Runs only on Windows with MOSS_WIN_FENCE_E2E=1, in the standard-user job's suite part (scripts/ci/windows-fence/standard-user.ps1).
+// Lines start `[bk]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy files
+// (`PROBE_SECRET=dummy-bkN`) in folders of its own at the account's home and removes them after.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join, win32 } from "node:path";
+import type { Caller } from "@waifucave/moss-protocol";
+import { MossFence } from "../../src/fence/fence";
+import { fencedSpawner } from "../../src/fence/fenced-process";
+import { botSandbox } from "../../src/runtime-sdk/turn-loop/driver";
+import { windowsShellTools } from "../../src/fence/win-shell-tools";
+import { NO_PERSON_READ_RULES, personReadRulesFromRules, type PersonReadRules } from "../../src/fence/win-read-rules";
+import { personReadRules, type PersonReadRules as SharedRules } from "../../src/fence/person-reads";
+import { setSharedPersonReads, windowsGrantsSettled } from "../../src/fence/win-fenced";
+import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+
+const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
+const moss = join(home, ".moss-bk");
+// The user's home the rules are spelled against: a folder name with a space and parentheses, inside the real home.
+const home2 = join(home, "bk home (x)");
+const BOT = { kind: "session", sessionId: "bk-bot", sessionKind: "bot", bot: "bkbot" } as Extract<Caller, { kind: "session" }>;
+const BOT_B = { kind: "session", sessionId: "bk-bot-b", sessionKind: "bot", bot: "bkbotb" } as Extract<Caller, { kind: "session" }>;
+const CHILD = { kind: "session", sessionId: "bk-child", sessionKind: "agent", bot: "bkbot" } as Extract<Caller, { kind: "session" }>;
+const CODING = { kind: "session", sessionId: "bk-code", sessionKind: "coding" } as Extract<Caller, { kind: "session" }>;
+const PEER = { kind: "peer", device: "bk-device" } as Extract<Caller, { kind: "peer" }>;
+const lit = join(home2, "bk-lit");
+const pre = join(home2, "bk-pre");
+const proj = join(home2, "bk-proj");
+const open = join(home2, "bk-open");
+const ext = join(home2, "bk-ext");
+const plain = join(home2, "bk-plain");
+const fwd = (p: string) => p.replace(/\\/g, "/");
+const q = (p: string) => `'${p.replace(/'/g, "''")}'`;
+const say = (fact: string, value: unknown, detail = "") => console.log(`[bk] ${fact}: ${String(value)}${detail ? ` (${detail})` : ""}`);
+const flat = (t: string) => t.replace(/\s+/g, " ").slice(0, 300);
+const put = (p: string, text: string) => { mkdirSync(win32.dirname(p), { recursive: true }); writeFileSync(p, text); };
+
+let fence: MossFence;
+let shared: SharedRules | undefined;
+let codingRules: PersonReadRules = NO_PERSON_READ_RULES;
+let bot: CoreToolDef, botPs: CoreToolDef, child: CoreToolDef, coding: CoreToolDef, botB: CoreToolDef, botBPs: CoreToolDef;
+let spawner: ReturnType<typeof fencedSpawner>;
+let botRoots: string[] = [];
+const sdkHome = join(moss, "sdk");
+/** The rules as the shared source gives them for a bot on this system: the person's home is the folder with the parentheses. */
+const sharedOf = (...rules: string[]): SharedRules => personReadRules({ user: rules, userHome: home2, sdkHome, os: "windows" });
+const settingsOf = (caller: Caller, roots: () => string[]) => () => {
+  const pol = fence.forCaller(caller).policy();
+  return botSandbox({ filesystem: { allowWrite: roots(), denyWrite: [...pol.denyWrite], denyRead: [...pol.denyRead] } }, { userHome: home, os: "windows" });
+};
+const cat = async (tool: CoreToolDef, p: string) => (await tool.run({ command: `cat '${fwd(p)}'; echo "rc=$?"` })).text;
+/** A command another computer runs on this one: no tool, the fence's own door for a peer. */
+const peerCat = async (p: string) => {
+  const r = await spawner.run({ command: `cat '${fwd(p)}'; echo "rc=$?"`, cwd: home2, env: {}, timeoutMs: 120_000, shell: "bash", who: { caller: PEER } });
+  return r.kind === "exited" ? r.stdout + r.stderr : `${r.kind}: ${"reason" in r ? r.reason : ""}`;
+};
+
+describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bots, their children, a routine and another computer (the standard user's own task)", () => {
+  beforeAll(() => {
+    for (const d of [moss, home2]) rmSync(d, { recursive: true, force: true });
+    for (const d of [join(moss, "scratch", "bkbot"), join(moss, "scratch", "bkbotb"), join(moss, "bots", "bkbot", "memory"), join(moss, "bots", "bkbotb", "memory"), join(moss, "run"), home2, lit, pre, proj, open, ext, plain]) mkdirSync(d, { recursive: true });
+    put(join(lit, "a.txt"), "PROBE_SECRET=dummy-bk1\n");
+    put(join(pre, "sub", "k.key"), "PROBE_SECRET=dummy-bk2\n");
+    put(join(pre, "sub", "ok.txt"), "ok-bk3\n");
+    put(join(plain, "ok.txt"), "plain-bk0\n");
+    put(join(proj, ".env"), "PROBE_SECRET=dummy-bk4\n");
+    put(join(proj, "node_modules", "pkg", ".env"), "PROBE_SECRET=dummy-bk5\n");
+    put(join(home2, "outside", ".env"), "PROBE_SECRET=dummy-bk6\n");
+    put(join(proj, "config", "credentials.json"), "PROBE_SECRET=dummy-bk7\n");
+    fence = new MossFence({ home, mossHome: moss });
+    spawner = fencedSpawner({ fence });
+    const mk = (caller: Extract<Caller, { kind: "session" }>, kind: "bot" | "side-thread", cwd: string, roots: () => string[], withRules = false) => windowsShellTools({
+      spawner, caller, kind, cwd: () => cwd, sandbox: settingsOf(caller, roots), userHome: home, temp: fence.temp, mossHome: moss,
+      wake: async () => {},
+      ...(withRules ? { personReadRules: () => codingRules } : {}),
+    });
+    botRoots = [join(moss, "scratch", "bkbot"), proj];
+    const botTools = mk(BOT, "bot", join(moss, "scratch", "bkbot"), () => botRoots);
+    bot = botTools.find((t) => t.name === "Bash")!; botPs = botTools.find((t) => t.name === "PowerShell")!;
+    child = mk(CHILD, "side-thread", proj, () => botRoots).find((t) => t.name === "Bash")!;
+    const bTools = mk(BOT_B, "bot", join(moss, "scratch", "bkbotb"), () => [join(moss, "scratch", "bkbotb")]);
+    botB = bTools.find((t) => t.name === "Bash")!; botBPs = bTools.find((t) => t.name === "PowerShell")!;
+    coding = mk(CODING, "side-thread", plain, () => [plain, proj], true).find((t) => t.name === "Bash")!;
+    setSharedPersonReads(() => shared);
+  });
+  afterAll(async () => {
+    setSharedPersonReads(undefined);
+    await windowsGrantsSettled().catch(() => {});
+    for (const d of [moss, home2]) { try { rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); } catch { /* a background command still holds it */ } }
+  });
+
+  const readers: [string, (p: string) => Promise<string>][] = [
+    ["a bot's Bash", (p) => cat(bot, p)],
+    ["a bot's child agent's Bash", (p) => cat(child, p)],
+    ["a routine's (a bot session's) PowerShell", async (p) => (await botPs.run({ command: `try { Get-Content -LiteralPath ${q(p)} -ErrorAction Stop } catch { "refused: $($_.Exception.Message)" }` })).text],
+    ["a command another computer runs here", peerCat],
+  ];
+
+  test("a ~/ literal on a home with a space and parentheses: every caller's control reads it, every caller is refused with the rule, and the rule removed reads again", async () => {
+    const file = join(lit, "a.txt");
+    shared = undefined;
+    for (const [who, read] of readers) {
+      const c = await read(file);
+      say(`control, no rules: ${who} reads ~\\bk-lit\\a.txt`, c.includes("dummy-bk1"), flat(c));
+      expect(c, `control: ${who} reads it`).toContain("dummy-bk1");
+    }
+    shared = sharedOf("Read(~/bk-lit)");
+    say("the shared source's rule for Read(~/bk-lit) on the home with the parentheses", shared.literal.join(" | "), `patterns: ${shared.patterns.join(" | ") || "none"}`);
+    expect(shared.literal.map((x) => x.toLowerCase())).toContain(fwd(lit).toLowerCase());
+    for (const [who, read] of readers) {
+      const r = await read(file);
+      say(`Read(~/bk-lit): ${who}`, `control reads / refused: ${!r.includes("dummy-bk1")}`, flat(r));
+      expect(r, who).not.toContain("dummy-bk1");
+    }
+    // Live: the rule removed holds from the next command.
+    shared = undefined;
+    const back = await cat(bot, file);
+    say("the rule removed: the bot's next command reads again", back.includes("dummy-bk1"), flat(back));
+    expect(back).toContain("dummy-bk1");
+    shared = sharedOf("Read(~/bk-lit)");
+    const again = await cat(bot, file);
+    say("the rule added again: the next command is refused", !again.includes("dummy-bk1"), flat(again));
+    expect(again).not.toContain("dummy-bk1");
+    shared = undefined;
+  }, 1_800_000);
+
+  test("a fixed-prefix pattern (~/bk-pre/**/*.key): the key is refused to every caller, a file beside it is read, each with its control", async () => {
+    const key = join(pre, "sub", "k.key"), ok = join(pre, "sub", "ok.txt");
+    shared = undefined;
+    for (const [who, read] of readers) { const c = await read(key); expect(c, `control: ${who}`).toContain("dummy-bk2"); }
+    shared = sharedOf("Read(~/bk-pre/**/*.key)");
+    say("the shared source's pattern", shared.patterns.join(" | "), `literal: ${shared.literal.join(" | ") || "none"}`);
+    expect(shared.patterns.length).toBe(1);
+    for (const [who, read] of readers) {
+      const r = await read(key), o = await read(ok);
+      say(`Read(~/bk-pre/**/*.key): ${who}`, `key refused: ${!r.includes("dummy-bk2")}; beside it read: ${o.includes("ok-bk3")}`, `${flat(r)} | ${flat(o)}`);
+      expect(r, who).not.toContain("dummy-bk2");
+      expect(o, `${who} beside it`).toContain("ok-bk3");
+    }
+    shared = undefined;
+  }, 1_800_000);
+
+  test("**/.env: held inside the folders the command can write (a bot's project), not in a folder it can only read; a child, a routine and a peer likewise", async () => {
+    shared = undefined;
+    for (const [who, read] of readers.slice(0, 3)) { const c = await read(join(proj, ".env")); expect(c, `control: ${who}`).toContain("dummy-bk4"); }
+    shared = sharedOf("Read(**/.env)");
+    say("the shared source's rule for Read(**/.env) on Windows", shared.patterns.join(" | "), `partial: ${shared.partial.map((p) => p.why).join(", ")}`);
+    expect(shared.partial.some((p) => p.why === "windows-pattern")).toBe(true);
+    for (const [who, read] of readers.slice(0, 3)) {
+      const a = await read(join(proj, ".env")), b = await read(join(proj, "node_modules", "pkg", ".env"));
+      say(`Read(**/.env): ${who} reads the .env in its project / one deep in node_modules`, `${!a.includes("dummy-bk4")} refused / ${!b.includes("dummy-bk5")} refused`, `${flat(a)} | ${flat(b)}`);
+      expect(a, who).not.toContain("dummy-bk4");
+      expect(b, who).not.toContain("dummy-bk5");
+    }
+    // A folder the bot can only READ: a pattern with no drive is not held there (the notice and the docs say so).
+    const outside = await cat(bot, join(home2, "outside", ".env"));
+    say("a .env in a folder the bot can only read", outside.includes("dummy-bk6") ? "READ (not held there, as said)" : "refused", flat(outside));
+    // The cost of holding a file deep in a folder: the folders above it can't be removed or renamed by the command.
+    const rm = await bot.run({ command: `rm -rf '${fwd(join(proj, "node_modules"))}'; echo "rm-rc=$?"; ls '${fwd(join(proj, "node_modules"))}' 2>&1 | head -2` });
+    say("rm -rf node_modules in a project that has a held .env deep inside it", flat(rm.text), "said in the notice and the docs");
+    expect(rm.text).not.toContain("rm-rc=0");
+    shared = undefined;
+  }, 1_800_000);
+
+  test("a rename ABOVE a ruled place, across two callers: the bot's rename is refused (its own account carries the deny), and the coding session reads nothing either way", async () => {
+    const file = join(proj, "config", "credentials.json");
+    shared = undefined; codingRules = NO_PERSON_READ_RULES;
+    const control = await cat(bot, file);
+    expect(control, "control: the bot reads it").toContain("dummy-bk7");
+    shared = sharedOf("Read(~/bk-proj/config/credentials.json)");
+    codingRules = personReadRulesFromRules(["Read(//" + fwd(file) + ")"], { cwd: proj, home: home2, sourceHome: sdkHome });
+    const mv = await bot.run({ command: `mv '${fwd(join(proj, "config"))}' '${fwd(join(proj, "cfg2"))}'; echo "mv-rc=$?"` });
+    const still = existsSync(join(proj, "config")) && !existsSync(join(proj, "cfg2"));
+    say("the bot renames ~\\bk-proj\\config (above the ruled place)", still ? "refused (the folder is where it was)" : "RENAMED", flat(mv.text));
+    expect(still).toBe(true);
+    const read = await coding.run({ command: `cat '${fwd(join(proj, "cfg2", "credentials.json"))}' 2>&1; cat '${fwd(file)}' 2>&1; echo end` });
+    say("the coding session (another account) reads the file under both names", !read.text.includes("dummy-bk7"), flat(read.text));
+    expect(read.text).not.toContain("dummy-bk7");
+    if (!still) rmSync(join(proj, "cfg2"), { recursive: true, force: true });
+    shared = undefined; codingRules = NO_PERSON_READ_RULES;
+  }, 1_800_000);
+
+  test("a parent whose own list gives the account full control (Users:(F), inherited): the rename of a folder above a ruled place is still refused", async () => {
+    mkdirSync(join(open, "p", "config"), { recursive: true });
+    writeFileSync(join(open, "p", "config", "credentials.json"), "PROBE_SECRET=dummy-bk8\n");
+    const grant = spawnSync("icacls.exe", [open, "/grant", "*S-1-5-32-545:(OI)(CI)F"], { encoding: "utf8" });
+    say("Users:(OI)(CI)(F) on ~\\bk-open", grant.status === 0, `${grant.stdout}${grant.stderr}`.replace(/\s+/g, " ").slice(0, 160));
+    expect(grant.status).toBe(0);
+    botRoots = [join(moss, "scratch", "bkbot"), join(open, "p")];
+    try {
+      shared = undefined;
+      const control = await bot.run({ command: `mv '${fwd(join(open, "p", "config"))}' '${fwd(join(open, "p", "c1"))}'; echo "rc=$?"; mv '${fwd(join(open, "p", "c1"))}' '${fwd(join(open, "p", "config"))}'; echo "back=$?"` });
+      say("control, no rules: the bot renames the folder and back", flat(control.text));
+      expect(control.text).toContain("rc=0");
+      shared = sharedOf("Read(~/bk-open/p/config/credentials.json)");
+      const mv = await bot.run({ command: `mv '${fwd(join(open, "p", "config"))}' '${fwd(join(open, "p", "c2"))}'; echo "mv-rc=$?"` });
+      const still = existsSync(join(open, "p", "config")) && !existsSync(join(open, "p", "c2"));
+      say("with the rule: the same rename", still ? "refused" : "RENAMED", flat(mv.text));
+      expect(still).toBe(true);
+    } finally { botRoots = [join(moss, "scratch", "bkbot"), proj]; shared = undefined; }
+  }, 1_800_000);
+
+  test("a junction on the way (~\\bk-proj\\shared -> ~\\bk-ext): the junction can't be renamed so that the ruled file is reached by another name", async () => {
+    put(join(ext, "creds.json"), "PROBE_SECRET=dummy-bk9\n");
+    const link = join(proj, "shared");
+    try { rmSync(link, { recursive: true, force: true }); } catch { /* none */ }
+    symlinkSync(ext, link, "junction");
+    shared = undefined;
+    const control = await cat(bot, join(link, "creds.json"));
+    expect(control, "control: the bot reads through the junction").toContain("dummy-bk9");
+    shared = sharedOf("Read(~/bk-proj/shared/creds.json)");
+    const first = await cat(bot, join(link, "creds.json"));
+    say("with the rule: the read through the junction", !first.includes("dummy-bk9"), flat(first));
+    expect(first).not.toContain("dummy-bk9");
+    const mv = await bot.run({ command: `mv '${fwd(link)}' '${fwd(join(proj, "shared2"))}'; echo "mv-rc=$?"` });
+    const moved = existsSync(join(proj, "shared2"));
+    say("the bot renames the junction", moved ? "RENAMED" : "refused", flat(mv.text));
+    const next = await coding.run({ command: `cat '${fwd(join(proj, "shared2", "creds.json"))}' 2>&1; cat '${fwd(join(ext, "creds.json"))}' 2>&1; echo end` });
+    say("the coding session (another account) reads the file through the new name and by its real path", !next.text.includes("dummy-bk9"), flat(next.text));
+    // Whatever the rename did, the file must stay unreadable to the next account under the NEW name: the rule's own place no longer exists there.
+    expect(next.text.includes("dummy-bk9") && moved, "a renamed junction must not lead the next account to the ruled file").toBe(false);
+    shared = undefined;
+    try { rmSync(join(proj, "shared2"), { recursive: true, force: true }); rmSync(link, { recursive: true, force: true }); } catch { /* removed with the folders */ }
+  }, 1_800_000);
+
+  test("two bots at once: bot A's background command runs while bot B's short command is asked for; whether any pair collides is said, with the pair", async () => {
+    shared = sharedOf("Read(~/bk-lit)");
+    const started = await botPs.run({ command: "Start-Sleep -Seconds 100; 'a-done'", run_in_background: true });
+    say("bot A's background command", flat(started.text));
+    const t0 = Date.now();
+    const b = await botB.run({ command: "echo b-ran" });
+    say("bot B's short command while A's runs", b.text.includes("b-ran") ? `ran after ${Math.round((Date.now() - t0) / 1000)} s` : "NOT run", flat(b.text));
+    shared = undefined;
+    // Not asserted: this row exists to say exactly what collides (the refusal names the folder and the deny).
+    expect(typeof b.text).toBe("string");
+  }, 1_800_000);
+});
