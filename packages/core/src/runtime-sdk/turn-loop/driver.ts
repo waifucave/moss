@@ -256,7 +256,7 @@ export interface BotDriverDeps {
    *  this computer hands no command a mount (macOS until the runtime can re-open a write inside a plain deny; any OS
    *  with no per-command mount support). `base` is the session's settings as its runtime has them; the answer is drawn
    *  after this call's PreToolUse (`mounts.before`). */
-  commandSandbox?: (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts) => {
+  commandSandbox?: (session: { id: string; scratch: string; bot?: string; stop?: () => void }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts) => {
     sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>;
     /** The runtime's `sandboxForEnded`: once per answer, with that very answer, when its spawn is over. */
     ended?: (settings: object) => void;
@@ -1684,7 +1684,7 @@ export class BotSessionDriver implements SessionDriver {
     // Lane XC: the shell's per-command sandbox, where this computer hands a command its mounts (dormant until then: the
     // daemon gives none). Each answer starts from a fresh copy of these settings (the runtime ends each by its object).
     this.#endCommandSandbox("the runtime reopened");
-    const perCommand = this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch }, () => structuredClone(sandboxWithPorts) as SandboxSettingsConfig, joined === undefined || joined.identities === undefined ? undefined : { identities: joined.identities });
+    const perCommand = this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch, bot: ctx.botId, stop: () => void this.interrupt() }, () => structuredClone(sandboxWithPorts) as SandboxSettingsConfig, joined === undefined || joined.identities === undefined ? undefined : { identities: joined.identities });
     this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,

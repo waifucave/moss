@@ -6,6 +6,9 @@ import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
 import { backfillEntryHomes, RECORDED_ENTRIES_MAX, RECORDED_LIVE_MAX, setEntryRecords } from "./mount/entry-records";
+import { SocketDisks } from "./fence/socket-disk/disks";
+import { hdiutilOps } from "./fence/socket-disk/hdiutil";
+import { socketDiskCommandSandbox } from "./fence/socket-disk/hook";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
 import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
@@ -1125,6 +1128,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let sessionMessaging: SessionMessaging | undefined;
 
   const mossHome = dirs.home;
+  // A bot's own private disk for its socket files on a Mac (fence/socket-disk): behind a switch that is OFF. A security reviewer reads it before it is ever turned on; nothing else sets it.
+  const socketDisks = process.env.MOSS_SOCKET_DISK === "1" && hostOs() === "macos"
+    ? new SocketDisks({ home: mossHome, ops: hdiutilOps(), log: (l) => console.error(`[${l}]`), measure: (m) => console.error(`[socket-disk: first command cost ${JSON.stringify(m)}]`) })
+    : undefined;
+  if (socketDisks !== undefined) void socketDisks.reapOrphans();
 
   // Settings surface (role-health, 2026-09-18): quiet per-role failure notes for the Mac app's
   // Roles pane — see `providers/role-health.ts` for the full design. Constructed unconditionally
@@ -4824,7 +4832,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // A bot-built plugin's OK card names its builder as the user sees the bot (the workshop rule, §5.6).
         partsRegistry?.folders.setBotNames((id) => (side.bots.has(id) ? plainText(side.bots.effective(id).name) : undefined));
         const offBots = side.bots.onEvent((e) => {
-          if (e.type === "bot_removed") shellGrants?.forgetBot(e.id);
+          if (e.type === "bot_removed") { shellGrants?.forgetBot(e.id); }
+          if (e.type === "bot_removed" || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
         });
@@ -5183,11 +5192,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(localNetwork === undefined ? {} : { localNetwork }),
         ...(sessionMounts === undefined ? {} : { mounts: sessionMounts }),
         spawn: (options, perCommand) => embeddedSessions.spawn(options, perCommand),
-        // Lane XC: a bot shell's per-command sandbox and its writes through live folders (`mount/engine-wiring.ts`):
-        // nothing acts while the switch is off; with it on, Linux only, the launcher pair there, and the pinned agent
-        // runtime keeping the person's denies under a per-command answer (`commandSandboxHook`); never macOS until writes
-        // can be re-opened per command.
-        ...(mountWired === undefined ? {} : { commandSandbox: mountWired.commandSandbox, mountWrites: mountWired.writes }),
+        // Lane XC: a bot shell's per-command sandbox and its writes through live folders (`mount/engine-wiring.ts`): nothing acts while the switch is off; with it on, Linux only.
+        // The bot's private socket disk (a Mac only, its own switch, off) is the per-command sandbox there: the two are never both on one computer (the mount's is undefined on a Mac, the disk's is built only on a Mac),
+        // and the disk's answer starts from the session's settings whole (`fence/socket-disk/hook.ts`), so nothing the session set is dropped.
+        ...(socketDisks !== undefined
+          ? { commandSandbox: socketDiskCommandSandbox({ disks: socketDisks, home: mossHome, tell: (bot, sentence) => console.error(`[socket-disk] ${bot}: ${sentence}`) }) }
+          : mountWired === undefined ? {} : { commandSandbox: mountWired.commandSandbox }),
+        ...(mountWired === undefined ? {} : { mountWrites: mountWired.writes }),
         canUseTool: (ctx, origin) => {
           const own = check ? check(ctx, origin) : refuseUntilApprovals;
           return side()?.questions.canUseTool(ctx.sessionId, own) ?? own;
@@ -5712,6 +5723,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The OS store's other items of this home's service (tokens, inherited names, the file's key), only where the
         // store is the real one (a test daemon's is in memory and its service a throwaway).
         const realStore = opts.contractSecrets === undefined && opts.secrets === undefined;
+        await socketDisks?.removeAll(); // every socket disk detached and its image deleted before the home is erased (a disk mounted inside it is never erased through)
         const out = await eraseHome({ home: mossHome, secrets: contractSecrets, ...(realStore ? { dropOsItems: dropMossOsItems(keychainService(profile, home)) } : {}), log: (l) => console.error(l) });
         process.stderr.write(`[erase] erased the home and ${out.secrets} saved key(s); ${out.secretsLeft} could not be deleted\n`);
       } catch (err) {
