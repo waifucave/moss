@@ -61,7 +61,7 @@ export const MOSS_HOME_ITEMS: readonly (readonly string[])[] = [["run"], ["remot
 export const mossHomeItems = (home: string): string[] => MOSS_HOME_ITEMS.map((rel) => win32.join(home, ...rel));
 /** The items layer 1 makes as folders when missing: each a folder of the current layout, never the old layout's (whose presence
  *  a migration reads), nor a file. */
-const MADE_FOLDERS: readonly string[] = ["run", "remote-reads", "credentials", "runtimes", "plugin-data", "browser", "quarantine", "cache\\runs", "sdk\\cache\\runs", "sdk\\file-history", "sdk\\image-prep", "sdk\\tasks"];
+const MADE_FOLDERS: readonly string[] = ["run", "remote-reads", "credentials", "runtimes", "plugin-data", "browser", "quarantine", "cache\\runs", "cache\\plugin-builds", "sdk\\cache\\runs", "sdk\\file-history", "sdk\\image-prep", "sdk\\tasks"];
 
 export interface HomeRegistryDeps {
   /** Runs a System32 tool (icacls) by its full path, arguments as argv: its exit code. */
