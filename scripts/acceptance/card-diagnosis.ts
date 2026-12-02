@@ -3,10 +3,13 @@
 // Nothing here is read for a verdict: it only builds the failure line's second half.
 import { cpus, freemem, loadavg, totalmem } from "node:os";
 
-/** The app's own lines about one card: the placement, the first ask, the buttons' first reading, the redraw, the press, in the log's order
- *  (the log has no clock; a line's own "N ms after it arrived" is its timing). Each cut at 150 characters, the newest `max` kept. */
+/** The app's own lines about cards, from the log a step reads (the app's own output, which names the card, then the kept app.log, which does not:
+ *  its classed lines drop the id): the lines that name this card, and the card timing lines (the arrival, the first ask, the frames and buttons
+ *  first shown, the redraw, the fallback). The log has no clock; a line's own "N ms after it arrived" is its timing. Each cut at 150 characters,
+ *  the newest `max` kept. */
+const TIMING = /^(?:card: (?:a [a-z-]{1,24} card .* arrived|first ask in |frames asked in |a button visible in |both buttons visible in |pending told to |fallback timer armed|the (?:window's strip|fallback card))|sealed: .* (?:said nothing visible|(?:not )?visible in ))/;
 export function cardLogLines(log: string, cardId: string, max = 14): string[] {
-  const own = log.split("\n").filter((l) => l.includes(cardId) && /^(?:card|sealed|island|surface):/.test(l));
+  const own = log.split("\n").filter((l) => /^(?:card|sealed|island|surface):/.test(l) && (l.includes(cardId) || TIMING.test(l)));
   return own.slice(-max).map((l) => l.replace(cardId, "<card>").slice(0, 150));
 }
 
