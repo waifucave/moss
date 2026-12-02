@@ -1329,7 +1329,9 @@ export class AgentManager {
     if (this.#o.startUnsandboxedForTests === true) return;
     const { version } = program;
     const key = { backend: e.backend.id, computer: e.computer, ...program };
-    if (this.#oks.has(key)) return;
+    // While the person has read rules, a bot's start of an agent outside MOSS's sandbox asks at EACH start (an OK given before the
+    // rules were written, or for an earlier start, doesn't stand): the agent can read what the rules rule out.
+    if (this.#oks.has(key) && !(e.bot !== undefined && this.#readRulesHeld())) return;
     if (warm) throw warmNeedsCard(e);
     const signal = e.driver.currentSignal();
     const decision = await this.#o.approvals.request({
@@ -1344,7 +1346,7 @@ export class AgentManager {
         title: { type: "text", text: sandboxed ? "Start an agent MOSS hasn't tested?" : "Start an agent without a sandbox?" },
         what: { type: "text", text: `${sandboxed
           ? "This version of the agent is outside the ones MOSS was tested with, so its sandbox may not hold. While it runs, it could read MOSS's logins and approve its own cards."
-          : "This agent has no sandbox MOSS can count on here. While it runs, it could read MOSS's logins and approve its own cards."}${this.#readRulesHeld() ? " It is not held to your read rules either: it can read a file you ruled out." : ""}` },
+          : "This agent has no sandbox MOSS can count on here. While it runs, it could read MOSS's logins and approve its own cards."}${this.#readRulesHeld() ? " It is not held to your read rules either: it can read a file you ruled out, so a bot's start of it asks every time." : ""}` },
         computer: { type: "text", text: e.computer },
         source: { type: "rows", rows: [
           { label: "Agent", value: sealedText(e.backend.id, 4000) },

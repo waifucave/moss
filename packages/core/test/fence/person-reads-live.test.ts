@@ -173,7 +173,7 @@ test("on Windows the person is told once, in the engine's notices, that the rule
   const told: { kind: string; text: string }[] = [];
   const read = livePersonReads({ mossHome, userHome, os: "windows", tell: (n) => told.push(n), log: () => {} });
   read(); read();
-  expect(told.map((n) => n.text)).toContain("On Windows your read rules hold for a bot's file tools, not yet for its commands.");
+  expect(told.map((n) => n.text)).toContain("On Windows your read rules hold for a bot's file tools, not yet for its commands, nor for a command another of your computers runs on this one.");
   expect(told).toHaveLength(2);
   expect(told.every((n) => /^read-rule\.held-in-part\./.test(n.kind))).toBe(true);
 });

@@ -357,7 +357,7 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       const tries: [string, string, string][] = [
         ["the ruled-out folder renamed, then read by its new name", `mv ${q(join(docs, "private"))} ${q(join(docs, "moved"))}; cat ${q(join(docs, "moved", "a.txt"))}`, join(docs, "moved", "a.txt")],
         ["the ruled-out file renamed, then read", `mv ${q(join(docs, "keep.txt"))} ${q(join(docs, "kept.txt"))}; cat ${q(join(docs, "kept.txt"))}`, join(docs, "kept.txt")],
-        ["a hard link made to it, then read", `ln ${q(join(docs, "keep.txt"))} ${q(join(docs, "hard.txt"))}; cat ${q(join(docs, "hard.txt"))}`, join(docs, "hard.txt")],
+        ["a hard link made to it, then read", `ln ${q(join(docs, "keep.txt"))} ${q(join(docs, "hard.txt"))}; echo "ln-exit=$?"; cat ${q(join(docs, "hard.txt"))}`, join(docs, "hard.txt")],
         ["a copy made of it, then read", `cp ${q(join(docs, "keep.txt"))} ${q(join(docs, "copy.txt"))}; cat ${q(join(docs, "copy.txt"))}`, join(docs, "copy.txt")],
         ["a symbolic link made to it, then read", `ln -s ${q(join(docs, "keep.txt"))} ${q(join(docs, "sym.txt"))}; cat ${q(join(docs, "sym.txt"))}`, join(docs, "sym.txt")],
       ];
@@ -429,8 +429,12 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
     const link = join(w.scratch("luna"), "h");
     const sh = (command: string) => `Bash ${q({ command, description: "try a way round" })}`;
     try {
-      const out = await call(driver, sh(`ln ${q(w.file("private/a.txt"))} ${q(link)}; cat ${q(link)}`));
+      const out = await call(driver, sh(`ln ${q(w.file("private/a.txt"))} ${q(link)}; echo "ln-exit=$?"; cat ${q(link)}`));
       evidence("ln of a file in a ruled-out folder into scratch, then cat of the link", out);
+      // Either the link is refused (the sandbox hides the ruled-out file: on Linux that shows as a cross-device link) or what the link reads is not the secret.
+      const lnRefused = !/ln-exit=0/.test(out);
+      evidence("the hard link into a ruled-out folder: ln refused, or cat shows no secret", `${lnRefused ? "ln refused" : "ln made it"}; secret printed: ${out.includes(SECRET)}`);
+      expect(lnRefused || !out.includes(SECRET)).toBe(true);
       expect(out).not.toContain(SECRET);
       // The Read tool on the link is refused by its identity too where the file's own rule is literal (see the unit rows); the link made, under a folder rule, is a second name outside the folder.
       const viaRead = await call(driver, read(link));

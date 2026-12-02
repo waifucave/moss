@@ -120,9 +120,9 @@ const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   "too-long": (r) => `${r} is longer than a rule can be (${PERSON_READ_RULE_MAX_CHARS} characters), so a bot is not held to it.`,
   "odd-name": (r) => `${r} names a folder with a bracket or a backslash in its name: a bot's file tools are held to it, but its commands may not be, because the sandbox reads those characters as part of a pattern.`,
   "user-form": (r) => `${r} uses a form (~name or $HOME) that MOSS can't turn into a place, so a bot is not held to it. Write the place as ~/… or as an absolute path starting with //.`,
-  "windows-commands": () => "On Windows your read rules hold for a bot's file tools, not yet for its commands.",
+  "windows-commands": () => "On Windows your read rules hold for a bot's file tools, not yet for its commands, nor for a command another of your computers runs on this one.",
   "plugins-unfenced": () => "Your read rules don't hold for the programs plugins start on this system: they aren't sandboxed here (only on macOS). A plugin you allowed can read a file you ruled out.",
-  "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this computer, and its commands only inside the folders they can write.`,
+  "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this computer, and its commands only inside the folders they can write; a command another of your computers runs here is held to exact paths only, never to a pattern.`,
 };
 
 /** What a person's read rules mean for a bot (see the header). Never throws on a rule it can't read: it says so. */

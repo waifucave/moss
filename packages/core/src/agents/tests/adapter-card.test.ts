@@ -563,7 +563,7 @@ describe("the person's read rules and an agent outside MOSS's sandbox", () => {
     await s.w.delegate("one", { backend: "claude-code" });
     const card = await waitFor(() => allCards(s.w)[0], "the card");
     const what = (card.fields["what"] as { text: string }).text;
-    expect(what).toContain("It is not held to your read rules either: it can read a file you ruled out.");
+    expect(what).toContain("It is not held to your read rules either: it can read a file you ruled out");
     expect(told).toEqual(["claude-code"]);
     await answer(s.w, card, "approve");
     await waitFor(() => notification(s.w), "the turn's end");
@@ -576,6 +576,31 @@ describe("the person's read rules and an agent outside MOSS's sandbox", () => {
     expect(told).toEqual(["claude-code"]);
     await answer(plain.w, card2, "approve");
     await waitFor(() => notification(plain.w), "the turn's end");
+  });
+
+  test("while the person has read rules a bot's start asks at EACH start, an OK given before them included; with none, one OK stands", async () => {
+    let held = false;
+    const s = make({ sandbox: "none", readRules: () => rules(held)() });
+    await s.backend.provideAdapter();
+    // No rules yet: the first start asks, the OK is kept, the second start asks nothing.
+    await s.w.delegate("one", { backend: "claude-code" });
+    await answer(s.w, await waitFor(() => allCards(s.w)[0], "the first card"), "approve");
+    await waitFor(() => notification(s.w), "the first turn's end");
+    await s.w.delegate("two", { backend: "claude-code" });
+    await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "the second turn's end");
+    expect(allCards(s.w).length).toBe(0);
+    // The person writes a read rule: the OK given before it no longer stands, and the card says why.
+    held = true;
+    await s.w.delegate("three", { backend: "claude-code" });
+    const card = await waitFor(() => allCards(s.w)[0], "the card after the rule");
+    expect((card.fields["what"] as { text: string }).text).toContain("a bot's start of it asks every time");
+    await answer(s.w, card, "approve");
+    await waitFor(() => s.w.parentInputs("task-notification").length >= 3 || undefined, "the third turn's end");
+    // And the next start asks again.
+    await s.w.delegate("four", { backend: "claude-code" });
+    const again = await waitFor(() => allCards(s.w)[0], "the card at the next start");
+    await answer(s.w, again, "approve");
+    await waitFor(() => s.w.parentInputs("task-notification").length >= 4 || undefined, "the fourth turn's end");
   });
 
   test("the plain places go to the agent's sandbox writer as read denies, never a pattern", async () => {
