@@ -34,7 +34,7 @@ try() { # <launcher>
 # covers unshare's ENOSPC: user.max_user_namespaces=0, or a container without user namespaces). Anything else fails.
 cause='(making the namespace: .*(Operation not permitted|Permission denied).*|/proc/self/(setgroups|uid_map|gid_map): Permission denied.*)'
 copy_form="^moss-mount: this copy of the mount launcher isn.t the installed one \\(it runs from [^)]*\\), so the system won.t let it make its private view \\($cause\\)\$"
-system_form="^moss-mount: the system won.t let the mount launcher make its private view \\($cause\\): on Ubuntu, the AppArmor entry for moss-mount is not loaded; or user namespaces are turned off on this system\$"
+system_form="^moss-mount: the system won.t let the mount launcher make its private view \\($cause\\): where AppArmor restricts user namespaces \\(Ubuntu 24.04 and later\\) the AppArmor entry for moss-mount is not loaded; or user namespaces are turned off on this system\$"
 refusal() { # <rc> <what> <the form its first line must match>
   local first; first=$(head -1 "$work/out.txt")
   [ "$1" = 125 ] || { echo "::error::$2 did not exit with the refusal code (rc=$1)"; status=1; }

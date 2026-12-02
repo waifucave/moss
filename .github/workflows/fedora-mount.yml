@@ -206,7 +206,7 @@ jobs:
           rpm=$(ls "$RUNNER_TEMP"/rpm/moss-code-*.x86_64.rpm | head -1)
           $C "$rpm" native/mount/ci/{mini-holder.py,fedora-check.sh,linked-home-rows.sh,root-path.sh} core@127.0.0.1:/tmp/
           rc=0
-          $S core@127.0.0.1 "sudo rpm-ostree install --idempotent --allow-inactive -y /tmp/$(basename "$rpm") 2>&1 | tail -25" | tee "$RUNNER_TEMP/layer.txt" || rc=$?
+          $S core@127.0.0.1 "sudo rpm-ostree install --idempotent --allow-inactive -y python3 /tmp/$(basename "$rpm") 2>&1 | tail -25" | tee "$RUNNER_TEMP/layer.txt" || rc=$?
           echo "[atomic] layering exit=$rc"
           $S core@127.0.0.1 'rpm-ostree status | head -14'
           [ "$rc" = 0 ]
@@ -222,6 +222,9 @@ jobs:
         run: |
           set -e
           S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          # /tmp is a tmpfs there: what was sent before the reboot is gone.
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $C native/mount/ci/{mini-holder.py,fedora-check.sh,linked-home-rows.sh,root-path.sh} core@127.0.0.1:/tmp/
           $S core@127.0.0.1 'MM=$(rpm -ql moss-code | grep "/moss-mount$" | head -1)
             echo "[atomic] launcher=$MM real=$(readlink -f "$MM") stat=$(stat -c "%a %U %G" "$(readlink -f "$MM")") label=$(ls -Z "$(readlink -f "$MM")" | cut -d" " -f1)"
             echo "[atomic] opt: $(ls -ld /opt /opt/moss-code 2>&1 | tr "\n" "|")"
@@ -235,6 +238,6 @@ jobs:
           t0=$($S core@127.0.0.1 'date +%s')
           $S core@127.0.0.1 'sudo -u probe -H bash /tmp/rows/fedora-check.sh "$(cat /tmp/rows/mm)" /tmp/rows/mini-holder.py' | tee "$RUNNER_TEMP/atomic1.txt" || rc=1
           $S core@127.0.0.1 'sudo -u mosslink -H bash /tmp/rows/linked-home-rows.sh "$(cat /tmp/rows/mm)" /tmp/rows/mini-holder.py' | tee "$RUNNER_TEMP/atomic2.txt" || rc=1
-          echo "[atomic] avcDenials=$($S core@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
+          echo "[atomic] avcDenials=$($S core@127.0.0.1 "command -v ausearch >/dev/null || { echo cannot-tell-no-ausearch; exit 0; }; sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
           $S core@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
           grep -q '^\[fedora\] result=mounted' "$RUNNER_TEMP/atomic1.txt" && grep -q '^\[linked-home\] result=ok' "$RUNNER_TEMP/atomic2.txt" && [ "$rc" = 0 ]

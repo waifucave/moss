@@ -7,10 +7,12 @@
 #   entry (the launcher's AppArmor entry: loaded / not loaded / no AppArmor here, and whether the system needs one),
 #   then the mount rows as an ordinary user (deb-mount-row.sh), the linked-home rows (linked-home-check.sh), and, where
 #   Debian's switch exists, the mount with user namespaces turned off (refused in one sentence). Exit 1 on any FAILED.
-#   deb-install-check.sh <moss-code.deb> <label>
+#   deb-install-check.sh <moss-code.deb> <label> [<moss.deb>]
+# With the second package, MOSS's own (the same launcher and entry under its own names: /opt/moss, moss-app-mount), it
+# is installed after the first and gets the entry and mount rows too.
 set -u
 . "$(dirname "$0")/ci-only.sh"
-DEB="$1"; L="$2"
+DEB="$1"; L="$2"; DEB2="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 MM=/opt/moss-code/resources/daemon/moss-mount
 say() { printf '[deb:%s] %s=%s\n' "$L" "$1" "$(printf '%s' "$2" | tr '\n' '|' | cut -c1-900)"; }
@@ -56,6 +58,24 @@ sudo -u probe -H bash "$t/deb-mount-row.sh" "$MM" "$t/mini-holder.py" mounted | 
 # A copy anywhere else: informational (the entry names one path where AppArmor restricts; elsewhere it just works).
 cp "$MM" "$t/moss-mount-copy"; chmod 755 "$t/moss-mount-copy"
 sudo -u probe -H bash "$t/deb-mount-row.sh" "$t/moss-mount-copy" "$t/mini-holder.py" mounted | grep -E 'launcher|result' | sed "s/^\[mount\]/[deb:$L] copyElsewhere/"
+# MOSS's package carries its own copy of the launcher and its own entry: the same proof for it.
+if [ -n "$DEB2" ]; then
+  MM2=/opt/moss/resources/daemon/moss-mount
+  DEBIAN_FRONTEND=noninteractive apt-get install -y "$DEB2" > "$out" 2>&1; rc=$?
+  say moss-install "exit=$rc $(grep -iE 'apparmor|skipping|warning|error|fail' "$out" | head -5)"
+  [ "$rc" = 0 ] || { fail "the moss deb install exited $rc: $(tail -5 "$out" | tr '\n' '|')"; }
+  dpkg-query -W -f='${Status}' moss | grep -q 'install ok installed' || fail "moss is not 'install ok installed'"
+  [ -z "$(dpkg --audit 2>&1)" ] || fail "dpkg --audit lists something after the moss deb"
+  if apparmor_status --enabled > /dev/null 2>&1; then
+    arc=0; bash "$here/aa-loaded.sh" moss-app-mount || arc=$?
+    say moss-entry "aa-loaded rc=$arc (0 loaded, 1 not loaded); neededHere=$needed"
+    [ "$needed" = no ] || [ "$arc" = 0 ] || fail "the moss package's entry is not loaded where the system restricts user namespaces"
+  else
+    say moss-entry "no AppArmor here; neededHere=$needed"
+  fi
+  sudo -u probe -H bash "$t/deb-mount-row.sh" "$MM2" "$t/mini-holder.py" mounted | sed "s/^\[mount\]/[deb:$L] moss-mount/"
+  [ "${PIPESTATUS[0]}" = 0 ] || fail "the moss package's launcher did not mount"
+fi
 # Home through a link (Fedora Atomic's shape), literal refused, canonical mounted.
 bash "$here/linked-home-check.sh" "$MM" 2>&1 | grep -E '^\[linked-home\]|::error' | sed "s/^\[linked-home\]/[deb:$L] linked-home/"
 [ "${PIPESTATUS[0]}" = 0 ] || fail "the linked-home rows failed"
