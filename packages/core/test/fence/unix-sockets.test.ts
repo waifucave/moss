@@ -231,6 +231,44 @@ describe.skipIf(!linuxBwrap)("a command's own Unix sockets, on the real sandbox 
     expect(text(await w.run(`python3 -c "import socket;a,b=socket.socketpair(socket.AF_UNIX,socket.SOCK_RAW);print(a.type);a.sendto(b'x','/dev/log')" 2>&1 | tail -1`))).toMatch(/Operation not permitted|PermissionError/);
   });
 
+  test("names mode has NO daemonizer fault: a double-forked child (original parent gone) still makes a trapped path call and binds a socket, and tmux (where installed) really starts a server", async () => {
+    const w = world("names");
+    const S = w.scratch;
+    writeFileSync(join(S, "daemon.py"), [
+      "import os,socket,time,sys",
+      `d='${S}'`,
+      "if os.fork() == 0:",
+      "    os.setsid()",
+      "    if os.fork() == 0:",
+      "        time.sleep(0.3)",
+      "        out = []",
+      "        try: os.mkdir(d + '/made-by-orphan'); out.append('mkdir-ok')",
+      "        except OSError as e: out.append('mkdir-' + str(e.errno))",
+      "        try:",
+      "            a = socket.socket(socket.AF_UNIX); a.bind(d + '/orphan.sock'); a.listen(1)",
+      "            c = socket.socket(socket.AF_UNIX); c.connect(d + '/orphan.sock'); out.append('bind-connect-ok')",
+      "        except OSError as e: out.append('sock-' + str(e.errno))",
+      "        open(d + '/orphan.out', 'w').write(' '.join(out))",
+      "        os._exit(0)",
+      "    os._exit(0)",
+      "os.wait()",
+      "for _ in range(100):",
+      "    if os.path.exists(d + '/orphan.out') and open(d + '/orphan.out').read(): break",
+      "    time.sleep(0.1)",
+      "print(open(d + '/orphan.out').read() if os.path.exists(d + '/orphan.out') else 'NO-RESULT')",
+    ].join("\n"));
+    const out = text(await w.run(`python3 '${S}/daemon.py'`));
+    console.log(`names mode, a daemonized child: ${out.slice(0, 200)}`);
+    expect(out).toBe("mkdir-ok bind-connect-ok");
+    if (!existsSync("/usr/bin/tmux")) { console.log("TMUX NOT INSTALLED HERE: the tmux half of this row did not run"); expect(process.env.MOSS_REQUIRE_TMUX).toBeUndefined(); return; }
+    const t = text(await w.run(`TMUX_TMPDIR='${S}' /usr/bin/tmux -f /dev/null new-session -d -s a 'sleep 30'; echo "new-exit=$?"; TMUX_TMPDIR='${S}' /usr/bin/tmux list-sessions; echo "list-exit=$?"; TMUX_TMPDIR='${S}' /usr/bin/tmux kill-server; echo "kill-exit=$?"`));
+    console.log(`names mode, tmux: ${t.slice(0, 300)}`);
+    expect(t).not.toMatch(/error|Bad address|couldn't|failed/i);
+    expect(t).toContain("new-exit=0");
+    expect(t).toMatch(/a: 1 windows/);
+    expect(t).toContain("kill-exit=0");
+  }, 120_000);
+
   test("a command in its own user and mount namespace can't reach a socket by getting a mount in under its scratch folder: every variant is refused, and a plain nested namespace keeps its own sockets", async () => {
     const w = world("names");
     const heard: string[] = [];

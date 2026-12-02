@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WALK_COMPONENT_CAP, WALK_STOPPED, buildHeldIndex, translateMagic, buildUserNotifFilter, foldName, lstatFinal, matchSupervised, mntIdOf, openParentDir, openProcPid, openSupervisorLib, openWrites, parentIdentity, readCString, readPathOnce, resolveBase, selfIds, splitParent, supervisorArch, supervisorSelfRefusal, targetIds, targetUmask, trapTable, type SupervisorLib } from "../../src/fence/linux-supervisor";
+import { buildHeldIndex, buildUserNotifFilter, foldName, lstatFinal, matchSupervised, mntIdOf, openParentDir, openProcPid, openSupervisorLib, openWrites, parentIdentity, readCString, readPathOnce, reapAdopted, resolveBase, selfIds, splitParent, supervisorArch, supervisorSelfRefusal, targetIds, targetUmask, translateMagic, trapTable, typeSupervisorLib, WALK_COMPONENT_CAP, WALK_STOPPED, yamaRefusal } from "../../src/fence/linux-supervisor";
 import { parseGitConfigWatched, parseGitConfigWithGit, revertWatchedGitChanges, watchedGitChanges } from "../../src/fence/git-config";
 
 describe("the supervisor's filter and decisions", () => {
@@ -513,5 +513,27 @@ describe("the filter's verdicts, by running its program", () => {
     for (const t of trapTable("arm64")!) expect([t.nr, run(f, t.nr, A64)]).toEqual([t.nr, 0x7fc00000]);
     expect(run(f, 425, A64)).toBe(0x00050026);
     expect(run(f, 64, A64)).toBe(0x7fff0000);
+  });
+});
+
+describe("Yama's ptrace_scope and the adopted-orphan reaper (pure parts)", () => {
+  test("ptrace_scope 0 and 1 go ahead; 2 and 3 refuse with one plain line naming the setting and what to change; an unreadable or odd file goes ahead (a refused read still fails closed)", () => {
+    expect(yamaRefusal("0\n")).toBeNull();
+    expect(yamaRefusal("1\n")).toBeNull();
+    for (const v of ["2\n", "3\n"]) {
+      const r = yamaRefusal(v);
+      expect(r).toContain("kernel.yama.ptrace_scope");
+      expect(r).toContain("sysctl kernel.yama.ptrace_scope=1");
+      expect(r?.includes("\n")).toBe(false);
+    }
+    expect(yamaRefusal(null)).toBeNull();
+    expect(yamaRefusal("")).toBeNull();
+    expect(yamaRefusal("what")).toBeNull();
+  });
+  test("until the command's pid is known (0), nothing is reaped, whatever children there are", () => {
+    const calls: number[] = [];
+    const lib = { waitpid: (pid: number) => { calls.push(pid); return 0; } } as unknown as SupervisorLib;
+    reapAdopted(lib, 0);
+    expect(calls).toEqual([]);
   });
 });
