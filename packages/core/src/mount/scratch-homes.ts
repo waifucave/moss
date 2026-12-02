@@ -79,6 +79,17 @@ export function coalescedPush(push: () => Promise<void>, o: { quietMs?: number; 
   };
 }
 
+/** The daemon's two ways to push the walk stops: `live`, for the engine's OWN events (a live mount made or ended),
+ *  at once each time; `scratch`, for the scratch folder's events (bot-writable), coalesced (`coalescedPush`). */
+export function walkStopPushes(refresh: () => Promise<unknown> | undefined, log: (line: string) => void, o: { quietMs?: number; maxWaitMs?: number } = {}) {
+  const coalesced = coalescedPush(async () => { await refresh(); }, { ...o, log });
+  return {
+    live: () => { void refresh()?.catch((err: unknown) => log(err instanceof Error ? err.message : String(err))); },
+    scratch: () => coalesced.event(),
+    stop: () => coalesced.stop(),
+  };
+}
+
 /** Calls `changed` when a scratch folder is made or removed (the scratch folder and its `_`), until the returned stop.
  *  A folder that isn't there yet is looked for again when the scratch folder changes. The events are bot-writable, so
  *  `changed` must be cheap and bounded (the daemon hands it `coalescedPush`'s `event`), and the daemon starts this only

@@ -4,7 +4,7 @@ import { engineMounts, mountSwitchOn } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
-import { coalescedPush, otherScratchHomes, watchScratchFolders } from "./mount/scratch-homes";
+import { otherScratchHomes, walkStopPushes, watchScratchFolders } from "./mount/scratch-homes";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
 import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
@@ -2082,12 +2082,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const embeddedSessions = createEmbeddedSessionHost({ ...(opts.embeddedHost ?? {}), home: mossHome, log: (line) => console.error(`runtime-sdk: ${line}`), workshopFolders: () => workshopFolders(), walkStops: (roots) => [...liveMounts.points(), ...otherScratchHomes(mossHome, roots)] });
   // A live folder made or ended, or a scratch folder made, the walk stops go to every live Worker (agent runtime 0.0.98's
   // walkStops).
-  // Coalesced (`coalescedPush`): the scratch folder's events are bot-writable, so they never drive one push each. And
-  // the scratch watcher only where the mount switch is ON for this OS: with it off nothing is live to protect.
-  const walkStopPush = coalescedPush(async () => { await embeddedSessions.refreshProtectedPaths?.(); }, { log: (line) => console.error(`[mounts] the walk stops weren't pushed: ${line}`) });
-  const pushWalkStops = () => walkStopPush.event();
-  const stopWatchingMounts = liveMounts.watch(pushWalkStops);
-  const stopWatchingScratch = mountSwitchOn(hostOs()) ? watchScratchFolders(mossHome, pushWalkStops) : () => {};
+  // A live mount's change (the engine's own event) pushes AT ONCE; the scratch folder's events are bot-writable, so
+  // they are coalesced (`walkStopPushes`), and the scratch watcher runs only where the mount switch is ON for this OS.
+  const walkStopPush = walkStopPushes(() => embeddedSessions.refreshProtectedPaths?.(), (line) => console.error(`[mounts] the walk stops weren't pushed: ${line}`));
+  const stopWatchingMounts = liveMounts.watch(walkStopPush.live);
+  const stopWatchingScratch = mountSwitchOn(hostOs()) ? watchScratchFolders(mossHome, walkStopPush.scratch) : () => {};
   void stopWatchingMounts;
   void stopWatchingScratch;
   onEmbeddedHost(embeddedSessions);
