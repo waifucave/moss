@@ -3,6 +3,8 @@
 //   * A path counts when written as `home/<Computer>/…` (relative to the scratch folder, where the command starts) or
 //     as the absolute live folder `<scratch>/home/<Computer>/…`, quoted or not. A path behind a variable, `~`, a glob,
 //     or with a `.`/`..` part is not seen: it gets no grant, and the note at the command's end says how to name it.
+//   * A relative path resolves against where the command's LEADING literal `cd`s (or `pushd`s, joined by `&&`, `;` or
+//     a newline) leave it; a `cd` anywhere else, or one it can't read, means no grant for the whole command.
 //   * Each path's folder is its containing folder, or the path itself when it is an existing folder (the holder says).
 //   * Folders are de-duplicated by ancestry (one inside another: the outer one); at most `GRANTS_PER_COMPUTER` per
 //     command and computer; with more, their common ancestor only when it is NOT that computer's home root; otherwise
@@ -17,24 +19,64 @@ export const GRANTS_PER_COMPUTER = 4;
 
 const QUOTED_OR_BARE = /"([^"\n]*)"|'([^'\n]*)'|([^\s"'`;&|<>()]+)/g;
 
+/** One `cd <folder>` (or `pushd`) at the head of what is left, then `&&`, `;`, a newline or the end. */
+const LEADING_CD = /^\s*(?:cd|pushd)\s+(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'`;&|<>()]+))[ \t]*(&&|;|\n|$)/;
+/** A `cd`, `pushd` or `popd` anywhere as a command word: what's left after the leading ones never has one. */
+const ANY_CD = /(^|[\s;&|(){}`])(?:cd|pushd|popd)(?=$|[\s;&|()])/;
+
+const isAbsolute = (p: string) => p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p);
+
+/** The folder a command's relative paths resolve against, after its LEADING literal `cd`s (the coordinator's rule: bots
+ *  write `cd <dir> && <command>` all the time), and what's left of the command; undefined when a `cd` is anywhere this
+ *  can't follow (behind a variable, `~`, a glob or `..`; inside a subshell or a condition; after anything else): no
+ *  grant then, as for a path it can't see. */
+export function leadingCdBase(command: string, start: string): { base: string; rest: string } | undefined {
+  let base = start.replace(/\\/g, "/").replace(/\/+$/, "");
+  let rest = command;
+  for (;;) {
+    const m = LEADING_CD.exec(rest);
+    if (!m) break;
+    const arg = m[1] ?? m[2] ?? m[3] ?? "";
+    if (arg === "" || arg.startsWith("-") || arg.startsWith("~") || /[$`*?[\]{}\\]/.test(arg)) return undefined;
+    const segs = arg.split("/");
+    if (segs.some((s) => s === "..")) return undefined;
+    const kept = segs.filter((s) => s !== "" && s !== ".");
+    base = isAbsolute(arg) ? (arg.startsWith("/") ? `/${kept.join("/")}` : kept.join("/")) : [base, ...kept].join("/");
+    rest = rest.slice(m[0].length);
+    if (m[4] === "") break;
+  }
+  if (ANY_CD.test(rest)) return undefined;
+  return { base, rest };
+}
+
 /** Every path of another computer `command` names, as tree paths (`home/<Computer>/…`), by computer; the computers'
- *  names matched as the volume here compares them, and given back in the tree's spelling. */
+ *  names matched as the volume here compares them, and given back in the tree's spelling. A relative path resolves
+ *  against the scratch folder, where the command starts, or the folder its leading literal `cd`s move it to. */
 export function namedPaths(command: string, o: { computers: readonly string[]; scratch: string; os: Os }): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const fold = (s: string) => (o.os === "linux" ? s : s.toLowerCase());
   const byFold = new Map(o.computers.map((c) => [fold(c), c]));
   const scratchKey = pathKey(o.scratch, o.os);
-  for (const m of command.matchAll(QUOTED_OR_BARE)) {
+  const at = leadingCdBase(command, o.scratch);
+  if (at === undefined) return out;
+  const moved = at.base !== o.scratch.replace(/\\/g, "/").replace(/\/+$/, "");
+  for (const m of at.rest.matchAll(QUOTED_OR_BARE)) {
     let token = m[1] ?? m[2] ?? m[3] ?? "";
     // `--out=home/Studio/x`, `of=home/…`: the value after an `=`.
     const eq = token.lastIndexOf("=");
     if (m[3] !== undefined && eq >= 0) token = token.slice(eq + 1);
+    if (token === "" || (m[3] !== undefined && token.startsWith("-"))) continue;
     if (token.includes("$") || token.includes("`") || /[*?[\]{}]/.test(token)) continue;
-    const segs = token.replace(/\\/g, "/").split("/").filter((s) => s !== "");
+    let segs = token.replace(/\\/g, "/").split("/").filter((s) => s !== "");
     if (segs.some((s) => s === "." || s === "..")) continue;
+    // Relative to where a leading `cd` moved the command: read as the absolute path it stands for.
+    if (moved && !isAbsolute(token)) {
+      token = `${at.base}/${segs.join("/")}`;
+      segs = token.split("/").filter((s) => s !== "");
+    }
     let rel: string | undefined;
     if (token.startsWith("home/")) rel = token;
-    else if (token.startsWith("/") || /^[A-Za-z]:[\\/]/.test(token)) {
+    else if (isAbsolute(token)) {
       // Under this session's live folder, compared as the volume here compares names; the rest kept as written (the
       // other computer's disk may tell case apart).
       if (pathKey(token, o.os).startsWith(`${scratchKey}/home/`)) {
