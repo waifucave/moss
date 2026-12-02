@@ -6,8 +6,9 @@ name: fs-mount-helper
 on:
   push:
     # lane/fs-mount-macos-helper runs the macOS job alone, beside a Linux run on the lane's own branch;
-    # lane/fs-mount-refusal runs the install-for-tests job alone.
-    branches: ["lane/fs-mount-helper", "lane/fs-mount-macos-helper", "lane/fs-mount-refusal"]
+    # lane/fs-mount-refusal runs the install-for-tests job alone; lane/fs-mount-bwrap-paths runs it with the bubblewrap
+    # rule's rows, and the Linux end to end (the launcher's exec changed).
+    branches: ["lane/fs-mount-helper", "lane/fs-mount-macos-helper", "lane/fs-mount-refusal", "lane/fs-mount-bwrap-paths"]
     paths: ["spikes/fs-mount-probe/**", "native/mount/**", ".github/workflows/fs-mount-helper.yml", "packaging/**", "scripts/**", "apps/*/electron-builder.yml", ".github/workflows/ci.yml"]
 
 permissions:
@@ -27,7 +28,7 @@ jobs:
   # macOS: the macOS moss-mount (native/mount/macos, one Go binary) end to end against lane XC's fake holder, as the
   # ordinary user. (The fmount probe's own rows run on lane/fs-mount-macos-probe.)
   macos-helper:
-    if: ${{ github.ref_name != 'lane/fs-mount-refusal' }}
+    if: ${{ github.ref_name != 'lane/fs-mount-refusal' && github.ref_name != 'lane/fs-mount-bwrap-paths' }}
     name: macos · ${{ matrix.runner }} · moss-mount end to end
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 100
@@ -115,7 +116,7 @@ jobs:
 
   # moss-mount (native/mount) end to end against lane XC's fake holder, under the bot's fence, on stock Ubuntu.
   linux-e2e:
-    if: ${{ github.ref_name == 'lane/fs-mount-helper' }}
+    if: ${{ github.ref_name == 'lane/fs-mount-helper' || github.ref_name == 'lane/fs-mount-bwrap-paths' }}
     name: linux · ${{ matrix.runner }} · ${{ matrix.fence }} fence · moss-mount end to end
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -183,7 +184,7 @@ jobs:
   # native/mount/ci/install-for-tests.sh as core · linux calls it (a bare runner: bubblewrap installed, nothing else of
   # MOSS), its last line taken as MOSS_TEST_MOUNT_LAUNCHER; then a second call over the first (it must be idempotent).
   install-for-tests:
-    if: ${{ github.ref_name == 'lane/fs-mount-refusal' }}
+    if: ${{ github.ref_name == 'lane/fs-mount-refusal' || github.ref_name == 'lane/fs-mount-bwrap-paths' }}
     name: linux · ${{ matrix.runner }} · install-for-tests
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -210,6 +211,10 @@ jobs:
           "$mm" --bwrap-paths
       - name: the variable reaches a later step
         run: test -x "$MOSS_TEST_MOUNT_LAUNCHER" && echo "MOSS_TEST_MOUNT_LAUNCHER=$MOSS_TEST_MOUNT_LAUNCHER"
+      # The rule for which bubblewrap the launcher starts (native/mount/src/linux/bwrap.rs), row by row.
+      - name: bwrap-paths rows
+        if: ${{ hashFiles('native/mount/ci/bwrap-paths-check.sh') != '' }}
+        run: bash native/mount/ci/bwrap-paths-check.sh "$MOSS_TEST_MOUNT_LAUNCHER"
 
   linux-settle:
     if: ${{ contains(github.event.head_commit.message, '[fsh-settle]') }}
