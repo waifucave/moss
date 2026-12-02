@@ -67,6 +67,28 @@ describe("one command's sandbox", () => {
     expect(f.ended.length).toBe(4);
   });
 
+  test("the runtime's sandboxForEnded ends exactly that answer's links, once, keyed by the answer object itself; any other object ends nothing", async () => {
+    const f = fakeLink({ mounted: true });
+    const points = [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }, { computer: "Laptop", point: "/s/home/Laptop", expect: "1:2,1:3,1:5" }];
+    const c = commandSandboxFor(deps({ points, link: f.make }), { id: "b_luna", scratch: "/s" }, base);
+    const a = await c.sandboxFor(call);
+    const b = await c.sandboxFor({ ...call, attempt: 1 });
+    expect(c.open).toBe(4);
+    // An equal copy is not the answer: nothing ends (the key is the engine's own object, never anything the call says).
+    c.ended(structuredClone(a));
+    c.ended({});
+    expect(f.ended).toEqual([]);
+    c.ended(a);
+    expect(f.ended).toEqual(["the command ended", "the command ended"]);
+    expect(c.open).toBe(2);
+    c.ended(a); // once
+    expect(f.ended).toHaveLength(2);
+    c.end("the session stopped");
+    expect(f.ended).toEqual(["the command ended", "the command ended", "the session stopped", "the session stopped"]);
+    c.ended(b); // already let go by the session's end: nothing more
+    expect(f.ended).toHaveLength(4);
+  });
+
   test("no live point, or not Linux: the session's own settings, untouched", async () => {
     const f = fakeLink({ mounted: true });
     expect(await commandSandboxFor(deps({ link: f.make }), { id: "b", scratch: "/s" }, base).sandboxFor(call)).toEqual(base());
