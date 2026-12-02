@@ -46,7 +46,7 @@ async function setup() {
     reach: (_path, session) => { reached.push(session); return { holder, call: callFor(session) }; },
   });
   const signal = new AbortController().signal;
-  return { beta, studio, holder, callFor, grants, refused, reached, requests, signal };
+  return { beta, studio, holder, callFor, grants, refused, reached, requests, signal, phone };
 }
 
 describe("a mount's requests", () => {
@@ -89,6 +89,41 @@ describe("a mount's requests", () => {
     expect(w.reached).toEqual([]);
     expect(existsSync(join(w.beta.home, "proj", "new.txt"))).toBe(false);
     expect(w.refused.take("b_luna")).toContain("name the folder on Beta in the command itself");
+  });
+
+  test("no grant at accept edits: EROFS here at once, never sent (the holder would let it in its shell roots); a holder needing the signed answer: given back at once, never asked and retried", async () => {
+    const w = await setup();
+    if (!w) return;
+    await w.beta.node.registry.setLevel("Beta", "accept-edits", { via: "terminal" });
+    w.reached.length = 0;
+    const started = Date.now();
+    expect(await errnoOf(w.requests("mount.mkdir", { path: "proj/made" }, w.signal))).toBe("EROFS");
+    expect(await errnoOf(w.requests("mount.write", { path: "proj/a.txt", offset: 0, data: Buffer.from("x").toString("base64") }, w.signal))).toBe("EROFS");
+    expect(w.reached).toEqual([]);
+    expect(w.phone.shown).toEqual([]);
+    expect(readFileSync(join(w.beta.home, "proj", "a.txt"), "utf8")).toBe("hello");
+    expect(existsSync(join(w.beta.home, "proj", "made"))).toBe(false);
+    // The client itself, should a change ever reach it with no grant, on a holder whose every change needs the person's
+    // signed answer (Beta at ask): the holder's "needs an answer" comes back at once as it is, never the ask-and-retry
+    // path (`noCard`; writeAt, create and setattr carry no ask context at all).
+    await w.beta.node.registry.setLevel("Beta", "ask", { via: "terminal" });
+    const call = { ...w.callFor("b_luna"), level: "ask" as const, noCard: true };
+    const b64 = Buffer.from("x").toString("base64");
+    const outcomes = [
+      await errnoOf(w.holder.mkdir("home/Beta/proj/made", { ...call, exact: true })),
+      await errnoOf(w.holder.write("home/Beta/proj/b.txt", { encoding: "utf8", text: "x" }, call)),
+      await errnoOf(w.holder.remove("home/Beta/proj/a.txt", { ...call, kind: "file" })),
+      await errnoOf(w.holder.move("home/Beta/proj/a.txt", "home/Beta/proj/c.txt", call)),
+      await errnoOf(w.holder.symlink("home/Beta/proj/l", "a.txt", call)),
+      await errnoOf(w.holder.writeAt("home/Beta/proj/a.txt", 0, { encoding: "base64", data: b64 }, call)),
+      await errnoOf(w.holder.create("home/Beta/proj/d.txt", { ...call, exclusive: true })),
+      await errnoOf(w.holder.setattr("home/Beta/proj/a.txt", { ...call, size: 0 })),
+    ];
+    expect(outcomes.filter((o) => o === "ok")).toEqual([]);
+    expect(w.phone.shown).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(readFileSync(join(w.beta.home, "proj", "a.txt"), "utf8")).toBe("hello");
+    for (const f of ["made", "b.txt", "c.txt", "l", "d.txt"]) expect(existsSync(join(w.beta.home, "proj", f))).toBe(false);
   });
 
   test("a change under a grant rides it, stamped with the grant's session; outside its folder the holder refuses and the note says so", async () => {
