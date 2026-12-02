@@ -25,6 +25,7 @@
 // WHAT THE PERSON IS TOLD. Whatever this cannot hold is in `unmapped`, with a sentence; a rule the system holds only
 // in part (Linux: a pattern holds for commands only inside the folders they can write) is in `partial`.
 import { ruleSandboxPathsFor, splitDenyPathsByGlobShape, type RuleSandboxPaths } from "@waifucave/clover-agent-runtime/sandbox";
+import { statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { reachesInside, realPathOf } from "../agents/memory";
@@ -36,7 +37,7 @@ import { askedForms } from "./secret-reads";
 type RuleUnmappedWhy = RuleSandboxPaths["unmapped"][number]["why"];
 
 /** Why a rule is not held: the runtime's reasons, and this module's own (`up`: a relative pattern that climbs out). */
-export type PersonReadWhy = RuleUnmappedWhy | "up" | "too-many" | "too-long" | "linux-pattern" | "odd-name";
+export type PersonReadWhy = RuleUnmappedWhy | "up" | "too-many" | "too-long" | "linux-pattern" | "odd-name" | "user-form" | "windows-commands";
 
 export interface PersonReadHeld {
   /** The rule as the person wrote it (`Read(~/.ssh/**)`): what a refusal names. */
@@ -97,8 +98,10 @@ export interface PersonReadInput {
 const READ_RULE = /^Read\((.*)\)$/s;
 
 /** The pattern of a `Read(...)` rule, spelled absolute for a bot, or why it can't be. */
-function spell(rule: string, spec: string, o: PersonReadInput): { held: string } | { why: "up" } {
+function spell(rule: string, spec: string, o: PersonReadInput): { held: string } | { why: "up" | "user-form" } {
   const text = spec.trim();
+  // `~user/x`, `$HOME/x`, `${HOME}/x`, `%USERPROFILE%\x`: forms the runtime reads as a pattern that names nothing.
+  if (/^~[^/\\]/.test(text) || /^\$/.test(text) || /^%[A-Za-z_]+%/.test(text)) return { why: "user-form" };
   if (text.startsWith("//")) return { held: rule };
   if (text === "~" || text.startsWith("~/")) return { held: `Read(${fsRootAnchored(join(escapeRulePath(o.userHome), text.slice(2)))})` };
   if (text.startsWith("/")) return { held: anchorRule(rule, o.sdkHome) };
@@ -116,6 +119,8 @@ const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   "too-many": (r) => `${r} came after the first ${PERSON_READ_RULES_MAX} read rules, which is as many as bots follow.`,
   "too-long": (r) => `${r} is longer than a rule can be (${PERSON_READ_RULE_MAX_CHARS} characters), so a bot is not held to it.`,
   "odd-name": (r) => `${r} names a folder with a bracket or a backslash in its name: a bot's file tools are held to it, but its commands may not be, because the sandbox reads those characters as part of a pattern.`,
+  "user-form": (r) => `${r} uses a form (~name or $HOME) that MOSS can't turn into a place, so a bot is not held to it. Write the place as ~/… or as an absolute path starting with //.`,
+  "windows-commands": () => "On Windows your read rules hold for a bot's file tools, not yet for its commands.",
   "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this computer, and its commands only inside the folders they can write.`,
 };
 
@@ -158,6 +163,8 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
     ...odd.map((h) => ({ rule: h.rule, why: "odd-name" as const, say: SAY["odd-name"](h.rule) })),
     ...(os === "linux" ? withPath.filter((h) => h.pattern && !odd.includes(h)).map((h) => ({ rule: h.rule, why: "linux-pattern" as const, say: SAY["linux-pattern"](h.rule) })) : []),
   ];
+  // Windows: nothing gives a bot's PowerShell or Bash this list yet (the Windows shell is another lane's): said once.
+  if (os === "windows" && held.length > 0) partial.push({ rule: "Read rules", why: "windows-commands", say: SAY["windows-commands"]("Read rules") });
   const deny = held.map((h) => h.held);
   return {
     held, denyRead, literal: denyRead.filter((p) => !patterns.includes(p)), patterns, unmapped, partial,
@@ -185,28 +192,102 @@ function globStart(pattern: string, base: string): string {
   return isAbsolute(pattern) ? at || "/" : resolve(base, at);
 }
 
-/** Why a bot's own file-tool call may not run because of a person's PLAIN-path read rule (a literal folder or file), in
- *  plain words, or undefined. A path is judged as the runtime opens it and with a leading `~` expanded, as it really is
- *  (a link from the bot's folder to the place is judged where it points), against each rule's path as written and as it
- *  really is: so another name for the place does not get round it. A pattern rule is the runtime's to hold (its own rule
- *  check refuses the call, and the sandbox the command); a search that starts ABOVE a ruled place is not refused here:
- *  the runtime leaves the place out of its hits. The runtime's own refusal still stands behind this one. */
+/** The rules as one judge needs them, compiled once per rules object. */
+interface Compiled {
+  /** A literal rule: the place as written and as it really is, and the file's identity when it is a file now. */
+  places: { rule: string; at: string[]; ident: string | undefined }[];
+  /** A pattern rule: the runtime's own regex for it (JS-compatible), or none when it would not compile. */
+  patterns: { rule: string; regex: RegExp | undefined }[];
+}
+const COMPILED = new WeakMap<PersonReadRules, Map<string, Compiled>>();
+
+/** `\[` and `\\` written by the runtime's mapping for a name with a bracket: the place as the disk spells it. */
+const unescaped = (p: string): string => p.replace(/\\([\\\[\]])/g, "$1");
+
+function identOf(path: string): string | undefined {
+  try {
+    const st = statSync(path);
+    return st.isFile() ? `${st.dev}:${st.ino}` : undefined;
+  } catch { return undefined; }
+}
+
+function compile(rules: PersonReadRules, o: { userHome: string; os: Os }): Compiled {
+  let byOs = COMPILED.get(rules);
+  if (byOs === undefined) COMPILED.set(rules, (byOs = new Map()));
+  const key = `${o.os}\0${o.userHome}`;
+  const hit = byOs.get(key);
+  if (hit !== undefined) return hit;
+  const folds = o.os === "macos" || o.os === "windows";
+  const out: Compiled = { places: [], patterns: [] };
+  for (const h of rules.held) {
+    if (h.path === "") continue;
+    if (h.pattern) {
+      let regex: RegExp | undefined;
+      try { regex = new RegExp(splitDenyPathsByGlobShape([h.path]).regexes[0] ?? "", folds ? "i" : ""); } catch { regex = undefined; }
+      out.patterns.push({ rule: h.rule, regex });
+    } else {
+      const path = unescaped(h.path);
+      out.places.push({ rule: h.rule, at: [...new Set([path, realPathOf(path, o.userHome)])], ident: undefined });
+    }
+  }
+  byOs.set(key, out);
+  return out;
+}
+
+export interface PersonReadJudgeOptions {
+  userHome: string;
+  /** Default: this system. */
+  os?: Os;
+}
+
+/** THE judge of the engine's own reads on someone's behalf: whether a person's read rule rules out the file or folder at
+ *  `path` (an absolute path, as a caller names it). Whoever asks (a local bot's tool, a bot on another computer, a copy's
+ *  source, a mount's read): the rules protect this computer's files. A path is judged as written AND as it really is (each
+ *  link on the way followed, the nearest folder that exists for a name that doesn't yet): against a literal rule's place as
+ *  written and as it really is, against a pattern rule's regex (the runtime's own, folded in letter case on macOS and
+ *  Windows), and, for a literal FILE rule, by the file's identity (a second name for it, a hard link). It never reads the
+ *  file. Returns the rule as the person wrote it, or undefined. A rule whose pattern would not compile rules out every
+ *  path (refused, never skipped). A bare `Read` rule (no path) is the file tool's alone and is not judged here.
+ *  Not catchable here: a hard link planted INTO a ruled-out folder before the rule was written (its name is outside it). */
+export function personReadDenied(path: string, rules: PersonReadRules | undefined, o: PersonReadJudgeOptions): string | undefined {
+  if (rules === undefined || rules.held.every((h) => h.path === "")) return undefined;
+  const os: Os = o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  const c = compile(rules, { userHome: o.userHome, os });
+  const forms = new Set<string>([path]);
+  forms.add(realPathOf(path, o.userHome));
+  for (const form of forms) {
+    for (const p of c.places) if (p.at.some((at) => reachesInside(form, at, os))) return p.rule;
+    for (const p of c.patterns) {
+      if (p.regex === undefined) return p.rule;
+      if (p.regex.test(form)) return p.rule;
+    }
+  }
+  // A second name for a ruled-out FILE (a hard link): the same device and inode, read now (a rule's file made later counts).
+  const real = [...forms].pop()!;
+  const mine = identOf(real);
+  if (mine !== undefined) {
+    for (const p of c.places) for (const at of p.at) if (identOf(at) === mine) return p.rule;
+  }
+  return undefined;
+}
+
+/** Why a bot's own file-tool call may not run because of a person's read rule (a literal place or a pattern), in plain
+ *  words, or undefined: each path the call names is judged by `personReadDenied`, as the runtime opens it and with a
+ *  leading `~` expanded. A search that starts ABOVE a ruled place is not refused: the runtime leaves the place out of its
+ *  hits. The runtime's own refusal still stands behind this one. */
 export function personReadFileRefusal(name: string, input: unknown, rules: PersonReadRules, o: { cwd: string; userHome: string; os?: Os }): string | undefined {
   if (!READING_TOOLS.has(name)) return undefined;
-  const places = rules.held.filter((h) => h.path !== "" && !h.pattern && !h.path.includes("\\"));
-  if (places.length === 0) return undefined;
-  const os: Os = o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  if (rules.held.every((h) => h.path === "")) return undefined;
   const args = (input ?? {}) as Record<string, unknown>;
   const asked: string[] = [];
   for (const key of ["file_path", "notebook_path", "path"]) if (typeof args[key] === "string" && args[key].trim() !== "") asked.push(args[key] as string);
   const base = asked[0] === undefined ? o.cwd : isAbsolute(asked[0].trim()) ? resolve(asked[0].trim()) : resolve(o.cwd, asked[0].trim());
   for (const g of [name === "Glob" ? args["pattern"] : undefined, name === "Grep" ? args["glob"] : undefined]) if (typeof g === "string" && g !== "") asked.push(globStart(g, base));
   if (asked.length === 0) asked.push(o.cwd);
-  const spellings = places.map((h) => ({ h, at: [...new Set([h.path, realPathOf(h.path, o.userHome)])] }));
   for (const raw of asked) {
     for (const form of askedForms(raw, { userHome: o.userHome, cwd: o.cwd })) {
-      const real = realPathOf(form, o.cwd);
-      for (const s of spellings) if (s.at.some((at) => reachesInside(real, at, os)) || s.at.some((at) => reachesInside(form, at, os))) return personReadRefusal(name, raw, s.h.rule);
+      const rule = personReadDenied(form, rules, { userHome: o.userHome, ...(o.os === undefined ? {} : { os: o.os }) });
+      if (rule !== undefined) return personReadRefusal(name, raw, rule);
     }
   }
   return undefined;

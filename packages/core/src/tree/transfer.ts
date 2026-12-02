@@ -149,6 +149,10 @@ async function walk(holder: LocalHolder, root: string, call: HolderCall, move: b
   const visit = async (real: string, rel: string) => {
     const st = await fsp.lstat(real, { bigint: true });
     const name = rel || basename(root);
+    // A person's read rule rules out this file (or folder): the whole transfer is refused, in words, never a silent skip
+    // (a copy of a folder that leaves its ruled-out file behind would look complete).
+    const personRule = holder.personDenied(real, call);
+    if (personRule !== undefined) throw new ContractError("fenced", personRule);
     if (!holder.visible(real, call)) {
       if (move) throw new ContractError("fenced", `${name} is fenced; it can't move`);
       return;

@@ -65,6 +65,8 @@ import type { CoreEventInput, CoreEventOptions } from "./ipc/core-events";
 import { MossRpcError, type BridgeGate, type CodeAgentDoor, type MossConn } from "./ipc/moss";
 import { embeddedSessionOptions } from "./runtime-sdk/turn-loop/embedded-session";
 import { livePersonReads } from "./fence/person-reads-live";
+import { withPersonReads } from "./fence/person-fence";
+import type { PersonReadRules } from "./fence/person-reads";
 import { ERR } from "@waifucave/moss-protocol";
 import type { BotSide, BotSideOptions, ComposerSources } from "./bots/wiring";
 import { commandViews } from "./commands/views";
@@ -161,6 +163,8 @@ export interface BotRelayMailbox {
 }
 
 export interface DaemonPartsInput {
+  /** The person's read rules (`livePersonReads`), shared with the rest of the daemon; left out, this one makes its own. */
+  personReads?: () => PersonReadRules;
   /** The MOSS home. */
   mossHome: string;
   /** The user's home folder: `home/<this computer>/` in the tree. */
@@ -354,6 +358,8 @@ export const refuseUntilApprovals: CanUseTool = async () => ({
 
 export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonParts> {
   const log = input.log ?? (() => {});
+  // The read rules the person wrote (fence/person-reads.ts): one reader for this daemon (the one it hands in), read at each use.
+  const personReads = input.personReads ?? livePersonReads({ mossHome: input.mossHome, userHome: input.userHome, ...(input.notices === undefined ? {} : { tell: (notice: { kind: string; text: string }) => { input.notices?.add(notice); } }) });
   const links = input.links;
   const closers: Array<() => void | Promise<void>> = [];
   const close = async () => {
@@ -429,6 +435,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ? windowsPeerFolders({ fence, userHome: input.userHome, mossHome: input.mossHome, log: (line) => log(line), computerName: (device) => node?.registry.byDevice(device)?.name,
           ...(input.notices === undefined ? {} : { notice: (x: { kind: string; text: string; where: { computer?: string; folder?: string; file?: string } }) => { input.notices?.add(x); } }) }) : undefined;
       if (winPeer !== undefined) { void winPeer.start(); closers.push(() => winPeer.stop()); }
+      // Another computer's command here, and a command this computer's own Bash runs through the fence, hold the person's read
+      // rules too (fence/person-fence.ts): their files are protected from whoever asks.
+      const spawnFence = withPersonReads(fence, personReads, hostOs());
       const own = nodeParts({
         computer: () => node?.registry.self().name ?? nodeLinks.self.name,
         // The broker below, bound late: it needs the node's own registry for each computer's level.
@@ -439,11 +448,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Another computer's command runs on a view of the same fence whose one write root is the call's own temp folder
         // (fence/peer-floor.ts): never more than a bot here gets.
         ...(input.spawner === false ? {} : { bash: {
-          spawner: input.spawner ?? fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }), home: input.userHome, mossHome: input.mossHome, temp: fence.temp,
+          spawner: input.spawner ?? fencedSpawner({ fence: spawnFence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }), home: input.userHome, mossHome: input.mossHome, temp: fence.temp,
           // A Linux holder runs a peer's call that was given its folder under the agent runtime's own sandbox, the one a
           // local bot's Bash gets (fence/peer-folder-linux.ts); a temp-only call, and every call elsewhere, under the fence.
           peerSpawner: input.peerSpawner ?? ((root: string, folder?: PeerWriteFolder) => {
-            const peer = peerFence(fence, root, { userHome: input.userHome, mossHome: input.mossHome, os: hostOs() }, folder);
+            const peer = peerFence(spawnFence, root, { userHome: input.userHome, mossHome: input.mossHome, os: hostOs() }, folder);
             if (folder !== undefined && winPeer !== undefined) return winPeer.spawner(root, folder);
             return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
           }),
@@ -463,6 +472,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const n = startComputerNode({
         ...nodeLinks,
         fence,
+        personReads,
         ...own,
         ...(input.node ?? {}),
         // A test's own shell launcher keeps the paste card.
@@ -566,7 +576,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const n = node;
         const approvals = broker;
         // The read rules the person wrote bind a bot's agents as they bind the bot (fence/person-reads.ts).
-        const readRules = livePersonReads({ mossHome: input.mossHome, userHome: input.userHome, ...(input.notices === undefined ? {} : { tell: (notice: { kind: string; text: string }) => { input.notices?.add(notice); } }) });
+        const readRules = personReads;
         agentsFactory = (d) => {
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,

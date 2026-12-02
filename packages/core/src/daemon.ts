@@ -3753,6 +3753,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // A moved store's credential file the person can't change (an administrator's npm prefix): MOSS can't deny it to a command, so they are told, once per file.
   if (process.platform === "win32") onUndeniedCredential((path) => { engineNotices.add({ kind: "windows-credential-undenied", text: `MOSS can't hold ${path} back from commands: it is a credential file you can't change the permissions of (an administrator's), so commands can read it wherever Windows' own permissions let them. Give yourself control of it, or move it into your home, and MOSS holds it back.`, where: { file: path } }); });
   if (process.platform === "win32") void homeItemsNoticesWin(mossHome).then((ns) => { for (const n of ns) engineNotices.add(n); }).catch(() => undefined);
+  // The read rules the person wrote (fence/person-reads.ts): ONE reader for the daemon, read at each use; the bots, their agents,
+  // the tree holder and the fenced processes all take it. What can't be held is told to the person once (the notices).
+  const personReads = livePersonReads({ mossHome, userHome: opts.parts?.userHome ?? homedir(), tell: (notice) => void engineNotices.add(notice) });
   // The user's look at what this computer's app draws (`moss-core app screenshot`): the app's own capture of its windows.
   const appDoors = {
     connections: () => mossServer?.connections() ?? [],
@@ -4976,8 +4979,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // Each conversation's running background commands and monitors (the driver's count), for the link race's interim.
         const liveTasks = new Map<string, number>();
-        // The read rules the person wrote bind every bot (fence/person-reads.ts): read at each open, said to the person where one can't be held.
-        const personReads = livePersonReads({ mossHome, userHome: opts.parts?.userHome ?? homedir(), tell: (notice) => void engineNotices.add(notice) });
         // Read once now, so a settings file that can't be read is told to the person at each start, not at the first bot's turn.
         try { personReads(); } catch (err) { console.error(`person-reads: ${(err as Error).message}`); }
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
@@ -5419,7 +5420,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The tree folder only for the default home: a dev or test daemon never makes the shared one.
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
       daemonParts = await startDaemonParts({
-        mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices,
+        mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices, personReads,
         // A card from another computer needs an answer a device signs (lane XC): this computer's apps' keys (MOSS Code's
         // single key, MOSS's, the host's), or a paired phone's or desktop's.
         // A file's id on this computer's holder (tree 1.2, the mount link): keyed by a device item, so it stays the same

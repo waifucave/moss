@@ -59,6 +59,7 @@ import { MountGrants } from "./mount-grants";
 import { judgePeer } from "./judge";
 import { isHereJudge, type HereJudge } from "./here-judge";
 import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
+import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 
 /** The most entries one `walk` call looks at, shown or not (the page ends there, with a cookie). */
 const TREE_WALK_VISIT_MAX = 50_000;
@@ -172,6 +173,10 @@ export interface LocalHolderOptions {
    *  computers that run the core, now or when they are back. `rel` is the changed entry's path in the memory folder,
    *  with `/` between names (`""` for the folder itself). */
   memoryChanged?: (bot: string, rel: string) => void;
+  /** The read rules the person wrote on THIS computer (`fence/person-reads.ts`), read at each call. They protect this
+   *  computer's files from every caller but the user and the core: a local bot, a bot on another computer, a copy's
+   *  source, a search's hits. Absent: none (a test). */
+  personReads?: () => PersonReadRules | undefined;
 }
 
 /** The tree's name for a bot's memory, beside the computers in `home/` (the owner's ruling for J-M3); also the folder's
@@ -323,6 +328,25 @@ export class LocalHolder implements Holder {
   mayLand(real: string, call: HolderCall): void {
     this.#caller(call);
     this.#fenced({ op: "write", path: real }, call);
+  }
+
+  /** The plain sentence for why a person's read rule here rules out `real` for `call`, or undefined. The user and the core
+   *  are never held to it (the rules are the person's own, for what acts for them). Never throws: a reader that does
+   *  refuses the read (a rule that can't be read is not "none" on a path the engine can't classify). */
+  personDenied(real: string, call: HolderCall): string | undefined {
+    const kind = call.as.kind;
+    if (kind === "user" || kind === "core") return undefined;
+    return this.#personRefusal(real);
+  }
+
+  #personRefusal(real: string): string | undefined {
+    let rule: string | undefined;
+    try {
+      rule = personReadDenied(real, this.#o.personReads?.(), { userHome: this.#o.home, os: this.os });
+    } catch {
+      return `${real} can't be read here: this computer's read rules could not be checked`;
+    }
+    return rule === undefined ? undefined : `${real} is ruled out by a read rule the person set on ${this.#o.name()} (${rule}), which holds for every bot on every computer. Don't look for another way to it: if it matters, tell the person it was refused by their rule.`;
   }
 
   /** Whether `call` may see (and so take) a real path here: the fence's read-denied items are hidden. */
@@ -1284,6 +1308,11 @@ export class LocalHolder implements Holder {
     if (op.op === "write" || op.op === "delete" || op.op === "move") {
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) this.#asciiUnderMossHome(p);
     }
+    // The person's read rules, for whoever asks (a local bot, another computer's bot): a read of a ruled-out place says so in words.
+    if (op.op === "read") {
+      const why = this.#personRefusal(op.path);
+      if (why !== undefined) throw new ContractError("fenced", why, { computer: this.#o.name(), reason: "person-read-rule" });
+    }
     if (as.kind === "peer") {
       const floor = { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os };
       const writes = op.op === "write" || op.op === "delete" || op.op === "move";
@@ -1410,6 +1439,8 @@ export class LocalHolder implements Holder {
         if (why !== undefined) return { allowed: false, path: p, reason: "login-start" };
       }
     }
+    // The person's read rules for every caller but the user and the core (`#fenced` says the real reason in words).
+    if (op.op === "read" && as.kind !== "user" && as.kind !== "core" && this.#personRefusal(op.path) !== undefined) return { allowed: false, path: op.path, reason: "login-start" };
     const fence = this.#o.fence;
     if (!fence) return { allowed: true };
     // The caller's reach for the pattern items (`bot-memory`, `sessions-runtime`), as `Fence.forCaller` binds it, and
