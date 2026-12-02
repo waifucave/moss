@@ -27,7 +27,10 @@ import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { WATCHED_FOLDERS } from "../../src/fence/win-new-folders";
-import { MOSS_HOME_ITEMS, mossHomesRegistryDirWin, mossHomesRegistryFile, protectHomeItemsWin } from "../../src/fence/win-home-registry";
+import { MOSS_HOME_ITEMS, mossHomesRegistryDirWin, mossHomesRegistryFile, protectHomeFilesWin, protectHomeItemsWin } from "../../src/fence/win-home-registry";
+import { ownerOnlyProblemOfSddl, sddlOf } from "../../src/platform/win-acl";
+import { updateSdkGlobalConfig, updateSdkSettings } from "../../src/sdk-files";
+import { recordPutAway } from "../../src/fence/quarantine-log";
 import { bootstrapMossDir } from "../../src/moss-dir";
 import { writePrivateFile } from "../../src/secrets/private-file";
 import { isFreshGeneration, poolStateDir, poolStateFiles } from "../../src/fence/win-sandbox";
@@ -361,6 +364,31 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     expect(report.skipped.map((x) => x.path).sort()).toEqual([join(b, "run"), join(b, "secrets.enc")].sort());
     rmSync(b, { recursive: true, force: true });
     rmSync(target, { recursive: true, force: true });
+  }, 1_800_000);
+
+  test("the file items made after a start: the SDK's settings and config copy written with their own list, the put-away record born with one, the runtime's own write put back", async () => {
+    const b = homeB("b6");
+    rmSync(b, { recursive: true, force: true });
+    bootstrapMossDir(b);
+    const own = (p: string) => { const sddl = sddlOf(p); const sid = currentUserSid(); return sddl !== null && sid !== null && /D:P/.test(sddl) && ownerOnlyProblemOfSddl(sddl, sid) === null; };
+    updateSdkSettings(b, (c) => ({ ...c, env: { PROBE_SECRET: "dummy76" } }));
+    updateSdkGlobalConfig(b, (c) => ({ ...c, mcpServers: {} }));
+    recordPutAway(b, { at: new Date().toISOString(), home, original: join(home, "x"), kept: join(b, "quarantine", "x"), kind: "quarantine", type: "file", mode: 0o600, bytes: 1 } as Parameters<typeof recordPutAway>[1]);
+    const settings = join(b, "sdk", "settings.json"), config = join(b, "sdk", ".moss.json"), log = join(b, "quarantine-log.jsonl");
+    const first = [own(settings), own(config), own(log)];
+    // The runtime's own write (a new copy renamed over the file, born with its folder's list), then what the host does at a query's start or end.
+    const tmp = `${config}.rt.tmp`;
+    writeFileSync(tmp, "{}\n");
+    rmSync(config, { force: true });
+    cpSync(tmp, config);
+    rmSync(tmp, { force: true });
+    const beforeHook = own(config);
+    protectHomeFilesWin(b);
+    const afterHook = own(config);
+    say("the file items made after a start", first.every((x) => x) ? "each born with its own list" : `NOT: settings ${first[0]}, config ${first[1]}, put-away record ${first[2]}`, `the runtime's own copy: ${beforeHook ? "own list already" : "its folder's list"}, after the host's hook: ${afterHook ? "its own list" : "STILL its folder's"}`);
+    expect(first).toEqual([true, true, true]);
+    expect(afterHook).toBe(true);
+    rmSync(b, { recursive: true, force: true });
   }, 1_800_000);
 
   test("a bot can't edit, rename or delete this user's list of homes", async () => {

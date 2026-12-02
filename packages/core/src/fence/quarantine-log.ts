@@ -8,6 +8,7 @@ import type { Stats } from "node:fs";
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, sep } from "node:path";
+import { createPrivateFileSync } from "./win-home-registry";
 
 export const QUARANTINE_LOG = "quarantine-log.jsonl";
 export const QUARANTINE_DIR = "quarantine";
@@ -76,6 +77,8 @@ export function recordPutAway(mossHome: string, e: Omit<PutAway, "id">): string 
   const id = randomBytes(4).toString("hex");
   try {
     mkdirSync(mossHome, { recursive: true, mode: 0o700 });
+    // Windows: born with its own list, the person alone (rule 8d's layer 1: no bot of any install reads it); an append keeps it.
+    if (process.platform === "win32") createPrivateFileSync(join(mossHome, QUARANTINE_LOG));
     appendFileSync(join(mossHome, QUARANTINE_LOG), `${JSON.stringify({ id, ...e })}\n`, { mode: 0o600 });
   } catch { /* the move stands; the notice still says where it went */ }
   return id;
