@@ -43,10 +43,8 @@ import {
   DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, TREE_WALK_INLINE_MAX, TREE_WALK_INLINE_TOTAL, TREE_WALK_MAX,
   type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TreeWalkEntry, type TurnOrigin,
 } from "@waifucave/moss-protocol";
-
-/** The most entries one `walk` call looks at, shown or not (the page ends there, with a cookie). */
-const TREE_WALK_VISIT_MAX = 50_000;
-import type { AnswerDevices, AnswerLedger, CallCardRenderer } from "../contracts/approval-broker";
+import { strictestLevel, type AnswerDevices, type AnswerLedger, type CallCardRenderer } from "../contracts/approval-broker";
+import { pathWithin } from "../fence/fold";
 import type { Clock } from "../contracts/clock";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { fenceContextFor, fencedOutText, judge as fenceJudge, nonAsciiAlias, windowsAlias, type Fence, type FenceOp, type FenceVerdict } from "../contracts/fence";
@@ -61,6 +59,9 @@ import { MountGrants } from "./mount-grants";
 import { judgePeer } from "./judge";
 import { isHereJudge, type HereJudge } from "./here-judge";
 import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
+
+/** The most entries one `walk` call looks at, shown or not (the page ends there, with a cookie). */
+const TREE_WALK_VISIT_MAX = 50_000;
 
 /** Who a call is for, and what a peer's change carries (review N2). */
 export interface HolderCall {
@@ -153,6 +154,9 @@ export interface LocalHolderOptions {
    *  stable across restarts; undefined while the store is locked, and then no id is given (a mount needs one and
    *  isn't served). Absent: a key of this process's own (tests; ids stable while it runs). */
   fileIdKey?: Uint8Array | (() => Promise<Uint8Array | undefined>);
+  /** The write roots a bot's own shell has here at `level` with no card (`levelShellRoots`, as `peerFolderFor` has them for a command): at accept edits
+   *  another computer's file write is let through by the level only inside them; anywhere else it needs the user's signed answer. Absent: no such rule. */
+  peerEditRoots?: (level: Level) => readonly string[];
   /** What checks a peer's signed answer: the paired devices, this computer's ledger of used card ids, and its own
    *  card for a call. Without them no signed answer counts. */
   answers?: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
@@ -1436,8 +1440,17 @@ export class LocalHolder implements Holder {
     // reviewer or a card; the fence and the peer floor have judged the paths already.
     if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, this.#o.level?.(), call.level);
     if (call.level === undefined) throw new ContractError("invalid", "a peer's change says its level");
+    // At accept edits the level lets an edit through only inside the folders a bot's own shell writes here with no card (the same rule as a local bot's file
+    // tools); outside them it is judged as one that always asks (the user's signed answer, bound to this call), as it is at ask.
+    let judged = effect;
+    const roots = this.#o.peerEditRoots;
+    const real = reals ?? [];
+    if ((effect === "edit" || effect === "move") && roots !== undefined && real.length > 0 && strictestLevel([this.#o.level?.() ?? DEFAULT_LEVEL, call.level]) === "accept-edits") {
+      const inside = roots("accept-edits");
+      if (!real.every((p) => inside.some((r) => pathWithin(p, r, this.os)))) judged = "delete";
+    }
     await judgePeer({
-      computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect,
+      computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect: judged,
       method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
       ...(call.answer ? { answer: call.answer } : {}),
       ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as }) } : {}),

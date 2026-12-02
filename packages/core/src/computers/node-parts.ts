@@ -19,6 +19,7 @@
 //   none: such a call stays refused.
 // * Not here: the fence (the daemon's one MossFence, passed in the node options, which the spawner is built on) and
 //   MCP (lane A's host).
+import type { Level } from "@waifucave/moss-protocol";
 import type { Caller, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import type { ReviewInput, ReviewVerdict } from "../agent/reviewer";
 import type { MossApprovalRequest } from "../approvals/broker";
@@ -33,7 +34,7 @@ import type { FencedSpawner } from "../fence/spawn";
 import type { PeerReviewer } from "../tree/judge";
 import { hostOs } from "../tree/names";
 import { fencedExecutor, type HolderNoticeAbout } from "./fenced-executor";
-import type { PeerFloorOptions, PeerWriteFolder } from "../fence/peer-floor";
+import { levelShellRoots, type PeerFloorOptions, type PeerWriteFolder } from "../fence/peer-floor";
 import type { ComputerNodeOptions } from "./node";
 
 /** MOSS's own words for the paste card. */
@@ -147,7 +148,7 @@ export function nodeParts(o: {
   /** The engine's notice for the person here (shown in the apps), for a peer's folder the end left unchecked. Always
    *  kept in the log too. */
   holderNotice?: (text: string, about: HolderNoticeAbout) => void;
-}): Pick<ComputerNodeOptions, "terminals" | "reviewer" | "cardRecord" | "executor" | "answers" | "askUser"> {
+}): Pick<ComputerNodeOptions, "terminals" | "reviewer" | "cardRecord" | "executor" | "answers" | "askUser" | "peerEditRoots"> {
   const approvals = o.approvals;
   const holderNotice = o.holderNotice === undefined && o.log === undefined ? undefined : (text: string, about: HolderNoticeAbout) => {
     o.log?.(`[computers] notice for the person here: ${text}`);
@@ -158,6 +159,7 @@ export function nodeParts(o: {
     ...(approvals && typeof approvals.get === "function" ? { askUser: brokerAsker({ broker: approvals, ...(o.canSign ? { canSign: o.canSign } : {}), ...(o.log ? { log: o.log } : {}) }) } : {}),
     ...(o.answers ? { answers: { devices: o.answers.devices, ledger: new FileAnswerLedger(usedAnswersPath(o.answers.mossHome), o.answers.clock), render: callCardRenderer(sha256) } } : {}),
     ...(o.bash ? { executor: fencedExecutor({ spawner: o.bash.spawner, home: o.bash.home, ...(o.bash.temp === undefined ? {} : { temp: o.bash.temp }), ...(o.bash.mossHome === undefined ? {} : { mossHome: o.bash.mossHome }), ...(o.bash.peerSpawner === undefined ? {} : { peerSpawner: o.bash.peerSpawner }), ...(o.bash.peerFloor === undefined ? {} : { peerFloor: o.bash.peerFloor }), ...(o.bash.computerName === undefined ? {} : { computerName: o.bash.computerName }), ...(holderNotice === undefined ? {} : { holderNotice }), ...(o.log === undefined ? {} : { log: o.log }), os: o.bash.os ?? hostOs() }) } : {}),
+    ...(o.bash?.peerFloor === undefined ? {} : { peerEditRoots: (level: Level) => levelShellRoots(level, { ...o.bash!.peerFloor!, pathFolders: o.bash!.peerFloor!.pathFolders() }) }),
     terminals: approvals ? { confirmPaste: confirmPasteVia(approvals, o.computer) } : {},
     reviewer: peerReviewer(o.reviewer, o.log),
     // A broker (or a late-bound proxy for one) without `get` finds no card: a clean "no such card", not a TypeError.
