@@ -94,3 +94,16 @@ test("write grants: asked before a command that runs here for its very text, let
   await d.stop();
   expect(seen).toEqual(["before b_luna t1 make -C home/Studio/proj", "after t1", "drop b_luna"]);
 });
+
+test("a command run outside the sandbox that names a live folder's path: its result says it doesn't get the live folder", async () => {
+  const { d } = driver(fakeMounts({ folders: ["Studio"] }).m);
+  const h = d.treeHooksForTest();
+  const input = { command: "cat home/Studio/proj/a.txt", dangerouslyDisableSandbox: true };
+  await h.preTool({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "t1", tool_input: input }, "t1", new AbortController().signal);
+  const out = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1", tool_input: input, tool_response: "x\n[exit 0]" }, "t1", new AbortController().signal);
+  expect(JSON.stringify(out)).toContain("ran outside the sandbox, where the live folder for Studio isn't there for it");
+  // In the sandbox, or naming no live path: nothing said.
+  await h.preTool(bash("cat home/Studio/proj/a.txt", "t2"), "t2", new AbortController().signal);
+  const quiet = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t2", tool_input: { command: "cat home/Studio/proj/a.txt" }, tool_response: "x\n[exit 0]" }, "t2", new AbortController().signal);
+  expect(JSON.stringify(quiet)).not.toContain("outside the sandbox");
+});
