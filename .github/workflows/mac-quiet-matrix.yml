@@ -1,0 +1,57 @@
+name: Mac runner quiet matrix (throwaway)
+on:
+  push:
+    branches: [lane/sf-mac-runner-quiet]
+    paths: ['.github/workflows/mac-quiet-matrix.yml']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  row:
+    name: quiet then the three flaky places, fresh macOS job ${{ matrix.n }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5]
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The runner's own work (load and busiest names, before and after the wait)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MAX_S: "420"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: The load as the first place starts
+        run: 'echo "load now: $(sysctl -n vm.loadavg)"; ps -Acro pcpu,comm | sed -n 2,6p'
+      - name: Place 1, the name scan's real-dmg row
+        id: p1
+        continue-on-error: true
+        run: bun test scripts/release/name-scan.test.ts
+      - name: Place 2, acceptance workshop-points
+        id: p2
+        continue-on-error: true
+        run: bun scripts/ci/acceptance-unit.ts workshop-points "$RUNNER_TEMP/acc-ws"
+      - name: Place 3, acceptance plugin-app
+        id: p3
+        continue-on-error: true
+        run: bun scripts/ci/acceptance-unit.ts plugin-app "$RUNNER_TEMP/acc-pa"
+      - name: What each place did
+        if: always()
+        run: |
+          echo "place 1 name-scan: ${{ steps.p1.outcome }}"
+          echo "place 2 workshop-points: ${{ steps.p2.outcome }}"
+          echo "place 3 plugin-app: ${{ steps.p3.outcome }}"
+          echo "load at the end: $(sysctl -n vm.loadavg)"
+          [ "${{ steps.p1.outcome }}${{ steps.p2.outcome }}${{ steps.p3.outcome }}" = successsuccesssuccess ]
