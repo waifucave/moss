@@ -44,7 +44,7 @@ jobs:
           set -e
           mkdir -p "$RUNNER_TEMP/bin"
           (cd spikes/fs-mount-probe/go && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bin/nfsd" ./cmd/nfsd)
-          clang -Wall -O1 -o "$RUNNER_TEMP/bin/fmount_nfs" spikes/fs-mount-probe/macos/fmount_nfs.c
+          clang -Wall -Wextra -Werror -O1 -o "$RUNNER_TEMP/bin/fmount_nfs" spikes/fs-mount-probe/macos/fmount_nfs.c
       - name: The rows
         run: bash spikes/fs-mount-probe/macos/fmount-check.sh "$RUNNER_TEMP/bin/fmount_nfs" "$RUNNER_TEMP/bin/nfsd"
 

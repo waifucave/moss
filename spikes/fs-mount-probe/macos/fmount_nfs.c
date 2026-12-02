@@ -5,8 +5,9 @@
 //
 // It opens <scratch>, then home, then <computer>, each O_NOFOLLOW|O_DIRECTORY relative to the one before (checking the
 // owner, and the dev:ino when given), builds the kernel's NFS mount arguments (the XDR form mount_nfs passes to
-// mount(2)), and calls fmount("nfs", <the point's descriptor>, …). Then it reads the mount back with fstatfs on the
-// handle, and unmounts by fsid (MNT_BYFSID). One line per result: "[fmount] key=value".
+// mount(2)), and calls fmount("nfs", <the point's descriptor>, …). Then it reads the mount back from the mount table
+// (getfsstat, MNT_NOWAIT) and unmounts from inside the held `home` folder (fchdir + unmount of the last name: the SDK
+// declares no unmount-by-fsid). One line per result: "[fmount] key=value".
 //
 // The argument encoder is this file's own, written from the structure mount_nfs's assemble_mount_args builds (Apple's
 // NFS project, APSL 2.0: read, not copied); the constants come from the SDK's own <nfs/nfs.h>.
@@ -162,11 +163,27 @@ int main(int argc, char **argv) {
   }
   fflush(stdout);
   if (argc > 6 || getenv("FMOUNT_HOLD")) sleep((unsigned)atoi(getenv("FMOUNT_HOLD") ? getenv("FMOUNT_HOLD") : "5"));
-  // Unmount by fsid: no path is walked.
-  if (unmount((const char *)&mf.f_fsid, MNT_BYFSID) != 0) {
-    printf("[fmount] unmount.byfsid=failed errno=%d (%s)\n", errno, strerror(errno));
+  // The unmount, by handle: the mount table re-read without touching the mount (getfsstat, MNT_NOWAIT) for an entry
+  // from this export on this point; then from INSIDE the held `home` folder (fchdir), unmount(<computer>): no name above
+  // the point is walked again, so a `home` swapped for a link meanwhile can't redirect it.
+  int n = getfsstat(NULL, 0, MNT_NOWAIT);
+  struct statfs *all = calloc((size_t)n + 8, sizeof *all);
+  n = getfsstat(all, (int)(((size_t)n + 8) * sizeof *all), MNT_NOWAIT);
+  int found = 0;
+  for (int i = 0; i < n; i++) {
+    if (strcmp(all[i].f_fstypename, "nfs") == 0 && strcmp(all[i].f_mntfromname, from) == 0 && memcmp(&all[i].f_fsid, &mf.f_fsid, sizeof mf.f_fsid) == 0) found = 1;
+  }
+  printf("[fmount] table.entry=%s\n", found ? "found (type, from and fsid match)" : "MISSING");
+#ifdef MNT_NOFOLLOW
+  printf("[fmount] sdk.MNT_NOFOLLOW=0x%x\n", MNT_NOFOLLOW);
+#else
+  printf("[fmount] sdk.MNT_NOFOLLOW=absent\n");
+#endif
+  if (fchdir(h) != 0) { printf("[fmount] fchdir=errno %d\n", errno); return 1; }
+  if (unmount(argv[2], 0) != 0) {
+    printf("[fmount] unmount.byHandle=failed errno=%d (%s)\n", errno, strerror(errno));
     return 1;
   }
-  printf("[fmount] unmount.byfsid=ok\n");
+  printf("[fmount] unmount.byHandle=ok\n");
   return 0;
 }

@@ -21,6 +21,19 @@ say byHandle "$(FMOUNT_HOLD=5 "$BIN" "$W/scratch" Studio "$PORT" "$EXPORT" "$EXP
 wait $!
 say leftAfter "$(mount | grep -c "$W/") mounts"
 
+# 1b. home swapped for a link WHILE the mount is up (another folder of the person's holding a mount of its own): the
+# unmount from inside the held folder takes down ours and nothing else.
+mkdir -p "$W/other"; "$NFSD" -root "$W/far" > "$W/nfsd2.json" 2>/dev/null &
+N2=$!
+for _ in $(seq 1 100); do [ -s "$W/nfsd2.json" ] && break; sleep 0.1; done
+P2=$(sed -E 's/.*"port":([0-9]+).*/\1/' "$W/nfsd2.json"); E2=$(sed -E 's/.*"export":"([^"]+)".*/\1/' "$W/nfsd2.json")
+mkdir -p "$W/elsewhere/Studio"
+/sbin/mount_nfs -o vers=3,tcp,port=$P2,mountport=$P2,soft,noresvport,nobrowse 127.0.0.1:$E2 "$W/elsewhere/Studio" >/dev/null 2>&1
+( sleep 2; mv "$W/scratch/home" "$W/scratch/home.real" 2>&1 && ln -s "$W/elsewhere" "$W/scratch/home"; echo "swap rc=$?" ) > "$W/swap.txt" &
+say swappedWhileUp "$(FMOUNT_HOLD=4 "$BIN" "$W/scratch" Studio "$PORT" "$EXPORT" 2>&1 | sed "s|$EXPORT|<export>|g"; echo "rc=${PIPESTATUS[0]}") $(cat "$W/swap.txt") ours=$(mount | grep -c "on $W/scratch/home.real/Studio") theirs=$(mount | grep -c "on $W/elsewhere/Studio")"
+[ -L "$W/scratch/home" ] && { rm "$W/scratch/home"; mv "$W/scratch/home.real" "$W/scratch/home"; }
+umount "$W/elsewhere/Studio" 2>/dev/null; kill "$N2" 2>/dev/null
+
 # 2. home swapped for a link to another folder of the person's: refused, nothing mounted anywhere.
 mv "$W/scratch/home" "$W/scratch/home.real"; ln -s "$W/elsewhere" "$W/scratch/home"
 say swappedHome "$("$BIN" "$W/scratch" Studio "$PORT" "$EXPORT" 2>&1; echo "rc=$?") mountsAnywhere=$(mount | grep -c "$W/") elsewhere=$(ls -A "$W/elsewhere/Studio" | wc -l | tr -d ' ')"
