@@ -30,7 +30,7 @@ import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
 import { readRulesBlock } from "./prompt";
 import { mergedHooks } from "./hook-merge";
-import { personReadHook } from "../../fence/person-hook";
+import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import type { HookSession, HookSource } from "./hooks";
 import { botSandbox, isUnknownTask } from "./driver";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal } from "../../approvals/bot-check";
@@ -437,7 +437,7 @@ class InProcessSession implements AgentSession {
       // The pause hooks first, the base's kept but never allowing (a hook the seam adds later is never dropped), and the
       // pause again last, behind any hook the runtime ranks first (hook-merge.ts).
       // The person's read rules in front of its file tools (fence/person-hook.ts), first and again last, so the runtime's own matcher is never the only check.
-      hooks: mergedHooks(base.hooks, { ...this.#hooks, PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? [])] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), this.#pauseBefore()] } }),
+      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? [])] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), this.#pauseBefore()] } }),
       permissionMode: "default",
       abortController: this.#abort,
       // An empty allow list is the runtime's "anywhere": the fence always names at least the root.

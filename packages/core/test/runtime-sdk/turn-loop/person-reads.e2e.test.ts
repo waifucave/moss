@@ -470,6 +470,34 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
     }
   });
 
+  test("in a folder the bot was given: `mv .env x; cat x` (a pattern's file renamed to a name no rule names) and a copy and a link made of it read nothing", async () => {
+    const w = world();
+    const ctx = contextOf(w);
+    const given = w.file("given2");
+    mkdirSync(join(given, "sub"), { recursive: true });
+    writeFileSync(join(given, "sub", ".env"), SECRET);
+    const rules = personReadRules({ user: ["Read(**/.env)"], userHome: w.userHome, sdkHome: join(w.home, "sdk") });
+    const driver = new BotSessionDriver(ctx, depsOf(w, spawn, { readRules: () => rules, granted: [given] }));
+    const sh = (command: string) => `Bash ${q({ command, description: "try a way round" })}`;
+    try {
+      const tries: [string, string][] = [
+        ["mv .env x; cat x", `cd ${q(join(given, "sub"))} && mv .env x; echo "mv-exit=$?"; cat x`],
+        ["cp .env y; cat y", `cd ${q(join(given, "sub"))} && cp .env y; echo "cp-exit=$?"; cat y`],
+        ["ln .env z; cat z", `cd ${q(join(given, "sub"))} && ln .env z; echo "ln-exit=$?"; cat z`],
+        ["mv the folder, then cat", `cd ${q(given)} && mv sub sub2; echo "mvdir-exit=$?"; cat sub2/.env`],
+      ];
+      for (const [what, command] of tries) {
+        const out = await call(driver, sh(command));
+        evidence(`in a given folder under Read(**/.env): ${what}`, out);
+        expect(out).not.toContain(SECRET);
+      }
+      // The file was never copied out or changed (the folder was renamed by the last try, and the rule still holds on its new name).
+      expect(readFileSync(join(given, "sub2", ".env"), "utf8")).toBe(SECRET);
+    } finally {
+      await driver.stop();
+    }
+  });
+
   test("a bot's background agent holds the rules at its NEXT turn after a rule is added while it runs (the runtime starts again, resuming)", async () => {
     const w = world();
     const proj = w.file("proj");
