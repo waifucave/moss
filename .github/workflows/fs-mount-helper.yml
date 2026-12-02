@@ -40,11 +40,12 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: spikes/fs-mount-probe/go/go.mod
+          cache: false
       - name: Build the loopback NFS server and the probe
         run: |
           set -e
           mkdir -p "$RUNNER_TEMP/bin"
-          (cd spikes/fs-mount-probe/go && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bin/nfsd" ./cmd/nfsd)
+          (cd spikes/fs-mount-probe/go && go mod tidy && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bin/nfsd" ./cmd/nfsd)
           clang -Wall -Wextra -Werror -O1 -o "$RUNNER_TEMP/bin/fmount_nfs" spikes/fs-mount-probe/macos/fmount_nfs.c
       - name: The rows
         run: bash spikes/fs-mount-probe/macos/fmount-check.sh "$RUNNER_TEMP/bin/fmount_nfs" "$RUNNER_TEMP/bin/nfsd"
