@@ -49,7 +49,7 @@ const TRAPS_X64: readonly TrapSpec[] = [
   { nr: 133, dirfd: -1, paths: [0], kind: "mutate" }, // mknod
   { nr: 316, dirfd: 0, paths: [1, 3], kind: "mutate", flagsAt: 4 }, // renameat2
   { nr: 264, dirfd: 0, paths: [1, 3], kind: "mutate" }, // renameat (no flags)
-  { nr: 38, dirfd: -1, paths: [0, 1], kind: "mutate" }, // rename (no flags)
+  { nr: 82, dirfd: -1, paths: [0, 1], kind: "mutate" }, // rename (no flags). 82: the table had 38, which is setitimer on x86-64, so rename(2) (glibc, Python, libuv, Rust std) was never trapped
   { nr: 265, dirfd: 0, paths: [1, 3], kind: "mutate", flagsAt: 4 }, // linkat
   { nr: 86, dirfd: -1, paths: [0, 1], kind: "mutate" }, // link (no flags)
   { nr: 266, dirfd: 1, paths: [2], kind: "mutate" }, // symlinkat (target, newdirfd, linkpath)
@@ -63,7 +63,7 @@ const TRAPS_ARM64: readonly TrapSpec[] = [
   { nr: 437, dirfd: 0, paths: [1], kind: "open", how: 2 }, // openat2
   { nr: 34, dirfd: 0, paths: [1], kind: "mutate" }, // mkdirat
   { nr: 33, dirfd: 0, paths: [1], kind: "mutate" }, // mknodat
-  { nr: 382, dirfd: 0, paths: [1, 3], kind: "mutate", flagsAt: 4 }, // renameat2
+  { nr: 276, dirfd: 0, paths: [1, 3], kind: "mutate", flagsAt: 4 }, // renameat2 (276 in asm-generic; 382 is the 32-bit ARM number the table had)
   { nr: 38, dirfd: 0, paths: [1, 3], kind: "mutate" }, // renameat (no flags)
   { nr: 37, dirfd: 0, paths: [1, 3], kind: "mutate", flagsAt: 4 }, // linkat
   { nr: 36, dirfd: 1, paths: [2], kind: "mutate" }, // symlinkat (target, newdirfd, linkpath)
