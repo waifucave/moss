@@ -67,15 +67,19 @@ describe("the engine records", () => {
     expect(defaultMossHomes("/Users/u")).toEqual(["/Users/u/.moss", "/Users/u/.moss-dev"]);
   });
 
-  test("the default homes are the disk's own spelling, behind a HOME that is a link; the written spelling is kept beside them (denies only grow)", () => {
+  test("the default homes are the disk's own spelling, behind a HOME that is a link and when a home folder is one itself; the written spelling is kept beside them (denies only grow)", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "default-homes-")));
     try {
       mkdirSync(join(root, "real", "elsewhere"), { recursive: true });
       symlinkSync(join(root, "real"), join(root, "link"));
+      // HOME alone (what a unit-test process does with the real account: no default home is looked at).
       expect(defaultMossHomes(join(root, "link"))).toEqual([join(root, "real", ".moss"), join(root, "real", ".moss-dev")]);
-      expect(defaultMossHomeSpellings(join(root, "link"))).toEqual([join(root, "real", ".moss"), join(root, "real", ".moss-dev"), join(root, "link", ".moss"), join(root, "link", ".moss-dev")]);
+      // And with the homes themselves resolved (every other process), one of them a link of its own.
+      symlinkSync(join(root, "real", "elsewhere"), join(root, "real", ".moss-dev"));
+      expect(defaultMossHomes(join(root, "link"), { leaf: true })).toEqual([join(root, "real", ".moss"), join(root, "real", "elsewhere")]);
+      expect(defaultMossHomeSpellings(join(root, "link"), { leaf: true })).toEqual([join(root, "real", ".moss"), join(root, "real", "elsewhere"), join(root, "link", ".moss"), join(root, "link", ".moss-dev")]);
       // A HOME that is no link: one spelling each.
-      expect(defaultMossHomeSpellings(join(root, "real", "elsewhere"))).toEqual([join(root, "real", "elsewhere", ".moss"), join(root, "real", "elsewhere", ".moss-dev")]);
+      expect(defaultMossHomeSpellings(join(root, "real", "elsewhere"), { leaf: true })).toEqual([join(root, "real", "elsewhere", ".moss"), join(root, "real", "elsewhere", ".moss-dev")]);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
