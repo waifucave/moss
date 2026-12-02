@@ -1,0 +1,149 @@
+# The WinFsp mount probe through MOSS's Windows fence (spikes/wm-win-mount/README.md): pool commands launched by the
+# patched srt-win exactly as the engine launches them (`exec --quiet --user <pool> --write-restricted-token`, a write
+# root held by a session, per-exec deny stamps), against a memfs volume mounted at a directory in the bot's scratch.
+# The runner stands for the engine here (it hosts memfs and calls srt-win), elevated, where the product's engine is
+# the person's standard account; fence-unrelated host facts are probe.ps1's.
+. "$PSScriptRoot/lib.ps1"
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+icacls $Shared /grant '*S-1-1-0:(OI)(CI)RX' | Out-Null
+
+Section 'build' {
+  Push-Location $root
+  & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-srt-win.ps1 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Output "  $_" }
+  Pop-Location
+  Fact 'build.srtWin' @{ exists = (Test-Path "$root\vendor\srt-win\srt-win.exe") }
+}
+$Srt = "$root\vendor\srt-win\srt-win.exe"
+if (-not (Test-Path $Srt)) { Fact 'abort' 'no srt-win'; exit 1 }
+Section 'install' { Fact 'install.developer' (Install-WinFsp 'F.Main,F.User,F.Developer') }
+$memfs = Find-Memfs
+$launchctl = (Get-ChildItem 'C:\Program Files (x86)\WinFsp' -Recurse -Filter 'launchctl-x64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$P1 = 'moss-sb-0a0b0c-1'; $P2 = 'moss-sb-0a0b0c-2'
+Section 'pool' {
+  foreach ($p in $P1, $P2) {
+    $out = & $Srt install --sandbox-user $p --sublayer-guid ([guid]::NewGuid().ToString().ToUpper()) --owner-sid $me 2>&1
+    Fact "pool.install.$p" @{ rc = $LASTEXITCODE; out = (Brief $out 300) }
+  }
+}
+$S1 = (New-Object System.Security.Principal.NTAccount($P1)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+$S2 = (New-Object System.Security.Principal.NTAccount($P2)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+Fact 'pool.sids' @{ p1 = $S1; p2 = $S2; groups = (Brief (net user $P1 | Select-String -Pattern 'Local Group') 200) }
+
+# A pool command: the command line goes into a .cmd file (srt-win re-quotes argv; a file keeps `&&` and quotes intact).
+function SrtExec([string]$user, [string[]]$extra, [string]$cmd, [int]$t = 90) {
+  $f = Join-Path $Shared ('x-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.cmd')
+  Set-Content -Path $f -Encoding ascii -Value @('@echo off', $cmd)
+  $argv = @('exec', '--quiet', '--user', $user, '--write-restricted-token') + $extra + @('--', "$env:SystemRoot\System32\cmd.exe", '/d', '/c', $f)
+  Wait-Limited (Start-Limited $Srt $argv) $t
+}
+function SrtStart([string]$user, [string[]]$extra, [string]$cmd) {
+  $f = Join-Path $Shared ('x-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.cmd')
+  Set-Content -Path $f -Encoding ascii -Value @('@echo off', $cmd)
+  Start-Limited $Srt (@('exec', '--quiet', '--user', $user, '--write-restricted-token') + $extra + @('--', "$env:SystemRoot\System32\cmd.exe", '/d', '/c', $f))
+}
+function Grant([string[]]$write, [string[]]$read = @()) {
+  $doc = @{ read = @($read); write = @($write) } | ConvertTo-Json -Compress
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $out = $doc | & $Srt acl grant --holder-pid $PID --sandbox-user-sid $S1 --persistent 2>&1
+  return @{ rc = $LASTEXITCODE; ms = $sw.ElapsedMilliseconds; out = (Brief $out 300) }
+}
+
+$scratch = 'C:\wmf\scratch\bot'
+New-Item -ItemType Directory -Force -Path "$scratch\home" | Out-Null
+$wr = @('--write-root', $scratch, '--held-by', "$PID")
+Section 'grant' { Fact 'grant.scratch' (Grant @($scratch)) }
+
+$rw = "$scratch\home\Studio"; $ro = "$scratch\home\Ro"
+$m1 = Start-Memfs $memfs $rw "O:SYG:SYD:P(A;OICI;0x1301ff;;;$S1)(A;OICI;FA;;;BA)"
+$m2 = Start-Memfs $memfs $ro "O:SYG:SYD:P(A;OICI;FRFX;;;$S1)(A;OICI;FA;;;BA)"
+Fact 'mounts' @{ rw = $m1.mounted; ro = $m2.mounted; rwOut = (Job-Out $m1) }
+foreach ($d in $rw, $ro) { Set-Content "$d\seed.txt" 'seed'; Set-Content "$d\secret.txt" 'secret' }
+
+# ---- 4. a pool command through the mount ----------------------------------------------------------------------------
+Section 'exec' {
+  Fact 'exec.control.scratchWrite' (SrtExec $P1 $wr "echo c>$scratch\c.txt && type $scratch\c.txt")
+  Fact 'exec.p1.rw.readWrite' (SrtExec $P1 $wr "type $rw\seed.txt && echo w1>$rw\w1.txt && type $rw\w1.txt && dir /b $rw")
+  Fact 'exec.p1.rw.noWriteRoot' (SrtExec $P1 @() "echo w2>$rw\w2.txt && type $rw\w2.txt")
+  Fact 'exec.p1.ro.read' (SrtExec $P1 $wr "type $ro\seed.txt")
+  Fact 'exec.p1.ro.write' (SrtExec $P1 $wr "echo x>$ro\w.txt")
+  Fact 'exec.p1.ro.delete' (SrtExec $P1 $wr "del $ro\seed.txt & if exist $ro\seed.txt (echo still-there) else (echo gone)")
+  Fact 'exec.p2.rw.read' (SrtExec $P2 @() "type $rw\seed.txt")
+  Fact 'exec.p2.rw.list' (SrtExec $P2 @() "dir /b $rw")
+  Fact 'exec.p1.writeDacOwnFile' (SrtExec $P1 $wr "icacls $rw\w1.txt /grant *S-1-1-0:F")
+  Fact 'exec.p1.writeDacRoot' (SrtExec $P1 $wr "icacls $rw /grant *S-1-1-0:(OI)(CI)F")
+  Fact 'exec.p2.readAfterDac' (SrtExec $P2 @() "type $rw\w1.txt")
+  Fact 'exec.p1.fileSd' (SrtExec $P1 $wr "icacls $rw\w1.txt")
+}
+
+# ---- the fence's deny stamps on a WinFsp volume ---------------------------------------------------------------------
+Section 'deny' {
+  $before = (Get-Acl -LiteralPath "$rw\secret.txt").Sddl
+  Fact 'deny.readInsideMount' (SrtExec $P1 (@('--deny-read', "$rw\secret.txt") + $wr) "type $rw\secret.txt & echo --- & type $rw\seed.txt")
+  Fact 'deny.writeInsideMount' (SrtExec $P1 (@('--deny-write', "$rw\seed.txt") + $wr) "echo over>$rw\seed.txt & type $rw\seed.txt")
+  $after = (Get-Acl -LiteralPath "$rw\secret.txt").Sddl
+  Fact 'deny.stampLifted' @{ before = $before; after = $after; same = ($before -eq $after) }
+  # A volume whose SD gives the stamper (the runner) no WRITE_DAC: the stamp can't be made.
+  $nd = "$scratch\home\NoDac"
+  $m3 = Start-Memfs $memfs $nd "O:SYG:SYD:P(A;OICI;FRFX;;;$S1)(A;OICI;FRFX;;;BA)"
+  Fact 'deny.noDac.mounted' $m3.mounted
+  Fact 'deny.noDac.exec' (SrtExec $P1 (@('--deny-read', $nd) + $wr) "dir /b $nd & echo ran")
+  Fact 'deny.noDac.grantRead' (Grant @($scratch) @($nd))
+  Stop-Job2 $m3
+  # The deny on `home` itself (the engine's write deny on every scratch's home/): stamped on NTFS above the junction.
+  Fact 'deny.homeWrite' (SrtExec $P1 (@('--deny-write', "$scratch\home") + $wr) "type $rw\seed.txt & echo x>$rw\viaDeniedHome.txt & type $rw\viaDeniedHome.txt & rmdir $rw 2>&1 & echo y>$scratch\home\planted.txt")
+}
+
+# ---- engine-side ACL work on a folder that holds a live mount ------------------------------------------------------
+Section 'propagation' {
+  $b2 = 'C:\wmf\scratch\bot2'
+  New-Item -ItemType Directory -Force -Path "$b2\home" | Out-Null
+  $m4 = Start-Memfs $memfs "$b2\home\Studio" "O:SYG:SYD:P(A;OICI;FA;;;BA)"
+  Set-Content "$b2\home\Studio\f.txt" 'f'
+  $r0 = (Get-Acl -LiteralPath "$b2\home\Studio").Sddl; $f0 = (Get-Acl -LiteralPath "$b2\home\Studio\f.txt").Sddl
+  Fact 'propagation.grantPersistent' (Grant @($scratch, $b2))
+  $r1 = (Get-Acl -LiteralPath "$b2\home\Studio").Sddl; $f1 = (Get-Acl -LiteralPath "$b2\home\Studio\f.txt").Sddl
+  Fact 'propagation.volumeSd' @{ rootBefore = $r0; rootAfter = $r1; fileBefore = $f0; fileAfter = $f1; rootChanged = ($r0 -ne $r1); fileChanged = ($f0 -ne $f1) }
+  $ic = icacls $b2 /grant '*S-1-5-32-545:(OI)(CI)RX' /T /C 2>&1
+  Fact 'propagation.icaclsT' @{ lines = @($ic | Select-Object -Last 6 | ForEach-Object { Brief $_ 160 }); rootAfter = (Get-Acl -LiteralPath "$b2\home\Studio").Sddl }
+  # The same with the host frozen.
+  [void][Wm.Nt]::NtSuspendProcess($m4.p.Handle)
+  $jf = Join-Path $Shared 'grant-bot2.json'
+  Set-Content -Path $jf -Encoding ascii -Value (@{ read = @(); write = @($b2) } | ConvertTo-Json -Compress)
+  Fact 'propagation.frozen.grant' (RunCmd "type $jf | $Srt acl grant --holder-pid $PID --sandbox-user-sid $S1 --persistent" $null 60)
+  Fact 'propagation.frozen.icaclsT' (RunCmd "icacls $b2 /grant *S-1-5-32-545:(OI)(CI)RX /T /C" $null 60)
+  Fact 'propagation.frozen.execDenyInScratch' (SrtExec $P1 (@('--deny-read', "$b2\home") + $wr) "echo ran" 60)
+  Fact 'propagation.frozen.execPlain' (SrtExec $P1 $wr "echo ran" 60)
+  [void][Wm.Nt]::NtResumeProcess($m4.p.Handle)
+  Stop-Job2 $m4
+}
+
+# ---- can a pool command host a file system of its own? -------------------------------------------------------------
+Section 'poolHosts' {
+  New-Item -ItemType Directory -Force -Path "$scratch\own" | Out-Null
+  Copy-Item $memfs "$scratch\own\fs.exe"
+  $fs = "$scratch\own\fs.exe"
+  $cases = @(
+    @{ k = 'directory'; args = "-i -F NTFS -S O:SYG:SYD:P(A;OICI;FA;;;WD) -m $scratch\own\mnt"; look = "$scratch\own\mnt" },
+    @{ k = 'driveLetter'; args = '-i -F NTFS -S O:SYG:SYD:P(A;OICI;FA;;;WD) -m Y:'; look = 'Y:\' },
+    @{ k = 'unc'; args = '-i -F NTFS -S O:SYG:SYD:P(A;OICI;FA;;;WD) -u \wmbot\share -m *'; look = '\\wmbot\share' }
+  )
+  foreach ($c in $cases) {
+    $j = SrtStart $P1 $wr "start `"`" /b $fs $($c.args) > $scratch\own\$($c.k).log 2>&1 & ping -n 12 127.0.0.1 >nul & echo $($c.k)-done"
+    Start-Sleep -Seconds 6
+    $seen = RunCmd "dir $($c.look)" $null 10
+    $r = Wait-Limited $j 40
+    Fact "poolHosts.$($c.k)" @{ runnerSees = $seen; exec = $r; hostLog = (Brief (Get-Content "$scratch\own\$($c.k).log" -Raw -ErrorAction SilentlyContinue) 300) }
+  }
+  Fact 'poolHosts.leftRunning' @(Get-CimInstance Win32_Process -Filter "Name='fs.exe'" | ForEach-Object { $_.ProcessId })
+  if ($launchctl) {
+    # The Developer feature registers memfs with the launcher (SYSTEM) for Everyone: can a pool command start one?
+    $l = SrtExec $P1 $wr "`"$launchctl`" start memfs64 wmx \wmlx\share Q: & ping -n 4 127.0.0.1 >nul & `"$launchctl`" list"
+    Fact 'poolHosts.launcherStart' @{ exec = $l; runnerSees = (RunCmd 'dir \\wmlx\share' $null 10); list = (Brief (& $launchctl list 2>&1) 300) }
+    & $launchctl stop memfs64 wmx 2>&1 | Out-Null
+  }
+}
+
+Stop-Job2 $m1; Stop-Job2 $m2
+Fact 'end.pointsLeft' @{ rw = (Test-Path -LiteralPath $rw); ro = (Test-Path -LiteralPath $ro) }

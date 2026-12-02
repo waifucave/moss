@@ -1,0 +1,64 @@
+name: wm-win-mount-facts
+
+# Lane WM's measurement of WinFsp for the Windows mount (spikes/wm-win-mount/README.md). A throwaway branch's
+# workflow: it runs on a push to that branch only and is never merged. Every fact is a `[wm]` line in the log.
+on:
+  push:
+    branches: ["lane/wm-win-mount-facts"]
+
+permissions:
+  contents: read
+
+env:
+  WM_PROBE: "1"
+
+jobs:
+  plain:
+    name: wm · ${{ matrix.os }} · install, directory mount, who, freeze, speed, uninstall
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: ""
+          - os: windows-11-arm
+            args: "-Lite"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: probe
+        run: "& spikes/wm-win-mount/probe.ps1 ${{ matrix.args }}"
+
+  irp:
+    name: wm · windows-latest · a frozen host past the IRP timeout
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: probe
+        run: "& spikes/wm-win-mount/probe.ps1 -Irp"
+
+  fence:
+    name: wm · windows-latest · pool commands through srt-win
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: probe
+        run: "& spikes/wm-win-mount/fence.ps1"
