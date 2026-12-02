@@ -2033,7 +2033,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       }
       phase("COM block edit");
       const probeUser = members.find((m) => m.network !== true)!.principal;
-      const probe = await run([...dcomProbeArgs({ launcher, systemRoot, user: probeUser })]);
+      const probe = await run([...dcomProbeArgs({ launcher, systemRoot, user: probeUser, allowLoopback: true })]);
       const probed: import("@waifucave/moss-core").DcomState["probe"] = /\bREFUSED\b/.test(probe.out) ? "refused" : /\bACTIVATED\b/.test(probe.out) ? "activated" : "not-run";
       phase("COM probe");
       const dcomState = { ...edit.state, probe: probed };
