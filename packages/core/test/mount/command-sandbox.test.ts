@@ -3,6 +3,7 @@
 // bubblewrap path; the session's own settings otherwise; nothing taken from the call's (untrusted) fields; a mount that
 // never comes makes the place unavailable.
 import { describe, expect, test } from "bun:test";
+import type { Caller } from "@waifucave/moss-protocol";
 import type { FormALink } from "../../src/mount/form-a";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -359,41 +360,49 @@ describe("writes through a live folder (one granted command)", () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  // The same check for a BOTLESS caller (a coding session: no own scratch in its policy, no open access): its drawn settings
-  // keep both scratch home/ patterns, so no point lies re-openable under them, and nothing of MOSS's is a write root under a
-  // plain deny. Also the invariant for every caller drawn: no other scratch's home/ lies under a write root without a deny.
-  test("a BOTLESS caller over the REAL drawn settings: its own scratch's points are never re-opened (the botless pattern stays), no write root lies under a plain deny, and every scratch's home/ under a write root has a deny", () => {
+  // The same check for a BOTLESS caller (a coding session: its caller is `sessionKind: "coding"`, no own scratch in its policy, no
+  // open access). 0.0.102 closes a write root that lies under a plain deny above every root, unless the host names that deny, so
+  // what must hold of the drawn settings is: none of the session's write roots (the settings' own and the folders the runtime
+  // writes whatever they say) lies under a plain deny; the one of those that does (its `scratch/_/<id>`, under the plain deny of
+  // `scratch/`) is no write root of the drawn settings, and the engine never re-opens a point there.
+  test("a BOTLESS caller over the REAL drawn settings: none of its write roots lies under a plain deny, its scratch/_/<id> (which does) is no drawn root and never re-opened, and every scratch's home/ under a write root has a deny", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "writes-through-botless-")));
     try {
       // MOSS's home lies inside the person's, as it does on a computer: a write root of the whole home must not hold it.
       const userHome = join(root, "person"), mossHome = join(userHome, ".moss");
       mkdirSync(userHome, { recursive: true });
-      const own = join(mossHome, "scratch", "_", "c1");
+      const own = join(mossHome, "scratch", "_", "c1"), outputs = join(mossHome, "outputs", "c1");
       const homes = [join(mossHome, "scratch", "luna", "home"), join(mossHome, "scratch", "sol", "home"), join(mossHome, "scratch", "_", "s_1", "home"), join(own, "home")];
-      for (const d of [join(mossHome, "scratch", "luna"), join(mossHome, "scratch", "sol"), join(mossHome, "scratch", "_", "s_1"), own]) mkdirSync(d, { recursive: true });
+      for (const d of [join(mossHome, "scratch", "luna"), join(mossHome, "scratch", "sol"), join(mossHome, "scratch", "_", "s_1"), own, outputs]) mkdirSync(d, { recursive: true });
       const point = join(own, "home", "Studio");
       const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["luna", "sol"] });
-      const policy = fence.forCaller({ kind: "session", sessionId: "c1", sessionKind: "code" } as never).policy();
+      const caller = { kind: "session", sessionId: "c1", sessionKind: "coding" } as Caller;
+      const policy = fence.forCaller(caller).policy();
       // A coding session owns no scratch in its policy and has no open access.
       expect(policy.ownScratch).toBeUndefined();
       expect(policy.botAccess).toBeUndefined();
-      // The botless folder `scratch/_` is a write root of such a session (the botless pattern guards it); the person's home is one too.
       const botlessRoot = join(mossHome, "scratch", "_");
       const drawn = [
         sandboxSettingsOf({ ...policy, allowWrite: [...policy.allowWrite, botlessRoot] }, mossHome).filesystem ?? {},
-        ...(["ask-risky", "accept-edits", "automatic"] as const).map((level) => botSandboxSettings(policy, { mossHome, userHome, level, grantedWrite: [botlessRoot], ownFolders: [own], os: "linux" }).filesystem ?? {}),
+        ...(["ask-risky", "accept-edits", "automatic"] as const).map((level) => botSandboxSettings(policy, { mossHome, userHome, level, grantedWrite: [botlessRoot], ownFolders: [own, outputs], os: "linux" }).filesystem ?? {}),
       ];
       let roots = 0;
       for (const settings of drawn) {
         const w = withWritesThrough(settings, { scratch: own, points: [{ computer: "Studio", point }], exists: () => true });
-        // Never re-opened: the botless pattern covers it and stays.
+        // Never re-opened (the engine says so before it reads the settings; the botless pattern is drawn and stays).
         expect(w.closed).toEqual([{ computer: "Studio", code: "pattern" }]);
         expect(w.fs.allowWrite ?? []).not.toContain(point);
         expect((w.fs as Within).allowWriteWithin).toBeUndefined();
         expect(settings.denyWrite).toContain(mountHomePatterns(mossHome, "linux")[1]!);
         const denies = settings.denyWrite ?? [];
-        // No write root of the drawn settings lies under a deny (a deny wins in the runtime: such a root would write nothing).
-        for (const r of settings.allowWrite ?? []) { roots++; expect(rootCovered(r, denies, "linux")).toBe(false); }
+        const plain = denies.filter((d) => !/[*?[]/.test(d));
+        // No write root of the drawn settings lies under a deny (a deny wins in the runtime: such a root would write nothing),
+        // and the folder the runtime writes whatever the settings say (`outputs/<session>`) lies under no plain deny.
+        for (const r of [...(settings.allowWrite ?? []), outputs]) { roots++; expect(rootCovered(r, denies, "linux")).toBe(false); }
+        // `scratch/_/<id>` lies under a plain deny (`scratch/`), so it is no drawn write root: it is what the engine never re-opens.
+        expect(plain.some((d) => own.startsWith(`${d}/`))).toBe(true);
+        expect(settings.allowWrite ?? []).not.toContain(own);
+        expect(settings.allowWrite ?? []).not.toContain(botlessRoot);
         // Every scratch's home/ under a write root has a deny of its own, by pattern or by literal path.
         for (const h of homes) {
           if ((settings.allowWrite ?? []).some((r) => h === r || h.startsWith(`${r}/`))) {
@@ -401,10 +410,7 @@ describe("writes through a live folder (one granted command)", () => {
           }
         }
       }
-      // The loops looked at something: a botless caller has write roots (its temp folder, its outputs folder), and the
-      // folder `scratch/_` asked for as a root is not among them (MOSS's own folders are never a botless caller's root).
       expect(roots).toBeGreaterThan(0);
-      for (const settings of drawn) expect(settings.allowWrite ?? []).not.toContain(botlessRoot);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
