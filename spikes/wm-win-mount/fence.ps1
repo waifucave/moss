@@ -139,11 +139,17 @@ Section 'poolHosts' {
     @{ k = 'unc'; args = '-i -F NTFS -S O:SYG:SYD:P(A;OICI;FA;;;WD) -u \wmbot\share -m *'; look = '\\wmbot\share' }
   )
   foreach ($c in $cases) {
-    $j = SrtStart $P1 $wr "start `"`" /b $fs $($c.args) > $scratch\own\$($c.k).log 2>&1 & ping -n 12 127.0.0.1 >nul & echo $($c.k)-done"
-    Start-Sleep -Seconds 6
+    # The host runs in the foreground of the pool command; the runner looks after 8 s, then ends the command (its job
+    # object ends whatever it started).
+    $j = SrtStart $P1 $wr "$fs $($c.args) > $scratch\own\$($c.k).log 2>&1"
+    Start-Sleep -Seconds 8
     $seen = RunCmd "dir $($c.look)" $null 10
-    $r = Wait-Limited $j 40
-    Fact "poolHosts.$($c.k)" @{ runnerSees = $seen; exec = $r; hostLog = (Brief (Get-Content "$scratch\own\$($c.k).log" -Raw -ErrorAction SilentlyContinue) 300) }
+    $netUse = Brief (net use 2>&1) 300
+    $alive = @(Get-CimInstance Win32_Process -Filter "Name='fs.exe'" | ForEach-Object { "$($_.ProcessId):session$($_.SessionId)" })
+    if ($j.p) { & taskkill.exe /F /T /PID $j.p.Id 2>&1 | Out-Null }
+    $r = Wait-Limited $j 20
+    Start-Sleep -Seconds 1
+    Fact "poolHosts.$($c.k)" @{ runnerSees = $seen; hostProcesses = $alive; netUse = $netUse; exec = $r; hostLog = (Brief (Get-Content "$scratch\own\$($c.k).log" -Raw -ErrorAction SilentlyContinue) 400) }
   }
   Fact 'poolHosts.leftRunning' @(Get-CimInstance Win32_Process -Filter "Name='fs.exe'" | ForEach-Object { $_.ProcessId })
   if ($launchctl) {
