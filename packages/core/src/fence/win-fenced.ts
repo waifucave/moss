@@ -74,7 +74,7 @@ import {
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
-import { childStoreEnv, childToolEnv, enginePathFolders, personEnvNow, personPathFolders, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
+import { childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomesRegistryPath, registeredMossHomesWin, touchesRegisteredHome } from "./win-home-registry";
@@ -1986,7 +1986,7 @@ export function winFencedSpawner(o: {
         // Rule 6: the command's home is a folder of its own inside its temp folder, made now and removed after it,
         // so what a tool keeps in its home (a git config, a cache) goes with the command too.
         runHome = win32.join(temp, `.moss-home-${randomBytes(6).toString("hex")}`);
-        try { mkdirSync(win32.join(runHome, "AppData", "Roaming"), { recursive: true }); mkdirSync(win32.join(runHome, "AppData", "Local"), { recursive: true }); }
+        try { mkdirSync(win32.join(runHome, "AppData", "Roaming"), { recursive: true }); mkdirSync(win32.join(runHome, "AppData", "Local"), { recursive: true }); mkdirSync(commandRLibrary(runHome), { recursive: true }); }
         catch (e) { return refuse(`its home folder ${runHome} can't be made (${e instanceof Error ? e.message : String(e)})`); }
         const template = gitTemplateDir(fence.mossHome);
         try { mkdirSync(template, { recursive: true }); } catch { /* git then finds no template, and copies nothing */ }
@@ -2084,7 +2084,8 @@ export function winFencedSpawner(o: {
           // didn't read are denied whole (`existingDeniesOf`). And rule 3c's stray roots, by name.
           // Rule 8d: registered BEFORE its denies are drawn from the disk, so a folder made after that draw and granted by
           // another command's refresh gets this command's denies stamped first (`stampRunningFor`).
-          const readDenies = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? [])];
+          // The credential files beside a store the person moved (their GRADLE_USER_HOME, CARGO_HOME, npm prefix): read-denied as the default places are.
+          const readDenies = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? []), ...movedStoreSecrets(personEnv)];
           running = { denyRead: readDenies, ...(deps.lateWalk !== undefined ? { walk: deps.lateWalk } : {}), lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null, lease.usedGen) };
           releaseReads = holdReadsForRefresh(running);
           const readWalk = existingDeniesOf(readDenies);

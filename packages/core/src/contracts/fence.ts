@@ -1083,7 +1083,10 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
   { path: "Library/Application Support/pip/pip.conf", cls: "a package registry's token", os: ["macos"] },
   // Windows: the same tools' places in AppData and the profile (srt-win's own protected list holds some of them for a
   // command; the file tools need them too, and NuGet's and pip's weren't anywhere).
-  ...["AppData/Roaming/NuGet/NuGet.Config", "AppData/Roaming/NuGet/config", "AppData/Roaming/pip/pip.ini", "pip/pip.ini", "AppData/Roaming/Composer/auth.json"]
+  // npm's global config (`<prefix>\etc\npmrc`, the default prefix `%APPDATA%\npm`) and uv's credential store (its data
+  // folder on Windows, `%APPDATA%\uv\data`, and the config folder beside it): registry tokens, as `.npmrc` and uv's Unix places.
+  ...["AppData/Roaming/NuGet/NuGet.Config", "AppData/Roaming/NuGet/config", "AppData/Roaming/pip/pip.ini", "pip/pip.ini", "AppData/Roaming/Composer/auth.json",
+    "AppData/Roaming/npm/etc/npmrc", "AppData/Roaming/uv/data/credentials", "AppData/Roaming/uv/credentials"]
     .map((path): SecretPlace => ({ path, cls: "a package registry's token", os: ["windows"] })),
   ...["AppData/Roaming/gcloud", "AppData/Roaming/terraform.rc"].map((path): SecretPlace => ({ path, cls: "cloud credentials", os: ["windows"] })),
   ...["AppData/Roaming/GitHub CLI", "AppData/Roaming/postgresql/pgpass.conf"].map((path): SecretPlace => ({ path, cls: "a developer tool's sign-in", os: ["windows"] })),
