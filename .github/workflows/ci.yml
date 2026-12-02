@@ -1729,7 +1729,7 @@ jobs:
   # request, a merge group or a push: a manual run only. Each unit's rows are PASS, or say "not on Linux: <reason>"
   # (scripts/acceptance/not-on-linux.ts), or the unit is red, which is the list of what a person on Linux would meet.
   acceptance-linux:
-    name: acceptance-linux · ${{ matrix.unit }}${{ matrix.rep != 1 && format(' · rep {0}', matrix.rep) || '' }}
+    name: acceptance-linux · ${{ matrix.unit }}
     needs: changes
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true'
     runs-on: ubuntu-24.04
@@ -1738,8 +1738,6 @@ jobs:
       fail-fast: false
       matrix:
         unit: ${{ fromJSON(needs.changes.outputs.acceptance_units) }}
-        # THROWAWAY (lane SF, removed before merge): on this branch's own ref five fresh jobs per unit, each the normal step once.
-        rep: ${{ github.ref == 'refs/heads/lane/sf-accept-offscreen' && fromJSON('[1,2,3,4,5]') || fromJSON('[1]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TICK_MIN: "10"
@@ -1807,7 +1805,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: acceptance-linux-${{ matrix.unit }}${{ matrix.rep != 1 && format('-rep{0}', matrix.rep) || '' }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          name: acceptance-linux-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-linux-${{ matrix.unit }}
           retention-days: 7
           if-no-files-found: warn

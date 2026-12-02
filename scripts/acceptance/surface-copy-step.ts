@@ -194,12 +194,16 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     await sleep(500);
     const typed = String(await cdp.evaluate(s, `document.querySelector('${BOX}').value`));
     if (!typed.includes(tag)) fail(`the copy pill's text box shows "${typed.slice(0, 60)}" after typing`);
-    // A headless window gets no animation frames, so the pill stays at its resting size: the page is given room (as the pill row does).
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 720, height: 160, deviceScaleFactor: 1, mobile: false }, s).catch(async () => {
-      const top = (await cdp.documents()).find((d) => d.url.includes("surface=pill"));
-      if (top === undefined) fail("the copy pill's window has no page of its own to give room");
-      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 720, height: 160, deviceScaleFactor: 1, mobile: false }, top!.session);
-    });
+    // An offscreen window gets no animation frames, so the pill stays at its resting size: there the page is given room (as the pill row does). Where the
+    // host's surfaces are real visible windows (CI's Linux xvfb: xvfb-visible.ts says so in the log) the pill is laid out as a person's is, and nothing is forced.
+    const realWindows = /window: visible-on-xvfb: \S+ is served by Xvfb/.test(ctx.appLog());
+    if (!realWindows) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 720, height: 160, deviceScaleFactor: 1, mobile: false }, s).catch(async () => {
+        const top = (await cdp.documents()).find((d) => d.url.includes("surface=pill"));
+        if (top === undefined) fail("the copy pill's window has no page of its own to give room");
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width: 720, height: 160, deviceScaleFactor: 1, mobile: false }, top!.session);
+      });
+    }
     await sleep(600);
     // First the page's own click: no person's press behind it, so nothing is sent.
     await cdp.evaluate(s, `document.querySelector('${SEND}')?.click()`).catch(() => undefined);
@@ -248,7 +252,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
       return undefined;
     });
     const hs = hdoc.session;
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 720, height: 160, deviceScaleFactor: 1, mobile: false }, hs).catch(() => undefined);
+    if (!realWindows) await cdp.send("Emulation.setDeviceMetricsOverride", { width: 720, height: 160, deviceScaleFactor: 1, mobile: false }, hs).catch(() => undefined);
     await sleep(600);
     const HB = "[data-hold=button]";
     const hbtn = await until("the hold button's place", 15_000, async () => cdp.centerOf(hs, HB).catch(() => undefined));
