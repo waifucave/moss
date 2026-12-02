@@ -1832,15 +1832,14 @@ jobs:
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
 
       - name: Acceptance on Linux · ${{ matrix.unit }}
-        env:
-          # The host rows' surfaces are real visible windows on this virtual display, when the host itself finds Xvfb on it and CI=true
-          # (apps/desktop/src/main/xvfb-visible.ts). Set only here: no script a person runs sets it.
-          MOSS_TEST_VISIBLE_ON_XVFB: "1"
         # No window manager on purpose: the window rows are written for a window that is not focused or shown (offscreen), and a manager
         # focuses and places it (run 45209149315: window-2's reload row saw a different tab with one).
         run: xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-linux-${{ matrix.unit }}"
         env:
           MOSS_ACCEPTANCE_LINK_BIN: ${{ matrix.unit == 'computers' && format('{0}/native/link/target/release/moss-link', github.workspace) || '' }}
+          # The host rows' surfaces are real visible windows on this virtual display, when the host itself finds Xvfb on it and CI=true
+          # (apps/desktop/src/main/xvfb-visible.ts). Set only here: no script a person runs sets it.
+          MOSS_TEST_VISIBLE_ON_XVFB: "1"
 
       - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         if: ${{ !cancelled() && steps.electron.outputs.cache-hit != 'true' }}
