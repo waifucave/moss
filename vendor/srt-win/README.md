@@ -50,6 +50,8 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   while sessions run. Each new object gets the entry a full run would give it; only allows are written,
   no exclusion or recorded path is touched, and an object owned by anyone but the user, Administrators
   or SYSTEM is skipped. Recorded like a full run's entries, so `profile forget` removes them.
+  `0010-stamp-deny-delete-on-the-folders-above-a-target.patch`: `acl stamp` also reads `denyDelete: [...]` from its stdin: each existing folder named there carries the sandbox
+  account's DELETE deny on the object alone (no inheritance), so a folder above a denied target can't be renamed away with it (the person's Read rules in a coding session's shell).
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed

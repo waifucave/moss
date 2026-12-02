@@ -84,6 +84,7 @@ import { EngineNoticeStore } from "./engine-notices/store";
 import { noticeMethods } from "./engine-notices/rpc";
 import { noticeLineEntry } from "./engine-notices/island";
 import { homeItemsNoticesWin } from "./fence/win-home-registry";
+import { projectDenyRules } from "./fence/win-project-rules";
 import { cardMethods } from "./approvals/card-methods";
 import { ProgramKeyTable } from "./surfaces/program-keys";
 import { cardPressGate, routeBrokerCards } from "./surfaces/routing";
@@ -5468,6 +5469,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // The same provider fill as the bots': an agent's turn gets its provider and credential as a bot's does.
           fillProvider: p.agents?.fillProvider ?? ((model, options) => partsProviderFill(model, options)),
           ...(p.agents?.backends ? { backends: p.agents.backends } : {}),
+          // A trusted project's own Read deny rules for a coding session's Windows shell, as the runtime holds them elsewhere.
+          projectDenyRules: (cwd: string) => { const root = projectScopeRootFor(cwd); return { root, rules: projectDenyRules(root, { trusted: projectScopeTrusted(cwd, trustStore), userHome: p.userHome ?? homedir() }) }; },
           // An adapter MOSS provides is downloaded through the same pinned fetch as a plugin's npm download: a test build's
           // seam (the acceptance run's fake registry) reaches only its own names; a real build uses the plain pinned fetch.
           ...(() => {

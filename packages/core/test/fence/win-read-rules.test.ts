@@ -2,7 +2,11 @@
 // replaced by a Windows-shaped stand-in: the real one spells paths for the machine it runs on, and the real-machine
 // rows are `win-read-rules.e2e.test.ts`), what is told, and which of a command's own folders a rule keeps denied.
 import { describe, expect, test } from "bun:test";
-import { isReadRule, MAX_PERSON_READ_DENIES, NO_PERSON_READ_RULES, personReadDenies, personReadRulesFromRules, personReadRulesNotice } from "../../src/fence/win-read-rules";
+import { foldersAboveHeld, isReadRule, MAX_PERSON_READ_DENIES, mergePersonReadRules, NO_PERSON_READ_RULES, personReadDenies, personReadRulesFromRules, personReadRulesNotice } from "../../src/fence/win-read-rules";
+import { projectDenyRules } from "../../src/fence/win-project-rules";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { personRootsUnder, planFromSettings } from "../../src/fence/win-fenced";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
@@ -54,8 +58,14 @@ describe("the person's Read deny rules in the Windows shell: the mapping", () =>
     const n = personReadRulesNotice(r, told)!;
     expect(n.kind).toBe("read-rules-shell");
     expect(n.text).toContain("1 place(s) and 1 pattern(s)");
-    expect(n.text).toContain("A pattern covers the files that exist when a command starts");
+    expect(n.text).toContain("A `**` pattern covers the files that exist when a command starts");
+    expect(n.text).toContain("stays readable to that command until it ends");
     expect(n.text).toContain("Read (it names no path)");
+    // A fixed-depth pattern is watched while a command runs: the notice says that, not the `**` limit.
+    const fixed = personReadRulesFromRules(["Read(./*.pem)"], opts, mapper(["C:\\w\\proj\\*.pem"]));
+    const fn = personReadRulesNotice(fixed, new Set())!;
+    expect(fn.text).toContain("appear in its folders while it runs");
+    expect(fn.text).not.toContain("`**`");
     expect(personReadRulesNotice(r, told)).toBeNull();
     const more = personReadRulesFromRules(["Read(~/keys)"], opts, mapper(["C:\\Users\\p\\keys"]));
     expect(personReadRulesNotice(more, told)).not.toBeNull();
@@ -111,5 +121,57 @@ describe("the shell tool hands the rules to the run", () => {
     const { seen, told } = await run({});
     expect(seen.every((r) => r.personReadDenies === undefined)).toBe(true);
     expect(told).toEqual([]);
+  });
+});
+
+describe("the folders above a held place (a rename of one takes the place with it)", () => {
+  test("every folder from a write root down to the held place's parent, the root included, each once, parents first", () => {
+    const roots = ["C:\\proj"];
+    expect(foldersAboveHeld(["C:\\proj\\config\\credentials.json"], roots)).toEqual(["C:\\proj", "C:\\proj\\config"]);
+    expect(foldersAboveHeld(["C:\\proj\\a\\b\\c\\k.pem", "C:\\proj\\a\\x.pem", "c:\\PROJ\\a\\b\\y.pem"], roots))
+      .toEqual(["C:\\proj", "C:\\proj\\a", "C:\\proj\\a\\b", "C:\\proj\\a\\b\\c"]);
+    // A held place directly in the root: the root alone. The root itself, or a place outside every root: none.
+    expect(foldersAboveHeld(["C:\\proj\\.env"], roots)).toEqual(["C:\\proj"]);
+    expect(foldersAboveHeld(["C:\\proj"], roots)).toEqual([]);
+    expect(foldersAboveHeld(["C:\\other\\x", "C:\\projx\\y"], roots)).toEqual([]);
+    expect(foldersAboveHeld([], roots)).toEqual([]);
+    // Two roots, a root inside another: each chain, each folder once.
+    expect(foldersAboveHeld(["C:\\proj\\sub\\s\\k"], ["C:\\proj", "C:\\proj\\sub"])).toEqual(["C:\\proj", "C:\\proj\\sub", "C:\\proj\\sub\\s"]);
+  });
+});
+
+describe("a trusted project's own deny rules", () => {
+  const withProject = (files: Record<string, string>, f: (root: string) => void) => {
+    const root = mkdtempSync(join(tmpdir(), "pw2-proj-"));
+    try { mkdirSync(join(root, ".moss"), { recursive: true }); for (const [n, t] of Object.entries(files)) writeFileSync(join(root, ".moss", n), t); f(root); } finally { rmSync(root, { recursive: true, force: true }); }
+  };
+  test("read from both tiers when trusted; none when untrusted, at or above the home, a link, too big or not JSON", () => {
+    const both = { "settings.json": JSON.stringify({ permissions: { deny: ["Read(./a)", 5, "Edit(./b)"] } }), "settings.local.json": JSON.stringify({ permissions: { deny: ["Read(./c)"] } }) };
+    withProject(both, (root) => {
+      expect(projectDenyRules(root, { trusted: true, userHome: "/home/x" })).toEqual(["Read(./a)", "Edit(./b)", "Read(./c)"]);
+      expect(projectDenyRules(root, { trusted: false, userHome: "/home/x" })).toEqual([]);
+      expect(projectDenyRules(root, { trusted: true, userHome: join(root, "deep") })).toEqual([]); // the root is at or above the home
+      expect(projectDenyRules(root, { trusted: true, userHome: root })).toEqual([]);
+    });
+    withProject({ "settings.json": "{ not json" }, (root) => expect(projectDenyRules(root, { trusted: true, userHome: "/home/x" })).toEqual([]));
+    withProject({ "settings.json": JSON.stringify({ permissions: { deny: ["Read(./a)"] }, pad: "x".repeat(1 << 20) }) }, (root) => expect(projectDenyRules(root, { trusted: true, userHome: "/home/x" })).toEqual([]));
+    if (process.platform !== "win32") withProject({}, (root) => {
+      const real = join(root, "real.json");
+      writeFileSync(real, JSON.stringify({ permissions: { deny: ["Read(./a)"] } }));
+      symlinkSync(real, join(root, ".moss", "settings.json"));
+      expect(projectDenyRules(root, { trusted: true, userHome: "/home/x" })).toEqual([]);
+    });
+  });
+  test("two sources' rules are one set: each place once, every unmapped rule kept, the cap held", () => {
+    const a = personReadRulesFromRules(["Read(~/keys)"], opts, mapper(["C:\\Users\\p\\keys"], [{ rule: "Read", why: "no-path" }]));
+    const b = personReadRulesFromRules(["Read(~/keys)", "Read(**/.env)"], opts, mapper(["c:\\users\\p\\KEYS", "C:\\w\\proj\\**\\.env"], [{ rule: "Read", why: "no-path" }]));
+    const m = mergePersonReadRules(a, b);
+    expect(m.paths).toEqual(["C:\\Users\\p\\keys"]);
+    expect(m.patterns).toEqual(["C:\\w\\proj\\**\\.env"]);
+    expect(m.unmapped).toEqual([{ rule: "Read", why: "no-path" }]);
+    const many = (n: number, tag: string) => personReadRulesFromRules(["Read(x)"], opts, mapper(Array.from({ length: n }, (_, i) => `C:\\${tag}${i}`)));
+    const c = mergePersonReadRules(many(150, "a"), many(150, "b"));
+    expect(c.paths.length).toBe(MAX_PERSON_READ_DENIES);
+    expect(c.unmapped.filter((u) => u.why === "too-many").length).toBe(100);
   });
 });
