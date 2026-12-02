@@ -83,12 +83,16 @@ export function runtimeSessionTemp(o: { cwd: string; sessionId: string | undefin
   } catch { return undefined; }
 }
 
-/** The sandbox a runtime query should run with: its drawn one plus its own Unix sockets in the given scratch folders and in the session's temp folder. Undefined when nothing changes. */
-export function ownSocketSandbox(options: { sandbox?: unknown; cwd?: string; sessionId?: string; resume?: string; brand?: unknown }, root: string, scratch: readonly string[]): never | undefined {
+/** The sandbox a runtime query should run with: its drawn one plus its own Unix sockets in the given scratch folders and in the session's temp folder, and, when the session's temp folder is a root,
+ *  `TMUX_TMPDIR` pointing at it. Why that can't widen anything: it is an environment variable naming a folder the command already owns (the runtime binds its session temp writable for every command, and
+ *  sets `TMPDIR` to it); tmux's default socket folder is `/tmp/tmux-<uid>`, which the runtime's sandbox leaves read-only, so without it tmux can't start a server at all. The socket stage still decides each
+ *  bind and connect by path: only a socket made inside a root, by this command, can be used. Linux only (no sockets elsewhere yet: macOS and Windows get nothing). Undefined when nothing changes. */
+export function ownSocketSandbox(options: { sandbox?: unknown; cwd?: string; sessionId?: string; resume?: string; brand?: unknown; env?: Record<string, string | undefined> }, root: string, scratch: readonly string[]): { sandbox: never; env?: Record<string, string | undefined> } | undefined {
   const drawn = options.sandbox as { filesystem?: { allowWrite?: readonly string[] }; launcher?: unknown } | undefined;
   if (drawn === undefined) return undefined;
   const temp = runtimeSessionTemp({ cwd: options.cwd ?? root, sessionId: options.sessionId ?? options.resume, ...(options.brand !== undefined ? { brand: options.brand } : {}) });
   const roots = [...scratch, ...(temp === undefined ? [] : [temp])];
   const next = withOwnSockets(drawn, { os: hostOsOf(), roots, ...(temp === undefined ? {} : { alwaysWritable: [temp] }) });
-  return next === drawn ? undefined : next as never;
+  if (next === drawn) return undefined;
+  return { sandbox: next as never, ...(temp !== undefined && hostOsOf() === "linux" ? { env: { ...(options.env ?? {}), TMUX_TMPDIR: temp } } : {}) };
 }
