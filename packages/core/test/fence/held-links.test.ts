@@ -698,6 +698,13 @@ describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after
     for (const n of ["run.sh", "rel.sh"]) expect(existsSync(h.at("project", n))).toBe(false);
     expect(() => lstatSync(h.at("project", "run.sh"))).toThrow();
     expect(() => lstatSync(h.at("project", "rel.sh"))).toThrow();
+    // (3) AT or INSIDE a held folder (`~/.config/autostart/...`) is refused; a mere ancestor of a held name (`~/.config`, the home) is an ordinary target.
+    const folders = await h.run(`ln -s "$HOME/.config/autostart/x.desktop" "$HOME/project/auto.lnk"; echo a=$?; ln -s "$HOME/.config/autostart" "$HOME/project/auto2.lnk"; echo b=$?; ln -s "$HOME/.config" "$HOME/project/cfg.lnk"; echo c=$?; ln -s "$HOME" "$HOME/project/home.lnk"; echo d=$?`);
+    console.log(`HELD-LINK-TO-HELD-FOLDER linux: ${text(folders).replaceAll(h.home, "~").replaceAll("\n", " | ").slice(0, 300)}`);
+    expect(text(folders)).toMatch(/a=1/);
+    expect(text(folders)).toMatch(/b=1/);
+    expect(text(folders)).toMatch(/c=0/);
+    expect(text(folders)).toMatch(/d=0/);
   }, slow);
   test("a login shell still reads ~/.profile", async () => {
     const h = homeWith((at) => { writeFileSync(at(".profile"), "export MOSS_PROFILE_PROBE=read-by-login-shell\n"); });
