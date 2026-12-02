@@ -2,7 +2,7 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.98";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.99";
 /**
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that
@@ -11,7 +11,14 @@ export const REQUIRED_WINTER_AGENT_SDK = "0.0.98";
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.98 (2026-12-02): `SandboxSettings.launcher` (outer and inner stages, `launcher.bwrap` equal to
+/** Bumped to 0.0.99 (2026-12-02): the per-command sandbox across an embedded Worker (`spawnEmbeddedWorker({ sandboxFor,
+ *  sandboxForTimeoutMs, sandboxForEnded })`, the timer and floors run in the Worker, every handed-over descriptor closed
+ *  once), `EngineOptions.sandboxForEnded` (once per answer, keyed by the host's own settings object), `SandboxForCall.attempt`
+ *  counted per tool call, the runtime's renderers on `./testing` (`buildSeatbeltProfile`, `buildBwrapPlan`; tests only),
+ *  and `SandboxSettings.unixSocketRoots` for macOS (clover-sdk PRs 108, 112). Nothing of MOSS's uses them in this bump.
+ *  MOSS PASSES NO `unixSocketRoots`: measured on 2026-12-02, on macOS a command can move someone else's socket into a
+ *  root and connect to it; the coordinator holds that gate. Do not wire it up from the changelog.
+ *  Earlier: bumped to 0.0.98 (2026-12-02): `SandboxSettings.launcher` (outer and inner stages, `launcher.bwrap` equal to
  *  `launcherBwrapPath()`, a ready byte, stages run at their checked real path), `EngineOptions.sandboxFor` (the whole
  *  settings for one spawn, with `sandboxForTimeoutMs`; refused on a throw, a timeout or an unsandboxed result, and when a
  *  host Code broker is bound), and `HostCodeProtection.walkStops` honoured only where the mount table shows a mount
