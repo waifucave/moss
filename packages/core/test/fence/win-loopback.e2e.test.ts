@@ -58,7 +58,7 @@ $whoami = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 try {
   $c = New-Object Net.Sockets.TcpClient; $t = $c.ConnectAsync('${host}', $port); if (-not $t.Wait(8000)) { throw 'timed out' }
   $s = $c.GetStream(); $w = New-Object IO.StreamWriter($s); $w.AutoFlush = $true; $w.WriteLine('${line}')
-  $r = New-Object IO.StreamReader($s); $c.ReceiveTimeout = 8000; "CONNECTED as $whoami reply=$($r.ReadLine())"
+  $r = New-Object IO.StreamReader($s); $c.ReceiveTimeout = 8000; $reply = try { $r.ReadLine() } catch { '' }; "CONNECTED as $whoami reply=$reply"
 } catch { "REFUSED as $whoami $($_.Exception.Message) $($_.Exception.InnerException.Message)" }
 `;
 const put = (bot: string, name: string, text: string) => { const f = join(scratchOf(bot), name); mkdirSync(scratchOf(bot), { recursive: true }); writeFileSync(f, text); return f; };
@@ -73,6 +73,7 @@ describe.skipIf(!run)("a bot's commands reach loopback and nothing else (the sta
     for (const b of ["lba", "lbb"]) {
       const all = windowsShellTools({
         spawner, caller: caller(b), kind: "bot", cwd: () => scratchOf(b), userHome: home, temp: fence.temp, mossHome: moss,
+        wake: async () => {}, // a background command is allowed where its end can be told: the servers below run in the background
         sandbox: () => { const pol = fence.forCaller(caller(b)).policy(); return botSandbox({ filesystem: { allowWrite: [scratchOf(b)], denyWrite: [...pol.denyWrite], denyRead: [...pol.denyRead] } }, { userHome: home, os: "windows" }); },
       });
       tools[b] = { ps: all.find((t) => t.name === "PowerShell")!, bash: all.find((t) => t.name === "Bash")! };
