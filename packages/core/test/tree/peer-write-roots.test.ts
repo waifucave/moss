@@ -13,7 +13,7 @@ afterEach(() => { for (const r of bases.splice(0)) rmSync(r, { recursive: true, 
 const code = async (p: Promise<unknown>): Promise<string> => p.then(() => "ok", (e: unknown) => `${(e as { code?: string }).code}${(e as { detail?: { needsAnswer?: boolean } }).detail?.needsAnswer ? ":needs-answer" : ""}`);
 
 function setup(own: Level, reviewer?: () => Promise<"safe" | "risky" | "unavailable">) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "moss-peer-write-")));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-peer-write-")));
   bases.push(base);
   const home = join(base, "me");
   mkdirSync(join(home, "Documents"), { recursive: true });
@@ -73,6 +73,13 @@ describe("every other change a peer makes is judged by the same rule, with its r
       expect(await code(outside(x) as Promise<unknown>)).toBe("refused:needs-answer");
     });
   }
+  test("a link made inside the roots whose target lies outside them needs the signed answer; one whose target is inside runs", async () => {
+    const x = setup("accept-edits");
+    writeFileSync(join(x.home, "Elsewhere", "seed.txt"), "s");
+    writeFileSync(join(x.home, "Documents", "seed.txt"), "s");
+    expect(await code(x.h.symlink(x.tree("Documents", "ln-in"), "seed.txt", AE))).toBe("ok");
+    expect(await code(x.h.symlink(x.tree("Documents", "ln-out"), "../Elsewhere/seed.txt", AE))).toBe("refused:needs-answer");
+  });
   test("a reviewer's \"safe\" never passes a change outside the shell's folders at accept edits: it needs the person's signed answer, and the reviewer isn't asked", async () => {
     let asked = 0;
     const x = setup("accept-edits", async () => { asked++; return "safe"; });
