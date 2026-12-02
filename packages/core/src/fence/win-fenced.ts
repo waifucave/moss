@@ -778,6 +778,18 @@ export function writeRootsRecord(mossHome: string, add: readonly string[], remov
 const deferredForgets = new Set<string>();
 const rootsHere = new Map<string, RootHere>();
 const currentRootsOf = new Map<string, Set<string>>();
+/** The start duties' gate (see `forgetWindowsRootsAtStart`): armed by the daemon before its first locked srt-win call, opened when `startDuties` ends (or the wait runs out). */
+let startGate: { promise: Promise<void>; open: () => void } | null = null;
+export function expectStartDuties(maxWaitMs = 120_000): void {
+  if (startGate !== null) return;
+  let open!: () => void;
+  const promise = new Promise<void>((r) => { open = r; });
+  const t = setTimeout(open, maxWaitMs); (t as { unref?: () => void }).unref?.();
+  startGate = { promise, open };
+}
+/** For tests: the gate as if no engine had armed it. */
+export function resetStartDuties(): void { startGate?.open(); startGate = null; }
+const startGateOpen = (): Promise<void> => startGate?.promise ?? Promise.resolve();
 /** The forgets running now, by root: a command that grants one of these waits for it (its own root), no other. */
 const forgetting = new Map<string, Promise<boolean>>();
 /** How many times each root got its FIRST grant in this process (not a persistent root when it was granted): tests. */
@@ -853,6 +865,9 @@ export function windowsSessionEnded(sessionId: string, log?: (line: string) => v
  *  command of this process opens is left (none at a real start). Returns what was forgotten and what was left. */
 export function forgetWindowsRootsAtStart(deps: Pick<WinFencedDeps, "launcher" | "exec">, mossHome: string, log?: (line: string) => void): Promise<{ forgotten: string[]; left: string[] }> {
   return grantsInTurn(async () => {
+    // Every srt-win call that takes its lock first runs the launcher's own crash recovery, which lifts a dead engine's stamps for EVERY account. So no such call
+    // is made before the start reap has answered (or timed out): this one waits for `startDuties` when the daemon said it will run them (`expectStartDuties`).
+    await startGateOpen();
     const forgotten: string[] = [];
     const left: string[] = [];
     const open = rootsInFlight();
@@ -1135,6 +1150,10 @@ export function winFencedSpawner(o: {
   let startDone: Promise<void> | null = null;
   const startDuties = (): Promise<void> => (startDone ??= (async () => {
     try {
+      // What an account whose start reap was NOT confirmed still gets: its dead engine's stamps are not lifted here, but srt-win's own crash recovery lifts the rows
+      // of a dead holder at the first call that takes its lock (the next, after this), for every account, confirmed or not. A process the dead engine left on such an account
+      // is then no longer bound by those denies until its reset: the exposure the reap is there to close, left open only when the reap itself could not answer.
+      // Closing it would need recovery to take a keep-these-holders input (`--keep-holder <pid>` on the locked commands); not built.
       const got = install();
       if ("why" in got || deps.ownerSid === null) return;
       // The pool is per Windows user, so another engine of the same user (a dev and a release engine, an old one still draining) may hold an account for a running
@@ -1174,7 +1193,7 @@ export function winFencedSpawner(o: {
           for (const m of asked) await done(m.principal);
         }
       } finally { for (const p of [...mine.keys()]) letGo(p); }
-    } catch { /* best effort: the lease path heals too */ }
+    } catch { /* best effort: the lease path heals too */ } finally { startGate?.open(); }
   })());
   const liftDeadHolders = async (members: readonly { principal: string; principalSid?: string | null }[], reaped: ReadonlySet<string>, lockHeld: (principal: string) => boolean): Promise<void> => {
     {
@@ -1604,7 +1623,7 @@ export function winFencedSpawner(o: {
         const grantPlan = { ...plan, writeRoots: roots };
         // The standing denies (should-fix a, and the reviewer's should-fix 2): the run-later folders, the person's PATH
         // folders and tool homes, each that exists under a root (`~\\projA\\node_modules\\.bin` on the Path with `~\\projA` a root).
-        const standing = standingDenies(roots, [...runLater, ...neverRoots]);
+        const standingDenyList = standingDenies(roots, [...runLater, ...neverRoots]);
         // Should-fix c / the reviewer's should-fix 1: the person's-folder roots go into this MOSS home's record before they
         // are granted, so a crash's are forgotten by its next start. A peer's calls keep their own record.
         const personRoot = (x: string) => winUnder(x, fence.home) && !winUnder(x, fence.mossHome) && !winUnder(x, fence.temp);
@@ -1669,7 +1688,7 @@ export function winFencedSpawner(o: {
             return deps.exec(sessionGrantArgs({ launcher: deps.launcher, sid: grantSid, holderPid: process.pid }), {
               // Should-fix a: every run-later folder that exists under a root is denied for the sandbox group by the
               // persistent grant itself, kept with the root (a process that outlives its command still meets it).
-              stdin: sessionGrantInput({ read: grantPlan.readGrants.filter((g) => !roots.some((x) => winUnder(g, x))), write: roots, ...(standing.length > 0 ? { denyWrite: standing } : {}) }), timeoutMs: 600_000,
+              stdin: sessionGrantInput({ read: grantPlan.readGrants.filter((g) => !roots.some((x) => winUnder(g, x))), write: roots, ...(standingDenyList.length > 0 ? { denyWrite: standingDenyList } : {}) }), timeoutMs: 600_000,
             });
           });
           if (!profileBusy(grant) || Date.now() >= busyUntil) break;
@@ -2066,7 +2085,8 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
   }
   // A journaled path that was not looked at (outside the roots, a link on the way, past the 200th target, gone) is not known clean.
   const judged = new Set(targets.map((t) => foldedSpelling(t)));
-  const unjudged = o.strict === true ? journaled.filter((x) => typeof x === "string" && x !== "" && !judged.has(foldedSpelling(x)) && (() => { try { lstatSync(x); return true; } catch { return false; } })()).length : 0;
+  // Bounded: past 500 paths each is counted as unjudged without a look (a journal that long is healed at the next lease), so the event loop is never held by thousands of lstats.
+  const unjudged = o.strict === true ? journaled.filter((x) => typeof x === "string" && x !== "" && !judged.has(foldedSpelling(x))).slice(0, 5_000).reduce((n, x, i) => n + (i >= 500 || (() => { try { lstatSync(x); return true; } catch { return false; } })() ? 1 : 0), 0) : 0;
   // 1. Read, as SDDL from the OS (locale-proof; icacls prints words a non-English Windows may translate): the account's entries on each
   // target, and among them the explicit (not inherited) DENY ones whose trustee is exactly this SID.
   const found: { path: string; entries: string[]; denies: string[] }[] = [];
