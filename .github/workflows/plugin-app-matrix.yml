@@ -1,0 +1,33 @@
+name: plugin-app matrix (throwaway)
+on:
+  push:
+    branches: [lane/sf-fallback-press]
+    paths: ['.github/workflows/plugin-app-matrix.yml']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  row:
+    name: acceptance plugin-app, fresh macOS job ${{ matrix.n }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Acceptance plugin-app
+        run: bun scripts/ci/acceptance-unit.ts plugin-app "$RUNNER_TEMP/acc-pa"
