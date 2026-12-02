@@ -16,7 +16,7 @@ import { commandSandboxFor, MOUNT_WRITES_RUNTIME_MIN, type CommandSandboxDeps } 
 import { formALink } from "../../src/mount/form-a";
 import { MountManager } from "../../src/mount/manager";
 import { mountHomePatterns } from "../../src/fence/mount-homes";
-import { otherScratchHomes, walkStopPushes } from "../../src/mount/scratch-homes";
+import { engineWalkStops, walkStopPushes } from "../../src/mount/scratch-homes";
 import { createEmbeddedSessionHost } from "../../src/runtime-sdk/embedded";
 import { validWalkStop, WALK_STOPS_MAX, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "../../src/runtime-sdk/embedded-path-protection";
 
@@ -58,7 +58,7 @@ function wire(w: ReturnType<typeof world>, computers: string[]) {
   const spawned: { hostCodeProtection?: EmbeddedHostPathProtection }[] = [];
   const logs: string[] = [];
   const host = createEmbeddedSessionHost({ home: w.moss, hostPathProtectionCapability: capability, acceptedContextCoverageVersion: 1, log: (l) => logs.push(l),
-    walkStops: (roots) => [...live.points(), ...otherScratchHomes(w.moss, roots)], spawnWorker: (o) => { spawned.push(o as never); return stubWorker(events); } });
+    walkStops: engineWalkStops(live, w.moss), spawnWorker: (o) => { spawned.push(o as never); return stubWorker(events); } });
   hosts.push(host);
   const pushes = walkStopPushes(() => host.refreshProtectedPaths?.(), () => {});
   live.watch(pushes.live);

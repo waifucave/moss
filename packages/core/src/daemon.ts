@@ -4,7 +4,7 @@ import { engineMounts, mountSwitchOn } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
-import { otherScratchHomes, walkStopPushes, watchScratchFolders } from "./mount/scratch-homes";
+import { engineWalkStops, walkStopPushes, watchScratchFolders } from "./mount/scratch-homes";
 import { backfillEntryHomes, setEntryRecords } from "./mount/entry-records";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
@@ -2080,7 +2080,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // sandbox names one as a write root gets it opened in its Worker's host protection (`withWorkshopOpen`).
   let workshopFolders: () => readonly string[] = () => [];
   // Lane XC: the walk stops: the live points, and (condition 26) every scratch folder's `home/` but the session's own.
-  const embeddedSessions = createEmbeddedSessionHost({ ...(opts.embeddedHost ?? {}), home: mossHome, log: (line) => console.error(`runtime-sdk: ${line}`), workshopFolders: () => workshopFolders(), walkStops: (roots) => [...liveMounts.points(), ...otherScratchHomes(mossHome, roots)] });
+  const embeddedSessions = createEmbeddedSessionHost({ ...(opts.embeddedHost ?? {}), home: mossHome, log: (line) => console.error(`runtime-sdk: ${line}`), workshopFolders: () => workshopFolders(), walkStops: engineWalkStops(liveMounts, mossHome) });
   // A live folder made or ended, or a scratch folder made, the walk stops go to every live Worker (agent runtime 0.0.98's
   // walkStops).
   // A live mount's change (the engine's own event) pushes AT ONCE; the scratch folder's events are bot-writable, so
