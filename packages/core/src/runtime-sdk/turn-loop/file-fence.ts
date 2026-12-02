@@ -152,7 +152,11 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
  *  written and as it resolves (a link in the session's own folder pointing there counts as there). A search is refused
  *  too when its base HOLDS another scratch's `home/` inside the MOSS home (the MOSS home, its scratch folder, the
  *  botless folder, a scratch folder not the session's own), since it would walk in: search a narrower folder. A search
- *  from above the MOSS home runs (the person's own searches; see below). The session's own `home/` stays open. */
+ *  from above the MOSS home runs (the person's own searches; see below). The session's own `home/` stays open.
+ *  BEST EFFORT, a backstop only: this check runs in the engine, while the tool's open and walk run in the runtime's
+ *  Worker, which resolves the path again, so a background command could swap a link between the two. What holds on
+ *  macOS is the drawn denies plus the runtime's pattern form for scratch folders made later; on Linux a mount lives
+ *  only in its own command's namespace, so there is nothing live for a file tool to reach. */
 export function otherScratchHomeRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string, search: boolean): string | undefined {
   const os = fence.os ?? hostOs();
   if (os === "windows") return undefined; // Windows' boundary is the volume's DACL
