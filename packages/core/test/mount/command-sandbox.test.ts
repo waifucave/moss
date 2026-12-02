@@ -226,6 +226,18 @@ describe("writes through a live folder (one granted command)", () => {
     expect(told[0]).toContain("home/Studio was read-only to this command");
   });
 
+  test("a deny of the person's or the policy's around the point (any plain deny but the own home/ literal): never named, the point stays closed, and the bot is told `floor`", async () => {
+    const told: string[] = [];
+    const theirs = () => ({ enabled: true, filesystem: { ...drawn().filesystem, denyWrite: [...deny, scratch] } });
+    const c = commandSandboxFor({ ...deps({ points, link: fakeLink({ mounted: true }).make, told }), writes: grantOn("Studio"), runtime: MOUNT_WRITES_RUNTIME_MIN, exists: () => true }, { id: "b_luna", scratch }, theirs);
+    const a = await c.sandboxFor(call);
+    expect(a.filesystem!.allowWrite).not.toContain(`${own}/Studio`);
+    expect((a.filesystem as Within).allowWriteWithin).toBeUndefined();
+    expect(a.filesystem!.denyWrite).toContain(scratch);
+    expect(told).toEqual([writeClosedLine("Studio", "floor")]);
+    expect(told[0]).toContain("your settings deny writes there");
+  });
+
   test("a point that isn't there when the command starts: not named, and the bot is told by the code `missing`", async () => {
     const told: string[] = [];
     const a = await make({ runtime: MOUNT_WRITES_RUNTIME_MIN, computers: ["Studio"], exists: () => false, told }).sandboxFor(call);
@@ -271,9 +283,13 @@ describe("writes through a live folder (one granted command)", () => {
         const fs = w.fs;
         expect(fs.allowWrite).toContain(point);
         const plain = (fs.denyWrite ?? []).filter((d) => !/[*?[]/.test(d));
+        // The one plain deny MOSS draws around a point is the own home/ literal, and it is named: nothing unnamed is left.
         const around = plain.filter((d) => point.startsWith(`${d}/`));
-        expect(around.length).toBeGreaterThan(0);
-        for (const d of around) expect(fs.allowWriteWithin).toContain(d);
+        expect(around).toEqual([join(paths.scratch, "home")]);
+        expect(fs.allowWriteWithin).toEqual([join(paths.scratch, "home")]);
+        // No pattern matches the point or a folder above it inside the scratch folder.
+        const patterns = (fs.denyWrite ?? []).filter((d) => /[*?[]/.test(d));
+        expect(patterns).not.toContain(mountHomePatterns(mossHome, "linux")[0]!);
         for (const other of [join(mossHome, "scratch", "sol", "home"), join(mossHome, "scratch", "_", "s_1", "home")]) expect(fs.denyWrite).toContain(other);
         expect(fs.denyWrite).toContain(mountHomePatterns(mossHome, "linux")[1]!);
         // No other scratch's home/ lies under a write root of this answer without a deny of its own.

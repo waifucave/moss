@@ -4,7 +4,9 @@
 // embedded Worker, with the engine's pieces wired as the daemon wires them (`mountWiring`, the engine's manager, the
 // person's drawn sandbox), the switch on for this process only. Another computer (Beta) holds the files, on the fake
 // link in this process (two engines, temp homes). Rows:
-//   1. the first command that brings a mount up reads through it, and writes per its grant, in that same command;
+//   1. the first command that brings a mount up reads through it, and writes per its grant, in that same command
+//      (runtime 0.0.102+, `allowWriteWithin`; another scratch's home/ stays unwritable); below 0.0.102 its write is
+//      refused and the bot is told why; a person's own deny over the scratch keeps it closed, the bot told;
 //   2. the next command, which names no folder there (so no grant), can't write through it;
 //   3. bot X's command, running from before bot Z's mount comes up until after, sees nothing under Z's home/<Computer>
 //      (on Linux a mount lives only in its own command's namespace).
@@ -24,7 +26,7 @@ import { MossFence } from "../../src/fence/fence";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floor";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
-import { PER_COMMAND_RUNTIME_MIN } from "../../src/mount/command-sandbox";
+import { MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN, writeClosedLine } from "../../src/mount/command-sandbox";
 import { engineMounts, launcherBwrapPaths, linuxLauncherPair, rootOwnedAlone, setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "../../src/mount/engine-wiring";
 import { createEmbeddedSessionHost, embeddedVersionCheck, EMBEDDED_SHUTDOWN_BUDGET_MS } from "../../src/runtime-sdk/embedded";
@@ -43,6 +45,12 @@ const missing = LAUNCHER === ""
 const ready = process.platform === "linux" && missing === undefined;
 if (process.platform === "linux" && missing !== undefined) console.log(`linux-launcher rows skip: ${missing}`);
 const row = test.if(ready);
+// Writes through a live folder need the runtime to re-open a write inside the drawn deny (`allowWriteWithin`, 0.0.102):
+// below it a granted command's live folder is read-only and the bot is told; each half's rows say which runs.
+const writesOn = versionAtLeast(REQUIRED_WINTER_AGENT_SDK, MOUNT_WRITES_RUNTIME_MIN);
+if (ready) console.log(writesOn ? `linux-launcher: the read-only-below-${MOUNT_WRITES_RUNTIME_MIN} row skips: the pinned agent runtime is ${REQUIRED_WINTER_AGENT_SDK}` : `linux-launcher: the write rows skip: the pinned agent runtime is ${REQUIRED_WINTER_AGENT_SDK}, below ${MOUNT_WRITES_RUNTIME_MIN} (allowWriteWithin); the read-only row runs`);
+const writeRow = test.if(ready && writesOn);
+const readOnlyRow = test.if(ready && !writesOn);
 
 const temps: string[] = [];
 let cluster: Cluster | undefined;
@@ -61,7 +69,7 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 const bashOut = (end: { text?: string }) => results(end).filter((r) => r.name === "Bash").map((r) => r.content).join("\n");
 
 /** Studio (this engine: the bots, their scratch folders) and Beta (the other computer, holding `proj/`). */
-async function world() {
+async function world(o: { personDeniesScratch?: boolean } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "linux-launcher-")));
   temps.push(root);
   const phone = await makePhone();
@@ -94,6 +102,10 @@ async function world() {
     ...(process.getuid ? { uid: process.getuid() } : {}), log: (l) => console.log(l),
   });
   stops.push(() => manager.stop());
+  // What the bot is told about its live folders (the lines the driver adds after a command), seen as the driver takes them.
+  const told: string[] = [];
+  const notes = manager.manager.notes.bind(manager.manager);
+  manager.manager.notes = (s: string) => { const r = notes(s); told.push(...r); return r; };
   const sessions = new Map<string, BotSessionContext>();
   const level: Level = "accept-edits";
   const wiring = mountWiring({ os: "linux", manager: manager.manager, tree: studio.node.tree, pair, callerOf: (s) => { const c = sessions.get(s); return c === undefined ? undefined : { as: c.caller, level }; }, log: (l) => console.log(l) });
@@ -114,7 +126,11 @@ async function world() {
       home: mossHome, spawn: (o, perCommand) => host.spawn(o, perCommand),
       canUseTool: () => async (_name, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> }),
       // The person's drawn sandbox for this bot, as the daemon draws it (every scratch's home/ write-denied).
-      sandbox: () => botSandboxSettings(fence.forCaller(ctx.caller).policy(), { mossHome, userHome, level, ownFolders: [ctx.paths.scratch, ctx.paths.root], os: "linux" }),
+      // `personDeniesScratch`: a deny of the person's own over the bot's scratch folder reached the drawn settings.
+      sandbox: () => {
+        const s = botSandboxSettings(fence.forCaller(ctx.caller).policy(), { mossHome, userHome, level, ownFolders: [ctx.paths.scratch, ctx.paths.root], os: "linux" });
+        return o.personDeniesScratch === true ? { ...s, filesystem: { ...s.filesystem, denyWrite: [...(s.filesystem?.denyWrite ?? []), ctx.paths.scratch] } } : s;
+      },
       mounts: manager.manager, mountWrites: wiring.writes, commandSandbox: wiring.commandSandbox,
       stopGraceMs: 5_000, log: (l) => console.log(l),
     });
@@ -122,20 +138,49 @@ async function world() {
     const bash = async (command: string) => bashOut(await driver.turn(user(`CALL Bash ${JSON.stringify({ command })}`), control()));
     return { ctx, driver, bash };
   };
-  return { beta, bot };
+  return { beta, bot, told, mossHome };
 }
 
-row("the first command that brings a mount up reads through it and writes per its grant, in that same command; the next one, with no grant, can't write", async () => {
+readOnlyRow(`below ${MOUNT_WRITES_RUNTIME_MIN}: the first command reads through the mount; its granted write is refused, and the bot is TOLD why (never a bare EROFS)`, async () => {
   const unavailable = embeddedVersionCheck();
   if (unavailable !== undefined) throw new Error(`the embedded runtime is unavailable: ${unavailable.message}`);
   const w = await world();
   const x = w.bot("xbot");
+  const first = await x.bash(`cat home/Beta/proj/a.txt; echo made > home/Beta/proj/made.txt; echo "w=$?"`);
+  console.log(`linux-launcher read-only row: ${JSON.stringify(first)}; told ${JSON.stringify(w.told)}`);
+  expect(first).toContain(`${MARK} from Beta`);
+  expect(first).toMatch(/w=[1-9]/);
+  expect(existsSync(join(w.beta.home, "proj", "made.txt"))).toBe(false);
+  expect(w.told).toContain(writeClosedLine("Beta", "runtime"));
+}, 180_000);
+
+writeRow("a person's own deny over the bot's scratch keeps the live folder closed to a granted write, and the bot is told why", async () => {
+  const w = await world({ personDeniesScratch: true });
+  const x = w.bot("xbot");
+  const out = await x.bash(`cat home/Beta/proj/a.txt; echo made > home/Beta/proj/made.txt; echo "w=$?"`);
+  console.log(`linux-launcher person's-deny row: ${JSON.stringify(out)}; told ${JSON.stringify(w.told)}`);
+  expect(out).toContain(`${MARK} from Beta`);
+  expect(out).toMatch(/w=[1-9]/);
+  expect(existsSync(join(w.beta.home, "proj", "made.txt"))).toBe(false);
+  expect(w.told).toContain(writeClosedLine("Beta", "floor"));
+}, 180_000);
+
+writeRow("the first command that brings a mount up reads through it and writes per its grant, in that same command (another scratch's home/ stays unwritable); the next one, with no grant, can't write", async () => {
+  const unavailable = embeddedVersionCheck();
+  if (unavailable !== undefined) throw new Error(`the embedded runtime is unavailable: ${unavailable.message}`);
+  const w = await world();
+  // Another bot's scratch there at X's draw: its home/ keeps its literal deny while X's own pattern is dropped.
+  const z = w.bot("zbot");
+  const zHome = join(z.ctx.paths.scratch, "home");
+  const x = w.bot("xbot");
   // One command: the mount comes up for it; it names home/Beta/proj, so its grant covers that folder.
-  const first = await x.bash(`cat home/Beta/proj/a.txt; echo made > home/Beta/proj/made.txt; echo "w=$?"; grep fuse.host-mount /proc/self/mountinfo | wc -l`);
-  console.log(`linux-launcher row 1: ${JSON.stringify(first)}`);
+  const first = await x.bash(`cat home/Beta/proj/a.txt; echo made > home/Beta/proj/made.txt; echo "w=$?"; mkdir -p "${zHome}" 2>/dev/null; echo z > "${zHome}/probe" 2>&1; echo "z=$?"; grep fuse.host-mount /proc/self/mountinfo | wc -l`);
+  console.log(`linux-launcher row 1: ${JSON.stringify(first)}; told ${JSON.stringify(w.told)}`);
   expect(first).toContain(`${MARK} from Beta`);
   expect(first).toContain("w=0");
   expect(readFileSync(join(w.beta.home, "proj", "made.txt"), "utf8")).toBe("made\n");
+  expect(first).toMatch(/z=[1-9]/);
+  expect(existsSync(join(zHome, "probe"))).toBe(false);
   // The next command names no folder on Beta (the computer's name built in a variable, which `namedPaths` never reads):
   // no grant, so the write is refused (EROFS), and Beta's file is untouched; the read still works.
   const next = await x.bash(`b=Be; b="\${b}ta"; cat "home/$b/proj/a.txt"; echo again > "home/$b/proj/made.txt"; echo "w=$?"`);
