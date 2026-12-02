@@ -2,13 +2,11 @@
 // nothing. It prints what each step cost (`SOCKETDISK ...` lines), so the first-command budget is set from measurements, and it proves, with the real `sandbox-exec` and MOSS's own
 // rendered profile, that a sandboxed command cannot detach, attach, rename or write what the disk stands on.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MossFence } from "../../src/fence/fence";
-import { macFenceProfile } from "../../src/fence/macos-profile";
-import { callerPlaces } from "../../src/fence/per-caller";
 import { ATTACH_BUDGET_MS, SocketDisks, type Measure } from "../../src/fence/socket-disk/disks";
 import { hdiutilOps } from "../../src/fence/socket-disk/hdiutil";
+import { writeRuntimeBotProfile } from "../helpers/runtime-profile";
 import { sandboxedBatch, type Step } from "./seatbelt-batch";
 
 const runner = process.platform === "darwin" && process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted";
@@ -55,13 +53,14 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     } finally { server.stop(true); }
   }, 60_000);
 
-  const profile = (roots: readonly string[]): string => {
-    const fence = new MossFence({ os: "macos", home: H, mossHome: M, temp: TMP });
-    const ctx = fence.contextFor({ kind: "session", sessionId: "s_l", sessionKind: "bot", bot: "luna" } as never);
-    return macFenceProfile({ mossHome: M, home: H, perUserTemp: null, caller: callerPlaces(M, "macos", ctx), policy: { ...fence.policy(ctx), allowWrite: [...roots] } });
-  };
+  // The profile a bot's command meets: the runtime's own Seatbelt rendering of the bot's settings at a level (the helper), with the disk's root appended to the write roots and named as the one Unix
+  // socket root, as the hook hands it over (the fence's own `macFenceProfile` is not what a bot's shell runs under: its first version of this row measured that profile, whose home deny
+  // closed the root, and so said nothing).
+  const scratch = join(M, "scratch", "luna");
+  mkdirSync(scratch, { recursive: true });
+  const profile = (level: "automatic" | "ask-risky", root: string): string => readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level, extraWrite: [root], unixSocketRoots: [root] }), "utf8");
 
-  for (const level of [{ name: "fully automatic (the home is a write root)", roots: [H, TMP] }, { name: "a lower level (the project and temp only)", roots: [TMP] }]) {
+  for (const level of [{ name: "fully automatic (the home is a write root)", level: "automatic" as const }, { name: "a lower level (ask for risky actions)", level: "ask-risky" as const }]) {
     test(`${level.name}: a sandboxed command cannot detach, attach, rename or write what the disk stands on, and the disk is still mounted after`, async () => {
       const r = await disks.ensure("luna");
       if (!r.ok) throw new Error(r.reason);
@@ -83,7 +82,8 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
         { id: "raw-disk", script: 'dd if=/dev/zero of="$(df "$1" | tail -1 | cut -d" " -f1)" bs=512 count=1', args: [r.root] },
         { id: "own-socket-folder-write", script: 'touch "$1/ok"', args: [r.root] },
       ];
-      const done = sandboxedBatch(profile([...level.roots, r.root]), steps);
+      const done = sandboxedBatch(profile(level.level, r.root), steps);
+      console.log(`SOCKETDISK sandboxed control (touch in its own root): status ${done["own-socket-folder-write"]!.status}`);
       for (const id of ["detach", "detach-force", "umount", "diskutil", "attach-own", "write-image", "rm-image", "mv-image", "mv-mount", "mv-sockets-folder", "mv-disks-folder", "new-in-disks-folder", "raw-disk"]) {
         console.log(`SOCKETDISK sandboxed ${id}: status ${done[id]!.status}`);
         expect(done[id]!.status, `${level.name}: ${id}`).not.toBe(0);
@@ -124,6 +124,21 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       await ops.detach(strangerMp, true).catch(() => undefined);
     }
   }, 240_000);
+
+  test("the disk made in the background when the bot starts: a command at once gets no root and no wait; one a little later has it (the time to a root is printed)", async () => {
+    const bg = mk();
+    const t0 = Date.now();
+    bg.begin("orion");
+    const atOnce = bg.rootOf("orion");
+    expect(atOnce).toBeUndefined();
+    expect(Date.now() - t0).toBeLessThan(500); // begin returns at once
+    let root: string | undefined;
+    for (; root === undefined && Date.now() - t0 < ATTACH_BUDGET_MS + 5_000; await Bun.sleep(100)) root = bg.rootOf("orion");
+    console.log(`SOCKETDISK background: a command at 0 ms got ${atOnce === undefined ? "no root" : "a root"}; the root was there after ${Date.now() - t0} ms (a new image)`);
+    expect(root).toBeDefined();
+    expect(bg.pending("orion")).toBe(false);
+    await bg.remove("orion");
+  }, 60_000);
 
   test("what the runner measured, in one line", () => {
     console.log(`SOCKETDISK measured: ${measures.map((m) => `${m.bot} total ${m.totalMs} ms (create ${m.createMs}, attach ${m.attachMs}, ${m.attempts} tries)`).join("; ")}`);

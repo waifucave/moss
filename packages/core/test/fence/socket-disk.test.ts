@@ -208,26 +208,58 @@ describe("taking the disk away", () => {
 
 describe("what the command's sandbox gets", () => {
   const base = () => ({ enabled: true, filesystem: { allowWrite: ["/work"] } }) as never;
-  test("its own root as the one place for sockets and as a write root, and never the moves-in switch", async () => {
+  const settled = async (d: SocketDisks, bot: string) => { for (let i = 0; i < 50 && (d.pending(bot) || (d.rootOf(bot) === undefined && d.refusal(bot) === undefined)); i++) await new Promise((r) => setTimeout(r, 2)); };
+  type Got = { unixSocketRoots?: string[]; unixSocketRootsAllowMovesIn?: unknown; filesystem: { allowWrite: string[]; denyWrite?: string[]; allowWriteWithin?: string[] } };
+  test("its own root as the one place for sockets and as a write root, and never the moves-in switch; no command waited for the disk", async () => {
     const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
-    const hook = socketDiskCommandSandbox({ disks: d })({ id: "s", scratch: "/s", bot: "luna" }, base)!;
-    const s = (await (hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>)()) as { unixSocketRoots?: string[]; unixSocketRootsAllowMovesIn?: unknown; filesystem: { allowWrite: string[] } };
+    const hook = socketDiskCommandSandbox({ disks: d, home })({ id: "s", scratch: "/s", bot: "luna" }, base)!;
+    await settled(d, "luna"); // the bot's session opening started the disk; the commands below only read it
+    expect(ops.calls).toEqual(["create", "attach"]);
+    const s = (await (hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>)()) as Got;
     expect(s.unixSocketRoots).toEqual([join(home, "sockets", "luna")]);
     expect(s.filesystem.allowWrite).toEqual(["/work", join(home, "sockets", "luna")]);
     expect("unixSocketRootsAllowMovesIn" in s).toBe(false);
+    // The settings do not deny the sockets folder (it did not exist when they were drawn): nothing is named in allowWriteWithin.
+    expect(s.filesystem.allowWriteWithin).toBeUndefined();
+  });
+  test("a command that runs before the disk is attached gets the settings as they are, at once, and says nothing; the next one has the root", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops); const told: string[] = [];
+    ops.attachHangs = true;
+    const hook = socketDiskCommandSandbox({ disks: d, home, tell: (_b, x) => told.push(x) })({ id: "s", scratch: "/s", bot: "luna" }, base)!;
+    const f = hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>;
+    const t0 = Date.now();
+    expect(await f()).toEqual({ enabled: true, filesystem: { allowWrite: ["/work"] } });
+    expect(Date.now() - t0).toBeLessThan(500);
+    expect(d.pending("luna")).toBe(true);
+    expect(told).toEqual([]);
+    ops.attachHangs = false;
+    d.begin("nova"); await settled(d, "nova");
+    expect(d.rootOf("nova")).toBe(join(home, "sockets", "nova"));
+  });
+  test("the sockets folder is named in allowWriteWithin exactly when the session's settings deny it", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    const denied = () => ({ enabled: true, filesystem: { allowWrite: ["/work"], denyWrite: [join(home, "sockets")] } }) as never;
+    const hook = socketDiskCommandSandbox({ disks: d, home })({ id: "s", scratch: "/s", bot: "luna" }, denied)!;
+    await settled(d, "luna");
+    const s = (await (hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>)()) as Got;
+    expect(s.filesystem.allowWriteWithin).toEqual([join(home, "sockets")]);
+    expect(s.filesystem.denyWrite).toEqual([join(home, "sockets")]);
   });
   test("without a disk the settings stay as they were, and the bot is told once why", async () => {
     const home = tmpHome(); const ops = new FakeOps(); ops.gui = false; const told: string[] = [];
     const d = make(home, ops);
-    const hook = socketDiskCommandSandbox({ disks: d, tell: (_b, s) => told.push(s) })({ id: "s", scratch: "/s", bot: "luna" }, base)!;
+    const hook = socketDiskCommandSandbox({ disks: d, home, tell: (_b, s) => told.push(s) })({ id: "s", scratch: "/s", bot: "luna" }, base)!;
     const f = hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>;
+    await settled(d, "luna");
     expect(await f()).toEqual({ enabled: true, filesystem: { allowWrite: ["/work"] } });
     await f();
     expect(told).toHaveLength(1);
     expect(told[0]).toContain("outside the sandbox");
+    expect(ops.calls).toEqual([]); // no second try for every command
   });
   test("a session with no bot (a coding session) gets none", () => {
-    const hook = socketDiskCommandSandbox({ disks: make(tmpHome(), new FakeOps()) })({ id: "s", scratch: "/s" }, base);
+    const home = tmpHome();
+    const hook = socketDiskCommandSandbox({ disks: make(home, new FakeOps()), home })({ id: "s", scratch: "/s" }, base);
     expect(hook).toBeUndefined();
   });
 });
