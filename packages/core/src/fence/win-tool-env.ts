@@ -12,7 +12,7 @@
 // The same PATH read feeds the bot sandbox's PATH folders (`hostPathFolders`), so what is on a command's PATH and what
 // is write-denied by name agree.
 import { spawnSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import { pathWithin } from "./fold";
@@ -260,6 +260,20 @@ export function movedStoreSecrets(env: PersonEnv | null, processEnv?: Record<str
   if (prefix !== undefined && win32.isAbsolute(prefix)) out.push(win32.join(prefix, "etc", "npmrc"));
   const global = regValue(env, "NPM_CONFIG_GLOBALCONFIG", processEnv);
   if (global !== undefined && win32.isAbsolute(global)) out.push(win32.normalize(global));
+  return out;
+}
+
+/** `movedStoreSecrets` that a deny can be stamped on: a file the person can't write (a machine-wide npm prefix an administrator
+ *  installed, outside their home) can't carry a deny of theirs either (SetNamedSecurityInfo answers access denied), and one
+ *  such path would refuse every command. Those are left out and named once to `say`; a path inside the home, or one that
+ *  isn't there, stays (the home is the person's own). `writable` is the person's own write test of a file. */
+export function stampableStoreSecrets(paths: readonly string[], o: { home: string; exists?: (p: string) => boolean; writable: (p: string) => boolean; say?: (line: string) => void }): string[] {
+  const exists = o.exists ?? existsSync;
+  const out: string[] = [];
+  for (const p of paths) {
+    if (pathWithin(p, o.home, "windows") || !exists(p) || o.writable(p)) { out.push(p); continue; }
+    o.say?.(`a credential file the person can't change (${p}) can't be denied by name to a command; it is left to its own permissions`);
+  }
   return out;
 }
 
