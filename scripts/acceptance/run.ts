@@ -87,7 +87,7 @@ import { MossClient, RpcError, hello } from "./client";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp } from "./cdp";
-import { cardLogLines, loadNote, pressDiagnosisLine, sealedFrameLine, type PressSeen } from "./card-diagnosis";
+import { cardLogLines, loadNote, pressDiagnosisLine, recentIslandLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
 import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines } from "./stall-watch";
 // lane HS
@@ -1772,7 +1772,8 @@ async function pressSeen(cdp: Cdp, card: Card, appLog: string): Promise<PressSee
   }
   const island = docs.find((d) => /^moss-core:\/\/app\/\?surface=island/.test(d.url));
   const shown = island === undefined ? undefined : (await cdp.evaluate(island.session, cardShownJs(card.id)).catch(() => undefined)) === true;
-  return { docs: mine, shown, silent: { all: cdp.silent.length, card: cdp.silent.filter((f) => f.url.startsWith("moss-sealed://card/")).length }, log: cardLogLines(readLog(appLog), card.id) };
+  const page = island === undefined ? undefined : String(await cdp.evaluate(island.session, "JSON.stringify({visibility:document.visibilityState,focus:document.hasFocus(),size:innerWidth+'x'+innerHeight,iframes:document.querySelectorAll('iframe').length,cards:document.querySelectorAll('[data-moss-card]').length})").catch(() => "unreadable"));
+  return { docs: mine, shown, page, recent: recentIslandLines(readLog(appLog)), silent: { all: cdp.silent.length, card: cdp.silent.filter((f) => f.url.startsWith("moss-sealed://card/")).length }, log: cardLogLines(readLog(appLog), card.id) };
 }
 async function pressDiagnosis(cdp: Cdp, card: Card, appLog: string): Promise<string> {
   try {
