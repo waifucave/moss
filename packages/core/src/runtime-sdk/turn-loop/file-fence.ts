@@ -8,6 +8,7 @@ import type { Os } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, type FenceOp, type FenceVerdict } from "../../contracts/fence";
 import { grantedForms, homeReach, realPathOf, uncPath, windowsPathRefused } from "../../agents/memory";
 import { SECRET_FILE_SEGMENTS } from "../../secrets/secret-files";
+import { pathKey } from "../../fence/fold";
 import { CONFIG_COPY_FILES } from "./home-deny";
 import { RESUME_STAGING_PREFIX } from "../host/vendor-paths";
 import { placesOf, secretPlaceOf, secretPlacesUnder, secretReadRefusal, SKIPPED_NOTE, type SecretReadOptions } from "../../fence/secret-reads";
@@ -133,11 +134,50 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
         : `${name} was not run: ${raw} is a device path; use the drive-letter form of the path.`;
     }
     const path = opened(raw, cwd);
+    // Condition 26: another scratch's `home/` (another bot's live folders), judged LIVE here by its place, whatever
+    // the session's drawn read denies list (a scratch made after the draw is in none of them).
+    const live = otherScratchHomeRefusal(name, raw, path, fence, cwd, tool.search);
+    if (live !== undefined) return live;
     const verdict = fence.check({ op: tool.op, path });
     if (verdict.allowed && tool.op === "read" && botReadDenied(fence.home, path, cwd)) return `${name} was not run: ${raw} holds secrets or keys, which bots never read.`;
     const cls = secrets === undefined ? undefined : secretPlaceOf(raw, secrets, places);
     if (cls !== undefined) return secretReadRefusal(name, raw, cls);
     if (!verdict.allowed) return `${name} was not run: ${raw} is in MOSS's folder, outside what this session may ${tool.op === "read" ? "read" : "write"}.`;
+  }
+  return undefined;
+}
+
+/** CONDITION 26, the file tools' half: a call into ANOTHER scratch folder's `home/` (`<MOSS home>/scratch/<x>/home`,
+ *  `scratch/_/<x>/home`: another bot's or another session's live folders) is refused by a live check of the place, as
+ *  written and as it resolves (a link in the session's own folder pointing there counts as there). A search is refused
+ *  too when its base HOLDS another scratch's `home/` inside the MOSS home (the MOSS home, its scratch folder, the
+ *  botless folder, a scratch folder not the session's own), since it would walk in: search a narrower folder. A search
+ *  from above the MOSS home runs (the person's own searches; see below). The session's own `home/` stays open. */
+export function otherScratchHomeRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string, search: boolean): string | undefined {
+  const os = fence.os ?? hostOs();
+  if (os === "windows") return undefined; // Windows' boundary is the volume's DACL
+  const key = (p: string) => pathKey(p, os);
+  const written = join(fence.home, "scratch");
+  // The scratch folder and the session's own, each as written and as it resolves (a temp folder behind a link).
+  const roots = [...new Set([key(written), key(realPathOf(written, ownScratch))])];
+  const owns = new Set([key(ownScratch), key(realPathOf(ownScratch, ownScratch))]);
+  const refusal = `${name} was not run: ${raw} is in another scratch folder's home/, the live folders of another bot or session, which this session never reads.`;
+  for (const p of new Set([key(path), key(realPathOf(path, ownScratch))])) {
+    for (const root of roots) {
+      // A search from the MOSS home or its scratch folder walks into every scratch. One from above the MOSS home (the
+      // person's home) runs: its walk meets the drawn denies, and the MOSS home is a hidden folder a search skips by
+      // default; a scratch made after the draw is the named window there.
+      if (search && (root === p || p === root.slice(0, -"/scratch".length))) return `${name} was not run: searching ${raw} would walk into other scratch folders' home/ (other bots' live folders); search a narrower folder.`;
+      if (!p.startsWith(`${root}/`)) continue;
+      const s = p.slice(root.length + 1).split("/");
+      // The scratch folder this path is in (`<x>` or `_/<x>`), and what follows it.
+      const botless = s[0] === "_";
+      if (botless && s.length === 1) { if (search) return refusal; continue; }
+      const folder = botless ? `${root}/_/${s[1]}` : `${root}/${s[0]}`;
+      if (owns.has(folder)) continue;
+      const rest = s.slice(botless ? 2 : 1);
+      if (rest.length === 0 ? search : rest[0] === "home") return refusal;
+    }
   }
   return undefined;
 }
