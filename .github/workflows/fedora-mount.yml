@@ -1,0 +1,105 @@
+name: fedora mount
+
+# The cross-computer mount launcher on Fedora under its own policy (SELinux enforcing), which the packages job's
+# Fedora CONTAINER can't show (it has no SELinux of its own and makes no mount): MOSS Code's real rpm, built here as
+# the packages job builds it, installed by dnf in a Fedora Cloud VM (the newest release) under KVM, and an ordinary
+# user mounting through it inside bubblewrap; the AVC denials meanwhile are read.
+# Where it runs: wherever a release can be cut from. Weekly on main (a Fedora release can change its policy under
+# us), by hand before a release (workflow_dispatch), and on a push to main or the integration branch that touches
+# the launcher or the packaging.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: ["main", "lane-int/moss", "lane/fs-mount-fedora"]
+    paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/fedora-mount.yml"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: fedora-mount-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+
+jobs:
+  fedora-vm:
+    name: linux · Fedora VM, the newest release (SELinux enforcing) · the installed rpm's launcher mounts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      # MOSS Code's rpm, built as the packages job builds it (scripts/build-packages.ts), installed in the VM by dnf:
+      # the launcher's owner, mode and SELinux label are the package's own.
+      - name: rpmbuild, the dependencies, and MOSS Code's rpm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
+          bun install --frozen-lockfile
+          bun scripts/build-packages.ts --arch x64 --formats rpm
+          ls -la apps/desktop/out/dist/*.rpm
+      - name: KVM, qemu and the Fedora Cloud image (its checksum checked against Fedora's CHECKSUM file)
+        run: |
+          set -e
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils >/dev/null
+          # Fedora's own master (a directory listing; the mirror redirector serves none): the newest release that has
+          # a Cloud image (an older one moves to the archive when it ends).
+          rel=https://dl.fedoraproject.org/pub/fedora/linux/releases
+          curl -fsSL --retry 3 "$rel/" -o "$RUNNER_TEMP/releases.html"
+          for v in $(grep -oE 'href="[0-9]+/"' "$RUNNER_TEMP/releases.html" | grep -oE '[0-9]+' | sort -rn); do
+            base="$rel/$v/Cloud/x86_64/images"
+            curl -fsSL --retry 2 "$base/" -o "$RUNNER_TEMP/index.html" 2>/dev/null && grep -q 'Generic.*x86_64\.qcow2' "$RUNNER_TEMP/index.html" && break
+          done
+          echo "Fedora $v: $base"
+          img=$(grep -oE 'Fedora-Cloud-Base-Generic[^"<>]*\.x86_64\.qcow2' "$RUNNER_TEMP/index.html" | head -1)
+          sum=$(grep -oE 'Fedora-Cloud-[0-9][^"<>]*x86_64-CHECKSUM' "$RUNNER_TEMP/index.html" | head -1)
+          echo "image $img, checksums $sum"
+          curl -fsSL "$base/$img" -o "$RUNNER_TEMP/$img"
+          curl -fsSL "$base/$sum" -o "$RUNNER_TEMP/CHECKSUM"
+          want=$(grep "SHA256 ($img)" "$RUNNER_TEMP/CHECKSUM" | awk '{print $NF}')
+          test -n "$want" && echo "$want  $RUNNER_TEMP/$img" | sha256sum -c -
+          qemu-img create -q -f qcow2 -F qcow2 -b "$RUNNER_TEMP/$img" "$RUNNER_TEMP/vm.qcow2" 10G
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/vmkey"
+          printf '%s\n' '#cloud-config' 'users:' '  - name: admin' '    sudo: ALL=(ALL) NOPASSWD:ALL' '    ssh_authorized_keys:' "      - $(cat "$RUNNER_TEMP/vmkey.pub")" '  - name: probe' '    ssh_authorized_keys:' "      - $(cat "$RUNNER_TEMP/vmkey.pub")" > "$RUNNER_TEMP/user-data"
+          cloud-localds "$RUNNER_TEMP/seed.iso" "$RUNNER_TEMP/user-data"
+          qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 3072 -display none -daemonize \
+            -drive file="$RUNNER_TEMP/vm.qcow2",if=virtio -drive file="$RUNNER_TEMP/seed.iso",if=virtio,format=raw \
+            -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22
+          for i in $(seq 1 90); do ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -i "$RUNNER_TEMP/vmkey" -p 2222 admin@127.0.0.1 true && break; sleep 5; done
+      - name: The launcher in the VM, as an ordinary user, SELinux enforcing
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $S admin@127.0.0.1 'cat /etc/fedora-release; uname -r; getenforce; sudo cloud-init status --wait >/dev/null || true'
+          rpm=$(ls apps/desktop/out/dist/moss-code-*.x86_64.rpm | head -1)
+          $C "$rpm" native/mount/ci/mini-holder.py native/mount/ci/fedora-check.sh admin@127.0.0.1:/tmp/
+          $S admin@127.0.0.1 "set -e; sudo dnf install -y -q bubblewrap python3 /tmp/$(basename "$rpm") >/dev/null
+            rpm -qf /opt/moss-code/resources/daemon/moss-mount
+            stat -c '%a %U %G' /opt/moss-code/resources/daemon/moss-mount
+            sudo install -m 0644 /tmp/mini-holder.py /tmp/fedora-check.sh /home/probe/ && sudo chown probe: /home/probe/mini-holder.py /home/probe/fedora-check.sh
+            test \"\$(getenforce)\" = Enforcing"
+          t0=$($S admin@127.0.0.1 'date +%s')
+          $S probe@127.0.0.1 'bash ~/fedora-check.sh /opt/moss-code/resources/daemon/moss-mount ~/mini-holder.py' | tee "$RUNNER_TEMP/fedora.txt"
+          echo "[fedora] avcDenials=$($S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
+          $S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
+          grep -q '^\[fedora\] result=mounted' "$RUNNER_TEMP/fedora.txt"
+
