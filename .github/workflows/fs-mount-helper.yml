@@ -5,7 +5,8 @@ name: fs-mount-helper
 # GitHub's disposable runners, driven as a standard account the job creates.
 on:
   push:
-    branches: ["lane/fs-mount-helper"]
+    # lane/fs-mount-macos-helper runs the macOS job alone, beside a Linux run on the lane's own branch.
+    branches: ["lane/fs-mount-helper", "lane/fs-mount-macos-helper"]
     paths: ["spikes/fs-mount-probe/**", "native/mount/**", ".github/workflows/fs-mount-helper.yml", "packaging/**", "scripts/**", "apps/*/electron-builder.yml", ".github/workflows/ci.yml"]
 
 permissions:
@@ -73,6 +74,7 @@ jobs:
 
   # The packaging slice's own tests (the files it touches and their direct readers), before the lane is offered.
   packaging-tests:
+    if: ${{ github.ref_name == 'lane/fs-mount-helper' }}
     name: packaging · the launcher in the packages (tests and typecheck)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -93,6 +95,7 @@ jobs:
 
   # moss-mount (native/mount) end to end against lane XC's fake holder, under the bot's fence, on stock Ubuntu.
   linux-e2e:
+    if: ${{ github.ref_name == 'lane/fs-mount-helper' }}
     name: linux · ${{ matrix.runner }} · ${{ matrix.fence }} fence · moss-mount end to end
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
