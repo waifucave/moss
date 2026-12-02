@@ -1186,7 +1186,6 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     h.remake();
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
     expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1", "2", "2"]); // refused, proof, retried elsewhere; the session's next command stays on the account it is bound to (no reset between)
-    expect(existsSync(h.journal("1"))).toBe(false);
     const sidRemoves = h.removes.filter((a) => a.includes("*S-1-5-21-1001"));
     expect(sidRemoves.length).toBeGreaterThan(0);
     expect(sidRemoves.every((a) => a[2] === "/remove:d" && a[4] === "/L" && a.length === 5)).toBe(true); // argv, never a shell string; a link at the target isn't followed

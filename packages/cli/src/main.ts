@@ -2429,7 +2429,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             if (state === "unknown") { say(`${m.principal}: the account couldn't be checked (net user exit ${acct.code}), left for the next pass`); return; }
             // No process of this account remains before its profile is remade and a new generation written (a COM server a command started
             // outside its job would otherwise carry into the next session): ended here, and checked.
-            if (!(await endAccountUntilGone(run, m.principal, { say }))) { failed++; say(`${m.principal}: a process of it still runs, the account is not handed over`); continue; }
+            if (!(await endAccountUntilGone(run, m.principal, { say }))) { failedNow.add(m.principal); say(`${m.principal}: a process of it still runs, the account is not handed over`); return; }
             const r = await run([...remakeProfileArgs(m.principalSid, m.principal)]);
             if (r.code === PROFILE_IN_USE_EXIT) { say(`${m.principal}: its profile is still loaded, left for the next pass`); return; }
             if (r.code !== 0) { failedNow.add(m.principal); say(`${m.principal}: its profile couldn't be remade (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); return; }
