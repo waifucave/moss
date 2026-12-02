@@ -313,7 +313,9 @@ if (import.meta.main) {
   // `--queue`: a pull request or a merge-queue group takes the old map too (queueAreasFor)
   const areaMap = argv.includes("--queue") ? queueAreasFor : areasFor;
   const areas: Record<CiArea, boolean> = onlyAcceptance ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), acceptance: true } : areaMap(changed, parked);
-  const units = onlyAcceptance ? [...ON_GITHUB] : areas.acceptance ? acceptanceUnits(changed) : [];
+  // A manual run of the acceptance alone may name its units (the `units` input, as ACCEPT_UNITS): a diagnostic of one row costs two jobs, not the whole matrix.
+  const pick = (process.env.ACCEPT_UNITS ?? "").split(",").map((u) => u.trim()).filter((u) => u !== "");
+  const units = onlyAcceptance ? ON_GITHUB.filter((u) => pick.length === 0 || pick.includes(u)) : areas.acceptance ? acceptanceUnits(changed) : [];
   let why = flag("--why") ?? (changed === undefined ? "no diff to go on" : "the diff decides");
   if (emptyDiff) why = `the base ${base!.slice(0, 12)} counts NO changed file: a scoped run over nothing would check nothing, so every job runs. ${why}`;
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;

@@ -20,6 +20,10 @@ on:
         type: choice
         options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe]
         default: all
+      units:
+        description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit"
+        type: string
+        default: ""
       # scripts/ci/lane start sets these two: a lane's run is as big as its change. `scoped` runs the jobs the files changed since `base`
       # need (scripts/ci-changes.ts: the same areas a pull request gets, with every one's FULL checks and the acceptance units it
       # touches); a path no area maps, or a base that cannot be read, runs everything. `all` (the default here) runs every job.
@@ -142,6 +146,7 @@ jobs:
           BASE: ${{ github.event.inputs.base }}
           PARKED_IN: ${{ github.event.inputs.parked }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          ACCEPT_UNITS: ${{ github.event.inputs.units }}
         run: |
           # The parked areas take only their own sources from the diff (the lane's base, or the pull request's or group's); `parked: true` runs them.
           parked=""; [ "$PARKED_IN" = true ] && parked="--parked"
@@ -1827,6 +1832,10 @@ jobs:
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
 
       - name: Acceptance on Linux · ${{ matrix.unit }}
+        env:
+          # The host rows' surfaces are real visible windows on this virtual display, when the host itself finds Xvfb on it and CI=true
+          # (apps/desktop/src/main/xvfb-visible.ts). Set only here: no script a person runs sets it.
+          MOSS_TEST_VISIBLE_ON_XVFB: "1"
         # No window manager on purpose: the window rows are written for a window that is not focused or shown (offscreen), and a manager
         # focuses and places it (run 45209149315: window-2's reload row saw a different tab with one).
         run: xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-linux-${{ matrix.unit }}"
