@@ -593,7 +593,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
       // The reads are listed by a bot at the DEFAULT level, whose only roots are its own folders: at fully automatic a dot
       // folder at the home's top is a write root and reads whatever (run 46728575536: both controls were roots, so they
       // told nothing). Two controls, each made at the same moment as the stores: one at the home's top (a folder above
-      // protected places: a non-inheriting container, srt-win's README), one inside `~\\.rustup` (a tool home, never a root, with no protected place below; `~\\Music` was a root from the rows before).
+      // protected places: a non-inheriting container, srt-win's README), one inside `~\\.rustup` (a tool home, never a root, with no protected place below; `~\\Music` was a root from the rows before). Neither name starts `.moss`: a folder so named at the home's top is taken for a MOSS home by its name (rule 8d's guard) and is not made readable until the engine's next start.
       const readCaller = { kind: "session", sessionId: "reads-bot", sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
       const fr = new MossFence({ home, mossHome: pmoss });
       const readSettings = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fr.forCaller(readCaller).policy(), {
@@ -618,7 +618,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
         const ex = /"exclusions"\s*:\s*\[([^\]]*)\]/.exec(st.stdout ?? "")?.[1] ?? "";
         say(`deps READS ${label}: the profile grant's exclusions near the stores`, ex.split(",").map((x) => x.trim()).filter((x) => /\.cargo|\.nuget|\.m2|\.gradle|AppData\\\\Roaming/i.test(x)).join(" , ") || `(none near them; status exit ${st.status})`);
       };
-      await probeReads("before the fetches", ".moss-probe-store");
+      await probeReads("before the fetches", ".probe-store");
 
       // CARGO: a CARGO_HOME the command can only read (the proof), with a crates.io crate fetched into it unfenced.
       const cargo = tool("cargo");
@@ -727,7 +727,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
       // R, where installed.
       if (tool("Rscript") !== null) await fenced("R: the library paths", `Rscript -e '.libPaths()' 2>&1 | tail -3`);
       else say("deps R", "not on the person's PATH");
-      await probeReads("after every fetch", ".moss-probe-store2");
+      await probeReads("after every fetch", ".probe-store2");
     } finally {
       // Only what this test made, by its literal path.
       for (const p of made) rmSync(p, { recursive: true, force: true });
