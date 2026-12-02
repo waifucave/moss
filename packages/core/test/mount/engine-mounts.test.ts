@@ -1,6 +1,9 @@
 // The engine's mounts wired to the computer registry (src/mount/engine-mounts.ts, lane XC's engine slice 2): a change
 // of the computers reaches the manager; this computer no longer main ends every mount; what each OS can have now.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { setMountHomesDrawn } from "../../src/fence/mount-homes";
+beforeAll(() => setMountHomesDrawn(() => true));
+afterAll(() => setMountHomesDrawn(() => false));
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,10 +28,17 @@ describe("the engine's mounts", () => {
   });
 
   test("the profile half of the hard guard is drawn from the settings every caller starts from", () => {
-    if (process.platform === "win32") { expect(mountProfileDeniesInPlace("C:\\m", "windows")).toBe(false); return; }
+    if (process.platform === "win32") { expect(mountProfileDeniesInPlace("C:\\m", "windows")).not.toBe(true); return; }
     const home = realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-")));
     dirs.push(home);
     expect(mountProfileDeniesInPlace(home, hostOs())).toBe(true);
+    // A home with `[` in its path: spelt exactly (escaped as the runtime's settings do), so still true.
+    expect(mountProfileDeniesInPlace(join(home, "a[b]"), hostOs())).toBe(true);
+    // A `*` or `?` can't be spelt exactly: fail closed, with the reason.
+    expect(mountProfileDeniesInPlace(join(home, "a*b"), hostOs())).toContain("can't spell exactly");
+    // The denies not drawn (this computer has no mount support): never true.
+    setMountHomesDrawn(() => false);
+    try { expect(mountProfileDeniesInPlace(home, hostOs())).not.toBe(true); } finally { setMountHomesDrawn(() => true); }
   });
 
   test("the registry's changes reach the manager; this computer no longer main ends every mount", async () => {

@@ -29,11 +29,12 @@ function driver(mounts: SessionMounts, mountWrites?: BotDriverDeps["mountWrites"
   return { d, ctx };
 }
 
-function fakeMounts(o: { folders?: string[]; notes?: string[] } = {}) {
+function fakeMounts(o: { folders?: string[]; notes?: string[]; held?: boolean } = {}) {
   const calls: string[] = [];
   let notes = o.notes ?? [];
   const m: SessionMounts = {
     canMount: () => true,
+    homeHeld: () => o.held ?? false,
     before: async (s, scratch) => { calls.push(`before ${s} ${scratch}`); },
     notes: (s) => { calls.push(`notes ${s}`); const n = notes; notes = []; return n; },
     folders: () => o.folders ?? [],
@@ -104,6 +105,28 @@ test("write grants: asked before a command that runs here for its very text, let
   expect(JSON.stringify(out)).toContain("change through the live folder was refused");
   await d.stop();
   expect(seen).toEqual(["before b_luna t1 make -C home/Studio/proj", "after t1", "drop b_luna"]);
+});
+
+test("a refusal at or under the scratch folder's held home/ says why, once per session, paired or not; never where it isn't held", async () => {
+  const line = "`home/` in your scratch folder is where other computers' folders appear; only MOSS makes entries there";
+  const failed = (id: string, command: string) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command }, tool_response: `mkdir: home/x: Operation not permitted\n[exit 1]` });
+  const held = driver(fakeMounts({ held: true }).m);
+  const h = held.d.treeHooksForTest();
+  // A command that didn't touch home/ and failed: nothing.
+  expect(JSON.stringify(await h.postTool(failed("t0", "make all"), "t0", new AbortController().signal))).not.toContain("only MOSS makes entries");
+  expect(JSON.stringify(await h.postTool(failed("t1", "mkdir home/x"), "t1", new AbortController().signal))).toContain("only MOSS makes entries");
+  expect(JSON.stringify(await h.postTool(failed("t2", "mkdir -p ./home/y"), "t2", new AbortController().signal))).not.toContain("only MOSS makes entries");
+  // A file tool refused there (a fresh session): the refusal's own message carries it, once.
+  const fresh = driver(fakeMounts({ held: true }).m);
+  const deny: Parameters<ReturnType<typeof fresh.d.treeHooksForTest>["canUse"]>[0] = async () => ({ behavior: "deny", message: "That path is outside what this session can change." });
+  const canUse = fresh.d.treeHooksForTest().canUse(deny);
+  const write = { file_path: join(fresh.ctx.paths.scratch, "home", "a.txt"), content: "x" };
+  const opts = { signal: new AbortController().signal, toolUseID: "w1" } as never;
+  expect(JSON.stringify(await canUse("Write", write, opts))).toContain(line.slice(0, 40));
+  expect(JSON.stringify(await canUse("Write", write, opts))).not.toContain("only MOSS makes entries");
+  // Not held (this computer has no mount support): a bot's own home/ is just a folder, nothing said.
+  const plain = driver(fakeMounts({ held: false }).m).d.treeHooksForTest();
+  expect(JSON.stringify(await plain.postTool(failed("t1", "mkdir home/x"), "t1", new AbortController().signal))).not.toContain("only MOSS makes entries");
 });
 
 test("a command run outside the sandbox that names a live folder's path: its result says it doesn't get the live folder", async () => {

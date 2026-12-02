@@ -42,7 +42,7 @@ import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatc
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import { remoteReadsFolder, withOwnMountReads, withOwnRemoteReads } from "../../fence/sandbox-settings";
-import type { SessionMounts } from "../../mount/manager";
+import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
 import type { MountWrites } from "../../mount/writes";
 import { namedPaths } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
@@ -597,6 +597,8 @@ export class BotSessionDriver implements SessionDriver {
 
   /** Bash calls run outside the sandbox that name a live folder's path, by call id: the computers (lane XC). */
   readonly #outsideNamed = new Map<string, string[]>();
+  /** The `home/` line was said in this session (lane XC: once). */
+  #homeHeldTold = false;
   readonly #remoteCalls = new Map<string, { ask?: string; askBy?: string; answered?: true; result?: Record<string, unknown>; copy?: RemoteCopy }>();
   /** The copies `#copyForRead` made, by call id, until the call ends (its PostToolUse or PostToolUseFailure), the
    *  turn ends, or the session does: never left behind, whatever ends first. */
@@ -646,6 +648,14 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** The line for a command that ran outside the sandbox and named a live folder's path (once, then forgotten). */
+  /** Whether to say, once per session, why the scratch folder's `home/` refused this call (it is held: only MOSS
+   *  makes entries there). */
+  #homeHeldOnce(tool: string, input: unknown): boolean {
+    if (this.#homeHeldTold || this.#d.mounts === undefined || !this.#d.mounts.homeHeld() || !touchesScratchHome(tool, input, this.#ctx.paths.scratch)) return false;
+    this.#homeHeldTold = true;
+    return true;
+  }
+
   #outsideNote(callId: string): string | undefined {
     const computers = this.#outsideNamed.get(callId);
     if (computers === undefined) return undefined;
@@ -895,6 +905,8 @@ export class BotSessionDriver implements SessionDriver {
         return { behavior: "deny", message: "This call names another computer's path and wasn't run there; try it again." };
       }
       const r = await inner(name, input, opts);
+      // A call refused at or under the scratch folder's held `home/`: the refusal says why, once per session.
+      if (r !== null && r.behavior === "deny" && this.#homeHeldOnce(name, input)) return { ...r, message: `${r.message}\n${HOME_HELD_LINE}` };
       if (r === null || r.behavior !== "allow") return r;
       const stop = await this.#gate(opts.signal);
       if (stop === undefined) return r;
@@ -1357,6 +1369,7 @@ export class BotSessionDriver implements SessionDriver {
     }
     const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
     if (outside !== undefined) once.push(outside);
+    if (!remote && failedHere && this.#homeHeldOnce(name, input.tool_input)) once.push(HOME_HELD_LINE);
     lines.push(...once);
     const hint = lines.length > 0 ? lines.join("\n") : undefined;
     if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
@@ -1403,6 +1416,7 @@ export class BotSessionDriver implements SessionDriver {
           }
           const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
           if (outside !== undefined) lines.push(outside);
+          if (!remote && this.#homeHeldOnce(input.tool_name ?? "", input.tool_input)) lines.push(HOME_HELD_LINE);
           const hint = lines.length > 0 ? lines.join("\n") : undefined;
           return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
         }
