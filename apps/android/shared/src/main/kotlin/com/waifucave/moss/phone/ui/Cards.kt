@@ -370,11 +370,12 @@ fun CardView(
                 val approve = option.kind == CardOption.Kind.approve
                 // With two plain approvals the first ("Just this change") keeps the filled look; the other approval is outlined and
                 // the refusal stays quiet and grey: no two buttons look alike, and the narrow answer leads (the engine's order).
+                // This mirrors `isSecondaryApprove` in packages/protocol/src/card-order.ts; a change there does not reach the phone by itself.
                 val plain = card.options.filter { it.kind == CardOption.Kind.approve && !it.rememberAlways }
                 val secondary = approve && !option.rememberAlways && plain.size > 1 && option.id != plain.first().id
                 if (secondary) OutlinedButton(
                     onClick = { if (ready(option)) onAnswer(option) }, enabled = !busy && ready(option), modifier = m.semantics {
-                        contentDescription = if (option.rememberAlways) "${option.label}, and remember" else option.label
+                        contentDescription = option.label
                         stateDescription = "Approves this request"
                     },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = c.text),

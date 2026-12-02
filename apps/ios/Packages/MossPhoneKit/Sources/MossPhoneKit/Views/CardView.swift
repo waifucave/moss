@@ -80,6 +80,7 @@ public struct CardView: View {
                     ForEach(card.options) { option in
                         // With two plain approvals the first ("Just this change") is the one filled button; the other approval is
                         // outlined in the accent and the refusal is quiet: no two buttons look alike, and the narrow answer leads.
+                        // This mirrors `isSecondaryApprove` in packages/protocol/src/card-order.ts; a change there does not reach the phone by itself.
                         let plain = card.options.filter { $0.kind == .approve && !$0.rememberAlways }
                         let primary = plain.count > 1 && option.id == plain.first?.id
                         Button { onAnswer(option) } label: {
