@@ -264,6 +264,12 @@ export class CoreTree implements Tree {
     });
   }
 
+  /** A mount's request (lane XC, `mount/requests.ts`): the holder of `path` and the call it carries, exactly as any tree
+   *  call's (the computer online, else `computer_offline` at once; the stricter level). */
+  mountReach(path: string, opts: TreeCallOptions): { holder: Holder; call: HolderCall } {
+    return this.#reach([path], opts);
+  }
+
   /** Where every path lives, each computer online, and what a call to them carries. The holder of the first path
    *  serves the call. */
   #reach(paths: readonly string[], opts: TreeCallOptions): { holder: Holder; call: HolderCall } {
