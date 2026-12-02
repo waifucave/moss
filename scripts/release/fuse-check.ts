@@ -21,7 +21,41 @@ import { killTree } from "../acceptance/win";
 
 const SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
 const NAMES = ["RunAsNode", "EnableCookieEncryption", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments", "EnableEmbeddedAsarIntegrityValidation", "OnlyLoadAppFromAsar", "LoadBrowserProcessSpecificV8Snapshot", "GrantFileProtocolExtraPrivileges"] as const;
+/** Off in every build, whatever the builder files say (the floor: a builder file edited to allow one still fails here). */
 const MUST_BE_OFF = ["RunAsNode", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments"] as const;
+/** The builder files whose `electronFuses` the shipped binaries are built from: what they set is what the check requires. */
+const BUILDER_FILES = [join(import.meta.dir, "..", "..", "apps", "desktop", "electron-builder.yml"), join(import.meta.dir, "..", "..", "apps", "moss", "electron-builder.yml")];
+/** Electron has no asar integrity check on Linux: the one fuse a platform leaves out of the required set. */
+const NOT_ON_LINUX = ["EnableEmbeddedAsarIntegrityValidation"];
+
+/** The states the builder files ask for, by wire name ("on" | "off"), from their `electronFuses` blocks; `{ error }` when a block is missing, names
+ *  a fuse the wire does not have, or two files disagree. */
+export function wantedFuses(texts: readonly string[]): { want: Record<string, "on" | "off"> } | { error: string } {
+  const want: Record<string, "on" | "off"> = {};
+  for (const text of texts) {
+    const block = /^electronFuses:\s*\n((?:[ \t]+.*\n?)*)/m.exec(text);
+    if (block === null) return { error: "a builder file has no electronFuses block" };
+    for (const line of block[1]!.split("\n")) {
+      const m = /^\s+([A-Za-z]+):\s*(true|false)\s*(?:#.*)?$/.exec(line);
+      if (m === null) continue;
+      const name = NAMES.find((n) => n.toLowerCase() === m[1]!.toLowerCase());
+      if (name === undefined) return { error: `a builder file sets ${m[1]}, which is no fuse the wire reads` };
+      const state = m[2] === "true" ? "on" : "off";
+      if (want[name] !== undefined && want[name] !== state) return { error: `the builder files disagree on ${name}` };
+      want[name] = state;
+    }
+  }
+  return { want };
+}
+
+/** What a fuse state breaks, as names: every fuse the builder files set must read as set (the integrity one not on Linux), and the three
+ *  that run foreign code are off whatever the files say. Empty when nothing is wrong. */
+export function fuseProblems(fuses: Record<string, string>, want: Record<string, "on" | "off">, platform: NodeJS.Platform): string[] {
+  const required: Record<string, "on" | "off"> = { ...want };
+  for (const n of MUST_BE_OFF) required[n] = "off";
+  if (platform === "linux") for (const n of NOT_ON_LINUX) delete required[n];
+  return Object.entries(required).filter(([n, state]) => fuses[n] !== state).map(([n, state]) => `${n} not ${state}`);
+}
 const ALIVE_AFTER_MS = 3_000;
 const WATCH_MS = 8_000;
 
@@ -128,9 +162,11 @@ export async function fuseLine(label: string, target: string): Promise<{ ok: boo
   const read = readFuses(readFileSync(file));
   if ("error" in read) return { ok: false, line: `${label}: ${target}: no (${read.error})` };
   const fuses = read.fuses;
-  const on = MUST_BE_OFF.filter((n) => fuses[n] !== "off");
+  const asked = wantedFuses(BUILDER_FILES.map((f) => { try { return readFileSync(f, "utf8"); } catch { return ""; } }));
+  if ("error" in asked) return { ok: false, line: `${label}: ${target}: no (${asked.error})` };
+  const on = fuseProblems(fuses, asked.want, process.platform);
   const wire = `RunAsNode ${fuses.RunAsNode}, NodeOptions ${fuses.EnableNodeOptionsEnvironmentVariable}, CliInspect ${fuses.EnableNodeCliInspectArguments}, OnlyLoadAppFromAsar ${fuses.OnlyLoadAppFromAsar}`;
-  if (on.length > 0) return { ok: false, line: `${label}: ${target}: no (${on.join(", ")} not off; ${wire})` };
+  if (on.length > 0) return { ok: false, line: `${label}: ${target}: no (${on.join(", ")}; ${wire})` };
   if (process.platform !== "linux" && process.platform !== "win32") return { ok: true, line: `${label}: ${target}: yes (${wire}; not started on this system)` };
   const root = mkdtempSync(join(tmpdir(), "moss-fuse-check-"));
   try {
