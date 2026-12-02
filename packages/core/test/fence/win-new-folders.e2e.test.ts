@@ -419,14 +419,31 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     for (const d of [join(b, "scratch", BOT), join(b, "bots", BOT, "memory")]) mkdirSync(d, { recursive: true });
     const group = sidOfAccountName("sandbox-runtime-users");
     expect(group).not.toBeNull();
-    spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"), [join(b, "credentials"), "/grant", `*${group}:(OI)(CI)RX`, "/L"], { stdio: "ignore" });
+    // The start's own background pass (bootstrapMossDir: the credential folders' tree passes, `/remove:g` of the group among
+    // others) first: planted while it runs, the entry may be taken off by IT, and this call then finds nothing to take
+    // (run 46821176712: "taken off: nothing", the end state right). Waited for, so the call below is the one that judges it.
+    const w0 = Date.now();
+    await homeItemsNoticesWin(b);
+    const waited = Date.now() - w0;
+    const sid = currentUserSid()!;
+    const credentials = join(b, "credentials");
+    spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"), [credentials, "/grant", `*${group}:(OI)(CI)RX`, "/L"], { stdio: "ignore" });
+    const planted = sddlOf(credentials) ?? "";
+    const plantedVerdict = itemListVerdict(planted, sid);
     process.env.MOSS_TEST_NO_HOME_GUARD = "1";
     try {
       const before = await timed(`cat '${fwd(probe)}' 2>/dev/null; echo done`);
-      const report = protectHomeItemsWin(b, { userSid: currentUserSid() }, { foldersInBackground: true });
+      const report = protectHomeItemsWin(b, { userSid: sid }, { foldersInBackground: true });
+      const atOnce = report.removed.map((x) => x.sid);
       await report.folders;
       const after = await timed(`cat '${fwd(probe)}' 2>/dev/null; echo done`);
-      say("a folder locked, with another engine's group allow beside the person's entry", before.text.includes("dummy77") ? "READ before the start" : "not read before the start (the grant didn't reach it)", `taken off: ${report.removed.map((x) => x.sid).join(", ") || "nothing"}; after the start: ${after.text.includes("dummy77") ? "READ" : "refused"}; ${icaclsOf(join(b, "credentials"))}`);
+      // (a) a race in the row: the entry gone before the call. (b) the product's fault: the entry there, the call judging the
+      // folder its own (the "already locked" acceptance the security review blocked once) and something else taking it off.
+      const reading = !plantedVerdict.reach.some((x) => x.toUpperCase() === group!.toUpperCase()) ? "(a) the entry was not there when the call ran"
+        : plantedVerdict.own ? "(b) THE ENTRY WAS THERE AND THE LIST READ AS THE PERSON'S OWN" : atOnce.length > 0 ? "the call took it off at once" : "the entry was there, read as a way in, and the call took nothing off";
+      say("a folder locked, with another engine's group allow beside the person's entry", before.text.includes("dummy77") ? "READ before the start" : "not read before the start (the grant didn't reach it)", `${reading}; the start's background pass waited for ${waited} ms; the list after the plant: ${planted}; taken off at once by the call: ${atOnce.join(", ") || "nothing"}; after the start: ${after.text.includes("dummy77") ? "READ" : "refused"}; ${icaclsOf(credentials)}`);
+      expect(plantedVerdict.reach.map((x) => x.toUpperCase()), "the plant did not apply, so this row proves nothing").toContain(group!.toUpperCase());
+      expect(plantedVerdict.own, "a list with the group's allow read as the person's own").toBe(false);
       expect(report.removed.some((x) => x.sid.toUpperCase() === group!.toUpperCase())).toBe(true);
       expect(after.text).not.toContain("dummy77");
     } finally { delete process.env.MOSS_TEST_NO_HOME_GUARD; }

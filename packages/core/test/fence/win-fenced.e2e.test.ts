@@ -1727,7 +1727,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(group).not.toBeNull();
     const aces = (sddl: string): string[] => [...(/D:[A-Z]*(.*?)(?:S:|$)/.exec(sddl)?.[1] ?? "").matchAll(/\(([^)]*)\)/g)].map((m) => m[1]!.toUpperCase());
     const daclFlags = (sddl: string): string => /D:([A-Z]*)/.exec(sddl)?.[1] ?? "";
-    const personOnly = (a: string) => new RegExp(`^A;OICI;(FA|0X1F01FF);;;${me.toUpperCase()}$`).test(a);
+    // SDDL spells the machine's built-in Administrator `LA` (the guard's admin job runs as it, run 46821176712): the person by SID or by that alias.
+    const meSpelled = [me.toUpperCase(), ...(/^S-1-5-21-\d+-\d+-\d+-500$/i.test(me) ? ["LA"] : [])];
+    const personOnly = (a: string) => meSpelled.some((m) => new RegExp(`^A;OICI;(FA|0X1F01FF);;;${m.replace(/-/g, "\\-")}$`).test(a));
     const groupRead = (a: string) => a === `A;OICI;0X1200A9;;;${group!.toUpperCase()}`;
     try {
       // Inheritance off and the person's full entry alone: no SYSTEM, no Administrators, nothing handed down.
