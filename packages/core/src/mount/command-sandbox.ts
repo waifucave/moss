@@ -179,6 +179,17 @@ export interface CommandSandboxDeps {
    *  live for its mount's requests. Keyed by the call's tool-use id and command text: they FIND the grants, they grant
    *  nothing (what was judged, on the holder, is that command text). */
   writes?: { take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[] };
+  /** Every recorded entry's `home/` now (`mount/entry-records.ts`, one literal each, from the engine's records and never from
+   *  a listing), added to EVERY answer's `denyWrite` so an entry made after the turn's draw is held in the next command. The
+   *  answer merges with the person's floor and denies only grow. */
+  entryHomes?: () => readonly string[];
+}
+
+/** `settings` with `homes` added to its `denyWrite` (none: as it is). */
+export function withEntryHomes(settings: SandboxSettingsConfig, homes: readonly string[]): SandboxSettingsConfig {
+  if (homes.length === 0) return settings;
+  const fs = (settings.filesystem ?? {}) as NonNullable<SandboxSettingsConfig["filesystem"]>;
+  return { ...settings, filesystem: { ...fs, denyWrite: [...new Set([...(fs.denyWrite ?? []), ...homes])] } };
 }
 
 /** What the runtime accepts as a per-command answer: one that keeps the command in the sandbox. A bot conversation's own
@@ -220,7 +231,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
   const dropTold = new Set<string>();
   const writesOn = versionAtLeast(deps.runtime ?? REQUIRED_WINTER_AGENT_SDK, MOUNT_WRITES_RUNTIME_MIN);
   const sandboxFor = async (call: CommandCall): Promise<CommandSandbox> => {
-    const settings = sandboxedOnly(base());
+    const settings = withEntryHomes(sandboxedOnly(base()), deps.entryHomes?.() ?? []);
     // The computers this very call holds a write grant on (settled in its PreToolUse): only those points are re-opened.
     const granted = new Set((deps.writes?.take(session.id, call.toolUseId, call.command) ?? []).map((g) => g.computer));
     if (deps.os !== "linux" || deps.linux === undefined || deps.fds === undefined) return settings;
