@@ -87,6 +87,8 @@ import { MossClient, RpcError, hello } from "./client";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp } from "./cdp";
+import { cardLogLines, loadNote, pressDiagnosisLine, sealedFrameLine, type PressSeen } from "./card-diagnosis";
+import { cardShownJs } from "./island-shown";
 import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines } from "./stall-watch";
 // lane HS
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
@@ -1689,7 +1691,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       // the disk-image daemons busy, the app silent for half a minute, run 46809233808 step 61) the card's page can come after one search ended. While the
       // press's own deadline has time left, the search is made again (said in the failure's "pressed before"); only the deadline ends the step.
       if (Date.now() < deadline - 1_000) { tried.push(`no page to press in ${Math.round((Date.now() - searchedAt) / 1000)} s (${seen}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")}): searched again`); return undefined; }
-      return fail(`${why(err)}: ${firstLine(appLog, new RegExp(`fallback card for ${card.id}`)) ?? "the app logged nothing about its fallback"}; the card's documents: ${seen}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")}${tried.length ? `; pressed before: ${tried.join(" | ")}` : ""} [apps/desktop/src/main/index.ts showFallbackCard]`);
+      return fail(`${why(err)}: ${firstLine(appLog, new RegExp(`fallback card for ${card.id}`)) ?? "the app logged nothing about its fallback"}; the card's documents: ${seen}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")}${tried.length ? `; pressed before: ${tried.join(" | ")}` : ""} [apps/desktop/src/main/index.ts showFallbackCard]${await pressDiagnosis(cdp, card, appLog)}`);
     });
     if (found === undefined) continue;
     const isOwn = found.url.startsWith(`${cardUrl}own`);
@@ -1730,7 +1732,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     if (verdict === "again") { tried[tried.length - 1] += " (turned down as too early: pressed again)"; continue; }
     if (verdict !== undefined) fail(`the press on the ${card.kind} card's Approve: ${verdict.trim()} [apps/desktop/src/main/index.ts sealedAnswer → packages/core/src/approvals/broker.ts #verify]`);
   }
-  return fail(`the press on the ${card.kind} card's Approve reached nothing in 45 s (no "sealed:" line in app.log); pressed: ${tried.join(" | ")} [scripts/acceptance/run.ts pressApprove → apps/desktop/src/main/sealed-pages.ts ownCardPage]`);
+  return fail(`the press on the ${card.kind} card's Approve reached nothing in 45 s (no "sealed:" line in app.log); pressed: ${tried.join(" | ")} [scripts/acceptance/run.ts pressApprove → apps/desktop/src/main/sealed-pages.ts ownCardPage]${await pressDiagnosis(cdp, card, appLog)}`);
 }
 
 /** Presses the card's Approve ON THE ISLAND, for real (a trusted DevTools press in the sealed button the island window itself holds, the
@@ -1759,6 +1761,27 @@ async function islandCardLayout(cdp: Cdp, cardId: string): Promise<string> {
   return out.join(" || ") || "no island document holds the card's frames";
 }
 
+/** The card's state as the harness can read it now, for a failing press's line (card-diagnosis.ts): read only. */
+async function pressSeen(cdp: Cdp, card: Card, appLog: string): Promise<PressSeen> {
+  const prefix = `moss-sealed://card/${encodeURIComponent(card.id)}/`;
+  const docs = await cdp.documents();
+  const mine: string[] = [];
+  for (const d of docs.filter((x) => x.url.startsWith(prefix))) {
+    const has = await cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(PLAIN_APPROVE)})`).catch(() => "unreadable");
+    mine.push(`${sealedFrameLine(d.url, card.id, d.text.length)} plainApprove=${String(has)}`);
+  }
+  const island = docs.find((d) => /^moss-core:\/\/app\/\?surface=island/.test(d.url));
+  const shown = island === undefined ? undefined : (await cdp.evaluate(island.session, cardShownJs(card.id)).catch(() => undefined)) === true;
+  return { docs: mine, shown, silent: { all: cdp.silent.length, card: cdp.silent.filter((f) => f.url.startsWith("moss-sealed://card/")).length }, log: cardLogLines(readLog(appLog), card.id) };
+}
+async function pressDiagnosis(cdp: Cdp, card: Card, appLog: string): Promise<string> {
+  try {
+    const now = await pressSeen(cdp, card, appLog);
+    await sleep(5_000);
+    const later = await pressSeen(cdp, card, appLog);
+    return pressDiagnosisLine(now, later, loadNote(), await islandCardLayout(cdp, card.id).catch(() => "unreadable"));
+  } catch (e) { return ` [press diagnosis unreadable: ${String(e).slice(0, 120)}]`; }
+}
 async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), which: "approve" | "always" = "approve"): Promise<string> {
   await appGotCard(card, appLog);
   // lane HS: the island's Always allow too, for a run whose cards are answered only where they are drawn (a host's island).
@@ -1787,7 +1810,8 @@ async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"
     }
     return out;
   };
-  const found = await until("the card's Approve button in the island's own window", 30_000, async () => (await buttonDocs())[0], 300);
+  const found = await until("the card's Approve button in the island's own window", 30_000, async () => (await buttonDocs())[0], 300)
+    .catch(async (err: unknown) => fail(`${why(err)}${await pressDiagnosis(cdp, card, appLog)}`));
   const btn0 = await until("the island's Approve button's place", 10_000, () => cdp.centerOf(found.session, BUTTON), 300);
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn0.x, y: btn0.y, button: "none", buttons: 0 }, found.session).catch(() => undefined);
   // lane HS: a measurement on demand (`MOSS_ACCEPT_ISLAND_ROOM=400x340`, a local run): the island's page held at a GitHub
