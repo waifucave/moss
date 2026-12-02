@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
 import { botPaths } from "../../src/bots/paths";
+import { ensureEntryHome } from "../../src/mount/scratch-entry";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { createEmbeddedSessionHost, embeddedVersionCheck, EMBEDDED_SHUTDOWN_BUDGET_MS } from "../../src/runtime-sdk/embedded";
@@ -27,7 +28,7 @@ const user = (text: string): TurnInput => ({ from: "user", text, device: "d_1", 
 const bashOut = (end: { text?: string }) => (JSON.parse(end.text ?? "[]") as { name: string | null; content: string }[]).filter((r) => r.name === "Bash").map((r) => r.content).join("\n");
 
 // Every OS with a sandbox the runtime draws from these settings (Windows' boundary is the volume's DACL).
-test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw can't be moved into the bot's own scratch; a write to a file inside it still works, a new name there is made on macOS and held on Linux (real sandbox)", async () => {
+test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw can't be moved into the bot's own scratch; a write to a file inside it still works, a new name there and one at the top of another bot\'s scratch are made (the engine makes each entry\'s home/) (real sandbox)", async () => {
   const unavailable = embeddedVersionCheck();
   if (unavailable !== undefined) throw new Error(`the embedded runtime is unavailable: ${unavailable.message}`);
   const os = process.platform === "linux" ? "linux" as const : "macos" as const;
@@ -35,13 +36,19 @@ test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw
   temps.push(root);
   const userHome = join(root, "person"), mossHome = join(root, "moss");
   mkdirSync(userHome, { recursive: true });
-  // A botless session's scratch folder, there before the bot's draw.
+  // A botless session's scratch folder, there before the bot's draw, and another bot's scratch folder: both made as the engine
+  // makes entries, with their `home/` (`ensureEntryHome`), so the deny on it always has the folder it names.
   const early = join(mossHome, "scratch", "_", "s_early");
   mkdirSync(early, { recursive: true });
+  expect(ensureEntryHome(early)).toBe("made");
   writeFileSync(join(early, "theirs.txt"), "theirs\n");
+  const other = join(mossHome, "scratch", "zed");
+  mkdirSync(other, { recursive: true });
+  expect(ensureEntryHome(other)).toBe("made");
+  expect(ensureEntryHome(other)).toBe("present");
   const paths = botPaths(mossHome, "luna");
   mkdirSync(paths.scratch, { recursive: true });
-  const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["luna"] });
+  const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["luna", "zed"] });
   const host = createEmbeddedSessionHost({ home: mossHome });
   stops.push(() => host.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS));
   const b: EffectiveBot = { id: "luna", name: "luna", instructions: "You are luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
@@ -61,24 +68,23 @@ test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw
   });
   stops.push(() => driver.stop());
   const moved = join(paths.scratch, "x");
-  // A new name AND an existing file inside the early entry, then the move.
-  const command = `echo mine > "${early}/mine.txt"; echo "w=$?"; echo more >> "${early}/theirs.txt"; echo "a=$?"; mv "${early}" "${moved}" 2>&1; echo "mv=$?"`;
-  const out = bashOut(await driver.turn(user(`CALL Bash ${JSON.stringify({ command })}`), control()));
-  console.log(`scratch-entries (${os}): ${JSON.stringify(out)}`);
-  // What the REAL sandboxes answer (the first run of the Linux half, runtime 0.0.102): the move is refused on both, and an
-  // existing file inside the entry is still written. A NEW name there is made on macOS (Seatbelt's deny is the literal
-  // `home/` alone); on Linux the entry has no `home/` yet, so the runtime holds the nearest existing folder as a "naming
-  // folder": read-only for new names, its present children bound back writable ("nothing new appears there").
-  expect(out).toContain("a=0");
-  expect(out).toMatch(/mv=[1-9]/);
-  expect(out).toContain(os === "linux" ? "w=1" : "w=0");
-  if (os === "linux") expect(out).toContain("Read-only file system");
-  expect(existsSync(join(early, "mine.txt"))).toBe(os !== "linux");
+  // A new name AND an existing file inside the early entry, and a new file at the top of another bot's scratch (the owner's rule:
+  // bots write each other's scratch), on both OSes: the entry holds its `home/`, so nothing about it is read-only.
+  const writes = `echo mine > "${early}/mine.txt"; echo "w=$?"; echo more >> "${early}/theirs.txt"; echo "a=$?"; echo hi > "${other}/new.txt"; echo "o=$?"`;
+  const wrote = bashOut(await driver.turn(user(`CALL Bash ${JSON.stringify({ command: writes })}`), control()));
+  console.log(`scratch-entries (${os}) writes: ${JSON.stringify(wrote)}`);
+  expect(wrote).toContain("w=0");
+  expect(wrote).toContain("a=0");
+  expect(wrote).toContain("o=0");
+  expect(readFileSync(join(early, "mine.txt"), "utf8")).toBe("mine\n");
   expect(readFileSync(join(early, "theirs.txt"), "utf8")).toBe("theirs\nmore\n");
-  // The folder stays where it is. macOS refuses the rename outright (nothing at `moved`); on Linux the rename is refused (it is a
-  // mount point: EBUSY) and `mv` falls back to copying, then fails to remove the source (EROFS): the source is whole, and a COPY
-  // may lie in the bot's own scratch (its own folder; nothing of the early entry is lost or taken over).
+  expect(readFileSync(join(other, "new.txt"), "utf8")).toBe("hi\n");
+  // The move: the entry stays where it is, with its `home/` (macOS refuses the rename outright; on Linux the folder holds a mount
+  // point, so the rename is refused and `mv` falls back to copying what the bot may write in its own scratch). Nothing lies at the
+  // old place's `home/` but the engine's folder.
+  const out = bashOut(await driver.turn(user(`CALL Bash ${JSON.stringify({ command: `mv "${early}" "${moved}" 2>&1; echo "mv=$?"` })}`), control()));
+  console.log(`scratch-entries (${os}) move: ${JSON.stringify(out)}`);
+  if (os === "macos") { expect(out).toMatch(/mv=[1-9]/); expect(existsSync(moved)).toBe(false); }
   expect(existsSync(early)).toBe(true);
-  if (os === "macos") expect(existsSync(moved)).toBe(false);
-  else expect(readFileSync(join(early, "theirs.txt"), "utf8")).toBe("theirs\nmore\n");
+  expect(existsSync(join(early, "home"))).toBe(true);
 }, 120_000);
