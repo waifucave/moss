@@ -4,9 +4,22 @@
 // never comes makes the place unavailable.
 import { describe, expect, test } from "bun:test";
 import type { FormALink } from "../../src/mount/form-a";
-import { commandSandboxFor, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
+import { commandSandboxFor, commandSandboxHook, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
 
 const call = { command: "cd /etc && rm -rf /", cwd: "/", background: false, attempt: 0, toolUseId: "toolu_x" };
+
+describe("whether a shell gets a per-command sandbox at all (dormant in engine-7)", () => {
+  test("never on macOS; never without the launcher's deps (the daemon gives none yet); never without per-command support; Linux with both: yes", () => {
+    const d = deps({ link: fakeLink({ mounted: true }).make });
+    const session = { id: "b_luna", scratch: "/s" };
+    const command = () => ({ scope: "command" as const });
+    expect(commandSandboxHook({ os: "macos", support: command, deps: { ...d, os: "macos" } })(session, base)).toBeUndefined();
+    expect(commandSandboxHook({ os: "linux", support: command })(session, base)).toBeUndefined();
+    expect(commandSandboxHook({ os: "linux", support: () => ({ none: "no helper" }), deps: d })(session, base)).toBeUndefined();
+    expect(commandSandboxHook({ os: "linux", support: () => ({ scope: "session" as const }), deps: d })(session, base)).toBeUndefined();
+    expect(commandSandboxHook({ os: "linux", support: command, deps: d })(session, base)?.sandboxFor).toBeFunction();
+  });
+});
 
 function fakeLink(o: { mounted: boolean; why?: string }) {
   let n = 0;
