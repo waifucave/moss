@@ -339,8 +339,13 @@ export class LocalHolder implements Holder {
   }
 
   /** Judges a whole operation once, with one binding (the direct path's move or copy; review S1). */
-  async judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move"): Promise<void> {
-    await this.#judge(call, change, effect);
+  async judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move", treePaths: readonly string[] = []): Promise<void> {
+    // `treePaths`: the paths of THIS computer the operation changes, resolved here to their real paths for the accept-edits rule (`peerEditRoots`).
+    const reals: string[] = [];
+    if (call.as.kind === "peer" && this.#o.peerEditRoots !== undefined) {
+      for (const p of treePaths) reals.push((await this.#resolve(p, call, { follow: false, create: true })).real);
+    }
+    await this.#judge(call, change, effect, reals.length > 0 ? reals : undefined);
   }
 
   /** The real path a tree path names here, without touching the disk (for bookkeeping and `Tree.resolve`). `as`: who
