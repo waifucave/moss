@@ -17,7 +17,7 @@ import { join, posix } from "node:path";
 import { resolveEndpoint } from "../platform/transport";
 import { macFenceProfile } from "../fence/macos-profile";
 import { callerPlaces } from "../fence/per-caller";
-import { mountHomeDenies, mountHomePatterns, mountHomeUndrawable } from "../fence/mount-homes";
+import { mountHomeDenies, mountHomePatterns, mountHomeUndrawable, TOO_MANY_HOMES_LINE, tooManyMossHomes } from "../fence/mount-homes";
 import { currentBootId, defaultMossHomes, type EngineRecords } from "./engine-records";
 import { macosMountIsAt } from "./macos-mounts";
 import { MountManager, type MountHandle, type MountStarter, type MountSupport } from "./manager";
@@ -205,6 +205,8 @@ export interface EngineMountsOptions {
   probe?: SocketProbe;
   /** Tells the person, where they see it, why their other computers' folders aren't here yet (once per engine). */
   tellPerson?: (line: string) => void;
+  /** Whether `records` are the folder every engine of this account uses (`engineRecordsPlace`); false: no session mount. */
+  recordsShared?: boolean;
 }
 
 /** Why this computer has no live folder now, until each OS's way lands (the line is for the log, never the bot). */
@@ -232,6 +234,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
   let realHome = o.mossHome;
   try { realHome = realpathSync(o.mossHome); } catch { /* as given */ }
   let told = false;
+  let toldTooMany = false;
   const guard = (): true | string => {
     const drawn = mountProfileDeniesInPlace(o.mossHome, o.os);
     if (drawn !== true) return drawn;
@@ -243,6 +246,13 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     // engine's own record must be there, and no older MOSS (no record) may be running.
     if (o.os === "macos") {
       if (o.records === undefined) return "which other MOSS installs ran since this Mac started can't be read";
+      // Condition 20: records only this engine sees (a test's engine, or no system folder) prove nothing about others.
+      if (o.recordsShared === false) return "this MOSS keeps its record of other installs where they can't see it, so it can't tell they keep its folders apart";
+      // The cap: more homes than the profiles keep apart: no session mount, the person told once.
+      if (tooManyMossHomes(o.mossHome)) {
+        if (!toldTooMany) { toldTooMany = true; try { o.tellPerson?.(TOO_MANY_HOMES_LINE); } catch { /* told in the log */ } }
+        return "more MOSS installs started on this computer since it last started than MOSS keeps apart";
+      }
       const own = ownRecordThere(realHome, o.records);
       if (own !== true) return own;
       const others = otherHomesDenyThis(realHome, o.records);

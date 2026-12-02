@@ -35,10 +35,25 @@ export function setOtherMossHomes(homes: readonly string[]): void {
   others = [...new Set(homes)];
 }
 
+/** The most MOSS homes whose live folders a profile denies (its own and the two defaults always among them): each adds
+ *  two patterns to every command's settings and profile, so the list has a ceiling. Past it session mounts fail closed
+ *  (`tooManyMossHomes`); commands keep running. */
+export const MOSS_HOMES_MAX = 32;
+
+/** The person's line when more MOSS homes started since boot than are kept apart. */
+export const TOO_MANY_HOMES_LINE = "Too many MOSS installs have started on this computer since it was last restarted. Folders from other computers come back after a restart.";
+
+const allHomes = (mossHome: string) => [...new Set([mossHome, ...defaultMossHomes(), ...others])];
+
 /** The MOSS homes this engine's profiles deny the live folders of: its own, then the default homes and the others
- *  known (`setOtherMossHomes`). */
+ *  known (`setOtherMossHomes`), at most `MOSS_HOMES_MAX` (the rest are named by `tooManyMossHomes`). */
 export function deniedMossHomes(mossHome: string): string[] {
-  return [...new Set([mossHome, ...defaultMossHomes(), ...others])];
+  return allHomes(mossHome).slice(0, MOSS_HOMES_MAX);
+}
+
+/** Whether more MOSS homes are known than are denied (then no session mount: a home past the cap isn't kept apart). */
+export function tooManyMossHomes(mossHome: string): boolean {
+  return allHomes(mossHome).length > MOSS_HOMES_MAX;
 }
 
 /** The patterns as drawn: always, for this MOSS home and every other one known (`deniedMossHomes`); none for a home
