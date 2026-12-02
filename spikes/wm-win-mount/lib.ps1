@@ -178,12 +178,16 @@ function Tools-Lines([string]$dir) {
   $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
   return @(
     "cd /d `"$dir`"",
+    'if not exist seed.txt echo seed>seed.txt',
     'echo @cd & cd',
     "echo @bash & `"$bash`" -c `"pwd -P; ls; cat seed.txt`" 2>&1",
     "echo @powershell & `"$ps`" -NoProfile -NonInteractive -Command `"Set-Location -LiteralPath '$dir'; (Resolve-Path .).Path; (Get-Item seed.txt).FullName; Get-Content seed.txt`" 2>&1",
     "echo @git & `"$git`" init -q gt 2>&1 & cd gt & echo a>a.txt & `"$git`" add a.txt 2>&1 & `"$git`" -c user.email=a@b.c -c user.name=a commit -qm x 2>&1 & `"$git`" status --short 2>&1 & `"$git`" log --oneline 2>&1 & `"$git`" rev-parse --show-toplevel 2>&1 & cd ..",
-    "echo @node & `"$node`" -e `"const f=require('fs');console.log(f.realpathSync.native(process.cwd()));console.log(f.realpathSync('seed.txt'))`" 2>&1",
-    "echo @python & `"$py`" -c `"import os;print(os.path.realpath('.'));print(os.path.realpath('seed.txt'))`" 2>&1",
+    "echo @nodeNative & `"$node`" -e `"try{console.log(require('fs').realpathSync.native(process.cwd()))}catch(e){console.log('ERR '+e.code)}`" 2>&1",
+    "echo @nodeJs & `"$node`" -e `"try{console.log(require('fs').realpathSync(process.cwd()))}catch(e){console.log('ERR '+e.code)}`" 2>&1",
+    "echo @nodeScriptInMount & echo console.log('ran from the mount', __filename)>x.js & `"$node`" x.js 2>&1",
+    "echo @python & `"$py`" -c `"import os;print(os.getcwd());print(os.path.realpath('.'))`" 2>&1",
+    "echo @pythonScriptInMount & echo print('ran from the mount')>x.py & `"$py`" x.py 2>&1",
     'echo @end'
   )
 }

@@ -97,14 +97,17 @@ Section 'tools' {
   $m6 = Start-Memfs $memfs "\\?\$mm" "O:SYG:SYD:P(A;OICI;0x1301ff;;;$S1)(A;OICI;FA;;;BA)"
   Set-Content "$mm\seed.txt" 'seed'
   Fact 'tools.mountmgr.mounted' @{ mounted = $m6.mounted; target = (MountTarget $mm); hostOut = (Job-Out $m6) }
-  foreach ($c in @(@{ k = 'junction'; d = $rw }, @{ k = 'mountmgr'; d = $mm })) {
+  $mm2 = "$scratch\home\MmOnly"
+  $m7 = Start-Memfs $memfs "\\?\$mm2" "O:SYG:SYD:P(A;OICI;0x1301ff;;;$S1)"
+  Fact 'tools.mountmgrNoHost.mounted' @{ mounted = $m7.mounted; hostOut = (Job-Out $m7) }
+  foreach ($c in @(@{ k = 'junction'; d = $rw }, @{ k = 'mountmgr'; d = $mm }, @{ k = 'mountmgrNoHost'; d = $mm2 })) {
     $f = Join-Path $Shared "tools-$($c.k).cmd"
     Set-Content -Path $f -Encoding ascii -Value (@('@echo off') + (Tools-Lines $c.d))
     $r = Wait-Limited (Start-Limited $Srt (@('exec', '--quiet', '--user', $P1, '--write-restricted-token') + $wr + $envs + @('--', "$env:SystemRoot\System32\cmd.exe", '/d', '/c', $f))) 240
     Fact "tools.$($c.k).exec" $r
     Lines "tools.$($c.k)" $r
   }
-  Stop-Job2 $m6
+  Stop-Job2 $m6; Stop-Job2 $m7
 }
 
 # ---- the fence's deny stamps on a WinFsp volume ---------------------------------------------------------------------
@@ -122,6 +125,7 @@ Section 'deny' {
   Fact 'deny.noDac.grantRead' (Grant @($scratch) @($nd))
   Stop-Job2 $m3
   # The deny on `home` itself (the engine's write deny on every scratch's home/): stamped on NTFS above the junction.
+  Fact 'deny.homeWriteControl' (SrtExec $P1 $wr "type $rw\seed.txt & echo x>$rw\viaHomeControl.txt & type $rw\viaHomeControl.txt & echo y>$scratch\home\plantedControl.txt & if exist $scratch\home\plantedControl.txt (echo planted) else (echo not-planted)")
   Fact 'deny.homeWrite' (SrtExec $P1 (@('--deny-write', "$scratch\home") + $wr) "type $rw\seed.txt & echo x>$rw\viaDeniedHome.txt & type $rw\viaDeniedHome.txt & rmdir $rw 2>&1 & echo y>$scratch\home\planted.txt")
 }
 
@@ -188,15 +192,17 @@ Section 'poolHosts' {
   foreach ($c in $cases) {
     # The host runs in the foreground of the pool command; the runner looks after 8 s, then ends the command (its job
     # object ends whatever it started).
-    $j = SrtStart $P1 $wr "$fs $($c.args) > $scratch\own\$($c.k).log 2>&1"
+    $j = SrtStart $P1 $wr "$fs -d -1 -D $scratch\own\$($c.k).dbg $($c.args) > $scratch\own\$($c.k).log 2>&1"
     Start-Sleep -Seconds 8
+    $fsptool = (Get-ChildItem 'C:\Program Files (x86)\WinFsp' -Recurse -Filter 'fsptool-x64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+    $lsvol = Brief (& $fsptool lsvol 2>&1) 400
     $seen = RunCmd "dir $($c.look)" $null 10
     $netUse = Brief (net use 2>&1) 300
     $alive = @(Get-CimInstance Win32_Process -Filter "Name='fs.exe'" | ForEach-Object { "$($_.ProcessId):session$($_.SessionId)" })
     if ($j.p) { & taskkill.exe /F /T /PID $j.p.Id 2>&1 | Out-Null }
     $r = Wait-Limited $j 20
     Start-Sleep -Seconds 1
-    Fact "poolHosts.$($c.k)" @{ runnerSees = $seen; hostProcesses = $alive; netUse = $netUse; exec = $r; hostLog = (Brief (Get-Content "$scratch\own\$($c.k).log" -Raw -ErrorAction SilentlyContinue) 400) }
+    Fact "poolHosts.$($c.k)" @{ lsvol = $lsvol; dbg = (Brief (Get-Content "$scratch\own\$($c.k).dbg" -TotalCount 6 -ErrorAction SilentlyContinue) 400); runnerSees = $seen; hostProcesses = $alive; netUse = $netUse; exec = $r; hostLog = (Brief (Get-Content "$scratch\own\$($c.k).log" -Raw -ErrorAction SilentlyContinue) 400) }
   }
   Fact 'poolHosts.leftRunning' @(Get-CimInstance Win32_Process -Filter "Name='fs.exe'" | ForEach-Object { $_.ProcessId })
   if ($launchctl) {

@@ -136,6 +136,8 @@ Section 'who' {
   Fact 'who.pool2.readAfterGrant' (RunCmd "type `"$point\seed.txt`"" $pool2.cred)
   Start-Sleep -Seconds 3
   Fact 'who.pool2.readAfterGrant3s' (RunCmd "type `"$point\seed.txt`"" $pool2.cred)
+  Fact 'who.pool2.readAfterGrantDirectOpen' (RunCmd "more < `"$point\seed.txt`"" $pool2.cred)
+  Fact 'who.pool2.readAfterGrantDirectOpenDevice' (RunCmd "more < `"$dev\seed.txt`"" $pool2.cred)
   Fact 'who.pool2.readAfterGrantViaDevice' (RunCmd "type `"$dev\seed.txt`"" $pool2.cred)
   Fact 'who.pool1.grantEveryoneOnSub' (RunCmd "icacls `"$point\sub`" /grant *S-1-1-0:(OI)(CI)F" $pool1.cred)
   Fact 'who.pool2.readSubAfterGrant' (RunCmd "type `"$point\sub\two.txt`"" $pool2.cred)
@@ -306,12 +308,13 @@ if (-not $Lite) {
   # ---- the Mount Manager form (`\\?\C:\...`): the volume known to Windows' Mount Manager ---------------------
   Section 'mountmgr' {
     $f = Join-Path $Shared 'tools-mm.cmd'
-    foreach ($case in 'admin', 'standardNoFsd', 'standardFsd') {
+    foreach ($case in 'admin', 'standardNoFsd', 'standardFsdHostAdmitted', 'standardFsd') {
+      $sd = if ($case -eq 'standardFsdHostAdmitted') { "O:SYG:SYD:P(A;OICI;0x1301ff;;;$($pool1.sid))(A;OICI;FA;;;$($person.sid))" } else { $sddl1 }
       $pz = "C:\wm\scratch\botZ\home\$case"
       if (-not (Test-Path 'C:\wm\scratch\botZ\home')) { New-OwnedFolder 'C:\wm\scratch\botZ\home' $person.sid @($pool1.sid, $pool2.sid) }
-      if ($case -eq 'standardFsd') { New-ItemProperty -Path 'HKLM:\SOFTWARE\WOW6432Node\WinFsp' -Name 'MountUseMountmgrFromFSD' -Value 1 -PropertyType DWord -Force | Out-Null }
+      if ($case -like 'standardFsd*') { New-ItemProperty -Path 'HKLM:\SOFTWARE\WOW6432Node\WinFsp' -Name 'MountUseMountmgrFromFSD' -Value 1 -PropertyType DWord -Force | Out-Null }
       $cred = if ($case -eq 'admin') { $null } else { $person.cred }
-      $mj = Start-Memfs $memfs "\\?\$pz" $sddl1 $cred
+      $mj = Start-Memfs $memfs "\\?\$pz" $sd $cred
       Start-Sleep -Seconds 2
       $it = Get-Item -LiteralPath $pz -Force -ErrorAction SilentlyContinue
       $tgt = MountTarget $pz
