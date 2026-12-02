@@ -1,11 +1,7 @@
 // Every profile and each scratch's `home/` (lane XC's engine slice 4; the security review's condition 2): writes there
 // are denied to every caller, the session's own included, so no command or file tool can swap or rename the points;
 // on macOS reads too, a session's own allowed back for its runtime alone.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setMountHomesDrawn } from "../../src/fence/mount-homes";
-// This computer can have a live folder in these rows: the denies are drawn (the coordinator's ruling: only then).
-beforeAll(() => setMountHomesDrawn(() => true));
-afterAll(() => setMountHomesDrawn(() => false));
+import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

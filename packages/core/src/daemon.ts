@@ -1,7 +1,6 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
 import { engineMounts, thisComputerMountSupport } from "./mount/engine-mounts";
-import { setMountHomesDrawn } from "./fence/mount-homes";
 import { homeEraseMethods } from "./deletion/erase-rpc";
 import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, writeEraseResult, writeEraseSignal } from "./deletion/erase-home";
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./registry/read-only-tools";
@@ -5046,8 +5045,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Lane XC: the other computers' live folders in a bot's shell (mount/engine-mounts.ts). None can be had on this
         // computer yet (each OS's way lands with lane FS's helper and the runtime's per-command callback), so nothing is
         // made or told and the prompt keeps the cp/mv form; the manager already follows the registry.
-        // Each scratch's `home/` is held (every profile denies it) only where this computer can have a live folder.
-        setMountHomesDrawn(() => "scope" in thisComputerMountSupport(hostOs()));
         const mounts = node === undefined ? undefined : engineMounts({
           os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: () => thisComputerMountSupport(hostOs()),
           ...(process.getuid ? { uid: process.getuid() } : {}), log: (line) => console.error(`[mounts] ${line}`),

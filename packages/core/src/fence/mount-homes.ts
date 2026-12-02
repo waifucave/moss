@@ -1,9 +1,11 @@
-// Where the other computers' live folders are (lane XC; `mount/manager.ts`): each scratch folder's `home/`. Where this
-// computer can have a live folder (the coordinator's ruling: ONLY there, never before), every caller's policy denies
-// writes there (the fence's `policy()`, so every profile drawn from it has the deny: the agent runtime's settings, MOSS's
-// own Seatbelt and bubblewrap fences), the session's own commands included, so no command can swap or rename a point;
-// on macOS, where a live folder is a mount the whole account sees, reads too, a session's own `home/` read back for its
-// own commands alone. Where it can't, nothing is drawn: a bot's own `home/` folder there is just a folder.
+// Where the other computers' live folders are (lane XC; `mount/manager.ts`): each scratch folder's `home/`. On every
+// computer, whether or not it can have a live folder now (the coordinator's ruling, reversed back on the security
+// review: drawn only with support, a command started before support arrived, or one started before support went, kept a
+// profile without them), every caller's policy denies writes there (the fence's `policy()`, so every profile drawn from it
+// has the deny: the agent runtime's settings, MOSS's own Seatbelt and bubblewrap fences), the session's own commands
+// included, so no command can swap or rename a point; on macOS, where a live folder is a mount the whole account sees,
+// reads too, a session's own `home/` read back for its own commands alone. A refusal there explains itself once
+// (`HOME_HELD_LINE`, the driver).
 import { posix } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 
@@ -22,21 +24,9 @@ export function mountHomeUndrawable(mossHome: string): string | undefined {
   return /[*?]/.test(mossHome) ? "MOSS's home folder has a * or ? in its path, which a sandbox pattern can't spell exactly" : undefined;
 }
 
-let drawn: () => boolean = () => false;
-
-/** The engine says whether this computer can have a live folder now (its mount support): the denies are drawn only
- *  then. Read at each policy. */
-export function setMountHomesDrawn(fn: () => boolean): void {
-  drawn = fn;
-}
-
-/** Whether the denies are drawn now. */
-export function mountHomesDrawn(): boolean {
-  try { return drawn(); } catch { return false; }
-}
-
-/** The patterns as drawn now: none where this computer can have no live folder, or the home can't be spelt exactly. */
+/** The patterns as drawn: always, but none for a home that can't be spelt exactly (no live folder is ever had there:
+ *  the hard guard fails closed on it). */
 export function mountHomeDenies(mossHome: string, os: Os): string[] {
-  if (!mountHomesDrawn() || mountHomeUndrawable(mossHome) !== undefined) return [];
+  if (mountHomeUndrawable(mossHome) !== undefined) return [];
   return mountHomePatterns(mossHome, os);
 }

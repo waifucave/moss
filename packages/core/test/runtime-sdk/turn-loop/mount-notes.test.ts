@@ -124,7 +124,12 @@ test("a refusal at or under the scratch folder's held home/ says why, once per s
   const opts = { signal: new AbortController().signal, toolUseID: "w1" } as never;
   expect(JSON.stringify(await canUse("Write", write, opts))).toContain(line.slice(0, 40));
   expect(JSON.stringify(await canUse("Write", write, opts))).not.toContain("only MOSS makes entries");
-  // Not held (this computer has no mount support): a bot's own home/ is just a folder, nothing said.
+  // A failure inside a LIVE folder is that computer's: never this line, and the line isn't spent on it.
+  const live = driver(fakeMounts({ held: true, folders: ["Studio"] }).m).d.treeHooksForTest();
+  expect(JSON.stringify(await live.postTool(failed("t1", "cat home/Studio/missing.txt"), "t1", new AbortController().signal))).not.toContain("only MOSS makes entries");
+  expect(JSON.stringify(await live.postTool(failed("t2", "cat home/studio/x /tmp/y"), "t2", new AbortController().signal))).not.toContain("only MOSS makes entries");
+  expect(JSON.stringify(await live.postTool(failed("t3", "cat home/Studio/a && mkdir home/Laptop"), "t3", new AbortController().signal))).toContain("only MOSS makes entries");
+  // Not held (a home whose patterns can't be drawn): a bot's own home/ is just a folder, nothing said.
   const plain = driver(fakeMounts({ held: false }).m).d.treeHooksForTest();
   expect(JSON.stringify(await plain.postTool(failed("t1", "mkdir home/x"), "t1", new AbortController().signal))).not.toContain("only MOSS makes entries");
 });

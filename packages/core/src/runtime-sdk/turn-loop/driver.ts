@@ -647,15 +647,15 @@ export class BotSessionDriver implements SessionDriver {
     }
   }
 
-  /** The line for a command that ran outside the sandbox and named a live folder's path (once, then forgotten). */
   /** Whether to say, once per session, why the scratch folder's `home/` refused this call (it is held: only MOSS
    *  makes entries there). */
   #homeHeldOnce(tool: string, input: unknown): boolean {
-    if (this.#homeHeldTold || this.#d.mounts === undefined || !this.#d.mounts.homeHeld() || !touchesScratchHome(tool, input, this.#ctx.paths.scratch)) return false;
+    if (this.#homeHeldTold || this.#d.mounts === undefined || !this.#d.mounts.homeHeld() || !touchesScratchHome(tool, input, this.#ctx.paths.scratch, this.#d.mounts.folders(this.#ctx.sessionId))) return false;
     this.#homeHeldTold = true;
     return true;
   }
 
+  /** The line for a command that ran outside the sandbox and named a live folder's path (once, then forgotten). */
   #outsideNote(callId: string): string | undefined {
     const computers = this.#outsideNamed.get(callId);
     if (computers === undefined) return undefined;

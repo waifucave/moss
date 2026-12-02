@@ -112,11 +112,11 @@ describe("the mount manager: the point", () => {
     const { m } = make();
     m.attach("s1", scratch);
     expect(await m.prepare("s1")).toEqual([]);
-    expect(m.notes("s1")[0]).toContain("home/Studio in your scratch folder holds files of yours from before; copy what you need out of it, then ask the person to move or empty that folder");
+    expect(m.notes("s1")[0]).toContain("home/Studio in your scratch folder holds files of yours from before, read-only to you now");
     expect(readdirSync(join(scratch, "home", "Studio"))).toEqual(["notes.txt"]);
   });
 
-  test("the upgrade path: a bot-made home/ with its files, then mount support arrives: nothing of the bot's deleted or shadowed, the line said once", async () => {
+  test("the upgrade path: a bot-made home/ with its files, now held, then mount support arrives: nothing of the bot's deleted or shadowed, each line said once", async () => {
     const scratch = scratchDir();
     mkdirSync(join(scratch, "home", "Studio"), { recursive: true });
     writeFileSync(join(scratch, "home", "notes.md"), "mine");
@@ -127,10 +127,17 @@ describe("the mount manager: the point", () => {
     const m = new MountManager({
       os, live, support: () => support, others: () => [{ name: "Studio", online: true }, { name: "Laptop", online: true }],
       starter: { byHandle: true, start: async (s) => { starts.push(s.computer); return new FakeHandle(); } }, profileGuard: () => true,
-      ...(POSIX ? { uid: process.getuid!() } : {}),
+      homeHeld: () => true, ...(POSIX ? { uid: process.getuid!() } : {}),
     });
     m.attach("s1", scratch);
     expect(await m.prepare("s1")).toEqual([]);
+    // Held from this version on, support or not: what of its own is there, read-only to it now, and the way out.
+    const first = m.notes("s1");
+    expect(first.length).toBe(1);
+    expect(first[0]).toContain("Your scratch folder's home/ holds things of yours from before (notes.md)");
+    expect(first[0]).toContain("none of your file tools (Write, Edit, NotebookEdit) can change, move or remove them");
+    expect(first[0]).toContain("ask the person to move them out");
+    await m.prepare("s1");
     expect(m.notes("s1")).toEqual([]);
     support = { scope: "session" }; // the helper arrives
     const points = await m.prepare("s1");
@@ -141,9 +148,36 @@ describe("the mount manager: the point", () => {
     expect(readdirSync(join(scratch, "home", "Studio"))).toEqual(["draft.txt"]);
     const said = m.notes("s1");
     expect(said.length).toBe(1);
-    expect(said[0]).toContain("home/Studio in your scratch folder holds files of yours from before; copy what you need out of it, then ask the person to move or empty that folder");
+    expect(said[0]).toContain("home/Studio in your scratch folder holds files of yours from before, read-only to you now");
+    expect(said[0]).toContain("copy what you need out of it, then ask the person to move or empty that folder");
     await m.prepare("s1");
     expect(m.notes("s1")).toEqual([]);
+  });
+
+  test("support goes, or the guard says no: every live folder ends at the next command (never kept past what allowed it)", async () => {
+    for (const lose of ["support", "guard"] as const) {
+      const scratch = scratchDir();
+      let support: MountSupport = { scope: "session" };
+      let guard: true | string = true;
+      const handles: FakeHandle[] = [];
+      const live = new LiveMounts();
+      const m = new MountManager({
+        os, live, support: () => support, others: () => [{ name: "Studio", online: true }],
+        starter: { byHandle: true, start: async () => { const h = new FakeHandle(); handles.push(h); return h; } }, profileGuard: () => guard,
+        ...(POSIX ? { uid: process.getuid!() } : {}),
+      });
+      m.attach("s1", scratch);
+      expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+      expect(live.points().length).toBe(1);
+      if (lose === "support") support = { none: "the helper went" };
+      else guard = "not every sandbox denies writes to the live folders' place yet";
+      expect(await m.prepare("s1")).toEqual([]);
+      expect(handles[0]!.ended.length).toBe(1);
+      expect(live.points()).toEqual([]);
+      expect(m.folders("s1")).toEqual([]);
+      // The guard's reason is said once; support gone says nothing (the prompt never promised a live folder then).
+      expect(m.notes("s1").length).toBe(lose === "guard" ? 1 : 0);
+    }
   });
 
   test("a variant spelling on a disk that folds case (`Home`) doesn't stand in for home/", async () => {

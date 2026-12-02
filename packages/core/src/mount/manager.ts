@@ -98,6 +98,9 @@ export interface MountManagerOptions {
   /** Whether every caller's profile denies writes to each scratch's `home/` now (`fence/sandbox-settings.ts`'s
    *  `mountHomePatterns`, drawn and checked): required for a session-scoped mount. */
   profileGuard?: () => true | string;
+  /** Whether each scratch's `home/` is denied to every command now (`mountHomeDenies` drew it): a refusal there is then
+   *  explained once, and a bot's own files left there are told of. Absent: not held. */
+  homeHeld?: () => boolean;
   /** After a session-scoped start, and before every later command: whether THIS mount is at `point`, read back by the
    *  engine itself (macOS: the point's entry, `f_fstypename` `nfs` and `f_mntfromname` `localhost:/<export path>`
    *  naming the handle's mount id and `f_mntonname` EXACTLY `point` as made (never another recorded path), read from the mount table WITHOUT waiting (`getfsstat` with `MNT_NOWAIT`: a `statfs`
@@ -153,18 +156,34 @@ export function unsafeSegment(name: string, os: Os): string | undefined {
  *  coordinator's ruling: said once per session, whether or not another computer is paired). */
 export const HOME_HELD_LINE = "`home/` in your scratch folder is where other computers' folders appear; only MOSS makes entries there, so nothing you run can create, change or remove anything directly in it.";
 
-/** Whether a call touched the scratch folder's `home/`: a Bash command that names it (`home/…` from the scratch folder,
- *  or its absolute path), or a file tool's path at or under it. The command text only, to word a refusal (never to
- *  decide anything). */
-export function touchesScratchHome(tool: string, input: unknown, scratch: string): boolean {
+/** Whether a call touched the scratch folder's `home/` itself, outside every live folder the session has (`live`, the
+ *  computers' names): a Bash command that names such a place (`home/…` from the scratch folder, or its absolute path),
+ *  or a file tool's path there. A path inside a live folder is that computer's (its own refusals say why), never this
+ *  line's. The command text only, to word a refusal (never to decide anything). */
+export function touchesScratchHome(tool: string, input: unknown, scratch: string, live: readonly string[] = []): boolean {
   const i = (input ?? {}) as { command?: unknown; file_path?: unknown; path?: unknown; notebook_path?: unknown };
   const abs = `${scratch.replace(/\/+$/, "")}/home`;
-  const under = (p: string) => p === abs || p.startsWith(`${abs}/`);
+  // Compared without case: a live folder's name in another case counts as inside it (saying less, never more).
+  const liveNames = new Set(live.map((c) => c.toLowerCase()));
+  const outsideLive = (after: string) => {
+    // `after`: what follows `home` (empty, `/`, or `/<name>…`).
+    const name = after.replace(/^\/+/, "").split("/")[0] ?? "";
+    return name === "" || !liveNames.has(name.toLowerCase());
+  };
   if (tool === "Bash") {
     const c = typeof i.command === "string" ? i.command : "";
-    return c.includes(abs) || /(^|[\s"'=;&|(<>])(\.\/)?home(\/|[\s"';&|)<>]|$)/.test(c);
+    const esc = abs.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const mentions = new RegExp(`(?:${esc}|(?:^|(?<=[\\s"'=;&|(<>]))(?:\\./)?home)(?=/|[\\s"';&|)<>]|$)(/[^\\s"';&|)<>]*)?`, "g");
+    for (const m of c.matchAll(mentions)) if (outsideLive(m[1] ?? "")) return true;
+    return false;
   }
-  return [i.file_path, i.path, i.notebook_path].some((p) => typeof p === "string" && under(p));
+  return [i.file_path, i.path, i.notebook_path].some((p) => typeof p === "string" && (p === abs || p.startsWith(`${abs}/`)) && outsideLive(p.slice(abs.length)));
+}
+
+/** What of a bot's own is left in its scratch folder's `home/` from before it was held: read-only to it now. No tool of a
+ *  bot's moves it (every caller's policy denies writes there, the file tools' included); the person can. */
+export function leftoversLine(shown: string): string {
+  return `Your scratch folder's home/ holds things of yours from before (${shown}). They are read-only to you now: no command of yours and none of your file tools (Write, Edit, NotebookEdit) can change, move or remove them there, and MOSS never does. Read them or copy what you need elsewhere (Read, or cp out of home/), and ask the person to move them out of that folder.`;
 }
 
 /** The line a bot is told once when a computer's live folder can't be had (the brief's words). */
@@ -198,6 +217,8 @@ export class MountManager implements SessionMounts {
   readonly #sessionPlace = new Map<string, string>();
   /** `session\0computer` lines already told. */
   readonly #told = new Set<string>();
+  /** Lines for a session not tied to one computer (its own files in `home/`), until `notes` takes them. */
+  readonly #pending = new Map<string, string[]>();
 
   constructor(o: MountManagerOptions) {
     this.#o = o;
@@ -248,6 +269,7 @@ export class MountManager implements SessionMounts {
     const key = this.#sessionPlace.get(session);
     this.#sessionPlace.delete(session);
     for (const t of [...this.#told]) if (t.startsWith(`${session}\0`)) this.#told.delete(t);
+    this.#pending.delete(session);
     if (key === undefined) return;
     const place = this.#places.get(key);
     if (place === undefined) return;
@@ -264,17 +286,27 @@ export class MountManager implements SessionMounts {
     const key = this.#sessionPlace.get(session);
     const place = key === undefined ? undefined : this.#places.get(key);
     if (place === undefined) return [];
+    this.#leftovers(session, place);
     const support = this.#o.support();
     // No live folder on this computer at all (no helper for this OS yet, bubblewrap not where the launcher accepts it):
-    // a normal state, and the prompt already says so (`canMount`: only `cp` and `mv` carry files); nothing is made,
-    // kept or told, and the next command reads the support again (a helper installed later counts).
-    if (!("scope" in support)) return [];
+    // a normal state, and the prompt already says so (`canMount`: only `cp` and `mv` carry files); nothing is made or
+    // told, and the next command reads the support again (a helper installed later counts). A live folder had while
+    // there was support ends now (the security review: never a mount left without what kept it safe).
+    if (!("scope" in support)) {
+      await this.#endLive("this computer can't keep a live folder now");
+      return [];
+    }
     if (support.scope === "session") {
       const refused = this.#sessionRefusal();
-      if (refused !== undefined && "none" in refused) return [];
+      if (refused !== undefined && "none" in refused) {
+        await this.#endLive("this computer can't keep a live folder now");
+        return [];
+      }
       if (refused !== undefined) {
         // The hard guard says no for a reason of its own (the home's path can't be spelt as a pattern, the profiles
-        // aren't in place): each online computer unavailable with it, said once; nothing made, nothing mounted.
+        // aren't in place): every live folder ends; each online computer unavailable with it, said once; nothing made,
+        // nothing mounted.
+        await this.#endLive(refused.why);
         for (const c of this.#o.others()) if (c.online && !place.computers.has(c.name)) place.computers.set(c.name, { state: { kind: "unavailable", why: refused.why } });
         return [];
       }
@@ -322,7 +354,7 @@ export class MountManager implements SessionMounts {
   }
 
   homeHeld(): boolean {
-    return "scope" in this.#o.support();
+    try { return this.#o.homeHeld?.() === true; } catch { return false; }
   }
 
   folders(session: string): string[] {
@@ -368,7 +400,8 @@ export class MountManager implements SessionMounts {
   notes(session: string): string[] {
     const place = this.#placeOf(session);
     if (place === undefined) return [];
-    const out: string[] = [];
+    const out: string[] = [...(this.#pending.get(session) ?? [])];
+    this.#pending.delete(session);
     for (const [computer, e] of place.computers) {
       if (e.state.kind !== "unavailable") continue;
       const k = `${session}\0${computer}`;
@@ -393,6 +426,37 @@ export class MountManager implements SessionMounts {
       }
     }
     return [];
+  }
+
+  /** Every live folder ends (support went, the guard says no): the denies stay drawn, but a mount is never kept past what
+   *  allowed it. Unavailable entries stay as they are (told already). */
+  async #endLive(reason: string): Promise<void> {
+    const ends: Promise<void>[] = [];
+    for (const place of this.#places.values()) {
+      for (const [computer, e] of place.computers) if (e.state.kind !== "unavailable") ends.push(this.#end(place, computer, reason));
+    }
+    await Promise.all(ends);
+  }
+
+  /** Once per session, where each scratch's `home/` is held: what of the bot's own is in its `home/` from before (any
+   *  entry that is no paired computer's folder), now read-only to it, and the way out. Never moved or removed by MOSS. */
+  #leftovers(session: string, place: Place): void {
+    const k = `${session}\0\0leftovers`;
+    if (this.#told.has(k) || !this.homeHeld()) return;
+    this.#told.add(k);
+    const home = join(place.scratch, "home");
+    let names: string[];
+    try {
+      if (!this.#fs.lstat(home).isDirectory()) return;
+      names = this.#fs.readdir(home);
+    } catch { return; }
+    const computers = new Set(this.#o.others().map((c) => this.#fold(c.name)));
+    const own = names.filter((n) => !computers.has(this.#fold(n))).sort();
+    if (own.length === 0) return;
+    const shown = own.slice(0, 5).join(", ") + (own.length > 5 ? `, and ${own.length - 5} more` : "");
+    const lines = this.#pending.get(session) ?? [];
+    lines.push(leftoversLine(shown));
+    this.#pending.set(session, lines);
   }
 
   #placeOf(session: string): Place | undefined {
@@ -523,7 +587,7 @@ export class MountManager implements SessionMounts {
       if (mustBeEmpty) {
         let names: string[];
         try { names = fs.readdir(path); } catch { return { why: `${shown} can't be read` }; }
-        if (names.length > 0) return { why: `${shown} holds files of yours from before; copy what you need out of it, then ask the person to move or empty that folder (nothing you run can change it now), and the live folder comes back` };
+        if (names.length > 0) return { why: `${shown} holds files of yours from before, read-only to you now (no command or file tool of yours can change, move or remove them there); copy what you need out of it, then ask the person to move or empty that folder, and the live folder comes back` };
       }
     }
     // The three folders' identities, read right after they were made or checked (the helper and the launcher mount by

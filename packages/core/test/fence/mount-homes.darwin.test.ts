@@ -3,7 +3,7 @@
 // `sandboxSettingsOf`, and MOSS's own fenced profile `macFenceProfile`), and run with `/usr/bin/sandbox-exec` on plain
 // folders standing for the points (nothing is mounted). Nothing writes in any scratch's `home/`, its own included, no
 // point or `home/` is renamed; another scratch's `home/` is never read; the fenced profile reads its own back.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,11 +14,7 @@ import { macFenceProfile } from "../../src/fence/macos-profile";
 import { callerPlaces } from "../../src/fence/per-caller";
 import { sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { darwinDescribe } from "../helpers/darwin-only";
-import { setMountHomesDrawn } from "../../src/fence/mount-homes";
 
-// This computer has mount support in these rows: the denies are drawn (the coordinator's ruling: only then).
-beforeAll(() => setMountHomesDrawn(() => true));
-afterAll(() => setMountHomesDrawn(() => false));
 
 const BOT = { sessionId: "s1", memoryOf: "luna" };
 const dirs: string[] = [];
