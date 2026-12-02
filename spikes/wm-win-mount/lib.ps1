@@ -100,7 +100,7 @@ function Install-WinFsp([string]$features) {
   }
   $h = (Get-FileHash -Algorithm SHA256 $msi).Hash.ToLower()
   $sig = Get-AuthenticodeSignature $msi
-  Fact 'install.pin' @{ version = $WinFspVersion; url = $WinFspUrl; sha256 = $h; pinned = $WinFspSha256; match = ($h -eq $WinFspSha256); signer = "$($sig.SignerCertificate.Subject)"; status = "$($sig.Status)" }
+  Fact 'install.pin' @{ version = $WinFspVersion; url = $WinFspUrl; sha256 = $h; pinned = $WinFspSha256; match = ($h -eq $WinFspSha256); signer = "$($sig.SignerCertificate.Subject)"; status = "$($sig.Status)" } | Out-Host
   if ($h -ne $WinFspSha256) { throw 'the installer is not the pinned one' }
   $log = Join-Path $env:RUNNER_TEMP "winfsp-install-$([guid]::NewGuid().ToString('N').Substring(0,6)).log"
   $argv = @('/i', $msi, '/qn', '/norestart', '/l*v', $log)
@@ -155,16 +155,15 @@ function Job-Out($j) {
 }
 # The reparse point as Windows records it (tag and target), read by the runner.
 function Reparse([string]$path) { Brief (fsutil reparsepoint query $path 2>&1) 600 }
+# The junction's substitute name as Windows records it (`\\Device\\Volume{...}\\`): pwsh's LinkTarget cuts its first
+# characters, so it is read from fsutil.
 function MountTarget([string]$path) {
-  $it = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-  if ($it -and $it.LinkTarget) { return "$($it.LinkTarget)" }
-  if ($it -and $it.Target) { return "$($it.Target)" }
+  $q = fsutil reparsepoint query $path 2>&1 | Out-String
+  if ($q -match 'Substitute Name:\s*(\S+)') { return $matches[1] }
   return ''
 }
-# The volume behind a junction, as a path any caller can open without the junction: `\\?\GLOBALROOT\Device\...`.
+# The volume behind a junction, as a path any caller can open without the junction.
 function DevicePath([string]$target) {
-  $t = $target -replace '^\\\?\?\\', '' -replace '^\\\\\?\\', ''
-  if ($t -match '^(Volume\{[0-9a-fA-F-]+\})') { return "\\?\$($matches[1])\" }
-  if ($target -match '^\\Device\\') { return "\\?\GLOBALROOT$target" }
+  if ($target -match '^\\\?\?\\(.*)$') { return "\\?\$($matches[1])" }
   return "\\?\GLOBALROOT$target"
 }

@@ -29,7 +29,10 @@ Section 'pool' {
 }
 $S1 = (New-Object System.Security.Principal.NTAccount($P1)).Translate([System.Security.Principal.SecurityIdentifier]).Value
 $S2 = (New-Object System.Security.Principal.NTAccount($P2)).Translate([System.Security.Principal.SecurityIdentifier]).Value
-Fact 'pool.sids' @{ p1 = $S1; p2 = $S2; groups = (Brief (net user $P1 | Select-String -Pattern 'Local Group') 200) }
+# `acl grant --persistent` takes the machine-wide record's sandbox user (the engine reads it from the registry too): the
+# grant is the sandbox group's, so every pool account's, and a root's capability SID is what a command's token carries.
+$GS = (Get-ItemProperty 'HKLM:\SOFTWARE\sandbox-runtime' -ErrorAction SilentlyContinue).SandboxUserSid
+Fact 'pool.sids' @{ p1 = $S1; p2 = $S2; grantSid = $GS; groups = (Brief (net user $P1 | Select-String -Pattern 'Local Group') 200) }
 
 # A pool command: the command line goes into a .cmd file (srt-win re-quotes argv; a file keeps `&&` and quotes intact).
 function SrtExec([string]$user, [string[]]$extra, [string]$cmd, [int]$t = 90) {
@@ -46,7 +49,7 @@ function SrtStart([string]$user, [string[]]$extra, [string]$cmd) {
 function Grant([string[]]$write, [string[]]$read = @()) {
   $doc = @{ read = @($read); write = @($write) } | ConvertTo-Json -Compress
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $out = $doc | & $Srt acl grant --holder-pid $PID --sandbox-user-sid $S1 --persistent 2>&1
+  $out = $doc | & $Srt acl grant --holder-pid $PID --sandbox-user-sid $GS --persistent 2>&1
   return @{ rc = $LASTEXITCODE; ms = $sw.ElapsedMilliseconds; out = (Brief $out 300) }
 }
 
@@ -101,18 +104,24 @@ Section 'propagation' {
   New-Item -ItemType Directory -Force -Path "$b2\home" | Out-Null
   $m4 = Start-Memfs $memfs "$b2\home\Studio" "O:SYG:SYD:P(A;OICI;FA;;;BA)"
   Set-Content "$b2\home\Studio\f.txt" 'f'
-  $r0 = (Get-Acl -LiteralPath "$b2\home\Studio").Sddl; $f0 = (Get-Acl -LiteralPath "$b2\home\Studio\f.txt").Sddl
+  $vroot = DevicePath (MountTarget "$b2\home\Studio")
+  Fact 'propagation.volumeRoot' $vroot
+  $r0 = (Get-Acl -LiteralPath $vroot -ErrorAction SilentlyContinue).Sddl; $f0 = (Get-Acl -LiteralPath "$b2\home\Studio\f.txt").Sddl
   Fact 'propagation.grantPersistent' (Grant @($scratch, $b2))
-  $r1 = (Get-Acl -LiteralPath "$b2\home\Studio").Sddl; $f1 = (Get-Acl -LiteralPath "$b2\home\Studio\f.txt").Sddl
+  $r1 = (Get-Acl -LiteralPath $vroot -ErrorAction SilentlyContinue).Sddl; $f1 = (Get-Acl -LiteralPath "$b2\home\Studio\f.txt").Sddl
   Fact 'propagation.volumeSd' @{ rootBefore = $r0; rootAfter = $r1; fileBefore = $f0; fileAfter = $f1; rootChanged = ($r0 -ne $r1); fileChanged = ($f0 -ne $f1) }
   $ic = icacls $b2 /grant '*S-1-5-32-545:(OI)(CI)RX' /T /C 2>&1
-  Fact 'propagation.icaclsT' @{ lines = @($ic | Select-Object -Last 6 | ForEach-Object { Brief $_ 160 }); rootAfter = (Get-Acl -LiteralPath "$b2\home\Studio").Sddl }
+  Fact 'propagation.icaclsT' @{ lines = @($ic | Select-Object -Last 6 | ForEach-Object { Brief $_ 160 }); volumeRootAfter = (Get-Acl -LiteralPath $vroot -ErrorAction SilentlyContinue).Sddl; fileAfter = (Get-Acl -LiteralPath "$b2\home\Studio\f.txt").Sddl }
+  # PowerShell's own walk and .NET's: do they enter the junction?
+  Fact 'propagation.walkers' @{ gciRecurse = @(Get-ChildItem $b2 -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($b2.Length) }); dotnetAll = @([IO.Directory]::EnumerateFileSystemEntries($b2, '*', [IO.SearchOption]::AllDirectories) | ForEach-Object { $_.Substring($b2.Length) }) }
   # The same with the host frozen.
   [void][Wm.Nt]::NtSuspendProcess($m4.p.Handle)
   $jf = Join-Path $Shared 'grant-bot2.json'
   Set-Content -Path $jf -Encoding ascii -Value (@{ read = @(); write = @($b2) } | ConvertTo-Json -Compress)
-  Fact 'propagation.frozen.grant' (RunCmd "type $jf | $Srt acl grant --holder-pid $PID --sandbox-user-sid $S1 --persistent" $null 60)
+  Fact 'propagation.frozen.grant' (RunCmd "type $jf | $Srt acl grant --holder-pid $PID --sandbox-user-sid $GS --persistent" $null 60)
   Fact 'propagation.frozen.icaclsT' (RunCmd "icacls $b2 /grant *S-1-5-32-545:(OI)(CI)RX /T /C" $null 60)
+  Fact 'propagation.frozen.dotnetWalk' (RunPs "[IO.Directory]::EnumerateFileSystemEntries('$b2', '*', [IO.SearchOption]::AllDirectories) | Measure-Object | % Count" $null 30)
+  Fact 'propagation.frozen.robocopyList' (RunCmd "robocopy $b2 C:\wm-shared\rl /L /E /NJH /NJS /NP" $null 30)
   Fact 'propagation.frozen.execDenyInScratch' (SrtExec $P1 (@('--deny-read', "$b2\home") + $wr) "echo ran" 60)
   Fact 'propagation.frozen.execPlain' (SrtExec $P1 $wr "echo ran" 60)
   [void][Wm.Nt]::NtResumeProcess($m4.p.Handle)
@@ -147,3 +156,4 @@ Section 'poolHosts' {
 
 Stop-Job2 $m1; Stop-Job2 $m2
 Fact 'end.pointsLeft' @{ rw = (Test-Path -LiteralPath $rw); ro = (Test-Path -LiteralPath $ro) }
+exit 0

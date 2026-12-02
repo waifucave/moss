@@ -37,6 +37,7 @@ jobs:
 
   irp:
     name: wm · windows-latest · a frozen host past the IRP timeout
+    if: ${{ !contains(github.event.head_commit.message, '[wm-skip-irp]') }}
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:

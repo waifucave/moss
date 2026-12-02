@@ -93,7 +93,7 @@ Section 'mount' {
   # The parent not the host's to write: the host can't make the point.
   New-OwnedFolder 'C:\wm\notperson' $pool2.sid
   $np = Start-Memfs $memfs 'C:\wm\notperson\Studio' $sddl1 $person.cred
-  Fact 'mount.parentNotHosts' @{ mounted = $np.mounted; hostOut = (Job-Out $np) }
+  Fact 'mount.parentNotHosts' @{ mounted = $np.mounted; hostOut = (Job-Out $np); parentAcl = (Brief (icacls 'C:\wm\notperson' 2>&1) 400) }
   Stop-Job2 $np
   if (-not $Lite) {
     # A drive letter made by the host: whose logon session has it.
@@ -127,18 +127,25 @@ Section 'who' {
   Fact 'who.runnerAdmin.takeOwnership' $rt
   Fact 'who.rootSd.asRunner' (Brief ((Get-Acl -LiteralPath $point -ErrorAction SilentlyContinue).Sddl) 400)
   Fact 'who.pool1.fileSd' (RunCmd "icacls `"$point\seed.txt`"" $pool1.cred)
-  Fact 'who.pool1.rootSd' (RunCmd "icacls `"$point`"" $pool1.cred)
+  Fact 'who.pool1.junctionSd' (RunCmd "icacls `"$point`"" $pool1.cred)
+  Fact 'who.pool1.volumeRootSd' (RunCmd "icacls `"$dev`"" $pool1.cred)
+  Fact 'who.pool1.subSd' (RunCmd "icacls `"$point\sub`"" $pool1.cred)
   # The pool account changes a file's DACL (WRITE_DAC): memfs gives a new file its creator as owner.
   Fact 'who.pool1.grantEveryoneOnOwnFile' (RunCmd "icacls `"$point\seed.txt`" /grant *S-1-1-0:F" $pool1.cred)
+  Fact 'who.pool1.fileSdAfterGrant' (RunCmd "icacls `"$point\seed.txt`"" $pool1.cred)
   Fact 'who.pool2.readAfterGrant' (RunCmd "type `"$point\seed.txt`"" $pool2.cred)
-  Fact 'who.pool1.grantEveryoneOnRoot' (RunCmd "icacls `"$point`" /grant *S-1-1-0:(OI)(CI)F" $pool1.cred)
+  Fact 'who.pool2.readAfterGrantViaDevice' (RunCmd "type `"$dev\seed.txt`"" $pool2.cred)
+  Fact 'who.pool1.grantEveryoneOnSub' (RunCmd "icacls `"$point\sub`" /grant *S-1-1-0:(OI)(CI)F" $pool1.cred)
+  Fact 'who.pool2.readSubAfterGrant' (RunCmd "type `"$point\sub\two.txt`"" $pool2.cred)
+  Fact 'who.pool1.grantEveryoneOnRoot' (RunCmd "icacls `"$dev`" /grant *S-1-1-0:(OI)(CI)F" $pool1.cred)
   Fact 'who.pool2.listAfterRootGrant' (RunCmd "dir /b `"$point`"" $pool2.cred)
   if (-not $Lite) {
     # The same root owned by the pool account: owner rights give it WRITE_DAC on the root.
     $p2 = 'C:\wm\scratch\botX\home\Studio2'
     $j2 = Start-Memfs $memfs $p2 "O:$($pool1.sid)G:$($pool1.sid)D:P(A;OICI;0x1301ff;;;$($pool1.sid))" $person.cred
     Fact 'who.ownerPool.mounted' $j2.mounted
-    Fact 'who.ownerPool.grantEveryoneOnRoot' (RunCmd "icacls `"$p2`" /grant *S-1-1-0:(OI)(CI)F" $pool1.cred)
+    $dev2 = DevicePath (MountTarget $p2)
+    Fact 'who.ownerPool.grantEveryoneOnRoot' (RunCmd "icacls `"$dev2`" /grant *S-1-1-0:(OI)(CI)F" $pool1.cred)
     Fact 'who.ownerPool.pool2List' (RunCmd "dir /b `"$p2`"" $pool2.cred)
     Stop-Job2 $j2
     # What the rest of the system lists.
@@ -199,6 +206,7 @@ if (-not $Lite) {
     Fact 'freeze.afterKill.point' @{ exists = ($null -ne $it); attributes = "$($it.Attributes)"; reparse = (Reparse $point) }
     Fact 'freeze.afterKill.pool1Read' (RunCmd "type `"$point\seed.txt`"" $pool1.cred 10)
     Fact 'freeze.afterKill.cwdHolder' @{ alive = (-not $cwdHolder.p.HasExited) }
+    Fact 'freeze.afterKill.blockedReader' @{ ended = $reader.p.WaitForExit(15000) }
     Fact 'freeze.afterKill.runnerNewPowerShell' (RunPs 'Get-ChildItem C:\ | Measure-Object | % Count' $null 15)
     Fact 'freeze.afterKill.volumes' (RunCmd 'mountvol' $null 10)
     # Mount again at the same point while the old command still has its cwd there.
@@ -309,3 +317,4 @@ Section 'uninstall' {
   Fact 'uninstall.driverQuery' (Brief (sc.exe query WinFsp 2>&1) 300)
   Fact 'uninstall.leftDirs' @{ programFiles = (Test-Path 'C:\Program Files (x86)\WinFsp'); registry = (Test-Path 'HKLM:\SOFTWARE\WOW6432Node\WinFsp') }
 }
+exit 0
