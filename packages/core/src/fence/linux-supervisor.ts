@@ -863,7 +863,28 @@ function performOpen(lib: SupervisorLib, listener: number, id: bigint, procFd: n
   const done = (v: SuperviseVerdict): SuperviseVerdict => { try { closeSync(parentFd); } catch { /* answered */ } return v; };
   const fin = lstatFinal(lib, parentFd, name);
   if ("errno" in fin) return done(verdictErr(fin.errno)); // missing without O_CREAT lands here as ENOENT
-  if (fin.kind === "link") return done((f & O_NOFOLLOW) !== 0 ? verdictErr(40) : VERDICT_DENY); // ELOOP, or refused
+  if (fin.kind === "link") {
+    if ((f & O_NOFOLLOW) !== 0) return done(verdictErr(40)); // ELOOP
+    // The ONE link a write-open may follow: `/dev/ptmx`, which the sandbox's own `/dev` makes a link to `pts/ptmx` (bubblewrap's `--dev`). Every program that allocates a terminal opens it (tmux, script, ssh -t, a REPL
+    // under a pty); refusing it left a command no terminal. Served by the supervisor, never continued (the kernel must not re-read the pointer): the link's text must be exactly `pts/ptmx`, the name it leads to is
+    // walked from the caller's root like any other and opened WITHOUT following, and what came back must be the pseudo-terminal master device (char 5:2). It is the master of the devpts instance in the
+    // CALLER's own mount tree (that walk), which `--dev` made private to the sandbox. No create, truncate or append; anything else about the link is refused as before.
+    if (path === "/dev/ptmx" && (f & (O_CREAT | O_TRUNC | O_APPEND | O_TMPFILE)) === 0 && readLinkAt(lib, parentFd, name) === "pts/ptmx") {
+      const target = walkOne(lib, procFd, AT_FDCWD, "/dev/pts/ptmx", true);
+      if ("errno" in target) return done(verdictErr(target.errno));
+      try {
+        const t = lstatFinal(lib, target.parentFd, target.name);
+        if ("errno" in t || t.kind !== "other") return done(VERDICT_DENY);
+        const fd = Number(lib.openat(target.parentFd, bufOf(target.name), (f | O_NOFOLLOW) >>> 0, 0));
+        if (fd < 0) return done(verdictErr(errNo(lib)));
+        let isMaster = false;
+        try { const st = fstatSync(fd, { bigint: true }); const rdev = st.rdev; isMaster = st.isCharacterDevice() && ((rdev >> 8n) & 0xfffn) === 5n && (((rdev & 0xffn) | ((rdev >> 12n) & 0xfff00n)) === 2n); } catch { isMaster = false; }
+        if (!isMaster) { try { closeSync(fd); } catch { /* refused */ } return done(VERDICT_DENY); }
+        return done(injectFd(lib, listener, id, fd, (f & O_CLOEXEC) !== 0));
+      } finally { try { closeSync(target.parentFd); } catch { /* walked */ } }
+    }
+    return done(VERDICT_DENY); // refused
+  }
   // Without O_CREAT a missing final is ENOENT — never create it (an O_TMPFILE name is the exception: it names
   // the directory to create inside, and is handled below).
   if (fin.kind === "missing" && (f & O_CREAT) === 0 && (f & O_TMPFILE) === 0) return done(verdictErr(2));
