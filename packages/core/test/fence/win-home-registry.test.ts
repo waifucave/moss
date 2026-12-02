@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MOSS_HOME_ITEMS, mossHomesRegistryFile, protectHomeItemsWin, registerMossHomeWin, registryStateWin, touchesRegisteredHome, type HomeRegistryDeps } from "../../src/fence/win-home-registry";
+import { createPrivateFileSync, MOSS_HOME_ITEMS, mossHomesRegistryFile, protectHomeItemsWin, registerMossHomeWin, registryStateWin, touchesRegisteredHome, type HomeRegistryDeps } from "../../src/fence/win-home-registry";
 import { BOT_READ_DENIED } from "../../src/contracts/fence";
 
 const SID = "S-1-5-21-1-2-3-1001";
@@ -128,6 +128,26 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     expect(r.skipped.map((s) => s.path).sort()).toEqual([join(home, "run"), join(home, "secrets.enc")].sort());
     expect(r.skipped.find((s) => s.path === join(home, "run"))!.why).toContain("never followed");
     expect(r.skipped.find((s) => s.path === join(home, "secrets.enc"))!.why).toContain("hard link");
+  });
+
+  test("a file made after a start: born with its own list (made empty, locked, then renamed in); one there is left; files only when asked", () => {
+    const home = temp();
+    const { calls, deps } = icacls();
+    const f = join(home, "quarantine-log.jsonl");
+    expect(createPrivateFileSync(f, deps)).toBe(true);
+    expect(existsSync(f)).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![1]!.endsWith(".tmp")).toBe(true);
+    expect(calls[0]!.slice(2)).toEqual(["/inheritance:r", "/grant:r", `*${SID}:F`, "/L"]);
+    expect(createPrivateFileSync(f, deps)).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(createPrivateFileSync(join(home, "other.jsonl"), { ...deps, run: () => 1 })).toBe(false);
+    expect(existsSync(join(home, "other.jsonl"))).toBe(false);
+    expect(readdirSync(home).sort()).toEqual(["quarantine-log.jsonl"]);
+    mkdirSync(join(home, "credentials"));
+    const files = icacls();
+    protectHomeItemsWin(home, files.deps, { filesOnly: true });
+    expect(files.calls.map((c) => c[1])).toEqual([f]);
   });
 
   test("icacls refusing: the item is said as failed", () => {

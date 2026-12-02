@@ -56,7 +56,25 @@ export function mossHomesRegistryDirWin(): string {
 export const mossHomesRegistryFile = (dir: string): string => join(dir, "homes.json");
 
 /** What a home holds that no bot of any install may read, relative to it: the run folders and `BOT_READ_DENIED`'s names without a
- *  pattern (a pattern has no path to lock). The one list layer 1 and rule 8d's layer 3 both use. */
+ *  pattern (a pattern has no path to lock). The one list layer 1 and rule 8d's layer 3 both use.
+ *
+ *  Who reads each, and as which account, on Windows (none is a pool account's: pool accounts run only bot and coding-session
+ *  commands, `fencedSpawner`, whose fence denies every one of these):
+ *    run, remote-reads, secrets.enc, secrets.key, secrets.key.cred   the daemon (the person)
+ *    credentials                                                     the daemon's secret store (the person)
+ *    quarantine, quarantine-log.jsonl                                the engine (the person)
+ *    runtimes, sdk\.moss.json, sdk\settings.json, cache\runs,         the runtime children the daemon starts, and its own settings
+ *      sdk\cache\runs, sdk\file-history, sdk\image-prep, sdk\tasks,      code (the person)
+ *      file-history, image-prep, tasks, backups (the old layout)
+ *    plugin-data                                                     plugin hooks (`runCommand` as is, plugin-hook-spawn.ts) and
+ *                                                                    MCP servers (unfenced: `pluginFenceAvailable` is macOS's) (the person)
+ *    browser                                                         the headless browser, `Bun.spawn` by the daemon (the person)
+ *    cache\plugin-builds                                             the plugins' client builds, loaded by the person's processes
+ *  The file items made after a start: `quarantine-log.jsonl` is born with its own list (`createPrivateFileSync`), `sdk\settings.json`
+ *  and `sdk\.moss.json` are written with one by MOSS's own writer (sdk-files.ts); what the RUNTIME writes there (its own
+ *  `.moss.json` writes) is put back right after a runtime child starts for a session and when it ends (`protectHomeFilesWin`,
+ *  runtime-sdk-host.ts). RESIDUAL: a file the runtime makes anew during its session keeps its parent's list until then (layers 2
+ *  and 3 cover it meanwhile). */
 export const MOSS_HOME_ITEMS: readonly (readonly string[])[] = [["run"], ["remote-reads"], ...BOT_READ_DENIED.filter((rel) => !rel.some((x) => x.includes("*")))];
 export const mossHomeItems = (home: string): string[] => MOSS_HOME_ITEMS.map((rel) => win32.join(home, ...rel));
 /** The items layer 1 makes as folders when missing: each a folder of the current layout, never the old layout's (whose presence
@@ -169,6 +187,28 @@ export function registerMossHomeWin(dir: string, home: string, deps: HomeRegistr
   return false;
 }
 
+/** Gives an existing file its own list, the person alone, inheritance off (`/L`: a link's own entry, never its target's); false
+ *  when it can't. For a file made empty under a temporary name, before anything is written in it. */
+export function lockToPersonSync(path: string, deps: HomeRegistryDeps = {}): boolean {
+  const sid = deps.userSid === undefined ? currentUserSid() : deps.userSid;
+  if (sid === null) return false;
+  return (deps.run ?? runDisk)([icaclsOf(deps), path, "/inheritance:r", "/grant:r", `*${sid}:F`, "/L"]) === 0;
+}
+
+/** Makes `path` empty with its own list (the person alone) when it isn't there: made under a temporary name, locked, then renamed
+ *  into place (the rename keeps the list). An existing file is left as it is (an append keeps its list). False when it couldn't. */
+export function createPrivateFileSync(path: string, deps: HomeRegistryDeps = {}): boolean {
+  if ((deps.lstat ?? lstatDisk)(path) !== null) return true;
+  const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+  try {
+    closeSync(openSync(tmp, "wx"));
+    if (!lockToPersonSync(tmp, deps)) { rmSync(tmp, { force: true }); return false; }
+    if ((deps.lstat ?? lstatDisk)(path) !== null) { rmSync(tmp, { force: true }); return true; }
+    renameSync(tmp, path);
+    return true;
+  } catch { rmSync(tmp, { force: true }); return false; }
+}
+
 export interface ProtectReport {
   /** Items whose list couldn't be set. */
   readonly failed: string[];
@@ -180,7 +220,7 @@ export interface ProtectReport {
  *  the person alone (`(OI)(CI)` on a folder, so what is made in it later inherits only the person), unless it is already so; with
  *  `make`, each of its folders that is missing is made first (`MADE_FOLDERS`). Looked at by `lstat` and set with `/L`: a link is
  *  never followed, a hard-linked file never touched; both are said. */
-export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o: { make?: boolean } = {}): ProtectReport {
+export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o: { make?: boolean; filesOnly?: boolean } = {}): ProtectReport {
   const sid = deps.userSid ?? null;
   const lstat = deps.lstat ?? lstatDisk;
   const failed: string[] = [];
@@ -195,11 +235,24 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
     if (st.isSymbolicLink()) { skipped.push({ path, why: "a link (a junction or a symlink): never followed" }); continue; }
     if (st.isFile() && st.nlink > 1) { skipped.push({ path, why: `a file with ${st.nlink} names (a hard link): left alone` }); continue; }
     if (!st.isFile() && !st.isDirectory()) continue;
+    if (o.filesOnly === true && !st.isFile()) continue;
     if ((deps.ownList ?? ownListDisk)(path)) continue;
     if (sid === null) { failed.push(path); continue; }
     if ((deps.run ?? runDisk)([icaclsOf(deps), path, "/inheritance:r", "/grant:r", `*${sid}:${st.isDirectory() ? "(OI)(CI)F" : "F"}`, "/L"]) !== 0) failed.push(path);
   }
   return { failed, skipped };
+}
+
+/** The file items alone (`protectHomeItemsWin`, `filesOnly`), each said in one line when it can't be set: run right after the
+ *  engine starts a runtime child for a session and when it ends (what the runtime writes there is born with its parent's list).
+ *  Windows only; elsewhere nothing. */
+export function protectHomeFilesWin(home: string): void {
+  if (process.platform !== "win32") return;
+  try {
+    const r = protectHomeItemsWin(home, { userSid: currentUserSid() }, { filesOnly: true });
+    if (r.failed.length > 0) console.error(`[runtime] ${r.failed.join(", ")}: couldn't be given an access list of their own (the person alone)`);
+    for (const s of r.skipped) console.error(`[runtime] ${s.path} is ${s.why}: its access list is not set`);
+  } catch { /* best effort: the next start does it again */ }
 }
 
 /** Whether `path` is a home named in `homes`, inside one, or holds one (folded spellings; an unjudgeable spelling counts). */

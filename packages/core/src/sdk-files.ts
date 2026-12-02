@@ -23,6 +23,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, st
 import { randomBytes } from "node:crypto";
 import { dirname } from "node:path";
 import { advanceAuthorityRevision } from "./authority-revision";
+import { lockToPersonSync } from "./fence/win-home-registry";
 import { sdkGlobalConfigPath, sdkSettingsPath } from "./agent/paths";
 
 /** claude `Settings`, as far as the daemon reads or writes it. Every other key is preserved verbatim. */
@@ -93,12 +94,15 @@ export function writeJsonAtomic(path: string, value: unknown): void {
 }
 
 /** The same atomic write for plain text (a managed skill file, `migration/builtin-skills.ts`): the bytes of `body`, as given. */
-export function writeTextAtomic(path: string, body: string): void {
+export function writeTextAtomic(path: string, body: string, o: { privateOnWindows?: boolean } = {}): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const tmp = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   let fd: number | undefined;
   try {
     fd = openSync(tmp, "wx", 0o600);
+    // Windows: a file no bot of any install may read (`sdk\settings.json`, `sdk\.moss.json`: rule 8d's layer 1) gets its own list,
+    // the person alone, while it is still empty; the rename keeps it.
+    if (o.privateOnWindows === true && process.platform === "win32" && !lockToPersonSync(tmp)) throw new Error(`${path}: its new copy couldn't be given an access list of its own (the person alone)`);
     writeSync(fd, body);
     fsyncSync(fd);
     closeSync(fd);
@@ -119,7 +123,8 @@ function updateJsonObject<T extends Record<string, unknown>>(path: string, mutat
   // The mutator gets a deep copy: a mutator that edits in place and then throws must not have
   // changed anything a caller still holds.
   const next = mutate(structuredClone(current));
-  writeJsonAtomic(path, next);
+  // Both files this writes are `BOT_READ_DENIED` items: written with their own list on Windows.
+  writeTextAtomic(path, `${JSON.stringify(next, null, 2)}\n`, { privateOnWindows: true });
   remember(path, next);
   return next;
 }
