@@ -1796,17 +1796,6 @@ jobs:
           # (apps/desktop/src/main/xvfb-visible.ts). Set only here: no script a person runs sets it.
           MOSS_TEST_VISIBLE_ON_XVFB: "1"
 
-      # THROWAWAY (lane SF, removed before merge): the same unit four more times in this one job, each with its own folder, so one run shows five in a row.
-      - name: Repeat (throwaway) · ${{ matrix.unit }}
-        if: ${{ !cancelled() && github.ref == 'refs/heads/lane/sf-accept-offscreen' && (matrix.unit == 'surface-copy-host' || matrix.unit == 'browser-host') }}
-        env:
-          MOSS_TEST_VISIBLE_ON_XVFB: "1"
-        run: |
-          for n in 2 3 4 5; do
-            xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-linux-${{ matrix.unit }}-$n" || { echo "REPEAT $n FAILED"; exit 1; }
-            echo "REPEAT $n of 5 passed"
-          done
-
       - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         if: ${{ !cancelled() && steps.electron.outputs.cache-hit != 'true' }}
         with:
