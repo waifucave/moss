@@ -238,8 +238,56 @@ export function supportHere(os: Os, o: { linuxLauncher?: { mossMount: string; bw
   return { none: "no mount helper for Windows yet" };
 }
 
-/** This computer's support now: the one place both the manager and the bots' prompt read it. */
-export function thisComputerMountSupport(os: Os): MountSupport {
+/** THE SWITCH: whether this engine may have live folders at all, per OS. OFF in production until the coordinator turns
+ *  an OS on (Linux: the agent runtime with the deny union pinned, the production pieces in; macOS: also the per-command
+ *  write path and condition 26's pattern form). Tests turn it on for themselves only (`setMountSwitchForTest`). */
+const MOUNT_SWITCH: Readonly<Record<"linux" | "macos", boolean>> = { linux: false, macos: false };
+let switchForTest: Partial<Record<"linux" | "macos", boolean>> | undefined;
+
+/** Tests: the switch for this process (undefined: back to the production one). */
+export function setMountSwitchForTest(s: Partial<Record<"linux" | "macos", boolean>> | undefined): void {
+  switchForTest = s;
+}
+
+export function mountSwitchOn(os: Os): boolean {
+  if (os !== "linux" && os !== "macos") return false;
+  return switchForTest?.[os] ?? MOUNT_SWITCH[os];
+}
+
+/** Where the runtime's per-command launcher finds bubblewrap (agent runtime `launcherBwrapPath`: the first of its system
+ *  paths there; not exported by the runtime yet, so the same list read the same way). */
+const RUNTIME_BWRAP_PATHS = ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"] as const;
+
+export interface LauncherPairDeps {
+  /** The installed launcher (`moss-mount` beside the engine's own executable, root-owned in a deb or rpm). */
+  mossMount: string;
+  exists: (path: string) => boolean;
+  /** Whether a file and every folder above it are owned by root and writable by no one else. */
+  rootOwned: (path: string) => boolean;
+  /** `moss-mount --bwrap-paths`: the bubblewrap paths it will run (undefined: it couldn't be asked). */
+  accepted: (mossMount: string) => readonly string[] | undefined;
+}
+
+/** Linux: the launcher pair both the launcher and the runtime accept, or why there is none (for the log). */
+export function linuxLauncherPair(d: LauncherPairDeps): { mossMount: string; bwrap: string } | { why: string } {
+  if (!d.exists(d.mossMount)) return { why: "no mount launcher is installed beside the engine" };
+  if (!d.rootOwned(d.mossMount)) return { why: "the mount launcher isn't root-owned (an AppImage or a copy), so it isn't used" };
+  const bwrap = RUNTIME_BWRAP_PATHS.find((p) => d.exists(p));
+  if (bwrap === undefined) return { why: "bubblewrap isn't installed" };
+  const ok = d.accepted(d.mossMount);
+  if (ok === undefined) return { why: "the mount launcher couldn't say which bubblewrap it runs" };
+  if (!ok.includes(bwrap)) return { why: `the mount launcher doesn't run the bubblewrap the agent runtime uses (${bwrap})` };
+  return { mossMount: d.mossMount, bwrap };
+}
+
+/** This computer's support now: the one place both the manager and the bots' prompt read it. None unless the switch is
+ *  on for this OS AND what the OS's way needs is here (`linux`: the launcher pair). */
+export function thisComputerMountSupport(os: Os, o: { linux?: () => ReturnType<typeof linuxLauncherPair> } = {}): MountSupport {
+  if (!mountSwitchOn(os)) return { none: "live folders are off on this computer for now" };
+  if (os === "linux") {
+    const pair = o.linux?.();
+    return pair === undefined || "why" in pair ? { none: pair?.why ?? "no mount launcher here" } : supportHere(os, { linuxLauncher: pair });
+  }
   return supportHere(os, {});
 }
 
