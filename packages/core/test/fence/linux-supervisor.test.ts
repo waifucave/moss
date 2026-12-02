@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildHeldIndex, translateMagic, buildUserNotifFilter, foldName, lstatFinal, matchSupervised, mntIdOf, openParentDir, openProcPid, openSupervisorLib, openWrites, parentIdentity, readCString, readPathOnce, resolveBase, selfIds, splitParent, supervisorArch, supervisorSelfRefusal, targetIds, targetUmask, trapTable, type SupervisorLib } from "../../src/fence/linux-supervisor";
+import { WALK_COMPONENT_CAP, WALK_STOPPED, buildHeldIndex, translateMagic, buildUserNotifFilter, foldName, lstatFinal, matchSupervised, mntIdOf, openParentDir, openProcPid, openSupervisorLib, openWrites, parentIdentity, readCString, readPathOnce, resolveBase, selfIds, splitParent, supervisorArch, supervisorSelfRefusal, targetIds, targetUmask, trapTable, type SupervisorLib } from "../../src/fence/linux-supervisor";
 import { parseGitConfigWatched, parseGitConfigWithGit, revertWatchedGitChanges, watchedGitChanges } from "../../src/fence/git-config";
 
 describe("the supervisor's filter and decisions", () => {
@@ -170,6 +170,27 @@ linuxOnly("the supervisor's walk and identity (Linux: real fds)", () => {
     // The numbers that were wrong are no entries: 38 on x86-64 is setitimer, 382 on arm64 is 32-bit ARM's renameat2.
     expect(x64!.find((t) => t.nr === 38)).toBeUndefined();
     expect(arm!.find((t) => t.nr === 382)).toBeUndefined();
+  });
+
+  test("openParentDir: a walk of more than WALK_COMPONENT_CAP components stops with ENAMETOOLONG, and a visit that answers true stops it with WALK_STOPPED before the component is opened", () => {
+    const l = lib();
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "walk-cap-")));
+    try {
+      mkdirSync(join(root, "a", "b"), { recursive: true });
+      const fresh = () => openSync(root, "r");
+      const within = Array.from({ length: 100 }, () => "a/..").join("/");
+      const ok = openParentDir(l, fresh(), within);
+      if (!("parentFd" in ok)) throw new Error(`a short walk failed: ${JSON.stringify(ok)}`);
+      try { closeSync(ok.parentFd); } catch { /* pinned */ }
+      const long = Array.from({ length: WALK_COMPONENT_CAP / 2 + 5 }, () => "a/..").join("/");
+      expect(openParentDir(l, fresh(), long)).toEqual({ errno: 36 });
+      const seen: string[] = [];
+      expect(openParentDir(l, fresh(), "a/b", -1, (_fd, name) => { seen.push(name); return name === "b"; })).toEqual({ errno: WALK_STOPPED });
+      expect(seen).toEqual(["a", "b"]); // "b" was asked about, and never opened
+      const allowed = openParentDir(l, fresh(), "a/b", -1, (_fd, name) => { seen.push(name); return false; });
+      if (!("parentFd" in allowed)) throw new Error("an allowing visit stopped the walk");
+      try { closeSync(allowed.parentFd); } catch { /* pinned */ }
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   test("openParentDir resolves with the kernel on handles: links followed to where they land, escapes pinned, identity stable", () => {
