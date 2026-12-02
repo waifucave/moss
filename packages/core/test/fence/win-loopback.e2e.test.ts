@@ -9,7 +9,7 @@
 // Lines start `[lb]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy
 // text only, in folders of its own at the account's home, and removes them after.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -44,7 +44,7 @@ $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse('${bind}'), 0); $l.St
 Set-Content -LiteralPath ${q(portFile)} -Value $l.LocalEndpoint.Port
 $whoami = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $end = (Get-Date).AddSeconds(${seconds}); $n = 0
-while ((Get-Date) -lt $end -and $n -lt ${serve}) {
+while ((Get-Date) -lt $end -and $n -lt ${serve} -and -not (Test-Path -LiteralPath ${q(portFile + ".stop")})) {
   if (-not $l.Pending()) { Start-Sleep -Milliseconds 100; continue }
   $c = $l.AcceptTcpClient(); $r = New-Object IO.StreamReader($c.GetStream()); $w = New-Object IO.StreamWriter($c.GetStream()); $w.AutoFlush = $true
   $line = $r.ReadLine(); Add-Content -LiteralPath ${q(gotFile)} -Value "$whoami got: $line"; $w.WriteLine("ack:$line"); $c.Close(); $n++
@@ -80,8 +80,11 @@ describe.skipIf(!run)("a bot's commands reach loopback and nothing else (the sta
     }
   });
   afterAll(async () => {
+    // The servers started in the background stop when their `.stop` file is there (else they live their own seconds and keep their log open).
+    for (const b of ["lba", "lbb"]) { try { for (const f of readdirSync(scratchOf(b))) if (/^p\w*\.txt$/.test(f)) writeFileSync(join(scratchOf(b), `${f}.stop`), "x"); } catch { /* none */ } }
+    await sleep(4000);
     await windowsGrantsSettled().catch(() => {});
-    rmSync(moss, { recursive: true, force: true });
+    try { rmSync(moss, { recursive: true, force: true, maxRetries: 20, retryDelay: 1000 }); } catch (e) { console.log(`[lb] the test's own folder ${moss} couldn't be removed yet (${(e as Error).message.slice(0, 80)}): a server of its still ends on its own`); }
   });
 
   test("a server started in one command and a client in the next: the client reaches it", async () => {
@@ -207,7 +210,9 @@ describe.skipIf(!run)("a bot's commands reach loopback and nothing else (the sta
     const again = await a.ps.run({ command: `& ${q(put("lba", "cli4c.ps1", clientScript("127.0.0.1", "", "from-bot-a-again", Number(p))))}` });
     say("control: bot A's next command to its listener after B's", flat(again.text));
     expect(again.text).toContain("CONNECTED");
-    say("bot B's account reaches bot A's listener", r.text.includes("CONNECTED"), "recorded: a loopback listener is the computer's own; the filters key a connection to the account that makes it, and the listener's side has no connecting user to key on");
+    const waited = r.text.includes("another session's command holds read grants");
+    say("bot B's account reaches bot A's listener", waited ? "not asked: B's command could not start while A's background command ran (the fence's own conflict wait, 2 minutes, then refused)" : r.text.includes("CONNECTED"),
+      "the filters key a connection to the account that makes it and a loopback listener has no connecting user to key on (srt-win probe runs 46921327389 and 46922176080: another account reaches it)");
     expect(person).toBe(true);
     expect(typeof r.text).toBe("string");
   }, 1_800_000);
