@@ -56,7 +56,7 @@ const clientScript = (host: string, portFile: string, line: string, portInline?:
 $port = ${portInline === undefined ? `[int](Get-Content -LiteralPath ${q(portFile)})` : String(portInline)}
 $whoami = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 try {
-  $c = New-Object Net.Sockets.TcpClient; $t = $c.ConnectAsync('${host}', $port); if (-not $t.Wait(8000)) { throw 'timed out' }
+  $c = if ('${host}'.Contains(':')) { New-Object Net.Sockets.TcpClient([Net.Sockets.AddressFamily]::InterNetworkV6) } else { New-Object Net.Sockets.TcpClient }; $t = $c.ConnectAsync('${host}', $port); if (-not $t.Wait(8000)) { throw 'timed out' }
   $s = $c.GetStream(); $w = New-Object IO.StreamWriter($s); $w.AutoFlush = $true; $w.WriteLine('${line}')
   $r = New-Object IO.StreamReader($s); $c.ReceiveTimeout = 8000; $reply = try { $r.ReadLine() } catch { '' }; "CONNECTED as $whoami reply=$reply"
 } catch { "REFUSED as $whoami $($_.Exception.Message) $($_.Exception.InnerException.Message)" }
@@ -185,7 +185,7 @@ describe.skipIf(!run)("a bot's commands reach loopback and nothing else (the sta
   test("a bot's listener: its own next command reaches it, and so does the person's own program; another bot's account is recorded (loopback is the computer's, not an account's)", async () => {
     const a = tools.lba!, b = tools.lbb!;
     const port = join(scratchOf("lba"), "p4.txt"), got = join(scratchOf("lba"), "g4.txt");
-    const srv = put("lba", "srv4.ps1", serverScript("127.0.0.1", port, got, 3, 120));
+    const srv = put("lba", "srv4.ps1", serverScript("127.0.0.1", port, got, 5, 900)); // alive for the whole test: each command takes tens of seconds here
     await a.ps.run({ command: `& ${q(srv)}`, run_in_background: true });
     const p = await waitFor(port, 60_000);
     expect(p).not.toBeNull();
@@ -203,6 +203,10 @@ describe.skipIf(!run)("a bot's commands reach loopback and nothing else (the sta
     const r = await b.ps.run({ command: `& ${q(put("lbb", "cli4.ps1", clientScript("127.0.0.1", "", "from-bot-b", Number(p))))}` });
     const heard = await waitFor(got, 8_000);
     say("bot B's command to bot A's listener", flat(r.text), `the listener heard: ${heard === null ? "nothing" : heard.replace(/\s+/g, " ").slice(0, 200)}`);
+    // The control after it: bot A's own client reaches the SAME listener, so the listener was up when B asked.
+    const again = await a.ps.run({ command: `& ${q(put("lba", "cli4c.ps1", clientScript("127.0.0.1", "", "from-bot-a-again", Number(p))))}` });
+    say("control: bot A's next command to its listener after B's", flat(again.text));
+    expect(again.text).toContain("CONNECTED");
     say("bot B's account reaches bot A's listener", r.text.includes("CONNECTED"), "recorded: a loopback listener is the computer's own; the filters key a connection to the account that makes it, and the listener's side has no connecting user to key on");
     expect(person).toBe(true);
     expect(typeof r.text).toBe("string");

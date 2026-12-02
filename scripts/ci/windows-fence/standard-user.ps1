@@ -245,3 +245,5 @@ if ($Pass -ne "interactive") {
 if ($removeCode -ne 0) { throw "remove for the standard user exited $removeCode" }
 if ($left.Count -gt 0) { throw "forget and remove left $($left.Count) thing(s)" }
 Write-Output "a standard user: setup refused unelevated, set up by the administrator, the suite passed in Session 0, every launch failed closed in another user's session, forget and remove left nothing"
+# Every failure above is a `throw`; a stale native exit code (the last tool run) must not decide the step (run 46950791277's interactive pass printed this line and still exited 1).
+exit 0
