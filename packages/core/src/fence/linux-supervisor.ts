@@ -98,11 +98,12 @@ export function socketTrapTable(arch: string = process.arch): readonly TrapSpec[
  *  Syscall numbers with the x32 bit (>= 0x40000000) and any other architecture are refused with EPERM first:
  *  otherwise an x32 `openat` (same arch, different number) would sail past the traps. Null where there is no
  *  supervisor. */
-export function buildUserNotifFilter(arch: string = process.arch, o: { sockets?: boolean; paths?: boolean } = {}): Buffer | null {
+export function buildUserNotifFilter(arch: string = process.arch, o: { sockets?: boolean; paths?: boolean; belt?: boolean } = {}): Buffer | null {
   const full = trapTable(arch);
   if (full === null) return null;
-  // `paths: false`: only the Unix socket calls are trapped (a supervisor INSIDE another sandbox that holds paths itself, the agent runtime's).
-  const base = o.paths === false ? [] : full;
+  // `paths: false`: only the Unix socket calls are trapped (a supervisor INSIDE another sandbox that holds paths itself, the agent runtime's), and with `belt` the calls that MOVE or LINK a name
+  // too (the two-path rename and link calls), so that a socket of the person's can't be moved or linked into the command's socket folder (`sourceIsOutsideSocket`); nothing else of the path table.
+  const base = o.paths === false ? (o.belt === true ? full.filter((t) => t.kind === "mutate" && t.paths.length === 2) : []) : full;
   const traps = o.sockets === true ? [...base, ...(socketTrapTable(arch) ?? [])] : base;
   const LD = 0x20, JEQ = 0x15, JGE = 0x35, RET = 0x06;
   const ALLOW = 0x7fff0000, NOTIF = 0x7fc00000, EPERM = 0x00050001;
@@ -901,7 +902,8 @@ function performMove(lib: SupervisorLib, procFd: number, srcDirfd: number, srcPa
   // The SOURCE too, in every move: a held name, or a folder above one, is never moved away from its name (a folder moved aside takes its read-only binds with it, and a staged copy could then be put
   // at the old name). An exchange puts the source's name where the destination's was as well, so it is a destination too. The command is told, once per path, on its own stderr.
   if (heldRefuses(src.parentFd, src.name, "other")) { noteHeldMove(srcPath); return done(VERDICT_DENY); }
-  void exchange;
+  // An exchange puts the DESTINATION's file at the source's name: a socket there that lies outside the command's socket folders is moved by it as much as a source socket is.
+  if (exchange && socketRootsNow.length > 0 && sourceIsOutsideSocket(lib, dst.parentFd, dst.name)) { noteRefusal("move", `${dstPath}`); return done(VERDICT_DENY); }
   // Mountpoints can never be renamed (the kernel reports EBUSY): a final name whose mount id differs from its
   // parent's lives on another mount — including same-filesystem bind mounts, which share the parent's device
   // and a dev+ino check would miss. Detected through the supervisor's own fds; fail closed when unreadable.

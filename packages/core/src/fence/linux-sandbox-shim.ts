@@ -129,6 +129,8 @@ async function main(): Promise<number> {
   // The session's table of sockets (`socket-table.ts`): the engine's end already sent what it holds; load it before the command runs, and send each new socket down the same channel.
   const tableFd = /^\d+$/.test(env.MOSS_SOCKET_TABLE ?? "") ? Number(env.MOSS_SOCKET_TABLE) : -1;
   delete env.MOSS_SOCKET_TABLE;
+  // Both descriptors arrive through the spawn's stdio list, so neither is close-on-exec: made so here, so nothing this program starts (the worker's bubblewrap) inherits the engine's channels.
+  for (const fd of [tableFd, notesFd]) if (fd >= 0) lib.fcntl(fd, 2 /* F_SETFD */, 1 /* FD_CLOEXEC */);
   if (tableFd >= 0 && socketRoots.length > 0) { loadBoundSockets(recvAll(tableFd)); setTableChannel(tableFd); }
   const req: SupervisorRequest = { argv: [bwrap, ...args], env, seccompFd: 3, extraFds, shared, sockets: socketRoots.length > 0 };
   worker.postMessage(req);

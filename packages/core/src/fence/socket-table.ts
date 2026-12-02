@@ -26,6 +26,9 @@ const SOL_SOCKET = 1, SCM_RIGHTS = 1;
 const MSG_DONTWAIT = 0x40, MSG_CMSG_CLOEXEC = 0x40000000;
 /** A table holds at most this many handles; the oldest is dropped past it. */
 export const TABLE_MAX = 256;
+/** ALL the engine's tables together hold at most this many handles (each a descriptor of the engine's own process, against `RLIMIT_NOFILE`): past it the LEAST RECENTLY USED table is dropped whole
+ *  (its session's later commands then start with none, like a resumed one), never the table being added to. A table is "used" when a run takes it or a handle is added to it. */
+export const GLOBAL_MAX = 512;
 /** At most this many descriptors ride one message (the kernel's limit is 253). */
 const PER_MESSAGE = 64;
 
@@ -116,6 +119,10 @@ export function socketIdOf(fd: number): string | null {
 export class SessionSocketTable {
   readonly #held = new Map<string, number>();
   #ended = false;
+  /** Called after a handle is added: the registry keeps the global ceiling. */
+  onAdd: (() => void) | undefined;
+  /** When a run last took this table (the registry's counter). */
+  used = 0;
 
   get size(): number { return this.#held.size; }
   has(id: string): boolean { return this.#held.has(id); }
@@ -130,6 +137,13 @@ export class SessionSocketTable {
       closeQuiet(oldFd);
     }
     this.#held.set(id, fd);
+    this.onAdd?.();
+  }
+
+  /** Every handle closed; the table stays usable (the registry dropped it for the global ceiling). */
+  dropAll(): void {
+    for (const fd of this.#held.values()) closeQuiet(fd);
+    this.#held.clear();
   }
 
   /** The handles to send to the next command's supervisor (still ours: the kernel duplicates them). */
@@ -149,12 +163,33 @@ export class SessionSocketTable {
 /** The engine's tables, one per session and bot. */
 export class SessionSockets {
   readonly #tables = new Map<string, SessionSocketTable>();
+  #clock = 0;
+  readonly #ceiling: number;
+  constructor(ceiling: number = GLOBAL_MAX) { this.#ceiling = ceiling; }
   static key(sessionId: string, botId?: string): string { return `${sessionId}\0${botId ?? ""}`; }
   table(sessionId: string, botId?: string): SessionSocketTable {
     const k = SessionSockets.key(sessionId, botId);
     let t = this.#tables.get(k);
-    if (t === undefined) { t = new SessionSocketTable(); this.#tables.set(k, t); }
+    if (t === undefined) {
+      const made = new SessionSocketTable();
+      made.onAdd = () => this.#enforce(made);
+      this.#tables.set(k, made);
+      t = made;
+    }
+    t.used = ++this.#clock;
     return t;
+  }
+  /** The handles held by every table together. */
+  get held(): number { let n = 0; for (const t of this.#tables.values()) n += t.size; return n; }
+  /** Past the ceiling, the least recently used table other than `keep` is dropped whole, until it holds. */
+  #enforce(keep: SessionSocketTable): void {
+    keep.used = ++this.#clock;
+    while (this.held > this.#ceiling) {
+      let lru: SessionSocketTable | undefined;
+      for (const t of this.#tables.values()) if (t !== keep && t.size > 0 && (lru === undefined || t.used < lru.used)) lru = t;
+      if (lru === undefined) return;
+      lru.dropAll();
+    }
   }
   /** The session ended (stopped, failed or deleted): its tables, for every bot, end. */
   end(sessionId: string): void {

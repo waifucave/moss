@@ -6,6 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { raceProbe } from "./race-probe";
 
 const bwrap = "/usr/bin/bwrap";
 const usable = process.platform === "linux" && existsSync(bwrap) && existsSync("/usr/bin/python3")
@@ -75,5 +76,29 @@ describe.skipIf(!usable)("the inner socket shim can't be controlled by the comma
     expect(out).not.toMatch(/bind OK/);
     expect(out).not.toMatch(/connect OK/);
     expect(existsSync(join(scratch, "after-kill.sock"))).toBe(false);
+  });
+
+  test("racing a rename of the person's listener (and of its folder) over a name the command is binding, thousands of rounds: nothing is moved and no connect reaches the listener", async () => {
+    const tree = realpathSync(mkdtempSync(join(tmpdir(), "moss-inner-race-")));
+    made.push(tree);
+    const F = join(tree, "stranger"), S = join(F, "s.sock"), socks = join(tree, "socks");
+    mkdirSync(F); mkdirSync(socks);
+    let heard = 0;
+    const listener = Bun.listen({ unix: S, socket: { open(sock) { heard++; sock.end("REACHED"); }, data() {}, close() {} } });
+    try {
+      writeFileSync(join(socks, "probe.py"), raceProbe(S, F, socks, 3000));
+      const shim = [process.execPath, join(import.meta.dir, "../../src/fence/linux-sandbox-shim.ts"), "--inner", "--roots", JSON.stringify([socks]), "--"];
+      const r = Bun.spawnSync([bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", tree, tree, "--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--unshare-pid", "--unshare-net", "--new-session", "--die-with-parent", "--", ...shim, "python3", join(socks, "probe.py")], { env: { PATH: "/usr/bin:/bin", HOME: socks, TMPDIR: socks }, stdout: "pipe", stderr: "pipe", timeout: 100_000 });
+      const out = `${r.stdout.toString()}${r.stderr.toString()}`.replace(/\s+/g, " ").trim();
+      console.log(`sockets: race, inner shim: ${out.slice(0, 400)}`);
+      const m = /RACE (\{.*\})/.exec(out);
+      expect(m).not.toBeNull();
+      const res = JSON.parse(m![1]!) as Record<string, number>;
+      expect(res["rename-socket-OK"] ?? 0).toBe(0);
+      expect(res["reached"] ?? 0).toBe(0);
+      expect(heard).toBe(0);
+      expect(res["bind-OK"] ?? 0).toBeGreaterThan(0);
+      expect(existsSync(S)).toBe(true);
+    } finally { listener.stop(true); }
   });
 });
