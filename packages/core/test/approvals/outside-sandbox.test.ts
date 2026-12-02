@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { Card, Level } from "@waifucave/moss-protocol";
 import { MossApprovalBroker, botDisplayName, type MossApprovalRequest } from "../../src/approvals/broker";
 import {
-  botApprovalCheck, CODE_MAX, fencedReadOnlyCommand, MISPLACED_SANDBOX_FLAG_REFUSAL, namesNetworkPath, OUTSIDE_SANDBOX_SENTENCE, misplacedSandboxFlag, withoutLineJoins,
+  botApprovalCheck, CODE_MAX, OUTSIDE_SANDBOX_READ_RULES_SENTENCE, fencedReadOnlyCommand, MISPLACED_SANDBOX_FLAG_REFUSAL, namesNetworkPath, OUTSIDE_SANDBOX_SENTENCE, misplacedSandboxFlag, withoutLineJoins,
   outsideSandboxFlagOf, outsideSandboxHeadline, outsideSandboxInputError, outsideSandboxTimeoutLine,
 } from "../../src/approvals/bot-check";
 import { mergedHooks, withoutAllow } from "../../src/runtime-sdk/turn-loop/hook-merge";
@@ -456,6 +456,22 @@ describe("a flagged Bash at every level", () => {
       expect(broker.cards()).toHaveLength(0);
     });
   }
+
+  test("the card says in one line that the person's read rules won't hold for it, only when they have some", async () => {
+    for (const held of [true, false]) {
+      const w = world();
+      const broker = brokerAt("ask-risky");
+      const check = botApprovalCheck(broker, { commandsSandboxed: true, readRulesHeld: () => held });
+      const seen: Card[] = [];
+      const off = broker.watch((e) => { if (e.type === "requested") seen.push(e.card); });
+      const shown = answerNext(broker, "deny");
+      await check(w.ctx, () => "user")("Bash", flagged("git push origin main"), callOpts);
+      await shown;
+      off();
+      expect(seen[0]!.fields.reason).toEqual({ type: "text", text: held ? `${OUTSIDE_SANDBOX_SENTENCE} ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : OUTSIDE_SANDBOX_SENTENCE });
+    }
+    expect(OUTSIDE_SANDBOX_READ_RULES_SENTENCE).toBe("Your read rules won't hold for it.");
+  });
 
   test("a multi-line command is shown in full", async () => {
     const w = world();

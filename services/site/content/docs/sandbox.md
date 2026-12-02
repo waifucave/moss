@@ -36,6 +36,13 @@ At every level, and whatever folder you give it:
 - **Your secret places**, read or written: `~/.ssh`, `~/.gnupg`, `~/.aws` and other cloud sign-ins, `~/.netrc`, `~/.docker/config.json`, package registries' tokens, `gh`'s sign-in, and coding agents' own sign-in files.
 - **Places that would run something later**, outside the sandbox: where your system starts programs at login, shell startup files, folders on your `PATH`, and a repository's `.git/hooks`.
 
+## Your read rules
+
+Read rules you have written in your settings (`Read(...)` entries under `permissions.deny`) hold for every bot, on its file tools and its commands, and a bot that is refused says your rule did it. A command you approve to run outside the sandbox is not held to them, and its card says so.
+
+- **Searching from above.** A bot that searches a folder with Grep or Glob from above a place your rule rules out gets the hits without it.
+- **Linux.** A rule written as a pattern (`**/.env`, `*.pem`) holds for a command only inside the folders that command can write; the file tools hold it everywhere, and MOSS tells you which of your rules are held in part.
+
 ## Asking for a folder
 
 When a command needs to write somewhere its level doesn't let it, the bot asks with its **RequestAccess** tool. You get a card, *Give shell commands write access*, naming the bot, the folder and the computer. Say yes, and the bot runs the command again at once, under the wider sandbox. **Always allow** keeps that folder for that bot only.

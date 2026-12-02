@@ -413,7 +413,7 @@ class InProcessSession implements AgentSession {
     // The person's read rules, read once for this open: the runtime holds them (its managed tier, in `base`) and the prompt says so.
     const person = deps.readRules?.();
     const base = embeddedSessionOptions({ ...deps, readRules: () => person }, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
-    const rulesBlock = person === undefined || person.held.length === 0 ? "" : `\n\n${readRulesBlock(person.held.map((h) => h.rule))}`;
+    const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock([], true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock(person.held.map((h) => h.rule))}`;
     const options: Options = {
       ...base,
       systemPrompt: `${spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`}${rulesBlock}`,

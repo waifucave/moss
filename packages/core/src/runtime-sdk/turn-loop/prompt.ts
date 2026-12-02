@@ -59,6 +59,8 @@ export interface HarnessPromptInput {
   mounted?: boolean;
   /** The read rules the person wrote, as they wrote them (`Read(~/.ssh/**)`), which the session is held to. */
   readRules?: readonly string[];
+  /** The person's read rules could not be read (no good copy): the prompt says they are not followed. */
+  readRulesUnreadable?: boolean;
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -181,7 +183,14 @@ const SAFETY = [
 export const READ_RULES_LISTED = 40;
 
 /** The person's read rules, so a refusal at one is understood as theirs and not worked around. */
-export function readRulesBlock(rules: readonly string[]): string {
+export function readRulesBlock(rules: readonly string[], unreadable?: boolean): string {
+  if (unreadable === true) {
+    return [
+      "<read-rules>",
+      "The user's read rules (the permission rules in their settings file) could not be read, so they are not being followed right now, by you or by anything you start, until the file is fixed. The user has been told. If what they ask might touch a place they would have ruled out, say so and ask first.",
+      "</read-rules>",
+    ].join("\n");
+  }
   const shown = rules.slice(0, READ_RULES_LISTED).map((r) => `- ${defuseTags(r).replace(/\s+/g, " ").slice(0, 200)}`);
   return [
     "<read-rules>",
@@ -225,7 +234,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
     whoBlock(i),
     HOW_YOU_WORK,
     SAFETY,
-    ...(i.readRules !== undefined && i.readRules.length > 0 ? [readRulesBlock(i.readRules)] : []),
+    ...(i.readRulesUnreadable === true ? [readRulesBlock([], true)] : i.readRules !== undefined && i.readRules.length > 0 ? [readRulesBlock(i.readRules)] : []),
     "<bot-instructions>",
     instructions.length > 0 ? instructions : "(none)",
     "</bot-instructions>",

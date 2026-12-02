@@ -493,6 +493,9 @@ export const OUTSIDE_SANDBOX_SENTENCE = "It runs as you, with the network and ev
  *  the cloud metadata address (the escape account, srt-win patch 0003; the controller's ruling). */
 export const OUTSIDE_SANDBOX_SENTENCE_WINDOWS = "It reaches the network, and can write the folders in your home, but not MOSS's own settings or your dot-folders.";
 
+/** Added to that sentence when the person has read rules: outside the sandbox nothing holds a command to them. */
+export const OUTSIDE_SANDBOX_READ_RULES_SENTENCE = "Your read rules won't hold for it.";
+
 /** MOSS's words after the bot's name on the card for a command that leaves the sandbox (`headlineByBot`). */
 export const OUTSIDE_SANDBOX_HEADLINE_WORDS = "wants to run a command outside the sandbox";
 
@@ -573,6 +576,9 @@ export function botApprovalCheck(
     /** A bot's commands run in a sandbox drawn from this computer's fence (#356, #362: no network, writes only to the
      *  level's roots, never outside it): each is contained, so at ask for risky actions it runs without asking. */
     commandsSandboxed?: boolean;
+    /** Whether the person has read rules that bind bots (`fence/person-reads.ts`): the card of a command outside the
+     *  sandbox then says in one line that they won't hold for it (nothing outside the sandbox can be held to them). */
+    readRulesHeld?: () => boolean;
     /** A plugin's tool whose class MOSS holds to: a web search or a page fetch its manifest declares (`webSearch`,
      *  `webFetch`) on the tree the user OK'd or the build's copy, or the bundled Browser tool (its staged,
      *  digest-checked manifest). Anything else a plugin serves is judged as a tool, whatever it says of itself. */
@@ -838,7 +844,8 @@ export function botApprovalCheck(
       // The headline names the bot as the user sees it: the broker writes it from the bot side, never from here.
       req.headlineByBot = OUTSIDE_SANDBOX_HEADLINE_WORDS;
       req.fields.command = { type: "code", code: shownCode(command), language: tool === "PowerShell" ? "powershell" : "sh" };
-      req.fields.reason = { type: "text", text: process.platform === "win32" ? OUTSIDE_SANDBOX_SENTENCE_WINDOWS : OUTSIDE_SANDBOX_SENTENCE };
+      const rulesHold = opts.readRulesHeld?.() === true;
+      req.fields.reason = { type: "text", text: `${process.platform === "win32" ? OUTSIDE_SANDBOX_SENTENCE_WINDOWS : OUTSIDE_SANDBOX_SENTENCE}${rulesHold ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
       // The call's own time limit, when it carries one (validated above): one plain line MOSS builds, sealed like
       // the other card fields. When absent, no line. The bot's `description` is never shown as a fact: the bot wrote it.
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };

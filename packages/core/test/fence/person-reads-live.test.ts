@@ -5,7 +5,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { forgetToldReadRules, livePersonReads } from "../../src/fence/person-reads-live";
+import { forgetToldReadRules, livePersonReads, READ_RULES_UNREADABLE_KIND } from "../../src/fence/person-reads-live";
 import { personReadFileRefusal, personReadRules } from "../../src/fence/person-reads";
 import { harnessPrompt, HARNESS_TAG_NAMES, readRulesBlock } from "../../src/runtime-sdk/turn-loop/prompt";
 import { sdkHomeFor } from "../../src/agent/paths";
@@ -98,4 +98,58 @@ test("the prompt carries the rules, defused, capped, and only when there are som
   const base = { bot: { id: "luna", name: "Luna", instructions: "x" }, kind: "bot" as const, computer: "Studio" };
   expect(harnessPrompt({ ...base, readRules: ["Read(~/.ssh/**)"] })).toContain("Read(~/.ssh/**)");
   expect(harnessPrompt(base)).not.toContain("<read-rules>");
+});
+
+test("a settings file that can't be read and has no good copy: the person is told at once in plain words naming the file, the rules are said as not followed, and nothing else is refused", () => {
+  for (const [what, text] of [["not JSON", "{ nope"], ["empty", ""], ["a list", "[]"], ["a deny that is no list", JSON.stringify({ permissions: { deny: "Read(~/x)" } })]] as const) {
+    forgetToldReadRules();
+    const { userHome, mossHome, write } = homes();
+    write(text);
+    const told: { kind: string; text: string; where?: { file?: string } }[] = [];
+    const lines: string[] = [];
+    const read = livePersonReads({ mossHome, userHome, tell: (n) => told.push(n), log: (l) => lines.push(l) });
+    const rules = read();
+    read(); read();
+    expect([what, rules.unreadable]).toEqual([what, join(sdkHomeFor(mossHome), "settings.json")]);
+    expect(rules.held).toEqual([]);
+    expect(rules.managedSettings).toBeUndefined();
+    // Told once now (the daemon's start), naming the file, in the engine's notice words.
+    const notice = told.filter((n) => n.kind === READ_RULES_UNREADABLE_KIND);
+    expect(notice).toHaveLength(1);
+    expect(notice[0]!.text).toContain("Your read rules could not be read");
+    expect(notice[0]!.text).toContain("so bots are not following them until the file is fixed");
+    expect(notice[0]!.text).toContain(join(sdkHomeFor(mossHome), "settings.json"));
+    expect(notice[0]!.where?.file).toBe(join(sdkHomeFor(mossHome), "settings.json"));
+    expect(lines.some((l) => l.includes("NOT followed"))).toBe(true);
+    // A new start (a new process) says it again.
+    forgetToldReadRules();
+    livePersonReads({ mossHome, userHome, tell: (n) => told.push(n), log: () => {} })();
+    expect(told.filter((n) => n.kind === READ_RULES_UNREADABLE_KIND)).toHaveLength(2);
+    // Fixed: followed again, from the next open.
+    write(JSON.stringify({ permissions: { deny: ["Read(~/x/**)"] } }));
+    const fixed = read();
+    expect(fixed.unreadable).toBeUndefined();
+    expect(fixed.held).toHaveLength(1);
+    expect(fixed.signature).not.toBe(rules.signature);
+  }
+});
+
+test("a file that breaks AFTER a good read keeps the good rules in force and tells nothing of it (the rules still hold)", () => {
+  const { userHome, mossHome, write } = homes();
+  write(JSON.stringify({ permissions: { deny: ["Read(~/x/**)"] } }));
+  const told: { kind: string }[] = [];
+  const read = livePersonReads({ mossHome, userHome, tell: (n) => told.push(n), log: () => {} });
+  const good = read();
+  write("{");
+  const kept = read();
+  expect(kept.unreadable).toBeUndefined();
+  expect(kept.signature).toBe(good.signature);
+  expect(told.some((n) => n.kind === READ_RULES_UNREADABLE_KIND)).toBe(false);
+});
+
+test("the prompt of a bot says the rules are not followed when they could not be read, and lists none", () => {
+  const block = readRulesBlock([], true);
+  expect(block).toContain("could not be read, so they are not being followed");
+  const base = { bot: { id: "luna", name: "Luna", instructions: "x" }, kind: "bot" as const, computer: "Studio" };
+  expect(harnessPrompt({ ...base, readRulesUnreadable: true })).toContain("not being followed right now");
 });

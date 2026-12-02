@@ -4976,7 +4976,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // Each conversation's running background commands and monitors (the driver's count), for the link race's interim.
         const liveTasks = new Map<string, number>();
+        // The read rules the person wrote bind every bot (fence/person-reads.ts): read at each open, said to the person where one can't be held.
+        const personReads = livePersonReads({ mossHome, userHome: opts.parts?.userHome ?? homedir(), tell: (notice) => void engineNotices.add(notice) });
+        // Read once now, so a settings file that can't be read is told to the person at each start, not at the first bot's turn.
+        try { personReads(); } catch (err) { console.error(`person-reads: ${(err as Error).message}`); }
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
+          // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.
+          readRulesHeld: () => { try { return personReads().held.length > 0; } catch { return false; } },
           // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
           // and lane C's RequestAccess.
           hostTools: (ctx) => [...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])],
@@ -5104,8 +5110,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }).manager;
         return botDriverFactory({
         home: mossHome,
-        // The read rules the person wrote bind every bot (fence/person-reads.ts): read at each open, said to the person where one can't be held.
-        readRules: livePersonReads({ mossHome, userHome: opts.parts?.userHome ?? homedir(), tell: (notice) => void engineNotices.add(notice) }),
+        readRules: personReads,
         ...(mounts === undefined ? {} : { mounts }),
         spawn: (options, perCommand) => embeddedSessions.spawn(options, perCommand),
         // Lane XC: a bot shell's per-command sandbox, DORMANT: no launcher deps are given (Linux's Form A waits for the

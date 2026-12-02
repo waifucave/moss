@@ -1566,7 +1566,7 @@ export class BotSessionDriver implements SessionDriver {
       kind: ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(),
       ...(this.#d.computers === undefined ? {} : { computers: this.#d.computers() }),
       ...(this.#d.mounts?.canMount() ? { mounted: true } : {}),
-      ...(person === undefined || person.held.length === 0 ? {} : { readRules: person.held.map((h) => h.rule) }),
+      ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRules: person.held.map((h) => h.rule) }),
       mcpServers: promptServers,
     });
     this.#builtMcp = mcpFingerprint(promptServers);

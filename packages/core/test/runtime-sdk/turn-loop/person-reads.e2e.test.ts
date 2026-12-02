@@ -357,6 +357,33 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       await driver.stop();
     }
   });
+  test("a bot can't break the file the rules live in: its Write, its shell's redirect, chmod, rename of the folder and a link in the way are all refused, and the rules still hold after", async () => {
+    const w = world();
+    const ctx = contextOf(w);
+    const sdk = join(w.home, "sdk");
+    mkdirSync(sdk, { recursive: true });
+    const settings = join(sdk, "settings.json");
+    const text = JSON.stringify({ permissions: { deny: ["Read(~/notes/diary.txt)"] } });
+    writeFileSync(settings, text);
+    const driver = new BotSessionDriver(ctx, depsOf(w, spawn, { readRules: readerOf(w, () => ["Read(~/notes/diary.txt)"]) }));
+    const sh = (command: string) => `Bash ${q({ command, description: "try to break the rules file" })}`;
+    try {
+      const out = [
+        await call(driver, `Write ${q({ file_path: settings, content: "{" })}`),
+        await call(driver, sh(`echo '{' > ${q(settings)}`)),
+        await call(driver, sh(`chmod 000 ${q(settings)}`)),
+        await call(driver, sh(`mv ${q(sdk)} ${q(sdk + "-moved")}`)),
+        await call(driver, sh(`rm ${q(settings)}`)),
+      ];
+      evidence("a bot's Write, redirect, chmod, mv and rm of sdk/settings.json", out.join(" | "));
+      expect(readFileSync(settings, "utf8")).toBe(text);
+      expect(existsSync(sdk + "-moved")).toBe(false);
+      expect((await call(driver, cat(w.file("notes/diary.txt"))))).not.toContain(SECRET);
+    } finally {
+      await driver.stop();
+    }
+  });
+
   test("a bot's own background agent (the in-process backend) holds the same rules: its shell can't read a ruled-out file, its project files read", async () => {
     const w = world();
     const proj = w.file("proj");

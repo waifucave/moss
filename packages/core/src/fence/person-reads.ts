@@ -11,7 +11,7 @@
 // door that makes them the person's and not MOSS's: the runtime then (1) refuses the file tools by its own rule check
 // (the file's identity too, a link or a second name for a literal rule), (2) turns each rule into a read deny of the
 // shell's sandbox, the same mapping a coding session's rules get (`ruleSandboxPathsFor`), and (3) keeps them as the
-// session's FLOOR (`clover.sandbox.personFloor`): no allow MOSS draws (`allowRead`, a mount point, a scratch folder) and
+// session's person floor (the runtime's own, kept across host allows): no allow MOSS draws (`allowRead`, a mount point, a scratch folder) and
 // no per-command answer re-opens a place inside one. A deny written into the bot's own sandbox instead (`withSecretReads`)
 // would be MOSS's, and MOSS's own allows could re-open it.
 //
@@ -71,6 +71,9 @@ export interface PersonReadRules {
   managedSettings: { permissions: { deny: string[] } } | undefined;
   /** Changes when the held rules change (a running session reopens on it). */
   signature: string;
+  /** Set when the file the rules live in could not be read and no earlier good copy is held: the rules are NOT being
+   *  followed (the person is told, and so is the bot). The file's path. */
+  unreadable?: string;
 }
 
 /** The most rules read from one list, and the longest one: past them a rule is said as not held (a file of ten thousand
