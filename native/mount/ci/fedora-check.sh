@@ -1,5 +1,6 @@
 #!/bin/bash
-# CI only, inside a Fedora VM (fs-mount-helper.yml's fedora-vm job), as an ordinary user with no sudo: does the mount
+# CI only, inside a Fedora VM (fedora-mount.yml), as an ordinary user with no sudo (so not ci-only.sh's guard: the VM has
+# no CI variables, and this script changes nothing on any machine): does the mount
 # launcher, installed root-owned where the rpm puts it, make its namespace and mount under Fedora's default SELinux
 # policy (enforcing)? Prints "[fedora] key=value" lines; the AVC denials logged meanwhile are read by the job.
 #   fedora-check.sh <installed moss-mount> <mini-holder.py>
