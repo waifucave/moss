@@ -201,6 +201,17 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: bubblewrap
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
+      # The guard every sudo script here sources (native/mount/ci/ci-only.sh): with GITHUB_ACTIONS unset on purpose,
+      # each refuses at once with its one line and exit 2, before it builds or changes anything.
+      - name: the CI-only guard refuses outside a runner
+        run: |
+          set -u
+          for s in install-for-tests.sh bwrap-paths-check.sh installed-check.sh linux-e2e.sh aa-loaded.sh; do
+            rc=0; out="$(env -u GITHUB_ACTIONS bash "native/mount/ci/$s" /nonexistent 2>&1)" || rc=$?
+            echo "$s: rc=$rc: $out"
+            [ "$rc" = 2 ] && [ "$out" = "$s: refused: it changes the machine with sudo, so it runs only on a GitHub Actions Linux runner (CI=true, GITHUB_ACTIONS=true, Linux)" ] || { echo "::error::$s did not refuse outside a runner"; exit 1; }
+          done
+          test ! -e /usr/libexec/moss-test-mount/moss-mount
       - name: install-for-tests.sh, twice
         run: |
           set -e

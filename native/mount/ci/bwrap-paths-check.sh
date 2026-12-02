@@ -4,6 +4,7 @@
 # made with sudo and put back on exit; the launcher itself always runs as the runner's own ordinary user.
 #   bwrap-paths-check.sh <installed moss-mount>
 set -u
+. "$(dirname "$0")/ci-only.sh"
 MM="$1"
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"; mkdir -p "$work/home/Mini"
