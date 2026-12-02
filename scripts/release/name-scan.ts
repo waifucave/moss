@@ -634,6 +634,24 @@ export function attachWithRetry(attach: () => { ok: boolean; why: string }, wait
   return { ...r, tries };
 }
 
+/** What holds the disk-image service, for the log when an attach is still refused after its retries: `hdiutil info` (the images attached, by image path
+ *  and mount point: this run's own temp folders and whatever else the machine has attached), and the disk-image processes by NAME and AGE only
+ *  (`ps` `comm` and `etime`: never their arguments or environment). Pure over the two texts so the shape is tested without a Mac. */
+export function diskImageState(info: string, ps: string): string {
+  const infoLines = info.split("\n").map((l) => l.trimEnd()).filter((l) => l !== "").slice(0, 60).map((l) => `  ${l.slice(0, 200)}`);
+  const procs = ps.split("\n").flatMap((l) => {
+    const m = l.trim().match(/^(\d+)\s+(\S+)\s+(.+)$/);
+    const name = m?.[3]?.trim().split("/").pop() ?? "";
+    return m !== null && /^(diskimages-help(?:er)?|hdiutil|diskarbitrationd)/.test(name) ? [`  ${name} (pid ${m[1]}, running ${m[2]})`] : [];
+  });
+  return ["hdiutil info:", ...(infoLines.length > 0 ? infoLines : ["  (nothing)"]), "disk-image processes:", ...(procs.length > 0 ? procs : ["  (none)"])].join("\n");
+}
+
+function readDiskImageState(): string {
+  const run = (cmd: string, args: string[]): string => String(spawnSync(cmd, args, { encoding: "utf8", timeout: 20_000 }).stdout ?? "");
+  return diskImageState(run("hdiutil", ["info"]), run("ps", ["-axo", "pid=,etime=,comm="]));
+}
+
 export function nameScan(assets: readonly string[], apps: readonly string[], options: NameScanOptions = process.env.HOME): { problems: string[]; read: number; accepted: string[] } {
   const o = typeof options === "object" ? options : { home: options };
   const guard = o.guard ?? (o.home === process.env.HOME ? nameGuardPath() : guardPath(o.home));
@@ -700,6 +718,7 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
           // The disk-image service answers "Resource temporarily unavailable" (or busy) while it serves another mount: that is the runner's
           // service for a moment, not this image, so the attach is asked again after a short wait (1, 2, 4, 8 s). Any other refusal is said at once.
           const attached = attachWithRetry(() => shWhy(["hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", into, file]));
+          if (!attached.ok && ATTACH_BUSY.test(attached.why)) console.error(`the identity scan's attach of ${basename(file)} was refused after ${attached.tries} tries; the disk-image service holds:\n${readDiskImageState()}`);
           if (!attached.ok) { openFailure = `${attached.why}; ${attached.tries} ${attached.tries === 1 ? "try" : "tries"}`; return false; }
           if (attached.tries > 1) console.error(`the identity scan attached ${basename(file)} on try ${attached.tries} (the disk-image service was busy)`);
           dmgRoots.add(into);
