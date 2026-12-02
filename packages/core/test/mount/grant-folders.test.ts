@@ -17,6 +17,38 @@ describe("the paths a command names", () => {
     expect(m.has("Nobody")).toBe(false);
   });
 
+  test("a leading literal `cd` moves the base later relative paths resolve against", async () => {
+    // `cd home/Studio/proj && touch a b`: against the working folder, never `cd`'s word or the command's.
+    const m = namedPaths("cd home/Studio/proj && touch a b", o);
+    expect(m.get("Studio")).toEqual(["home/Studio/proj/touch", "home/Studio/proj/a", "home/Studio/proj/b"]);
+    expect(await grantFolders("Studio", m.get("Studio")!, isFolder)).toEqual(["home/Studio/proj"]);
+    // Chained: each `cd` from where the last one left it.
+    const chained = namedPaths("cd home/Studio && cd proj && rm -f c", o);
+    expect(await grantFolders("Studio", chained.get("Studio")!, isFolder)).toEqual(["home/Studio/proj"]);
+    // `cd a && cd b && rm c`: the base is scratch/a/b, not a live folder: nothing named there.
+    expect(namedPaths("cd a && cd b && rm c home/Studio/x", o).size).toBe(0);
+    // `;`, a newline, `pushd`, the absolute live folder: followed too; a later absolute path is read as written.
+    expect(namedPaths("cd /m/scratch/luna/home/Laptop/docs; touch n", o).get("Laptop")).toEqual(["home/Laptop/docs/touch", "home/Laptop/docs/n"]);
+    expect(namedPaths("pushd home/Studio/a\ntouch y /m/scratch/luna/home/Studio/b/z", o).get("Studio")).toEqual(["home/Studio/a/touch", "home/Studio/a/y", "home/Studio/b/z"]);
+    // `cd` to a folder outside the live folder: a relative `home/…` then stands for a path under that folder.
+    expect(namedPaths("cd /tmp && touch home/Studio/x", o).size).toBe(0);
+  });
+
+  test("a `cd` it can't follow: no grant for anything in the command", () => {
+    for (const c of [
+      "(cd home/Studio/x; touch y)",
+      'cd "$DIR" && touch home/Studio/proj/y',
+      "cd ~/w && touch home/Studio/proj/y",
+      "cd home/Studio/* && touch y",
+      "cd home/Studio/proj/.. && touch y",
+      "cd home/Studio/proj || exit 1; touch y",
+      "test -d x && cd home/Studio/proj && touch y",
+      "touch home/Studio/proj/y && cd home/Studio/a && touch z",
+      "cd - && touch home/Studio/proj/y",
+      "if true; then cd home/Studio/proj; fi; touch y",
+    ]) expect(namedPaths(c, o).size).toBe(0);
+  });
+
   test("a computer's name in another case: matched where the volume folds case, kept as the tree spells it", () => {
     expect(namedPaths("touch home/studio/proj/x", { ...o, os: "macos" }).get("Studio")).toEqual(["home/Studio/proj/x"]);
     expect(namedPaths("touch home/studio/proj/x", o).size).toBe(0);
