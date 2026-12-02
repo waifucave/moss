@@ -267,6 +267,15 @@ function compile(rules: PersonReadRules, o: { userHome: string; os: Os }): Compi
   return out;
 }
 
+/** A path as a pattern rule's regex is tested against it: as is, and on Windows (where the patterns are spelled with forward
+ *  slashes, a drive's `C:/…` or a root's `/…`) in that spelling with and without the leading slash. Every place a pattern is
+ *  tested against a path found by listing goes through this one function. */
+function patternForms(path: string, os: Os): string[] {
+  if (os !== "windows") return [path];
+  const fwd = path.replace(/\\/g, "/");
+  return [fwd, `/${fwd.replace(/^\/+/, "")}`];
+}
+
 export interface PersonReadJudgeOptions {
   userHome: string;
   /** One request's memo of the rules' own files' identities (see `RuleIdentMemo`). */
@@ -294,7 +303,7 @@ export function personReadDenied(path: string, rules: PersonReadRules | undefine
     for (const p of c.places) if (p.at.some((at) => reachesInside(form, at, os))) return p.rule;
     // Windows: the patterns were spelled with forward slashes (a drive's `C:/…` or a root's `/…`), so the path is tried in that
     // spelling, with and without the leading slash.
-    const asked = os === "windows" ? [form.replace(/\\/g, "/"), `/${form.replace(/\\/g, "/").replace(/^\/+/, "")}`] : [form];
+    const asked = patternForms(form, os);
     for (const p of c.patterns) {
       if (p.regex === undefined) return p.rule;
       if (asked.some((a) => p.regex!.test(a))) return p.rule;
@@ -336,7 +345,8 @@ export function personReadDeniedMoving(path: string, rules: PersonReadRules | un
     for (const e of names) {
       if (++seen > MOVE_WALK_MAX) return `${c.patterns[0]!.rule} (too many files to check before moving)`;
       const full = join(dir, e.name);
-      for (const p of c.patterns) if (p.regex === undefined || p.regex.test(full)) return p.rule;
+      const asked = patternForms(full, os);
+      for (const p of c.patterns) if (p.regex === undefined || asked.some((a) => p.regex!.test(a))) return p.rule;
       if (e.isDirectory() && !e.isSymbolicLink()) pending.push(full);
     }
   }

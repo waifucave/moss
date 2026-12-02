@@ -70,6 +70,12 @@ describe("another computer's bot", () => {
     const dir = await studio.node.tools.run("Bash", { command: "cp -r home/Laptop/notes home/Studio/notes-copy" }, { session: "s_alpha", sessionKind: "bot", bot: "alpha", callId: "cp2", cwd: "home/Studio", here: JUDGED });
     expect(dir.isError).toBe(true);
     expect(existsSync(join(studio.home, "notes-copy", "diary.txt"))).toBe(false);
+    // A folder holding a file a PATTERN rule names (`.env` under `**/.env`): refused whole, on every system (the pattern is tested
+    // against the paths the walk finds, whatever their separators).
+    const pat = await studio.node.tools.run("Bash", { command: "cp -r home/Laptop/open home/Studio/open-copy" }, { session: "s_alpha", sessionKind: "bot", bot: "alpha", callId: "cp2b", cwd: "home/Studio", here: JUDGED });
+    evidence("cp -r of a folder holding a file a pattern rule names", JSON.stringify(pat.output));
+    expect(pat.isError).toBe(true);
+    expect(existsSync(join(studio.home, "open-copy", ".env"))).toBe(false);
     // The control: an open file copies.
     const ok = await studio.node.tools.run("Bash", { command: "cp home/Laptop/open/b.txt home/Studio/b.txt" }, { session: "s_alpha", sessionKind: "bot", bot: "alpha", callId: "cp3", cwd: "home/Studio", here: JUDGED });
     expect(ok.isError).toBe(false);
@@ -126,18 +132,27 @@ describe("a rename is judged as a read of its source", () => {
 });
 
 describe("a search over many files reads the rules once and looks at a rule's file once", () => {
-  test("five hundred hits: the rule's own file is looked at once, not once per file", async () => {
+  test("the rule's own file is looked at a fixed number of times for a request, however many files the search sees", async () => {
     const { studio, laptop } = await two(() => ["Read(~/notes/diary.txt)"]);
-    mkdirSync(join(laptop.home, "many"), { recursive: true });
-    for (let i = 0; i < 500; i++) writeFileSync(join(laptop.home, "many", `f${i}.txt`), "needle\n");
-    const before = judgeStats.stats;
-    const hits = await studio.node.tree.grep("needle", { path: "home/Laptop/many", as: BOT, here: JUDGED });
-    expect(hits.length).toBeGreaterThan(450);
-    const looked = judgeStats.stats - before;
-    evidence("500 files grepped: looks at the rule's file", String(looked));
-    // A property of the request, not of the runner's speed: the one rule's file, looked at once.
-    expect(looked).toBe(1);
-  }, 30_000);
+    for (const [dir, n] of [["few", 20], ["many", 500]] as const) {
+      mkdirSync(join(laptop.home, dir), { recursive: true });
+      for (let i = 0; i < n; i++) writeFileSync(join(laptop.home, dir, `f${i}.txt`), "needle\n");
+    }
+    const count = async (dir: string) => {
+      const before = judgeStats.stats;
+      const hits = await studio.node.tree.grep("needle", { path: `home/Laptop/${dir}`, as: BOT, here: JUDGED });
+      return { hits: hits.length, looked: judgeStats.stats - before };
+    };
+    const few = await count("few");
+    const many = await count("many");
+    evidence("rule's file looked at: 20 files, 500 files", `${few.looked}, ${many.looked}`);
+    expect(few.hits).toBe(20);
+    expect(many.hits).toBe(500);
+    // A property of the request, not of the number of files or the runner's speed: the same for both, and at most the rule
+    // place's spellings (as written, and as it really is).
+    expect(many.looked).toBe(few.looked);
+    expect(many.looked).toBeLessThanOrEqual(2);
+  }, 60_000);
 });
 
 describe("this computer's own bot through the tree", () => {
