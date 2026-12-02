@@ -914,6 +914,10 @@ export class BotSessionDriver implements SessionDriver {
     };
   }
 
+  /** Runtimes being closed now (`#closeIncarnation`): a turn's start the runtime reaches meanwhile (it was still
+   *  starting when the close began) is not held, so the close never waits out its grace for it. */
+  #closing = 0;
+
   #releasePromptHolds(why: "interrupt" | "closing"): void {
     for (const h of this.#promptHolds) {
       h.why ??= why;
@@ -952,9 +956,11 @@ export class BotSessionDriver implements SessionDriver {
           : { now: () => ctx.mayAct(), when: (sig: AbortSignal) => ctx.whenMayAct(sig) };
         if (may.now()) return {};
         const hold: { release: AbortController; why?: "interrupt" | "closing" } = { release: new AbortController() };
+        // A close already under way let go of every hold it found: one made after it is let go at once too.
+        if (this.#closing > 0) hold.why = "closing";
         this.#promptHolds.add(hold);
         try {
-          await may.when(AbortSignal.any([signal, hold.release.signal]));
+          if (hold.why === undefined) await may.when(AbortSignal.any([signal, hold.release.signal]));
         } catch {
           // let go, timed out, or the lease went elsewhere: decided below
         } finally {
@@ -1918,6 +1924,15 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   async #closeIncarnation(inc: Incarnation): Promise<void> {
+    this.#closing++;
+    try {
+      await this.#closeIncarnationNow(inc);
+    } finally {
+      this.#closing--;
+    }
+  }
+
+  async #closeIncarnationNow(inc: Incarnation): Promise<void> {
     this.#releasePromptHolds("closing");
     if (inc.taskWatch !== undefined) clearInterval(inc.taskWatch);
     inc.taskWatch = undefined;
