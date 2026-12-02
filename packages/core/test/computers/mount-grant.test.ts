@@ -93,6 +93,11 @@ describe("a mount's write grant, settled once on the holder", () => {
     expect(w.phone.shown.length).toBe(1);
     expect(await code(holder.grant(["home/Beta/Projects/app", "home/Beta/Projects/app"], "make", call))).toBe("invalid:");
     expect(await code(holder.grant(["home/Beta/Projects", "home/Beta/Projects/app"], "make", call))).toBe("invalid:");
+    // Judged on the folders themselves: a link to one of them is the same folder; another case is too where the volume
+    // folds case.
+    symlinkSync(join(w.beta.home, "Projects", "app"), join(w.beta.home, "Projects", "alias"));
+    expect(await code(holder.grant(["home/Beta/Projects/app", "home/Beta/Projects/alias"], "make", call))).toBe("invalid:");
+    if (process.platform === "darwin") expect(await code(holder.grant(["home/Beta/Projects/app", "home/Beta/Projects/APP"], "make", call))).toBe("invalid:");
   });
 
   test("the grant is the caller's own: another session's request, and one after tree.ungrant, are refused", async () => {

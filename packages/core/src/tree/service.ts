@@ -27,6 +27,7 @@ import { TREE_IO_MAX, type HolderCall, type LocalHolder } from "./holder";
 import type { TreeChangedNotice } from "./remote";
 import { judgePeer, needsAnswer, type PeerPass, type PeerReviewer } from "./judge";
 import { fencedReadOnlyCommand } from "../approvals/bot-check";
+import { pathKey } from "../fence/fold";
 import type { PeerFolderDecision, PeerPassBy } from "../fence/peer-floor";
 import { checkActFence, type ActFence } from "./fencing";
 
@@ -376,14 +377,18 @@ export class TreeService {
     if (call.as.kind !== "peer" || call.as.sessionId === undefined || p.session === undefined) throw new ContractError("invalid", "a write grant is for one session's command");
     if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
     if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
-    if (new Set(p.folders).size !== p.folders.length || p.folders.some((a) => p.folders.some((b) => a !== b && a.startsWith(`${b}/`)))) {
-      throw new ContractError("invalid", "a grant's folders repeat or one is inside another");
-    }
     const tools = this.#o.tools;
     if (tools?.peerFolder === undefined) throw new ContractError("refused", "this computer gives no write grants to other computers' commands");
     const holder = this.#o.holder.name;
     const reals: string[] = [];
     for (const folder of p.folders) reals.push(await this.#o.holder.realFolder(folder, call));
+    // Repeated or nested, judged on the folders themselves: their real paths (a link resolved), compared as this disk
+    // compares names (`Proj` is `proj` where the volume folds case).
+    const keys = reals.map((r) => pathKey(r, this.#o.holder.os));
+    const sep = this.#o.holder.os === "windows" ? "\\" : "/";
+    if (new Set(keys).size !== keys.length || keys.some((a) => keys.some((b) => a !== b && a.startsWith(b.endsWith(sep) ? b : `${b}${sep}`)))) {
+      throw new ContractError("invalid", "a grant's folders repeat or one is inside another");
+    }
     if (fencedReadOnlyCommand("Bash", { command: p.command })) {
       throw new ContractError("refused", "a read-only command needs no write grant", { reason: "read_only" });
     }
