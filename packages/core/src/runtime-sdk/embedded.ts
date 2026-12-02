@@ -155,7 +155,7 @@ export interface EmbeddedSessionHost {
    * `kill()` aborts (process groups first, then the turn, then the engine unwinds) and ends stdin;
    * `terminate()` follows after a grace; `exited` settles when the Worker closes; `pid` is `null`.
    */
-  spawn(options: SpawnRuntimeOptions): SpawnedRuntimeProcess;
+  spawn(options: SpawnRuntimeOptions, perCommand?: EmbeddedPerCommand): SpawnedRuntimeProcess;
   /** True only for a versioned SDK contract covering both file tools and context readers. */
   supportsProtectedPaths?(): boolean;
   /** Trusted host control: acknowledge subsequent file checks; false means context remains uncovered. */
@@ -313,6 +313,10 @@ export function installedEmbeddedProtectionCapability(): EmbeddedProtectionCapab
 type ProtectedWorker = EmbeddedWorkerProcess & { updateHostCodeProtection?(policy: EmbeddedHostPathProtection): Promise<number> };
 type ProtectedWorkerOptions = SpawnEmbeddedWorkerOptions & { hostCodeProtection?: EmbeddedHostPathProtection };
 
+/** A session's per-command sandbox (agent runtime 0.0.99's `sandboxFor` across the embedded Worker): the whole settings
+ *  for one shell spawn, asked of the host before it, and the hook that runs once its spawn is over. */
+export type EmbeddedPerCommand = Pick<SpawnEmbeddedWorkerOptions, "sandboxFor" | "sandboxForEnded" | "sandboxForTimeoutMs">;
+
 
 export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): EmbeddedSessionHost {
   const log = deps.log ?? ((): void => {});
@@ -405,7 +409,7 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
       throw new EmbeddedRuntimeUnavailable("protected Cowork storage requires complete embedded file/context policy coverage; this embedded host is unavailable");
     }
   };
-  const workerProcess = (options: SpawnRuntimeOptions): EmbeddedWorkerProcess => {
+  const workerProcess = (options: SpawnRuntimeOptions, perCommand?: EmbeddedPerCommand): EmbeddedWorkerProcess => {
     assertUnprotectedSpawn(options);
     const sessionId = sessionIdOf(options.args);
     const worker = ++spawned;
@@ -432,6 +436,11 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
       killGraceMs: deps.killGraceMs ?? EMBEDDED_KILL_GRACE_MS,
       ...(startAfter !== undefined ? { startAfter } : {}),
       ...(policy ? { hostCodeProtection: policy } : {}),
+      // The session's per-command sandbox (lane XC's mounts; agent runtime 0.0.99 across the Worker): its callback, and
+      // its end hook, run here in the host.
+      ...(perCommand?.sandboxFor !== undefined ? { sandboxFor: perCommand.sandboxFor } : {}),
+      ...(perCommand?.sandboxForEnded !== undefined ? { sandboxForEnded: perCommand.sandboxForEnded } : {}),
+      ...(perCommand?.sandboxForTimeoutMs !== undefined ? { sandboxForTimeoutMs: perCommand.sandboxForTimeoutMs } : {}),
     };
     const proc = (deps.spawnWorker ?? spawnEmbeddedWorker)(prepared);
     live.set(proc, sessionId);
@@ -483,13 +492,13 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   return {
     supportsProtectedPaths: () => contextProtection,
     refreshProtectedPaths,
-    spawn(options: SpawnRuntimeOptions): SpawnedRuntimeProcess {
+    spawn(options: SpawnRuntimeOptions, perCommand?: EmbeddedPerCommand): SpawnedRuntimeProcess {
       if (shuttingDown !== undefined) {
         // `create.ts`'s `trackQuery` already aborts a session started during shutdown; this is the
         // belt for the spawn itself, which would otherwise start a Worker nobody will ever end.
         throw new EmbeddedRuntimeUnavailable("the daemon is shutting down; no embedded session can start");
       }
-      return workerProcess(options);
+      return workerProcess(options, perCommand);
     },
     live(): string[] {
       return [...live.values()];

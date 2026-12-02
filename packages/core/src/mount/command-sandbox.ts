@@ -17,7 +17,7 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Os } from "@waifucave/moss-protocol";
 import { formALink, type FdOps, type FormALink, type LauncherStage } from "./form-a";
 import type { MountRequests } from "./link";
-import type { MountManager } from "./manager";
+import type { MountManager, MountSupport } from "./manager";
 
 /** What the runtime passes the callback (all of it untrusted). */
 export interface CommandCall {
@@ -96,5 +96,24 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     end(reason: string): void { for (const l of links) l.end(reason); links.clear(); },
     /** Open links (tests). */
     get open(): number { return links.size; },
+  };
+}
+
+/**
+ * Whether a bot session's shell gets the per-command sandbox at all (`BotDriverDeps.commandSandbox`), read when its
+ * runtime opens. NONE, so the runtime keeps the session's own settings for every command, unless ALL of these hold:
+ *   * not macOS: an answer there could add nothing (writes through a live folder need the runtime to re-open a write
+ *     inside a plain deny, `allowWriteWithin`, condition 25), and
+ *   * this computer's mount support is per command (Linux's launcher), and the launcher's deps are given.
+ * And until the agent runtime keeps the person's own denies under an answer (0.0.98 to 0.0.100 take an answer WHOLE, so
+ * it would drop the person's settings-file denies, their permission-rule denies and the managed policy for that
+ * command), the daemon gives no deps on any OS: DORMANT. Nothing here mounts anything on any OS yet.
+ */
+export function commandSandboxHook(o: { os: Os; support: () => MountSupport; deps?: CommandSandboxDeps }) {
+  return (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig): ReturnType<typeof commandSandboxFor> | undefined => {
+    if (o.os === "macos" || o.deps === undefined || o.deps.linux === undefined) return undefined;
+    const s = o.support();
+    if (!("scope" in s) || s.scope !== "command") return undefined;
+    return commandSandboxFor(o.deps, session, base);
   };
 }

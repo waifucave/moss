@@ -40,6 +40,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
+import type { EmbeddedPerCommand } from "../embedded";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
@@ -245,8 +246,14 @@ export interface BotDriverDeps {
   /** The MOSS home: this driver's state; the runtime's own home (`MOSS_HOME`) and its transcripts are its store home under it (`storeHomeFor`). */
   home: string;
   profile?: string;
-  /** The embedded runtime's spawn hook (`createEmbeddedSessionHost().spawn`). */
-  spawn: SpawnClaudeCodeProcess;
+  /** The embedded runtime's spawn hook (`createEmbeddedSessionHost().spawn`), with the session's per-command sandbox
+   *  when it has one. */
+  spawn: (options: Parameters<SpawnClaudeCodeProcess>[0], perCommand?: EmbeddedPerCommand) => ReturnType<SpawnClaudeCodeProcess>;
+  /** Lane XC: the per-command sandbox of a bot's own session's shell (`mount/command-sandbox.ts`), or undefined when
+   *  this computer hands no command a mount (macOS until the runtime can re-open a write inside a plain deny; any OS
+   *  with no per-command mount support). `base` is the session's settings as its runtime has them; the answer is drawn
+   *  after this call's PreToolUse (`mounts.before`). */
+  commandSandbox?: (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) => { sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>; end(reason: string): void } | undefined;
   /** macOS: the process holder (`EmbeddedSessionDeps.processHolder`); default, the one beside the daemon. */
   processHolder?: string;
   /** Test seam: the agent SDK's `query`. */
@@ -738,6 +745,14 @@ export class BotSessionDriver implements SessionDriver {
    *  is one turn: what a turn runs, a message folded into it mid-turn included, runs under the sandbox read at the
    *  turn's start; a change made during a turn reaches the next. */
   #builtSandbox: string | undefined;
+  /** The open runtime's per-command sandbox (lane XC), ended with it. */
+  #commandSandbox: { end(reason: string): void } | undefined;
+
+  #endCommandSandbox(reason: string): void {
+    const c = this.#commandSandbox;
+    this.#commandSandbox = undefined;
+    c?.end(reason);
+  }
   /** The MCP servers the open runtime was given, by name: the agent SDK takes `mcpServers` only when a runtime opens,
    *  so a server a plugin adds (an install, an enable) or takes away since reopens it at the next turn start
    *  (`#serversChanged`). A server whose tools change keeps the runtime and is told in the turn (`mcpChangesSince`). */
@@ -1532,8 +1547,26 @@ export class BotSessionDriver implements SessionDriver {
     this.#builtInstructions = bot.instructions;
     this.#instructionsHeldSaid = undefined;
     const base = embeddedSessionOptions(this.#d, { model: bot.model, ...(bot.effort === undefined ? {} : { effort: bot.effort }), cwd });
+    // The host's sandbox, or the runtime's default floor, with the bot's own floor over it (`botSandbox`: `BOT_SANDBOX`
+    // last, the file tools held to the write roots): nothing a host asks for turns it off. A command of a bot's own
+    // conversation with the user present may leave it when the person approves it on its own card
+    // (`BOT_CONVERSATION_SANDBOX`, set after `botSandbox()`): the runtime then honors the call's flag, and every such
+    // call was already forced to the check by the PreToolUse hook above. Anything else (a side thread, a subagent,
+    // the coding agent) keeps `BOT_SANDBOX`: its commands never leave it, and a call asking to is refused by its
+    // approval check. Their commands never get launchd to start what the pause can't stop (F8). The user's secret
+    // places and the MOSS home's key places are read-denied in it whatever the host gives (`withSecretReads`,
+    // `withBotKeyReads`): Read, Grep, Glob and the shell all meet them.
+    const runtimeSandbox = this.#ctx.kind === "bot"
+      ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
+      : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome());
+    // Lane XC: the shell's per-command sandbox, where this computer hands a command its mounts (dormant until then: the
+    // daemon gives none). Each answer starts from a fresh copy of these settings (the runtime ends each by its object).
+    this.#endCommandSandbox("the runtime reopened");
+    const perCommand = this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch }, () => structuredClone(runtimeSandbox) as SandboxSettingsConfig);
+    this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,
+      ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor }) } : {}),
       systemPrompt,
       tools: [...BOT_BUILTIN_TOOLS],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
@@ -1553,18 +1586,8 @@ export class BotSessionDriver implements SessionDriver {
       // runtime state and deleted with it, never copied into the engine log (the deletion lane, item 6).
       stderr: runtimeStderrSink({ home: this.#d.home, sessionId: ctx.sessionId, log: this.#log }),
       additionalDirectories: [ctx.paths.root],
-      // The host's sandbox, or the runtime's default floor, with the bot's own floor over it (`botSandbox`: `BOT_SANDBOX`
-      // last, the file tools held to the write roots): nothing a host asks for turns it off. A command of a bot's own
-      // conversation with the user present may leave it when the person approves it on its own card
-      // (`BOT_CONVERSATION_SANDBOX`, set after `botSandbox()`): the runtime then honors the call's flag, and every such
-      // call was already forced to the check by the PreToolUse hook above. Anything else (a side thread, a subagent,
-      // the coding agent) keeps `BOT_SANDBOX`: its commands never leave it, and a call asking to is refused by its
-      // approval check. Their commands never get launchd to start what the pause can't stop (F8). The user's secret
-      // places and the MOSS home's key places are read-denied in it whatever the host gives (`withSecretReads`,
-      // `withBotKeyReads`): Read, Grep, Glob and the shell all meet them.
-      sandbox: this.#ctx.kind === "bot"
-        ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
-        : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()),
+      // The session's sandbox (`runtimeSandbox` above).
+      sandbox: runtimeSandbox,
       // Agent runtime 0.0.95: the host's own sandbox (its `allowRead`, the session's folder of copies, counts).
       sandboxFromHost: true,
       // Every notification the runtime delivers, a completion or a Monitor event folded into a running turn included,
@@ -2182,7 +2205,7 @@ export class BotSessionDriver implements SessionDriver {
     if (inc !== undefined) await this.#closeIncarnation(inc);
     await this.#sweepCopies(true);
     const session = this.#ctx.sessionId;
-    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#d.mounts?.close(session), () => this.#d.mountWrites?.dropSession(session)]) {
+    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#endCommandSandbox("the session ended"), () => this.#d.mounts?.close(session), () => this.#d.mountWrites?.dropSession(session)]) {
       try {
         await step();
       } catch (err) {
@@ -2198,6 +2221,7 @@ export class BotSessionDriver implements SessionDriver {
     await this.#sweepCopies(true);
     // Its live folders end with the runtime (nothing of them outlives the engine); the next one makes them again.
     try {
+      this.#endCommandSandbox("the runtime was let go");
       await this.#d.mounts?.close(this.#ctx.sessionId);
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: ending its live folders failed: ${err instanceof Error ? err.message : String(err)}`);

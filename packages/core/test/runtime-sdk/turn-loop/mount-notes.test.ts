@@ -11,7 +11,7 @@ import { botPaths } from "../../../src/bots/paths";
 import type { SessionMounts } from "../../../src/mount/manager";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 
-function driver(mounts: SessionMounts, mountWrites?: BotDriverDeps["mountWrites"]) {
+function driver(mounts: SessionMounts, mountWrites?: BotDriverDeps["mountWrites"], extra: Partial<BotDriverDeps> = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-notes-")));
   const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
@@ -25,9 +25,44 @@ function driver(mounts: SessionMounts, mountWrites?: BotDriverDeps["mountWrites"
   const d = new BotSessionDriver(ctx, {
     home, spawn: (() => { throw new Error("no runtime in this test"); }) as never, canUseTool: allow, sandbox: () => ({}), log: () => {}, mounts, ...(mountWrites ? { mountWrites } : {}),
     tree: { directory: { self: () => "Alpha", list: () => [] } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Alpha", "Studio", "Laptop"] },
+    ...extra,
   });
   return { d, ctx };
 }
+
+const turnControl = () => ({
+  origin: "user", signal: new AbortController().signal, records: [], onFold: () => () => {}, record: () => {}, fold: () => {}, abort() {},
+}) as never;
+
+test("lane XC: a per-command sandbox the deps give reaches the runtime's spawn (its answer from a fresh copy of the session's settings) and ends with the session; none given: the runtime's spawn is the base one", async () => {
+  const opened: { sandbox?: unknown; spawnClaudeCodeProcess?: (o: unknown) => unknown }[] = [];
+  const query = ((args: { options: never }) => { opened.push(args.options); throw new Error("no runtime in this test"); }) as never;
+  const spawned: unknown[][] = [];
+  const spawn = ((...a: unknown[]) => { spawned.push(a); return {} as never; }) as never;
+  const hooks: { session: { id: string; scratch: string }; base: () => unknown; ended: string[] }[] = [];
+  const sandboxFor = async () => ({ enabled: true });
+  const commandSandbox: BotDriverDeps["commandSandbox"] = (session, base) => {
+    const h = { session, base: base as () => unknown, ended: [] as string[] };
+    hooks.push(h);
+    return { sandboxFor, end: (why) => { h.ended.push(why); } };
+  };
+  const { d, ctx } = driver(fakeMounts().m, undefined, { query, spawn, commandSandbox, sandbox: () => ({ enabled: true, filesystem: { allowWrite: [], denyWrite: [], denyRead: ["/x"] } }) });
+  await d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, turnControl()).catch(() => {});
+  expect(hooks).toHaveLength(1);
+  expect(hooks[0]!.session).toEqual({ id: "b_luna", scratch: ctx.paths.scratch });
+  const a = hooks[0]!.base(), b = hooks[0]!.base();
+  expect(a).toEqual(opened[0]!.sandbox);
+  expect(a).not.toBe(b); // each command's answer its own object
+  opened[0]!.spawnClaudeCodeProcess!({ command: "x" });
+  expect((spawned[0]![1] as { sandboxFor?: unknown }).sandboxFor).toBe(sandboxFor);
+  await d.stop();
+  expect(hooks[0]!.ended.length).toBeGreaterThan(0);
+  // None given (the daemon on macOS, or with no per-command support): the base spawn, with no per-command sandbox.
+  const none = driver(fakeMounts().m, undefined, { query, spawn, commandSandbox: () => undefined, sandbox: () => ({ enabled: true, filesystem: { allowWrite: [], denyWrite: [], denyRead: ["/x"] } }) });
+  await none.d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: "m2" } as never, turnControl()).catch(() => {});
+  opened[1]!.spawnClaudeCodeProcess!({ command: "x" });
+  expect(spawned[1]![1]).toBeUndefined();
+});
 
 function fakeMounts(o: { folders?: string[]; notes?: string[]; held?: boolean } = {}) {
   const calls: string[] = [];

@@ -19,6 +19,14 @@ describe("the other computers' files in the bot's prompt", () => {
     expect(line).toContain("A command run outside the sandbox doesn't get the live folder");
   });
 
+  test("macOS (condition 25 not yet): the live folder is read-only, and the line names what the bot can do instead", () => {
+    const line = otherComputersLine({ computer: "Studio", scratch: "/s/x", mount: { readOnly: true } });
+    expect(line).toContain("on this computer it is read-only");
+    expect(line).toContain("use Write and Edit with their home/<Computer>/… path, run the command there (`cd home/<Computer>/… && …`), or copy with `cp` and `mv` between home/ paths");
+    expect(line).not.toContain("only in the folder that command was let write");
+    expect(line).toContain("reaches every computer's files there as local files, read live");
+  });
+
   test("without one: as before, cp and mv carry files between computers", () => {
     const line = otherComputersLine({ computer: "Studio", scratch: "/s/x" });
     expect(line).toContain("only `cp` and `mv` move files between computers");

@@ -1,6 +1,7 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
 import { engineMounts, thisComputerMountSupport } from "./mount/engine-mounts";
+import { commandSandboxHook } from "./mount/command-sandbox";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
 import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
@@ -5082,7 +5083,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return botDriverFactory({
         home: mossHome,
         ...(mounts === undefined ? {} : { mounts }),
-        spawn: (options) => embeddedSessions.spawn(options),
+        spawn: (options, perCommand) => embeddedSessions.spawn(options, perCommand),
+        // Lane XC: a bot shell's per-command sandbox, DORMANT: no launcher deps are given (Linux's Form A waits for the
+        // runtime to keep the person's denies under an answer, and its production pieces), and macOS never gets one
+        // until writes can be re-opened per command (`commandSandboxHook`).
+        ...(mounts === undefined ? {} : { commandSandbox: commandSandboxHook({ os: hostOs(), support: () => thisComputerMountSupport(hostOs()) }) }),
         canUseTool: (ctx, origin) => {
           const own = check ? check(ctx, origin) : refuseUntilApprovals;
           return side()?.questions.canUseTool(ctx.sessionId, own) ?? own;
