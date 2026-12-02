@@ -34,7 +34,7 @@ describe("the supervisor's filter and decisions", () => {
     expect(f.length / 8).toBe(4 + 8 + 2 + 3);
     expect(f.readUInt32LE(1 * 8 + 4)).toBe(0xc00000b7); // AUDIT_ARCH_AARCH64
     const nrs = trapTable("arm64")!.map((t) => t.nr);
-    expect(nrs).toEqual([56, 437, 34, 33, 382, 38, 37, 36]);
+    expect(nrs).toEqual([56, 437, 34, 33, 276, 38, 37, 36]);
     expect(nrs).not.toContain(2); // no legacy open
     expect(nrs).not.toContain(257); // no x64 openat
     // symlinkat's linkpath is its third argument, under its second (the new dirfd).
@@ -70,7 +70,7 @@ describe("the supervisor's filter and decisions", () => {
 
   test("trap tables cover every mutating path syscall once", () => {
     const x64 = trapTable("x64")!.map((t) => t.nr);
-    for (const nr of [257, 437, 2, 85, 258, 83, 259, 133, 316, 264, 38, 265, 86, 266, 88]) expect(x64).toContain(nr);
+    for (const nr of [257, 437, 2, 85, 258, 83, 259, 133, 316, 264, 82, 265, 86, 266, 88]) expect(x64).toContain(nr);
     expect(new Set(x64).size).toBe(x64.length); // no duplicates
   });
 });
