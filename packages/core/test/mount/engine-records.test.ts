@@ -6,7 +6,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { currentBootId, defaultMossHomes, EngineRecords } from "../../src/mount/engine-records";
+import { currentBootId, darwinUserTempDir, defaultMossHomes, EngineRecords, engineRecordsPlace, recordsPlaceFor, systemRecordsDir } from "../../src/mount/engine-records";
+import { deniedMossHomes, MOSS_HOMES_MAX, setOtherMossHomes, tooManyMossHomes } from "../../src/fence/mount-homes";
 import { bootstrapMossDir } from "../../src/moss-dir";
 import { hostOs } from "../../src/tree/names";
 
@@ -70,5 +71,54 @@ describe("the engine records", () => {
     const home = join(temp(), "made-here");
     expect(bootstrapMossDir(home).createdHome).toBe(true);
     expect(bootstrapMossDir(home).createdHome).toBe(false);
+  });
+});
+
+describe("condition 20: the records folder comes from the system, never the environment", () => {
+  test("two engines started with different TMPDIR values find the same folder (and never one under either TMPDIR)", () => {
+    if (!POSIX) return;
+    const was = process.env.TMPDIR;
+    const a = temp(), b = temp();
+    try {
+      process.env.TMPDIR = a;
+      const one = systemRecordsDir(hostOs());
+      process.env.TMPDIR = b;
+      const two = systemRecordsDir(hostOs());
+      expect(one).toBeDefined();
+      expect(one).toBe(two!);
+      expect(one!.startsWith(a)).toBe(false);
+      expect(one!.startsWith(b)).toBe(false);
+      if (process.platform === "linux") expect(one).toBe(`/tmp/moss-engines-${uid}`);
+      if (process.platform === "darwin") {
+        expect(darwinUserTempDir()).toMatch(/^\/(private\/)?var\/folders\/.+\/T\/$/);
+        expect(one!.endsWith("/T/moss-engines")).toBe(true);
+      }
+    } finally {
+      if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was;
+    }
+  });
+
+  test("a test process uses the preload's folder; with none set it refuses the production folder; an engine with no system folder keeps a private, unshared one", () => {
+    const here = engineRecordsPlace(hostOs());
+    expect(here.dir.includes("moss-test-engines-")).toBe(true); // the preload's, in this process's temp root
+    expect(() => recordsPlaceFor({ os: "macos", configured: undefined, unitTest: true, system: () => "/private/var/folders/x/T/moss-engines" })).toThrow("refuses the production engine records folder");
+    expect(recordsPlaceFor({ os: "macos", configured: undefined, unitTest: false, system: () => "/private/var/folders/x/T/moss-engines" })).toEqual({ dir: "/private/var/folders/x/T/moss-engines", shared: true });
+    const none = recordsPlaceFor({ os: "windows", home: "/no/such/home", configured: undefined, unitTest: false, system: () => undefined });
+    expect(none).toEqual({ dir: join("/no/such/home", "run", "engine-records"), shared: false });
+  });
+
+  test(`the cap: at most ${MOSS_HOMES_MAX} homes are denied (its own and the two defaults always among them); 32 are kept apart, 33 are too many`, () => {
+    const own = "/u/a/.moss-custom";
+    const extra = (n: number) => Array.from({ length: n }, (_, i) => `/u/other-${i}`);
+    try {
+      setOtherMossHomes(extra(MOSS_HOMES_MAX - 3)); // own + 2 defaults + 29 = 32
+      expect(deniedMossHomes(own).length).toBe(32);
+      expect(tooManyMossHomes(own)).toBe(false);
+      setOtherMossHomes(extra(MOSS_HOMES_MAX - 2)); // 33
+      expect(tooManyMossHomes(own)).toBe(true);
+      const denied = deniedMossHomes(own);
+      expect(denied.length).toBe(32);
+      expect(denied.slice(0, 3)).toEqual([own, ...defaultMossHomes()]);
+    } finally { setOtherMossHomes([]); }
   });
 });

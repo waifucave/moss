@@ -1,7 +1,8 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
 import { engineMounts, thisComputerMountSupport } from "./mount/engine-mounts";
-import { currentBootId, EngineRecords, engineRecordsDir } from "./mount/engine-records";
+import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
+import { isUnitTestProcess } from "./fence/real-home-guard";
 import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
 import { homeEraseMethods } from "./deletion/erase-rpc";
 import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, writeEraseResult, writeEraseSignal } from "./deletion/erase-home";
@@ -48,7 +49,7 @@ import { loginKeychain } from "./auth/login-keychain";
 import { CredentialMigrationBusy } from "./auth/credential-migration-lock";
 import { beginKeychainPass, finishCredentialPass, type KeychainPass } from "./auth/keychain-boot";
 import { daemonSecretStore, type SecretStore } from "./auth/secret-store";
-import { guardBunSecrets } from "./auth/test-isolation";
+import { guardBunSecrets, underTest } from "./auth/test-isolation";
 import { migrateLegacyCredentialMaterial } from "./auth/credential-material";
 import { SessionStore } from "./sessions/store";
 import { SessionHub } from "./sessions/hub";
@@ -811,6 +812,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   installMossProcessIdentity();
   const home = opts.home ?? resolveMossHome();
   const profile = resolveMossProfile();
+  // Lane XC (condition 20): the engine records folder, set before any policy names it. A unit-test process already set
+  // its own (the preload); an engine started by a test (the test keychain variables, which a release refuses to start
+  // under) keeps its records inside its own throwaway home, NOT shared, so the hard guard has no session mount there;
+  // any other engine uses the system's per-user folder (`engine-records.ts`).
+  if (!isUnitTestProcess() && underTest()) setEngineRecordsDir(join(home, "run", "engine-records"), false);
+  else if (!isUnitTestProcess()) { const p = engineRecordsPlace(hostOs(), home); setEngineRecordsDir(p.dir, p.shared); }
 
   // Before anything reads or writes `home`: never another install's home (`other-installs.ts` names them), by real
   // path, whatever `MOSS_HOME` or `opts.home` says.
@@ -987,7 +994,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // (written at every start): a home this start's own `mkdir` made, with no engine on its path since boot, is fresh (no
   // restart wait for its live folders); the other homes' engines are denied this one's live folders and must deny ours
   // (mount/engine-mounts.ts's hard guard, mount/engine-records.ts).
-  const engineRecords = new EngineRecords({ dir: engineRecordsDir(), boot: currentBootId(hostOs()), ...(process.getuid ? { uid: process.getuid() } : {}) });
+  const recordsPlace = engineRecordsPlace(hostOs(), home);
+  const engineRecords = new EngineRecords({ dir: recordsPlace.dir, boot: currentBootId(hostOs()), ...(process.getuid ? { uid: process.getuid() } : {}) });
   const realMossHome = realPathOf(home);
   const mountHomeFresh = dirs.createdHome === true && !swappedIn && !engineRecords.ranSinceBoot(realMossHome);
   setOtherMossHomes((engineRecords.thisBoot() ?? []).map((r) => r.home).filter((h) => h !== realMossHome));
@@ -5066,7 +5074,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // made or told and the prompt keeps the cp/mv form; the manager already follows the registry.
         const mounts = node === undefined ? undefined : engineMounts({
           os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: () => thisComputerMountSupport(hostOs()),
-          fresh: mountHomeFresh, records: engineRecords,
+          fresh: mountHomeFresh, records: engineRecords, recordsShared: recordsPlace.shared,
           // Told to the person where they see it (the engine notices), once: why their other computers' folders wait.
           tellPerson: (text) => void engineNotices.add({ kind: "mount-restart", text }),
           ...(process.getuid ? { uid: process.getuid() } : {}), log: (line) => console.error(`[mounts] ${line}`),

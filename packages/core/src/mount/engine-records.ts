@@ -5,17 +5,29 @@
 // ran since boot denies this home's live folders too.
 //   * The boot id: macOS `kern.bootsessionuuid`, Linux `/proc/sys/kernel/random/boot_id`, fresh at every boot (never
 //     the wall clock: a clock set forward would pass for a restart).
-//   * The records: one file per MOSS home (named by its real path's hash) in `<per-user temp>/moss-engines/` (macOS's
-//     `/private/var/folders/…/T`, cleared at restart; each record names its boot too, so one from an earlier boot
-//     never counts), written at EVERY engine start, its folder 0700 and the person's own, never through a link. No
-//     bot writes there: a command's write roots are the user's home and `/tmp` (`fence.ts`'s `allowWrite`, the agent
-//     runtime's own temp base), and every caller's policy denies the folder besides (`engineRecordsDir`).
+//   * The records: one file per MOSS home (named by its real path's hash) in the per-user records folder, written at
+//     EVERY engine start (each record names its boot too, so one from an earlier boot never counts), its folder 0700
+//     and the person's own, never through a link. No bot writes there: every caller's policy denies the folder.
+//   * THE FOLDER (condition 20): derived per user from the SYSTEM, never from the environment, so every engine of
+//     this account finds the same one whatever `TMPDIR` its launcher gave it (two engines started with different
+//     `TMPDIR` values once missed each other's records, and `otherHomesDenyThis` passed vacuously):
+//       - macOS: `confstr(_CS_DARWIN_USER_TEMP_DIR)` through FFI (libSystem, no shell, no child): the system's own
+//         per-user temp folder (`/private/var/folders/…/T/`), from the account's directory record, which `TMPDIR`
+//         does not move; then `moss-engines` in it.
+//       - Linux: `/tmp/moss-engines-<uid>` (no environment at all); the ownership, mode and no-link checks below
+//         refuse one another account made first.
+//     An engine of a TEST (the unit-test preload sets the folder in-process; a child engine of a test carries the test
+//     keychain variables, which a release refuses to start under) never uses the system folder: the preload's folder,
+//     or one inside its own throwaway MOSS home, and its records then aren't SHARED, so the hard guard refuses session
+//     mounts there (`recordsShared`).
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
+import { ffiLib, ffiPtr } from "../platform/ffi";
+import { isUnitTestProcess } from "../fence/real-home-guard";
 
 /** This boot's id, or undefined where it can't be read (then nothing counts as "since a restart"). */
 export function currentBootId(os: Os): string | undefined {
@@ -33,11 +45,67 @@ export function currentBootId(os: Os): string | undefined {
   return undefined;
 }
 
-/** Where the records are: the per-user temp folder's `moss-engines` (its real path). */
-export function engineRecordsDir(): string {
-  let base = tmpdir();
+const CS_DARWIN_USER_TEMP_DIR = 65537;
+
+/** macOS: the system's per-user temp folder, `confstr(_CS_DARWIN_USER_TEMP_DIR)` (no environment involved). */
+export function darwinUserTempDir(): string | undefined {
+  if (process.platform !== "darwin") return undefined;
+  const l = ffiLib("confstr-darwin", "/usr/lib/libSystem.B.dylib", { confstr: { args: ["i32", "ptr", "u64"], returns: "u64" } });
+  const call = l?.confstr;
+  if (call === undefined) return undefined;
+  const buf = new Uint8Array(1024);
+  const n = Number(call(CS_DARWIN_USER_TEMP_DIR, ffiPtr(buf), BigInt(buf.length)) as bigint | number);
+  if (n <= 1 || n > buf.length) return undefined;
+  const s = new TextDecoder().decode(buf.subarray(0, n - 1));
+  return s.startsWith("/") ? s : undefined;
+}
+
+/** The per-user records folder as the system names it, or undefined where it can't be (then no engine shares it). */
+export function systemRecordsDir(os: Os, o: { uid?: number; darwinTemp?: () => string | undefined } = {}): string | undefined {
+  if (os === "macos") {
+    const t = (o.darwinTemp ?? darwinUserTempDir)();
+    if (t === undefined) return undefined;
+    let base = t;
+    try { base = realpathSync(t); } catch { /* as given */ }
+    return join(base, "moss-engines");
+  }
+  if (os === "linux") {
+    const uid = o.uid ?? process.getuid?.();
+    return uid === undefined ? undefined : `/tmp/moss-engines-${uid}`;
+  }
+  return undefined;
+}
+
+let configured: { dir: string; shared: boolean } | undefined;
+
+/** Sets the records folder for this process: the engine's start (the system's, or its test folder) and the unit-test
+ *  preload. `shared`: whether it is the folder every engine of this account uses. */
+export function setEngineRecordsDir(dir: string, shared: boolean): void {
+  configured = { dir, shared };
+}
+
+/** The records folder this process uses, and whether it is the shared one. In a unit-test process it must have been set
+ *  (the preload does): such a process never reaches the system's folder. */
+export function engineRecordsPlace(os: Os, home?: string): { dir: string; shared: boolean } {
+  return recordsPlaceFor({ os, ...(home === undefined ? {} : { home }), configured, unitTest: isUnitTestProcess() });
+}
+
+/** `engineRecordsPlace`'s rule, its inputs given (rows). */
+export function recordsPlaceFor(o: { os: Os; home?: string; configured: { dir: string; shared: boolean } | undefined; unitTest: boolean; system?: (os: Os) => string | undefined }): { dir: string; shared: boolean } {
+  const { os, home, configured } = o;
+  if (configured !== undefined) return configured;
+  if (o.unitTest) throw new Error("a test process refuses the production engine records folder (the preload sets its own)");
+  const sys = (o.system ?? systemRecordsDir)(os);
+  if (sys !== undefined) return { dir: sys, shared: true };
+  // No system folder (Windows, or confstr unreadable): a private one, never shared, so no session mount relies on it.
+  let base = home !== undefined ? join(home, "run") : tmpdir();
   try { base = realpathSync(base); } catch { /* as given */ }
-  return join(base, "moss-engines");
+  return { dir: join(base, "engine-records"), shared: false };
+}
+
+/** Where the records are (every caller's policy denies writes there). */
+export function engineRecordsDir(): string {
+  return engineRecordsPlace(process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux").dir;
 }
 
 /** The MOSS homes every engine denies besides its own, whatever ran: the two profiles' default homes on this account. */
