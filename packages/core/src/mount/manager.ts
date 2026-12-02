@@ -248,7 +248,7 @@ export class MountManager implements SessionMounts {
       if (e !== undefined && e.state.kind === "live") {
         // Checked again before every command: the bot may have renamed `home` or put a link where a folder was since
         // (a command mounts anew on Linux; on macOS the mount would have moved with its folder, out of `LiveMounts`).
-        const again = this.#moved(place.scratch, c.name, e.state.point, e.handle !== undefined ? "session" : "command", e.handle);
+        const again = this.#moved(place.scratch, c.name, e.state.point, e.handle !== undefined ? "session" : "command", e.handle, e.expect);
         if (!("why" in again)) { if (again.expect !== undefined) e.expect = again.expect; return; }
         const moved = again.why;
         await this.#end(place, c.name, moved);
@@ -427,13 +427,19 @@ export class MountManager implements SessionMounts {
   /** Why a live place's point is no longer where it was made (a part renamed, a link put in), or undefined. A
    *  session-scoped one must still be the mount (`verify`); a command-scoped one is checked as when it was made, minus
    *  emptiness (a command's own namespace may be mounting it right now, which the host doesn't see anyway). */
-  #moved(scratch: string, computer: string, point: string, scope: "session" | "command", handle: MountHandle | undefined): { why: string } | { expect?: string } {
+  #moved(scratch: string, computer: string, point: string, scope: "session" | "command", handle: MountHandle | undefined, expect?: string): { why: string } | { expect?: string } {
     // A session-scoped point IS the mount: the engine never lstats it (a call on a mount root can wait on the link);
     // only the folders above it are looked at, and `verify` reads the mount table without touching the mount.
     const again = this.#point(scratch, computer, scope === "session" ? "above" : "recheck");
     if ("why" in again) return again;
     if (again.point !== point) return { why: `home/${computer} in your scratch folder moved` };
-    if (scope === "session" && this.#o.verify !== undefined && handle !== undefined && !this.#o.verify(point, handle)) return { why: `the live folder for ${computer} is no longer at home/${computer} in your scratch folder` };
+    if (scope === "session") {
+      // The same scratch folder and `home` the mount was made in, by identity: a `home` renamed away (taking the live
+      // mount with it, while the mount table keeps the old text) and made again is another folder.
+      if (expect !== undefined && again.expect !== undefined && !expect.startsWith(`${again.expect},`)) return { why: `home/ in your scratch folder isn't the one the live folder for ${computer} was made in` };
+      if (this.#o.verify !== undefined && handle !== undefined && !this.#o.verify(point, handle)) return { why: `the live folder for ${computer} is no longer at home/${computer} in your scratch folder` };
+      return {};
+    }
     return again.expect === undefined ? {} : { expect: again.expect };
   }
 
@@ -477,9 +483,10 @@ export class MountManager implements SessionMounts {
     }
     // The three folders' identities, read right after they were made or checked (the helper and the launcher mount by
     // handle and refuse any folder that isn't one of these: `--expect`).
-    if (mode === "above" || fs.identity === undefined) return { point };
+    if (fs.identity === undefined) return { point };
     try {
-      return { point, expect: [base, home, point].map((p) => fs.identity!(p)).join(",") };
+      // `above`: the scratch folder's and `home`'s only (the point is a live mount, never touched).
+      return { point, expect: (mode === "above" ? [base, home] : [base, home, point]).map((p) => fs.identity!(p)).join(",") };
     } catch {
       return { why: `home/${computer} in your scratch folder can't be read` };
     }
