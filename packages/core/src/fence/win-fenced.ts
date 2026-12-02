@@ -53,7 +53,7 @@
 import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
-import { closeSync, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { accessSync, closeSync, constants as fsConstants, cpSync, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -74,10 +74,16 @@ import {
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
-import { childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
+import { childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, stampableStoreSecrets, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
+/** Whether the person (this process) can write a file: the test for a moved store's credential file a deny can be stamped on. */
+function personCanWrite(p: string): boolean { try { accessSync(p, fsConstants.W_OK); return true; } catch { return false; } }
+const saidOnce = new Set<string>();
+function sayOnce(line: string): void { if (saidOnce.has(line)) return; saidOnce.add(line); console.error(`[win-fence] ${line}`); }
+
+
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -2089,7 +2095,7 @@ export function winFencedSpawner(o: {
           // Rule 8d: registered BEFORE its denies are drawn from the disk, so a folder made after that draw and granted by
           // another command's refresh gets this command's denies stamped first (`stampRunningFor`).
           // The credential files beside a store the person moved (their GRADLE_USER_HOME, CARGO_HOME, npm prefix): read-denied as the default places are.
-          const readDenies = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? []), ...movedStoreSecrets(personEnv)];
+          const readDenies = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? []), ...stampableStoreSecrets(movedStoreSecrets(personEnv), { home: fence.home, writable: personCanWrite, say: sayOnce })];
           running = { denyRead: readDenies, ...(deps.lateWalk !== undefined ? { walk: deps.lateWalk } : {}), lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null, lease.usedGen) };
           releaseReads = holdReadsForRefresh(running);
           const readWalk = existingDeniesOf(readDenies);

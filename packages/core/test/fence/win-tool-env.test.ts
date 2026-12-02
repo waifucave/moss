@@ -1,7 +1,7 @@
 // The person's tools for a fenced command on Windows (lane PW): the PATH and tool homes read from the registry, never
 // the rest of the environment; the PATH folders under the home never write roots.
 import { describe, expect, test } from "bun:test";
-import { childStoreEnv, childToolEnv, enginePathFolders, expandEnv, goFileProxy, homePathFolders, movedStoreSecrets, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, storeCandidates, STORE_VARS, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
+import { childStoreEnv, childToolEnv, enginePathFolders, expandEnv, goFileProxy, homePathFolders, movedStoreSecrets, stampableStoreSecrets, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, storeCandidates, STORE_VARS, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
 import { standingDenies } from "../../src/fence/win-credential-roots";
 import { onPathNote, planFromSettings, winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
@@ -68,6 +68,17 @@ describe("the person's tools for a fenced command (registry)", () => {
     expect(vars).toEqual({ VOLTA_HOME: "C:\\hostedtoolcache\\jdk", RUSTUP_HOME: `${HOME}\\.rustup` });
     expect(Object.values(vars).every((v) => /^[A-Za-z]:\\/.test(v) && exists(v))).toBe(true);
     expect(JSON.stringify(vars)).not.toMatch(/dummy|-Xmx|evil|\.\.|gone/);
+  });
+
+  test("a moved credential file the person can't change (an administrator's machine-wide npm prefix) is left out of the by-name denies and said once; one in the home, one they can write, one that isn't there stay", () => {
+    const said: string[] = [];
+    const there = new Set(["c:\\npm\\prefix\\etc\\npmrc", "d:\\mine\\npmrc"]);
+    const out = stampableStoreSecrets(["C:\\npm\\prefix\\etc\\npmrc", "D:\\mine\\npmrc", `${HOME}\\x\\npmrc`, "E:\\gone\\npmrc"], {
+      home: HOME, exists: (p) => there.has(p.toLowerCase()), writable: (p) => p.toLowerCase().startsWith("d:"), say: (l) => said.push(l),
+    });
+    expect(out).toEqual(["D:\\mine\\npmrc", `${HOME}\\x\\npmrc`, "E:\\gone\\npmrc"]);
+    expect(said.length).toBe(1);
+    expect(said[0]).toContain("C:\\npm\\prefix\\etc\\npmrc");
   });
 
   test("winChildEnv: the fixed folders first, then the person's; a tool home never overrides a fixed variable", () => {
