@@ -4,9 +4,6 @@
 // folders standing for the points (nothing is mounted). Nothing writes in any scratch's `home/`, its own included, no
 // point or `home/` is renamed; another scratch's `home/` is never read; the fenced profile reads its own back.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { setMountHomesDrawn } from "../../src/fence/mount-homes";
-beforeAll(() => setMountHomesDrawn(() => true));
-afterAll(() => setMountHomesDrawn(() => false));
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +14,11 @@ import { macFenceProfile } from "../../src/fence/macos-profile";
 import { callerPlaces } from "../../src/fence/per-caller";
 import { sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { darwinDescribe } from "../helpers/darwin-only";
+import { setMountHomesDrawn } from "../../src/fence/mount-homes";
+
+// This computer has mount support in these rows: the denies are drawn (the coordinator's ruling: only then).
+beforeAll(() => setMountHomesDrawn(() => true));
+afterAll(() => setMountHomesDrawn(() => false));
 
 const BOT = { sessionId: "s1", memoryOf: "luna" };
 const dirs: string[] = [];
@@ -35,6 +37,9 @@ function homeWithPoints(mossName = ".moss") {
 const run = (profile: string, script: string, ...args: string[]) => spawnSync("/usr/bin/sandbox-exec", ["-p", profile, "/bin/sh", "-c", script, "sh", ...args], { encoding: "utf8" });
 
 darwinDescribe("each scratch's home/ under real Seatbelt", () => {
+  // The SDK's exported floor stands in for the runtime's own profile (not exported): its globs match a path exactly and
+  // it refuses `[`, where the runtime's renderer (0.0.97, `globToSbplRegexSource`) denies a glob's whole subtree and reads
+  // `[[]` as a literal `[`. So this row runs a plain home, the later-made scratch and the `[` home are MOSS's own row's.
   test("the agent SDK's floor from the bot's settings: no write in any home/, its own included; no rename; no read of another's", () => {
     const { home, moss } = homeWithPoints();
     const policy = new MossFence({ os: "macos", home, mossHome: moss, temp: join(home, "tmp") }).policy(BOT);
@@ -71,5 +76,11 @@ darwinDescribe("each scratch's home/ under real Seatbelt", () => {
     expect(run(profile, 'cat "$1"', join(moss, "scratch", "sol", "home", "Studio", "theirs.txt")).stdout).not.toContain("other");
     expect(run(profile, 'mv "$1" "$2"', join(moss, "scratch", "sol", "home"), join(moss, "scratch", "sol", "h2")).status).not.toBe(0);
     expect(existsSync(join(own, "home2"))).toBe(false);
+    // A scratch made after the profile was drawn: only the pattern covers its home/ (spelt exactly, `[` included).
+    mkdirSync(join(moss, "scratch", "nova", "home"), { recursive: true });
+    writeFileSync(join(moss, "scratch", "nova", "home", "theirs.txt"), "nova");
+    expect(run(profile, 'printf x > "$1"', join(moss, "scratch", "nova", "home", "new.txt")).status).not.toBe(0);
+    expect(run(profile, 'cat "$1"', join(moss, "scratch", "nova", "home", "theirs.txt")).stdout).not.toContain("nova");
+    expect(existsSync(join(moss, "scratch", "nova", "home", "new.txt"))).toBe(false);
   });
 });
