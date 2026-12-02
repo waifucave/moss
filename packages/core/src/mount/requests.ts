@@ -48,6 +48,10 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
   const change = (paths: string[], signal: AbortSignal) => {
     const g = d.grants.forChange(d.sessions(), d.computer, paths.map(tree));
     if (g === undefined) {
+      // A COURTESY, NEVER A BOUNDARY (the security review): the holder would take this change at a level that lets a
+      // peer's edit there (its own rule for a peer's edit, lane MQ's shell roots), and must, since a hostile or older
+      // peer can send the same change as `tree.write` or `tree.move` with no mount at all. Refusing it here keeps a live
+      // folder to the write grants its command settled; what keeps the holder's files safe is the holder's judgement.
       for (const s of d.sessions().slice(0, 1)) for (const p of paths) d.refused.add(s, { computer: d.computer, path: tree(p), why: "no_grant" });
       throw new MountError("EROFS", "no write grant covers this");
     }
