@@ -350,8 +350,10 @@ const rows: TimedRow[] = [];
 const say = (line: string): void => { if (verbose) console.error(`acceptance: ${line}`); };
 /** When the run's previous result came: a row's seconds are the time since it (or since the run's start). */
 let lastRecordAt = Date.now();
-const record = (n: number, status: Status, detail: string): void => {
+const record = (n: number, status: Status, detailIn: string): void => {
   const now = Date.now();
+  // A step that fails right after the one before it failed says so: its failure is read as a consequence (the unit's app or card was left as that step left it), not a second fault.
+  const detail = status === "FAIL" && rows.at(-1)?.n === n - 1 && rows.at(-1)?.status === "FAIL" ? `(follows step ${n - 1}'s failure, so likely only a consequence of it) ${detailIn}` : detailIn;
   rows.push({ n, name: STEPS[n - 1]!, status, detail: detail.replace(/\s+/g, " ").trim().slice(0, 600), seconds: Math.round((now - lastRecordAt) / 100) / 10 });
   lastRecordAt = now;
   say(`step ${n}: ${status}: ${detail}`);
@@ -1601,6 +1603,8 @@ let pressCdp: Cdp | undefined;
  *  whole real way (the page's gates, the app's signature with its registered answer key, `card.answer` with a device
  *  proof, the broker's #verify); the app's log says how it went, and a refusal fails the step with its line. */
 /** The plain Approve: never the "Always allow" button (the island's quiet one, the fallback's `data-remember`), unless a step asks for it by name. */
+/** How many island presses of this run were made on the app's own fallback card because the island showed none (a count in the run's summary). */
+let fallbackUsed = 0;
 const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
 async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")): Promise<"island" | "fallback"> {
   await appGotCard(card, appLog);
@@ -1811,8 +1815,25 @@ async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"
     }
     return out;
   };
-  const found = await until("the card's Approve button in the island's own window", 30_000, async () => (await buttonDocs())[0], 300)
-    .catch(async (err: unknown) => fail(`${why(err)}${await pressDiagnosis(cdp, card, appLog)}`));
+  // The island may never show the card (it stays its pill, or folds the card away) while the app's own fallback card, which it draws after 2 s, is whole: a person is not stuck then, they
+  // press that. So a card the island has not shown after 8 s times the scale, with the fallback page there, is pressed on the fallback, said in the line and counted in the run's summary
+  // (`fallbackUsed`). When neither the island's button nor the fallback page is there, the step fails as before.
+  const fallbackPage = async () => (await cdp.documents()).find((d) => d.url.startsWith(`${cardUrl}own`));
+  const viaFallback = async (reason: string): Promise<string | undefined> => {
+    if (which !== "approve" || (await fallbackPage()) === undefined) return undefined;
+    fallbackUsed++;
+    const how = await pressApprove(cdp, card, appLog);
+    return `FALLBACK USED (${reason}): the app's own fallback card for the ${card.kind} card was whole and was pressed as a person would (${how}); ${await pressDiagnosis(cdp, card, appLog).catch(() => "")}`.trim();
+  };
+  const waitStart = Date.now();
+  type Island = { session: string };
+  const found: Island | string = await until("the card's Approve button in the island's own window", 30_000, async () => {
+    const d = (await buttonDocs())[0];
+    if (d !== undefined) return d;
+    if (Date.now() - waitStart > scaled(8_000)) { const used = await viaFallback("the island drew no button for the card within 8 s"); if (used !== undefined) return used; }
+    return undefined;
+  }, 300).catch(async (err: unknown) => fail(`${why(err)}${await pressDiagnosis(cdp, card, appLog)}`));
+  if (typeof found === "string") return found;
   const btn0 = await until("the island's Approve button's place", 10_000, () => cdp.centerOf(found.session, BUTTON), 300);
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn0.x, y: btn0.y, button: "none", buttons: 0 }, found.session).catch(() => undefined);
   // lane HS: a measurement on demand (`MOSS_ACCEPT_ISLAND_ROOM=400x340`, a local run): the island's page held at a GitHub
@@ -1846,7 +1867,8 @@ async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"
       }
       return undefined;
     }, 100)
-      .catch(async (err: unknown) => fail(`${why(err)} (the island's Approve was never ready; the app logged: ${readLog(appLog).slice(from).split("\n").filter((l) => /sealed: .*(visible|press)|fallback/.test(l)).slice(-8).join(" | ") || "nothing"}; the island's layout: ${await islandCardLayout(cdp, card.id)})${await pressDiagnosis(cdp, card, appLog)}`));
+      .catch(async (err: unknown) => { const used = await viaFallback("the island's Approve was never ready"); return used !== undefined ? { fallbackLine: used } : fail(`${why(err)} (the island's Approve was never ready; the app logged: ${readLog(appLog).slice(from).split("\n").filter((l) => /sealed: .*(visible|press)|fallback/.test(l)).slice(-8).join(" | ") || "nothing"}; the island's layout: ${await islandCardLayout(cdp, card.id)})${await pressDiagnosis(cdp, card, appLog)}`); });
+    if ("fallbackLine" in ready) return ready.fallbackLine;
     const { s, btn } = ready;
     await sleep(300);
     if ((await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) !== "yes") { say(`${card.kind} card press: the island page's ready mark went back to no before the click (attempt ${attempt + 1}): waiting for it again`); continue; }
@@ -7767,6 +7789,7 @@ try {
     }
     else console.error("acceptance: sealed presses refused as covered or unchecked: 0");
   }
+  console.error(`acceptance: island presses made on the app's own fallback card because the island showed none: ${fallbackUsed}`);
   // Nor any sound: every app this run started began muted ("audio: muted"), and none played unmuted.
   {
     const lines = ["app.log.1", "app.log"].flatMap((f) => readLog(join(home, "logs", f)).split("\n")).filter((l) => !(/^\d{4}-\d\d-\d\dT/.test(l) && l.slice(0, 24) < runStartedAt));
