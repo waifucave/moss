@@ -102,6 +102,7 @@ describeWithEmbeddedRuntime("the person's read rules on a real turn", (spawn) =>
           ["Grep", "the file", { pattern: "RUNTIME", path: ruled, output_mode: "content" }],
           ["Grep", "its folder", { pattern: "RUNTIME", path: dir, output_mode: "content" }],
           ["Glob", "its folder", { pattern: "*", path: dir }],
+          ["LSP", "the file", { operation: "hover", filePath: ruled, line: 1, character: 1 }],
           ["Edit", "the file", { file_path: ruled, old_string: SECRET, new_string: "CHANGED" }],
           ["Write", "the file", { file_path: ruled, content: "CHANGED" }],
         ];
