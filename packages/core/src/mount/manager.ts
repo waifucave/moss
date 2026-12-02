@@ -516,26 +516,33 @@ export class MountManager implements SessionMounts {
       return;
     }
     if (made.expect === undefined) { entry.state = { kind: "unavailable", why: "the live folder's place couldn't be read" }; return; }
+    // Listed BEFORE the mount is made (the agent runtime's walk stops name it from here, so no session's walk or hold can meet the mount
+    // before it is named), and taken off again on every way the start can fail; a point is listed only for the entry that made it.
+    const listed = { point, computer, session: [...place.sessions][0] ?? "" };
+    this.#o.live.add(listed);
+    const unlist = () => { if ((place.computers.get(computer) ?? entry) === entry) this.#o.live.remove(point); };
     let handle: MountHandle;
     try {
       handle = await this.#o.starter!.start({ computer, point, expect: made.expect, sessions: [...place.sessions] });
     } catch (err) {
+      unlist();
       entry.state = { kind: "unavailable", why: err instanceof Error && err.message !== "" ? err.message.slice(0, 300) : "the mount helper could not start" };
       return;
     }
     // Detached or ended while it started: the new mount goes at once.
     if (place.computers.get(computer) !== entry || !this.#places.has(pathKey(place.scratch, this.#o.os)) || entry.state.kind !== "starting") {
       await handle.end("ended while it started").catch(() => {});
+      unlist();
       return;
     }
     if (this.#o.verify !== undefined && !this.#o.verify(point, handle)) {
       await handle.end("it didn't land at its folder").catch(() => {});
+      unlist();
       entry.state = { kind: "unavailable", why: "the mount didn't land at its folder" };
       return;
     }
     entry.handle = handle;
     entry.state = { kind: "live", point };
-    this.#o.live.add({ point, computer, session: [...place.sessions][0] ?? "" });
     void handle.gone.then((why) => {
       if (entry.state.kind !== "live" || place.computers.get(computer) !== entry) return;
       this.#o.live.remove(point);

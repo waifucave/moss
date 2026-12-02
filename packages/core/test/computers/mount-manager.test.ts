@@ -525,3 +525,34 @@ describe("the mount manager: condition 13 (a session mount is live only while it
     expect(no.m.notes("s2").join("\n")).toContain("couldn't be taken down (moss-mount: busy)");
   });
 });
+
+describe("the mount manager: a session-scoped point is listed before its mount is made", () => {
+  test("listed while the helper starts (so the runtime's walk stops name it before the mount exists), and off again when the start fails, is ended under it, or doesn't land", async () => {
+    for (const how of ["fails", "ended", "no-land", "ok"] as const) {
+      const scratch = scratchDir();
+      const point = join(scratch, "home", "Studio");
+      let release!: (h: FakeHandle | Error) => void;
+      const starting = new Promise<FakeHandle>((resolve, reject) => { release = (h) => (h instanceof Error ? reject(h) : resolve(h)); });
+      const seen: string[][] = [];
+      const { m, live } = make({
+        support: { scope: "session" },
+        starter: { start: () => { seen.push(live.points()); return starting; } },
+        verify: () => how !== "no-land",
+      });
+      m.attach("s1", scratch);
+      const prepared = m.prepare("s1");
+      for (let i = 0; i < 100 && seen.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+      // The helper is still starting: the point is already named, and nothing is mounted yet.
+      expect(seen).toEqual([[point]]);
+      expect(live.points()).toEqual([point]);
+      if (how === "fails") release(new Error("the helper could not start"));
+      else {
+        const h = new FakeHandle();
+        if (how === "ended") await m.detach("s1");
+        release(h);
+      }
+      await prepared;
+      expect([how, live.points()]).toEqual(how === "ok" ? [how, [point]] : [how, []]);
+    }
+  });
+});
