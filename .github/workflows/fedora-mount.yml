@@ -13,7 +13,7 @@ on:
     - cron: "17 5 * * 1"
   workflow_dispatch:
   push:
-    branches: ["main", "lane-int/moss", "lane/fs-mount-fedora"]
+    branches: ["main", "lane-int/moss", "lane/fs-mount-fedora", "lane/fs-linked-home"]
     paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/fedora-mount.yml"]
 
 permissions:
@@ -102,4 +102,22 @@ jobs:
           echo "[fedora] avcDenials=$($S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
           $S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
           grep -q '^\[fedora\] result=mounted' "$RUNNER_TEMP/fedora.txt"
+      - name: A home reached through a symlink (as on Fedora Atomic), SELinux enforcing
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $C native/mount/ci/linked-home-rows.sh admin@127.0.0.1:/tmp/
+          # The real folders under /var/home (labelled as homes, as on Atomic), the link /lhome -> /var/home (root's), and
+          # the user mosslink whose home is spelled /lhome/mosslink.
+          $S admin@127.0.0.1 "set -e; sudo install -d -m 0755 /var/home; sudo ln -sfn /var/home /lhome
+            sudo useradd -m -d /lhome/mosslink -s /bin/bash mosslink; sudo restorecon -R /var/home || true
+            echo \"[linked-home] vmHome=\$(getent passwd mosslink | cut -d: -f6) -> \$(readlink -f /lhome/mosslink) \$(ls -dZ /var/home/mosslink)\"
+            sudo install -m 0755 -d /tmp/lh && sudo install -m 0644 /tmp/linked-home-rows.sh /tmp/mini-holder.py /tmp/lh/"
+          t0=$($S admin@127.0.0.1 'date +%s')
+          rc=0
+          $S admin@127.0.0.1 'sudo -u mosslink -H bash /tmp/lh/linked-home-rows.sh /opt/moss-code/resources/daemon/moss-mount /tmp/lh/mini-holder.py' | tee "$RUNNER_TEMP/linked.txt" || rc=$?
+          echo "[linked-home] avcDenials=$($S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
+          $S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
+          [ "$rc" = 0 ] && grep -q '^\[linked-home\] result=ok' "$RUNNER_TEMP/linked.txt"
 

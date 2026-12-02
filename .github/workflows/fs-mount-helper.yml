@@ -7,8 +7,9 @@ on:
   push:
     # lane/fs-mount-macos-helper runs the macOS job alone, beside a Linux run on the lane's own branch;
     # lane/fs-mount-refusal runs the install-for-tests job alone; lane/fs-mount-bwrap-paths runs it with the bubblewrap
-    # rule's rows, and the Linux end to end (the launcher's exec changed).
-    branches: ["lane/fs-mount-helper", "lane/fs-mount-macos-helper", "lane/fs-mount-refusal", "lane/fs-mount-bwrap-paths"]
+    # rule's rows, and the Linux end to end (the launcher's exec changed); lane/fs-linked-home runs it with the
+    # linked-home rows.
+    branches: ["lane/fs-mount-helper", "lane/fs-mount-macos-helper", "lane/fs-mount-refusal", "lane/fs-mount-bwrap-paths", "lane/fs-linked-home"]
     paths: ["spikes/fs-mount-probe/**", "native/mount/**", ".github/workflows/fs-mount-helper.yml", "packaging/**", "scripts/**", "apps/*/electron-builder.yml", ".github/workflows/ci.yml"]
 
 permissions:
@@ -28,7 +29,7 @@ jobs:
   # macOS: the macOS moss-mount (native/mount/macos, one Go binary) end to end against lane XC's fake holder, as the
   # ordinary user. (The fmount probe's own rows run on lane/fs-mount-macos-probe.)
   macos-helper:
-    if: ${{ github.ref_name != 'lane/fs-mount-refusal' && github.ref_name != 'lane/fs-mount-bwrap-paths' }}
+    if: ${{ github.ref_name != 'lane/fs-mount-refusal' && github.ref_name != 'lane/fs-mount-bwrap-paths' && github.ref_name != 'lane/fs-linked-home' }}
     name: macos · ${{ matrix.runner }} · moss-mount end to end
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 100
@@ -184,7 +185,7 @@ jobs:
   # native/mount/ci/install-for-tests.sh as core · linux calls it (a bare runner: bubblewrap installed, nothing else of
   # MOSS), its last line taken as MOSS_TEST_MOUNT_LAUNCHER; then a second call over the first (it must be idempotent).
   install-for-tests:
-    if: ${{ github.ref_name == 'lane/fs-mount-refusal' || github.ref_name == 'lane/fs-mount-bwrap-paths' }}
+    if: ${{ github.ref_name == 'lane/fs-mount-refusal' || github.ref_name == 'lane/fs-mount-bwrap-paths' || github.ref_name == 'lane/fs-linked-home' }}
     name: linux · ${{ matrix.runner }} · install-for-tests
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -206,7 +207,7 @@ jobs:
       - name: the CI-only guard refuses outside a runner
         run: |
           set -u
-          for s in install-for-tests.sh bwrap-paths-check.sh installed-check.sh linux-e2e.sh aa-loaded.sh; do
+          for s in install-for-tests.sh bwrap-paths-check.sh installed-check.sh linux-e2e.sh aa-loaded.sh linked-home-check.sh; do
             rc=0; out="$(env -u GITHUB_ACTIONS bash "native/mount/ci/$s" /nonexistent 2>&1)" || rc=$?
             echo "$s: rc=$rc: $out"
             [ "$rc" = 2 ] && [ "$out" = "$s: refused: it changes the machine with sudo, so it runs only on a GitHub Actions Linux runner (CI=true, GITHUB_ACTIONS=true, Linux)" ] || { echo "::error::$s did not refuse outside a runner"; exit 1; }
@@ -226,6 +227,11 @@ jobs:
       - name: bwrap-paths rows
         if: ${{ hashFiles('native/mount/ci/bwrap-paths-check.sh') != '' }}
         run: bash native/mount/ci/bwrap-paths-check.sh "$MOSS_TEST_MOUNT_LAUNCHER"
+      # A home reached through a symlink (as on Fedora Atomic): the literal scratch path refused (ELOOP), the canonical
+      # one mounted (native/mount/ci/linked-home-check.sh, its rows in linked-home-rows.sh).
+      - name: linked-home rows
+        if: ${{ hashFiles('native/mount/ci/linked-home-check.sh') != '' }}
+        run: bash native/mount/ci/linked-home-check.sh "$MOSS_TEST_MOUNT_LAUNCHER"
 
   linux-settle:
     if: ${{ contains(github.event.head_commit.message, '[fsh-settle]') }}
