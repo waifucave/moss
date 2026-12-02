@@ -8,8 +8,9 @@
 //    and `BOT_READ_DENIED`'s names without a pattern) keeps an access list of its own, inheritance off, the person alone. Its
 //    folders are made that way at each start when missing (what is made in them later inherits only the person); what is
 //    there already is put back to it (a home an older build made, or one copied in or restored), unless it is already so. A
-//    link at an item (a junction, a symlink) or a file with more than one name (a hard link) is never followed: skipped and
-//    said. None of these is read by a pool account of the home's own (the daemon, the runtimes, the plugin processes and the
+//    link at an item (a junction, a symlink) is never followed nor changed, and is told to the person; a file with several
+//    names is locked (its list is the file's). An allow that could be a pool account's way in (another engine's grant leaves
+//    one) is taken off before the lock. None of these is read by a pool account of the home's own (the daemon, the runtimes, the plugin processes and the
 //    headless browser read them, all as the person). An inheritable allow put on the home, before or after, never reaches them.
 //  - Layer 2 (`registerMossHomeWin`): every engine names its home here BEFORE it makes the home's folder (`bootstrapMossDir`),
 //    and rule 8d never grants a new name that is, is inside, or holds a home named here.
@@ -21,12 +22,14 @@
 // makes rule 8d grant less). A list that is there but doesn't parse is moved aside (a dated name beside it) and made again from
 // the starting engine's own home; the others name theirs again at their next start, layer 3 covering them meanwhile. Rule 8d
 // reads it only to hold a grant back; when it can't be read or doesn't parse, rule 8d grants no new top-level folder at all.
-import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, win32 } from "node:path";
 import { BOT_READ_DENIED } from "../contracts/fence";
 import { ffiLib, ffiPtr, ffiWide } from "../platform/ffi";
-import { ownerOnlyProblemOfSddl, sddlOf } from "../platform/win-acl";
+import { sddlOf } from "../platform/win-acl";
 import { currentUserSid } from "../platform/win-pipe";
 
 /** `%LOCALAPPDATA%` as the shell knows it (`SHGetKnownFolderPath(FOLDERID_LocalAppData)`); null when it can't be read. */
@@ -80,22 +83,33 @@ export const mossHomeItems = (home: string): string[] => MOSS_HOME_ITEMS.map((re
 /** The items layer 1 makes as folders when missing: each a folder of the current layout, never the old layout's (whose presence
  *  a migration reads), nor a file. */
 const MADE_FOLDERS: readonly string[] = ["run", "remote-reads", "credentials", "runtimes", "plugin-data", "browser", "quarantine", "cache\\runs", "cache\\plugin-builds", "sdk\\cache\\runs", "sdk\\file-history", "sdk\\image-prep", "sdk\\tasks"];
+/** The folders locked AT ONCE at a start (they hold credentials: the run folder's tokens, the credential index, the Console
+ *  profile, plugins' tokens, the browsers' cookies and sign-ins); the others (caches and stores) behind it. One whose walk takes
+ *  longer than `atOnceMs` has its own list set by then (icacls writes the folder's list first, then goes down): nothing new made
+ *  in it inherits anything but the person, and it refuses itself; the walk of what was in it already finishes behind (until
+ *  then, an item deep in it keeps what it had: the residual). */
+const AT_ONCE: readonly string[] = ["run", "credentials", "runtimes", "plugin-data", "browser"];
 
 export interface HomeRegistryDeps {
-  /** Runs a System32 tool (icacls) by its full path, arguments as argv: its exit code. */
-  run?(argv: readonly string[]): number;
+  /** Runs a System32 tool (icacls) by its full path, arguments as argv: its exit code; -1 when it ran past `timeoutMs`
+   *  (then ended). */
+  run?(argv: readonly string[], timeoutMs?: number): number;
   /** The person's SID; null (or absent) when it can't be read: nothing is written then. */
   userSid?: string | null;
   /** `%SystemRoot%`. */
   systemRoot?: string;
   /** `lstat` (a test's stand-in); null when nothing is there. */
   lstat?(path: string): { isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean; nlink: number } | null;
-  /** Whether the path's list is already its own: protected, and for a file the person's alone (`ownerOnlyProblemOfSddl`), for a
-   *  folder the person's entry there whatever other EXPLICIT entries it has (one a program put there itself: a walk to drop it
-   *  would run at every start and never take it off, `/grant:r` leaving another account's entry). */
-  ownList?(path: string, folder: boolean): boolean;
+  /** A path's list for layer 1 (`itemListVerdict` of its SDDL); null when it can't be read. A test's stand-in. */
+  listOf?(path: string): ItemListVerdict | null;
+  /** Where the first-lock marks and the start's report are kept (default: the list's own folder, the person's alone). */
+  stateDir?: string;
+  /** How long a lock done at once may take before the rest of its walk goes behind (default 5 s), and a background one in all
+   *  (default 10 min). */
+  atOnceMs?: number;
+  backgroundMs?: number;
   /** Runs icacls without blocking (the folders' first lock, off the start's path): its exit code. */
-  runAsync?(argv: readonly string[]): Promise<number>;
+  runAsync?(argv: readonly string[], timeoutMs?: number): Promise<number>;
   /** How long a lock file is waited for, and when one is taken over as stale (its holder alive but stuck). */
   lockWaitMs?: number;
   staleLockMs?: number;
@@ -105,21 +119,64 @@ export interface HomeRegistryDeps {
   now?(): Date;
 }
 
-const runDisk = (argv: readonly string[]): number => {
-  try { return Bun.spawnSync([...argv], { stdout: "ignore", stderr: "ignore" }).exitCode ?? 1; } catch { return 1; }
+const runDisk = (argv: readonly string[], timeoutMs?: number): number => {
+  try {
+    const r = spawnSync(argv[0]!, argv.slice(1), { stdio: "ignore", windowsHide: true, ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}) });
+    return r.error !== undefined && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT" ? -1 : r.status ?? 1;
+  } catch { return 1; }
 };
 const lstatDisk = (p: string) => { try { return lstatSync(p); } catch { return null; } };
-const ownListDisk = (p: string, folder: boolean): boolean => {
+const runAsyncDisk = async (argv: readonly string[], timeoutMs?: number): Promise<number> => {
+  try {
+    const child = Bun.spawn([...argv], { stdout: "ignore", stderr: "ignore" });
+    if (timeoutMs === undefined) return await child.exited;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<number>((done) => { timer = setTimeout(() => { try { child.kill(); } catch { /* ended */ } done(-1); }, timeoutMs); });
+    return await Promise.race([child.exited, late]).finally(() => clearTimeout(timer));
+  } catch { return 1; }
+};
+
+/** SDDL's short trustee names, as SIDs (the ones an allow entry may carry). */
+const SDDL_SHORT: Readonly<Record<string, string>> = {
+  SY: "S-1-5-18", BA: "S-1-5-32-544", BU: "S-1-5-32-545", BG: "S-1-5-32-546", AU: "S-1-5-11", WD: "S-1-1-0", IU: "S-1-5-4", AN: "S-1-5-7",
+  SU: "S-1-5-6", NU: "S-1-5-2", BO: "S-1-5-32-551", PU: "S-1-5-32-547", RD: "S-1-5-32-555", OW: "S-1-3-4", CO: "S-1-3-0", CG: "S-1-3-1",
+  PS: "S-1-5-10", RC: "S-1-5-12", AC: "S-1-15-2-1", LS: "S-1-5-19", NS: "S-1-5-20",
+};
+export interface ItemListVerdict {
+  /** Protected, owned by the person, SYSTEM or Administrators, with the person's full entry and no allow to anyone else that
+   *  could be a pool account's way in. */
+  readonly own: boolean;
+  /** The trustees (as SIDs) of the allow entries that must go: anyone but the person, SYSTEM, Administrators and a program's
+   *  own sandbox (an AppContainer, S-1-15-2-…: Chromium's on its profile). That is every way a pool account could read it:
+   *  the sandbox group, a pool account, Users, Authenticated Users, Everyone, INTERACTIVE, srt-win's capabilities (S-1-15-3-…),
+   *  and any other account besides. */
+  readonly reach: readonly string[];
+}
+/** Layer 1's reading of an item's list (owner and DACL as SDDL) for the person `sid`. Pure. */
+export function itemListVerdict(sddl: string, sid: string): ItemListVerdict {
+  const me = sid.toUpperCase();
+  const full = (t: string) => (SDDL_SHORT[t.toUpperCase()] ?? t).toUpperCase();
+  const owner = full(/(?:^|[^A-Z])O:(.+?)(?=G:|D:|S:|$)/.exec(sddl)?.[1] ?? "");
+  const dacl = sddl.includes("D:") ? sddl.slice(sddl.indexOf("D:") + 2) : "";
+  const isProtected = /^P/.test(dacl);
+  const kept = (t: string) => t === me || t === "S-1-5-18" || t === "S-1-5-32-544" || t === "LA" || t.startsWith("S-1-15-2-");
+  const reach = new Set<string>();
+  let mine = false, inherited = false;
+  for (const m of dacl.matchAll(/\(([^)]*)\)/g)) {
+    const f = m[1]!.split(";");
+    if (!/^(A|OA|XA|ZA)$/.test(f[0] ?? "")) continue;
+    if ((f[1] ?? "").includes("ID")) inherited = true;
+    const t = full(f[5] ?? "");
+    if (t === me && /^(FA|0x1f01ff)$/i.test(f[2] ?? "")) mine = true;
+    if (!kept(t)) reach.add(t);
+  }
+  const ownerOk = [me, "S-1-5-18", "S-1-5-32-544", "LA"].includes(owner);
+  return { own: isProtected && !inherited && ownerOk && mine && reach.size === 0, reach: [...reach] };
+}
+const listOfDisk = (p: string): ItemListVerdict | null => {
   const sddl = sddlOf(p);
   const sid = currentUserSid();
-  if (sddl === null || sid === null || !/D:P/.test(sddl)) return false;
-  if (!folder) return ownerOnlyProblemOfSddl(sddl, sid) === null;
-  const owner = /(?:^|[^A-Z])O:(.+?)(?=G:|D:|S:|$)/.exec(sddl)?.[1] ?? "";
-  const ownerOk = [sid.toUpperCase(), "S-1-5-18", "S-1-5-32-544", "SY", "BA", "LA"].includes(owner.toUpperCase());
-  return ownerOk && new RegExp(`\\(A;[^;)]*;(FA|0x1f01ff);;;${sid.replace(/[-]/g, "\\-")}\\)`, "i").test(sddl);
-};
-const runAsyncDisk = async (argv: readonly string[]): Promise<number> => {
-  try { return await Bun.spawn([...argv], { stdout: "ignore", stderr: "ignore" }).exited; } catch { return 1; }
+  return sddl === null || sid === null ? null : itemListVerdict(sddl, sid);
 };
 /** Whether a process is alive by its pid (`kill(pid, 0)`: no such process is ESRCH; anything else, alive). */
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== "ESRCH"; } };
@@ -246,30 +303,51 @@ export interface ProtectReport {
   readonly links: string[];
   /** Files locked that have more than one name (a hard link): the list is the FILE's, so every name of it is locked with it. */
   readonly manyNames: { path: string; names: number }[];
-  /** The folders' first lock, when asked to finish off the start's path (`foldersInBackground`): what it couldn't set. */
+  /** Entries taken off an item before its lock: another account's or group's allow (`itemListVerdict`'s `reach`). */
+  readonly removed: { path: string; sid: string }[];
+  /** What goes on off the caller's path (`foldersInBackground`): what it couldn't set. */
   readonly folders?: Promise<string[]>;
 }
 
+const markOf = (stateDir: string, path: string): string => join(stateDir, "locked", createHash("sha256").update(homeKey(path)).digest("hex").slice(0, 32));
+
 /** Layer 1: each of the home's items (`mossHomeItems`) that is there gets an access list of its own, inheritance off, the person
- *  alone (`(OI)(CI)` on a folder, so what is made in it later inherits only the person), unless it is already so (`ownList`: read
- *  back, no icacls). With `make`, each of its folders that is missing is made first (`MADE_FOLDERS`); with `foldersInBackground`,
- *  every folder but `run` is locked off the caller's path (a first lock walks a big tree: `runtimes`, `browser`, `plugin-data`).
- *  Looked at by `lstat`, set with `/L`: a link is never followed nor changed (said, `links`); a file with several names is locked
- *  (its list is shared by its names) and said. The pattern items that are there (another home's last readable things when layers 2
- *  and 3 are beaten: `projects\*\*.provider-state.jsonl`, `*.auto-state.json`, and the `sdk\` ones) go with the folders. */
+ *  alone (`(OI)(CI)` on a folder, so what is made in it later inherits only the person). An allow for anyone who could be a pool
+ *  account's way in is taken off first (`icacls /remove:g`, the entry another engine's grant leaves behind), and said. An item is
+ *  left as it is only when its list is already so (`itemListVerdict`), and, for a folder, its first lock was seen to the end (a
+ *  mark in the person's own folder, written when icacls exited 0: a lock cut off half way, the folder's own list set and its
+ *  tree not, is done again). With `make`, each of its folders that is missing is made first (`MADE_FOLDERS`). With
+ *  `foldersInBackground`, the folders of `AT_ONCE` (and the files) are locked at once, bounded by `atOnceMs` (past it the rest of
+ *  the walk goes behind), and the other folders and the pattern items behind (`projects\*\*.provider-state.jsonl`,
+ *  `*.auto-state.json`, and the `sdk\` ones: another home's last readable things when layers 2 and 3 are beaten). Looked at by
+ *  `lstat`, set with `/L`: a link is never followed nor changed (said); a file with several names is locked (its list is shared
+ *  by its names) and said. */
 export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o: { make?: boolean; filesOnly?: boolean; foldersInBackground?: boolean } = {}): ProtectReport {
   const sid = deps.userSid ?? null;
   const lstat = deps.lstat ?? lstatDisk;
-  const ownList = deps.ownList ?? ownListDisk;
+  const listOf = deps.listOf ?? listOfDisk;
+  const stateDir = deps.stateDir ?? mossHomesRegistryDirWin();
+  const run = deps.run ?? runDisk;
   const failed: string[] = [];
   const links: string[] = [];
   const manyNames: { path: string; names: number }[] = [];
+  const removed: { path: string; sid: string }[] = [];
   const later: string[] = [];
   if (o.make === true) for (const rel of MADE_FOLDERS) {
     const p = join(home, ...rel.split("\\"));
     if (lstat(p) === null) { try { mkdirSync(p, { recursive: true }); } catch { /* looked at below */ } }
   }
   const lockArgs = (path: string, folder: boolean): string[] => [icaclsOf(deps), path, "/inheritance:r", "/grant:r", `*${sid}:${folder ? "(OI)(CI)F" : "F"}`, "/L"];
+  const marked = (path: string): boolean => existsSync(markOf(stateDir, path));
+  const mark = (path: string): void => { try { mkdirSync(join(stateDir, "locked"), { recursive: true }); writeFileSync(markOf(stateDir, path), path); } catch { /* done again next start */ } };
+  /** Takes off what may reach it (said), at once; false when one couldn't be. */
+  const strip = (path: string, v: ItemListVerdict | null): boolean => {
+    for (const r of v?.reach ?? []) {
+      if (!/^S-1-[0-9-]+$/i.test(r) || run([icaclsOf(deps), path, "/remove:g", `*${r}`, "/L"]) !== 0) return false;
+      removed.push({ path, sid: r });
+    }
+    return true;
+  };
   for (const path of MOSS_HOME_ITEMS.map((rel) => join(home, ...rel))) {
     const st = lstat(path);
     if (st === null) continue;
@@ -278,16 +356,23 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
     const folder = st.isDirectory();
     if (o.filesOnly === true && folder) continue;
     if (!folder && st.nlink > 1) manyNames.push({ path, names: st.nlink });
-    if (ownList(path, folder)) continue;
+    const v = listOf(path);
+    if (v?.own === true && (!folder || marked(path))) continue;
     if (sid === null) { failed.push(path); continue; }
-    if (folder && o.foldersInBackground === true && path !== join(home, "run")) { later.push(path); continue; }
-    if ((deps.run ?? runDisk)(lockArgs(path, folder)) !== 0) failed.push(path);
+    if (!strip(path, v)) { failed.push(path); continue; }
+    const rel = path.slice(home.length + 1);
+    if (folder && o.foldersInBackground === true && !AT_ONCE.includes(rel)) { later.push(path); continue; }
+    const code = run(lockArgs(path, folder), o.foldersInBackground === true ? (deps.atOnceMs ?? 5_000) : undefined);
+    if (code === -1 && folder) later.push(path); // its own list is set; the rest of its walk goes behind
+    else if (code !== 0) failed.push(path);
+    else if (folder) mark(path);
   }
-  if (later.length === 0 && o.foldersInBackground !== true) return { failed, links, manyNames };
+  if (o.foldersInBackground !== true) return { failed, links, manyNames, removed };
   const folders = (async (): Promise<string[]> => {
     const bad: string[] = [];
-    const run = deps.runAsync ?? runAsyncDisk;
-    for (const path of later) if ((await run(lockArgs(path, true))) !== 0) bad.push(path);
+    const runAsync = deps.runAsync ?? runAsyncDisk;
+    const budget = deps.backgroundMs ?? 600_000;
+    for (const path of later) { if ((await runAsync(lockArgs(path, true), budget)) !== 0) bad.push(path); else mark(path); }
     // The pattern items there: one level of projects in each layout, a file at a time, those not yet so.
     for (const projects of [join(home, "projects"), join(home, "sdk", "projects")]) {
       let dirs: string[] = [];
@@ -298,20 +383,24 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
         for (const n of names.filter((x) => /\.(provider-state\.jsonl|auto-state\.json)$/i.test(x))) {
           const f = join(projects, d, n);
           const st = lstat(f);
-          if (st === null || !st.isFile() || ownList(f, false) || sid === null) continue;
-          if ((await run(lockArgs(f, false))) !== 0) bad.push(f);
+          if (st === null || !st.isFile() || sid === null) continue;
+          const v = listOf(f);
+          if (v?.own === true) continue;
+          if (!strip(f, v) || (await runAsync(lockArgs(f, false), budget)) !== 0) bad.push(f);
         }
       }
     }
     return bad;
   })();
-  return { failed, links, manyNames, folders };
+  return { failed, links, manyNames, removed, folders };
 }
 
 /** The items of a home that are links (`sandbox status` and the start's notice): what MOSS can't protect. */
 export function homeItemLinksWin(home: string): string[] {
   return MOSS_HOME_ITEMS.map((rel) => join(home, ...rel)).filter((p) => lstatDisk(p)?.isSymbolicLink() === true);
 }
+/** What to do about a link at an item, in the person's words (the notice and `sandbox status`). */
+export const linkAdvice = (path: string): string => `${path} is a link: MOSS can't protect it, and another MOSS's bots on this computer may be able to read through it. Replace it with a folder or file of its own and start MOSS again`;
 
 /** The file items alone (`protectHomeItemsWin`, `filesOnly`), each said in one line when it can't be set: run right after the
  *  engine starts a runtime child for a session and when it ends (what the runtime writes there is born with its parent's list).
@@ -331,10 +420,17 @@ export function touchesRegisteredHome(path: string, homes: readonly string[], in
 
 /** The start's background lock of a home's folders, by home: what the daemon tells the person of (`homeItemsNoticesWin`). */
 const backgroundLocks = new Map<string, Promise<string[]>>();
+/** The start's report of a home's items, kept beside the list (the person's own folder) so a start made by a CLI command reaches
+ *  the engine's notices too. */
+const reportOf = (stateDir: string, home: string): string => join(stateDir, "reports", `${createHash("sha256").update(homeKey(home)).digest("hex").slice(0, 32)}.json`);
+interface ItemsReport { links: string[]; failed: string[] }
+const writeReport = (stateDir: string, home: string, r: ItemsReport): void => {
+  try { mkdirSync(join(stateDir, "reports"), { recursive: true }); writeFileSync(reportOf(stateDir, home), JSON.stringify(r)); } catch { /* the log line stands */ }
+};
 
 /** `bootstrapMossDir`'s two Windows steps, each said in one line when it can't be done (the start goes on): `before` names the
  *  home in the list before its folder is made (within about a second: a holder that died is taken over at once); `after` makes
- *  the home's items and locks `run` and the files at once, the other folders off the start's path. */
+ *  the home's items and locks the run folder, the credential folders and the files at once, the other folders behind. */
 export function bootstrapHomeWin(home: string, step: "before" | "after", deps: HomeRegistryDeps = {}): void {
   const d: HomeRegistryDeps = { ...deps, userSid: deps.userSid === undefined ? currentUserSid() : deps.userSid };
   if (step === "before") {
@@ -342,21 +438,32 @@ export function bootstrapHomeWin(home: string, step: "before" | "after", deps: H
     if (!registerMossHomeWin(dir, home, d)) console.error(`[moss-dir] ${home} couldn't be named in this user's list of MOSS homes (${mossHomesRegistryFile(dir)}): another MOSS on this computer grants no new folder in the home while it can't read that list`);
     return;
   }
+  const stateDir = d.stateDir ?? mossHomesRegistryDirWin();
   const r = protectHomeItemsWin(home, d, { make: true, foldersInBackground: true });
   if (r.failed.length > 0) console.error(`[moss-dir] ${r.failed.join(", ")}: couldn't be given an access list of their own (the person alone)`);
-  for (const l of r.links) console.error(`[moss-dir] ${l} is a link: MOSS can't protect it, and another MOSS's bots may be able to read through it`);
+  for (const x of r.removed) console.error(`[moss-dir] ${x.path}: an entry for ${x.sid} taken off (a pool account's way in) before its lock`);
+  for (const l of r.links) console.error(`[moss-dir] ${linkAdvice(l)}`);
   for (const m of r.manyNames) console.error(`[moss-dir] ${m.path} has ${m.names} names (a hard link): locked, and with it the file under its other names`);
+  writeReport(stateDir, home, { links: r.links, failed: r.failed });
   if (r.folders !== undefined) {
     backgroundLocks.set(home, r.folders);
-    void r.folders.then((bad) => { if (bad.length > 0) console.error(`[moss-dir] ${bad.join(", ")}: couldn't be given an access list of their own (the person alone)`); });
+    void r.folders.then((bad) => {
+      if (bad.length === 0) return;
+      console.error(`[moss-dir] ${bad.join(", ")}: couldn't be given an access list of their own (the person alone)`);
+      writeReport(stateDir, home, { links: r.links, failed: [...r.failed, ...bad] });
+    });
   }
 }
 
 /** What the person is told about the home's items at a start (the daemon's engine notices): each item that is a link (MOSS can't
- *  protect it), and each the background lock couldn't set. */
-export async function homeItemsNoticesWin(home: string): Promise<{ kind: string; text: string; where: { file: string } }[]> {
+ *  protect it), and each a start couldn't make the person's alone, this process's or a CLI command's (its report). */
+export async function homeItemsNoticesWin(home: string, stateDir: string = mossHomesRegistryDirWin()): Promise<{ kind: string; text: string; where: { file: string } }[]> {
   const out: { kind: string; text: string; where: { file: string } }[] = [];
-  for (const l of homeItemLinksWin(home)) out.push({ kind: "home-item-link", text: `${l} is a link: MOSS can't protect it, and another MOSS's bots on this computer may be able to read through it`, where: { file: l } });
-  for (const f of (await backgroundLocks.get(home)) ?? []) out.push({ kind: "home-item-open", text: `${f} couldn't be made yours alone: another MOSS's bots on this computer may be able to read it`, where: { file: f } });
+  const background = (await backgroundLocks.get(home)) ?? [];
+  let saved: ItemsReport = { links: [], failed: [] };
+  try { saved = JSON.parse(readFileSync(reportOf(stateDir, home), "utf8")) as ItemsReport; } catch { /* none yet */ }
+  const links = new Set([...homeItemLinksWin(home), ...(saved.links ?? [])].filter((p) => lstatDisk(p)?.isSymbolicLink() === true));
+  for (const l of links) out.push({ kind: "home-item-link", text: linkAdvice(l), where: { file: l } });
+  for (const f of new Set([...(saved.failed ?? []), ...background])) out.push({ kind: "home-item-open", text: `${f} couldn't be made yours alone: another MOSS's bots on this computer may be able to read it. Start MOSS again; if it stays, the folder's owner or a program holding it may be the cause`, where: { file: f } });
   return out;
 }
