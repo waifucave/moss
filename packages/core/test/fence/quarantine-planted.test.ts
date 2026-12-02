@@ -1,11 +1,11 @@
 // mq-18: a held name that exists after a command and didn't before it is moved to `<MOSS home>/quarantine/<time>/<path relative to the home>`, never beside the original, by a
 // rename of the name itself (a planted link is moved, not followed), with a notice.
 import { describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
-import { quarantinePlanted } from "../../src/fence/fenced-process";
+import { identitiesOf, quarantinePlanted } from "../../src/fence/fenced-process";
 
 const world = () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-quarantine-")));
@@ -75,5 +75,30 @@ describe("the end-of-command check on held names", () => {
   test("nothing appeared: no notice", () => {
     const { home, moss } = world();
     expect(quarantinePlanted(new Map([[join(home, ".nothing"), false]]), moss, home, fixed)).toBeNull();
+  });
+});
+
+describe("a name that was there and is not the same file afterwards", () => {
+  test("a replaced existing name is told (never moved), one moved out of its place is told, an unchanged one and a still-missing one are silent", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-qid-")));
+    try {
+      const home = join(root, "home"), moss = join(home, ".moss");
+      mkdirSync(moss, { recursive: true });
+      const same = join(home, ".same"), replaced = join(home, ".replaced"), gone = join(home, ".gone"), never = join(home, ".never");
+      for (const f of [same, replaced, gone]) writeFileSync(f, "was");
+      const before = new Map<string, boolean>([[same, true], [replaced, true], [gone, true], [never, false]]);
+      const ids = identitiesOf(before);
+      writeFileSync(`${replaced}.new`, "other");
+      renameSync(`${replaced}.new`, replaced); // another inode at the same name
+      renameSync(gone, join(home, ".gone-aside"));
+      const note = quarantinePlanted(before, moss, home, () => new Date("2026-12-01T10:00:00.000Z"), "a command", undefined, ids);
+      expect(note).toContain(replaced);
+      expect(note).toContain("different file");
+      expect(note).toContain(gone);
+      expect(note).toContain("not put back");
+      expect(note).not.toContain(same);
+      expect(readFileSync(replaced, "utf8")).toBe("other"); // told, not moved
+      expect(quarantinePlanted(before, moss, home, () => new Date(), "a command")).toBeNull(); // without identities: as before
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

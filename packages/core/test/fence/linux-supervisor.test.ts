@@ -14,24 +14,25 @@ describe("the supervisor's filter and decisions", () => {
     const f = buildUserNotifFilter("x64")!;
     expect(f.length % 8).toBe(0);
     const insns = f.length / 8;
-    expect(insns).toBe(4 + 15 + 2 + 3); // arch check, call number, x32 refuse, one jump per trapped call, io_uring_setup (ENOSYS), allow, trap, EPERM
-    expect([f.readUInt16LE((4 + 15) * 8), f.readUInt32LE((4 + 15) * 8 + 4), f.readUInt32LE((4 + 15 + 1) * 8 + 4)]).toEqual([0x15, 425, 0x00050026]); // io_uring_setup: ENOSYS
+    expect(insns).toBe(4 + 15 + 4 + 3); // arch check, call number, x32 refuse, one jump per trapped call, io_uring_setup (ENOSYS), allow, trap, EPERM
+    expect([f.readUInt16LE((4 + 15) * 8), f.readUInt32LE((4 + 15) * 8 + 4), f.readUInt32LE((4 + 15 + 1) * 8 + 4)]).toEqual([0x15, 304, 0x00050001]); // open_by_handle_at: EPERM
+    expect([f.readUInt16LE((4 + 15 + 2) * 8), f.readUInt32LE((4 + 15 + 2) * 8 + 4), f.readUInt32LE((4 + 15 + 3) * 8 + 4)]).toEqual([0x15, 425, 0x00050026]); // io_uring_setup: ENOSYS
     expect([f.readUInt16LE(0), f.readUInt32LE(4)]).toEqual([0x20, 4]); // LD arch
     expect([f.readUInt16LE((insns - 3) * 8), f.readUInt32LE((insns - 3) * 8 + 4)]).toEqual([0x06, 0x7fff0000]); // allow
     expect([f.readUInt16LE((insns - 2) * 8), f.readUInt32LE((insns - 2) * 8 + 4)]).toEqual([0x06, 0x7fc00000]); // trap: USER_NOTIF
     expect([f.readUInt16LE((insns - 1) * 8), f.readUInt32LE((insns - 1) * 8 + 4)]).toEqual([0x06, 0x00050001]); // x32 and foreign arch: EPERM
     // The openat jump lands on the trap.
     const openat = 4 + 0; // first trapped call
-    expect([f.readUInt8(openat * 8 + 2), f.readUInt32LE(openat * 8 + 4)]).toEqual([15 + 2 - 0, 257]);
+    expect([f.readUInt8(openat * 8 + 2), f.readUInt32LE(openat * 8 + 4)]).toEqual([15 + 4 - 0, 257]);
     // Wrong arch and x32 numbers both land on EPERM.
     expect(f.readUInt8(1 * 8 + 2)).toBe(0); // JEQ arch: equal falls through
     expect(f.readUInt32LE(1 * 8 + 4)).toBe(0xc000003e); // x86-64
-    expect([f.readUInt16LE(3 * 8), f.readUInt8(3 * 8 + 2), f.readUInt32LE(3 * 8 + 4)]).toEqual([0x35, 15 + 4, 0x40000000]); // JGE x32
+    expect([f.readUInt16LE(3 * 8), f.readUInt8(3 * 8 + 2), f.readUInt32LE(3 * 8 + 4)]).toEqual([0x35, 15 + 6, 0x40000000]); // JGE x32
   });
 
   test("the arm64 filter traps arm64's *at-only table (no legacy numbers)", () => {
     const f = buildUserNotifFilter("arm64")!;
-    expect(f.length / 8).toBe(4 + 8 + 2 + 3);
+    expect(f.length / 8).toBe(4 + 8 + 4 + 3);
     expect(f.readUInt32LE(1 * 8 + 4)).toBe(0xc00000b7); // AUDIT_ARCH_AARCH64
     const nrs = trapTable("arm64")!.map((t) => t.nr);
     expect(nrs).toEqual([56, 437, 34, 33, 276, 38, 37, 36]);

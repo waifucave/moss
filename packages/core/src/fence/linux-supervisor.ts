@@ -92,14 +92,20 @@ export function buildUserNotifFilter(arch: string = process.arch): Buffer | null
   const IO_URING_SETUP = 425; // the same number on x86-64 and arm64
   // 0: the architecture; 1: wrong arch goes to EPERM; 2: the call number; 3: x32 numbers go to EPERM;
   // 4..: one JEQ per trapped call, each jumping forward to the trap; then `io_uring_setup` answered ENOSYS (io_uring does file I/O the traps never see, so a ring can't be made);
-  // then allow, trap, EPERM.
+  // then `open_by_handle_at` answered EPERM, then allow, trap, EPERM.
+  // `open_by_handle_at` opens an EXISTING file with no path, so the open trap never sees it. Since Linux 6.10 its permission check is capabilities over the mount's own user namespace, and a
+  // command that makes a user and mount namespace (allowed here) could pass a mount descriptor for the read-write home and open a held file for writing under its read-only bind. Nothing a
+  // shell legitimately needs uses it: refused with EPERM, before anything else.
+  const OPEN_BY_HANDLE_AT = arch === "arm64" ? 265 : 304;
   const prog: [number, number, number, number][] = [
     [LD, 0, 0, 4],
-    [JEQ, 0, k + 6, AUDIT],
+    [JEQ, 0, k + 8, AUDIT],
     [LD, 0, 0, 0],
-    [JGE, k + 4, 0, X32],
+    [JGE, k + 6, 0, X32],
   ];
-  traps.forEach((t, i) => prog.push([JEQ, k + 2 - i, 0, t.nr]));
+  traps.forEach((t, i) => prog.push([JEQ, k + 4 - i, 0, t.nr]));
+  prog.push([JEQ, 0, 1, OPEN_BY_HANDLE_AT]);
+  prog.push([RET, 0, 0, EPERM]);
   prog.push([JEQ, 0, 1, IO_URING_SETUP]);
   prog.push([RET, 0, 0, ENOSYS_RET]);
   prog.push([RET, 0, 0, ALLOW]);
