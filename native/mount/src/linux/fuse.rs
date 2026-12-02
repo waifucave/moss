@@ -589,10 +589,8 @@ impl Server {
         if a.kind != Kind::File || a.size == 0 || a.size > INLINE_MAX || self.mirror.data(path, a.stamp()).is_some() {
             return;
         }
+        // A listing the mirror has may have come from `mount.tree`, which carries no data: asked again regardless.
         let parent = split(path).0.to_string();
-        if self.mirror.listing(&parent).is_some() {
-            return;
-        }
         {
             let mut at = self.siblings_at.lock().unwrap();
             if at.get(&parent).is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
@@ -950,7 +948,11 @@ impl Server {
         }
         if in_order {
             let k = off / ch;
+            // Never past the end the file had when opened (stamp.1 is its size): a small file costs one call, not five.
             for j in k + 1..=k + AHEAD {
+                if j * ch >= stamp.1 {
+                    break;
+                }
                 me.chunk(&path, stamp, j, false);
             }
         }
