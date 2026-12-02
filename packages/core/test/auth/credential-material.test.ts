@@ -259,7 +259,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.98 → 0.0.99 (sandboxFor across an embedded Worker, unixSocketRoots on macOS): `git diff v0.0.98 v0.0.99 --
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.99");
+    // 0.0.99 → 0.0.101 (an answer merged with the person's denies; other names of a file; rewind's write check):
+    // `git diff v0.0.99 v0.0.101 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.101");
   });
 
 
