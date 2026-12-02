@@ -11,6 +11,7 @@ import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
 import { hostOs } from "../../src/tree/names";
 import { darwinTest } from "../helpers/darwin-only";
+import { setOtherMossHomes, TOO_MANY_HOMES_LINE } from "../../src/fence/mount-homes";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -189,6 +190,42 @@ describe("the engine's mounts", () => {
     expect(manager.canMount()).toBe(false);
     expect(told).toEqual([RESTART_LINE]);
     expect(manager.notes("s1")[0]).toContain("comes after this Mac restarts once");
+  });
+
+  // macOS only, as the rows above: records no other install sees, and more homes than are kept apart, both fail closed.
+  darwinTest("condition 20 and the cap: unshared records give no session mount; 33 homes since boot none either (the person told once); 32 mount", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-")));
+    dirs.push(root);
+    const scratch = join(root, "scratch");
+    mkdirSync(scratch);
+    const registry = { list: () => [view("Alpha", { isMain: true }), view("Studio")], self: () => view("Alpha", { isMain: true }), watch: () => () => {} };
+    const run = async (o: { shared?: boolean; others: number }) => {
+      setOtherMossHomes(Array.from({ length: o.others }, (_, i) => `/u/other-${i}`));
+      const told: string[] = [];
+      const { manager } = engineMounts({
+        os: "macos", mossHome: root, registry, live: new LiveMounts(), support: () => ({ scope: "session" }),
+        verify: () => true, outlived: restartedSince, otherHomes: () => [], probe: async () => false,
+        records: { thisBoot: () => [{ home: root, boot: "BOOT-2", denies: [root] }], everyHome: () => [] },
+        ...(o.shared === undefined ? {} : { recordsShared: o.shared }), tellPerson: (l) => told.push(l),
+        starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async () => {} }) satisfies MountHandle },
+      });
+      manager.attach("s1", scratch);
+      const first = (await manager.prepare("s1")).map((p) => p.computer);
+      await manager.prepare("s1");
+      return { first, told, notes: manager.notes("s1").join("\n"), manager };
+    };
+    try {
+      const unshared = await run({ shared: false, others: 0 });
+      expect(unshared.first).toEqual([]);
+      expect(unshared.notes).toContain("can't tell they keep its folders apart");
+      const tooMany = await run({ shared: true, others: 30 }); // own + 2 defaults + 30 = 33
+      expect(tooMany.first).toEqual([]);
+      expect(tooMany.told).toEqual([TOO_MANY_HOMES_LINE]);
+      expect(TOO_MANY_HOMES_LINE).toBe("Too many MOSS installs have started on this computer since it was last restarted. Folders from other computers come back after a restart.");
+      const enough = await run({ shared: true, others: 29 }); // 32
+      expect(enough.first).toEqual(["Studio"]);
+      await enough.manager.endAll("done");
+    } finally { setOtherMossHomes([]); }
   });
 
   test("the registry's changes reach the manager; this computer no longer main ends every mount", async () => {

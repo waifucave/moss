@@ -12,6 +12,8 @@ import { accountHome } from "../startup-guard";
 let unitTestProcess = false;
 /** Called once by `test/preload.ts`: this process is a unit-test process, so the guard is live in it. */
 export function markUnitTestProcess(): void { unitTestProcess = true; }
+/** Whether this process's preload marked it a unit-test process (the in-process flag above). */
+export function isUnitTestProcess(): boolean { return unitTestProcess; }
 
 /** Test seam: the account's home, instead of the password database's. */
 let accountHomeOverride: string | undefined;
