@@ -11,7 +11,7 @@ import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { homedir } from "node:os";
@@ -293,7 +293,7 @@ const BWRAP_PATHS_MAX_BYTES = 16 * 1024;
  *  shell, nothing on stdin, no environment of the engine's; called only for a launcher `rootOwnedAlone` passed. */
 export function launcherBwrapPaths(mossMount: string, o: { log?: (line: string) => void; timeoutMs?: number } = {}): readonly string[] | undefined {
   const fail = (why: string): undefined => {
-    if (lastBwrapPathsProblem !== why) { lastBwrapPathsProblem = why; o.log?.(`mount: ${mossMount} --bwrap-paths: ${why}; no live folder on this computer`); }
+    if (lastBwrapPathsProblem !== `${mossMount}\0${why}`) { lastBwrapPathsProblem = `${mossMount}\0${why}`; o.log?.(`mount: ${mossMount} --bwrap-paths: ${why}; no live folder on this computer`); }
     return undefined;
   };
   if (!posix.isAbsolute(mossMount)) return fail("the launcher's path isn't absolute");
@@ -340,14 +340,68 @@ export function rootOwnedAlone(path: string, st: (p: string) => { uid: number; m
   return true;
 }
 
+/** How long a list (`--bwrap-paths` answered, even with nothing) is kept while nothing it is keyed on changed: a folder's
+ *  mode on the way can change without touching the files, so never longer. */
+export const BWRAP_PATHS_KEEP_MS = 60_000;
+/** How long "could not decide" is kept (exit 2, any other exit, a timeout, output that isn't paths): a hung launcher
+ *  costs one wait per this window, never one per command. */
+export const BWRAP_PATHS_UNDECIDED_MS = 30_000;
+
+/** A path's identity for the cache: the name's own (a link re-pointed changes it) and what it resolves to, each its
+ *  device, inode, change time (ns) and size; "-" for what isn't there (a missing candidate is part of the key). */
+export function pathIdentity(p: string): string {
+  const id = (s: { dev: bigint; ino: bigint; ctimeNs: bigint; size: bigint }) => `${s.dev}:${s.ino}:${s.ctimeNs}:${s.size}`;
+  let own = "-", real = "-";
+  try { own = id(lstatSync(p, { bigint: true })); } catch { /* not there */ }
+  try { real = id(statSync(p, { bigint: true })); } catch { /* not there */ }
+  return `${own}>${real}`;
+}
+
+/** The runtime's own bubblewrap candidates, in its order (read through its `launcherBwrapPath`, never a copy). */
+function runtimeBwrapCandidates(): string[] {
+  const seen: string[] = [];
+  launcherBwrapPath((p) => { seen.push(p); return false; });
+  return seen;
+}
+
+/** `--bwrap-paths`, asked at most once per window (the coordinator's bounds): keyed by the launcher's identity and each
+ *  of the runtime's candidates' (`pathIdentity`); a list kept `BWRAP_PATHS_KEEP_MS`, "could not decide"
+ *  `BWRAP_PATHS_UNDECIDED_MS`, either asked again at once when the key changes. In memory only: nothing outlives the
+ *  engine. The cache only decides whether the engine OFFERS the outer stage: the launcher's own checks at exec stay the
+ *  boundary, so a stale yes ends in its refusal (the command refused with its reason), never in a mount it didn't allow. */
+export function bwrapPathsCache(o: {
+  ask?: (mossMount: string) => readonly string[] | undefined;
+  identity?: (path: string) => string;
+  candidates?: () => readonly string[];
+  now?: () => number;
+  log?: (line: string) => void;
+} = {}): (mossMount: string) => readonly string[] | undefined {
+  const ask = o.ask ?? ((m: string) => launcherBwrapPaths(m, o.log === undefined ? {} : { log: o.log }));
+  const identity = o.identity ?? pathIdentity;
+  const candidates = o.candidates ?? runtimeBwrapCandidates;
+  const now = o.now ?? Date.now;
+  let kept: { key: string; at: number; answer: readonly string[] | undefined } | undefined;
+  return (mossMount) => {
+    const key = JSON.stringify([mossMount, ...[mossMount, ...candidates()].map((p) => identity(p))]);
+    if (kept !== undefined && kept.key === key && now() - kept.at < (kept.answer === undefined ? BWRAP_PATHS_UNDECIDED_MS : BWRAP_PATHS_KEEP_MS)) return kept.answer;
+    const answer = ask(mossMount);
+    // From when the answer came: a launcher that took its whole timeout isn't asked again in this window.
+    kept = { key, at: now(), answer };
+    return answer;
+  };
+}
+
+/** The engine's one cache (`realLauncherPairDeps`). */
+let engineBwrapPaths: ReturnType<typeof bwrapPathsCache> | undefined;
+
 /** The launcher pair's real deps on this computer: `moss-mount` beside the engine's own executable (a deb or rpm
- *  installs it root-owned there). */
+ *  installs it root-owned there), its `--bwrap-paths` through the engine's one cache. */
 export function realLauncherPairDeps(o: { log?: (line: string) => void; execPath?: string } = {}): LauncherPairDeps {
   return {
     mossMount: posix.join(posix.dirname(o.execPath ?? process.execPath), "moss-mount"),
     exists: (p) => existsSync(p),
     rootOwned: (p) => rootOwnedAlone(p),
-    accepted: (m) => launcherBwrapPaths(m, o.log === undefined ? {} : { log: o.log }),
+    accepted: (m) => (engineBwrapPaths ??= bwrapPathsCache(o.log === undefined ? {} : { log: o.log }))(m),
   };
 }
 
