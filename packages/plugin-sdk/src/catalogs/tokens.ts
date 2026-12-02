@@ -138,6 +138,7 @@ export const TOKENS: readonly TokenInfo[] = [
   t("card.deny.background", "color", "#EDEDED", "#3B3B3B", "The deny button."),
   t("card.deny.text", "color", "#1F1F1F", "#F2F2F2", "The deny button's label."),
   t("card.button.radius", "dimension", "10px", undefined, "The approve and deny buttons' corner."),
+  t("card.button.maxwidth", "dimension", "1200px", undefined, "The widest an approve or deny button gets (120px to 1200px): a longer label wraps inside the button, so its end is read. A surface sets it to the width of the row its buttons sit in."),
   t("card.font.family", "fontFamily", "system-ui, -apple-system, \"Segoe UI Variable Text\", \"Segoe UI\", \"Noto Sans\", Ubuntu, Cantarell, sans-serif", undefined, "The card's face."),
   t("card.font.size", "dimension", "14px", undefined, "The card's text size."),
   // Type.

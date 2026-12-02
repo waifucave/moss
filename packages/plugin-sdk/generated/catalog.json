@@ -2487,6 +2487,12 @@
       "doc": "The approve and deny buttons' corner."
     },
     {
+      "name": "card.button.maxwidth",
+      "type": "dimension",
+      "default": "1200px",
+      "doc": "The widest an approve or deny button gets (120px to 1200px): a longer label wraps inside the button, so its end is read. A surface sets it to the width of the row its buttons sit in."
+    },
+    {
       "name": "card.font.family",
       "type": "fontFamily",
       "default": "system-ui, -apple-system, \"Segoe UI Variable Text\", \"Segoe UI\", \"Noto Sans\", Ubuntu, Cantarell, sans-serif",

@@ -13,6 +13,7 @@
 // a theme that restyles the island's ✓ restyles the approval's ✓ with the question's.
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { ISLAND } from "../model/geometry";
 
 /** The sealed fields a card may carry (lane B's `CARD_FIELD_NAMES`); a field the card lacks draws nothing. */
 export type SealedField =
@@ -135,6 +136,8 @@ export const ISLAND_CARD_SOURCES: Readonly<Record<string, CardTokenSource>> = {
   "card.radius": { value: "0px" },
   "card.padding": { value: "0px" },
   "card.button.radius": { value: "999px" },
+  /** No button wider than the row it sits in (the card's width less its padding): a longer label wraps inside the core's own page, so its end is never cut. */
+  "card.button.maxwidth": { value: `${ISLAND.cardWidth - 2 * ISLAND.cardPadding}px` },
 };
 
 /** A token's CSS custom property (lane B's mapping; catalog names hold no hyphen). */
