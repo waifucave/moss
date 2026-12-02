@@ -377,7 +377,7 @@ fun CardView(
                         containerColor = if (approve) c.text.copy(alpha = if (c.dark) 0.22f else 0.12f) else c.text.copy(alpha = 0.05f),
                         contentColor = if (approve) c.text else c.secondary,
                     ),
-                ) { Text(Sealed.visible(option.label), maxLines = 2) }
+                ) { Text(Sealed.visible(option.label), maxLines = if (approve) 4 else 2) }
             }
             if (card.options.size > 2 || large) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 card.options.forEach { buttons(it, Modifier.fillMaxWidth()) }

@@ -40,6 +40,12 @@ export class EditFolderGrants {
   end(sessionId: string): void { this.#sessions.delete(sessionId); }
 }
 
+/** A folder for a button's label: its last two parts with the beginning elided ("…/work/proj"), so the END, the part that tells folders apart, stays visible; the card's reason line names it in full. */
+export function shortFolder(folder: string): string {
+  const parts = folder.split(/[\\/]+/).filter((x) => x !== "");
+  return parts.length <= 2 ? folder : `…/${parts.slice(-2).join("/")}`;
+}
+
 /** System folders no card offers, nor any folder above one (a file in /etc is changed once, never a grant of /etc). */
 const SYSTEM = ["/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/var", "/System", "/Library", "/Applications", "/private/etc", "/private/var/db", "/private/var/root", "/private/var/log", "/private/var/run", "/dev", "/proc", "/sys", "/boot", "/run", "/cores"];
 /** A folder under one of these must lie at least a level below the volume's own folder: `/Volumes/Disk` is the disk, `/Volumes/Disk/project` a project. */

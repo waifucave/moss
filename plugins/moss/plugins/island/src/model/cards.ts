@@ -77,10 +77,14 @@ export function sealedButtons(card: { kind: "approval" | "link"; options?: reado
   const accept: SealedButtonPlan["look"] = card.kind === "link" ? "open" : "check";
   const options = card.options ?? [];
   if (options.length === 0) return [{ approve: false, look: "cross" }, { approve: true, look: accept }];
+  // No two buttons on a card look the same: more than one plain approve (a ✓ each) is drawn as its own label, never as identical glyphs. The first approve option is the card's
+  // primary one (what `<Card.Approve>` places by default) and stays last, where the eye ends; the others come before it.
+  const plain = options.filter((o) => o.kind === "approve" && o.remember !== "always");
+  const ordered = plain.length > 1 ? [...plain.slice(1), plain[0]!] : plain;
   return [
     ...options.filter((o) => o.kind === "approve" && o.remember === "always").map((o) => ({ approve: true, option: o.id, look: "label" as const })),
     ...options.filter((o) => o.kind === "deny").map((o) => ({ approve: false, option: o.id, look: "cross" as const })),
-    ...options.filter((o) => o.kind === "approve" && o.remember !== "always").map((o) => ({ approve: true, option: o.id, look: accept })),
+    ...ordered.map((o) => ({ approve: true, option: o.id, look: plain.length > 1 ? ("label" as const) : accept })),
   ];
 }
 
