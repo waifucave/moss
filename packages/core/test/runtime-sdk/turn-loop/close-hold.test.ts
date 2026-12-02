@@ -33,14 +33,40 @@ function driver() {
 const start = { hook_event_name: "UserPromptSubmit", prompt: "hello", session_id: "x", transcript_path: "", cwd: "/" };
 const ENDED = { decision: "block", reason: "The session ended while the bots were paused." };
 
-test("a turn start reached while the runtime's close is under way, or after it completed, is refused at once: blocked, the pause never asked", async () => {
+const REOPENED = { decision: "block", reason: "The bot's runtime restarted while the bots were paused; this is kept for the next turn." };
+
+test("a turn start reached while the runtime's close (the session's end) is under way, or after it completed, is refused at once: blocked, the pause never asked, nothing carried", async () => {
   const { d, asked } = driver();
-  const life: IncarnationLife = { closing: true };
+  const life: IncarnationLife = { closing: "end" };
   const hook = d.promptHoldForTest(life).hooks[0]!;
   // During the close (and, as `closing` is never cleared, after it): at once, no wait on the pause.
   expect(await hook(start as never, "t1", { signal: new AbortController().signal })).toEqual(ENDED);
   expect(await hook(start as never, "t2", { signal: new AbortController().signal })).toEqual(ENDED);
   expect(asked).toHaveLength(0);
+  expect(d.carriedForTest()).toEqual([]);
+});
+
+test("a REOPEN (the session goes on): the start is refused all the same (paused: nothing runs), worded for a restart, and its prompt is carried to lead the next turn, never lost", async () => {
+  const { d, asked } = driver();
+  const life: IncarnationLife = { closing: "reopen" };
+  const hook = d.promptHoldForTest(life).hooks[0]!;
+  expect(await hook(start as never, "t1", { signal: new AbortController().signal })).toEqual(REOPENED);
+  expect(asked).toHaveLength(0);
+  expect(d.carriedForTest()).toEqual(["hello"]);
+});
+
+test("a hold made BEFORE the close is let go by it: refused, and on a reopen carried too", async () => {
+  for (const kind of ["reopen", "end"] as const) {
+    const { d, asked } = driver();
+    const life: IncarnationLife = { closing: false };
+    const hook = d.promptHoldForTest(life).hooks[0]!;
+    const p = hook(start as never, "t1", { signal: new AbortController().signal });
+    await Bun.sleep(20);
+    expect(asked).toHaveLength(1); // held
+    d.closeHoldsForTest(life, kind);
+    expect(await p).toEqual(kind === "reopen" ? REOPENED : ENDED);
+    expect(d.carriedForTest()).toEqual(kind === "reopen" ? ["hello"] : []);
+  }
 });
 
 test("control: the same start on a runtime that isn't closing is held by the pause (it waits), and the hold's end refuses it too", async () => {
