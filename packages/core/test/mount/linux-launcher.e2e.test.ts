@@ -31,6 +31,7 @@ import { formALink, type FormALink } from "../../src/mount/form-a";
 import { MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN, writeClosedLine } from "../../src/mount/command-sandbox";
 import { engineMounts, launcherBwrapPaths, linuxLauncherPair, rootOwnedAlone, setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "../../src/mount/engine-wiring";
+import { engineWalkStops, walkStopPushes } from "../../src/mount/scratch-homes";
 import { createEmbeddedSessionHost, embeddedVersionCheck, EMBEDDED_SHUTDOWN_BUDGET_MS } from "../../src/runtime-sdk/embedded";
 import { BotSessionDriver } from "../../src/runtime-sdk/turn-loop/driver";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../../src/runtime-sdk/versions";
@@ -107,8 +108,11 @@ async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean } 
   const p = pair();
   console.log(`linux-launcher: the pair ${JSON.stringify(p)}; the runtime's bubblewrap ${launcherBwrapPath()}`);
   expect("why" in p ? p.why : p.bwrap).toBe(launcherBwrapPath()!);
+  // As the daemon holds them: the live points are the agent runtime's walk stops (a write root that is one is served from the other
+  // computer, so the runtime holds nothing in it), and a live mount's change pushes them to the live Worker at once.
+  const live = new LiveMounts();
   const manager = engineMounts({
-    os: "linux", mossHome, registry: studio.node.registry, live: new LiveMounts(), support: mountSupportHere("linux", { pair }),
+    os: "linux", mossHome, registry: studio.node.registry, live, support: mountSupportHere("linux", { pair }),
     ...(process.getuid ? { uid: process.getuid() } : {}), log: (l) => console.log(l),
   });
   stops.push(() => manager.stop());
@@ -123,7 +127,9 @@ async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean } 
   const link = (async (a: Parameters<typeof formALink>[0]) => { const l = await formALink(a); links.push(l); return l; }) as typeof formALink;
   const wiring = mountWiring({ os: "linux", link, manager: manager.manager, tree: studio.node.tree, pair, callerOf: (s) => { const c = sessions.get(s); return c === undefined ? undefined : { as: c.caller, level }; }, log: (l) => console.log(l) });
   const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["xbot", "zbot"] });
-  const host = createEmbeddedSessionHost({ home: mossHome });
+  const host = createEmbeddedSessionHost({ home: mossHome, walkStops: engineWalkStops(live, mossHome) });
+  const pushes = walkStopPushes(() => host.refreshProtectedPaths?.(), (l) => console.log(l));
+  live.watch(pushes.live);
   stops.push(() => host.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS));
 
   const bot = (id: string) => {

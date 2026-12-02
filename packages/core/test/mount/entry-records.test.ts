@@ -98,6 +98,7 @@ describe.skipIf(!POSIX)("the engine's records of scratch entries", () => {
     // One bot fills the three folders (a few hundred thousand entries on CI, fewer on a laptop).
     const n = process.env["CI"] ? 200_000 : 20_000;
     const t0 = Date.now();
+    try {
     for (const dir of [join(w.mossHome, "scratch"), join(w.mossHome, "scratch", "_"), join(w.mossHome, "bots")]) for (let i = 0; i < n; i++) mkdirSync(join(dir, `junk${i}`));
     const made = Date.now() - t0;
     const t1 = Date.now();
@@ -110,6 +111,10 @@ describe.skipIf(!POSIX)("the engine's records of scratch entries", () => {
     expect(took).toBeLessThan(5_000);
     // The same bot's own settings: the junk is in no list.
     expect(JSON.stringify(draw(w, "luna").filesystem)).not.toContain("junk");
+    } finally {
+      // Removed here, inside the row's own budget: hundreds of thousands of folders take longer than an afterEach hook is given (its default 5 s: the CI run's hook timed out on it).
+      for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
+    }
   }, 600_000);
 
   test("an entry made after the turn's draw is held in the next command's answer", async () => {

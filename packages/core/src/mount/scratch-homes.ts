@@ -34,6 +34,12 @@ export function otherScratchHomes(mossHome: string, roots: readonly string[], li
   return scratchHomes(mossHome, list).filter((h) => !roots.some((r) => under(h, r)));
 }
 
+/** The walk stops the engine names to every session (the daemon's own list, and the tests' that stand in for it): the live
+ *  mount points first, then every other scratch folder's `home/` (the session's own, under its write roots, left out). */
+export function engineWalkStops(live: { points(): string[] }, mossHome: string): (roots: readonly string[]) => string[] {
+  return (roots) => [...live.points(), ...otherScratchHomes(mossHome, roots)];
+}
+
 /** The default quiet time before a trailing push, and the longest an event waits for one under a steady stream. */
 export const PUSH_QUIET_MS = 250;
 export const PUSH_MAX_WAIT_MS = 2_000;
