@@ -5,6 +5,7 @@ import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
 import { otherScratchHomes, walkStopPushes, watchScratchFolders } from "./mount/scratch-homes";
+import { backfillEntryHomes, setEntryRecords } from "./mount/entry-records";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
 import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
@@ -2089,6 +2090,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const stopWatchingScratch = mountSwitchOn(hostOs()) ? watchScratchFolders(mossHome, walkStopPush.scratch) : () => {};
   void stopWatchingMounts;
   void stopWatchingScratch;
+  // The engine's own record of the scratch entries (`mount/entry-records.ts`): a bot's by its record, a botless session's by its
+  // id, never by listing a folder a bot can fill. Where the mount switch is on, the `home/` denies and the kept folders are drawn
+  // from it; everywhere it also serves the start's backfill of the `home/` a recorded entry lacks.
+  setEntryRecords({
+    bots: () => daemonParts?.bots?.bots?.list().map((b) => b.id) ?? [],
+    sessions: () => daemonParts?.bots?.host?.list().filter((v) => v.bot === undefined).map((v) => v.id) ?? [],
+  }, { draw: mountSwitchOn(hostOs()) });
   onEmbeddedHost(embeddedSessions);
   // The version lock, said ONCE at boot: every embedded session re-checks it at `spawnHookFor` and
   // refuses typed (`embedded_runtime_unavailable`); this line is where an operator finds out why.
@@ -5567,6 +5575,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(line),
       });
       console.error("[parts] the computer node, the browser and the agents are up");
+      try {
+        const made = backfillEntryHomes(mossHome);
+        if (made > 0) console.error(`[mounts] ${made} scratch folder${made === 1 ? "" : "s"} given the home/ the engine keeps for live folders`);
+      } catch (err) { console.error(`[mounts] the scratch folders' home/ weren't backfilled: ${err instanceof Error ? err.message : String(err)}`); }
       const cloudPoint = daemonParts.node?.cloud;
       if (cloudPoint) beforeCloudPluginRemoved = (id, action) => cloudPoint.guardRemoval(id, action);
       okTicks.flush();
