@@ -25,8 +25,9 @@ type nfsReadResponse struct {
 	Data  []byte
 }
 
-// MaxRead is the advertised largest buffer the server is willing to read
-const MaxRead = 1 << 24
+// MaxRead is the advertised largest buffer the server is willing to read (MOSS patch: MaxIO, the rtmax FSINFO
+// advertises, so a READ's reply buffer is never larger than what the client was told; upstream 16 MiB).
+const MaxRead = MaxIO
 
 func onRead(ctx context.Context, w *response, userHandle Handler) error {
 	w.errorFmt = opAttrErrorFormatter

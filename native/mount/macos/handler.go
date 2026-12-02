@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	billy "github.com/go-git/go-billy/v5"
 	nfs "github.com/willscott/go-nfs"
@@ -134,7 +135,12 @@ type tconn struct {
 	net.Conn
 	done    atomic.Bool
 	trusted atomic.Bool
+	born    time.Time
 }
+
+// evictAfter: a connection younger than this is never evicted, so the kernel's new connection after a reset (not yet
+// trusted until its first call) can't be pushed out by a flood of strangers arriving behind it.
+const evictAfter = time.Second
 
 func (c *tconn) Trust() { c.trusted.Store(true) }
 
@@ -158,7 +164,7 @@ func (g *gate) Accept() (net.Conn, error) {
 			return nil, err
 		}
 		g.accepted.Add(1)
-		t := &tconn{Conn: c}
+		t := &tconn{Conn: c, born: time.Now()}
 		g.mu.Lock()
 		kept := g.conns[:0]
 		for _, o := range g.conns {
@@ -172,7 +178,7 @@ func (g *gate) Accept() (net.Conn, error) {
 		if len(kept) >= maxConns {
 			evict := -1
 			for i, o := range kept {
-				if !o.trusted.Load() {
+				if !o.trusted.Load() && time.Since(o.born) >= evictAfter {
 					evict = i
 					break
 				}
