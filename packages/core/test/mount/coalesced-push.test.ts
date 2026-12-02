@@ -2,7 +2,19 @@
 // are bot-writable, `mkdir scratch/_/a; rmdir scratch/_/a` in a loop): at most one push in flight, one trailing push
 // after the last event, and the last push carries the last state.
 import { expect, test } from "bun:test";
-import { coalescedPush } from "../../src/mount/scratch-homes";
+import { coalescedPush, walkStopPushes } from "../../src/mount/scratch-homes";
+
+test("a live mount's change (the engine's own event) pushes AT ONCE, every time; the scratch folder's events stay coalesced", async () => {
+  let n = 0;
+  const p = walkStopPushes(async () => { n++; }, () => {}, { quietMs: 20, maxWaitMs: 100 });
+  p.live(); p.live(); p.live();
+  expect(n).toBe(3);
+  for (let i = 0; i < 1_000; i++) p.scratch();
+  expect(n).toBe(3);
+  await Bun.sleep(80);
+  expect(n).toBe(4);
+  p.stop();
+});
 
 test("ten thousand events in a burst make a bounded number of pushes, and the last push reads the last state", async () => {
   let state = 0;
