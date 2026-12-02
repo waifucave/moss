@@ -337,7 +337,7 @@ describe("CI for the lanes", () => {
     expect(ci.concurrency.group).toContain("github.head_ref || github.ref");
     // A manual run of the acceptance alone is its own group.
     expect(ci.concurrency.group).toContain("github.event.inputs.only");
-    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "scope", "base", "parked"]);
+    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "base", "parked"]);
     // The scope input defaults to everything: only `scripts/ci/lane start` asks for a scoped run, with the base it counts from.
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
   });
