@@ -13,7 +13,7 @@ import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { CLOVER_DEV_HOME_DIR, CLOVER_HOME_DIR } from "../other-installs";
+import { renamedFromHomes } from "../other-installs";
 import { createConnection } from "node:net";
 import { join, posix } from "node:path";
 import { resolveEndpoint } from "../platform/transport";
@@ -174,7 +174,7 @@ export const OLDER_MOSS_RUNNING = "another MOSS on this computer is an older ver
 
 /** THE OLDER INSTALL (the security review): an engine of a build before the records writes none and draws none of these
  *  denies, so its bots can write this home's live folders (and rename the records folder away). True unless a MOSS
- *  engine is RUNNING at another home with no record of that home this boot: each default home (and the old Clover
+ *  engine is RUNNING at another home with no record of that home this boot: each default home (and the renamed-from
  *  homes: the same engine under its earlier name, whose bots may write this account's home) and each home a record
  *  names (any boot), probed at its `run/core.sock`. A home only on disk, nothing running, never blocks. The line names
  *  the socket that answered, so the person can find that install.
@@ -196,9 +196,9 @@ export async function olderMossRunning(realHome: string, records: Pick<EngineRec
 }
 
 /** The homes looked at for an older engine besides those a record names: the two profiles' default homes and the old
- *  Clover homes (`other-installs.ts`). */
+ *  homes of the installs MOSS was renamed from (`other-installs.ts`, `renamedFromHomes`). */
 export function olderInstallHomes(home: string = homedir()): string[] {
-  return [...defaultMossHomes(home), join(home, CLOVER_HOME_DIR), join(home, CLOVER_DEV_HOME_DIR)];
+  return [...defaultMossHomes(home), ...renamedFromHomes(home)];
 }
 
 export interface EngineMountsOptions {
