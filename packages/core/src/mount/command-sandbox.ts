@@ -45,13 +45,20 @@ export interface CommandSandboxDeps {
   log?: (line: string) => void;
   /** Tests: the link maker. */
   link?: typeof formALink;
+  /** The write grants settled for exactly this call in the driver's PreToolUse (`mount/writes.ts`): taken here, they are
+   *  live for its mount's requests. Keyed by the call's tool-use id and command text: they FIND the grants, they grant
+   *  nothing (what was judged, on the holder, is that command text). */
+  writes?: { take(session: string, toolUseId: string | undefined, command: string): unknown[] };
 }
 
-/** The engine's side of the runtime's per-command callback for one bot session. */
+/** The engine's side of the runtime's per-command callback for one bot session. NOT YET: on macOS the per-command
+ *  profile exception that lets the granting command alone write under F (every profile denies the scratch's `home/`);
+ *  until it exists writes through a live folder stay off (the coordinator's ruling). */
 export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) {
   const links = new Set<FormALink>();
-  const sandboxFor = async (_call: CommandCall): Promise<CommandSandbox> => {
+  const sandboxFor = async (call: CommandCall): Promise<CommandSandbox> => {
     const settings = base();
+    deps.writes?.take(session.id, call.toolUseId, call.command);
     if (deps.os !== "linux" || deps.linux === undefined || deps.fds === undefined) return settings;
     deps.mounts.attach(session.id, session.scratch);
     const points = await deps.mounts.prepare(session.id);
