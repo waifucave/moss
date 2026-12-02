@@ -3,6 +3,7 @@
 // file that carries keys is refused on top (`botReadDenied`). Every path is judged as it really is: a link from a bot's
 // folder is judged where it points, and a pattern's `..` like a path's. The bot's Bash meets the same fence through its
 // sandbox (lane C's `sandboxSettingsOf`).
+import { lstatSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, type FenceOp, type FenceVerdict } from "../../contracts/fence";
@@ -138,6 +139,11 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
     // the session's drawn read denies list (a scratch made after the draw is in none of them).
     const live = otherScratchHomeRefusal(name, raw, path, fence, cwd, tool.search);
     if (live !== undefined) return live;
+    // The engine is the only maker of a scratch folder: a write that would make a new one is refused.
+    if (tool.op === "write") {
+      const fresh = newScratchEntryRefusal(name, raw, path, fence, cwd);
+      if (fresh !== undefined) return fresh;
+    }
     const verdict = fence.check({ op: tool.op, path });
     if (verdict.allowed && tool.op === "read" && botReadDenied(fence.home, path, cwd)) return `${name} was not run: ${raw} holds secrets or keys, which bots never read.`;
     const cls = secrets === undefined ? undefined : secretPlaceOf(raw, secrets, places);
@@ -182,6 +188,27 @@ export function otherScratchHomeRefusal(name: string, raw: string, path: string,
       const rest = s.slice(botless ? 2 : 1);
       if (rest.length === 0 ? search : rest[0] === "home") return refusal;
     }
+  }
+  return undefined;
+}
+
+/** A write through a file tool that would make a NEW top-level folder in `scratch/` or `scratch/_/` (`scratch/<x>/…` with no
+ *  `scratch/<x>`, `scratch/_/<y>/…` with no `scratch/_/<y>`): refused. Only the engine makes the entries (a bot's with its
+ *  record, a session's with the session), each with the `home/` the live folders go in; a folder a bot made there is in no
+ *  record and gets no deny and no mount, and could hold the name a later bot or session is given. The session's own folder is
+ *  never refused. Judged as written and as it resolves. */
+export function newScratchEntryRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string): string | undefined {
+  const os = fence.os ?? hostOs();
+  if (os === "windows") return undefined;
+  const root = join(fence.home, "scratch");
+  const owns = [ownScratch, realPathOf(ownScratch, ownScratch)];
+  const there = (p: string) => { try { lstatSync(p); return true; } catch { return false; } };
+  for (const p of new Set([path, realPathOf(path, ownScratch)])) {
+    if (!p.startsWith(`${root}/`)) continue;
+    if (owns.some((o) => p === o || p.startsWith(`${o}/`))) continue;
+    const s = p.slice(root.length + 1).split("/");
+    const entry = s[0] === "_" ? (s.length >= 2 ? join(root, "_", s[1]!) : undefined) : join(root, s[0]!);
+    if (entry !== undefined && !there(entry)) return `${name} was not run: ${raw} would make a new folder in scratch/. Only MOSS makes those (a bot's, or a session's); write inside one that is there.`;
   }
   return undefined;
 }
