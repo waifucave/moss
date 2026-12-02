@@ -23,6 +23,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { liveMounts } from "../../src/fence/live-mounts";
 import { peerFolderRefusal } from "../../src/fence/peer-floor";
 import { MossFence } from "../../src/fence/fence";
+import { personReadDeniedMoving, personReadRules } from "../../src/fence/person-reads";
 import { botSandboxSettings, rootCovered, shellRunLaterDenies } from "../../src/fence/sandbox-settings";
 
 const temps: string[] = [];
@@ -44,6 +45,27 @@ function world(os: "macos" | "linux" = hostOs as "macos" | "linux") {
   return { base, user, moss, disk, held, pathClass, deps, ctx, other };
 }
 const ruleOf = (real: string, deps: OutsideDeps): OutsideRule | "ok" => { const v = outsideFolderVerdict(real, deps); return v.ok ? "ok" : v.rule; };
+
+describe("the person's read rules, through the real judge (the daemon's wiring of `personRule`)", () => {
+  test("a folder a rule names, a folder inside one, and a folder that HOLDS a ruled-out place or a pattern's file are never given; one no rule touches is", () => {
+    const w = world();
+    const secret = join(w.disk, "work", "secret");
+    mkdirSync(secret, { recursive: true });
+    writeFileSync(join(secret, "k.txt"), "x");
+    const holds = join(w.disk, "work", "holds");
+    mkdirSync(join(holds, "inner"), { recursive: true });
+    writeFileSync(join(holds, "inner", ".env"), "x");
+    const rules = personReadRules({ user: [`Read(//${secret}/**)`, "Read(**/.env)"], userHome: w.user, sdkHome: join(w.moss, "sdk") });
+    const personRule = (f: string) => personReadDeniedMoving(f, rules, { userHome: w.user });
+    const deps = { ...w.deps, personRule };
+    expect(ruleOf(secret, deps)).toBe("person-rule");
+    expect(ruleOf(join(secret), deps)).toBe("person-rule");
+    expect(ruleOf(holds, deps)).toBe("person-rule");
+    expect(ruleOf(join(w.disk, "work", "proj"), deps)).toBe("ok");
+    const v = outsideFolderVerdict(secret, deps);
+    expect(!v.ok && v.say).toContain("your own read rules");
+  });
+});
 
 describe("the never-list, on real paths", () => {
   test("what is given: another disk's project, a folder in /srv-like places, a dot-folder in the home", () => {

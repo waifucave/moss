@@ -168,7 +168,7 @@ import { plainText } from "./bots/service";
 import { ClientBuilds } from "./registry/client-builds";
 import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
 import { livePersonReads } from "./fence/person-reads-live";
-import type { PersonReadRules } from "./fence/person-reads";
+import { personReadDeniedMoving, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
 import { onUndeniedCredential, windowsSessionEnded } from "./fence/win-fenced";
@@ -4929,13 +4929,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
         // A folder outside the ordinary ones (another disk, /srv/site, a dot-folder) that the person's decision opens: it must still pass the never-list at each look (macOS and Linux; Windows' fence is another lane's).
-        // `personRule` (lane BR's read rules) is a hook of the never-list that this wiring doesn't pass yet: it is wired once BR's source has merged.
+        // The person's read rules are a hook of the never-list (`personRule`): a folder a rule names, or one that holds a place a rule rules out, is never given to a shell, and the card for it is never raised.
+        const personRule = (f: string): string | undefined => {
+          try { return personReadDeniedMoving(f, personReads(), { userHome }); } catch { return "its read rules could not be checked"; }
+        };
         // A folder given with no card is judged whole at each draw (a share it moved onto, or a look through it that is now cut short, ends it); one a card answered keeps the person's yes.
         const outsideOk = (f: string, o?: { auto: boolean }) => {
           if (hostOs() === "windows") return false;
           const v = outsideFolderVerdict(f, {
             home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : "linux",
-            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass, ...(o?.auto === true ? {} : { recheck: true }),
+            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass, personRule, ...(o?.auto === true ? {} : { recheck: true }),
           });
           return v.ok && (o?.auto !== true || v.card === undefined);
         };
@@ -5141,7 +5144,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...(broker === undefined ? [] : [requestAccessTool({
             broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, mossHome,
             pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
-            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
+            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), personRule, record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
           }, ctx, origin)]),
           ...winShellTools(ctx),
         ],
