@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WALK_COMPONENT_CAP, WALK_STOPPED, buildHeldIndex, translateMagic, buildUserNotifFilter, foldName, lstatFinal, matchSupervised, mntIdOf, openParentDir, openProcPid, openSupervisorLib, openWrites, parentIdentity, readCString, readPathOnce, resolveBase, selfIds, splitParent, supervisorArch, supervisorSelfRefusal, targetIds, targetUmask, trapTable, type SupervisorLib } from "../../src/fence/linux-supervisor";
@@ -191,6 +191,28 @@ linuxOnly("the supervisor's walk and identity (Linux: real fds)", () => {
       if (!("parentFd" in allowed)) throw new Error("an allowing visit stopped the walk");
       try { closeSync(allowed.parentFd); } catch { /* pinned */ }
     } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("openParentDir says whether an early ending was JUDGED: a missing component gives the rest and the last folder reached, a file where a folder is needed is judged, the cap, a loop and an unsearchable folder are not", () => {
+    const l = lib();
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "walk-judged-")));
+    try {
+      mkdirSync(join(root, "a"), { recursive: true });
+      writeFileSync(join(root, "a", "f"), "x");
+      mkdirSync(join(root, "locked", "inner"), { recursive: true });
+      chmodSync(join(root, "locked"), 0o000);
+      symlinkSync("loop2", join(root, "loop1")); symlinkSync("loop1", join(root, "loop2"));
+      const fresh = () => openSync(root, "r");
+      const visitAll = () => false;
+      const missing = openParentDir(l, fresh(), "a/gone/deeper/x", -1, visitAll);
+      expect(missing).toMatchObject({ errno: 2, judged: true, rest: ["gone", "deeper", "x"], handlePath: join(root, "a") });
+      expect(openParentDir(l, fresh(), "a/gone", -1)).toEqual({ errno: 2 }); // no visit: not judged
+      expect(openParentDir(l, fresh(), "a/f/x", -1, visitAll)).toEqual({ errno: 20, judged: true });
+      expect(openParentDir(l, fresh(), "loop1/x", -1, visitAll)).toEqual({ errno: 40 });
+      const cap = openParentDir(l, fresh(), Array.from({ length: WALK_COMPONENT_CAP / 2 + 5 }, () => "a/..").join("/"), -1, visitAll);
+      expect(cap).toEqual({ errno: 36 });
+      if (process.getuid?.() !== 0) expect(openParentDir(l, fresh(), "locked/inner/x", -1, visitAll)).toEqual({ errno: 13 });
+    } finally { try { chmodSync(join(root, "locked"), 0o755); } catch { /* gone */ } rmSync(root, { recursive: true, force: true }); }
   });
 
   test("openParentDir resolves with the kernel on handles: links followed to where they land, escapes pinned, identity stable", () => {

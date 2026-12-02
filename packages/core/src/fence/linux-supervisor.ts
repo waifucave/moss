@@ -210,10 +210,14 @@ const WALK_LINK_HOPS = 40;
  *  consumed; the caller closes the returned parent. Returns the kernel's errno on failure (`visit`, when given, is asked about each component (never `..`) from the handle it is looked up in, and `true` stops the walk with WALK_STOPPED; at most WALK_COMPONENT_CAP components in all). (The LAST component, the final name, is not resolved here: a rename or a link of it acts on the link itself.) */
 /** Most components one walk handles in all, the links' own components put back on the queue included: past it the walk stops with ENAMETOOLONG. */
 export const WALK_COMPONENT_CAP = 4096;
+/** Why a walk ended early. `judged` is set only when it ended at a component that does not exist (ENOENT: `rest` is that component and everything after it, `handlePath` the last folder the walk really
+ *  reached, when a `visit` callback was given) or at a file where a folder was needed (ENOTDIR): everything up to it was asked of `visit`. Every other ending (the component cap, ELOOP, EACCES, anything) is
+ *  not judged: a caller that guards a name must treat it as a refusal. */
+export interface WalkFailure { readonly errno: number; readonly judged?: true; readonly rest?: readonly string[]; readonly handlePath?: string }
 /** The errno `openParentDir` gives back when its `visit` callback stopped the walk. */
 export const WALK_STOPPED = -1;
 
-export function openParentDir(lib: SupervisorLib, baseFd: number, dir: string, procFd = -1, visit?: (parentFd: number, name: string) => boolean): { parentFd: number } | { errno: number } {
+export function openParentDir(lib: SupervisorLib, baseFd: number, dir: string, procFd = -1, visit?: (parentFd: number, name: string) => boolean): { parentFd: number } | WalkFailure {
   if (dir === "") return { parentFd: baseFd };
   let queue = dir.split("/").filter((c) => c !== "" && c !== ".");
   let cur = baseFd;
@@ -225,11 +229,21 @@ export function openParentDir(lib: SupervisorLib, baseFd: number, dir: string, p
     if (++walked > WALK_COMPONENT_CAP) return fail(36); // ENAMETOOLONG
     if (visit !== undefined && c !== ".." && visit(cur, c)) return fail(WALK_STOPPED); // the caller's check of this very step, on our own handle
     const nfd = Number(lib.openat(cur, bufOf(c), O_PATH | O_NOFOLLOW, 0));
-    if (nfd < 0) return fail(errNo(lib));
+    if (nfd < 0) {
+      const e = errNo(lib);
+      if (e === 2 && visit !== undefined) { // ENOENT: judged up to here; the rest of the path is for the caller to judge by name
+        let handlePath: string | undefined;
+        try { handlePath = readlinkSync(`/proc/self/fd/${cur}`); } catch { /* unreadable: the caller refuses */ }
+        const failure: WalkFailure = { errno: 2, judged: true, rest: [c, ...queue], ...(handlePath !== undefined ? { handlePath } : {}) };
+        try { closeSync(cur); } catch { /* gone */ }
+        return failure;
+      }
+      return fail(e);
+    }
     let kind: "dir" | "link" | "other" = "other";
     try { const st = fstatSync(nfd); kind = st.isDirectory() ? "dir" : st.isSymbolicLink() ? "link" : "other"; } catch { /* gone */ }
     if (kind === "dir") { try { closeSync(cur); } catch { /* gone */ } cur = nfd; continue; }
-    if (kind !== "link") { try { closeSync(nfd); } catch { /* gone */ } return fail(20); } // ENOTDIR
+    if (kind !== "link") { try { closeSync(nfd); } catch { /* gone */ } try { closeSync(cur); } catch { /* gone */ } return { errno: 20, judged: true }; } // ENOTDIR: a file where a folder was needed, judged by `visit` already
     if (++hops > WALK_LINK_HOPS) { try { closeSync(nfd); } catch { /* gone */ } return fail(40); } // ELOOP
     const text = readLinkAt(lib, nfd, "");
     try { closeSync(nfd); } catch { /* gone */ }
@@ -500,20 +514,38 @@ export function matchHeld(parentFd: number, finalName: string, held: HeldIndex |
 /** Whether a link made in `parentFd` with this target text would lead to a held name or INSIDE a held folder: the target is WALKED on handles from the command's own root (an absolute text) or from the
  *  link's folder (a relative one), the way every other call is, so the places a link or a bind in the command's view leads to are the places judged, not the supervisor's own view of the same names. Each
  *  component, the final one and the ones a link on the way puts back included, is asked of the held names from the handle it is looked up in (`matchHeld`: by identity of that folder, a held entry's
- *  `exact` name), so a held FOLDER holds everything under it; a mere ancestor of a held name (`~/.config`, the home) is an ordinary target. A walk that can't finish (a dangling or missing component, a loop,
- *  more than WALK_COMPONENT_CAP components) is judged on what it passed: a link to a place that does not exist yet is ordinary unless it already named a held entry. */
+ *  `exact` name), so a held FOLDER holds everything under it; a mere ancestor of a held name (`~/.config`, the home) is an ordinary target. The answer is REFUSE unless the walk finished, or ended at a
+ *  component that does not exist (or a file where a folder was needed) that `visit` had already judged; after a missing component the rest is judged by name (`lexicallyHeld`). The component cap, ELOOP,
+ *  EACCES and any other ending refuse: a link that can't be followed to its end may still lead to a held name when the kernel follows it later. */
 export function heldTargetRefuses(lib: SupervisorLib, procFd: number, target: string, parentFd: number): boolean {
   if (heldNow === null || target === "") return false;
   try {
     let base: number;
-    if (target.startsWith("/")) { const r = resolveBase(lib, procFd, true, AT_FDCWD); if (r.fd < 0) return false; base = r.fd; }
-    else { base = Number(lib.openat(parentFd, bufOf("."), O_PATH, 0)); if (base < 0) return false; }
+    if (target.startsWith("/")) { const r = resolveBase(lib, procFd, true, AT_FDCWD); if (r.fd < 0) return true; base = r.fd; }
+    else { base = Number(lib.openat(parentFd, bufOf("."), O_PATH, 0)); if (base < 0) return true; }
     const held = heldNow;
     const w = openParentDir(lib, base, target, procFd, (folderFd, name) => matchHeld(folderFd, name, held) === "exact");
-    if ("errno" in w) return w.errno === WALK_STOPPED;
-    try { closeSync(w.parentFd); } catch { /* inspected */ }
+    if (!("errno" in w)) { try { closeSync(w.parentFd); } catch { /* inspected */ } return false; } // the walk finished: nothing on it was held
+    if (w.errno === WALK_STOPPED) return true;
+    // Anything but an ending that `visit` had already judged (the component cap, ELOOP, EACCES, ...) REFUSES: a link whose target can't be followed to its end may still lead to a held name
+    // when the kernel follows it later.
+    if (w.judged !== true) return true;
+    if (w.errno === 2) return w.handlePath === undefined || w.rest === undefined || lexicallyHeld(w.handlePath, w.rest, held);
     return false;
-  } catch { return false; }
+  } catch { return true; }
+}
+
+/** After a missing component the REST of a target is judged by name: `handlePath` (the last folder the walk reached) plus the remaining components, `..` folded lexically; refused when that path is at or
+ *  under a literal held entry. The held names are the supervisor's own list, so the path is read in its view: a stricter answer than none for a place that does not exist yet. */
+function lexicallyHeld(handlePath: string, rest: readonly string[], held: HeldIndex): boolean {
+  const full = resolvePath(handlePath, rest.join("/"));
+  for (let p = full; p !== "/" && p !== "." && p !== ""; p = dirname(p)) {
+    const entries = held.get(foldName(basename(p)));
+    if (entries === undefined) continue;
+    const dir = dirname(p);
+    if (entries.some((e) => e.kind === "exact" && ((): boolean => { try { return realpathSync(e.parent) === dir; } catch { return e.parent === dir; } })())) return true;
+  }
+  return false;
 }
 
 /** The held names of this supervised run (set by `supervise`, one run per process); null in the older mode, which supervises files only. */

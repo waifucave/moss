@@ -8,7 +8,7 @@
 import { probeSandboxMode } from "../../src/fence/linux-supervisor";
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MossFence } from "../../src/fence/fence";
@@ -980,5 +980,35 @@ touch up/.zshenv; echo held5=$?`);
     expect(out).toContain("RACE");
     expect(existsSync(h.at(".zshenv"))).toBe(false); // never made at the held name, whichever way the link pointed when the call was judged
     expect(out).toMatch(/'made': [1-9]/); // not vacuous: creations that landed in the ordinary folder went through
+  }, slow);
+
+  test("names: a symlink whose target can't be followed to its end is REFUSED when it may lead to a held name (the component cap, a 41-link chain, an unsearchable folder, a missing folder above a held one); ordinary links still work", async () => {
+    const h = homeWith((at) => {
+      mkdirSync(at("project", "a"), { recursive: true });
+      // Three links, each expanding to about 1600 components (`a/../` x 780) and ending in the next; the last ends at the home: the walk passes the 4096-component cap before it reaches `.zshenv`.
+      const pad = "a/../".repeat(780);
+      symlinkSync(`${pad}L2`, at("project", "L1")); symlinkSync(`${pad}L3`, at("project", "L2")); symlinkSync(`${pad}${at()}`, at("project", "L3"));
+      // A chain of 41 links, the last at the home: ELOOP.
+      for (let i = 0; i < 41; i++) symlinkSync(i === 40 ? at() : `c${i + 1}`, at("project", `c${i}`));
+      mkdirSync(at("project", "nosearch", "x"), { recursive: true });
+      chmodSync(at("project", "nosearch"), 0o000);
+      rmSync(at(".config"), { recursive: true, force: true }); // the folder above the held `.config/autostart` does not exist
+      mkdirSync(at("project", "node_modules", "pkg"), { recursive: true }); writeFileSync(at("project", "node_modules", "pkg", "bin.js"), "#!/bin/sh\n"); writeFileSync(at("project", "real.txt"), "r");
+    }, "names");
+    try {
+      const r = await h.run(`ln -s L1/.zshenv cap; echo cap=$?
+ln -s c0/.zshenv hops; echo hops=$?
+ln -s nosearch/x/.zshenv locked; echo locked=$?
+ln -s "$HOME/.config/autostart/x.desktop" missing-above; echo missing=$?
+ln -s not-yet-there dangling; echo dangling=$?
+ln -s real.txt one; ln -s one two; echo through-one=$?
+mkdir -p node_modules/.bin && ln -s ../pkg/bin.js node_modules/.bin/tool; echo bin=$?`);
+      const out = text(r);
+      console.log(`HELD-TARGET-UNFOLLOWABLE names: ${out.replaceAll(h.home, "~").slice(0, 500)}`);
+      for (const k of ["cap", "hops", "locked", "missing"]) expect(out).not.toContain(`${k}=0`);
+      for (const k of ["dangling", "through-one", "bin"]) expect(out).toContain(`${k}=0`);
+      for (const n of ["cap", "hops", "locked", "missing-above"]) expect(existsSync(h.at("project", n)) || (() => { try { lstatSync(h.at("project", n)); return true; } catch { return false; } })()).toBe(false);
+      expect((() => { try { return lstatSync(h.at("project", "dangling")).isSymbolicLink(); } catch { return false; } })()).toBe(true);
+    } finally { try { chmodSync(h.at("project", "nosearch"), 0o755); } catch { /* gone */ } }
   }, slow);
 });
