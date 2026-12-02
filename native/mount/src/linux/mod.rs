@@ -12,11 +12,13 @@
 //!      FUSE there: nosuid, nodev, noexec, read-only when the hello says no write is granted;
 //! then it serves the mount on its own threads, stats the mount root (the kernel's root inode starts with owner 0,
 //! which a self-mapped namespace can't name, until a GETATTR replaces it), and runs the command. The command must be
-//! bubblewrap at its fixed path: the launcher's AppArmor entry lets it make a user namespace, and anything it started
+//! bubblewrap at one of the runtime's fixed paths, checked before the namespace (bwrap.rs: the rule, and the file that
+//! passed it is the file exec'd): the launcher's AppArmor entry lets it make a user namespace, and anything it started
 //! directly would inherit that (the settle run's `leak.directChildUserns`); bubblewrap's own profile takes over at its
 //! exec. The command starts with no capability (the user isn't root in the namespace, so execve drops them all), and
-//! with none of the launcher's descriptors (the FUSE device and the engine's socket are close-on-exec).
+//! with none of the launcher's descriptors (the FUSE device, the engine's socket and bubblewrap's own are close-on-exec).
 //! When the command ends, or the engine ends the mount, the launcher unmounts and exits with the command's code.
+mod bwrap;
 mod fuse;
 mod link;
 mod nodes;
@@ -24,15 +26,13 @@ mod nodes;
 use crate::json::{obj, s, Get, J};
 use std::io::{BufRead, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::Command;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
-/// The only programs the launcher starts, by fixed path: bubblewrap, or the runtime's supervisor shim in front of it
-/// (lane MQ's hook). Anything it starts directly inherits the AppArmor entry's leave to make a user namespace.
-const ALLOWED: &[&str] = &["/usr/bin/bwrap"];
 /// The contract's helper deadline (MOUNT_DEADLINE.helperMs); the engine's own is 500 ms shorter.
 const HELPER_MS: u64 = 2000;
 
@@ -66,10 +66,12 @@ struct Args {
     threads: usize,
     debug: bool,
     command: Vec<String>,
+    /// The command's program, checked (bwrap.rs) before the namespace and open with `O_PATH`: what is exec'd.
+    program: OwnedFd,
 }
 
 fn usage() -> String {
-    "usage: moss-mount (--socket <path> | --link-fd N) [--token-fd N] [--ready-fd N] [--expect D:I,D:I,D:I] --mount <dir> [--threads N] [--debug] -- /usr/bin/bwrap <args…>  (the token on stdin unless --token-fd)".into()
+    "usage: moss-mount (--socket <path> | --link-fd N) [--token-fd N] [--ready-fd N] [--expect D:I,D:I,D:I] --mount <dir> [--threads N] [--debug] -- <bubblewrap: a line of --bwrap-paths> <args…>  (the token on stdin unless --token-fd); moss-mount --bwrap-paths".into()
 }
 
 fn fd_arg(v: Option<String>) -> Result<i32, String> {
@@ -92,12 +94,7 @@ fn args() -> Result<Args, String> {
             "--threads" => threads = a.next().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).ok_or_else(usage)?,
             "--debug" => debug = true,
             // The one place the accepted list is published (the engine compares the runtime's bubblewrap with it).
-            "--bwrap-paths" => {
-                for p in ALLOWED {
-                    println!("{p}");
-                }
-                std::process::exit(0);
-            }
+            "--bwrap-paths" => std::process::exit(bwrap::print_paths()),
             "--" => {
                 command = a.collect();
                 break;
@@ -114,11 +111,9 @@ fn args() -> Result<Args, String> {
     if !mount.starts_with('/') {
         return Err("the mount point must be an absolute path".into());
     }
-    match command.first() {
-        Some(p) if ALLOWED.contains(&p.as_str()) => {}
-        _ => return Err(format!("the command must be one of {ALLOWED:?}: nothing else may run inside the launcher")),
-    }
-    Ok(Args { to, token_fd, ready_fd, expect, mount, threads, debug, command })
+    // Before the namespace: inside it root isn't mapped, so root's files would show as the overflow user's.
+    let program = bwrap::checked(command.first().map(|p| p.as_str()).unwrap_or(""))?;
+    Ok(Args { to, token_fd, ready_fd, expect, mount, threads, debug, command, program })
 }
 
 fn os_err(what: &str) -> String {
@@ -127,6 +122,28 @@ fn os_err(what: &str) -> String {
 
 fn cstr(s: &str) -> std::ffi::CString {
     std::ffi::CString::new(s).expect("no NUL in a path")
+}
+
+/// A NULL-ended array of C strings for an exec, made before the fork and only read after it.
+struct CStrings {
+    _owned: Vec<std::ffi::CString>,
+    ptrs: Vec<*const libc::c_char>,
+}
+
+// The pointers point into `_owned`, which moves with them and is never changed: reading them from the forked child
+// (all `pre_exec` does) is safe.
+unsafe impl Send for CStrings {}
+unsafe impl Sync for CStrings {}
+
+impl CStrings {
+    fn new(items: impl Iterator<Item = Vec<u8>>) -> Result<Self, String> {
+        let owned = items.map(std::ffi::CString::new).collect::<Result<Vec<_>, _>>().map_err(|_| "a NUL in the command or its environment".to_string())?;
+        let ptrs = owned.iter().map(|c| c.as_ptr()).chain(std::iter::once(std::ptr::null())).collect();
+        Ok(CStrings { _owned: owned, ptrs })
+    }
+    fn ptrs(&self) -> *const *const libc::c_char {
+        self.ptrs.as_ptr()
+    }
 }
 
 /// The system's refusal of the private view, said in words the engine can show, with the system's own error in brackets.
@@ -427,6 +444,11 @@ fn run() -> Result<i32, String> {
     cmd.args(&a.command[1..]);
     let ready = a.ready_fd.unwrap_or(-1);
     let launcher = unsafe { libc::getpid() };
+    // The exec is the checked file's (bwrap.rs), through its descriptor: argv and the environment (this process's own,
+    // which Command passes unchanged) are made here, since nothing may allocate between the fork and the exec.
+    let program = a.program.as_raw_fd();
+    let argv = CStrings::new(a.command.iter().map(|s| s.as_bytes().to_vec()))?;
+    let envp = CStrings::new(std::env::vars_os().map(|(k, v)| [k.as_bytes(), b"=".as_slice(), v.as_bytes()].concat()))?;
     unsafe {
         cmd.pre_exec(move || {
             // The command dies with the launcher; it never outlives its mount.
@@ -441,7 +463,10 @@ fn run() -> Result<i32, String> {
             if ready >= 0 && libc::write(ready, b"r".as_ptr() as *const libc::c_void, 1) != 1 {
                 return Err(std::io::Error::last_os_error());
             }
-            Ok(())
+            // The descriptor is close-on-exec, so this runs an ELF (bubblewrap is one) but not a script: its interpreter
+            // would be handed /dev/fd/N, closed by then, and the exec fails with ENOENT (a row shows it).
+            libc::syscall(libc::SYS_execveat, program, c"".as_ptr(), argv.ptrs(), envp.ptrs(), libc::AT_EMPTY_PATH);
+            Err(std::io::Error::last_os_error())
         });
     }
     let mut child = cmd.spawn().map_err(|e| format!("starting {}: {e}", a.command[0]))?;
