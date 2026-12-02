@@ -1,4 +1,4 @@
-import { embeddedHostPathProtection, validWalkStop, WALK_STOPS_MAX, withWorkshopOpen, embeddedFileProtectionSupported, embeddedContextProtectionSupported, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "./embedded-path-protection";
+import { embeddedHostPathProtection, validWalkStop, withWorkshopOpen, embeddedFileProtectionSupported, embeddedContextProtectionSupported, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "./embedded-path-protection";
 import * as embeddedHostApi from "@waifucave/clover-agent-runtime/embedded-host";
 import { hostStorageFloorDescriptor, registerHostStoragePolicyConsumer } from "./host-storage-fence";
 // WS-23 (ruling R1): CHAT AND DISPATCH RUN THE MOSS RUNTIME EMBEDDED — one Bun Worker per session,
@@ -214,11 +214,10 @@ export interface EmbeddedSessionHostDeps {
    *  start: a session whose own sandbox names one as a write root gets it opened in its host protection
    *  (`withWorkshopOpen`). Default none. */
   workshopFolders?: () => readonly string[];
-  /** The folders no walk of a session's file tools enters (lane XC), read at each policy with that session's write roots:
-   *  the engine's live mount points and every OTHER scratch folder's `home/` (condition 26: a Glob or Grep from above
-   *  never walks into another bot's live folders, one made after the session started included). Each Worker's host
-   *  protection names them as walk stops, and a change is pushed to every live Worker (`refreshProtectedPaths`, called
-   *  on `LiveMounts`' change and on a scratch folder made). Default none. */
+  /** The engine's live mount points (lane XC), and nothing else: each Worker's host protection names them as walk stops, and the agent runtime
+   *  holds NOTHING in a write root at or under one (the other computer's holder judges what is served there). So a stop is policy: only a
+   *  folder the engine itself made and holds live (`LiveMounts.points()`), never a name from a listing or a folder anyone else can fill. A
+   *  change is pushed to every live Worker (`refreshProtectedPaths`, called on `LiveMounts`' change). Default none. */
   walkStops?: (roots: readonly string[]) => readonly string[];
 }
 
@@ -337,16 +336,15 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     try { workshop = deps.workshopFolders?.() ?? []; } catch { workshop = []; } // the records can't be read: none opened
     const base = withWorkshopOpen(embeddedHostPathProtection(deps.home, 0), deps.home, roots, workshop);
     let stops: string[] = [];
-    // With the session's own write roots: a stop drawn per session (another scratch's `home/`) leaves its own out.
-    // The runtime refuses the WHOLE policy (every deny with it, and a session's start) over one stop it can't take or a list over 4096:
-    // the stops here are what a bot can fill (a scratch folder it made), so each is checked and the list is bounded, live mount points
-    // (named first) kept.
+    // The runtime refuses the WHOLE policy (every deny with it, and a session's start) over one stop it can't take: each is checked, and one it
+    // can't take is left out (fewer stops is the safe direction: the runtime then holds its write roots as usual). The stops are the engine's
+    // live mount points only (`daemon.ts`), never a name a bot can make.
     try {
       const named = [...new Set(deps.walkStops?.(roots) ?? [])];
-      const taken = named.filter(validWalkStop).slice(0, WALK_STOPS_MAX);
-      if (taken.length < named.length && !stopsDropped) { stopsDropped = true; log(`walk stops: ${named.length - taken.length} of ${named.length} left out (a spelling the agent runtime refuses, or more than ${WALK_STOPS_MAX}); they only spare walks, they deny nothing`); }
+      const taken = named.filter(validWalkStop);
+      if (taken.length < named.length && !stopsDropped) { stopsDropped = true; log(`walk stops: ${named.length - taken.length} of ${named.length} left out (a spelling the agent runtime refuses)`); }
       stops = taken.sort();
-    } catch { stops = []; } // a stop spares the walks, it never denies
+    } catch { stops = []; } // none named: the runtime holds its write roots as usual
     const paths = stops.length === 0 ? base : { ...base, walkStops: Object.freeze(stops) };
     const key = JSON.stringify([paths.denyReadPaths, paths.denyWritePaths, stops]);
     const last = policyKeys.get(sessionId);

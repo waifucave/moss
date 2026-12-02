@@ -10,15 +10,11 @@ export interface EmbeddedHostPathProtection {
   revision: number;
   denyReadPaths: readonly string[];
   denyWritePaths: readonly string[];
-  /** The engine's live mount points (lane XC, `fence/live-mounts.ts`): the runtime's walks (the deny-pattern walk, Glob and
-   *  Grep) never enter one (agent runtime 0.0.98, `HostCodeProtection.walkStops`; its deny walks honour one only where
-   *  the mount table shows a mount there). Sent only when there is one, so an older runtime never sees the field. */
+  /** The engine's live mount points and nothing else (lane XC, `fence/live-mounts.ts`): the runtime's walks never enter one, and from
+   *  0.0.103 it holds nothing in a write root at or under one (`HostCodeProtection.walkStops`). Sent only when there is one, so an older
+   *  runtime never sees the field. */
   walkStops?: readonly string[];
 }
-/** The most walk stops one policy names (the runtime refuses a list of more than 4096 paths, and a session can't start on a
- *  refused policy): the live mount points come first and are kept, the other scratch folders' `home/` fill what is left. */
-export const WALK_STOPS_MAX = 2048;
-
 /** Whether the agent runtime takes `path` as a walk stop (`copyHostCodeProtection`, 0.0.98+): an absolute, canonical,
  *  literal path (no glob character, no trailing slash, nothing a `normalize` or `resolve` would change). It refuses the WHOLE
  *  policy over one that isn't, so every stop the engine names is checked here first. */

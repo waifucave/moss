@@ -31,7 +31,6 @@ import { formALink, type FormALink } from "../../src/mount/form-a";
 import { MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN, writeClosedLine } from "../../src/mount/command-sandbox";
 import { engineMounts, launcherBwrapPaths, linuxLauncherPair, rootOwnedAlone, setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "../../src/mount/engine-wiring";
-import { engineWalkStops, walkStopPushes } from "../../src/mount/scratch-homes";
 import { createEmbeddedSessionHost, embeddedVersionCheck, EMBEDDED_SHUTDOWN_BUDGET_MS } from "../../src/runtime-sdk/embedded";
 import { BotSessionDriver } from "../../src/runtime-sdk/turn-loop/driver";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../../src/runtime-sdk/versions";
@@ -127,9 +126,8 @@ async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean; /
   const link = (async (a: Parameters<typeof formALink>[0]) => { o.beforeLink?.(a); const l = await formALink(a); links.push(l); return l; }) as typeof formALink;
   const wiring = mountWiring({ os: "linux", link, manager: manager.manager, tree: studio.node.tree, pair, callerOf: (s) => { const c = sessions.get(s); return c === undefined ? undefined : { as: c.caller, level }; }, log: (l) => console.log(l) });
   const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["xbot", "zbot"] });
-  const host = createEmbeddedSessionHost({ home: mossHome, walkStops: engineWalkStops(live, mossHome) });
-  const pushes = walkStopPushes(() => host.refreshProtectedPaths?.(), (l) => console.log(l));
-  live.watch(pushes.live);
+  const host = createEmbeddedSessionHost({ home: mossHome, walkStops: () => live.points() });
+  live.watch(() => { void host.refreshProtectedPaths?.()?.catch((err: unknown) => console.log(`[mounts] the walk stops weren't pushed: ${err instanceof Error ? err.message : String(err)}`)); });
   stops.push(() => host.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS));
 
   const bot = (id: string) => {
