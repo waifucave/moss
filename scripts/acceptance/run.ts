@@ -1644,6 +1644,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
         }
       }
     }
+    const searchedAt = Date.now();
     const found = await until(`the ${card.kind} card's Approve (the island's button or the fallback page, drawn offscreen)`, Math.max(1_000, Math.min(20_000, deadline - Date.now())), async () => {
       const docs = await cdp.documents();
       const own = docs.find((d) => d.url.startsWith(`${cardUrl}own`));
@@ -1681,8 +1682,13 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
         }
         return rows.length > 0 ? rows.join("; ") : "no document of the card";
       })().catch((e: unknown) => `(unreadable: ${String(e).slice(0, 80)})`);
-      return fail(`${why(err)}: ${firstLine(appLog, new RegExp(`fallback card for ${card.id}`)) ?? "the app logged nothing about its fallback"}; the card's documents: ${seen}${tried.length ? `; pressed before: ${tried.join(" | ")}` : ""} [apps/desktop/src/main/index.ts showFallbackCard]`);
+      // One search runs out after at most 20 s (x the scale), shorter than the press's whole budget: on a starved runner (the CPUs at a load of 30 to 50,
+      // the disk-image daemons busy, the app silent for half a minute, run 46809233808 step 61) the card's page can come after one search ended. While the
+      // press's own deadline has time left, the search is made again (said in the failure's "pressed before"); only the deadline ends the step.
+      if (Date.now() < deadline - 1_000) { tried.push(`no page to press in ${Math.round((Date.now() - searchedAt) / 1000)} s (${seen}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")}): searched again`); return undefined; }
+      return fail(`${why(err)}: ${firstLine(appLog, new RegExp(`fallback card for ${card.id}`)) ?? "the app logged nothing about its fallback"}; the card's documents: ${seen}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")}${tried.length ? `; pressed before: ${tried.join(" | ")}` : ""} [apps/desktop/src/main/index.ts showFallbackCard]`);
     });
+    if (found === undefined) continue;
     const isOwn = found.url.startsWith(`${cardUrl}own`);
     // The page found can be drawn again before it is read (its session is then gone: "Session with given id not found", canvas row 128,
     // run 45384059255): the card's page is looked for again, as for a press that brought no answer.
