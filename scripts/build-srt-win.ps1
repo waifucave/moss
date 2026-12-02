@@ -80,8 +80,8 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/state_db.rs",
   "vendor/srt-win-src/tests/persistent_grant_access_check.rs"
 )
-$ExpectedPatchAdded = 1382
-$ExpectedPatchDeleted = 114
+$ExpectedPatchAdded = 1376
+$ExpectedPatchDeleted = 108
 
 function Check-Tools {
   foreach ($t in @("git", "cargo") ) {

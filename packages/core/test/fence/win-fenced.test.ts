@@ -1131,7 +1131,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     let listings = 0;
     let remades = 0;
     const remake = () => { remades++; for (const n of ["1", "2"]) m.files[`moss-sb-aaaaaa-${n}.gen`] = `${remades}${n}`.padEnd(32, "a"); };
-    const spawnerFor = (launcher: string) => {
+    const spawnerFor = (launcher: string, grantAhead = false) => {
       const exec = m.deps.exec;
       const deps: WinFencedDeps = { ...m.deps, launcher, groupSid: () => o.groupSid ?? null, sddlOf: (path) => {
         reads.push(path);
@@ -1152,7 +1152,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
         if (argv[0] === "C:\\Windows\\System32\\tasklist.exe") { listings++; return { code: 0, stdout: o.tasklist !== undefined && (o.tasklistFor === undefined || listings <= o.tasklistFor) ? o.tasklist : "", stderr: "" }; }
         return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, x);
       } };
-      return winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+      return winFencedSpawner({ fence: m.fence, deps, grantAhead });
     };
     const journal = (n: string) => join(poolJournalDir(m.fence.home), `moss-sb-aaaaaa-${n}.json`);
     return { m, dir, removes, acls, reads, listings: () => listings, remake, spawnerFor, journal };
@@ -1481,6 +1481,31 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(calls.indexOf("restore")).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf("forget")).toBeGreaterThan(calls.indexOf("restore"));
     resetStartDuties();
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("the profile grant (srt-win's lock, so its own crash recovery) is not started before the start reap has answered: its first srt-win call comes after the reap task's word", async () => {
+    resetStartDuties();
+    const h = healing({});
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    const order: string[] = [];
+    const real = h.m.deps.exec;
+    h.m.deps.exec = async (argv, o) => {
+      if (argv[1] === "profile" && argv[2] === "grant") order.push("profile-grant");
+      if (argv[0] === "schtasks" && argv.includes("/run") && /Reap/.test(argv.join(" "))) {
+        await new Promise((r) => setTimeout(r, 250)); // the task takes its time to answer
+        for (const k of Object.keys(h.m.files)) if (k.endsWith(".reap")) h.m.files[k.replace(/\.reap$/, ".reaped")] = h.m.files[k]!;
+        order.push("reap-answered");
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      return real(argv, o);
+    };
+    h.m.deps.startReapMs = 2_000;
+    h.m.deps.processStart = () => null;
+    for (const n of ["1", "2"]) h.m.files[`moss-sb-aaaaaa-${n}.reap`] = "";
+    h.spawnerFor(scriptedLauncher(h.dir, ["ok"]), true); // grantAhead: the start duties and the profile grant are both started at once
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(order.indexOf("reap-answered"), "the reap never answered").toBeGreaterThanOrEqual(0);
+    if (order.includes("profile-grant")) expect(order.indexOf("profile-grant")).toBeGreaterThan(order.indexOf("reap-answered"));
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   test.skipIf(process.platform === "win32")("the journal's own folder may carry ONE read-only entry naming the sandbox group's own SID (srt-win's profile read grant reaches it); another trustee, or a write right, means no journal", async () => {
