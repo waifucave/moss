@@ -2347,8 +2347,16 @@ export function winFencedSpawner(o: {
     }
   }
 
-  function healAccount(lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
-    o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; strict?: boolean }): Promise<string | null> { return healPoolAccount({ deps, fence }, lease, sid, journaled, verify, o); }
+  async function healAccount(lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
+    o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; strict?: boolean }): Promise<string | null> {
+    // The credential files beside the person's moved stores that a command's start stamps a deny on (outside the roots the heal judges).
+    let also: string[] = [];
+    try {
+      const person = await personEnvNow({ systemRoot: deps.systemRoot, home: fence.home, log: () => undefined });
+      also = stampableStoreSecrets(movedStoreSecrets(person.env), { home: fence.home, writable: personCanWrite });
+    } catch { /* none: such a path is then not judged, as before */ }
+    return healPoolAccount({ deps, fence }, lease, sid, journaled, verify, { ...o, also });
+  }
   function leaseFresh(leases: LeaseStore, marker: InstallMarker, ownerSid: string) { return leasePoolAccount(deps, leases, marker, ownerSid); }
 }
 
@@ -2452,7 +2460,7 @@ export interface LeaseProof { readonly [leaseBrand]: true; readonly principal: s
  *  refuses. Each path is judged by `spelling.ts` and re-judged right before its own icacls call; a folder swapped for a junction in
  *  that gap is the residual window (icacls `/L` acts on the link itself, not the target: e2e "what the heal rests on"). */
 export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fence: Pick<MossFence, "mossHome" | "home" | "temp"> }, lease: LeaseProof, sid: string, journaled: readonly string[], verify: () => Promise<string | null>,
-  o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; /** Every journaled path must have been judged and read: the caller clears the journal on a null answer. */ strict?: boolean }): Promise<string | null> {
+  o: { cause: "refusal" | "journal"; leasedAt: number; cwd: string; /** Every journaled path must have been judged and read: the caller clears the journal on a null answer. */ strict?: boolean; /** Files outside the roots that may also be judged and healed (see `also` below). */ also?: readonly string[] }): Promise<string | null> {
   const principal = lease.principal;
   if (!issuedProofs.has(lease)) return "that is not a lease proof this engine issued";
   if (!lease.heldNow()) return "its lease isn't held";
@@ -2471,8 +2479,13 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
   if (busy === "a process still runs as it") { await Bun.sleep(1_000); busy = await runningAsIt(); }
   if (busy !== null) return busy;
   const roots = [fence.mossHome, fence.home, fence.temp];
+  // `o.also`: the credential files beside a store the person moved, which this engine denies by name wherever they are (`stampableStoreSecrets`), so a
+  // dead engine's stamp on one is judged and taken off like a path in a root: only these exact files, recomputed from the person's environment, never
+  // a journal's own word; no link on the way from the drive's root.
+  const also = new Set((o.also ?? []).filter((x) => win32.isAbsolute(x)).map((x) => foldedSpelling(x)));
   const allowed = (x: string): boolean => (win32.isAbsolute(x) || x.startsWith("/"))
-    && foldedSpelling(x) !== UNJUDGEABLE && !/[*?<>|"]/.test(x) && !startupGuarded(x) && roots.some((root) => insideFolded(x, root)) && linkFreeUnder(x, roots);
+    && foldedSpelling(x) !== UNJUDGEABLE && !/[*?<>|"]/.test(x) && !startupGuarded(x)
+    && ((roots.some((root) => insideFolded(x, root)) && linkFreeUnder(x, roots)) || (also.has(foldedSpelling(x)) && linkFreeUnder(x, [win32.parse(x).root])));
   const targets: string[] = [];
   for (const raw of [fence.mossHome, o.cwd, ...journaled]) {
     if (typeof raw !== "string" || raw === "") continue;
