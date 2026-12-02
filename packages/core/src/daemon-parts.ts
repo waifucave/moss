@@ -65,6 +65,7 @@ import type { CoreEventInput, CoreEventOptions } from "./ipc/core-events";
 import { MossRpcError, type BridgeGate, type CodeAgentDoor, type MossConn } from "./ipc/moss";
 import { embeddedSessionOptions } from "./runtime-sdk/turn-loop/embedded-session";
 import { livePersonReads } from "./fence/person-reads-live";
+import { setPluginFenceReadDenies } from "./registry/plugin-fence";
 import { withPersonReads } from "./fence/person-fence";
 import type { PersonReadRules } from "./fence/person-reads";
 import { ERR } from "@waifucave/moss-protocol";
@@ -360,8 +361,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   const log = input.log ?? (() => {});
   // The read rules the person wrote (fence/person-reads.ts): one reader for this daemon (the one it hands in), read at each use.
   const personReads = input.personReads ?? livePersonReads({ mossHome: input.mossHome, userHome: input.userHome, ...(input.notices === undefined ? {} : { tell: (notice: { kind: string; text: string }) => { input.notices?.add(notice); } }) });
+  // The programs plugins start under the Seatbelt fence (macOS) get the person's read denies too (registry/plugin-fence.ts);
+  // a daemon started again in the same process (a test) sets its own, and a daemon with no rules clears it.
+  setPluginFenceReadDenies(() => { try { return hostOs() === "macos" ? personReads()?.denyRead : undefined; } catch { return undefined; } });
   const links = input.links;
   const closers: Array<() => void | Promise<void>> = [];
+  closers.push(() => setPluginFenceReadDenies(undefined));
   const close = async () => {
     for (const c of closers.splice(0).reverse()) {
       try {

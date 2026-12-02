@@ -167,12 +167,13 @@ test("a file of five thousand rules the system can't hold is at most eleven noti
   expect(told.at(-1)!.text).toContain("991 more of your read rules");
 });
 
-test("on Windows the person is told once, in the engine's notices, that the rules hold for file tools and not yet commands", () => {
+test("on Windows the person is told once, in the engine's notices, that the rules hold for file tools and not yet commands, and that plugins are not fenced", () => {
   const { userHome, mossHome, write } = homes();
   write(JSON.stringify({ permissions: { deny: ["Read(~/a/**)", "Read(~/b/**)"] } }));
   const told: { kind: string; text: string }[] = [];
   const read = livePersonReads({ mossHome, userHome, os: "windows", tell: (n) => told.push(n), log: () => {} });
   read(); read();
-  expect(told.map((n) => n.text)).toEqual(["On Windows your read rules hold for a bot's file tools, not yet for its commands."]);
-  expect(told[0]!.kind).toMatch(/^read-rule\.held-in-part\./);
+  expect(told.map((n) => n.text)).toContain("On Windows your read rules hold for a bot's file tools, not yet for its commands.");
+  expect(told).toHaveLength(2);
+  expect(told.every((n) => /^read-rule\.held-in-part\./.test(n.kind))).toBe(true);
 });

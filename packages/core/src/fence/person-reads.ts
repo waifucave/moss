@@ -37,7 +37,7 @@ import { askedForms } from "./secret-reads";
 type RuleUnmappedWhy = RuleSandboxPaths["unmapped"][number]["why"];
 
 /** Why a rule is not held: the runtime's reasons, and this module's own (`up`: a relative pattern that climbs out). */
-export type PersonReadWhy = RuleUnmappedWhy | "up" | "too-many" | "too-long" | "linux-pattern" | "odd-name" | "user-form" | "windows-commands";
+export type PersonReadWhy = RuleUnmappedWhy | "up" | "too-many" | "too-long" | "linux-pattern" | "odd-name" | "user-form" | "windows-commands" | "plugins-unfenced";
 
 export interface PersonReadHeld {
   /** The rule as the person wrote it (`Read(~/.ssh/**)`): what a refusal names. */
@@ -121,6 +121,7 @@ const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   "odd-name": (r) => `${r} names a folder with a bracket or a backslash in its name: a bot's file tools are held to it, but its commands may not be, because the sandbox reads those characters as part of a pattern.`,
   "user-form": (r) => `${r} uses a form (~name or $HOME) that MOSS can't turn into a place, so a bot is not held to it. Write the place as ~/… or as an absolute path starting with //.`,
   "windows-commands": () => "On Windows your read rules hold for a bot's file tools, not yet for its commands.",
+  "plugins-unfenced": () => "Your read rules don't hold for the programs plugins start on this system: they aren't sandboxed here (only on macOS). A plugin you allowed can read a file you ruled out.",
   "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this computer, and its commands only inside the folders they can write.`,
 };
 
@@ -168,6 +169,7 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
     ...(os === "linux" ? withPath.filter((h) => h.pattern && !odd.includes(h)).map((h) => ({ rule: h.rule, why: "linux-pattern" as const, say: SAY["linux-pattern"](h.rule) })) : []),
   ];
   // Windows: nothing gives a bot's PowerShell or Bash this list yet (the Windows shell is another lane's): said once.
+  if (os !== "macos" && held.length > 0) partial.push({ rule: "Read rules for plugins", why: "plugins-unfenced", say: SAY["plugins-unfenced"]("Read rules") });
   if (os === "windows" && held.length > 0) partial.push({ rule: "Read rules", why: "windows-commands", say: SAY["windows-commands"]("Read rules") });
   const deny = held.map((h) => h.held);
   return {

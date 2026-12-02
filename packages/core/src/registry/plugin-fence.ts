@@ -47,6 +47,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import type { PluginRunFiles } from "./plugin-run";
 import { agentConfigPaths, autoRunPaths, CREDENTIAL_FILES, SECRET_READ_PLACES, SHELL_FILES } from "../contracts/fence";
 import { MossFence } from "../fence/fence";
+import { filterOf } from "../fence/macos-profile";
 import { runLaterExtras } from "../fence/run-later";
 import { OLD_PROJECT_DIR } from "../old-names";
 import { secretFilesFolder } from "./secret-files";
@@ -346,6 +347,17 @@ export interface PluginFenceInput {
    *  resolver's too (2g: name resolution is the proxy's). A file rule doesn't hold a socket's connect, only
    *  `network-outbound` does (measured). */
   sockets?: readonly string[];
+  /** Places the person's read rules name (`fence/person-reads.ts`, in the fence's path and pattern dialect): denied to
+   *  it last, whatever was allowed above. Beside `setPluginFenceReadDenies`, which gives every fence the same. */
+  denyRead?: readonly string[];
+}
+
+let readDenyProvider: (() => readonly string[] | undefined) | undefined;
+/** The person's read denies for EVERY fenced plugin process (a hook command, a stdio MCP server, a host process, a
+ *  client build): read at each profile, so a rule written later binds the next process. macOS only (Seatbelt); on Linux
+ *  and Windows no plugin process is fenced, which the engine says (`PersonReadWhy` "plugins-unfenced"). Undefined clears. */
+export function setPluginFenceReadDenies(provider: (() => readonly string[] | undefined) | undefined): void {
+  readDenyProvider = provider;
 }
 
 /** A path as a literal inside an SBPL `#"…"` regex. */
@@ -459,6 +471,11 @@ export function pluginFenceProfile(i: PluginFenceInput): string {
     lines.push(`(allow file-map-executable ${[...SYSTEM_CODE.map((p) => `(subpath "${p}")`), ...paths(i.execs ?? []).map((p) => `(literal "${sbpl(p)}")`)].join(" ")})`);
   }
   lines.push(`(deny process-exec ${LAUNCH_SERVICES_DENIES.exec.map((p) => `(literal "${sbpl(p)}")`).join(" ")})`);
+  // The person's read rules, last: nothing a plugin was given (its folders, a picked file, a project) opens a place they ruled out.
+  let person: readonly string[] = [];
+  try { person = readDenyProvider?.() ?? []; } catch { person = []; }
+  const ruled = [...new Set([...(i.denyRead ?? []), ...person])].filter((d) => d !== "");
+  if (ruled.length > 0) lines.push(`(deny file-read* ${ruled.map(filterOf).join(" ")})`);
   return `${lines.join("\n")}\n`;
 }
 
