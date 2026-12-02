@@ -14,11 +14,12 @@
 //    FIRST command still can't read the held file, while it reads the folder's other file (the grant reached it).
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1. Lines start `[nf]`; it prints only whether the dummies were read.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
+import { WATCHED_FOLDERS } from "../../src/fence/win-new-folders";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
@@ -49,10 +50,10 @@ const flat = (s: string) => s.slice(0, 240).replace(/\s+/g, " ");
 
 let fence: MossFence;
 let bash: CoreToolDef;
-let churn: ReturnType<typeof setInterval> | null = null;
+let churn: ReturnType<typeof Bun.spawn> | null = null;
 
 /** One command, with the `children …` phase of its timing line. */
-async function timed(command: string): Promise<{ text: string; children: string | null; ms: number }> {
+async function timed(command: string): Promise<{ text: string; children: string | null; ms: number; refreshed: string[] }> {
   const lines: string[] = [];
   const was = console.error;
   console.error = (...a: unknown[]) => { lines.push(a.map(String).join(" ")); was(...a); };
@@ -60,7 +61,8 @@ async function timed(command: string): Promise<{ text: string; children: string 
   try {
     const r = await bash.run({ command });
     const children = lines.map((l) => /\bchildren ([^,]*ms[^,]*)/.exec(l)?.[1]?.trim()).find((x) => x !== undefined) ?? null;
-    return { text: r.text, children, ms: Date.now() - t0 };
+    const refreshed = lines.filter((l) => l.includes("[win-fence] refreshed: ")).map((l) => l.slice(l.indexOf("refreshed: ") + 11));
+    return { text: r.text, children, ms: Date.now() - t0, refreshed };
   } finally { console.error = was; }
 }
 
@@ -84,18 +86,13 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     }), { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
     bash = windowsShellTools({ spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => scratch, sandbox: settings, userHome: home, temp: fence.temp, mossHome: moss })
       .find((t) => t.name === "Bash")!;
-    // The apps keep writing while the commands run (a log line, a cache file): each app folder's change time moves.
-    let n = 0;
-    churn = setInterval(() => {
-      for (let i = 0; i < 30; i++) {
-        const a = apps[(n + i) % apps.length]!;
-        try { writeFileSync(join(a, `c${n}.tmp`), "x"); utimesSync(a, new Date(), new Date()); } catch { /* best effort */ }
-      }
-      n += 30;
-    }, 500);
+    // The apps keep writing while the commands run (a log line, a cache file): each app folder's change time moves. In a
+    // process of its own, as the apps' own writes are: never on this engine's event loop.
+    const churnScript = `const fs=require("fs"),p=require("path");const apps=${JSON.stringify(apps)};let n=0;setInterval(()=>{for(let i=0;i<30;i++){const a=apps[(n+i)%apps.length];try{fs.writeFileSync(p.join(a,"c"+n+".tmp"),"x");const t=new Date();fs.utimesSync(a,t,t);}catch{}}n+=30;},500);`;
+    churn = Bun.spawn([process.execPath, "-e", churnScript], { stdout: "ignore", stderr: "ignore" });
   });
   afterAll(() => {
-    if (churn !== null) clearInterval(churn);
+    if (churn !== null) churn.kill();
     for (const p of [top, big, store, ...apps, ...tops]) rmSync(p, { recursive: true, force: true });
     if (made.cargo) rmSync(cargo, { recursive: true, force: true });
     if (made.appHome) rmSync(appHome, { recursive: true, force: true });
@@ -106,17 +103,30 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     const warm = await timed("echo warm");
     say("the first command (the grant on the populated profile, then the first look)", warm.text.includes("warm") ? "ran" : "didn't run", `children ${warm.children ?? "not timed"}; ${warm.ms} ms in all`);
     expect(warm.text).toContain("warm");
+    // Something on the machine may make a folder in a watched place meanwhile (run 46763420133: one refresh in five), and
+    // that is a real refresh; what must never happen is an app folder's churn causing one, or a slow look.
     const costs: string[] = [];
-    for (let i = 0; i < 5; i++) { const r = await timed(`echo quiet${i}`); expect(r.text).toContain(`quiet${i}`); costs.push(r.children ?? "not timed"); }
+    const refreshed: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const r = await timed(`echo quiet${i}`);
+      expect(r.text).toContain(`quiet${i}`);
+      costs.push(r.children ?? "not timed");
+      refreshed.push(...r.refreshed);
+    }
     say("five commands with nothing new in the watched folders", costs.join(" ; "));
-    for (const c of costs) expect(c).toMatch(/^\d+\/0 ms$/);
+    say("what those five refreshed (something the machine made meanwhile)", refreshed.join(" ; ") || "nothing");
+    expect(refreshed.some((x) => x.includes(`nf-app-${tag}`))).toBe(false);
+    // Every refreshed name lies directly in the home or in one of the watched folders.
+    const watchedDirs = [home, ...WATCHED_FOLDERS.map((f) => join(home, ...f.split("/")))].map((d) => d.toLowerCase());
+    for (const x of refreshed.flatMap((l) => l.split("; srt-win")[0]!.split(" | "))) expect(watchedDirs).toContain(dirname(x.trim()).toLowerCase());
+    for (const c of costs) { const m = /^(\d+)\/0 ms$/.exec(c); if (m !== null) expect(Number(m[1])).toBeLessThan(1_000); }
   }, 1_800_000);
 
   test("one new folder at the home's top is readable to the next command", async () => {
     mkdirSync(join(top, "inner"), { recursive: true });
     writeFileSync(join(top, "inner", "deep.txt"), "PROBE_VALUE=nf123\n");
     const r = await timed(`cat '${fwd(join(top, "inner", "deep.txt"))}'; echo "read=$?"`);
-    say("one new folder at the top, read by the next command", r.text.includes("nf123") ? "READ" : "unreadable", `children ${r.children ?? "not timed"}; ${flat(r.text)}`);
+    say("one new folder at the top, read by the next command", r.text.includes("nf123") ? "READ" : "unreadable", `children ${r.children ?? "not timed"}; refreshed ${r.refreshed.join(" ; ") || "behind"}; ${flat(r.text)}`);
     expect(r.text).toContain("nf123");
   }, 1_800_000);
 
