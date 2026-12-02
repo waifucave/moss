@@ -5,6 +5,7 @@
 // the stops to every live session at once (`watchScratchFolders`).
 import { readdirSync, watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
+import { recordedHomeLiterals } from "./entry-records";
 
 /** Folders only; none when the folder can't be listed. */
 function folders(dir: string): string[] {
@@ -34,10 +35,13 @@ export function otherScratchHomes(mossHome: string, roots: readonly string[], li
   return scratchHomes(mossHome, list).filter((h) => !roots.some((r) => under(h, r)));
 }
 
-/** The walk stops the engine names to every session (the daemon's own list, and the tests' that stand in for it): the live
- *  mount points first, then every other scratch folder's `home/` (the session's own, under its write roots, left out). */
+/** The walk stops the engine names to every session (the daemon's own list, and the tests' that stand in for it), in the order the
+ *  policy's bound keeps them: the live mount points first, then every RECORDED entry's `home/` (the engine's own records, never a
+ *  listing), then what a listing of the scratch folders shows (a folder a bot can fill, so it comes last and is what a bound
+ *  drops). The session's own `home/`, under its write roots, is left out. */
 export function engineWalkStops(live: { points(): string[] }, mossHome: string): (roots: readonly string[]) => string[] {
-  return (roots) => [...live.points(), ...otherScratchHomes(mossHome, roots)];
+  const under = (p: string, r: string) => p === r || p.startsWith(r.endsWith("/") ? r : `${r}/`);
+  return (roots) => [...live.points(), ...recordedHomeLiterals(mossHome).filter((h) => !roots.some((r) => under(h, r))), ...otherScratchHomes(mossHome, roots)];
 }
 
 /** The default quiet time before a trailing push, and the longest an event waits for one under a steady stream. */
