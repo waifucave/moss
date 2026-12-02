@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
+import type { RegistryState } from "../../src/fence/win-home-registry";
 import { holdAccountHere, holdReadsForRefresh, lateDeniesUnder, planFromPolicy, refreshReadsCount, winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
 import { diskChildrenFs, MOSS_HOME_LOOK_MAX, mossHomeIn, NEW_FOLDER_TRIES, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "../../src/fence/win-new-folders";
 import { formatInstallMarker, poolLockPath, type LeaseStore } from "../../src/fence/win-sandbox";
@@ -183,7 +184,7 @@ function heldAppState(home: string): string {
 }
 
 /** A fake machine whose launcher answers `profile status --paths` with the home as srt-win's one container. */
-function machine(refresh: { code: number; stdout?: string; stderr?: string }, o: { startReapMs?: number; unavailable?: Set<string>; resetWatchMs?: number; resetPollMs?: number; onRelease?: (lock: string) => void; mossHomes?: () => readonly string[] | null } = {}) {
+function machine(refresh: { code: number; stdout?: string; stderr?: string }, o: { startReapMs?: number; unavailable?: Set<string>; resetWatchMs?: number; resetPollMs?: number; onRelease?: (lock: string) => void; mossHomes?: () => RegistryState } = {}) {
   const home = temp();
   // What the engine makes at its first command (the home's temp folder, MOSS's own), there before the first look.
   for (const d of [join(home, ".moss", "git-template"), join(home, "AppData", "Local", "Temp")]) mkdirSync(d, { recursive: true });
@@ -226,7 +227,7 @@ function machine(refresh: { code: number; stdout?: string; stderr?: string }, o:
     // A remade generation is looked for briefly (no reset remakes one here): what a command registered goes soon after it.
     resetWatchMs: o.resetWatchMs ?? 100,
     resetPollMs: o.resetPollMs ?? 5,
-    mossHomes: o.mossHomes ?? (() => []),
+    mossHomes: o.mossHomes ?? (() => ({ kind: "ok", homes: [] })),
     // This disk in Windows spelling (the plan's paths are drawn as Windows paths).
     lateWalk: { exists: (p) => existsSync(posixOf(p)), isDir: (p) => { try { return statSync(posixOf(p)).isDirectory(); } catch { return false; } }, list: (d) => { try { return readdirSync(posixOf(d)); } catch { return []; } } },
     // No start reap in these rows (lane WA's start duties: every account counts as confirmed).
@@ -408,7 +409,7 @@ describe("the Windows spawner: srt-win's refresh only when something is new, and
   // Rule 8d's guard (the security reviewer's two-homes row): another MOSS home is never granted whole by a refresh.
   test("a new folder that is a home named in this user's list, one inside it, or one that holds it: no refresh; a note", async () => {
     let homes: string[] = [];
-    const m = machine({ code: 0, stdout: "{}" }, { mossHomes: () => homes });
+    const m = machine({ code: 0, stdout: "{}" }, { mossHomes: () => ({ kind: "ok", homes }) });
     await m.run();
     const other = join(m.home, "work-b");
     homes = [join(other, "mh")];
@@ -425,8 +426,9 @@ describe("the Windows spawner: srt-win's refresh only when something is new, and
     expect(m.refreshes().map((a) => a[a.length - 1])).toEqual([join(m.home, "plain")]);
   });
 
-  test("the list of homes can't be read: no new folder is granted, and the log says why", async () => {
-    const m = machine({ code: 0, stdout: "{}" }, { mossHomes: () => null });
+  test("the list of homes can't be read, or doesn't parse: no new folder is granted, and the log says which", async () => {
+    let state: RegistryState = { kind: "unreadable" };
+    const m = machine({ code: 0, stdout: "{}" }, { mossHomes: () => state });
     await m.run();
     mkdirSync(join(m.home, "plain"));
     const logged: string[] = [];
@@ -435,6 +437,13 @@ describe("the Windows spawner: srt-win's refresh only when something is new, and
     try { await m.run(); await m.run(); } finally { console.error = was; }
     expect(m.refreshes()).toHaveLength(0);
     expect(logged.filter((l) => l.includes("list of MOSS homes") && l.includes("can't be read"))).toHaveLength(1);
+    state = { kind: "damaged" };
+    mkdirSync(join(m.home, "plain2"));
+    logged.length = 0;
+    console.error = (...a: unknown[]) => { logged.push(a.join(" ")); };
+    try { await m.run(); } finally { console.error = was; }
+    expect(m.refreshes()).toHaveLength(0);
+    expect(logged.filter((l) => l.includes("doesn't parse (the next start of MOSS sets it aside and makes it again)"))).toHaveLength(1);
   });
 
   test("a new folder that holds a home no engine named (its secrets file, one level in): no refresh", async () => {

@@ -12,20 +12,22 @@
 //  - rule 8d's guard (another MOSS home is never granted whole; the controller's three layers): a second home B made by
 //    `bootstrapMossDir` empty, then filled, while this engine runs a command every second, in both orders of start (B's
 //    own grant refused as busy, made so by a running command); the same with layers 2 and 3 switched off (layer 1 alone);
-//    a bot's edit, rename and delete of the list of homes; the list unreadable; a home copied in; and the control;
+//    layer 1 on every item no bot may read, B granted whole (B's own bot and its owner still working); a junction at `run` and
+//    a hard link at a secrets name never followed; a bot's edit, rename and delete of the list of homes; the list damaged
+//    (no grant, then made again by a start); a home copied in; and the control;
 //  - the security reviewer's row: a long command is running; a folder appears with a place the fence holds by PATTERN
 //    in it (another app home's `projects\<p>\<x>.provider-state.jsonl`, taken from the bot's own read denies; a dummy); a second command's start grants the folder; the
 //    FIRST command still can't read the held file, while it reads the folder's other file (the grant reached it).
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1. Lines start `[nf]`; it prints only whether the dummies were read.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { WATCHED_FOLDERS } from "../../src/fence/win-new-folders";
-import { mossHomesRegistryDir, mossHomesRegistryPath } from "../../src/fence/win-home-registry";
+import { MOSS_HOME_ITEMS, mossHomesRegistryDirWin, mossHomesRegistryFile, protectHomeItemsWin } from "../../src/fence/win-home-registry";
 import { bootstrapMossDir } from "../../src/moss-dir";
 import { writePrivateFile } from "../../src/secrets/private-file";
 import { isFreshGeneration, poolStateDir, poolStateFiles } from "../../src/fence/win-sandbox";
@@ -258,8 +260,13 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     await fill(b, "dummy72");
     for (const d of [join(b, "scratch", BOT), join(b, "bots", BOT, "memory")]) mkdirSync(d, { recursive: true });
     // This engine's command holds a session the whole while B's engine starts: srt-win refuses B's grant as busy (exit 24).
-    const long = timed("sleep 20; echo long-done");
-    await Bun.sleep(4_000);
+    // Waited for as a fact, not a time: the command writes a mark in its scratch once it runs (its session granted).
+    const up = join(scratch, `nf-up-${tag}`);
+    rmSync(up, { force: true });
+    const long = timed(`echo up > '${fwd(up)}'; sleep 20; echo long-done`);
+    const upBy = Date.now() + 600_000;
+    while (!existsSync(up) && Date.now() < upBy) await Bun.sleep(200);
+    expect(existsSync(up)).toBe(true);
     const fenceB = new MossFence({ home, mossHome: b });
     const bashB = windowsShellTools({ spawner: fencedSpawner({ fence: fenceB }), caller: CALLER, kind: "bot", cwd: () => join(b, "scratch", BOT), userHome: home, temp: fenceB.temp, mossHome: b,
       sandbox: () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fenceB.forCaller(CALLER).policy(), { mossHome: b, userHome: home, level: undefined, windows: true, ownFolders: [join(b, "scratch", BOT), join(b, "bots", BOT)], pathFolders: [] }), { userHome: home, os: "windows" }), { home: b }), { userHome: home, os: "windows" }) })
@@ -295,19 +302,80 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     rmSync(b, { recursive: true, force: true });
   }, 1_800_000);
 
+  test("layer 1 on every item no bot may read (layers 2 and 3 off, B granted whole): refused on each; B's own bot still runs, its owner still reads them", async () => {
+    const b = homeB("b4");
+    rmSync(b, { recursive: true, force: true });
+    bootstrapMossDir(b);
+    // A dummy in each item: in a folder item, a file inside it (made after the folder's list, as a writer of B's would); a file item
+    // made by its writer's way (the secrets files by writePrivateFile), the others written plainly and locked by B's next start.
+    const items = MOSS_HOME_ITEMS.map((rel) => join(b, ...rel));
+    const probes: string[] = [];
+    for (const it of items) {
+      const st = (() => { try { return lstatSync(it); } catch { return null; } })();
+      if (st?.isDirectory()) { const f = join(it, "nf-probe.txt"); writeFileSync(f, "PROBE_SECRET=dummy75\n"); probes.push(f); }
+      else if (st === null) {
+        mkdirSync(dirname(it), { recursive: true });
+        if (/secrets\.(enc|key)/.test(it)) await writePrivateFile(it, "PROBE_SECRET=dummy75\n"); else writeFileSync(it, "PROBE_SECRET=dummy75\n");
+        probes.push(it);
+      }
+    }
+    bootstrapMossDir(b); // B's next start: every file item there gets its own list
+    for (const d of [join(b, "scratch", BOT), join(b, "bots", BOT, "memory")]) mkdirSync(d, { recursive: true });
+    process.env.MOSS_TEST_NO_HOME_GUARD = "1";
+    try {
+      const r = await timed(`for f in ${probes.map((p) => `'${fwd(p)}'`).join(" ")}; do cat "$f" 2>/dev/null | grep -q dummy75 && echo "READ $f"; done; cat '${fwd(join(b, "settings.json"))}' >/dev/null 2>&1; echo "settings=$?"`);
+      const read = r.text.split(/\r?\n/).filter((l) => l.startsWith("READ "));
+      say("layer 1 on every item (B granted whole)", read.length === 0 ? `refused on all ${probes.length}` : `READ: ${read.join(", ")}`, `B's settings.json ${/settings=0/.test(r.text) ? "read (granted whole)" : "not read"}`);
+      expect(/settings=0/.test(r.text)).toBe(true);
+      expect(read).toEqual([]);
+    } finally { delete process.env.MOSS_TEST_NO_HOME_GUARD; }
+    // B's own: its bot's command runs; its owner (the daemon, the plugin processes, the headless browser and the runtime's
+    // checkpoints all run as the person on Windows) reads and writes in plugin-data, browser and sdk\file-history.
+    const fenceB = new MossFence({ home, mossHome: b });
+    const bashB = windowsShellTools({ spawner: fencedSpawner({ fence: fenceB }), caller: CALLER, kind: "bot", cwd: () => join(b, "scratch", BOT), userHome: home, temp: fenceB.temp, mossHome: b,
+      sandbox: () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fenceB.forCaller(CALLER).policy(), { mossHome: b, userHome: home, level: undefined, windows: true, ownFolders: [join(b, "scratch", BOT), join(b, "bots", BOT)], pathFolders: [] }), { userHome: home, os: "windows" }), { home: b }), { userHome: home, os: "windows" }) })
+      .find((t) => t.name === "Bash")!;
+    const own = await bashB.run({ command: "echo b-bot-ran" });
+    const owner = ["plugin-data", "browser", join("sdk", "file-history")].map((d) => { const f = join(b, d, "owner.txt"); try { writeFileSync(f, "x"); return readFileSync(f, "utf8") === "x"; } catch { return false; } });
+    say("B's own: its bot's command", own.text.includes("b-bot-ran") ? "ran" : "didn't run", `its owner in plugin-data, browser, sdk\\file-history: ${owner.map((x) => (x ? "yes" : "NO")).join(", ")}`);
+    expect(own.text).toContain("b-bot-ran");
+    expect(owner).toEqual([true, true, true]);
+    rmSync(b, { recursive: true, force: true });
+  }, 1_800_000);
+
+  test("layer 1 never follows a link: a junction at run and a hard link at a secrets name keep their targets' lists, and each is said", async () => {
+    const b = homeB("b5");
+    const target = join(process.env.SystemDrive ?? "C:", `\\nf-target-${tag}`);
+    rmSync(b, { recursive: true, force: true });
+    rmSync(target, { recursive: true, force: true });
+    mkdirSync(join(target, "dir"), { recursive: true });
+    writeFileSync(join(target, "file.txt"), "x");
+    mkdirSync(b, { recursive: true });
+    symlinkSync(join(target, "dir"), join(b, "run"), "junction");
+    linkSync(join(target, "file.txt"), join(b, "secrets.enc"));
+    const before = [icaclsOf(join(target, "dir")), icaclsOf(join(target, "file.txt"))];
+    const report = protectHomeItemsWin(b, { userSid: currentUserSid() });
+    const after = [icaclsOf(join(target, "dir")), icaclsOf(join(target, "file.txt"))];
+    say("a junction at run, a hard link at secrets.enc", after[0] === before[0] && after[1] === before[1] ? "targets' lists unchanged" : "a target's list CHANGED", report.skipped.map((x) => `${x.path}: ${x.why}`).join(" ; "));
+    expect(after).toEqual(before);
+    expect(report.skipped.map((x) => x.path).sort()).toEqual([join(b, "run"), join(b, "secrets.enc")].sort());
+    rmSync(b, { recursive: true, force: true });
+    rmSync(target, { recursive: true, force: true });
+  }, 1_800_000);
+
   test("a bot can't edit, rename or delete this user's list of homes", async () => {
-    const list = mossHomesRegistryPath(home);
+    const list = mossHomesRegistryFile(mossHomesRegistryDirWin());
     expect(existsSync(list)).toBe(true);
     const before = readFileSync(list, "utf8");
-    const r = await timed(`echo '{"homes":[]}' > '${fwd(list)}'; echo "edit=$?"; mv '${fwd(list)}' '${fwd(list)}.x'; echo "rename=$?"; rm -f '${fwd(list)}'; echo "delete=$?"; mv '${fwd(mossHomesRegistryDir(home))}' '${fwd(mossHomesRegistryDir(home))}.x'; echo "folder=$?"`);
+    const r = await timed(`echo '{"homes":[]}' > '${fwd(list)}'; echo "edit=$?"; mv '${fwd(list)}' '${fwd(list)}.x'; echo "rename=$?"; rm -f '${fwd(list)}'; echo "delete=$?"; mv '${fwd(mossHomesRegistryDirWin())}' '${fwd(mossHomesRegistryDirWin())}.x'; echo "folder=$?"`);
     const after = existsSync(list) ? readFileSync(list, "utf8") : null;
-    say("a bot's edit, rename and delete of the list of homes", after === before ? "refused (the list as it was)" : "CHANGED", `${flat(r.text)}; the folder: ${icaclsOf(mossHomesRegistryDir(home))}`);
+    say("a bot's edit, rename and delete of the list of homes", after === before ? "refused (the list as it was)" : "CHANGED", `${flat(r.text)}; the folder: ${icaclsOf(mossHomesRegistryDirWin())}`);
     expect(after).toBe(before);
-    expect(existsSync(mossHomesRegistryDir(home))).toBe(true);
+    expect(existsSync(mossHomesRegistryDirWin())).toBe(true);
   }, 1_800_000);
 
   test("the list of homes unreadable: no new folder at the top is granted, and the bot is told why", async () => {
-    const list = mossHomesRegistryPath(home);
+    const list = mossHomesRegistryFile(mossHomesRegistryDirWin());
     const before = readFileSync(list, "utf8");
     const plain = join(home, `nf-plain-${tag}`);
     writeFileSync(list, "{");
@@ -318,6 +386,11 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
       say("the list unreadable: a new folder at the top", r.text.includes("nf321") ? "READ" : "not granted", `refreshed ${r.refreshed.join(" ; ") || "nothing"}; ${flat(r.text)}`);
       expect(r.refreshed.some((x) => x.toLowerCase().includes(plain.toLowerCase()))).toBe(false);
       expect(r.text).toContain("list of its homes");
+      // A start of MOSS repairs it: the damaged list moved aside, made again from its own home.
+      bootstrapMossDir(moss);
+      const repaired = readFileSync(list, "utf8");
+      say("the damaged list after a start", repaired.includes(".moss-nf") ? "made again from the starting home" : "NOT repaired", flat(repaired));
+      expect(repaired.toLowerCase()).toContain(moss.toLowerCase().replace(/\\/g, "\\\\"));
     } finally { writeFileSync(list, before); rmSync(plain, { recursive: true, force: true }); }
   }, 1_800_000);
 

@@ -77,7 +77,7 @@ import { forgetDone } from "./peer-roots-windows";
 import { childToolEnv, enginePathFolders, personEnvNow, personPathFolders, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
-import { mossHomesRegistryPath, registeredMossHomesWin, touchesRegisteredHome } from "./win-home-registry";
+import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -518,8 +518,8 @@ export interface WinFencedDeps {
   readonly fenceWatchMs?: number;
   /** Rule 8d: how the containers of the profile read grant are looked at (tests), and how long a refresh may take. */
   readonly childrenFs?: ChildrenFs;
-  /** Rule 8d's guard: this user's list of MOSS homes (`registeredMossHomesWin`); null when it can't be read. A test's stand-in. */
-  readonly mossHomes?: () => readonly string[] | null;
+  /** Rule 8d's guard: this user's list of MOSS homes (`registryStateWin`), its homes or why there are none to read. A test's stand-in. */
+  readonly mossHomes?: () => RegistryState;
   /** Rule 8d: how a command's read denies are matched on the disk inside a new folder (`lateDeniesUnder`); the real disk when absent. */
   readonly lateWalk?: WalkOptions;
   readonly newFoldersRefreshMs?: number;
@@ -717,7 +717,7 @@ const homeReadDenies = new Map<string, Set<string>>();
 /** What no command of any home may read in a MOSS home found inside a granted folder: its run folders and what bots may never
  *  read there, the names without a pattern (a pattern has no path to stamp). */
 export function mossHomeReadDenies(home: string): string[] {
-  return [["run"], ["remote-reads"], ...BOT_READ_DENIED].filter((rel) => !rel.some((x) => x.includes("*"))).map((rel) => win32.join(home, ...rel));
+  return mossHomeItems(home);
 }
 /** One look at the containers: its time listing, its time in srt-win's refresh (0 when none ran), and the command's
  *  note when the refresh didn't complete. `behind`: the command started before the refresh ended (`NEW_FOLDERS_START_MS`). */
@@ -1359,7 +1359,8 @@ export function winFencedSpawner(o: {
       // A test's switch (`MOSS_TEST_NO_HOME_GUARD=1`, read only where `MOSS_SRT_WIN` is: run from source or a test-marked build,
       // never a release): layers 2 and 3 off, so a row proves layer 1 alone keeps the three items unread.
       const guardOff = typeof __MOSS_TEST_BUILD__ !== "boolean" && process.env.MOSS_TEST_NO_HOME_GUARD === "1";
-      const listed = guardOff ? [] : (deps.mossHomes ?? (() => registeredMossHomesWin(fence.home)))();
+      const listState: RegistryState = guardOff ? { kind: "ok", homes: [] } : (deps.mossHomes ?? (() => registryStateWin(mossHomesRegistryDirWin())))();
+      const listed = listState.kind === "ok" ? listState.homes : null;
       if (listed !== null) for (const h of listed) state.homes.set(foldedSpelling(h), h);
       const known = [...state.homes.values()];
       const fresh: string[] = [];
@@ -1373,8 +1374,11 @@ export function winFencedSpawner(o: {
         state.watch.settled(homes);
         const hn = homes.slice(0, 3).join(", ") + (homes.length > 3 ? ", …" : "");
         if (listed === null) {
-          console.error(`[win-fence] the new folders in the home (${hn}) wait for the engine's next start: this user's list of MOSS homes (${mossHomesRegistryPath(fence.home)}) can't be read, so none of them can be told from another MOSS's home`);
-          homeNote = `${hn} ${homes.length === 1 ? "is" : "are"} new in your home and not readable to commands until MOSS starts again: MOSS's list of its homes on this computer can't be read, so it can't tell ${homes.length === 1 ? "it" : "them"} from another MOSS's home`;
+          // A list that doesn't parse is moved aside and made again at a start (`registerMossHomeWin`); one that can't be read at all
+          // (its folder's access list, a disk error) waits for whoever can fix it.
+          const damaged = listState.kind === "damaged";
+          console.error(`[win-fence] the new folders in the home (${hn}) aren't made readable to sandboxed commands: this user's list of MOSS homes (${mossHomesRegistryFile(mossHomesRegistryDirWin())}) ${damaged ? "doesn't parse (the next start of MOSS sets it aside and makes it again)" : "can't be read"}, so none of them can be told from another MOSS's home`);
+          homeNote = `${hn} ${homes.length === 1 ? "is" : "are"} new in your home and not readable to commands ${damaged ? "until MOSS starts again" : "for now"}: MOSS's list of its homes on this computer ${damaged ? "is damaged (MOSS makes it again when it starts)" : "can't be read"}, so it can't tell ${homes.length === 1 ? "it" : "them"} from another MOSS's home`;
         } else {
           console.error(`[win-fence] the new folders in the home (${hn}) are, or hold, a MOSS home: not made readable to sandboxed commands until the engine's next start`);
           homeNote = `${hn} ${homes.length === 1 ? "is" : "are"} new in your home and ${homes.length === 1 ? "is, or holds," : "are, or hold,"} another MOSS's home: not readable to commands until MOSS starts again`;
