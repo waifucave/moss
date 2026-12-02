@@ -1,4 +1,4 @@
-import { embeddedHostPathProtection, withWorkshopOpen, embeddedFileProtectionSupported, embeddedContextProtectionSupported, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "./embedded-path-protection";
+import { embeddedHostPathProtection, validWalkStop, WALK_STOPS_MAX, withWorkshopOpen, embeddedFileProtectionSupported, embeddedContextProtectionSupported, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "./embedded-path-protection";
 import * as embeddedHostApi from "@waifucave/clover-agent-runtime/embedded-host";
 import { hostStorageFloorDescriptor, registerHostStoragePolicyConsumer } from "./host-storage-fence";
 // WS-23 (ruling R1): CHAT AND DISPATCH RUN THE MOSS RUNTIME EMBEDDED — one Bun Worker per session,
@@ -329,6 +329,7 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   // One revision counter for every policy handed out; each session's last policy by its content, so a Worker's update is
   // the same revision for the same paths and a higher one for any change (a bot's workshop opened or closed).
   let policyRevision = 0;
+  let stopsDropped = false;
   const policyKeys = new Map<string, { key: string; revision: number }>();
   const currentPolicy = (sessionId = "", roots: readonly string[] = []): EmbeddedHostPathProtection | undefined => {
     if (!deps.home || !fileProtection) return undefined;
@@ -337,7 +338,15 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     const base = withWorkshopOpen(embeddedHostPathProtection(deps.home, 0), deps.home, roots, workshop);
     let stops: string[] = [];
     // With the session's own write roots: a stop drawn per session (another scratch's `home/`) leaves its own out.
-    try { stops = [...new Set(deps.walkStops?.(roots) ?? [])].sort(); } catch { stops = []; } // a stop spares the walks, it never denies
+    // The runtime refuses the WHOLE policy (every deny with it, and a session's start) over one stop it can't take or a list over 4096:
+    // the stops here are what a bot can fill (a scratch folder it made), so each is checked and the list is bounded, live mount points
+    // (named first) kept.
+    try {
+      const named = [...new Set(deps.walkStops?.(roots) ?? [])];
+      const taken = named.filter(validWalkStop).slice(0, WALK_STOPS_MAX);
+      if (taken.length < named.length && !stopsDropped) { stopsDropped = true; log(`walk stops: ${named.length - taken.length} of ${named.length} left out (a spelling the agent runtime refuses, or more than ${WALK_STOPS_MAX}); they only spare walks, they deny nothing`); }
+      stops = taken.sort();
+    } catch { stops = []; } // a stop spares the walks, it never denies
     const paths = stops.length === 0 ? base : { ...base, walkStops: Object.freeze(stops) };
     const key = JSON.stringify([paths.denyReadPaths, paths.denyWritePaths, stops]);
     const last = policyKeys.get(sessionId);
