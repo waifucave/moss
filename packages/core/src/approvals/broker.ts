@@ -30,7 +30,7 @@ import type { Clock, TimerHandle } from "../contracts/clock";
 import { Listeners, type Unsubscribe } from "../contracts/common";
 import type { Fence } from "../contracts/fence";
 import type { HeldFolder, PathClass } from "./ordinary-paths";
-import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash } from "./strings";
+import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } from "./strings";
 import { ruleShapeOf } from "./bot-check";
 import { botOwnerPlugin } from "../runtime-sdk/turn-loop/only-backends";
 import { isAnyPluginId, isUserTurn, topPluginIdOf } from "@waifucave/moss-protocol";
@@ -71,6 +71,9 @@ export interface MossApprovalRequest extends ApprovalRequest {
    *  reach it, and it asks on a small card (one path, no input JSON), no reviewer first; a saved "always" for that file
    *  still answers it, as at ask for risky actions. */
   outsideWriteRoots?: boolean;
+  /** With `outsideWriteRoots`: the folder the card offers as its first answer, "Let it work in <folder>" (a real folder the bot check chose, never one the requester names): the answer
+   *  `FOLDER_OPTION_ID` lets the bot's file tools write there with no card for the rest of the session. */
+  folderOffer?: string;
   /** With `pathsUnresolved`: an agent's move or delete whose input names files its listing doesn't read
    *  (`namesUnlistedPaths`), so its card says that instead. */
   pathsUnlisted?: boolean;
@@ -92,6 +95,11 @@ export function botDisplayName(name: Text | undefined, id: string, lang = "en"):
 export const UNRESOLVED_PATHS_REASON = "These paths weren't checked on the computer that runs this session, so this asks every time.";
 /** The card's reason for an agent's request that names files its listing doesn't show. */
 export const OUTSIDE_WRITE_ROOTS_REASON = "This file is outside the folders its commands may write to at \"Accept edits\" (your Documents-style folders and its own). Allow this one change?";
+/** The option id of the card's first answer, "Let it work in <folder>"; the second is `once` ("Just this change"). */
+export function outsideFolderReason(computer: string | undefined, folder: string): string {
+  return `This file is outside the folders its commands may write to at "Accept edits"${computer === undefined ? "" : ` on ${computer}`}. Its file tools may change files in ${folder} for this conversation (its commands still can't write there), or you can allow only this change.`;
+}
+export const FOLDER_OPTION_ID = "folder";
 export const UNLISTED_PATHS_REASON = "The agent's request names files MOSS couldn't list, so this asks every time. Check its input.";
 
 /** A saved rule in memory: the raw key only for a rule saved in this run, which `rules()` lists; one read back from
@@ -409,7 +417,14 @@ export class MossApprovalBroker implements ApprovalBroker {
     // rule 6; `waitsForUser` holds only for a sensitive change (the cloud cards): a plugin's `confirm` always expires.
     const expires = req.kind === "change" && (req as MossApprovalRequest).waitsForUser === true ? false : cardExpires(req.kind, req.origin);
     const once = ALWAYS_CARD_KINDS.includes(req.kind) || req.binds !== undefined || req.boundCard !== undefined; // rules 1 and 9
-    const options = once || !this.#rememberable(req)
+    const folderOffer = this.#outsideRoots(req) ? (req as MossApprovalRequest).folderOffer : undefined;
+    const options = folderOffer !== undefined
+      ? [
+        { id: FOLDER_OPTION_ID, kind: "approve" as const, label: `Let its file tools change files in ${shownCode(folderOffer).slice(0, 120)}` },
+        { id: "once", kind: "approve" as const, label: "Just this change" },
+        DEFAULT_OPTIONS[1]!,
+      ]
+      : once || !this.#rememberable(req)
       ? (req.options ?? DEFAULT_OPTIONS).filter((o) => o.remember === undefined)
       : req.options ?? ([
         DEFAULT_OPTIONS[0]!, { id: "always", kind: "approve", label: "Always allow", remember: "always" }, DEFAULT_OPTIONS[1]!,
@@ -433,7 +448,13 @@ export class MossApprovalBroker implements ApprovalBroker {
           : (() => {
             const h = this.#held(req);
             if (h !== undefined) return { ...withoutRule(req.fields), reason: { type: "text" as const, text: heldReason(h) } };
-            if (this.#outsideRoots(req)) { const { detail: _json, ...small } = withoutRule(req.fields); return { ...small, reason: { type: "text" as const, text: OUTSIDE_WRITE_ROOTS_REASON } }; }
+            if (this.#outsideRoots(req)) {
+              const { detail: _json, ...small } = withoutRule(req.fields);
+              const offered = (req as MossApprovalRequest).folderOffer;
+              return offered === undefined
+                ? { ...small, reason: { type: "text" as const, text: OUTSIDE_WRITE_ROOTS_REASON } }
+                : { ...small, reason: { type: "text" as const, text: outsideFolderReason(req.computers[0], shownCode(offered)) } };
+            }
             return withoutRule(req.fields);
           })()),
         // A headline that names the bot: written here, from the bot side's name, never from the requester.

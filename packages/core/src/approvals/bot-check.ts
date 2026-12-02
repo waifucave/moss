@@ -26,7 +26,7 @@ import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker"
 import { ContractError } from "../contracts/common";
 import { DECISION_RANK, WRITE_EFFECTS, levelDecision } from "../contracts/approval-broker";
 import { fenceContextFor, type Fence } from "../contracts/fence";
-import type { MossApprovalRequest } from "./broker";
+import { FOLDER_OPTION_ID, type MossApprovalRequest } from "./broker";
 import type { BotSessionContext } from "../bots/service";
 import { FETCHES_PER_DOMAIN, FETCHES_PER_TURN, normalUrl, type FetchBudget } from "./seen-urls";
 import { browserActionWords, type ReadElement } from "./browser-words";
@@ -634,6 +634,9 @@ export function botApprovalCheck(
      *  undefined. Default: looked up on this computer's disk. */
     unreachable?: (path: string) => string | undefined;
     shellRoots?: (ctx: BotSessionContext) => readonly string[];
+    /** The folders a person let the bot's FILE tools work in at accept edits (the card's "Let it work in <folder>", `EditFolderGrants`): `has` (a real path lies in one), `offer` (the folder
+     *  the card offers for an edit outside the shell's folders, or undefined) and `grant` (the person said yes to it). Absent: a card for every edit outside the shell's folders. */
+    editFolders?: { has(ctx: BotSessionContext, real: string): boolean; offer(ctx: BotSessionContext, real: string): string | undefined; grant(ctx: BotSessionContext, folder: string): void };
     /** How a bot's `Agent` call starts (`agentStartPolicy`, the controller's ruling): MOSS's own sandboxed backend runs
      *  with no card at every level (the child holds to its bot's level and fence, never more); any other asks on a card
      *  at each start, at every level a card can answer, showing the backend and the whole task, with no "always"; or
@@ -874,7 +877,13 @@ export function botApprovalCheck(
       let roots: string[] | undefined;
       try { roots = opts.shellRoots(ctx).map(realFolder); } catch { roots = undefined; }
       const os = hostOsOf();
-      if (roots === undefined || req.paths.some((p) => !rootCovered(p, roots!, os))) req.outsideWriteRoots = true;
+      const letIn = (p: string): boolean => opts.editFolders !== undefined && opts.editFolders.has(ctx, p);
+      if (roots === undefined || req.paths.some((p) => !rootCovered(p, roots!, os) && !letIn(p))) {
+        req.outsideWriteRoots = true;
+        // The card's first answer lets the bot work in the file's folder from here on (one card instead of one per edit): offered for a single path whose folder qualifies.
+        const offer = req.paths.length === 1 ? opts.editFolders?.offer(ctx, req.paths[0]!) : undefined;
+        if (offer !== undefined) req.folderOffer = offer;
+      }
     }
     let decision: Awaited<ReturnType<typeof broker.request>> | undefined;
     try {
@@ -885,6 +894,8 @@ export function botApprovalCheck(
       if (known.budget !== undefined && (decision === undefined || !decision.allowed || decision.by === "card")) known.budget.release();
     }
     if (decision.allowed) {
+      // The person's "let it work in this folder": the file tools write there with no card for the rest of the session.
+      if (decision.by === "card" && decision.optionId === FOLDER_OPTION_ID && req.folderOffer !== undefined && opts.editFolders !== undefined) opts.editFolders.grant(ctx, req.folderOffer);
       // An outside-the-sandbox command runs as its card showed it: the judged input, unchanged since, or a new card.
       if (shown !== undefined) {
         if (canonicalJson(input) !== shown) {
