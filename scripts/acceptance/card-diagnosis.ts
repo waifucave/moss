@@ -8,8 +8,10 @@ import { cpus, freemem, loadavg, totalmem } from "node:os";
  *  first shown, the redraw, the fallback). The log has no clock; a line's own "N ms after it arrived" is its timing. Each cut at 150 characters,
  *  the newest `max` kept. */
 const TIMING = /^(?:card: (?:a [a-z-]{1,24} card .* arrived|first ask in |frames asked in |a button visible in |both buttons visible in |pending told to |fallback timer armed|the (?:window's strip|fallback card))|sealed: .* (?:said nothing visible|(?:not )?visible in ))/;
+/** A log line without the app's `[moss-app] ` tag or a leading timestamp (the host's log and the kept app.log carry them; the app's own output does not). */
+const bare = (l: string): string => l.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s+/, "").replace(/^\[moss-app\]\s+/, "");
 export function cardLogLines(log: string, cardId: string, max = 14): string[] {
-  const own = log.split("\n").filter((l) => /^(?:card|sealed|island|surface):/.test(l) && (l.includes(cardId) || TIMING.test(l)));
+  const own = log.split("\n").map(bare).filter((l) => /^(?:card|sealed|island|surface):/.test(l) && (l.includes(cardId) || TIMING.test(l)));
   return own.slice(-max).map((l) => l.replace(cardId, "<card>").slice(0, 150));
 }
 
@@ -48,8 +50,17 @@ export interface PressSeen {
   silent: { all: number; card: number };
   /** The card's lines in the log, and its router line. */
   log: string[];
+  /** The island page as it reads: visibility, size, focus and how many iframes it holds (undefined: not listed). */
+  page?: string | undefined;
+  /** The app's last lines about cards, the island and its surfaces, whatever card they name. */
+  recent?: string[];
 }
 export function pressDiagnosisLine(now: PressSeen, later: PressSeen | undefined, load: string, layout: string): string {
   const one = (s: PressSeen) => `${s.docs.join(", ") || "no sealed document of the card"}; island shows the card: ${s.shown === undefined ? "no island page listed" : String(s.shown)}; ${s.silent.all} frame(s) silent (${s.silent.card} of the card)`;
-  return ` [press diagnosis: ${load}; now: ${one(now)}${later === undefined ? "" : `; 5 s later: ${one(later)}`}; island layout: ${layout.slice(0, 600)}; the log's lines about the card: ${now.log.join(" | ") || "none"}]`;
+  return ` [press diagnosis: ${load}; now: ${one(now)}${later === undefined ? "" : `; 5 s later: ${one(later)}`}; island page: ${now.page ?? "not listed"}; island layout: ${layout.slice(0, 600)}; the log's lines about the card: ${now.log.join(" | ") || "none"}; the app's last lines about cards and the island: ${(now.recent ?? []).join(" | ") || "none"}]`;
+}
+
+/** The app's last `max` lines about cards, the island, its surfaces and the router (tag and clock dropped, each cut at 170 characters), whatever card they name: what the island did around a card that was not shown. */
+export function recentIslandLines(log: string, max = 24): string[] {
+  return log.split("\n").map(bare).filter((l) => /^(?:card|sealed|island|surface|router|window):/.test(l)).slice(-max).map((l) => l.slice(0, 170));
 }
