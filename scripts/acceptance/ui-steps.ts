@@ -2367,7 +2367,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         const sample = async () => (await Promise.all((await layerDocs()).map(async (d) => {
           const v = await cdp.evaluate(d.session, `(() => { const e = document.querySelector('[data-acceptance-window="kept"]'); const kept = Object.keys(sessionStorage).filter((k) => k.startsWith("moss.kept")).map((k) => k.slice(-40) + "=" + String(sessionStorage.getItem(k)).slice(0, 60)); return JSON.stringify({ count: e ? e.getAttribute("data-count") : null, state: document.visibilityState, kept }); })()`).catch(() => undefined);
           return `${d.url.split("?")[0]!.slice(0, 70)} ${typeof v === "string" ? v : "no answer"}`;
-        }))).join(" | ");
+        }))).join(" | ") + ` | ${cdp.silent.filter((f) => f.url.startsWith(`moss-plugin://${id}/`)).length} frame(s) of the layer silent in that listing`;
         const first = await sample();
         const t0 = Date.now();
         let later: number | undefined;
