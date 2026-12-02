@@ -71,6 +71,19 @@ export function macosEntryAt(point: string, table: () => MountEntry[] | undefine
   return on.length === 1 ? on[0] : undefined;
 }
 
+/** The entry of the volume `path` lies on: the one mounted on the longest leading part of it (the table read without
+ *  waiting). Undefined when the table can't be read. */
+export function volumeOf(path: string, table: () => MountEntry[] | undefined = mountTable): MountEntry | undefined {
+  const t = table();
+  if (t === undefined) return undefined;
+  let best: MountEntry | undefined;
+  for (const e of t) {
+    const under = e.on === "/" || path === e.on || path.startsWith(`${e.on}/`);
+    if (under && (best === undefined || e.on.length > best.on.length)) best = e;
+  }
+  return best;
+}
+
 /** Whether `e` is a MOSS helper's NFS mount (`localhost:/moss-…`, the helper's own source name). */
 export function isMossNfs(e: MountEntry): boolean {
   return e.fstype === "nfs" && e.from.startsWith("localhost:/moss-");

@@ -6,11 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderMossRunning, otherHomesDenyThis, ownRecordThere, RESTART_LINE, supportHere, thisComputerMountSupport, type OutlivedDeps } from "../../src/mount/engine-mounts";
+import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, RESTART_LINE, supportHere, thisComputerMountSupport, type OutlivedDeps } from "../../src/mount/engine-mounts";
 import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
 import { hostOs } from "../../src/tree/names";
 import { darwinTest } from "../helpers/darwin-only";
+import { volumeOf } from "../../src/mount/macos-mounts";
+import { resolveEndpoint } from "../../src/platform/transport";
 import { setOtherMossHomes, TOO_MANY_HOMES_LINE } from "../../src/fence/mount-homes";
 
 const dirs: string[] = [];
@@ -122,10 +124,10 @@ describe("the engine's mounts", () => {
     const seen: string[] = [];
     server.on("connection", () => seen.push("connected"));
     try {
-      expect(await olderMossRunning(ours, none, [other])).toBe(OLDER_MOSS_RUNNING);
+      expect(await olderMossRunning(ours, none, [other])).toBe(`${OLDER_MOSS_RUNNING} (it answers at ${join(other, "run", "core.sock")})`);
       expect(OLDER_MOSS_RUNNING).toBe("another MOSS on this computer is an older version; folders from other computers appear once it is updated or closed");
       // A home a record names from an earlier boot is looked at too.
-      expect(await olderMossRunning(ours, { thisBoot: none.thisBoot, everyHome: () => [other] }, [])).toBe(OLDER_MOSS_RUNNING);
+      expect(await olderMossRunning(ours, { thisBoot: none.thisBoot, everyHome: () => [other] }, [])).toBe(`${OLDER_MOSS_RUNNING} (it answers at ${join(other, "run", "core.sock")})`);
       // The same engine with a record this boot (one that denies this home): it is no older MOSS (otherHomesDenyThis
       // judges its denies).
       const recorded = { thisBoot: () => [...none.thisBoot(), { home: other, boot: "B", denies: [other, ours] }], everyHome: () => [] };
@@ -190,6 +192,42 @@ describe("the engine's mounts", () => {
     expect(manager.canMount()).toBe(false);
     expect(told).toEqual([RESTART_LINE]);
     expect(manager.notes("s1")[0]).toContain("comes after this Mac restarts once");
+  });
+
+  darwinTest("a MOSS home on a volume that reuses file numbers and has no owner (exFAT, FAT) gets no session mount; APFS and Mac OS Extended do; the real home's volume is read", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-")));
+    dirs.push(root);
+    const scratch = join(root, "scratch");
+    mkdirSync(scratch);
+    const registry = { list: () => [view("Alpha", { isMain: true }), view("Studio")], self: () => view("Alpha", { isMain: true }), watch: () => () => {} };
+    const run = async (volume: string | undefined) => {
+      const { manager } = engineMounts({
+        os: "macos", mossHome: root, registry, live: new LiveMounts(), support: () => ({ scope: "session" }), homeVolume: () => volume,
+        verify: () => true, outlived: restartedSince, otherHomes: () => [], probe: async () => false,
+        records: { thisBoot: () => [{ home: root, boot: "BOOT-2", denies: [root] }], everyHome: () => [] },
+        starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async () => {} }) satisfies MountHandle },
+      });
+      manager.attach("s1", scratch);
+      const got = (await manager.prepare("s1")).map((p) => p.computer);
+      const notes = manager.notes("s1").join("\n");
+      await manager.endAll("done");
+      return { got, notes };
+    };
+    const exfat = await run("exfat");
+    expect(exfat.got).toEqual([]);
+    expect(exfat.notes).toContain("MOSS's home folder is on a exfat volume, which can't keep live folders apart");
+    expect((await run("msdos")).got).toEqual([]);
+    expect((await run(undefined)).notes).toContain("the volume MOSS's home folder is on can't be read");
+    expect((await run("apfs")).got).toEqual(["Studio"]);
+    expect((await run("hfs")).got).toEqual(["Studio"]);
+    expect(volumeOf(root)?.fstype).toBe("apfs"); // this Mac's temp folder
+  });
+
+  test("the older-install probe looks at the default homes and the old Clover homes, at exactly <home>/run/core.sock (no shortening: a longer path can't listen at all)", () => {
+    expect(olderInstallHomes("/Users/u")).toEqual(["/Users/u/.moss", "/Users/u/.moss-dev", "/Users/u/.clover", "/Users/u/.clover-dev"]);
+    const long = `/Users/u/${"x".repeat(150)}/run`;
+    expect(resolveEndpoint(long, "darwin").path).toBe(`${long}/core.sock`);
+    expect(resolveEndpoint("/Users/u/.moss/run", "linux").path).toBe("/Users/u/.moss/run/core.sock");
   });
 
   // macOS only, as the rows above: records no other install sees, and more homes than are kept apart, both fail closed.

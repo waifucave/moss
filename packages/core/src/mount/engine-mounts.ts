@@ -12,6 +12,8 @@ import type { Unsubscribe } from "../contracts/common";
 import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { CLOVER_DEV_HOME_DIR, CLOVER_HOME_DIR } from "../other-installs";
 import { createConnection } from "node:net";
 import { join, posix } from "node:path";
 import { resolveEndpoint } from "../platform/transport";
@@ -19,7 +21,7 @@ import { macFenceProfile } from "../fence/macos-profile";
 import { callerPlaces } from "../fence/per-caller";
 import { mountHomeDenies, mountHomePatterns, mountHomeUndrawable, TOO_MANY_HOMES_LINE, tooManyMossHomes } from "../fence/mount-homes";
 import { currentBootId, defaultMossHomes, type EngineRecords } from "./engine-records";
-import { macosMountIsAt } from "./macos-mounts";
+import { macosMountIsAt, volumeOf } from "./macos-mounts";
 import { MountManager, type MountHandle, type MountStarter, type MountSupport } from "./manager";
 
 /** THE HARD GUARD's profile half (the security review's condition 2), drawn, not assumed: the settings every caller's
@@ -172,13 +174,31 @@ export const OLDER_MOSS_RUNNING = "another MOSS on this computer is an older ver
 
 /** THE OLDER INSTALL (the security review): an engine of a build before the records writes none and draws none of these
  *  denies, so its bots can write this home's live folders (and rename the records folder away). True unless a MOSS
- *  engine is RUNNING at another home with no record of that home this boot: each default home and each home a record
- *  names (any boot), probed at its `run/core.sock`. A home only on disk, nothing running, never blocks. */
+ *  engine is RUNNING at another home with no record of that home this boot: each default home (and the old Clover
+ *  homes: the same engine under its earlier name, whose bots may write this account's home) and each home a record
+ *  names (any boot), probed at its `run/core.sock`. A home only on disk, nothing running, never blocks. The line names
+ *  the socket that answered, so the person can find that install.
+ *  WHAT IT CAN'T SEE (the condition "every install at this build" leans on this): an older install at a CUSTOM home
+ *  that never wrote a record (a build before the records, started with its own `MOSS_HOME`) is at no path this looks
+ *  at, so it is not seen; nothing names that home.
+ *  THE PATH IT PROBES must be where every older build listened: `resolveEndpoint`'s Unix rule, `<home>/run/core.sock`
+ *  exactly. Nothing shortens it: a home whose socket path is longer than the kernel allows (`sun_path`, 104 bytes on
+ *  macOS) can't listen at all, so no engine runs there to be missed. At each release tag, check the rule still holds
+ *  for the older builds (`git show <tag>:packages/core/src/platform/transport.ts`, `resolveEndpoint`); the row in
+ *  engine-mounts.test.ts pins today's rule. */
 export async function olderMossRunning(realHome: string, records: Pick<EngineRecords, "thisBoot" | "everyHome">, homes: readonly string[], probe: SocketProbe = connectProbe): Promise<true | string> {
   const recorded = new Set((records.thisBoot() ?? []).map((r) => r.home));
   const candidates = [...new Set([...homes, ...records.everyHome()])].filter((h) => h !== realHome && !recorded.has(h));
-  const running = await Promise.all(candidates.map((h) => probe(resolveEndpoint(join(h, "run")).path).catch(() => true)));
-  return running.some((r) => r) ? OLDER_MOSS_RUNNING : true;
+  const sockets = candidates.map((h) => resolveEndpoint(join(h, "run")).path);
+  const running = await Promise.all(sockets.map((p) => probe(p).catch(() => true)));
+  const at = sockets.find((_, i) => running[i]);
+  return at === undefined ? true : `${OLDER_MOSS_RUNNING} (it answers at ${at})`;
+}
+
+/** The homes looked at for an older engine besides those a record names: the two profiles' default homes and the old
+ *  Clover homes (`other-installs.ts`). */
+export function olderInstallHomes(home: string = homedir()): string[] {
+  return [...defaultMossHomes(home), join(home, CLOVER_HOME_DIR), join(home, CLOVER_DEV_HOME_DIR)];
 }
 
 export interface EngineMountsOptions {
@@ -207,6 +227,8 @@ export interface EngineMountsOptions {
   tellPerson?: (line: string) => void;
   /** Whether `records` are the folder every engine of this account uses (`engineRecordsPlace`); false: no session mount. */
   recordsShared?: boolean;
+  /** Tests: the type of the volume the MOSS home is on (macOS: the mount table's `f_fstypename`). */
+  homeVolume?: () => string | undefined;
 }
 
 /** Why this computer has no live folder now, until each OS's way lands (the line is for the log, never the bot). */
@@ -235,6 +257,8 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
   try { realHome = realpathSync(o.mossHome); } catch { /* as given */ }
   let told = false;
   let toldTooMany = false;
+  // The type of the volume the home is on (macOS), read once: `f_fstypename` from the table, without waiting.
+  const homeVolume = o.os === "macos" ? (o.homeVolume ?? (() => volumeOf(realHome)?.fstype))() : undefined;
   const guard = (): true | string => {
     const drawn = mountProfileDeniesInPlace(o.mossHome, o.os);
     if (drawn !== true) return drawn;
@@ -245,6 +269,9 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     // macOS's session mounts sit at a path every install's bots could reach: every other one must deny it too, this
     // engine's own record must be there, and no older MOSS (no record) may be running.
     if (o.os === "macos") {
+      // The home's volume must give a folder a lasting identity and a real owner (APFS, HFS+): exFAT and FAT reuse file
+      // numbers at once and have no owner, so the helper's by-handle checks prove nothing there.
+      if (homeVolume !== "apfs" && homeVolume !== "hfs") return homeVolume === undefined ? "the volume MOSS's home folder is on can't be read" : `MOSS's home folder is on a ${homeVolume} volume, which can't keep live folders apart (only APFS or Mac OS Extended can)`;
       if (o.records === undefined) return "which other MOSS installs ran since this Mac started can't be read";
       // Condition 20: records only this engine sees (a test's engine, or no system folder) prove nothing about others.
       if (o.recordsShared === false) return "this MOSS keeps its record of other installs where they can't see it, so it can't tell they keep its folders apart";
@@ -266,7 +293,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
   let older: true | string = "another MOSS on this computer is being looked for";
   const lookForOlder = async () => {
     if (o.os !== "macos" || o.records === undefined) return;
-    try { older = await olderMossRunning(realHome, o.records, o.otherHomes?.() ?? defaultMossHomes(), o.probe); } catch { older = OLDER_MOSS_RUNNING; }
+    try { older = await olderMossRunning(realHome, o.records, o.otherHomes?.() ?? olderInstallHomes(), o.probe); } catch { older = OLDER_MOSS_RUNNING; }
   };
   void lookForOlder();
   const manager = new MountManager({
