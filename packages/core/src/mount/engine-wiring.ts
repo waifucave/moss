@@ -44,7 +44,7 @@ export function mountSupportHere(os: Os, o: { pair?: () => ReturnType<typeof lin
 
 export interface MountWiringOptions {
   os: Os;
-  manager: Pick<MountManager, "folders" | "sessionsOf" | "prepare" | "attach" | "commandFailed">;
+  manager: Pick<MountManager, "folders" | "sessionsOf" | "prepare" | "attach" | "commandFailed" | "tell">;
   /** The node's folder tree (`CoreTree`). */
   tree: { mountReach(path: string, opts: TreeCallOptions): { holder: Holder; call: HolderCall } };
   /** A session running here: its caller and level now (the bot driver factory's sessions); undefined: none. */

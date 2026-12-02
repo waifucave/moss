@@ -48,7 +48,7 @@ test.if(process.platform === "linux")("a cached yes whose launcher refuses at ex
   const session = { enabled: true, filesystem: { allowWrite: [scratch], denyWrite: [], denyRead: [] } };
   const c = commandSandboxFor({
     os: "linux", linux: pair, fds: fds!,
-    mounts: { attach: () => {}, prepare: async () => [{ computer: "Beta", point, expect: "1:2,1:3,1:4" }], commandFailed: (_s, computer, why) => { failed.push(`${computer}: ${why}`); } },
+    mounts: { attach: () => {}, prepare: async () => [{ computer: "Beta", point, expect: "1:2,1:3,1:4" }], commandFailed: (_s, computer, why) => { failed.push(`${computer}: ${why}`); }, tell: () => {} },
     requests: () => async () => ({}), writable: () => false,
   }, { id: "b_luna", scratch }, () => structuredClone(session));
   const host = createEmbeddedSessionHost({ home });
