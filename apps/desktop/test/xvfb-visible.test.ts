@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { visibleOnXvfb, xServerOf } from "../src/main/xvfb-visible";
+import { visibleOnXvfb, visibleSurface, xServerOf } from "../src/main/xvfb-visible";
 
-const ALL = { testBuild: true, platform: "linux" as NodeJS.Platform, env: { CI: "true", MOSS_TEST_VISIBLE_ON_XVFB: "1", DISPLAY: ":99" }, server: () => "Xvfb" };
+const ALL = { platform: "linux" as NodeJS.Platform, env: { CI: "true", MOSS_TEST_VISIBLE_ON_XVFB: "1", DISPLAY: ":99" }, server: () => "Xvfb" };
 
 test("every condition holds: visible, and the log says which fact", () => {
   const d = visibleOnXvfb(ALL);
@@ -11,7 +11,6 @@ test("every condition holds: visible, and the log says which fact", () => {
 
 test("each condition missing keeps the surfaces offscreen, with one line when the variable was set", () => {
   const cases: [string, Parameters<typeof visibleOnXvfb>[0]][] = [
-    ["not a test build", { ...ALL, testBuild: false }],
     ["not linux", { ...ALL, platform: "darwin" }],
     ["no CI", { ...ALL, env: { ...ALL.env, CI: "" } }],
     ["CI not true", { ...ALL, env: { ...ALL.env, CI: "1" } }],
@@ -40,4 +39,11 @@ test("the server is the process listening on the display's socket", () => {
   expect(xServerOf(ss, ":98")).toBe("Xorg");
   expect(xServerOf(ss, ":9")).toBeUndefined();
   expect(xServerOf(ss, "localhost:10")).toBeUndefined();
+});
+
+test("only the island and the pill are made visible; any other window stays under the check", () => {
+  expect(visibleSurface(true, "island")).toBe(true);
+  expect(visibleSurface(true, "pill")).toBe(true);
+  for (const id of ["cover", "hold", "mirror-island", undefined, ""]) expect(visibleSurface(true, id as string | undefined)).toBe(false);
+  expect(visibleSurface(false, "island")).toBe(false);
 });

@@ -66,7 +66,7 @@ import { devAppIcon } from "./icons";
 import { AppTray } from "./tray";
 // lane HS: start
 import { spawnSync as xvfbSpawn } from "node:child_process";
-import { visibleOnXvfb, xServerOf } from "./xvfb-visible";
+import { visibleOnXvfb, visibleSurface, xServerOf } from "./xvfb-visible";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
 import { fallbackHere as fallbackHereOf, fallbackMayDraw, mountPlan, type MountPlan } from "./mount-plan";
@@ -149,9 +149,9 @@ const invisible: "shown" | "hidden" | undefined = headless && args.capture === u
   : undefined;
 const home = hostWhere?.home ?? daemonHome(process.env);
 /** CI only (xvfb-visible.ts): the acceptance host's surfaces as real, fully visible windows on a virtual display, when every guard holds. */
-const visibleXvfb = headless && program === "host"
+// The guard is the compile-time expression itself, so a release build (both marks `false`) folds it and carries none of xvfb-visible.ts.
+const visibleXvfb = headless && program === "host" && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")
   ? visibleOnXvfb({
-    testBuild: typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string",
     platform: process.platform,
     env: process.env,
     server: () => { try { return xServerOf(xvfbSpawn("ss", ["-xlp"], { encoding: "utf8", timeout: 5000 }).stdout ?? "", process.env.DISPLAY ?? ""); } catch { return undefined; } },
@@ -363,7 +363,8 @@ if (!app.requestSingleInstanceLock()) {
   // program shown at more than zero opacity is said in the log, which the acceptance run fails on.
   app.on("browser-window-created", (_event, win) => {
     win.on("show", () => {
-      if (!headless || visibleXvfb.on) return; // the one exemption: CI's virtual display (xvfb-visible.ts)
+      if (!headless) return;
+      if (visibleXvfb.on && visibleSurface(true, [...surfaces.values()].find((x) => x.win === win)?.id)) return; // the one exemption: the island and the pill on CI's virtual display (xvfb-visible.ts)
       let opacity = 1;
       try { opacity = win.getOpacity(); } catch { /* a platform without window opacity */ }
       if (opacity > 0) log(`window: shown while headless (${program}: ${win.getTitle().slice(0, 80)})`);
@@ -2697,7 +2698,7 @@ function applyVisibility(s: Surface): void {
   if (s.wantsVisible === undefined) return;
   const show = !down && surfaceShown({ stepsAside: s.stepsAside, holdsPlacedCard: s.cards && islandHoldsCard() }, s.wantsVisible, mainState(), modeOf(s));
   if (show && invisible !== undefined && !s.win.isVisible()) showInvisible(s.win);
-  else if (show && (!headless || visibleXvfb.on) && !s.win.isVisible()) s.win.showInactive();
+  else if (show && (!headless || visibleSurface(visibleXvfb.on, s.id)) && !s.win.isVisible()) s.win.showInactive();
   else if (!show && s.win.isVisible()) hideSurface(s);
   clickThrough(s);
 }
@@ -2828,7 +2829,7 @@ function syncSurfaces(): void {
       // A capture run's surfaces and the background host's headless ones draw offscreen (window.ts `surfaceDrawsOffscreen`: the
       // host's never-shown island stopped drawing after a resize and read nothing for a press); a measuring run's are shown
       // invisible instead, and a real build's are shown.
-      webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined && !visibleXvfb.on, offscreen: surfaceDrawsOffscreen({ headless, measuring: invisible !== undefined || visibleXvfb.on, capture: args.capture !== undefined, host: program === "host" }) }),
+      webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined && !visibleSurface(visibleXvfb.on, w.id), offscreen: surfaceDrawsOffscreen({ headless, measuring: invisible !== undefined || visibleSurface(visibleXvfb.on, w.id), capture: args.capture !== undefined, host: program === "host" }) }),
       wayland,
     }));
     watchWindow(win);
