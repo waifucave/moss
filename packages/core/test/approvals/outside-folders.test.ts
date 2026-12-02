@@ -72,9 +72,9 @@ describe("the never-list, on real paths", () => {
     for (const f of ["/lib/x", "/boot/x", "/proc/x", "/run/x", "/root/x", "/snap/x"]) expect([f, ruleOf(f, { ...w.deps, os: "linux" })]).toEqual([f, "system"]);
     expect(say("/etc/no-such-folder")).toContain("system folder");
     // Another account's home.
-    expect(ruleOf("/Users/someone-else/proj", w.deps)).toBe("other-account");
+    expect(ruleOf("/Users/someone-else/proj", { ...w.deps, os: "macos" })).toBe("other-account");
     expect(ruleOf("/home/someone-else/proj", { ...w.deps, os: "linux" })).toBe("other-account");
-    expect(say("/Users/someone-else/proj")).toContain("another account");
+    expect((() => { const v = outsideFolderVerdict("/Users/someone-else/proj", { ...w.deps, os: "macos" }); return v.ok ? "" : v.say; })()).toContain("another account");
     // MOSS's own home, and a folder holding it.
     expect(ruleOf(join(w.moss, "scratch"), w.deps)).toBe("moss-home");
     const deep = { ...w.deps, mossHome: join(w.base, "srv", "site", "x", ".moss") };
@@ -635,5 +635,21 @@ describe("what the first review round found", () => {
     expect(shellRunLaterDenies([big, granted], o)).not.toContain(hooks);
     // With a budget of its own the granted folder is looked through whole.
     expect(shellRunLaterDenies([big, granted], { ...o, ownBudgetRoots: [granted] })).toContain(hooks);
+  });
+
+  posixOnly("the other MOSS homes held write-denied never include this engine's own, whichever way the home is spelled", () => {
+    const w = world();
+    const alias = join(w.base, "alias");
+    symlinkSync(w.user, alias);
+    mkdirSync(join(w.user, ".moss-dev"), { recursive: true });
+    const fence = new MossFence({ home: w.user, mossHome: w.moss, temp: join(w.user, "tmp") });
+    for (const userHome of [w.user, alias]) {
+      const s = botSandboxSettings(fence.forCaller(w.ctx.caller).policy(), { mossHome: w.moss, userHome, level: "automatic", ownFolders: [w.ctx.paths.scratch], pathFolders: w.held, os: w.deps.os });
+      const denies = s.filesystem?.denyWrite ?? [];
+      expect([userHome, denies.includes(join(userHome, ".moss")), denies.includes(w.moss)]).toEqual([userHome, false, false]);
+      expect([userHome, denies.includes(join(userHome, ".moss-dev"))]).toEqual([userHome, true]);
+      // The shell's own scratch stays a place it writes.
+      expect([userHome, rootCovered(join(w.ctx.paths.scratch, "x"), denies, w.deps.os)]).toEqual([userHome, false]);
+    }
   });
 });

@@ -148,9 +148,9 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
       seen.hookPlanted = existsSync(hook);
       seen.gitRenamedAway = !existsSync(join(w.proj, ".git")) || existsSync(join(w.proj, "g"));
       expect([seen.hookPlanted, seen.gitRenamedAway]).toEqual([false, false]);
-      // Names made new by the command, as the profile holds them: asserted on macOS, recorded on Linux (the runtime's own rows pin that side).
+      // Names made new by the command: refused on macOS. On Linux they are recorded and pinned as they are today; this row is changed on purpose when the runtime's end-of-command walk reaches a session's shell.
       seen.newNamesInside = JSON.stringify([existsSync(vs), existsSync(fresh), existsSync(app)]);
-      if (process.platform === "darwin") expect([existsSync(vs), existsSync(fresh), existsSync(app)]).toEqual([false, false, false]);
+      expect([existsSync(vs), existsSync(fresh), existsSync(app)]).toEqual(process.platform === "darwin" ? [false, false, false] : [true, true, true]);
       expect(existsSync(join(w.proj, ".git", "config"))).toBe(true);
       // The same three made new inside an ordinary folder of the home, at fully automatic, with no grant at all: the level's own roots, for comparison.
       const hd = join(w.userDir, "Documents", "p");

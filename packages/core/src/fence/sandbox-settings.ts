@@ -306,7 +306,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   // What's held under each root, under the folders only (a root that is a file holds nothing: `realNonFolder`).
   // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
   // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
-  const otherMossHomes = [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomes(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && drawable(h));
+  const otherMossHomes = [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomes(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h));
   const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted }), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
@@ -326,6 +326,11 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
       denyRead: [...new Set([...(out.filesystem?.denyRead ?? []), ...secrets])],
     },
   };
+}
+
+/** A path's real spelling, or itself where it can't be read (a home reached through a link: macOS's /var → /private/var). */
+function realOrSelf(p: string): string {
+  try { return realpathSync.native(p); } catch { return p; }
 }
 
 /** Control characters: never in a drawn root or a granted folder. */
