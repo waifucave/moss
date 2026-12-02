@@ -40,7 +40,7 @@ import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
 import { GLOSSARY } from "../bridge/tools";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
-import { withOwnSockets } from "../../fence/runtime-sockets";
+import { ownSocketSandbox } from "../../fence/runtime-sockets";
 import { hostOsOf } from "../../runtime-sdk/turn-loop/home-deny";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, windowsFileToolInput } from "../../approvals/bot-check";
 import { botChildSandboxOf, botChildWriteRefusal, type BotChildSandbox } from "../../runtime-sdk/turn-loop/subagent-backend";
@@ -498,10 +498,9 @@ export class MossCodeBackend implements AgentBackend {
       // floor for bots and in-process agents, set last so nothing here overrides it; and the runtime's file tools held to
       // these write roots (`botSandbox`, agent SDK 0.0.77).
       // A bot's child: the bot's own builder (`botChildSandboxOf`), never wider than its bot.
-      // Its own Unix sockets, inside the session's scratch folder when the sandbox already lets it write there (the runtime's seccomp filter and our inner shim: fence/runtime-sockets.ts).
-      sandbox: withOwnSockets(botSandbox(spec.bot !== undefined ? botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, []) : {
+      sandbox: botSandbox(spec.bot !== undefined ? botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, []) : {
         filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [spec.root], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] },
-      }), { os: hostOsOf(), roots: deps.socketRoots?.({ shellSession: spec.shellSession, ...(spec.bot !== undefined ? { bot: spec.bot } : {}) }) ?? [] }),
+      }),
       // The sandbox holds Bash; the file tools get the same denials as deny rules (the fenced set and bots' memory).
       ...(denials.length === 0 && base.permissions === undefined ? {} : { permissions: { ...(base.permissions ?? {}), deny: denials } }),
     };
@@ -555,7 +554,10 @@ export class MossCodeBackend implements AgentBackend {
         if (answer?.behavior === "allow" && !(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
         return answer;
       };
-      const q = run({ prompt: args.prompt, options: { ...o, mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
+      // The session's own temp folder is a socket root too (tools keep their sockets under TMPDIR): the runtime always grants it to the command as a write root, and its path is
+      // the runtime's own `sessionTempDir` of this session's id (the ACP layer's `sessionId`, or the `resume` id) and START folder, so the host names exactly that folder.
+      const sandbox = ownSocketSandbox(o, spec.root, deps.socketRoots?.({ shellSession: spec.shellSession, ...(spec.bot !== undefined ? { bot: spec.bot } : {}) }) ?? []);
+      const q = run({ prompt: args.prompt, options: { ...o, ...(sandbox !== undefined ? { sandbox } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
       return onContext === undefined ? told : reportingContext(told, onContext);
