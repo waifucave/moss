@@ -1,12 +1,13 @@
 // The engine's mounts wired to the computer registry (src/mount/engine-mounts.ts, lane XC's engine slice 2): a change
 // of the computers reaches the manager; this computer no longer main ends every mount; what each OS can have now.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
+import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, RESTART_LINE, linuxLauncherPair, mountSwitchOn, setMountSwitchForTest, supportHere, thisComputerMountSupport, type LauncherPairDeps, type OutlivedDeps } from "../../src/mount/engine-mounts";
+import { BWRAP_PATHS_TIMEOUT_MS, deniesOutlivedEverything, deniesSinceFile, engineMounts, launcherBwrapPaths, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, realLauncherPairDeps, RESTART_LINE, linuxLauncherPair, mountSwitchOn, rootOwnedAlone, setMountSwitchForTest, supportHere, thisComputerMountSupport, type LauncherPairDeps, type OutlivedDeps } from "../../src/mount/engine-mounts";
 import { renamedFromHomes } from "../../src/other-installs";
 import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
@@ -69,6 +70,134 @@ describe("the engine's mounts", () => {
     expect(linuxLauncherPair(deps({ exists: ["/opt/moss/resources/daemon/moss-mount"] }))).toEqual({ why: "bubblewrap isn't installed" });
     expect("why" in linuxLauncherPair(deps({ accepted: undefined }))).toBe(true);
     expect(linuxLauncherPair(deps({ exists: ["/opt/moss/resources/daemon/moss-mount", "/usr/local/bin/bwrap"] }))).toEqual({ why: "the mount launcher doesn't run the bubblewrap the agent runtime uses (/usr/local/bin/bwrap)" });
+    // The launcher said nothing passes (exit 0, no line): no live folder.
+    expect(linuxLauncherPair(deps({ accepted: [] }))).toEqual({ why: "the mount launcher doesn't run the bubblewrap the agent runtime uses (/usr/bin/bwrap)" });
+    // The launcher is asked only once it is root's alone.
+    let asked = 0;
+    linuxLauncherPair({ ...deps({ root: false }), accepted: () => { asked++; return ["/usr/bin/bwrap"]; } });
+    expect(asked).toBe(0);
+  });
+
+  test("the bubblewrap is the one the agent runtime's own launcher picks (its launcherBwrapPath), for every set of paths there", () => {
+    // The runtime's list, in its order, read through its own public function (agent runtime 0.0.99's `./sandbox`): the
+    // FIXED list lane FS's `moss-mount --bwrap-paths` checks. A runtime pin that changes it fails here first.
+    const seen: string[] = [];
+    expect(launcherBwrapPath((p) => { seen.push(p); return false; })).toBeUndefined();
+    expect(seen).toEqual(["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"]);
+    const mossMount = "/opt/moss/resources/daemon/moss-mount";
+    for (let mask = 1; mask < 8; mask++) {
+      const there = seen.filter((_, i) => (mask >> i) & 1);
+      const exists = (p: string) => p === mossMount || there.includes(p);
+      const pair = linuxLauncherPair({ mossMount, exists, rootOwned: () => true, accepted: () => seen });
+      expect(pair).toEqual({ mossMount, bwrap: launcherBwrapPath(exists)! });
+      expect(pair).toEqual({ mossMount, bwrap: there[0]! });
+    }
+  });
+
+  describe("moss-mount --bwrap-paths, read by the engine (lane FS's contract), with a stand-in launcher", () => {
+    const standIn = (body: string): string => {
+      const d = realpathSync(mkdtempSync(join(tmpdir(), "bwrap-paths-")));
+      dirs.push(d);
+      const f = join(d, "moss-mount");
+      writeFileSync(f, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      chmodSync(f, 0o755);
+      return f;
+    };
+    const read = (f: string, o: { timeoutMs?: number } = {}) => {
+      const log: string[] = [];
+      return { paths: launcherBwrapPaths(f, { log: (l) => log.push(l), ...o }), log };
+    };
+
+    test("exit 0 with one absolute path per line: those paths, in order, and nothing logged", () => {
+      const r = read(standIn(`[ "$1" = --bwrap-paths ] || exit 9\nprintf '/usr/bin/bwrap\\n/bin/bwrap\\n'`));
+      expect(r.paths).toEqual(["/usr/bin/bwrap", "/bin/bwrap"]);
+      expect(r.log).toEqual([]);
+    });
+
+    test("exit 0 and nothing printed: none passes (an empty list, no live folder, nothing logged)", () => {
+      const r = read(standIn("exit 0"));
+      expect(r.paths).toEqual([]);
+      expect(r.log).toEqual([]);
+    });
+
+    test("exit 2 with nothing printed: it couldn't decide, so undefined and one log line", () => {
+      const r = read(standIn("exit 2"));
+      expect(r.paths).toBeUndefined();
+      expect(r.log).toHaveLength(1);
+      expect(r.log[0]).toContain("couldn't decide");
+    });
+
+    test("any other exit, even with good lines printed: undefined", () => {
+      expect(read(standIn("echo /usr/bin/bwrap; exit 1")).paths).toBeUndefined();
+      expect(read(standIn("echo /usr/bin/bwrap; exit 125")).paths).toBeUndefined();
+      expect(read(standIn("kill -9 $$")).paths).toBeUndefined();
+    });
+
+    test("output that isn't plain absolute paths: undefined", () => {
+      for (const out of ["usr/bin/bwrap", "/usr/bin/bwrap\\n\\n/bin/bwrap", "/usr/bin/../bin/bwrap", "/usr/bin/bwrap/", "/usr/bin/bwrap\\r", " /usr/bin/bwrap"]) {
+        expect(read(standIn(`printf '${out}\\n'`)).paths).toBeUndefined();
+      }
+      // Far more than any answer (64 KiB): not read whole, undefined.
+      expect(read(standIn("i=0; while [ $i -lt 4096 ]; do echo /usr/bin/bwrap-long-name-padding; i=$((i+1)); done")).paths).toBeUndefined();
+    });
+
+    test("no answer within the timeout: undefined (the launcher killed), said in the log", () => {
+      const t0 = Date.now();
+      const r = read(standIn("exec sleep 5"), { timeoutMs: 300 });
+      expect(r.paths).toBeUndefined();
+      expect(Date.now() - t0).toBeLessThan(3000);
+      expect(r.log.join("\n")).toContain("no answer within 300 ms");
+      expect(BWRAP_PATHS_TIMEOUT_MS).toBe(2000);
+    });
+
+    test("the same problem at every check is logged once; a new one is logged again", () => {
+      const two = standIn("exit 2");
+      const log: string[] = [];
+      for (let i = 0; i < 3; i++) launcherBwrapPaths(two, { log: (l) => log.push(l) });
+      expect(log).toHaveLength(1);
+      launcherBwrapPaths(standIn("exit 7"), { log: (l) => log.push(l) });
+      expect(log).toHaveLength(2);
+      expect(log[1]).toContain("exit 7");
+    });
+
+    test("the engine's own environment never reaches it", () => {
+      process.env.PROBE_SECRET = "dummy123";
+      try {
+        const r = read(standIn(`if [ -n "$PROBE_SECRET" ]; then exit 2; fi; echo /usr/bin/bwrap`));
+        expect(r.paths).toEqual(["/usr/bin/bwrap"]);
+      } finally { delete process.env.PROBE_SECRET; }
+    });
+  });
+
+  test("root's alone: the file and every folder above it, by name and by real path, root-owned and writable by no one else", () => {
+    const st = (owners: Record<string, { uid: number; mode: number; file?: boolean }>) => (p: string) => {
+      const o = owners[p];
+      if (o === undefined) throw new Error(`ENOENT ${p}`);
+      return { uid: o.uid, mode: o.mode, isFile: () => o.file === true };
+    };
+    const root = { uid: 0, mode: 0o40755 };
+    const tree = { "/": root, "/opt": root, "/opt/moss": root, "/opt/moss/moss-mount": { uid: 0, mode: 0o100755, file: true } };
+    const same = (p: string) => p;
+    expect(rootOwnedAlone("/opt/moss/moss-mount", st(tree), same)).toBe(true);
+    expect(rootOwnedAlone("opt/moss/moss-mount", st(tree), same)).toBe(false);
+    expect(rootOwnedAlone("/opt/moss/moss-mount", st({ ...tree, "/opt/moss/moss-mount": { uid: 1000, mode: 0o100755, file: true } }), same)).toBe(false);
+    expect(rootOwnedAlone("/opt/moss/moss-mount", st({ ...tree, "/opt/moss/moss-mount": { uid: 0, mode: 0o100775, file: true } }), same)).toBe(false);
+    expect(rootOwnedAlone("/opt/moss/moss-mount", st({ ...tree, "/opt/moss": { uid: 0, mode: 0o40777 } }), same)).toBe(false);
+    expect(rootOwnedAlone("/opt/moss/moss-mount", st({ ...tree, "/opt": { uid: 1000, mode: 0o40755 } }), same)).toBe(false);
+    expect(rootOwnedAlone("/opt/moss/moss-mount", st({ ...tree, "/opt/moss/moss-mount": { uid: 0, mode: 0o40755 } }), same)).toBe(false);
+    // A link: its real path's folders count too (a user's folder on the way is no).
+    const linked = { ...tree, "/home": root, "/home/u": { uid: 1000, mode: 0o40755 }, "/home/u/moss-mount": { uid: 0, mode: 0o100755, file: true } };
+    expect(rootOwnedAlone("/opt/moss/moss-mount", st(linked), () => "/home/u/moss-mount")).toBe(false);
+    expect(rootOwnedAlone("/opt/moss/moss-mount", st(tree), () => { throw new Error("ENOENT"); })).toBe(false);
+    // The temp folder (sticky, world-writable) is never root's alone, so a stand-in there is never run by the engine.
+    const d = realpathSync(mkdtempSync(join(tmpdir(), "root-alone-")));
+    dirs.push(d);
+    writeFileSync(join(d, "moss-mount"), "#!/bin/sh\n", { mode: 0o755 });
+    expect(rootOwnedAlone(join(d, "moss-mount"))).toBe(false);
+  });
+
+  test("the real deps look for moss-mount beside the engine's own executable", () => {
+    expect(realLauncherPairDeps({ execPath: "/opt/MOSS/resources/daemon/moss-core" }).mossMount).toBe("/opt/MOSS/resources/daemon/moss-mount");
   });
 
   test("the profile half of the hard guard is drawn from the settings every caller starts from", () => {
