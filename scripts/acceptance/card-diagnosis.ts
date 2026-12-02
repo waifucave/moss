@@ -35,3 +35,21 @@ export function sealedFrameLine(url: string, cardId: string, textLength: number)
 export function laterPictures(shots: readonly { afterMs: number; colours: number }[]): string {
   return shots.length === 0 ? "no later picture" : shots.map((s) => `${(s.afterMs / 1000).toFixed(0)} s later ${s.colours} colour(s)`).join(", ");
 }
+
+/** What a press that found no button says besides "not within N s", so the job log alone tells a late card (the page comes seconds after the
+ *  search ended: the harness looked too early or missed a silent frame) from one that never comes (the product). Only reads: it asks the
+ *  frames again, once now and once after `laterMs`, and never presses. The parts are named by kind and address up to the host, never a token. */
+export interface PressSeen {
+  /** Each sealed document of the card: its address tail, its text length, whether it holds a plain Approve. */
+  docs: string[];
+  /** Whether the island page says the card is shown (not held back); undefined when no island page is listed. */
+  shown: boolean | undefined;
+  /** Frames the listing left out for not answering: how many, and how many of them are the card's. */
+  silent: { all: number; card: number };
+  /** The card's lines in the log, and its router line. */
+  log: string[];
+}
+export function pressDiagnosisLine(now: PressSeen, later: PressSeen | undefined, load: string, layout: string): string {
+  const one = (s: PressSeen) => `${s.docs.join(", ") || "no sealed document of the card"}; island shows the card: ${s.shown === undefined ? "no island page listed" : String(s.shown)}; ${s.silent.all} frame(s) silent (${s.silent.card} of the card)`;
+  return ` [press diagnosis: ${load}; now: ${one(now)}${later === undefined ? "" : `; 5 s later: ${one(later)}`}; island layout: ${layout.slice(0, 600)}; the log's lines about the card: ${now.log.join(" | ") || "none"}]`;
+}

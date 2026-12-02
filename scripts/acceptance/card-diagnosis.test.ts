@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cardLogLines, laterPictures, sealedFrameLine } from "./card-diagnosis";
+import { cardLogLines, laterPictures, pressDiagnosisLine, sealedFrameLine } from "./card-diagnosis";
 
 test("only the card's own lines, newest kept, the id replaced", () => {
   const log = ["card: a tool card abc arrived", "card: abc first ask in island 12 ms after it arrived (made)", "sealed: abc button:approve visible in island", "sealed: answer accepted for other", "window: abc"].join("\n");
@@ -16,4 +16,13 @@ test("a sealed document is named by its element, never its token", () => {
 test("later pictures read as a phrase", () => {
   expect(laterPictures([{ afterMs: 2000, colours: 1 }, { afterMs: 6100, colours: 5 }])).toBe("2 s later 1 colour(s), 6 s later 5 colour(s)");
   expect(laterPictures([])).toBe("no later picture");
+});
+test("a press that found no button names what the island held, now and later, and what stayed silent", () => {
+  const now = { docs: [], shown: false, silent: { all: 2, card: 1 }, log: ["card: <card> first ask in island 4 ms after it arrived (made)"] };
+  const later = { docs: ["button:approve (3 chars) plainApprove=true"], shown: true, silent: { all: 0, card: 0 }, log: [] };
+  const line = pressDiagnosisLine(now, later, "load 40.0 on 3 cores", "window 400x340");
+  expect(line).toContain("now: no sealed document of the card; island shows the card: false; 2 frame(s) silent (1 of the card)");
+  expect(line).toContain("5 s later: button:approve (3 chars) plainApprove=true; island shows the card: true; 0 frame(s) silent (0 of the card)");
+  expect(line).toContain("first ask in island");
+  expect(pressDiagnosisLine({ ...now, shown: undefined, log: [] }, undefined, "l", "")).toContain("no island page listed");
 });
