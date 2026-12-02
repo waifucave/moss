@@ -22,6 +22,32 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
+  # macOS: an NFS mount ONTO A HANDLE (fmount(2)) as the ordinary user, the folders opened through no link; refused after
+  # <scratch>/home is swapped for a link; on each runner image's macOS (the kernel's argument blob is versioned).
+  macos-fmount:
+    name: macos · ${{ matrix.runner }} · NFS mount by handle
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-14, macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: spikes/fs-mount-probe/go/go.mod
+      - name: Build the loopback NFS server and the probe
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/bin"
+          (cd spikes/fs-mount-probe/go && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/bin/nfsd" ./cmd/nfsd)
+          clang -Wall -O1 -o "$RUNNER_TEMP/bin/fmount_nfs" spikes/fs-mount-probe/macos/fmount_nfs.c
+      - name: The rows
+        run: bash spikes/fs-mount-probe/macos/fmount-check.sh "$RUNNER_TEMP/bin/fmount_nfs" "$RUNNER_TEMP/bin/nfsd"
+
   # The packaging slice's own tests (the files it touches and their direct readers), before the lane is offered.
   packaging-tests:
     name: packaging · the launcher in the packages (tests and typecheck)
