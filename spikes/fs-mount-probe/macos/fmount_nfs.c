@@ -179,6 +179,9 @@ int main(int argc, char **argv) {
 #else
   printf("[fmount] sdk.MNT_NOFOLLOW=absent\n");
 #endif
+  // Nothing of ours may hold the mount open (a descriptor on its root is EBUSY), nor the folder it covers.
+  if (q >= 0) close(q);
+  close(p);
   if (fchdir(h) != 0) { printf("[fmount] fchdir=errno %d\n", errno); return 1; }
   if (unmount(argv[2], 0) != 0) {
     printf("[fmount] unmount.byHandle=failed errno=%d (%s)\n", errno, strerror(errno));
