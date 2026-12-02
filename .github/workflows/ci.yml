@@ -605,6 +605,9 @@ jobs:
             test "$(cat $root/resources/daemon/install.json)" = '{"kind":"package"}'
             # The mount launcher: root's, 0755, and its AppArmor entry names exactly that path.
             test "$(stat -c '%a %U %G' $root/resources/daemon/moss-mount)" = "755 root root"
+            # Every folder up its real path root's and writable by no one else (the runtime's requireRootOwnedStages).
+            d=$(dirname "$(readlink -f $root/resources/daemon/moss-mount)")
+            while :; do s=$(stat -c '%U %a' "$d"); echo "mount path: $d $s"; { [ "${s%% *}" = root ] && [ $(( 0${s##* } & 022 )) = 0 ]; } || { echo "::error::$d is not root's alone ($s)"; exit 1; }; [ "$d" = / ] && break; d=$(dirname "$d"); done
           done
           grep -q 'profile moss-code-mount /opt/moss-code/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-code
           grep -q 'profile moss-app-mount /opt/moss/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-app
@@ -758,6 +761,7 @@ jobs:
             dnf install -y -q /pkg/moss-code-'"$version"'.'"$rpmarch"'.rpm /pkg/moss-'"$version"'.'"$rpmarch"'.rpm
             test -x /opt/moss-code/moss-code && test -x /opt/moss/moss-app && test -x /opt/moss/resources/host/moss-host
             for root in /opt/moss-code /opt/moss; do test "$(stat -c "%a %U %G" $root/resources/daemon/moss-mount)" = "755 root root"; done
+            for root in /opt/moss-code /opt/moss; do d=$(dirname "$(readlink -f $root/resources/daemon/moss-mount)"); while :; do s=$(stat -c "%U %a" "$d"); echo "mount path: $d $s"; { [ "${s%% *}" = root ] && [ $(( 0${s##* } & 022 )) = 0 ]; } || { echo "$d is not root alone: $s"; exit 1; }; [ "$d" = / ] && break; d=$(dirname "$d"); done; done
             for root in /opt/moss-code /opt/moss; do $root/resources/daemon/moss-mount --bwrap-paths | grep -qx /usr/bin/bwrap; done
             bash /rel/host-identity-check.sh rpm-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host
             MOSS_HOME="$(mktemp -d)" moss --version

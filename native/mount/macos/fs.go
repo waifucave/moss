@@ -1,8 +1,9 @@
 package main
 
 // The file system go-nfs serves: nothing local behind it. Every operation is one or more mount-link requests to the
-// engine; the only thing kept here is a short-lived mirror of attributes (the hello's lifetimes, or until the
-// engine's mount.invalidate), because go-nfs asks for a path's attributes several times in one NFS call.
+// engine; what is kept here is a short-lived mirror of attributes (the hello's lifetimes, or until the engine's
+// mount.invalidate), because go-nfs asks for a path's attributes several times in one NFS call, and small files' data
+// that came with a listing, served only while the file's attributes are still the ones it came with.
 
 import (
 	"encoding/base64"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -70,10 +72,15 @@ type linkFS struct {
 	writable func() bool
 	mu       sync.Mutex
 	attrs    map[string]cached
+	// Small files' data by path, valid only for the stamp it was read at (readdirPage, siblings).
+	data       map[string]cdata
+	dataBytes  int
+	siblingsAt map[string]time.Time
 }
 
 func newLinkFS(l *link, ttl time.Duration, writable func() bool) *linkFS {
-	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{}}
+	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
+		data: map[string]cdata{}, siblingsAt: map[string]time.Time{}}
 }
 
 // rel turns go-nfs's path ("/a/b", "a/b", "" or "/") into the contract's ("a/b", "" for the root), refusing `.` and `..`.
@@ -109,6 +116,7 @@ func (f *linkFS) put(p string, a mattr) {
 func (f *linkFS) drop(p string) {
 	f.mu.Lock()
 	delete(f.attrs, p)
+	f.dropDataLocked(p)
 	f.mu.Unlock()
 }
 
@@ -119,7 +127,30 @@ func (f *linkFS) dropUnder(p string) {
 			delete(f.attrs, k)
 		}
 	}
+	for k := range f.data {
+		if p == "" || k == p || strings.HasPrefix(k, p+"/") {
+			f.dropDataLocked(k)
+		}
+	}
 	f.mu.Unlock()
+}
+
+func (f *linkFS) dropDataLocked(p string) {
+	if d, ok := f.data[p]; ok {
+		f.dataBytes -= len(d.b)
+		delete(f.data, p)
+	}
+}
+
+// attrKept: the attributes kept for p while they are good, without asking the engine.
+func (f *linkFS) attrKept(p string) (mattr, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.attrs[p]
+	if ok && time.Since(c.at) < f.ttl {
+		return c.a, true
+	}
+	return mattr{}, false
 }
 
 func (f *linkFS) changed(p string) {
@@ -271,37 +302,110 @@ func (f *linkFS) ReadDir(name string) ([]os.FileInfo, error) {
 	var out []os.FileInfo
 	cookie := ""
 	for {
-		params := map[string]any{"path": p, "limit": 1024}
-		if cookie != "" {
-			params["cookie"] = cookie
-		}
-		var r struct {
-			Entries []struct {
-				Name string `json:"name"`
-				Attr mattr  `json:"attr"`
-			} `json:"entries"`
-			Cookie string `json:"cookie"`
-		}
-		if err := f.l.call("mount.readdir", params, &r); err != nil {
+		page, next, err := f.readdirPage(p, cookie)
+		if err != nil {
 			return nil, pathErr("readdir", name, err)
 		}
-		for _, e := range r.Entries {
-			if e.Name == "" || e.Name == "." || e.Name == ".." || strings.Contains(e.Name, "/") {
-				return nil, pathErr("readdir", name, syscall.EIO)
-			}
-			child := e.Name
-			if p != "" {
-				child = p + "/" + e.Name
-			}
-			f.put(child, e.Attr)
-			out = append(out, &info{name: e.Name, a: e.Attr, uid: f.uid, gid: f.gid})
-		}
-		if r.Cookie == "" || len(out) > 1_000_000 {
+		out = append(out, page...)
+		if next == "" || len(out) > 1_000_000 {
 			break
 		}
-		cookie = r.Cookie
+		cookie = next
 	}
 	return out, nil
+}
+
+// readdirPage: one page of a folder's listing (at most 1,024 entries), small files' data inline and kept by stamp.
+func (f *linkFS) readdirPage(p, cookie string) ([]os.FileInfo, string, error) {
+	params := map[string]any{"path": p, "limit": 1024, "inlineMax": inlineMax}
+	if cookie != "" {
+		params["cookie"] = cookie
+	}
+	var r struct {
+		Entries []struct {
+			Name string  `json:"name"`
+			Attr mattr   `json:"attr"`
+			Data *string `json:"data"`
+		} `json:"entries"`
+		Cookie string `json:"cookie"`
+	}
+	if err := f.l.call("mount.readdir", params, &r); err != nil {
+		return nil, "", err
+	}
+	out := make([]os.FileInfo, 0, len(r.Entries))
+	for _, e := range r.Entries {
+		if e.Name == "" || e.Name == "." || e.Name == ".." || strings.Contains(e.Name, "/") {
+			return nil, "", syscall.EIO
+		}
+		child := e.Name
+		if p != "" {
+			child = p + "/" + e.Name
+		}
+		f.put(child, e.Attr)
+		if e.Data != nil && e.Attr.Type == "file" {
+			if d, err := base64.StdEncoding.DecodeString(*e.Data); err == nil && int64(len(d)) == e.Attr.Size {
+				f.putData(child, e.Attr, d)
+			}
+		}
+		out = append(out, &info{name: e.Name, a: e.Attr, uid: f.uid, gid: f.gid})
+	}
+	return out, r.Cookie, nil
+}
+
+// ---- small files' data, kept by stamp (id, size, modification time): a sibling that changed is never served from it.
+
+const inlineMax = 64 * 1024
+const dataMax = 64 << 20
+
+type cdata struct {
+	stamp string
+	b     []byte
+}
+
+func stampOf(a mattr) string {
+	return a.ID + ":" + strconv.FormatInt(a.Size, 10) + ":" + strconv.FormatFloat(a.MtimeMs, 'f', -1, 64)
+}
+
+func (f *linkFS) putData(p string, a mattr, b []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if old, ok := f.data[p]; ok {
+		f.dataBytes -= len(old.b)
+	}
+	if f.dataBytes+len(b) > dataMax {
+		f.data = map[string]cdata{}
+		f.dataBytes = 0
+	}
+	f.data[p] = cdata{stampOf(a), b}
+	f.dataBytes += len(b)
+}
+
+func (f *linkFS) dataOf(p string, a mattr) []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if d, ok := f.data[p]; ok && d.stamp == stampOf(a) {
+		return d.b
+	}
+	return nil
+}
+
+// siblings: a small file about to be read whose data isn't kept: its folder's FIRST listing page, small files inline
+// (one round trip), so the files beside it are read without a call each. A program reading every file of a tree (a
+// first `git status` re-hashing what the index's stat data, taken on the other computer, can't vouch for) costs a call
+// per folder instead of per file. At most once per folder per 5 s.
+func (f *linkFS) siblings(p string) {
+	parent := path.Dir("/" + p)[1:]
+	f.mu.Lock()
+	if t, ok := f.siblingsAt[parent]; ok && time.Since(t) < 5*time.Second {
+		f.mu.Unlock()
+		return
+	}
+	if len(f.siblingsAt) >= 4096 {
+		f.siblingsAt = map[string]time.Time{}
+	}
+	f.siblingsAt[parent] = time.Now()
+	f.mu.Unlock()
+	_, _, _ = f.readdirPage(parent, "")
 }
 
 func (f *linkFS) MkdirAll(name string, perm os.FileMode) error {
@@ -429,6 +533,24 @@ type file struct {
 func (h *file) Name() string { return h.name }
 
 func (h *file) ReadAt(b []byte, off int64) (int, error) {
+	// A small file: from the data kept with its folder's listing, when it is the file as its attributes are now.
+	if a, ok := h.fs.attrKept(h.p); ok && a.Type == "file" && a.Size > 0 && a.Size <= inlineMax {
+		d := h.fs.dataOf(h.p, a)
+		if d == nil {
+			h.fs.siblings(h.p)
+			d = h.fs.dataOf(h.p, a)
+		}
+		if d != nil {
+			if off >= int64(len(d)) {
+				return 0, io.EOF
+			}
+			n := copy(b, d[off:])
+			if off+int64(n) >= int64(len(d)) {
+				return n, io.EOF
+			}
+			return n, nil
+		}
+	}
 	done := 0
 	for done < len(b) {
 		n := len(b) - done

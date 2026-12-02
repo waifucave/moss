@@ -137,6 +137,8 @@ pub struct Server {
     next_fh: AtomicU64,
     /// One subtree walk at a time; the others wait and then find it done.
     tree_lock: Mutex<()>,
+    /// Folders whose first listing page was fetched for its small files' data (`siblings`), and when.
+    siblings_at: Mutex<HashMap<String, Instant>>,
     /// The kernel's caches are invalidated on their own thread: an invalidation can wait on a page a request holds,
     /// and the request may be waiting on the link's reader.
     kernel_notes: Mutex<mpsc::Sender<(i32, Vec<u8>)>>,
@@ -219,6 +221,7 @@ impl Server {
             seen: Mutex::new(HashMap::new()),
             next_fh: AtomicU64::new(1),
             tree_lock: Mutex::new(()),
+            siblings_at: Mutex::new(HashMap::new()),
             kernel_notes: Mutex::new(tx),
             debug,
         });
@@ -577,6 +580,52 @@ impl Server {
         self.mirror.listing(path).ok_or(libc::EIO).or_else(|_| Ok(Arc::new(Vec::new())))
     }
 
+    /// A small file about to be read whose data the mirror lacks: its folder's FIRST listing page (at most 1,024 entries,
+    /// small files inline: one round trip), so the files beside it are read without one each. A program reading every
+    /// file of a tree (a first `git status` re-hashing what the index's stat data, taken on the other computer, can't
+    /// vouch for) costs a call per folder instead of per file. At most once per folder per 5 s; the data is kept by
+    /// stamp, so a sibling that changed since is never served from it.
+    fn siblings(&self, path: &str, a: &Attr) {
+        if a.kind != Kind::File || a.size == 0 || a.size > INLINE_MAX || self.mirror.data(path, a.stamp()).is_some() {
+            return;
+        }
+        let parent = split(path).0.to_string();
+        if self.mirror.listing(&parent).is_some() {
+            return;
+        }
+        {
+            let mut at = self.siblings_at.lock().unwrap();
+            if at.get(&parent).is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
+                return;
+            }
+            if at.len() >= 4096 {
+                at.retain(|_, t| t.elapsed() < Duration::from_secs(5));
+            }
+            at.insert(parent.clone(), Instant::now());
+        }
+        let Ok(r) = self.link.call("mount.readdir", obj(vec![("path", s(&parent)), ("limit", n(1024.0)), ("inlineMax", n(INLINE_MAX as f64))])) else { return };
+        let Some(entries) = r.get("entries").and_then(|e| e.arr()) else { return };
+        let mut all = Vec::new();
+        for e in entries {
+            let (Some(name), Some(a)) = (e.get("name").and_then(|v| v.str()), e.get("attr").and_then(attr_of)) else { return };
+            if name.contains('/') || name == "." || name == ".." {
+                return;
+            }
+            if e.get("data").is_some() && a.kind == Kind::File {
+                if let Ok(d) = data_of(e) {
+                    if d.len() as u64 == a.size {
+                        self.mirror.put_data(&join(&parent, name), a.stamp(), d);
+                    }
+                }
+            }
+            all.push((name.to_string(), a));
+        }
+        // The whole folder in one page: it is the folder's listing too.
+        if r.get("cookie").and_then(|c| c.str()).is_none() {
+            self.mirror.put_listing(&parent, all);
+        }
+    }
+
     /// Whether a listing lacks small files' data the mirror could have had with it.
     fn lacks_data(&self, path: &str, l: &[(String, Attr)]) -> bool {
         l.iter().any(|(name, a)| a.kind == Kind::File && a.size > 0 && a.size <= INLINE_MAX && self.mirror.data(&join(path, name), a.stamp()).is_none())
@@ -855,6 +904,7 @@ impl Server {
         if a.kind == Kind::Dir {
             return Err(libc::EISDIR);
         }
+        self.siblings(&path, &a);
         let same = self.seen.lock().unwrap().insert(nodeid, a.stamp()) == Some(a.stamp());
         let fh = self.next_fh.fetch_add(1, Ordering::SeqCst);
         self.files.lock().unwrap().insert(fh, OpenFile { stamp: a.stamp(), next: 0 });
