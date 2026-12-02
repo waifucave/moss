@@ -4,7 +4,10 @@ type Fn = (...args: unknown[]) => unknown;
 export type FfiLib = Record<string, Fn>;
 const libs = new Map<string, FfiLib | null>();
 
-export function ffiLib(key: string, path: string, symbols: Record<string, { args: string[]; returns: string }>): FfiLib | null {
+/** The cache holds one library per key AND symbol list: the same key asked with other symbols is another library (a second caller's
+ *  `LocalFree` was once undefined because the first had opened the key with `lstrlenW` alone, and the cached one was returned). */
+export function ffiLib(keyName: string, path: string, symbols: Record<string, { args: string[]; returns: string }>): FfiLib | null {
+  const key = `${keyName}|${Object.keys(symbols).sort().join(",")}`;
   if (libs.has(key)) return libs.get(key)!;
   let lib: FfiLib | null = null;
   try {

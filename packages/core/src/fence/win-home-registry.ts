@@ -220,7 +220,7 @@ export function sddlAliasSid(alias: string): string | null {
   let out: string | null = null;
   try {
     const adv = ffiLib("home-registry-adv", "advapi32.dll", { ConvertStringSidToSidW: { args: ["ptr", "ptr"], returns: "i32" }, ConvertSidToStringSidW: { args: ["u64", "ptr"], returns: "i32" } });
-    const k = ffiLib("home-registry-k32", "kernel32.dll", { LocalFree: { args: ["u64"], returns: "u64" }, lstrlenW: { args: ["u64"], returns: "i32" } });
+    const k = ffiLib("home-registry-alias-k32", "kernel32.dll", { LocalFree: { args: ["u64"], returns: "u64" }, lstrlenW: { args: ["u64"], returns: "i32" } });
     if (adv !== null && k !== null) {
       const wide = Buffer.from(`${key}\0`, "utf16le");
       const sid = new BigUint64Array(1);
