@@ -8,6 +8,7 @@
 // (`HOME_HELD_LINE`, the driver).
 import { posix } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
+import { defaultMossHomes } from "../mount/engine-records";
 
 /** Every scratch folder's `home/` (a bot's, `scratch/<bot>/home`, and a botless session's, `scratch/_/<id>/home`) as
  *  deny patterns, in the agent runtime's glob form (the MOSS home's own `[` escaped as `[[]`, so it stays literal).
@@ -24,9 +25,25 @@ export function mountHomeUndrawable(mossHome: string): string | undefined {
   return /[*?]/.test(mossHome) ? "MOSS's home folder has a * or ? in its path, which a sandbox pattern can't spell exactly" : undefined;
 }
 
-/** The patterns as drawn: always, but none for a home that can't be spelt exactly (no live folder is ever had there:
- *  the hard guard fails closed on it). */
+let others: readonly string[] = [];
+
+/** The other MOSS homes on this account whose live folders this engine's profiles deny too (the security review: a
+ *  development and a release install on one account, each one's bots at accept edits writing the user's home): the two
+ *  profiles' default homes always (`defaultMossHomes`), and every home whose engine recorded a start since boot
+ *  (`engine-records.ts`), set at this engine's start. */
+export function setOtherMossHomes(homes: readonly string[]): void {
+  others = [...new Set(homes)];
+}
+
+/** The MOSS homes this engine's profiles deny the live folders of: its own, then the default homes and the others
+ *  known (`setOtherMossHomes`). */
+export function deniedMossHomes(mossHome: string): string[] {
+  return [...new Set([mossHome, ...defaultMossHomes(), ...others])];
+}
+
+/** The patterns as drawn: always, for this MOSS home and every other one known (`deniedMossHomes`); none for a home
+ *  that can't be spelt exactly (no live folder is ever had there: the hard guard fails closed on it). */
 export function mountHomeDenies(mossHome: string, os: Os): string[] {
   if (mountHomeUndrawable(mossHome) !== undefined) return [];
-  return mountHomePatterns(mossHome, os);
+  return deniedMossHomes(mossHome).filter((h) => mountHomeUndrawable(h) === undefined).flatMap((h) => mountHomePatterns(h, os));
 }

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, supportHere, thisComputerMountSupport, type OutlivedDeps } from "../../src/mount/engine-mounts";
+import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, otherHomesDenyThis, RESTART_LINE, supportHere, thisComputerMountSupport, type OutlivedDeps } from "../../src/mount/engine-mounts";
 import type { MountHandle } from "../../src/mount/manager";
 import { hostOs } from "../../src/tree/names";
 
@@ -15,8 +15,16 @@ afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, f
 
 const view = (name: string, o: Partial<ComputerView> = {}) => ({ name, state: "online", isMain: false, ...o }) as unknown as ComputerView;
 
-/** The record of the denies, made an hour before this computer's last restart. */
-const restartedSince: OutlivedDeps = { now: () => 10_000_000, uptimeMs: () => 1_000_000, read: () => `${10_000_000 - 1_000_000 - 3_600_000}\n`, write: () => {} };
+/** The record of the denies, made at an earlier boot than this one. */
+const restartedSince: OutlivedDeps = { bootId: () => "BOOT-2", read: () => `${JSON.stringify({ since: "BOOT-1", fresh: false })}\n`, write: () => {} };
+
+/** A marker store and a boot id the row moves. */
+function markers() {
+  const files = new Map<string, string>();
+  const s = { boot: "BOOT-1" as string | undefined, writable: true };
+  const d: OutlivedDeps = { bootId: () => s.boot, read: (p) => files.get(p), write: (p, t) => { if (!s.writable) throw new Error("read-only"); files.set(p, t); } };
+  return { files, s, d };
+}
 
 describe("the engine's mounts", () => {
   test("what each OS can have now: none until its way lands; Linux with the launcher, macOS with its helper", () => {
@@ -38,28 +46,80 @@ describe("the engine's mounts", () => {
     expect(mountProfileDeniesInPlace(join(home, "a[b]"), hostOs())).toContain("isn't yet proven to spell exactly");
   });
 
-  test("the upgrade window: a session-scoped live folder waits for a restart after the first start that drew the denies (macOS); elsewhere nothing outlives the engine", () => {
-    const files = new Map<string, string>();
-    let now = 50_000_000;
-    let uptime = 40_000_000; // booted at 10,000,000
-    const d: OutlivedDeps = { now: () => now, uptimeMs: () => uptime, read: (p) => files.get(p), write: (p, t) => { if (files.has(p)) throw new Error("exists"); files.set(p, t); } };
-    // The first start that draws them: recorded, and refused (an older engine's command may still run).
-    expect(deniesOutlivedEverything("/m", "macos", d)).toContain("comes after this computer restarts");
-    expect(files.get(deniesSinceFile("/m"))).toBe("50000000\n");
-    // Another start, same boot: still refused; the record kept as it was.
-    now = 60_000_000; uptime = 50_000_000;
-    expect(deniesOutlivedEverything("/m", "macos", d)).toContain("comes after this computer restarts");
-    expect(files.get(deniesSinceFile("/m"))).toBe("50000000\n");
-    // After a restart (booted at 69,000,000): everything running began under the denies.
-    now = 70_000_000; uptime = 1_000_000;
-    expect(deniesOutlivedEverything("/m", "macos", d)).toBe(true);
-    // A record that isn't a time: written again if it can be, refused either way.
-    files.set(deniesSinceFile("/m"), "garbage");
-    expect(deniesOutlivedEverything("/m", "macos", d)).not.toBe(true);
-    // Linux (bubblewrap ends a command with the engine) and Windows: nothing to wait for here.
-    expect(deniesOutlivedEverything("/m", "linux", d)).toBe(true);
-    expect(deniesOutlivedEverything("/m", "windows", d)).toBe(true);
+  test("an upgraded home waits for a restart, told by the BOOT ID (a clock set forward is no restart); after a new boot id, it mounts", () => {
+    const { files, s, d } = markers();
+    const wait = deniesOutlivedEverything("/m", "macos", { fresh: false }, d);
+    expect(wait).toEqual({ why: expect.stringContaining("comes after this Mac restarts once"), person: RESTART_LINE });
+    expect(RESTART_LINE).toBe("Folders from your other computers will appear after this Mac restarts once.");
+    expect(JSON.parse(files.get(deniesSinceFile("/m"))!)).toEqual({ since: "BOOT-1", fresh: false });
+    // Another start in the same boot (whatever the clock says): still waits; the marker as it was.
+    expect(deniesOutlivedEverything("/m", "macos", { fresh: false }, d)).not.toBe(true);
+    expect(JSON.parse(files.get(deniesSinceFile("/m"))!)).toEqual({ since: "BOOT-1", fresh: false });
+    // A new boot id: every process running began under the denies.
+    s.boot = "BOOT-2";
+    expect(deniesOutlivedEverything("/m", "macos", { fresh: false }, d)).toBe(true);
     expect(deniesSinceFile("/m")).toBe("/m/run/mount-homes-since");
+  });
+
+  test("a fresh home mounts at once, in this start and every later one; an erased and recreated home in the same boot isn't fresh and waits", () => {
+    const { files, d } = markers();
+    expect(deniesOutlivedEverything("/f", "macos", { fresh: true }, d)).toBe(true);
+    expect(JSON.parse(files.get(deniesSinceFile("/f"))!)).toEqual({ since: "BOOT-1", fresh: true });
+    expect(deniesOutlivedEverything("/f", "macos", { fresh: false }, d)).toBe(true); // a later start, same boot
+    // Erased (its run/ and marker gone) and made again in the same boot: the daemon passes fresh false (an engine ran on
+    // its path since boot, EngineRecords), so it waits.
+    files.delete(deniesSinceFile("/f"));
+    expect(deniesOutlivedEverything("/f", "macos", { fresh: false }, d)).toEqual({ why: expect.any(String), person: RESTART_LINE });
+  });
+
+  test("a marker holding garbage: refused (fails closed), written again as not fresh, the person told the restart line; unwritable: told MOSS can't record it", () => {
+    const { files, s, d } = markers();
+    for (const junk of ["garbage", "{}", JSON.stringify({ since: 5, fresh: true }), JSON.stringify({ since: "BOOT-0" })]) {
+      files.set(deniesSinceFile("/g"), junk);
+      // Garbage is never fresh, even when this start says it is.
+      expect(deniesOutlivedEverything("/g", "macos", { fresh: true }, d)).toEqual({ why: expect.any(String), person: RESTART_LINE });
+      expect(JSON.parse(files.get(deniesSinceFile("/g"))!)).toEqual({ since: "BOOT-1", fresh: false });
+    }
+    files.set(deniesSinceFile("/g"), "garbage");
+    s.writable = false;
+    const stuck = deniesOutlivedEverything("/g", "macos", { fresh: false }, d);
+    expect(stuck).not.toBe(true);
+    expect((stuck as { person: string }).person).toBe("Folders from your other computers can't appear on this Mac until MOSS can write /g/run/mount-homes-since.");
+    // No boot id: never "since a restart".
+    s.boot = undefined;
+    expect((deniesOutlivedEverything("/g", "macos", { fresh: true }, d) as { person: string }).person).toContain("can't read when it last started");
+    // Linux (bubblewrap ends a command with the engine) and Windows: nothing to wait for here.
+    expect(deniesOutlivedEverything("/g", "linux", { fresh: false }, d)).toBe(true);
+    expect(deniesOutlivedEverything("/g", "windows", { fresh: false }, d)).toBe(true);
+  });
+
+  test("another MOSS home's engine since boot must deny this home's live folders; unreadable records say no", () => {
+    const rec = (home: string, denies: string[]) => ({ home, boot: "BOOT-1", denies });
+    expect(otherHomesDenyThis("/u/.moss", { thisBoot: () => [] })).toBe(true);
+    expect(otherHomesDenyThis("/u/.moss", { thisBoot: () => [rec("/u/.moss", ["/u/.moss"])] })).toBe(true);
+    expect(otherHomesDenyThis("/u/.moss", { thisBoot: () => [rec("/u/.moss-dev", ["/u/.moss-dev", "/u/.moss"])] })).toBe(true);
+    expect(otherHomesDenyThis("/u/.moss", { thisBoot: () => [rec("/u/custom", ["/u/custom"])] })).toContain("another MOSS install on this account (/u/custom)");
+    expect(otherHomesDenyThis("/u/.moss", { thisBoot: () => undefined })).toContain("can't be read");
+  });
+
+  test("the guard at work: the person told once while a live folder waits; mounts once the boot changed", async () => {
+    if (process.platform === "win32") return;
+    const scratch = join(realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-"))), "scratch");
+    dirs.push(join(scratch, ".."));
+    mkdirSync(scratch);
+    const registry = { list: () => [view("Alpha", { isMain: true }), view("Studio")], self: () => view("Alpha", { isMain: true }), watch: () => () => {} };
+    const told: string[] = [];
+    const { d } = markers();
+    const { manager } = engineMounts({
+      os: "macos", mossHome: join(scratch, ".."), registry, live: new LiveMounts(), support: () => ({ scope: "session" }),
+      verify: () => true, outlived: d, records: { thisBoot: () => [] }, tellPerson: (l) => told.push(l),
+      starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async () => {} }) satisfies MountHandle },
+    });
+    manager.attach("s1", scratch);
+    expect(await manager.prepare("s1")).toEqual([]);
+    expect(manager.canMount()).toBe(false);
+    expect(told).toEqual([RESTART_LINE]);
+    expect(manager.notes("s1")[0]).toContain("comes after this Mac restarts once");
   });
 
   test("the registry's changes reach the manager; this computer no longer main ends every mount", async () => {
@@ -74,7 +134,7 @@ describe("the engine's mounts", () => {
     const live = new LiveMounts();
     const { manager } = engineMounts({
       os: hostOs(), mossHome: join(scratch, ".."), registry, live, support: () => ({ scope: "session" }),
-      verify: () => true, outlived: restartedSince,
+      verify: () => true, outlived: restartedSince, records: { thisBoot: () => [] },
       starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async (r: string) => { ended.push(r); } }) satisfies MountHandle },
     });
     manager.attach("s1", scratch);

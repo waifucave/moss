@@ -10,6 +10,31 @@ import { macFenceProfile } from "../../src/fence/macos-profile";
 import { callerPlaces } from "../../src/fence/per-caller";
 import { botSandboxSettings, mountHomePatterns, sandboxSettingsOf, withOwnMountReads } from "../../src/fence/sandbox-settings";
 import { hostOs } from "../../src/tree/names";
+import { deniedMossHomes, setOtherMossHomes } from "../../src/fence/mount-homes";
+import { defaultMossHomes, engineRecordsDir } from "../../src/mount/engine-records";
+
+describe("the other MOSS homes on this account (the security review's question)", () => {
+  test("every caller's policy denies the default homes' and every recorded home's live folders too, and the engine records' folder", () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-homes-others-")));
+    try {
+      const moss = join(home, ".moss-dev");
+      const custom = join(home, "custom-moss");
+      setOtherMossHomes([custom]);
+      expect(deniedMossHomes(moss)).toEqual([moss, ...defaultMossHomes(), custom]);
+      for (const os of ["macos", "linux"] as const) {
+        const p = new MossFence({ os, home, mossHome: moss, temp: join(home, "tmp") }).policy({ sessionId: "s1", memoryOf: "luna" } as never);
+        for (const other of [...defaultMossHomes(), custom]) for (const x of mountHomePatterns(other, os)) {
+          expect(p.denyWrite).toContain(x);
+          expect(p.denyRead.includes(x)).toBe(os === "macos");
+        }
+        expect(p.denyWrite).toContain(engineRecordsDir());
+      }
+    } finally {
+      setOtherMossHomes([]);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("the fence's policy for every caller", () => {
   test("a bot, a coding session and a plugin: writes to every scratch's home/ denied; reads too on macOS only", () => {

@@ -122,11 +122,14 @@ describe("sandboxSettingsOf", () => {
     const small = buildMandatoryFloorProfile(floorOf(sandboxSettingsOf(policyFor(BOT), MOSS, { list, plain }).filesystem!)).length;
     const big = buildMandatoryFloorProfile(floorOf(fs)).length;
     // (A fixed part of it, the same at any number of sessions, is the other installs' read-denied places.)
-    expect(big).toBeLessThan(128_000);
+    // 128.6 KB once every scratch's home/ of the other MOSS homes (the two profiles' defaults) is denied too (lane XC,
+    // the security review): four fixed globs, never per session.
+    expect(big).toBeLessThan(132_000);
     expect(Math.abs(big - small)).toBeLessThan(200);
     // The same for a runner that isn't a bot: its reads deny outputs/ whole.
     const coding = sandboxSettingsOf(policyFor({ sessionId: "s1" }), MOSS, { list: (d) => many[d] ?? [], plain }).filesystem!;
-    expect(JSON.stringify(coding).length).toBeLessThan(20_000);
+    // 20.1 KB with the other MOSS homes' scratch home/ globs (lane XC): fixed, never per session.
+    expect(JSON.stringify(coding).length).toBeLessThan(21_000);
     expect(coding.denyRead).toContain(`${MOSS}/outputs`);
   });
 
