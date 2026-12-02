@@ -183,10 +183,28 @@ int main(int argc, char **argv) {
   if (q >= 0) close(q);
   close(p);
   if (fchdir(h) != 0) { printf("[fmount] fchdir=errno %d\n", errno); return 1; }
-  if (unmount(argv[2], 0) != 0) {
-    printf("[fmount] unmount.byHandle=failed errno=%d (%s)\n", errno, strerror(errno));
+  if (unmount(argv[2], MNT_NOFOLLOW) == 0) {
+    printf("[fmount] unmount.byHandle=ok\n");
+    return 0;
+  }
+  printf("[fmount] unmount.byHandle=failed errno=%d (%s)\n", errno, strerror(errno));
+  // The point was renamed meanwhile (macOS allows it while mounted): find OUR entry again by fsid and type, and unmount
+  // its path only if that path is still directly inside the held `home` (its real path, from the handle itself).
+  char homepath[MAXPATHLEN];
+  if (fcntl(h, F_GETPATH, homepath) != 0) { printf("[fmount] home.path=errno %d\n", errno); return 1; }
+  n = getfsstat(all, (int)(((size_t)n + 8) * sizeof *all), MNT_NOWAIT);
+  for (int i = 0; i < n; i++) {
+    if (strcmp(all[i].f_fstypename, "nfs") != 0 || memcmp(&all[i].f_fsid, &mf.f_fsid, sizeof mf.f_fsid) != 0) continue;
+    const char *on = all[i].f_mntonname;
+    size_t hl = strlen(homepath);
+    if (strncmp(on, homepath, hl) != 0 || on[hl] != '/' || strchr(on + hl + 1, '/')) {
+      printf("[fmount] unmount.byFsid=refused (now on a path outside the held home)\n");
+      return 1;
+    }
+    if (unmount(on + hl + 1, MNT_NOFOLLOW) == 0) { printf("[fmount] unmount.byFsid=ok (renamed to %s)\n", on + hl + 1); return 0; }
+    printf("[fmount] unmount.byFsid=failed errno=%d\n", errno);
     return 1;
   }
-  printf("[fmount] unmount.byHandle=ok\n");
+  printf("[fmount] unmount.byFsid=gone already\n");
   return 0;
 }
