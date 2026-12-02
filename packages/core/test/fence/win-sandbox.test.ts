@@ -718,6 +718,13 @@ describe("the install marker (ruling 3)", () => {
     expect(parseInstallMarker("{}")).toBeNull();
     expect(parseInstallMarker(JSON.stringify({ ...m, version: 9 }))).toBeNull();
   });
+  test("the ports field survives a round trip, and its absence is the old shape", () => {
+    expect(parseInstallMarker(formatInstallMarker({ ...m, ports: true }))).toEqual({ ...m, ports: true });
+    expect(parseInstallMarker(formatInstallMarker(m))?.ports).toBeUndefined();
+    expect(formatInstallMarker(m)).not.toContain("ports");
+    // Only the literal true counts.
+    expect(parseInstallMarker(JSON.stringify({ ...m, ports: "yes" }))?.ports).toBeUndefined();
+  });
   test("a version-1 single-principal marker reads as a one-member pool", () => {
     const v1 = JSON.stringify({ version: 1, ownerSid: owner, principal: "moss-sb-abc", principalSid: null, sublayer: "g" });
     expect(parseInstallMarker(v1)).toEqual({ ...m, members: [{ principal: "moss-sb-abc", principalSid: null, sublayer: "g" }] });

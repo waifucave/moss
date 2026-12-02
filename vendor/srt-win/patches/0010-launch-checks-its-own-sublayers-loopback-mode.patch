@@ -1,0 +1,101 @@
+From: MOSS Windows lane <moss@example.com>
+Date: Wed, 2 Dec 2026 00:00:00 +0000
+Subject: [PATCH] A launch as one account checks the loopback mode recorded for that account's sublayer
+
+---
+
+Upstream: anthropics/sandbox-runtime, tag v0.0.81 (c40cf14), after 0001-0009.
+Reason: `exec --allow-loopback` is checked against the install record's loopback mode, read over EVERY recorded sublayer and open only if each one is
+(`effective_loopback`: one closed set's BLOCK applies to all, as with the one sublayer upstream installs). MOSS installs one sublayer per sandbox account, keyed to
+that account's SID, and the escape account's is installed without loopback: once it is recorded closed, every launch as a pool account with `--allow-loopback`
+exits 19 (`wfp_loopback_mismatch`: "installed: closed; configured: open") although that account's own filters are open. Now `exec --user <name>` checks the mode
+recorded for THAT account's sublayer (`Users\<name>\SublayerGuid`); without `--user`, or with no per-principal record, the machine-wide reading is used as before.
+Files: src/install.rs (`sublayer_of`, `require_allow_loopback_for`, one unit test), src/cli.rs (the one call in `exec`).
+
+diff --git a/src/cli.rs b/src/cli.rs
+index 2eb3dd3..996d8e5 100644
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -2995,7 +2995,7 @@ fn run(cli: Cli, args: &[OsString]) -> anyhow::Result<()> {
+ 
+             // The non-elevated broker cannot enumerate filters; the recorded
+             // loopback mode is what it can check before launching.
+-            if let Err(hint) = install::require_allow_loopback(allow_loopback) {
++            if let Err(hint) = install::require_allow_loopback_for(for_user.as_deref(), allow_loopback) {
+                 eprintln!(
+                     "{}",
+                     json!({ "code": "wfp_loopback_mismatch", "message": hint })
+diff --git a/src/install.rs b/src/install.rs
+index ee78323..46f3320 100644
+--- a/src/install.rs
++++ b/src/install.rs
+@@ -691,6 +691,45 @@ pub fn require_allow_loopback(configured: bool) -> std::result::Result<(), Strin
+     }
+ }
+ 
++/// MOSS patch 0010: the sublayer the install of principal `name` recorded
++/// (`Users\<name>\SublayerGuid`); `None` without a record or a value.
++pub fn sublayer_of(name: &str) -> Result<Option<GUID>> {
++    let Some(base) = crate::reg::Key::open(&user_subkey(name)?, false)? else {
++        return Ok(None);
++    };
++    match base.get_sz("SublayerGuid")? {
++        Some(s) => Ok(Some(crate::wfp::parse_guid(&s)?)),
++        None => Ok(None),
++    }
++}
++
++/// [`require_allow_loopback`] for a launch as principal `user`: its OWN
++/// sublayer's recorded mode decides. Each sublayer's BLOCK is keyed to its
++/// own account, so another account's mode (the escape account's closed
++/// filters beside a pool's open ones) says nothing about this launch; the
++/// machine-wide reading refused every pool launch while one account was
++/// closed. Without a principal, or one with no recorded sublayer, it is the
++/// machine-wide reading as before.
++pub fn require_allow_loopback_for(
++    user: Option<&str>,
++    configured: bool,
++) -> std::result::Result<(), String> {
++    let Some(name) = user else {
++        return require_allow_loopback(configured);
++    };
++    let installed = match sublayer_of(name) {
++        Ok(Some(sl)) => read_loopback_mode(&sl).map(|m| m.unwrap_or(false)),
++        Ok(None) => return require_allow_loopback(configured),
++        Err(e) => Err(e),
++    }
++    .map_err(|e| format!("read loopback mode: {e:#}"))?;
++    if installed == configured {
++        Ok(())
++    } else {
++        Err(crate::wfp::loopback_mismatch_hint(installed, configured))
++    }
++}
++
+ /// Read the recorded MITM CA (DER), if `srt-win user trust-ca`
+ /// ever ran. `Ok(None)` when no install has run or no CA
+ /// is recorded.
+@@ -912,6 +951,23 @@ mod tests {
+         assert_eq!(sublayer_key(&DEFAULT_SUBLAYER_GUID), A);
+     }
+ 
++    #[test]
++    fn one_account_closed_does_not_close_another_s_launch() {
++        let all = parse_loopback_modes(&[
++            format!("{A}=open"),
++            "11111111-2222-3333-4444-555555555555=closed".to_string(),
++        ]);
++        // The machine-wide reading is closed as soon as any sublayer is ...
++        assert!(!effective_loopback(&all).unwrap());
++        // ... and each account's own line is what its launch is checked against.
++        let own = |key: &str| -> Vec<(String, String)> { all.iter().filter(|(k, _)| k == key).cloned().collect() };
++        assert!(effective_loopback(&own(A)).unwrap());
++        assert!(!effective_loopback(&own("11111111-2222-3333-4444-555555555555")).unwrap());
++        // A line that says "changing" refuses, whichever account asks.
++        let changing = parse_loopback_modes(&[format!("{A}=changing")]);
++        assert!(effective_loopback(&changing).is_err());
++    }
++
+     #[test]
+     fn one_sublayer_changes_only_its_own_line() {
+         let both = [format!("{A}=closed"), format!("{B}=open")];

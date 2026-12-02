@@ -2,7 +2,8 @@
 // a pool account's WFP filters are installed with srt-win's `--allow-loopback` (one PERMIT of loopback over the BLOCK of
 // every connection). Rows: a server started in one command and a client in the next, a daemon that stays and a client that
 // finds it by a file (the Gradle daemon's way), a non-loopback address (a public one, the machine's own LAN address) still
-// refused, and what a second bot's account can reach of the first bot's listener (recorded, not hidden).
+// refused, and who reaches a bot's listener: the bot's own next command and the person's own program do; another bot's account is
+// recorded (the filter engine can't tell the accounts apart at a loopback listener).
 //
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1, in the standard-user job's rows part (scripts/ci/windows-fence/standard-user.ps1).
 // Lines start `[lb]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy
@@ -180,19 +181,29 @@ describe.skipIf(!run)("a bot's commands reach loopback and nothing else (the sta
     expect(ps.text).toContain("REFUSED");
   }, 1_800_000);
 
-  test("a bot's listener, and the other bot's command on another pool account: what the filters let through (recorded)", async () => {
+  test("a bot's listener: its own next command reaches it, and so does the person's own program; another bot's account is recorded (loopback is the computer's, not an account's)", async () => {
     const a = tools.lba!, b = tools.lbb!;
     const port = join(scratchOf("lba"), "p4.txt"), got = join(scratchOf("lba"), "g4.txt");
-    const srv = put("lba", "srv4.ps1", serverScript("127.0.0.1", port, got, 1, 90));
+    const srv = put("lba", "srv4.ps1", serverScript("127.0.0.1", port, got, 3, 120));
     await a.ps.run({ command: `& ${q(srv)}`, run_in_background: true });
     const p = await waitFor(port, 60_000);
     expect(p).not.toBeNull();
-    // Bot B has no folder of bot A's; its client script is its own, with the port the test passes it.
-    const cli = put("lbb", "cli4.ps1", clientScript("127.0.0.1", "", "from-bot-b", Number(p)));
-    const r = await b.ps.run({ command: `& ${q(cli)}` });
+    // The person's own program (this test process runs as the person): reaches a program a bot started.
+    const person = await Promise.race([
+      Bun.connect({ hostname: "127.0.0.1", port: Number(p), socket: { open(sock) { sock.write("from-the-person\n"); setTimeout(() => sock.end(), 500); }, data() {} } }).then(() => true),
+      sleep(8000).then(() => false),
+    ]).catch(() => false);
+    say("the person's own program reaches the bot's listener", person);
+    // Bot A's own next command reaches it.
+    const own = await a.ps.run({ command: `& ${q(put("lba", "cli4a.ps1", clientScript("127.0.0.1", "", "from-bot-a", Number(p))))}` });
+    say("bot A's own next command to its listener", flat(own.text));
+    expect(own.text).toContain("CONNECTED");
+    // Bot B's command, on another pool account (it has no folder of bot A's; the port is passed in).
+    const r = await b.ps.run({ command: `& ${q(put("lbb", "cli4.ps1", clientScript("127.0.0.1", "", "from-bot-b", Number(p))))}` });
     const heard = await waitFor(got, 8_000);
-    say("bot B's command to bot A's listener", flat(r.text), `bot A's listener heard: ${heard ?? "nothing"}`);
-    say("bot B reached bot A's listener", r.text.includes("CONNECTED"), "recorded: the filter permits loopback by the connecting account alone");
+    say("bot B's command to bot A's listener", flat(r.text), `the listener heard: ${heard === null ? "nothing" : heard.replace(/\s+/g, " ").slice(0, 200)}`);
+    say("bot B's account reaches bot A's listener", r.text.includes("CONNECTED"), "recorded: a loopback listener is the computer's own; the filters key a connection to the account that makes it, and the listener's side has no connecting user to key on");
+    expect(person).toBe(true);
     expect(typeof r.text).toBe("string");
   }, 1_800_000);
 });

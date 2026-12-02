@@ -528,6 +528,10 @@ export interface InstallMarker {
   readonly version: 2;
   readonly ownerSid: string;
   readonly members: readonly PoolMemberRecord[];
+  /** Set by a setup that gave the pool its local ports: loopback open in a pool account's filters (`setupArgs` `allowLoopback`). A marker
+   *  without it is from before: the filters are closed, a command is launched without `--allow-loopback`, and the engine says at start
+   *  that `sandbox setup --force` brings the local ports (`windowsPortsNotice`). */
+  readonly ports?: true;
 }
 
 /** Where the install marker for this owner lives. */
@@ -541,6 +545,7 @@ export function formatInstallMarker(m: InstallMarker): string {
     version: 2,
     ownerSid: m.ownerSid,
     members: m.members.map((x) => ({ principal: x.principal, principalSid: x.principalSid, sublayer: x.sublayer, ...(x.network === true ? { network: true } : {}) })),
+    ...(m.ports === true ? { ports: true } : {}),
   });
 }
 
@@ -558,7 +563,7 @@ export function parseInstallMarker(text: string | null): InstallMarker | null {
           (e.principalSid !== null && typeof e.principalSid !== "string")) return null;
         members.push({ principal: e.principal, principalSid: e.principalSid, sublayer: e.sublayer, ...(e.network === true ? { network: true } : {}) });
       }
-      return { version: 2, ownerSid: o.ownerSid, members };
+      return { version: 2, ownerSid: o.ownerSid, members, ...(o.ports === true ? { ports: true as const } : {}) };
     }
     if (o.version === 1 && typeof o.principal === "string" && typeof o.sublayer === "string" &&
       (o.principalSid === null || typeof o.principalSid === "string")) {

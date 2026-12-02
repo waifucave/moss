@@ -1967,9 +1967,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
       }
       phase("lock, used and generation files");
-      // Record this install for the next setup/remove (ruling 3): owner plus every pool member.
+      // Record this install for the next setup/remove (ruling 3): owner plus every pool member. `ports`: this setup gave the pool its local ports (loopback open).
       await mkdir(dirname(markerFile), { recursive: true });
-      await writeFile(markerFile, formatInstallMarker({ version: 2, ownerSid, members }), "utf8");
+      await writeFile(markerFile, formatInstallMarker({ version: 2, ownerSid, members, ports: true }), "utf8");
       // The markers folder is administrators' alone (claimed above); the owner's daemon reads its own marker, never
       // writes it: read for the owner on this one file (lane WS: a standard user's daemon was refused for want of it).
       const readable = await run(["icacls", markerFile, "/grant", `*${ownerSid}:R`]);

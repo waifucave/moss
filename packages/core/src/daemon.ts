@@ -84,6 +84,8 @@ import { EngineNoticeStore } from "./engine-notices/store";
 import { noticeMethods } from "./engine-notices/rpc";
 import { noticeLineEntry } from "./engine-notices/island";
 import { homeItemsNoticesWin } from "./fence/win-home-registry";
+import { windowsPortsNotice } from "./fence/win-ports-notice";
+import { currentUserSid } from "./platform/win-pipe";
 import { cardMethods } from "./approvals/card-methods";
 import { ProgramKeyTable } from "./surfaces/program-keys";
 import { cardPressGate, routeBrokerCards } from "./surfaces/routing";
@@ -3750,6 +3752,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // Windows (rule 8d's layer 1): an item of the home no bot may read that is a link (MOSS never follows it, so can't protect it), or
   // one its start couldn't make the person's alone, is told to the person.
   if (process.platform === "win32") void homeItemsNoticesWin(mossHome).then((ns) => { for (const n of ns) engineNotices.add(n); }).catch(() => undefined);
+  // And what a setup from before the local ports left (its filters closed): said once at each start, gone once Bash is set up again.
+  if (process.platform === "win32") { try { windowsPortsNotice({ programData: process.env.ProgramData ?? null, ownerSid: currentUserSid(), sink: engineNotices, log: (line) => console.error(line) }); } catch { /* the notice is only a notice */ } }
   // The user's look at what this computer's app draws (`moss-core app screenshot`): the app's own capture of its windows.
   const appDoors = {
     connections: () => mossServer?.connections() ?? [],
