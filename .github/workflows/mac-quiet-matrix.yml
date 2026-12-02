@@ -5,25 +5,46 @@ on:
     paths: ['.github/workflows/mac-quiet-matrix.yml']
 permissions:
   contents: read
+  packages: read
 jobs:
   row:
-    name: quiet wait, Spotlight ${{ matrix.mdutil == '1' && 'off' || 'left on' }}, fresh macOS job ${{ matrix.n }}
+    name: Spotlight off first, then plugin-app and workshop-points, fresh macOS job ${{ matrix.n }}
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { n: 1, mdutil: "1" }
-          - { n: 2, mdutil: "1" }
-          - { n: 3, mdutil: "1" }
-          - { n: 4, mdutil: "1" }
-          - { n: 5, mdutil: "" }
-          - { n: 6, mdutil: "" }
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: The runner's own work (load and busiest names, before and after the wait)
+      - name: Spotlight off (the first step; no wait on the load average)
         run: scripts/ci/mac-quiet.sh
         env:
-          MOSS_QUIET_MAX_S: "420"
-          MOSS_QUIET_MDUTIL: ${{ matrix.mdutil }}
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Acceptance plugin-app
+        id: p1
+        continue-on-error: true
+        run: bun scripts/ci/acceptance-unit.ts plugin-app "$RUNNER_TEMP/acc-pa"
+      - name: Acceptance workshop-points
+        id: p2
+        continue-on-error: true
+        run: bun scripts/ci/acceptance-unit.ts workshop-points "$RUNNER_TEMP/acc-ws"
+      - name: What each did
+        if: always()
+        run: |
+          echo "plugin-app: ${{ steps.p1.outcome }}"
+          echo "workshop-points: ${{ steps.p2.outcome }}"
+          [ "${{ steps.p1.outcome }}${{ steps.p2.outcome }}" = successsuccess ]
