@@ -101,4 +101,24 @@ describe.skipIf(!usable)("the inner socket shim can't be controlled by the comma
       expect(existsSync(S)).toBe(true);
     } finally { listener.stop(true); }
   });
+
+  test("a rename or link through a symlinked folder (pnpm's node_modules) still works under the shim's belt: the link is resolved on handles, and lands where it leads", () => {
+    const { out, scratch } = underShim(`${PRELUDE}
+S=os.getcwd() if False else os.environ['HOME']
+os.makedirs(S+'/store/pkg'); os.makedirs(S+'/node_modules')
+os.symlink('../store/pkg', S+'/node_modules/pkg')
+open(S+'/node_modules/pkg/a','w').close()
+def t(label, f):
+    try: f(); print(label,'OK')
+    except OSError as e: print(label, errno.errorcode.get(e.errno,e.errno))
+t('mvrel', lambda: os.rename(S+'/node_modules/pkg/a', S+'/node_modules/pkg/b'))
+t('mvabs', lambda: os.rename(S+'/node_modules/pkg/b', S+'/node_modules/pkg/a'))
+t('ln', lambda: os.link(S+'/node_modules/pkg/a', S+'/node_modules/pkg/c'))
+os.chdir(S+'/node_modules/pkg')
+t('mvcwd', lambda: os.rename('c','d'))
+`);
+    for (const k of ["mvrel", "mvabs", "ln", "mvcwd"]) expect(out).toContain(`${k} OK`);
+    expect(existsSync(join(scratch, "store", "pkg", "d"))).toBe(true);
+    expect(existsSync(join(scratch, "store", "pkg", "a"))).toBe(true);
+  });
 });

@@ -172,7 +172,7 @@ linuxOnly("the supervisor's walk and identity (Linux: real fds)", () => {
     expect(arm!.find((t) => t.nr === 382)).toBeUndefined();
   });
 
-  test("openParentDir resolves with the kernel: links refused, escapes pinned, identity stable", () => {
+  test("openParentDir resolves with the kernel on handles: links followed to where they land, escapes pinned, identity stable", () => {
     const l = lib();
     const root = realpathSync(mkdtempSync(join(tmpdir(), "walk-")));
     try {
@@ -188,9 +188,34 @@ linuxOnly("the supervisor's walk and identity (Linux: real fds)", () => {
       const st = lstatSync(join(root, "a", "b"));
       expect({ dev: BigInt(st.dev), ino: BigInt(st.ino) }).toEqual(id);
       try { closeSync(w.parentFd); } catch { /* pinned */ }
-      // Through a link: refused with ELOOP, never followed.
-      // Through a link: refused, never followed (O_NOFOLLOW|O_DIRECTORY on a link reports ENOTDIR).
-      expect(openParentDir(l, freshBase(), "slink/b")).toEqual({ errno: 20 });
+      // Through a link: RESOLVED on handles, to the place it really leads (a pnpm node_modules, a symlinked home folder), never refused.
+      const wl = openParentDir(l, freshBase(), "slink/b");
+      if (!("parentFd" in wl)) throw new Error(`link walk failed: ${JSON.stringify(wl)}`);
+      const bst = lstatSync(join(root, "a", "b"));
+      expect(parentIdentity(wl.parentFd)).toEqual({ dev: BigInt(bst.dev), ino: BigInt(bst.ino) });
+      try { closeSync(wl.parentFd); } catch { /* pinned */ }
+      // A relative link with `..` in it, a chain of links, and an absolute link (from the target's root, which needs the proc handle).
+      symlinkSync("../a/b", join(root, "a", "rel"));
+      symlinkSync("a/rel", join(root, "chain"));
+      symlinkSync(join(root, "a"), join(root, "abs"));
+      for (const via of ["a/rel", "chain", "a/rel/../rel"]) {
+        const wr = openParentDir(l, freshBase(), via);
+        if (!("parentFd" in wr)) throw new Error(`${via}: ${JSON.stringify(wr)}`);
+        expect(parentIdentity(wr.parentFd)).toEqual({ dev: BigInt(bst.dev), ino: BigInt(bst.ino) });
+        try { closeSync(wr.parentFd); } catch { /* pinned */ }
+      }
+      expect(openParentDir(l, freshBase(), "abs/b")).toEqual({ errno: 20 }); // absolute with no proc handle: fails closed
+      const proc = openProcPid(l, process.pid);
+      const wa2 = openParentDir(l, freshBase(), "abs/b", proc.fd);
+      if (!("parentFd" in wa2)) throw new Error(`absolute link walk failed: ${JSON.stringify(wa2)}`);
+      expect(parentIdentity(wa2.parentFd)).toEqual({ dev: BigInt(bst.dev), ino: BigInt(bst.ino) });
+      try { closeSync(wa2.parentFd); closeSync(proc.fd); } catch { /* pinned */ }
+      // A loop is ELOOP; a dangling link is ENOENT; a link to a file is ENOTDIR; nothing is left open.
+      symlinkSync("loop2", join(root, "loop1")); symlinkSync("loop1", join(root, "loop2"));
+      symlinkSync("nowhere", join(root, "dangling")); symlinkSync("a/f.txt", join(root, "tofile"));
+      expect(openParentDir(l, freshBase(), "loop1/x")).toEqual({ errno: 40 });
+      expect(openParentDir(l, freshBase(), "dangling/x")).toEqual({ errno: 2 });
+      expect(openParentDir(l, freshBase(), "tofile/x")).toEqual({ errno: 20 });
       // Dot-dot resolves normally (.. cannot leave the mount namespace; links stay refused).
       const wd = openParentDir(l, freshBase(), "a/../..");
       if (!("parentFd" in wd)) throw new Error(`dot-dot failed: ${JSON.stringify(wd)}`);
