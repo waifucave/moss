@@ -202,6 +202,36 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     expect(again).toEqual([join(home, "quarantine")]);
   });
 
+  test("behind: the credential folders' tree passes before any cache is locked; a tree pass that fails is said with icacls' count and first path, and how many starts in a row", async () => {
+    const home = temp();
+    const stateDir = temp();
+    for (const d of ["run", "credentials", "runtimes", "plugin-data", "quarantine", join("cache", "runs")]) mkdirSync(join(home, d), { recursive: true });
+    const order: string[] = [];
+    const out = "C:\\h\\plugin-data\\p\\f9.txt: Access is denied.\r\nSuccessfully processed 40 files; Failed processing 3 files";
+    const deps: HomeRegistryDeps = {
+      run: () => 0, userSid: SID, systemRoot: "C:\\Windows", listOf: () => NOT_OWN, stateDir, treeReach: () => TREE,
+      runAsyncOut: async (a) => { order.push(`${isTree(a) ? "tree" : "lock"} ${a[1]}`); return isTree(a) && a[1]!.endsWith("plugin-data") ? { code: 2, out } : { code: 0, out: "" }; },
+      runAsync: async (a) => { order.push(`${isTree(a) ? "tree" : "lock"} ${a[1]}`); return 0; },
+    };
+    const r = protectHomeItemsWin(home, deps, { foldersInBackground: true });
+    expect(await r.folders).toEqual([join(home, "plugin-data")]);
+    const firstCache = order.findIndex((o) => o.startsWith("lock "));
+    const trees = order.map((o, i) => [o, i] as const).filter(([o]) => o.startsWith("tree ") && ["run", "credentials", "runtimes", "plugin-data"].some((d) => o.endsWith(join(home, d))));
+    expect(trees.length).toBe(4);
+    expect(firstCache).toBeGreaterThan(-1);
+    expect(trees.every(([, i]) => i < firstCache)).toBe(true);
+    // A cache's own tree pass follows its lock.
+    expect(order.indexOf(`tree ${join(home, "quarantine")}`)).toBeGreaterThan(order.indexOf(`lock ${join(home, "quarantine")}`));
+    expect(r.treeWhy?.get(join(home, "plugin-data"))).toBe("3 file(s) not processed, the first: C:\\h\\plugin-data\\p\\f9.txt");
+    // The next start walks it again, and says it is the second in a row; one that ends clean clears the count.
+    const r2 = protectHomeItemsWin(home, { ...deps, listOf: (p) => (p.endsWith("plugin-data") ? NOT_OWN : OWN) }, { foldersInBackground: true });
+    await r2.folders;
+    expect(r2.treeWhy?.get(join(home, "plugin-data"))).toContain("it has failed at 2 starts in a row, and each start walks it again");
+    const r3 = protectHomeItemsWin(home, { ...deps, runAsyncOut: async () => ({ code: 0, out: "" }), listOf: (p) => (p.endsWith("plugin-data") ? NOT_OWN : OWN) }, { foldersInBackground: true });
+    expect(await r3.folders).toEqual([]);
+    expect(readdirSync(join(stateDir, "failing"))).toEqual([]);
+  });
+
   test("a first lock cut off half way (no mark: its list right, its tree perhaps not) is done again at the next start", () => {
     const home = temp();
     mkdirSync(join(home, "credentials"));
