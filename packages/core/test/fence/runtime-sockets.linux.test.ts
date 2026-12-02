@@ -49,14 +49,65 @@ describe.skipIf(!usable)("a coding session's command and its own temp folder as 
     expect(existsSync(`/tmp/moss-host-${process.pid}.sock`)).toBe(false);
   });
 
-  test("tmux: its default folder /tmp/tmux-<uid> can't be made (the disk is read-only there), and with TMUX_TMPDIR in the session's temp folder a server starts and a second command of the same session attaches", () => {
-    if (!existsSync("/usr/bin/tmux")) { console.log("tmux: not installed here, row skipped"); return; }
+  // The shapes a real program binds in that plain python does not: after a fork (the child), after a DOUBLE fork with the original parent gone (daemon(): tmux, ssh-agent, a dev server), with the full-size address
+  // length (`sizeof(struct sockaddr_un)`, 110) instead of the exact one. Each must bind, listen and be connected to; the answer to any of them must never be EFAULT ("Bad address") for a pointer that is fine.
+  const SHAPES = (dir: string): string => [
+    "import socket,os,sys,time,errno,ctypes",
+    "libc = ctypes.CDLL(None, use_errno=True)",
+    "def full(p):",
+    "    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)",
+    "    a = ctypes.create_string_buffer(110); a[0:2] = (1).to_bytes(2,'little'); a[2:2+len(p)] = p.encode()",
+    "    r = libc.bind(s.fileno(), a, 110)",
+    "    if r != 0: return errno.errorcode.get(ctypes.get_errno(), '?')",
+    "    s.listen(1); return s",
+    "def exact(p):",
+    "    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)",
+    "    try: s.bind(p); s.listen(1); return s",
+    "    except OSError as e: return errno.errorcode.get(e.errno, '?')",
+    "def conn(p):",
+    "    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)",
+    "    try: c.connect(p); return 'connected'",
+    "    except OSError as e: return errno.errorcode.get(e.errno, '?')",
+    "def word(x): return 'bound' if not isinstance(x, str) else x",
+    `d = ${JSON.stringify(dir)}`,
+    "keep = []",
+    "f = full(d + '/full.sock'); keep.append(f); print('full-size', word(f), conn(d + '/full.sock'))",
+    "r, w = os.pipe()",
+    "if os.fork() == 0:",
+    "    x = exact(d + '/child.sock'); os.write(w, ('child ' + word(x) + ' ' + conn(d + '/child.sock') + '\\n').encode()); os._exit(0)",
+    "os.wait(); print(os.read(r, 100).decode().strip())",
+    "if os.fork() == 0:",
+    "    os.setsid()",
+    "    if os.fork() == 0:",
+    "        time.sleep(0.3)  # the original parent and the middle process are gone by now",
+    "        x = full(d + '/daemon.sock'); os.write(w, ('daemon ' + word(x) + ' ' + conn(d + '/daemon.sock') + '\\n').encode()); os._exit(0)",
+    "    os._exit(0)",
+    "os.wait(); print(os.read(r, 100).decode().strip())",
+  ].join("\n");
+
+  test("a bind after a fork, after a double fork with the parents gone, and with the full-size address length all work", () => {
     const temp = session();
-    mkdirSync(join(temp, "t"), { recursive: true });
+    const script = join(temp, "shapes.py");
+    writeFileSync(script, SHAPES(temp));
+    const out = inSession(temp, ["python3", script]);
+    console.log(`runtime sockets (bind shapes): ${out.slice(0, 400)}`);
+    expect(out).toContain("full-size bound connected");
+    expect(out).toContain("child bound connected");
+    expect(out).toContain("daemon bound connected");
+    expect(out).not.toContain("EFAULT");
+  });
+
+  test("tmux: its default folder /tmp/tmux-<uid> can't be made (the disk is read-only there), and with TMUX_TMPDIR in the session's temp folder a server STARTS, a second command of the session lists it, and it is killed", () => {
+    if (!existsSync("/usr/bin/tmux")) { console.log("TMUX NOT INSTALLED HERE: row not run (set MOSS_REQUIRE_TMUX=1 to make that a failure)"); expect(process.env.MOSS_REQUIRE_TMUX).toBeUndefined(); return; }
+    const temp = session();
     const without = inSession(temp, ["/usr/bin/tmux", "-f", "/dev/null", "new-session", "-d", "-s", "a", "sleep 30"]);
-    const withDir = inSession(temp, ["/bin/sh", "-c", `/usr/bin/tmux -f /dev/null new-session -d -s a 'sleep 30'; /usr/bin/tmux list-sessions; /usr/bin/tmux kill-server; echo done`], { TMUX_TMPDIR: temp });
-    console.log(`tmux measured: default folder: ${without.slice(0, 200)} | with TMUX_TMPDIR in the session temp: ${withDir.slice(0, 200)}`);
-    expect(without).not.toMatch(/^$/);
-    expect(withDir).toContain("done");
+    const withDir = inSession(temp, ["/bin/sh", "-c", `/usr/bin/tmux -f /dev/null new-session -d -s a 'sleep 30'; echo "new-exit=$?"; /usr/bin/tmux list-sessions; echo "list-exit=$?"; /usr/bin/tmux kill-server; echo "kill-exit=$?"`], { TMUX_TMPDIR: temp });
+    console.log(`tmux measured: default folder: ${without.slice(0, 200)} | with TMUX_TMPDIR in the session temp: ${withDir.slice(0, 300)}`);
+    expect(without).toMatch(/Read-only file system|couldn't create directory/);
+    expect(withDir).not.toMatch(/error|Bad address|couldn't|failed/i);
+    expect(withDir).toContain("new-exit=0");
+    expect(withDir).toMatch(/a: 1 windows/);
+    expect(withDir).toContain("list-exit=0");
+    expect(withDir).toContain("kill-exit=0");
   });
 });

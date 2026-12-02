@@ -11,7 +11,7 @@
 // bwrap's seccomp filter on fd 3.
 import { closeSync, writeSync } from "node:fs";
 import { COMPILED_SUPERVISOR_WORKER_ENTRY, inCompiledBinary, SHIM_ARG } from "./linux-fence-args";
-import { buildHeldIndex, loadBoundSockets, openSupervisorLib, refusedSockets, setTableChannel, supervise, supervisorSelfRefusal } from "./linux-supervisor";
+import { becomeSubreaper, reapAdopted, setSuperviseIdleHook, buildHeldIndex, loadBoundSockets, openSupervisorLib, refusedSockets, setTableChannel, supervise, supervisorSelfRefusal } from "./linux-supervisor";
 import { recvAll } from "./socket-table";
 import { unixSocketNoteText } from "./unix-socket-note";
 import { SupervisorState, type SupervisorRequest } from "./linux-supervisor-worker";
@@ -55,6 +55,9 @@ async function inner(args: string[]): Promise<number> {
   const refusal = supervisorSelfRefusal();
   if (refusal !== null) return failed(`the supervisor ${refusal}`);
   lib.prctl(4 /* PR_SET_DUMPABLE */, 0, 0, 0, 0);
+  // Subreaper: a command that daemonizes (forks twice, the middle one exits: tmux, ssh-agent, a dev server) would be re-parented to the pid namespace's init, no longer our descendant, and Yama's
+  // ptrace_scope=1 would refuse the supervisor's read of its `bind` address (answered as a bad pointer). Adopted here instead; `reapAdopted` collects them.
+  if (!becomeSubreaper(lib)) console.error("moss: the socket supervisor could not become a subreaper; a command that daemonizes may get an error on its sockets");
   let worker: Worker | null = null;
   try { worker = new Worker(inCompiledBinary() ? COMPILED_SUPERVISOR_WORKER_ENTRY : new URL("./linux-supervisor-worker.ts", import.meta.url).href); } catch { worker = null; }
   if (worker === null) return failed("no worker thread");
@@ -73,9 +76,11 @@ async function inner(args: string[]): Promise<number> {
   const listener = Atomics.load(state, 2);
   const readyFd = flag("--ready-fd");
   if (readyFd !== undefined && /^\d+$/.test(readyFd)) { try { writeSync(Number(readyFd), "x"); } catch { /* the runtime sees no byte and refuses */ } try { closeSync(Number(readyFd)); } catch { /* gone */ } }
+  setSuperviseIdleHook(() => reapAdopted(lib, Atomics.load(state, 3)));
   try {
     await supervise(lib, listener, [], () => Atomics.load(state, 0) === SupervisorState.Done, null, roots, -1);
   } finally {
+    setSuperviseIdleHook(null);
     try { worker.terminate(); } catch { /* gone */ }
   }
   const code = Atomics.load(state, 1);

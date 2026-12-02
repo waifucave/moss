@@ -14,7 +14,7 @@
 ///     not a proof).
 // Where user-notify is unavailable (a kernel or arch this build doesn't cover: only x86-64 today) the sandbox runs
 // without the supervisor and the belt below still quarantines anything planted.
-import { closeSync, constants as fsConstants, existsSync, fchmodSync, fstatSync, lstatSync, readFileSync, readlinkSync, realpathSync, writeSync } from "node:fs";
+import { closeSync, constants as fsConstants, existsSync, fchmodSync, fstatSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { sendFds } from "./socket-table";
@@ -270,6 +270,7 @@ function signedArg(v: bigint): number {
 /** Reads `len` bytes at `addr` in the target process, ONCE (process_vm_readv): a thread rewriting the pointer
  *  afterwards cannot change what was read. Null when unreadable. */
 export function readPathOnce(lib: SupervisorLib, pid: number, addr: bigint, len: number): Buffer | null {
+  lastReadErrno = 0;
   if (addr === 0n) return null;
   try {
     const out = Buffer.alloc(Math.min(len, 4096));
@@ -280,9 +281,34 @@ export function readPathOnce(lib: SupervisorLib, pid: number, addr: bigint, len:
     riov.writeBigUInt64LE(addr & 0xffffffffffffffffn, 0);
     riov.writeBigUInt64LE(BigInt(out.length), 8);
     const n = Number(lib.process_vm_readv(pid, ffiPtr(liov), 1, ffiPtr(riov), 1, 0));
-    if (!(n > 0)) return null;
+    if (!(n > 0)) { lastReadErrno = n < 0 ? errNo(lib) : EFAULT; return null; }
     return out.subarray(0, n);
   } catch { return null; }
+}
+
+/** Why the last `readPathOnce` read nothing (0: nothing read yet or it worked). EPERM/EACCES means the kernel refused the READ (Yama's `ptrace_scope` lets a process read only its DESCENDANTS' memory, and a
+ *  command that daemonizes is re-parented away from us unless we are its subreaper), which is not the caller's bad pointer. */
+let lastReadErrno = 0;
+
+/** Makes this process the subreaper of everything under it (so a command that forks twice and lets its parent exit, as `tmux`, `ssh-agent` and a dev server's supervisor do, stays OUR descendant and the
+ *  address reads above keep working under Yama), and the reaper for what it adopts. */
+export function becomeSubreaper(lib: SupervisorLib): boolean { return Number(lib.prctl(36 /* PR_SET_CHILD_SUBREAPER */, 1, 0, 0, 0)) === 0; }
+
+/** Reaps the zombies of the orphans this process adopted (never `mainPid`, whose exit the spawn itself waits for): `waitpid(pid, WNOHANG)` on each child listed in `/proc/self/task/<tid>/children`.
+ *  Where that file is absent nothing is reaped and the zombies wait for the program's exit. Throttled: at most once per 500 ms. */
+let lastReapAt = 0;
+export function reapAdopted(lib: SupervisorLib, mainPid: number): void {
+  const now = Date.now();
+  if (now - lastReapAt < 500) return;
+  lastReapAt = now;
+  try {
+    const status = Buffer.alloc(4);
+    for (const tid of readdirSync("/proc/self/task")) {
+      let kids = "";
+      try { kids = readFileSync(`/proc/self/task/${tid}/children`, "utf8"); } catch { continue; }
+      for (const k of kids.split(/\s+/)) { const pid = Number(k); if (pid > 0 && pid !== mainPid) lib.waitpid(pid, ffiPtr(status), 1 /* WNOHANG */); }
+    }
+  } catch { /* nothing to reap */ }
 }
 
 /** Reads a NUL-terminated string at `addr` in the target (one read). Null when missing or unterminated. */
@@ -659,6 +685,7 @@ export function openSupervisorLib(): {
   __errno_location(): unknown;
   umask(mask: number): number;
   getpid(): number;
+  waitpid(pid: number, status: unknown, options: number): number;
 } | null {
   const lib = ffiLib("linux-supervisor", "libc.so.6", {
     syscall: { args: ["u64", "u64", "u64", "ptr"], returns: "i32" },
@@ -680,6 +707,7 @@ export function openSupervisorLib(): {
     __errno_location: { args: [], returns: "ptr" },
     umask: { args: ["u32"], returns: "u32" },
     getpid: { args: [], returns: "i32" },
+    waitpid: { args: ["i32", "ptr", "i32"], returns: "i32" },
   });
   return lib as never;
 }
@@ -1189,6 +1217,7 @@ function performSocket(lib: SupervisorLib, listener: number, n: SupervisorNotif,
   if (len === 0 || len > 128) return verdictErr(22); // EINVAL: the kernel's own, a `sockaddr_storage` at most
   if (addrPtr === 0n) return verdictErr(EFAULT);
   const addr = readPathOnce(lib, n.pid, addrPtr, len);
+  if (addr === null && (lastReadErrno === 1 || lastReadErrno === EACCES)) return verdictErr(EACCES); // the read was REFUSED (not a bad pointer): never answered as one
   if (addr === null || addr.length < len) return verdictErr(EFAULT);
   const got = takeCallerFd(lib, listener, n, fd);
   if ("errno" in got) return verdictErr(got.errno);
@@ -1373,6 +1402,10 @@ export type SupervisorLib = NonNullable<ReturnType<typeof openSupervisorLib>>;
  *  by design here — performed calls act with the supervisor's credentials on the supervisor's fds, not the
  *  target's. Confinement belongs in the mounts (read-only binds) and the identity checks, not in restricting
  *  this process. */
+/** Called once per turn of the supervise loop (the shim reaps adopted orphans there). */
+let idleHook: (() => void) | null = null;
+export function setSuperviseIdleHook(fn: (() => void) | null): void { idleHook = fn; }
+
 export async function supervise(lib: SupervisorLib, listener: number, unsafe: readonly string[], isDone: () => boolean, held: HeldIndex | null = null, socketRoots: readonly string[] = [], notesFd = -1): Promise<void> {
   heldNow = held;
   socketRootsNow = socketRoots;
@@ -1393,6 +1426,7 @@ export async function supervise(lib: SupervisorLib, listener: number, unsafe: re
   const self = selfIds();
   for (;;) {
     if (isDone()) return;
+    idleHook?.();
     if (!pollReadable(lib, listener, 50)) continue;
     // Drain what's queued: re-poll (0ms) before every receive, since a receive blocks on an empty queue.
     for (;;) {
