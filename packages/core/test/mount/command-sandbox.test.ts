@@ -4,20 +4,26 @@
 // never comes makes the place unavailable.
 import { describe, expect, test } from "bun:test";
 import type { FormALink } from "../../src/mount/form-a";
-import { commandSandboxFor, commandSandboxHook, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
+import { commandSandboxFor, commandSandboxHook, PER_COMMAND_RUNTIME_MIN, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
+import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../../src/runtime-sdk/versions";
 
 const call = { command: "cd /etc && rm -rf /", cwd: "/", background: false, attempt: 0, toolUseId: "toolu_x" };
 
-describe("whether a shell gets a per-command sandbox at all (dormant in engine-7)", () => {
-  test("never on macOS; never without the launcher's deps (the daemon gives none yet); never without per-command support; Linux with both: yes", () => {
+describe("whether a shell gets a per-command sandbox at all (dormant)", () => {
+  test("never on macOS; never without the launcher's deps (the daemon gives none yet); never without per-command support; never on a runtime before the deny union; Linux with all of them: yes", () => {
     const d = deps({ link: fakeLink({ mounted: true }).make });
     const session = { id: "b_luna", scratch: "/s" };
     const command = () => ({ scope: "command" as const });
-    expect(commandSandboxHook({ os: "macos", support: command, deps: { ...d, os: "macos" } })(session, base)).toBeUndefined();
-    expect(commandSandboxHook({ os: "linux", support: command })(session, base)).toBeUndefined();
-    expect(commandSandboxHook({ os: "linux", support: () => ({ none: "no helper" }), deps: d })(session, base)).toBeUndefined();
-    expect(commandSandboxHook({ os: "linux", support: () => ({ scope: "session" as const }), deps: d })(session, base)).toBeUndefined();
-    expect(commandSandboxHook({ os: "linux", support: command, deps: d })(session, base)?.sandboxFor).toBeFunction();
+    const ok = PER_COMMAND_RUNTIME_MIN;
+    expect(commandSandboxHook({ os: "macos", support: command, deps: { ...d, os: "macos" }, runtime: ok })(session, base)).toBeUndefined();
+    expect(commandSandboxHook({ os: "linux", support: command, runtime: ok })(session, base)).toBeUndefined();
+    expect(commandSandboxHook({ os: "linux", support: () => ({ none: "no helper" }), deps: d, runtime: ok })(session, base)).toBeUndefined();
+    expect(commandSandboxHook({ os: "linux", support: () => ({ scope: "session" as const }), deps: d, runtime: ok })(session, base)).toBeUndefined();
+    expect(commandSandboxHook({ os: "linux", support: command, deps: d, runtime: ok })(session, base)?.sandboxFor).toBeFunction();
+    // The runtime before the union (0.0.98 to 0.0.100 take an answer whole): never, whatever is wired.
+    for (const old of ["0.0.98", "0.0.99", "0.0.100"]) expect(commandSandboxHook({ os: "linux", support: command, deps: d, runtime: old })(session, base)).toBeUndefined();
+    // And by default the PINNED runtime decides: off today, on by itself at the pin.
+    expect(commandSandboxHook({ os: "linux", support: command, deps: d })(session, base) !== undefined).toBe(versionAtLeast(REQUIRED_WINTER_AGENT_SDK, PER_COMMAND_RUNTIME_MIN));
   });
 });
 
