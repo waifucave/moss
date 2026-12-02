@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { runtimeSocketSettings } from "../../src/fence/runtime-sockets";
+import { runtimeSocketSettings, withOwnSockets } from "../../src/fence/runtime-sockets";
 import { botSandbox, BOT_SANDBOX } from "../../src/runtime-sdk/turn-loop/driver";
 
 const shim = ["/opt/moss/moss-core", "__linux-sandbox-shim"];
@@ -29,5 +29,26 @@ describe("a runtime session's own Unix sockets: what is added to its sandbox set
     expect(final.enabled).toBe(true);
     expect(botSandbox({} as never).allowUnsandboxedCommands).toBe(false); // omitted by the host: still set, not left to the runtime's default (which honours the override)
     expect(BOT_SANDBOX.allowUnsandboxedCommands).toBe(false);
+  });
+});
+
+describe("withOwnSockets: only a socket folder the sandbox already lets the session write", () => {
+  const opts = { os: "linux" as const, namesMode: true, arch: "x64" as const, shimArgv: ["/bin/shim"] };
+  test("a scratch folder inside an allowed write root gets the stage; one outside every write root gets nothing, and no write root is widened", () => {
+    const base = { filesystem: { allowWrite: ["/home/u/moss/scratch/_/s1"], denyWrite: ["/home/u/moss/run"] } };
+    const added = withOwnSockets(base, { ...opts, roots: ["/home/u/moss/scratch/_/s1"] });
+    expect((added as { launcher?: unknown }).launcher).toBeDefined();
+    expect(added.filesystem).toEqual(base.filesystem);
+    const outside = withOwnSockets(base, { ...opts, roots: ["/home/u/moss/scratch/_/s2"] });
+    expect(outside).toBe(base);
+    expect(withOwnSockets(base, { ...opts, roots: [] })).toBe(base);
+    const under = withOwnSockets({ filesystem: { allowWrite: ["/home/u/moss/scratch"] } }, { ...opts, roots: ["/home/u/moss/scratch/_/s1"] });
+    expect((under as { launcher?: unknown }).launcher).toBeDefined();
+    expect(withOwnSockets({ filesystem: { allowWrite: ["/home/u/moss/scratch/_/s10"] } }, { ...opts, roots: ["/home/u/moss/scratch/_/s1"] })).toEqual({ filesystem: { allowWrite: ["/home/u/moss/scratch/_/s10"] } });
+  });
+  test("macOS and Windows: nothing, as for a bot", () => {
+    const base = { filesystem: { allowWrite: ["/s"] } };
+    expect(withOwnSockets(base, { ...opts, os: "macos", roots: ["/s"] })).toEqual(base);
+    expect(withOwnSockets(base, { ...opts, os: "windows", roots: ["/s"] })).toEqual(base);
   });
 });
