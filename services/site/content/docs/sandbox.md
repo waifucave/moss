@@ -11,7 +11,7 @@ Every shell command a bot runs goes through a sandbox. It decides which folders 
 
 - **macOS**: the Mac's own sandbox.
 - **Linux**: bubblewrap. The `.deb` and `.rpm` install it; with the `.AppImage`, install bubblewrap yourself. Without it, or where the system turns off what it needs (Ubuntu's AppArmor can switch off user namespaces), MOSS refuses each command instead of running it unsandboxed.
-- **Windows**: a bot's **Bash** is Git for Windows' bash, with its usual tools, and its **PowerShell** is Windows PowerShell. Both run as a separate, restricted account that MOSS sets up, held to the same rules as on the other systems. Bash needs Git for Windows installed. Until the restricted account is set up on a computer, MOSS refuses each command, and the refusal says how to set it up.
+- **Windows**: a bot's **Bash** is Git for Windows' bash, with its usual tools, and its **PowerShell** is Windows PowerShell. Both run as a separate, restricted account that MOSS sets up, held to the same rules as on the other systems. Bash needs Git for Windows installed. Until the restricted account is set up on a computer, MOSS refuses each command, and the refusal says how to set it up. Setup also adds one entry to the computer's COM launch restrictions that denies those restricted accounts, so a command can't start a program through COM outside its sandbox; removing the sandbox takes that entry out again, and setup stops with the reason, changing nothing, when the computer has no such value or a group policy sets it (see [Security](/docs/security/)).
 
 MOSS's own coding agent in MOSS Code runs its commands the same way, on Windows too.
 
