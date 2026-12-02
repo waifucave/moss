@@ -13,4 +13,4 @@ $measure = "import{authenticodeDigest,SRT_WIN_PINS}from'./packages/core/src/fenc
 $out = & bun -e $measure $exe $arch
 Write-Output "launcher: $out"
 $o = $out | ConvertFrom-Json
-if (-not $o.match) { throw "the built launcher's digest $($o.digest) is not the pinned $($o.pin)" }
+if (-not $o.match) { throw "the pin is stale: measured $($o.digest), pinned $($o.pin) ($arch); update SRT_WIN_PINS in packages/core/src/fence/windows-launcher.ts (and the two assertions in packages/core/test/fence/win-sandbox.test.ts) to the measured digest" }
