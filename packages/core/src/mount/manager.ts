@@ -97,7 +97,7 @@ export interface MountManagerOptions {
   starter?: MountStarter;
   /** Whether every caller's profile denies writes to each scratch's `home/` now (`fence/sandbox-settings.ts`'s
    *  `mountHomePatterns`, drawn and checked): required for a session-scoped mount. */
-  profileGuard?: () => boolean;
+  profileGuard?: () => true | string;
   /** After a session-scoped start, and before every later command: whether THIS mount is at `point`, read back by the
    *  engine itself (macOS: the point's entry, `f_fstypename` `nfs` and `f_mntfromname` `localhost:/<export path>`
    *  naming the handle's mount id and `f_mntonname` EXACTLY `point` as made (never another recorded path), read from the mount table WITHOUT waiting (`getfsstat` with `MNT_NOWAIT`: a `statfs`
@@ -149,6 +149,24 @@ export function unsafeSegment(name: string, os: Os): string | undefined {
   return undefined;
 }
 
+/** The one line for a command or file tool refused at or under the scratch folder's `home/` where it is held (the
+ *  coordinator's ruling: said once per session, whether or not another computer is paired). */
+export const HOME_HELD_LINE = "`home/` in your scratch folder is where other computers' folders appear; only MOSS makes entries there, so nothing you run can create, change or remove anything directly in it.";
+
+/** Whether a call touched the scratch folder's `home/`: a Bash command that names it (`home/…` from the scratch folder,
+ *  or its absolute path), or a file tool's path at or under it. The command text only, to word a refusal (never to
+ *  decide anything). */
+export function touchesScratchHome(tool: string, input: unknown, scratch: string): boolean {
+  const i = (input ?? {}) as { command?: unknown; file_path?: unknown; path?: unknown; notebook_path?: unknown };
+  const abs = `${scratch.replace(/\/+$/, "")}/home`;
+  const under = (p: string) => p === abs || p.startsWith(`${abs}/`);
+  if (tool === "Bash") {
+    const c = typeof i.command === "string" ? i.command : "";
+    return c.includes(abs) || /(^|[\s"'=;&|(<>])(\.\/)?home(\/|[\s"';&|)<>]|$)/.test(c);
+  }
+  return [i.file_path, i.path, i.notebook_path].some((p) => typeof p === "string" && under(p));
+}
+
 /** The line a bot is told once when a computer's live folder can't be had (the brief's words). */
 export function unavailableLine(computer: string, why: string): string {
   return `The live folder for ${computer} could not be made here (${why}); \`cd home/${computer}/…\` to run a command there, and the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths) still work.`;
@@ -164,6 +182,9 @@ export interface SessionMounts {
   notes(session: string): string[];
   /** The computers whose live folder `session`'s shell has now. */
   folders(session: string): string[];
+  /** Whether each scratch's `home/` is held now (this computer has mount support, so every profile denies it): a
+   *  refusal there is explained once (`homeHeldLine`). */
+  homeHeld(): boolean;
   /** The session stopped. */
   close(session: string): Promise<void>;
 }
@@ -194,7 +215,17 @@ export class MountManager implements SessionMounts {
    *  writable scratch, and the engine's check and the kernel's mount are separate steps. So one is never had unless the
    *  starter's helper mounts by handle AND every profile denies writes to each scratch's `home/` (`profileGuard`). */
   #sessionAllowed(): boolean {
-    return this.#o.starter !== undefined && this.#o.starter.byHandle === true && this.#o.profileGuard?.() === true;
+    return this.#sessionRefusal() === undefined;
+  }
+
+  /** Why the hard guard refuses a session-scoped mount now: `none` when no helper can do it at all (said nowhere: the
+   *  prompt never spoke of a live folder), or the guard's own reason (said once per computer, as any unavailable one). */
+  #sessionRefusal(): undefined | { none: true } | { why: string } {
+    if (this.#o.starter === undefined || this.#o.starter.byHandle !== true) return { none: true };
+    let g: true | string | undefined;
+    try { g = this.#o.profileGuard?.(); } catch { g = undefined; }
+    if (g === true) return undefined;
+    return { why: typeof g === "string" ? g : "not every sandbox denies writes to the live folders' place yet" };
   }
 
   /** A session uses `scratch` from now on (its bot's, or its own for a session with no bot). */
@@ -237,7 +268,17 @@ export class MountManager implements SessionMounts {
     // No live folder on this computer at all (no helper for this OS yet, bubblewrap not where the launcher accepts it):
     // a normal state, and the prompt already says so (`canMount`: only `cp` and `mv` carry files); nothing is made,
     // kept or told, and the next command reads the support again (a helper installed later counts).
-    if (!("scope" in support) || (support.scope === "session" && !this.#sessionAllowed())) return [];
+    if (!("scope" in support)) return [];
+    if (support.scope === "session") {
+      const refused = this.#sessionRefusal();
+      if (refused !== undefined && "none" in refused) return [];
+      if (refused !== undefined) {
+        // The hard guard says no for a reason of its own (the home's path can't be spelt as a pattern, the profiles
+        // aren't in place): each online computer unavailable with it, said once; nothing made, nothing mounted.
+        for (const c of this.#o.others()) if (c.online && !place.computers.has(c.name)) place.computers.set(c.name, { state: { kind: "unavailable", why: refused.why } });
+        return [];
+      }
+    }
     const others = this.#o.others();
     // Two computers whose names fold to one folder on this disk: neither gets one (which would be whose is a guess).
     const byFold = new Map<string, number>();
@@ -278,6 +319,10 @@ export class MountManager implements SessionMounts {
     } catch (err) {
       this.#o.log?.(`mount: preparing ${session}'s live folders failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  homeHeld(): boolean {
+    return "scope" in this.#o.support();
   }
 
   folders(session: string): string[] {
@@ -478,7 +523,7 @@ export class MountManager implements SessionMounts {
       if (mustBeEmpty) {
         let names: string[];
         try { names = fs.readdir(path); } catch { return { why: `${shown} can't be read` }; }
-        if (names.length > 0) return { why: `${shown} holds files of yours; move them out of it (or empty it) and the live folder comes back` };
+        if (names.length > 0) return { why: `${shown} holds files of yours from before; copy what you need out of it, then ask the person to move or empty that folder (nothing you run can change it now), and the live folder comes back` };
       }
     }
     // The three folders' identities, read right after they were made or checked (the helper and the launcher mount by

@@ -24,7 +24,7 @@
 // runtime's ancestor fence denies creating, removing or renaming the kept folder itself (its entry, not its insides:
 // #356's review); and no `.git/hooks` (nor `<name>.git/hooks`) anywhere under a write root, as the macOS profile has.
 import { liveMounts } from "./live-mounts";
-import { mountHomePatterns } from "./mount-homes";
+import { mountHomeDenies, mountHomePatterns } from "./mount-homes";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { posix, win32 } from "node:path";
@@ -202,12 +202,12 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
   // so none can swap or rename them (a renamed `home/` would carry a live mount with it); and on macOS, where a live
   // folder is a mount the whole person's account sees, every caller is denied READS of each scratch's `home/` too, a
   // session's own commands then allowed theirs (`withOwnMountReads`, the driver). Windows' boundary is the volume's DACL.
-  const mountHomes = mountHomePatterns(home, keyOs);
+  const mountHomes = mountHomeDenies(home, keyOs);
   // And each scratch's `home/` there now by its literal path too (a plain path's deny is the folder itself and all
   // under it in every renderer: renaming `home/` away is a write to it), the session's own whether made yet or not; the
   // patterns above take the ones made later.
   const scratchRoot = p.join(home, "scratch");
-  const mountHomeLiterals = o.windows ? [] : [...new Set([
+  const mountHomeLiterals = o.windows || mountHomes.length === 0 ? [] : [...new Set([
     // Folders only (a Finder `.DS_Store` among them is no scratch folder: a name under a file never resolves).
     ...(open === undefined ? [] : list(scratchRoot).filter((x) => x !== "_" && !file(p.join(scratchRoot, x))).map((x) => p.join(scratchRoot, x, "home"))),
     ...(open === undefined || file(p.join(scratchRoot, "_")) ? [] : list(p.join(scratchRoot, "_")).filter((x) => !file(p.join(scratchRoot, "_", x))).map((x) => p.join(scratchRoot, "_", x, "home"))),

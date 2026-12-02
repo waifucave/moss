@@ -43,7 +43,7 @@ class FakeHandle implements MountHandle {
 /** A starter as the tests write it: `start` alone (it mounts by handle unless the row says otherwise). */
 type TestStarter = { byHandle?: boolean; start: (o: { computer: string; point: string; expect: string; sessions: readonly string[] }) => Promise<MountHandle> };
 
-function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: TestStarter; verify?: MountManagerOptions["verify"]; os?: Os; fs?: PointFs; profileGuard?: () => boolean } = {}) {
+function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: TestStarter; verify?: MountManagerOptions["verify"]; os?: Os; fs?: PointFs; profileGuard?: () => true | string } = {}) {
   const live = new LiveMounts();
   const others = o.others ?? [{ name: "Studio", online: true }];
   const m = new MountManager({
@@ -112,8 +112,38 @@ describe("the mount manager: the point", () => {
     const { m } = make();
     m.attach("s1", scratch);
     expect(await m.prepare("s1")).toEqual([]);
-    expect(m.notes("s1")[0]).toContain("home/Studio in your scratch folder holds files of yours; move them out of it (or empty it)");
+    expect(m.notes("s1")[0]).toContain("home/Studio in your scratch folder holds files of yours from before; copy what you need out of it, then ask the person to move or empty that folder");
     expect(readdirSync(join(scratch, "home", "Studio"))).toEqual(["notes.txt"]);
+  });
+
+  test("the upgrade path: a bot-made home/ with its files, then mount support arrives: nothing of the bot's deleted or shadowed, the line said once", async () => {
+    const scratch = scratchDir();
+    mkdirSync(join(scratch, "home", "Studio"), { recursive: true });
+    writeFileSync(join(scratch, "home", "notes.md"), "mine");
+    writeFileSync(join(scratch, "home", "Studio", "draft.txt"), "draft");
+    let support: MountSupport = { none: "no helper yet" };
+    const live = new LiveMounts();
+    const starts: string[] = [];
+    const m = new MountManager({
+      os, live, support: () => support, others: () => [{ name: "Studio", online: true }, { name: "Laptop", online: true }],
+      starter: { byHandle: true, start: async (s) => { starts.push(s.computer); return new FakeHandle(); } }, profileGuard: () => true,
+      ...(POSIX ? { uid: process.getuid!() } : {}),
+    });
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(m.notes("s1")).toEqual([]);
+    support = { scope: "session" }; // the helper arrives
+    const points = await m.prepare("s1");
+    // Laptop's point is new and empty: mounted; Studio's holds the bot's draft: never mounted over (no shadowing).
+    expect(points.map((p) => p.computer)).toEqual(["Laptop"]);
+    expect(starts).toEqual(["Laptop"]);
+    expect(readdirSync(join(scratch, "home")).sort()).toEqual(["Laptop", "Studio", "notes.md"]);
+    expect(readdirSync(join(scratch, "home", "Studio"))).toEqual(["draft.txt"]);
+    const said = m.notes("s1");
+    expect(said.length).toBe(1);
+    expect(said[0]).toContain("home/Studio in your scratch folder holds files of yours from before; copy what you need out of it, then ask the person to move or empty that folder");
+    await m.prepare("s1");
+    expect(m.notes("s1")).toEqual([]);
   });
 
   test("a variant spelling on a disk that folds case (`Home`) doesn't stand in for home/", async () => {
@@ -234,7 +264,7 @@ describe("the mount manager: THE HARD GUARD (the security review's conditions 1 
     const h = new FakeHandle();
     let starts = 0;
     const start = async () => { starts++; return h; };
-    for (const o of [{ byHandle: false, guard: () => true }, { byHandle: true, guard: () => false }, { byHandle: true, guard: undefined }]) {
+    for (const o of [{ byHandle: false, guard: () => true as const, said: false }, { byHandle: true, guard: () => "MOSS's home folder has a * or ? in its path, which a sandbox pattern can't spell exactly", said: true }, { byHandle: true, guard: undefined, said: true }]) {
       const live = new LiveMounts();
       const m = new MountManager({
         os, live, support: () => ({ scope: "session" }), others: () => [{ name: "Studio", online: true }],
@@ -243,7 +273,8 @@ describe("the mount manager: THE HARD GUARD (the security review's conditions 1 
       m.attach("s1", scratchDir());
       expect(m.canMount()).toBe(false);
       expect(await m.prepare("s1")).toEqual([]);
-      expect(m.notes("s1")).toEqual([]);
+      // No helper that mounts by handle: nothing said (nothing promised one); the guard's own reason: said once.
+      expect(m.notes("s1").length).toBe(o.said ? 1 : 0);
     }
     expect(starts).toBe(0);
   });

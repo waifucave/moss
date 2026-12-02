@@ -10,21 +10,54 @@
 import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { LiveMounts } from "../fence/live-mounts";
-import { mountHomePatterns, sandboxSettingsOf } from "../fence/sandbox-settings";
+import { sandboxSettingsOf } from "../fence/sandbox-settings";
+import { posix } from "node:path";
+import { macFenceProfile } from "../fence/macos-profile";
+import { callerPlaces } from "../fence/per-caller";
+import { mountHomePatterns, mountHomeUndrawable } from "../fence/mount-homes";
 import { macosMountIsAt } from "./macos-mounts";
 import { MountManager, type MountHandle, type MountStarter, type MountSupport } from "./manager";
 
 /** THE HARD GUARD's profile half (the security review's condition 2), drawn, not assumed: the settings every caller's
  *  sandbox starts from deny writes to each scratch's `home/` (and on macOS reads too). Windows: false until lane FS's
  *  WinFsp slice states its boundary (the volume's DACL) for this guard to check instead. */
-export function mountProfileDeniesInPlace(mossHome: string, os: Os): boolean {
-  if (os === "windows") return false;
+export function mountProfileDeniesInPlace(mossHome: string, os: Os): true | string {
+  const no = "not every sandbox denies writes to the live folders' place yet";
+  if (os === "windows") return "the live folder's boundary on Windows isn't in place yet";
+  // A home whose patterns can't be spelt exactly: fail closed, with the reason.
+  const undrawable = mountHomeUndrawable(mossHome);
+  if (undrawable !== undefined) return undrawable;
   const patterns = mountHomePatterns(mossHome, os);
-  if (patterns.length === 0) return false;
+  if (patterns.length === 0) return no;
   let s: ReturnType<typeof sandboxSettingsOf>;
-  try { s = sandboxSettingsOf({ allowWrite: [], denyWrite: [], denyRead: [], closedDoors: [], blockedAddresses: [], network: "none" }, mossHome); } catch { return false; }
+  try { s = sandboxSettingsOf({ allowWrite: [], denyWrite: [], denyRead: [], closedDoors: [], blockedAddresses: [], network: "none" }, mossHome); } catch { return no; }
   const w = s.filesystem?.denyWrite ?? [], r = s.filesystem?.denyRead ?? [];
-  return patterns.every((p) => w.includes(p)) && (os !== "macos" || patterns.every((p) => r.includes(p)));
+  if (!(patterns.every((p) => w.includes(p)) && (os !== "macos" || patterns.every((p) => r.includes(p))))) return no;
+  // What MOSS's own Seatbelt profile ENFORCES, not only what the settings say: its rendering of the policy's patterns
+  // must be exactly the scratch folders' `home/` (the home's path escaped character by character here, independently
+  // of the renderer), for writes and reads.
+  if (os === "macos") {
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\/"]/g, (ch) => (ch === "/" ? "/" : `\\${ch}`));
+    const scratch = esc(posix.join(mossHome, "scratch"));
+    const want = [`(regex #"^${scratch}/[^/]*/home(/|$)")`, `(regex #"^${scratch}/_/[^/]*/home(/|$)")`];
+    // Drawn for a bot's own conversation, the caller whose own scratch is opened after the denies: the denies must come
+    // again AFTER that opening (last match wins in Seatbelt).
+    const ctx = { sessionId: "s_guard", memoryOf: "guard" };
+    let profile: string;
+    try {
+      const own = callerPlaces(mossHome, os, ctx);
+      profile = macFenceProfile({ policy: { allowWrite: [], denyWrite: [...patterns], denyRead: [...patterns], closedDoors: [], blockedAddresses: [], network: "none" }, mossHome, home: posix.dirname(mossHome), caller: own });
+    } catch { return no; }
+    const lines = profile.split("\n");
+    const lastOpen = lines.findLastIndex((l) => l.startsWith("(allow file-read* file-write*"));
+    for (const kind of ["(deny file-write*", "(deny file-read*"]) {
+      for (const x of want) {
+        const at = lines.findLastIndex((l) => l.startsWith(kind) && l.includes(x));
+        if (at < 0 || at < lastOpen) return "MOSS's own sandbox profile can't spell the live folders' place exactly for this home folder";
+      }
+    }
+  }
+  return true;
 }
 
 export interface EngineMountsOptions {

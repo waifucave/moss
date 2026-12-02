@@ -3,7 +3,10 @@
 // `sandboxSettingsOf`, and MOSS's own fenced profile `macFenceProfile`), and run with `/usr/bin/sandbox-exec` on plain
 // folders standing for the points (nothing is mounted). Nothing writes in any scratch's `home/`, its own included, no
 // point or `home/` is renamed; another scratch's `home/` is never read; the fenced profile reads its own back.
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { setMountHomesDrawn } from "../../src/fence/mount-homes";
+beforeAll(() => setMountHomesDrawn(() => true));
+afterAll(() => setMountHomesDrawn(() => false));
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,10 +22,10 @@ const BOT = { sessionId: "s1", memoryOf: "luna" };
 const dirs: string[] = [];
 afterAll(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-function homeWithPoints() {
+function homeWithPoints(mossName = ".moss") {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-homes-")));
   dirs.push(home);
-  const moss = join(home, ".moss");
+  const moss = join(home, mossName);
   for (const d of ["scratch/luna/home/Studio", "scratch/sol/home/Studio", "scratch/_/s9/home/Studio", "bots/luna/memory"]) mkdirSync(join(moss, d), { recursive: true });
   writeFileSync(join(moss, "scratch", "luna", "home", "Studio", "mine.txt"), "own");
   writeFileSync(join(moss, "scratch", "sol", "home", "Studio", "theirs.txt"), "other");
@@ -56,8 +59,8 @@ darwinDescribe("each scratch's home/ under real Seatbelt", () => {
     expect(existsSync(join(own, "home2"))).toBe(false);
   });
 
-  test("MOSS's own fenced profile: the same denies, its own home/ read back, another's never", () => {
-    const { home, moss } = homeWithPoints();
+  for (const name of [".moss", ".moss[a]"]) test(`MOSS's own fenced profile (a home named ${name}): the same denies, its own home/ read back, another's never`, () => {
+    const { home, moss } = homeWithPoints(name);
     const policy = new MossFence({ os: "macos", home, mossHome: moss, temp: join(home, "tmp") }).policy(BOT);
     const profile = macFenceProfile({ policy, mossHome: moss, home, caller: callerPlaces(moss, "macos", BOT) });
     const own = join(moss, "scratch", "luna");

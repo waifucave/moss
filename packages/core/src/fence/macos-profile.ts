@@ -54,7 +54,8 @@ const inside = (p: string, root: string) => p === root || p.startsWith(root.ends
 export const filterOf = (d: string): string => (d.split("/").includes("**")
   ? `(regex #"^${deepGlob(d)}(/|$)")`
   : d.includes("*")
-  ? `(regex #"^${d.split("/").map((seg) => rx(seg).replace(/\\\*/g, "[^/]*")).join("/")}(/|$)")`
+  // `[[]` is the runtime's escape for a literal `[` (`mountHomePatterns`'s MOSS home): read back as that `[`.
+  ? `(regex #"^${d.split("/").map((seg) => seg.split("[[]").map((piece) => rx(piece).replace(/\\\*/g, "[^/]*")).join("\\[")).join("/")}(/|$)")`
   : `(subpath ${q(d)})`);
 
 /** A `**` glob as a regex body: `**` any folders or none, `*` within one name, a closed `[…]` of letters a class, the
@@ -185,8 +186,10 @@ export function macFenceProfile(input: MacProfileInput): string {
     const own = [c.ownOutputs, c.ownScratch, c.ownRoutines, c.ownPluginData, c.ownMemory, c.ownBot, ...(c.ownPlugins ?? [])].filter((p): p is string => p !== null);
     const readOpen = [...own, ...(c.botAccess === null ? [] : [c.botAccess.home])];
     const writeOpen = [...own, ...(c.botAccess === null ? [] : [c.botAccess.scratch, c.botAccess.bots])];
-    const innerW = policy.denyWrite.filter((d) => writeOpen.some((o) => d !== o && inside(d, o)));
-    const innerR = policy.denyRead.filter((d) => readOpen.some((o) => d !== o && inside(d, o)));
+    // A pattern spells a literal `[` as `[[]` (the runtime's escape): compared as the path it stands for.
+    const plain = (d: string) => d.replace(/\[\[\]/g, "[");
+    const innerW = policy.denyWrite.filter((d) => writeOpen.some((o) => d !== o && inside(plain(d), o)));
+    const innerR = policy.denyRead.filter((d) => readOpen.some((o) => d !== o && inside(plain(d), o)));
     if (innerW.length > 0) lines.push(`(deny file-write* ${innerW.map(filterOf).join(" ")})`);
     if (innerR.length > 0) lines.push(`(deny file-read* ${innerR.map(filterOf).join(" ")})`);
     // Its own live folders (lane XC): every scratch's `home/` is read-denied above; the runner's own scratch's comes

@@ -24,7 +24,7 @@ import {
 } from "../contracts/fence";
 import { canonicalPath, linksOnTheWay, TooManyLinks } from "./canonical";
 import { components, foldPath, nonAsciiAlias } from "./fold";
-import { mountHomePatterns } from "./mount-homes";
+import { mountHomeDenies } from "./mount-homes";
 import { instructionsReach } from "../bots/made-by";
 import { otherInstallReadDenied, otherInstallReadPatterns } from "../other-installs";
 import { botFolders, fenceLayout, globalHooksPathDirs, loginStartPaths, pendingFenced, type LaidOutKind } from "./layout";
@@ -551,7 +551,7 @@ export class MossFence implements Fence {
       // A bot writes every bot's memory (the owner's amendment): no memory pattern in its write list either.
       // Every scratch folder's `home/`, where the other computers' live folders are (lane XC, `fence/mount-homes.ts`):
       // written by the engine alone, for every runner, a bot's own Bash included.
-      denyWrite: [...set.map((i) => i.path), ...(isBotCaller(ctx) ? [] : [patterns[0]!]), `${this.#mossHome}/bots`, this.#mossHome, ...this.#pluginLoadDenies(), ...mountHomePatterns(this.#mossHome, this.os)],
+      denyWrite: [...set.map((i) => i.path), ...(isBotCaller(ctx) ? [] : [patterns[0]!]), `${this.#mossHome}/bots`, this.#mossHome, ...this.#pluginLoadDenies(), ...mountHomeDenies(this.#mossHome, this.os)],
       // A bot's own conversation and side threads have open access to the home (the owner's ruling of November 9):
       // no memory or sessions-runtime pattern in their read list (the bot driver's state is a transcript id, no
       // secret), and what they still can't read named one by one (`BOT_READ_DENIED`),
@@ -562,7 +562,7 @@ export class MossFence implements Fence {
         ...(this.#layout["browser-profiles"] === undefined ? otherInstallReadPatterns(this.os, this.#home).map(({ home, rel }) => joinHome(home, this.os, ...rel)) : []),
         // macOS: a live folder is a mount the whole account sees, so every scratch's `home/` is read-denied too; the
         // session's own comes back for its own commands (`withOwnMountReads`, the fenced profile's own scratch).
-        ...(this.os === "macos" ? mountHomePatterns(this.#mossHome, this.os) : [])],
+        ...(this.os === "macos" ? mountHomeDenies(this.#mossHome, this.os) : [])],
       ...(() => { const h = [...new Set(set.flatMap((i) => i.links ?? []))]; return h.length > 0 ? { holdLinks: h } : {}; })(),
       closedDoors: [...CLOSED_DOORS[this.os]],
       // The cloud metadata address first, then the browser filter's ports on both loopbacks (`host:port`).
