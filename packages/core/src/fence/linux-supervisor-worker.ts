@@ -15,7 +15,7 @@ export interface SupervisorRequest {
   readonly extraFds?: readonly number[];
   /** Trap `bind` and `connect` too (the run lets a command use Unix sockets of its own, `MOSS_SOCKET_ROOTS`). */
   readonly sockets?: boolean;
-  /** With `sockets`: trap only the Unix socket calls, not the path calls (inside the agent runtime's own sandbox). */
+  /** With `sockets`: trap only the Unix socket calls and the calls that move or link a name (the belt: a socket of the person's is never moved or linked in), not the other path calls (inside the agent runtime's own sandbox). */
   readonly socketsOnly?: boolean;
   /** Shared flag word: [state, exitCode, listener]. The listener fd is process-wide, so no fd passing is needed. */
   readonly shared: SharedArrayBuffer;
@@ -47,7 +47,7 @@ async function run(r: SupervisorRequest): Promise<void> {
   };
   const lib = openSupervisorLib();
   if (lib === null) return fail();
-  const filter = buildUserNotifFilter(undefined, { sockets: r.sockets === true, ...(r.socketsOnly === true ? { paths: false } : {}) });
+  const filter = buildUserNotifFilter(undefined, { sockets: r.sockets === true, ...(r.socketsOnly === true ? { paths: false, belt: true } : {}) });
   if (filter === null) return fail();
   const listener = installUserNotifFilter(lib, filter);
   if (listener === null) return fail();

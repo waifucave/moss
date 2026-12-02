@@ -10,8 +10,9 @@ import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner, socketRootsOf, unixSocketNote } from "../../src/fence/fenced-process";
 import { buildUserNotifFilter, folderUnderRoots, openSupervisorLib, socketTrapTable, trapTable } from "../../src/fence/linux-supervisor";
 import { unixSocketFilter } from "../../src/fence/seccomp";
-import { SessionSockets } from "../../src/fence/socket-table";
+import { closeQuiet, GLOBAL_MAX, SessionSockets, socketPair } from "../../src/fence/socket-table";
 import type { FencedRunResult } from "../../src/fence/spawn";
+import { raceProbe } from "./race-probe";
 
 setDefaultTimeout(120_000);
 
@@ -99,6 +100,18 @@ describe("the supervisor traps bind and connect only where the run has folders f
     const a64 = buildUserNotifFilter("arm64", { sockets: true })!;
     for (const nr of [203, 200]) expect(verdict(a64, { nr, arch: A64 })).toBe(NOTIF);
   });
+  test("inside the agent runtime's own sandbox (paths: false) the supervisor traps bind, connect and ONLY the calls that move or link a name (the belt); no open, mkdir, mknod or symlink", () => {
+    const belt = buildUserNotifFilter("x64", { sockets: true, paths: false, belt: true })!;
+    for (const [name, nr] of [["connect", 42], ["bind", 49], ["rename", 82], ["renameat", 264], ["renameat2", 316], ["link", 86], ["linkat", 265]] as const) expect([name, verdict(belt, { nr, arch: X64 })]).toEqual([name, NOTIF]);
+    for (const [name, nr] of [["open", 2], ["openat", 257], ["openat2", 437], ["creat", 85], ["mkdir", 83], ["mkdirat", 258], ["mknod", 133], ["symlink", 88], ["symlinkat", 266]] as const) expect([name, verdict(belt, { nr, arch: X64 })]).toEqual([name, ALLOW]);
+    const a64 = buildUserNotifFilter("arm64", { sockets: true, paths: false, belt: true })!;
+    for (const nr of [203, 200, 276, 38, 37]) expect([nr, verdict(a64, { nr, arch: A64 })]).toEqual([nr, NOTIF]);
+    for (const nr of [56, 437, 34, 33, 36]) expect([nr, verdict(a64, { nr, arch: A64 })]).toEqual([nr, ALLOW]);
+    // Without `belt` the sockets-only filter is what it was: bind and connect alone.
+    const bare = buildUserNotifFilter("x64", { sockets: true, paths: false })!;
+    expect(verdict(bare, { nr: 82, arch: X64 })).toBe(ALLOW);
+  });
+
   test("the folders a run keeps its sockets in: its own scratch and outputs, and a TMPDIR of its own inside the fence's writable roots; never the shared temp, the home or a path with dots", () => {
     const fence = { home: "/home/u", temp: "/tmp" };
     const own = { ownScratch: "/home/u/.moss/scratch/luna", ownOutputs: "/home/u/.moss/outputs/s1" };
@@ -107,6 +120,22 @@ describe("the supervisor traps bind and connect only where the run has folders f
     expect(socketRootsOf(own, { TMPDIR: "/tmp/call-1" }, fence)).toEqual([own.ownScratch, own.ownOutputs, "/tmp/call-1"]);
     expect(socketRootsOf(own, { TMPDIR: own.ownScratch }, fence)).toEqual([own.ownScratch, own.ownOutputs]);
     for (const bad of ["/tmp", "/tmp/", "/home/u", "/run/user/1000", "/tmp/../run", "/tmp/./x", "tmp/x", "/var/tmp/x"]) expect(socketRootsOf(own, { TMPDIR: bad }, fence)).toEqual([own.ownScratch, own.ownOutputs]);
+  });
+});
+
+describe.skipIf(socketPair() === null)("the engine's socket tables share one ceiling on held descriptors", () => {
+  test("past the ceiling the least recently used table is dropped whole, never the one being added to; a table's own cap stays", () => {
+    const sockets = new SessionSockets(6);
+    const give = (sid: string, n: number): void => { for (let i = 0; i < n; i++) { const [a, b] = socketPair()!; closeQuiet(b); sockets.table(sid, "luna").add(a); } };
+    give("old", 3);
+    give("mid", 3);
+    expect(sockets.held).toBe(6);
+    sockets.table("old", "luna"); // `old` was taken by a run just now: `mid` is the least recently used
+    give("new", 1);
+    expect([sockets.table("old", "luna").size, sockets.table("mid", "luna").size, sockets.table("new", "luna").size]).toEqual([3, 0, 1]);
+    expect(sockets.held).toBeLessThanOrEqual(6);
+    sockets.end("old"); sockets.end("mid"); sockets.end("new");
+    expect(GLOBAL_MAX).toBeGreaterThanOrEqual(256); // one table at its own cap always fits
   });
 });
 
@@ -314,6 +343,29 @@ describe.skipIf(!linuxBwrap)("a command's own Unix sockets, on the real sandbox 
     } finally { outside.stop(true); placed.stop(true); }
   });
 
+  test("racing a rename of the person's listener (and of its folder) over a name the command is binding, thousands of rounds: nothing is ever moved and no connect reaches the listener", async () => {
+    const w = world("names");
+    const P = join(w.project, ".socks");
+    mkdirSync(P, { recursive: true });
+    const F = join(w.project, "stranger"), S = join(F, "s.sock");
+    mkdirSync(F, { recursive: true });
+    let heard = 0;
+    const listener = Bun.listen({ unix: S, socket: { open(sock) { heard++; sock.end("REACHED"); }, data() {}, close() {} } });
+    try {
+      writeFileSync(join(P, "race.py"), raceProbe(S, F, P, 3000));
+      const out = text(await w.run(`python3 '${P}/race.py'`, "s1", P));
+      console.log(`sockets: race, names mode: ${out.slice(0, 400)}`);
+      const m = /RACE (\{.*\})/.exec(out);
+      expect(m).not.toBeNull();
+      const res = JSON.parse(m![1]!) as Record<string, number>;
+      expect(res["rename-socket-OK"] ?? 0).toBe(0); // the belt: the listener was never moved
+      expect(res["reached"] ?? 0).toBe(0);
+      expect(heard).toBe(0);
+      expect(res["bind-OK"] ?? 0).toBeGreaterThan(0); // not vacuous: the command's own binds went through while the race ran
+      expect(existsSync(S)).toBe(true);
+    } finally { listener.stop(true); }
+  });
+
   test("a socket a command's own bind made is connectable for that whole command (a background server, a second process), inode numbers are not reused while it lives, and a later command or another session's is refused", async () => {
     const w = world("names");
     const S = w.scratch;
@@ -332,6 +384,15 @@ describe.skipIf(!linuxBwrap)("a command's own Unix sockets, on the real sandbox 
     w.sockets.end("s1");
     expect(w.sockets.size).toBe(0);
     expect(text(await w.run(connect))).toMatch(/^ERR (EACCES|EPERM)$/); // a resumed session starts with none
+  });
+
+  test("the command holds only the descriptors it was given: the engine's table and notes channels are close-on-exec in the shim", async () => {
+    const w = world("names");
+    const out = text(await w.run(`python3 -c "import os;print('FDS', sorted(int(x) for x in os.listdir('/proc/self/fd')))"`));
+    const m = /FDS \[([0-9, ]*)\]/.exec(out);
+    expect(m).not.toBeNull();
+    const fds = m![1]!.split(",").map((x) => Number(x.trim()));
+    expect(fds.filter((n) => n > 3)).toEqual([]); // 0-2, and at most the directory descriptor of this very listing
   });
 
   test("a failed command is told which socket was refused, by its path", async () => {
