@@ -13,6 +13,8 @@ export interface SupervisorRequest {
   readonly seccompFd: number;
   /** More fds passed through to bwrap at the same numbers after the seccomp fd (the credential broker's pipes). */
   readonly extraFds?: readonly number[];
+  /** Trap `bind` and `connect` too (the run lets a command use Unix sockets of its own, `MOSS_SOCKET_ROOTS`). */
+  readonly sockets?: boolean;
   /** Shared flag word: [state, exitCode, listener]. The listener fd is process-wide, so no fd passing is needed. */
   readonly shared: SharedArrayBuffer;
 }
@@ -43,7 +45,7 @@ async function run(r: SupervisorRequest): Promise<void> {
   };
   const lib = openSupervisorLib();
   if (lib === null) return fail();
-  const filter = buildUserNotifFilter();
+  const filter = buildUserNotifFilter(undefined, { sockets: r.sockets === true });
   if (filter === null) return fail();
   const listener = installUserNotifFilter(lib, filter);
   if (listener === null) return fail();

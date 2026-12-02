@@ -14,7 +14,7 @@
 ///     not a proof).
 // Where user-notify is unavailable (a kernel or arch this build doesn't cover: only x86-64 today) the sandbox runs
 // without the supervisor and the belt below still quarantines anything planted.
-import { closeSync, constants as fsConstants, existsSync, fchmodSync, fstatSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { closeSync, constants as fsConstants, existsSync, fchmodSync, fstatSync, lstatSync, readFileSync, readlinkSync, realpathSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 
@@ -31,7 +31,7 @@ export interface TrapSpec {
   readonly nr: number;
   readonly dirfd: number;
   readonly paths: readonly number[];
-  readonly kind: "open" | "creat" | "mutate";
+  readonly kind: "open" | "creat" | "mutate" | "socket";
   readonly how?: number;
   readonly flagsAt?: number;
 }
@@ -76,13 +76,31 @@ export function trapTable(arch: string = process.arch): readonly TrapSpec[] | nu
   return null;
 }
 
+/** `bind` and `connect` (a socket's descriptor, an address in the caller's memory, its length), trapped only where the sandbox lets a command use Unix sockets
+ *  of its own (`buildUserNotifFilter` with `sockets`): each is answered by the supervisor on the caller's own socket, never continued, since the kernel would read the
+ *  address again after the answer (`performSocket`). */
+const SOCKET_TRAPS_X64: readonly TrapSpec[] = [
+  { nr: 42, dirfd: -1, paths: [], kind: "socket" }, // connect
+  { nr: 49, dirfd: -1, paths: [], kind: "socket" }, // bind
+];
+const SOCKET_TRAPS_ARM64: readonly TrapSpec[] = [
+  { nr: 203, dirfd: -1, paths: [], kind: "socket" }, // connect
+  { nr: 200, dirfd: -1, paths: [], kind: "socket" }, // bind
+];
+export function socketTrapTable(arch: string = process.arch): readonly TrapSpec[] | null {
+  if (arch === "x64") return SOCKET_TRAPS_X64;
+  if (arch === "arm64") return SOCKET_TRAPS_ARM64;
+  return null;
+}
+
 /** seccomp classic BPF that traps the table above with `SECCOMP_RET_USER_NOTIF` and allows everything else.
  *  Syscall numbers with the x32 bit (>= 0x40000000) and any other architecture are refused with EPERM first:
  *  otherwise an x32 `openat` (same arch, different number) would sail past the traps. Null where there is no
  *  supervisor. */
-export function buildUserNotifFilter(arch: string = process.arch): Buffer | null {
-  const traps = trapTable(arch);
-  if (traps === null) return null;
+export function buildUserNotifFilter(arch: string = process.arch, o: { sockets?: boolean } = {}): Buffer | null {
+  const base = trapTable(arch);
+  if (base === null) return null;
+  const traps = o.sockets === true ? [...base, ...(socketTrapTable(arch) ?? [])] : base;
   const LD = 0x20, JEQ = 0x15, JGE = 0x35, RET = 0x06;
   const ALLOW = 0x7fff0000, NOTIF = 0x7fc00000, EPERM = 0x00050001;
   const AUDIT = arch === "arm64" ? 0xc00000b7 : 0xc000003e;
@@ -466,6 +484,52 @@ export function heldTargetRefuses(target: string, parentFd: number): boolean {
 
 /** The held names of this supervised run (set by `supervise`, one run per process); null in the older mode, which supervises files only. */
 let heldNow: HeldIndex | null = null;
+/** The folders a command's own Unix sockets may live in (set by `supervise`, one run per process); empty when the run traps no `bind` or `connect`. */
+let socketRootsNow: readonly string[] = [];
+/** Where a refused socket's path is reported to the engine (a pipe's write end, the shim's own), or -1. */
+let notesFdNow = -1;
+/** The Unix sockets this run's own `bind`s made (by (device, inode)), each held by an `O_PATH` handle so the inode can't be freed and its number given to another socket while the run lives.
+ *  A `connect` is allowed only to one of them: the rule judges WHICH socket it is, never where its name is (a socket of the person's moved or linked in is another inode). Oldest dropped at `BOUND_MAX`. */
+const boundSockets = new Map<string, number>();
+const BOUND_MAX = 256;
+function socketKey(st: { dev: bigint; ino: bigint }): string { return `${st.dev}:${st.ino}`; }
+/** Records the socket a supervised `bind` just made at `name` in `parentFd`: opened by that name without following a link, kept only if it is a socket. */
+function recordBoundSocket(lib: SupervisorLib, parentFd: number, name: string): void {
+  const h = Number(lib.openat(parentFd, bufOf(name), O_PATH | O_NOFOLLOW, 0));
+  if (h < 0) return;
+  try {
+    const st = fstatSync(h, { bigint: true });
+    if (!st.isSocket()) { closeSync(h); return; }
+    const key = socketKey(st);
+    if (boundSockets.has(key)) { closeSync(h); return; }
+    while (boundSockets.size >= BOUND_MAX) {
+      const [oldKey, oldFd] = boundSockets.entries().next().value as [string, number];
+      boundSockets.delete(oldKey);
+      try { closeSync(oldFd); } catch { /* dropped */ }
+    }
+    boundSockets.set(key, h);
+  } catch { try { closeSync(h); } catch { /* gone */ } }
+}
+/** Whether `fd` (a handle on a socket) is one this run's `bind` made. */
+export function boundHere(fd: number): boolean {
+  try { return boundSockets.has(socketKey(fstatSync(fd, { bigint: true }))); } catch { return false; }
+}
+/** Tests: forget every recorded socket and release its handle. */
+export function forgetBoundSockets(): void { for (const fd of boundSockets.values()) { try { closeSync(fd); } catch { /* gone */ } } boundSockets.clear(); }
+const notedRefusals = new Set<string>();
+/** The most distinct refusals one run reports. */
+const NOTES_MAX = 8;
+
+/** Reports one refused `bind` or `connect` to the engine, once per path and at most `NOTES_MAX` a run, as `<op>\t<path>\n` (the path with its control characters taken out and cut). The pipe is never waited on:
+ *  the records are far fewer than it holds, and a full one drops the record. The engine words the note (`unixSocketNote`). A program's probe of a socket every system has (glibc's name-service cache) is not reported. */
+function noteRefusal(op: "bind" | "connect" | "move", path: string): void {
+  if (notesFdNow < 0 || notedRefusals.size >= NOTES_MAX || /\/nscd\/socket$/.test(path)) return;
+  const shown = path.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "?").slice(0, 200);
+  const key = `${op}\t${shown}`;
+  if (notedRefusals.has(key)) return;
+  notedRefusals.add(key);
+  try { writeSync(notesFdNow, `${key}\n`); } catch { /* the engine reads none: the command still got its refusal */ }
+}
 
 /** Whether creating `name` in `parentFd` by this kind of call must be refused: a held name for every kind of creation; a folder above a held name for every kind but
  *  `mkdir` (a plain mkdir of it is how an ordinary tool makes its own folder, and what it makes is empty) and the creation of a regular file (a file where a folder
@@ -500,6 +564,11 @@ export function openSupervisorLib(): {
   symlinkat(target: unknown, newdirfd: number, newpath: unknown): number;
   renameat2(olddirfd: number, oldpath: unknown, newdirfd: number, newpath: unknown, flags: number): number;
   process_vm_readv(pid: number, local: unknown, liovcnt: number, remote: unknown, riovcnt: number, flags: number): number;
+  connect(fd: number, addr: unknown, len: number): number;
+  bind(fd: number, addr: unknown, len: number): number;
+  getsockopt(fd: number, level: number, name: number, value: unknown, len: unknown): number;
+  fcntl(fd: number, cmd: number, arg: number): number;
+  readlinkat(dirfd: number, path: unknown, buf: unknown, size: number): number | bigint;
   __errno_location(): unknown;
   umask(mask: number): number;
   getpid(): number;
@@ -516,6 +585,11 @@ export function openSupervisorLib(): {
     symlinkat: { args: ["ptr", "i32", "ptr"], returns: "i32" },
     renameat2: { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" },
     process_vm_readv: { args: ["i32", "ptr", "u64", "ptr", "u64", "u64"], returns: "i32" },
+    connect: { args: ["i32", "ptr", "u32"], returns: "i32" },
+    bind: { args: ["i32", "ptr", "u32"], returns: "i32" },
+    getsockopt: { args: ["i32", "i32", "i32", "ptr", "ptr"], returns: "i32" },
+    fcntl: { args: ["i32", "i32", "u64"], returns: "i32" },
+    readlinkat: { args: ["i32", "ptr", "ptr", "u64"], returns: "i64" },
     __errno_location: { args: [], returns: "ptr" },
     umask: { args: ["u32"], returns: "u32" },
     getpid: { args: [], returns: "i32" },
@@ -776,6 +850,16 @@ function noteHeldMove(path: string): void {
   try { process.stderr.write(`moss: "${shown}" is a protected start-up place, or a folder holding one, and a command can't move it away from its name; it stays where it is.\n`); } catch { /* the command ended */ }
 }
 
+/** Whether the source of a rename or link is a socket whose folder is not under the run's socket folders (fstat by handle, no path walked again), or can't be told. */
+function sourceIsOutsideSocket(lib: SupervisorLib, parentFd: number, name: string): boolean {
+  const h = Number(lib.openat(parentFd, bufOf(name), O_PATH | O_NOFOLLOW, 0));
+  if (h < 0) return false; // missing: the kernel's own error follows
+  try {
+    if (!fstatSync(h).isSocket()) return false;
+    return !folderUnderRoots(lib, parentFd, socketRootsNow);
+  } catch { return true; } finally { try { closeSync(h); } catch { /* inspected */ } }
+}
+
 /** Performs a two-path mutating call (rename/link): walks both parents, refuses a supervised destination, runs
  *  it on the walked handles, and returns the real result or errno. */
 function performMove(lib: SupervisorLib, procFd: number, srcDirfd: number, srcPath: string, srcAbsolute: boolean, dstDirfd: number, dstPath: string, dstAbsolute: boolean, unsafe: readonly string[], exchange: boolean, move: (srcFd: number, srcName: string, dstFd: number, dstName: string) => number): SuperviseVerdict {
@@ -812,9 +896,221 @@ function performMove(lib: SupervisorLib, procFd: number, srcDirfd: number, srcPa
     } finally { try { closeSync(self); } catch { /* inspected */ } }
     if (verdict !== null) return done(verdict);
   }
+  // The belt: a socket lying outside the command's socket folders is never moved or linked (a listener stays reachable under its new name), whichever name it is asked by.
+  if (socketRootsNow.length > 0 && sourceIsOutsideSocket(lib, src.parentFd, src.name)) {
+    noteRefusal("move", `${srcPath}`);
+    return done(VERDICT_DENY);
+  }
   const r = move(src.parentFd, src.name, dst.parentFd, dst.name);
   if (r !== 0) return done(verdictErr(errNo(lib)));
   return done({ val: 0, error: 0, cont: false });
+}
+
+// --- Unix sockets of a command's own (`bind` and `connect`) ---
+// Where the sandbox lets a command use Unix sockets (names mode: `buildUserNotifFilter` with `sockets`, `unixSocketFilter` with `supervised`), `bind` and `connect`
+// are answered HERE, on the caller's own socket, by the path's resolved handle, and never continued: the kernel would read the address in the caller's memory a second
+// time after the answer (a thread can rewrite it between), and a continued call acts on whatever the descriptor number names by then (a `dup2` can swap it).
+//   * the socket: taken from the caller with `pidfd_getfd` (the same open socket, so a `bind` or `connect` made on it is the caller's own);
+//   * the address: read once (`process_vm_readv`) and parsed here; an address that is not a path (an abstract name, no address, another family) is performed as it came,
+//     as is every call on a socket that is not a Unix one (the same call, on the same socket, the address read once);
+//   * a path is walked from the caller's own root or working folder by handles (`walkOne`: a link on the way is refused), a link as the LAST name is followed by hand
+//     (at most 8, each hop walked the same way: Chrome's profile holds a link to its socket), and the socket's folder, or one above it, must be one of the command's own
+//     folders (`socketRootsNow`: compared by device and inode, up the folder's own `..` chain), else EACCES;
+//   * `connect` needs a socket as the last name that is not a mount point (a bind mount made inside the command's own user namespace could put another socket there:
+//     its mount id differs from its folder's), and is made through `/proc/self/fd/N` of OUR handle on it, never through the name; `bind` makes the name through
+//     `/proc/self/fd/N/<name>` of our handle on its folder, and a name that exists is EADDRINUSE as the kernel says;
+//   * a socket that blocks is made not to for the call (`O_NONBLOCK`, put back), so the single thread that answers every trap never waits on a full listener: a full
+//     backlog on a blocking socket answers EAGAIN, where the kernel would have waited.
+const SYS_PIDFD_OPEN = 434, SYS_PIDFD_GETFD = 438; // the same on x86-64 and arm64
+const AF_UNIX = 1, SOL_SOCKET = 1, SO_DOMAIN = 39;
+const EBADF = 9, EFAULT = 14, ENAMETOOLONG = 36, ENOTSOCK = 88, EADDRINUSE = 98, ECONNREFUSED = 111;
+const F_GETFL = 3, F_SETFL = 4, O_NONBLOCK = 0o4000;
+const LINK_HOPS = 8;
+
+/** The caller's descriptor `fd`, taken with `pidfd_getfd` (a new descriptor of ours on the same open file), or the errno. */
+function takeCallerFd(lib: SupervisorLib, listener: number, n: SupervisorNotif, fd: number): { fd: number } | { errno: number } {
+  const tgid = tgidOf(n.pid);
+  if (tgid === null) return { errno: EACCES };
+  const pidfd = Number(lib.syscall(SYS_PIDFD_OPEN, tgid, 0, null));
+  if (pidfd < 0) return { errno: errNo(lib) === 38 ? 38 : EACCES };
+  // The caller may have died and its pid been reused between the notification and `pidfd_open`: the id still being valid means the process we opened is the one that asked.
+  if (!notifIdValid(lib, listener, n.id)) { try { closeSync(pidfd); } catch { /* gone */ } return { errno: EACCES }; }
+  let ours: number;
+  let err = 0;
+  try { ours = Number(lib.syscall(SYS_PIDFD_GETFD, pidfd, fd, null)); if (ours < 0) err = errNo(lib); } finally { try { closeSync(pidfd); } catch { /* gone */ } }
+  return ours < 0 ? { errno: err === 0 ? EACCES : err } : { fd: ours };
+}
+
+/** The domain of a socket (`SO_DOMAIN`), or minus the errno (ENOTSOCK for a descriptor that is not one). */
+function socketDomain(lib: SupervisorLib, fd: number): number {
+  const value = Buffer.alloc(4);
+  const len = Buffer.alloc(4);
+  len.writeUInt32LE(4, 0);
+  if (lib.getsockopt(fd, SOL_SOCKET, SO_DOMAIN, ffiPtr(value), ffiPtr(len)) !== 0) return -(errNo(lib) || ENOTSOCK);
+  return value.readInt32LE(0);
+}
+
+/** A `sockaddr_un` naming `path`, and its length; null when it doesn't fit (108 bytes with the closing NUL). */
+function sockaddrUn(path: string): { buf: Buffer; len: number } | null {
+  const bytes = Buffer.from(path, "utf8");
+  if (bytes.length + 1 > 108) return null;
+  const buf = Buffer.alloc(110);
+  buf.writeUInt16LE(AF_UNIX, 0);
+  bytes.copy(buf, 2);
+  return { buf, len: 2 + bytes.length + 1 };
+}
+
+/** A folder's device and inode (bigints, read now), or null. */
+function folderId(fd: number): { dev: bigint; ino: bigint } | null {
+  try { const s = fstatSync(fd, { bigint: true }); return { dev: s.dev, ino: s.ino }; } catch { return null; }
+}
+
+/** Whether the folder `dirFd`, or one above it, is one of `roots` (by device and inode, read now), climbing its own `..` by handles up to the caller's root.
+ *
+ *  THE INVARIANT (why this is the whole defence against a socket that is not really in a root): every step of the climb is on ONE mount (the mount id never changes), so the `..` chain is the real
+ *  directory tree of that mount; a root is matched by device and inode on that same mount; and the caller (`socketByPath`) checks that the socket file is on its folder's mount. So the socket
+ *  lies in the root. Every way to make an outside socket appear inside a root puts a mount boundary between the socket and the root, or changes the identity of the folder it matches: a bind or
+ *  rbind of a folder into the root (the folder is a mount: its first `..` changes the mount id), a bind OVER the root itself or over a folder above it (the folder's identity is no longer the
+ *  root's: no match), an overlay (its mount is another), a FUSE mount of the command's own, a moved mount. A command in a namespace of its own with no extra mounts sees the same files, so it keeps
+ *  its sockets. The climb never needs to know which namespace the caller is in. */
+export function folderUnderRoots(lib: SupervisorLib, dirFd: number, roots: readonly string[]): boolean {
+  const ids: { dev: bigint; ino: bigint }[] = [];
+  for (const r of roots) { try { const s = lstatSync(r, { bigint: true }); if (s.isDirectory()) ids.push({ dev: s.dev, ino: s.ino }); } catch { /* not there now: nothing is inside it */ } }
+  if (ids.length === 0) return false;
+  let cur = Number(lib.openat(dirFd, bufOf("."), O_PATH, 0));
+  if (cur < 0) return false;
+  // The climb never crosses a mount boundary: a folder that is itself a mount (a command in its own mount namespace can `mount --rbind /run "$TMPDIR/x"`) has `..` on the
+  // mount point's other side, so climbing out of it would "reach" a root that the folder is not part of. Every step must be on the mount the climb started on.
+  const mount0 = mntIdOf(cur);
+  if (mount0 === null) { try { closeSync(cur); } catch { /* refused */ } return false; }
+  try {
+    for (let i = 0; i < 256; i++) {
+      const id = folderId(cur);
+      if (id === null) return false;
+      if (ids.some((x) => x.dev === id.dev && x.ino === id.ino)) return true;
+      const up = Number(lib.openat(cur, bufOf(".."), O_PATH, 0));
+      if (up < 0) return false;
+      if (mntIdOf(up) !== mount0) { try { closeSync(up); } catch { /* refused */ } return false; }
+      const upId = folderId(up);
+      try { closeSync(cur); } catch { /* climbed */ }
+      cur = up;
+      if (upId === null || (upId.dev === id.dev && upId.ino === id.ino)) return upId !== null && ids.some((x) => x.dev === upId.dev && x.ino === upId.ino); // the root: nothing above it
+    }
+    return false;
+  } finally { try { closeSync(cur); } catch { /* climbed */ } }
+}
+
+/** The text of a link (`readlinkat` on a handle), or null. */
+function readLinkAt(lib: SupervisorLib, parentFd: number, name: string): string | null {
+  const buf = Buffer.alloc(4097);
+  const n = Number(lib.readlinkat(parentFd, bufOf(name), ffiPtr(buf), 4096));
+  return n > 0 && n <= 4096 ? buf.subarray(0, n).toString("utf8") : null;
+}
+
+/** As `walkOne`, from one of OUR folder handles for a relative path (consumed, like `walkOne`'s base) and from the caller's root for an absolute one. */
+function walkFrom(lib: SupervisorLib, procFd: number, baseFd: number, path: string): { parentFd: number; name: string } | { errno: number } {
+  const absolute = path.startsWith("/");
+  const { dir, name } = splitParent(path);
+  let base = baseFd;
+  if (absolute) {
+    try { closeSync(baseFd); } catch { /* replaced */ }
+    const r = resolveBase(lib, procFd, true, AT_FDCWD);
+    if (r.fd < 0) return { errno: r.err };
+    base = r.fd;
+  }
+  if (name === "") {
+    if (!absolute) { try { closeSync(base); } catch { /* refused */ } return { errno: 2 }; }
+    return { parentFd: base, name: "." };
+  }
+  if (dir === "" && !absolute) return { parentFd: base, name };
+  const w = openParentDir(lib, base, dir);
+  if ("errno" in w) return w;
+  return { parentFd: w.parentFd, name };
+}
+
+/** `bind` or `connect` on a Unix socket by a path: see the head of this section. */
+function socketByPath(lib: SupervisorLib, procFd: number, sock: number, isBind: boolean, path: string, unsafe: readonly string[]): SuperviseVerdict {
+  if (socketRootsNow.length === 0) return VERDICT_DENY; // the filter traps nothing without roots
+  let w = walkOne(lib, procFd, AT_FDCWD, path, path.startsWith("/"));
+  if ("errno" in w) return w.errno === 20 ? VERDICT_DENY : verdictErr(w.errno); // a link on the way is refused, not "not a folder"
+  for (let hops = 0; ; hops++) {
+    const { parentFd, name } = w as { parentFd: number; name: string };
+    const closeParent = (): void => { try { closeSync(parentFd); } catch { /* answered */ } };
+    const fin = lstatFinal(lib, parentFd, name);
+    if ("errno" in fin) { closeParent(); return verdictErr(fin.errno); }
+    if (fin.kind === "link" && !isBind) {
+      const text = hops >= LINK_HOPS ? null : readLinkAt(lib, parentFd, name);
+      if (text === null) { closeParent(); return hops >= LINK_HOPS ? verdictErr(40) : VERDICT_DENY; }
+      w = walkFrom(lib, procFd, parentFd, text); // consumes parentFd
+      if ("errno" in w) return w.errno === 20 ? VERDICT_DENY : verdictErr(w.errno);
+      continue;
+    }
+    try {
+      if (isBind) {
+        if (fin.kind !== "missing") return verdictErr(EADDRINUSE); // the kernel's own answer, a dangling link included
+        if (!folderUnderRoots(lib, parentFd, socketRootsNow)) return VERDICT_DENY;
+        if (matchSupervised(parentFd, name, unsafe) || heldRefuses(parentFd, name, "file")) return VERDICT_DENY;
+        const at = sockaddrUn(`/proc/self/fd/${parentFd}/${name}`);
+        if (at === null) return verdictErr(ENAMETOOLONG);
+        if (Number(lib.bind(sock, ffiPtr(at.buf), at.len)) !== 0) return verdictErr(errNo(lib));
+        recordBoundSocket(lib, parentFd, name);
+        return { val: 0, error: 0, cont: false };
+      }
+      if (fin.kind === "missing") return verdictErr(2);
+      if (fin.kind === "dir") return verdictErr(ECONNREFUSED);
+      if (!folderUnderRoots(lib, parentFd, socketRootsNow)) return VERDICT_DENY;
+      const self = Number(lib.openat(parentFd, bufOf(name), O_PATH | O_NOFOLLOW, 0));
+      if (self < 0) return verdictErr(errNo(lib));
+      try {
+        let isSocket = false;
+        try { isSocket = fstatSync(self).isSocket(); } catch { return VERDICT_DENY; }
+        if (!isSocket) return verdictErr(ECONNREFUSED);
+        const selfMnt = mntIdOf(self), parentMnt = mntIdOf(parentFd);
+        if (selfMnt === null || parentMnt === null || selfMnt !== parentMnt) return VERDICT_DENY; // a mount point: not the file the folder holds
+        if (!boundHere(self)) return VERDICT_DENY; // a socket this run's own bind didn't make, whatever its name or folder
+        const at = sockaddrUn(`/proc/self/fd/${self}`);
+        if (at === null) return VERDICT_DENY;
+        const flags = Number(lib.fcntl(sock, F_GETFL, 0));
+        if (flags < 0) return verdictErr(errNo(lib));
+        const blocking = (flags & O_NONBLOCK) === 0;
+        if (blocking && Number(lib.fcntl(sock, F_SETFL, (flags | O_NONBLOCK) >>> 0)) < 0) return verdictErr(errNo(lib));
+        let r: number, err = 0;
+        try { r = Number(lib.connect(sock, ffiPtr(at.buf), at.len)); if (r !== 0) err = errNo(lib); } finally { if (blocking) lib.fcntl(sock, F_SETFL, flags >>> 0); }
+        return r === 0 ? { val: 0, error: 0, cont: false } : verdictErr(err === 0 ? EACCES : err);
+      } finally { try { closeSync(self); } catch { /* inspected */ } }
+    } finally { closeParent(); }
+  }
+}
+
+/** One trapped `bind` or `connect`: see the head of this section. */
+function performSocket(lib: SupervisorLib, listener: number, n: SupervisorNotif, proc: { fd: number }, unsafe: readonly string[]): SuperviseVerdict {
+  const isBind = n.nr === 49 || n.nr === 200;
+  const fd = signedArg(n.args[0] ?? -1n);
+  const addrPtr = n.args[1] ?? 0n;
+  const len = Number((n.args[2] ?? 0n) & 0xffffffffn);
+  if (fd < 0) return verdictErr(EBADF);
+  if (len === 0 || len > 128) return verdictErr(22); // EINVAL: the kernel's own, a `sockaddr_storage` at most
+  if (addrPtr === 0n) return verdictErr(EFAULT);
+  const addr = readPathOnce(lib, n.pid, addrPtr, len);
+  if (addr === null || addr.length < len) return verdictErr(EFAULT);
+  const got = takeCallerFd(lib, listener, n, fd);
+  if ("errno" in got) return verdictErr(got.errno);
+  const sock = got.fd;
+  try {
+    const domain = socketDomain(lib, sock);
+    if (domain < 0) return verdictErr(-domain);
+    const asIs = (): SuperviseVerdict => {
+      const r = Number(isBind ? lib.bind(sock, ffiPtr(addr), len) : lib.connect(sock, ffiPtr(addr), len));
+      return r === 0 ? { val: 0, error: 0, cont: false } : verdictErr(errNo(lib) || EACCES);
+    };
+    // Not a Unix socket, or an address that isn't a path (no address: bind's autobind; an abstract name, private to the command's own network namespace; another family): as it came.
+    if (domain !== AF_UNIX || len <= 2 || addr.readUInt16LE(0) !== AF_UNIX || addr[2] === 0) return asIs();
+    const end = addr.indexOf(0, 2);
+    const path = addr.subarray(2, end < 0 ? len : end).toString("utf8");
+    const v = socketByPath(lib, proc.fd, sock, isBind, path, unsafe);
+    if (v === VERDICT_DENY) noteRefusal(isBind ? "bind" : "connect", path);
+    return v;
+  } finally { try { closeSync(sock); } catch { /* ours */ } }
 }
 
 /** Dispatches one trapped call: pins `/proc/<pid>`, checks the notification is still live, runs the call
@@ -823,7 +1119,7 @@ function performMove(lib: SupervisorLib, procFd: number, srcDirfd: number, srcPa
  *  pointers. The supervisor is single-threaded here (the loop awaits only between traps), so switching the
  *  umask around each performed call is safe. */
 function performTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, unsafe: readonly string[]): SuperviseVerdict {
-  const spec = (trapTable() ?? TRAPS_X64).find((t) => t.nr === n.nr);
+  const spec = [...(trapTable() ?? TRAPS_X64), ...(socketTrapTable() ?? [])].find((t) => t.nr === n.nr);
   if (spec === undefined) return VERDICT_DENY; // fail closed: the filter only traps the table
   // Pin /proc/<pid> FIRST, then check the id is still valid: a recycled pid gets a fresh id, so answering
   // would hit the wrong process — the loop's second check (before answering) closes the other side.
@@ -850,6 +1146,7 @@ function performTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, u
 /** Runs one trapped call: reads every pointer argument ONCE, then performs the operation on walked handles
  *  (or continues a read, or refuses a supervised plant). The umask is already the target's. */
 function dispatchTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, spec: TrapSpec, proc: { fd: number }, unsafe: readonly string[]): SuperviseVerdict {
+    if (spec.kind === "socket") return performSocket(lib, listener, n, proc, unsafe);
     const dirfdAt = (at: number): number => signedArg(n.args[at - 1] ?? -100n);
     const dirfdOf = (at: number): number => (spec.dirfd === -1 ? AT_FDCWD : dirfdAt(at));
     // Every pointer argument is read ONCE per trapped call: later reads hit this cache, so a thread rewriting
@@ -979,8 +1276,10 @@ export type SupervisorLib = NonNullable<ReturnType<typeof openSupervisorLib>>;
  *  by design here — performed calls act with the supervisor's credentials on the supervisor's fds, not the
  *  target's. Confinement belongs in the mounts (read-only binds) and the identity checks, not in restricting
  *  this process. */
-export async function supervise(lib: SupervisorLib, listener: number, unsafe: readonly string[], isDone: () => boolean, held: HeldIndex | null = null): Promise<void> {
+export async function supervise(lib: SupervisorLib, listener: number, unsafe: readonly string[], isDone: () => boolean, held: HeldIndex | null = null, socketRoots: readonly string[] = [], notesFd = -1): Promise<void> {
   heldNow = held;
+  socketRootsNow = socketRoots;
+  notesFdNow = notesFd;
   const selfRefusal = supervisorSelfRefusal();
   if (selfRefusal !== null) return; // fail closed: the shim maps a supervisor that never answers to refusal
   const me = lib.getpid() as number;

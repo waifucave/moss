@@ -182,6 +182,18 @@ function recheckBefore(configs: SessionConfigs, r: FencedRun): string | null {
   return id === undefined ? null : configs.recheck(id);
 }
 
+/** The folders a command's own Unix sockets may live in (the supervisor's `bind` and `connect` rule): the runner's own scratch and outputs folders, and the
+ *  `TMPDIR` the run was given when that is a folder of its own inside the fence's writable roots (never the shared temp folder itself, nor the home). Nothing else:
+ *  not the shared `/tmp` (a user's agent sockets and X11's live there), not `/run`, not the MOSS home's `run/`. Empty: no Unix sockets for this run. */
+export function socketRootsOf(caller: { ownScratch: string | null; ownOutputs: string | null }, env: Readonly<Record<string, string>>, fence: { home: string; temp: string }): string[] {
+  const out = [caller.ownScratch, caller.ownOutputs].filter((p): p is string => p !== null && p.startsWith("/"));
+  const tmp = env.TMPDIR;
+  const clean = (p: string): boolean => p.startsWith("/") && !p.includes("\0") && p.split("/").every((x) => x !== ".." && x !== ".") && !p.endsWith("/");
+  const strictlyInside = (p: string, f: string): boolean => p.startsWith(`${f.replace(/\/+$/, "")}/`);
+  if (tmp !== undefined && clean(tmp) && tmp !== fence.temp && tmp !== fence.home && (strictlyInside(tmp, fence.temp) || strictlyInside(tmp, fence.home))) out.push(tmp);
+  return [...new Set(out)];
+}
+
 export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
   const os = o.os ?? o.fence.os;
   const configs = new SessionConfigs();
@@ -248,7 +260,13 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
         } catch {
           return { kind: "refused", reason: `a fenced process can't be started here: no MOSS home at ${o.fence.mossHome}` };
         }
-        const filter = unixSocketFilter();
+        // Where the supervisor decides a command's `bind` and `connect` on Unix sockets (names mode, with folders of its own to keep them in), the filter lets a stream or
+        // seqpacket Unix socket be made; anywhere else, as before, none can (`unixSocketFilter`).
+        const ctx = o.fence.contextFor?.(r.who.caller) ?? fenceContextFor(r.who.caller);
+        const caller = callerPlaces(o.fence.mossHome, os, ctx);
+        const namesMode = (o.sandboxMode ?? probeSandboxMode().mode) === "names";
+        const socketRoots = namesMode && supervisorArch() !== null ? socketRootsOf(caller, r.env, o.fence) : [];
+        const filter = unixSocketFilter(undefined, { supervised: socketRoots.length > 0 });
         if (filter === null) return { kind: "refused", reason: `a fenced process can't be started here: no seccomp filter for ${process.arch}` };
         // The filter reaches bwrap as the child's fd 3, read from a file only this run uses.
         const dir = mkdtempSync(join(tmpdir(), "moss-seccomp-"));
@@ -256,10 +274,8 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
         writeFileSync(file, filter, { mode: 0o600 });
         const fd = openSync(file, "r");
         try {
-          const ctx = o.fence.contextFor?.(r.who.caller) ?? fenceContextFor(r.who.caller);
           const template = ensureGitTemplate(o.fence.mossHome);
           if (typeof template !== "string") return template;
-          const caller = callerPlaces(o.fence.mossHome, os, ctx);
           // The runner's own folders exist before the sandbox hides everything else: a first write lands on the
           // disk, the way the macOS profile's allows do. Parents included, each 0700, as `makeBotFolders` makes
           // them; a folder that can't be made refuses the run rather than silently staying unbound.
@@ -298,7 +314,6 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           // missing `~/.claude.json` never holds the home either.
           const supervisedFiles = [...loginStartUnsafeFiles(o.fence.home, "linux"), ...selfUpdateFiles(o.fence.mossHome, "linux"), ...loadDenies,
             ...agentConfigFiles(o.fence.home, "linux")];
-          const namesMode = (o.sandboxMode ?? probeSandboxMode().mode) === "names";
           // Every held NAME, existing or not, files and folders (mq-18): the supervisor refuses the creation of one, and a rename or link onto a folder above one.
           const heldNamesOf = (): string[] => [...new Set([...loginStartPaths(o.fence.home, o.fence.mossHome, "linux"), ...autoRunPaths("linux", o.fence.home, runLaterExtras("linux", o.fence.home)), ...browserProfiles, ...hooksDirs, ...agentConfigDirs(o.fence.home, "linux"), ...agentConfigFiles(o.fence.home, "linux"), ...(repoHooks === null ? [] : [repoHooks]),
             // names mode: every other fenced item under the home that is missing too (the legacy product folders' run folders, a `~/.ssh` …): supervised, so none freezes the home for new names
@@ -339,7 +354,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           // The supervisor watches the fenced files that don't exist yet (spec item 1116, #198 B1): it refuses
           // plants with EACCES. Its file list reaches the shim as JSON; the template dir rides GIT_TEMPLATE_DIR.
           const heldNames = heldNamesOf();
-          const shimEnv: Record<string, string> = { ...r.env, GIT_TEMPLATE_DIR: template, MOSS_SUPERVISED_FILES: JSON.stringify(supervisedFiles), MOSS_HELD_NAMES: JSON.stringify({ home: o.fence.home, paths: heldNames }) };
+          const shimEnv: Record<string, string> = { ...r.env, GIT_TEMPLATE_DIR: template, MOSS_SUPERVISED_FILES: JSON.stringify(supervisedFiles), MOSS_HELD_NAMES: JSON.stringify({ home: o.fence.home, paths: heldNames }), MOSS_SOCKET_ROOTS: JSON.stringify(socketRoots) };
           // The credential broker (docs/linux-credential-broker.md): only when the run carries grants and the engine
           // has a session bus. The sandbox's mounts and filters are the same either way; the command then starts
           // under the bus relay, which reaches the engine through two pipes (the child's fds 4 and 5).
@@ -368,6 +383,9 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const extraFds = broker === null ? [fd] : [fd, broker.childIn, broker.childOut];
           shimEnv.MOSS_SHIM_READY = `${3 + extraFds.length}:${nonce}`;
           extraFds.push(ready[1]);
+          // Where the supervisor reports the path of a Unix socket it refused (only a run that is allowed sockets of its own has one).
+          const refused = socketRoots.length === 0 ? null : linuxPipe();
+          if (refused !== null) { shimEnv.MOSS_SOCKET_NOTES = String(3 + extraFds.length); extraFds.push(refused[1]); }
           let result: FencedRunResult;
           try {
             result = await runCommand({ ...r, env: shimEnv }, {
@@ -381,7 +399,10 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           } finally {
             await broker?.end();
             closeFd(ready[1]);
+            if (refused !== null) closeFd(refused[1]);
           }
+          const socketNote = refused === null ? null : unixSocketNote(readRefusals(refused[0]), socketRoots, result);
+          if (refused !== null) closeFd(refused[0]);
           const reported = readReady(ready[0]);
           closeFd(ready[0]);
           if (result.kind === "refused") return result;
@@ -399,6 +420,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const notes = [
             between,
             heldFolderNote(result.stderr, plan.held),
+            socketNote,
             quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home, undefined, callerWords(r.who.caller), o.onPutAway, beltIds, o.onHeldChange),
             revertPlantedGitKeys(configBefore),
           ].filter((n): n is string => n !== null);
@@ -434,6 +456,35 @@ export function relayReachable(relay: readonly string[], mossHome: string): bool
 }
 
 /** What the shim wrote on the start-up pipe (read once, after the run, with the engine's own write end already closed). */
+/** What the supervisor reported refusing (`noteRefusal`): at most a few short lines, read to the end of the pipe (all its writers are gone by now, so it never waits). */
+function readRefusals(readFd: number): { op: "bind" | "connect" | "move"; path: string }[] {
+  const out: { op: "bind" | "connect" | "move"; path: string }[] = [];
+  try {
+    const buf = Buffer.alloc(8192);
+    let text = "";
+    for (let i = 0; i < 4; i++) {
+      const n = readSync(readFd, buf, 0, buf.length, null);
+      if (n <= 0) break;
+      text += buf.subarray(0, n).toString("utf8");
+    }
+    for (const line of text.split("\n")) {
+      const m = /^(bind|connect|move)\t(.{1,200})$/.exec(line);
+      if (m !== null && out.length < 8) out.push({ op: m[1] as "bind" | "connect" | "move", path: m[2]! });
+    }
+  } catch { /* none read */ }
+  return out;
+}
+
+/** The note a command gets when the sandbox refused its Unix socket and it failed: which path, what the rule is, and what to do. Nothing for a command that succeeded (a program's harmless probe of a socket
+ *  is no news) or when nothing was refused. */
+export function unixSocketNote(refusals: readonly { op: "bind" | "connect" | "move"; path: string }[], roots: readonly string[], result: FencedRunResult): string | null {
+  if (refusals.length === 0 || result.kind !== "exited" || result.code === 0) return null;
+  const where = roots[0] ?? "its own folder";
+  const verb = (op: "bind" | "connect" | "move"): string => (op === "bind" ? "make the Unix socket" : op === "connect" ? "connect to the Unix socket" : "move or link the Unix socket");
+  const lines = refusals.slice(0, 4).map((x) => `moss: this command's sandbox refused to ${verb(x.op)} ${x.path}: a command connects only to Unix sockets it made itself; this one was made by something else (a socket the person made inside this folder is refused too). A program can't reach another program's socket on this computer (an agent, docker, a display, a service, tmux) or put its own anywhere else. Keep a program's own socket and profile in ${where} (a browser: --user-data-dir there), or ask the person to run this one outside the sandbox.`);
+  return `${lines.join("\n")}\n`;
+}
+
 function readReady(readFd: number): string | null {
   try {
     const buf = Buffer.alloc(80);
