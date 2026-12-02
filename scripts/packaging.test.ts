@@ -296,9 +296,9 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
   test("and to the mount launcher at its one installed path, named per app (both apps' profiles load side by side)", () => {
     const profile = renderLinux("packaging/linux/apparmor-profile");
     expect(profile).toContain("profile moss-code-mount /opt/moss-code/resources/daemon/moss-mount flags=(unconfined) {");
-    const names = [...profile.matchAll(/^profile (\S+) /gm)].map((m) => m[1]);
+    const names = [...profile.matchAll(/^profile (\S+) /gm)].map((m) => m[1] ?? "");
     expect(new Set(names).size).toBe(names.length);
-    expect(names.every((n) => n!.startsWith(MACROS.executable))).toBe(true);
+    expect(names.every((n) => n.startsWith(MACROS.executable!))).toBe(true);
   });
 
   test("the daemon and its link sidecar go in every package's resources, side by side, from where build-packages.ts stages them", () => {
