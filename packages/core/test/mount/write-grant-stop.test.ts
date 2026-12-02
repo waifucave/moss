@@ -16,6 +16,7 @@ import { commandSandboxFor, MOUNT_WRITES_RUNTIME_MIN, type CommandSandboxDeps } 
 import { formALink } from "../../src/mount/form-a";
 import { MountManager } from "../../src/mount/manager";
 import { mountHomePatterns } from "../../src/fence/mount-homes";
+import { setEntryRecords } from "../../src/mount/entry-records";
 import { engineWalkStops, walkStopPushes } from "../../src/mount/scratch-homes";
 import { createEmbeddedSessionHost } from "../../src/runtime-sdk/embedded";
 import { validWalkStop, WALK_STOPS_MAX, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "../../src/runtime-sdk/embedded-path-protection";
@@ -159,6 +160,27 @@ describe.skipIf(!POSIX)("a stop the runtime would refuse is never named, and the
     expect(last.every(validWalkStop)).toBe(true);
     for (const s of x.spawned.map((p) => p.hostCodeProtection?.walkStops ?? [])) expect(s.length).toBeLessThanOrEqual(WALK_STOPS_MAX);
     expect(x.logs.filter((l) => l.startsWith("walk stops")).length).toBe(1);
+    x.sandbox.end("test over");
+  });
+
+  test("past the bound, what drops is what the listing shows, never a live point or a recorded entry's home/", async () => {
+    const w = world(false);
+    const x = wire(w, ["Beta"]);
+    const point = join(w.scratch, "home", "Beta");
+    // The engine's records name two entries; a bot made thousands of others whose names sort BEFORE them.
+    const recorded = [join(w.moss, "scratch", "zz-recorded", "home"), join(w.moss, "scratch", "_", "zz-session", "home")];
+    for (const h of recorded) mkdirSync(h, { recursive: true });
+    setEntryRecords({ bots: () => ["zz-recorded"], sessions: () => ["zz-session"] }, { draw: true });
+    try {
+      for (let i = 0; i < WALK_STOPS_MAX + 500; i++) mkdirSync(join(w.moss, "scratch", "_", `aa${String(i).padStart(5, "0")}`), { recursive: true });
+      await x.sandbox.sandboxFor(call);
+      await x.host.refreshProtectedPaths?.();
+      const last = x.events.at(-1)!.stops;
+      console.log(`write-grant-stop: past the bound the policy names ${last.length} stops: the point ${last.includes(point)}, the recorded homes ${recorded.map((h) => last.includes(h)).join("/")}`);
+      expect(last.length).toBeLessThanOrEqual(WALK_STOPS_MAX);
+      expect(last).toContain(point);
+      for (const h of recorded) expect(last).toContain(h);
+    } finally { setEntryRecords(undefined); }
     x.sandbox.end("test over");
   });
 });
