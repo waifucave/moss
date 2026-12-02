@@ -24,6 +24,7 @@ import { outsideFolderVerdict, type OutsideDeps } from "../../../src/approvals/o
 import { pathsClassOnDisk } from "../../../src/approvals/ordinary-paths";
 import { requestAccessTool } from "../../../src/approvals/request-access";
 import { SandboxGrants } from "../../../src/approvals/sandbox-grants";
+import { shellGrantWatch } from "../../../src/approvals/shell-grant-watch";
 import type { MossApprovalRequest } from "../../../src/approvals/broker";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 import { darwinTest } from "../../helpers/darwin-only";
@@ -70,7 +71,8 @@ function world() {
   const dummy = "PROBE_SECRET=dummy123";
   for (const f of [join(userDir, ".config", "tool", "c.toml"), join(userDir, ".local", "share", "x", "f"), join(userDir, ".cache", "x", "f"), join(userDir, ".proj", "src", "a.txt"), join(userDir, ".ssh", "id_x"), join(userDir, ".aws", "credentials"), join(userDir, ".zshrc"), join(userDir, ".zsh_history")]) writeFileSync(f, `${dummy}\n`);
   const classOf = (paths: readonly string[]) => pathsClassOnDisk(paths, { home: userDir, os: osName, mossHome, pathFolders: [bin] });
-  const nev: OutsideDeps = { home: userDir, mossHome, os: osName, heldFolders: () => [bin], pathClass: classOf };
+  const heldMore: string[] = [];
+  const nev: OutsideDeps = { home: userDir, mossHome, os: osName, heldFolders: () => [bin, ...heldMore], pathClass: classOf };
   const grants = new SandboxGrants({ isOrdinary: (f) => classOf([f]) === "ordinary", isOutside: (f) => outsideFolderVerdict(f, nev).ok });
   const fence = new MossFence({ home: userDir, mossHome, temp });
   let level: Level = "automatic";
@@ -82,6 +84,8 @@ function world() {
   const answer = { allowed: true };
   const broker = { request: async (req: MossApprovalRequest) => { asked.push(req); return answer.allowed ? { allowed: true as const, by: "card" as const, cardId: "c1" } : { allowed: false as const, by: "card" as const, cardId: "c1" }; } };
   const logs: string[] = [];
+  const notices: { kind: string; text: string; where: { bot: string } }[] = [];
+  const watch = shellGrantWatch({ grants, levelOf: () => level, notice: (n) => notices.push(n) });
   const driverOf = (spawn: BotDriverDeps["spawn"], bot: string) => {
     const ctx = contextOf(mossHome, bot);
     mkdirSync(ctx.paths.scratch, { recursive: true });
@@ -89,15 +93,20 @@ function world() {
     const deps: BotDriverDeps = {
       home: mossHome, spawn, canUseTool: () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> }),
       sandbox, stopGraceMs: 5_000, log: () => {},
-      coreTools: (c, origin) => [requestAccessTool({
-        broker, grants, pathClass: classOf, home: userDir, mossHome, levelOf: () => level, os: osName, pathFolders: () => [bin], heldFolders: () => [bin],
+      shellGrants: watch,
+      coreTools: (c, origin) => [{
+        // The level goes down in the middle of a turn (the person's change at the computer), by a call of its own.
+        name: "LowerLevel", description: "Lowers the level.", inputSchema: { type: "object", properties: {} },
+        run: async () => { level = "accept-edits"; return { text: "lowered", isError: false }; },
+      }, requestAccessTool({
+        broker, grants, pathClass: classOf, home: userDir, mossHome, levelOf: () => level, os: osName, pathFolders: () => [bin, ...heldMore], heldFolders: () => [bin, ...heldMore],
         writable: (cc, f) => { try { return grantsCover(sandbox(cc).filesystem?.allowWrite ?? [], f, osName); } catch { return false; } },
-        record: (l) => logs.push(l),
+        record: (l) => logs.push(l), granted: (cc, f) => watch.granted(cc, f),
       }, c, origin)],
     };
     return { ctx, driver: new BotSessionDriver(ctx, deps) };
   };
-  return { base, userDir, mossHome, disk, proj, bin, grants, state, asked, answer, logs, driverOf, classOf };
+  return { base, userDir, mossHome, disk, proj, bin, heldMore, grants, state, asked, answer, logs, notices, driverOf, classOf };
 }
 
 describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, through the runtime's real sandbox", (spawn) => {
@@ -122,6 +131,11 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
       expect(w.asked).toHaveLength(0);
       expect(w.logs.some((l) => l.includes("with no card"))).toBe(true);
       expect(w.grants.list("luna")).toEqual([{ folder: w.proj, how: "auto", session: "b_luna" }]);
+      // The person is told, once for the turn, in plain words, with the folder named.
+      seen.notices = w.notices.length;
+      expect(w.notices).toHaveLength(1);
+      expect(w.notices[0]!.text).toContain(w.proj);
+      expect(w.notices[0]!.text).toContain("no card");
       // After: the write works, new folders too.
       const ok = join(w.proj, "src", "new.txt"), okDir = join(w.proj, "made", "deep", "f.txt");
       await run(luna, `${write(ok)}; mkdir -p ${q(dirname(okDir))} && ${write(okDir)}`);
@@ -132,11 +146,11 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
       const fresh = join(w.proj, "fresh", ".git", "hooks", "pre-commit"), app = join(w.proj, "Made.app", "Contents", "x");
       await run(luna, [write(hook), `mkdir -p ${q(dirname(vs))} && ${write(vs)}`, `mkdir -p ${q(dirname(fresh))} && ${write(fresh)}`, `mkdir -p ${q(dirname(app))} && ${write(app)}`, `mv ${q(join(w.proj, ".git"))} ${q(join(w.proj, "g"))} && ${write(join(w.proj, "g", "hooks", "x"))}`].join("; "));
       seen.hookPlanted = existsSync(hook);
-      seen.vscodeMade = existsSync(vs);
-      seen.freshHookAfterTheCommand = existsSync(fresh);
-      seen.appMade = existsSync(app);
       seen.gitRenamedAway = !existsSync(join(w.proj, ".git")) || existsSync(join(w.proj, "g"));
-      expect([seen.hookPlanted, seen.vscodeMade, seen.freshHookAfterTheCommand, seen.appMade, seen.gitRenamedAway]).toEqual([false, false, false, false, false]);
+      expect([seen.hookPlanted, seen.gitRenamedAway]).toEqual([false, false]);
+      // Names made new by the command, as the profile holds them: asserted on macOS, recorded on Linux (the runtime's own rows pin that side).
+      seen.newNamesInside = JSON.stringify([existsSync(vs), existsSync(fresh), existsSync(app)]);
+      if (process.platform === "darwin") expect([existsSync(vs), existsSync(fresh), existsSync(app)]).toEqual([false, false, false]);
       expect(existsSync(join(w.proj, ".git", "config"))).toBe(true);
       // Another bot has none of it.
       const novaFile = join(w.proj, "nova.txt");
@@ -227,6 +241,69 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
       void home;
     } finally {
       console.log(`OUTSIDE-FOLDER never-list (${osName}): ${JSON.stringify(seen)}`);
+      await luna.driver.stop();
+    }
+  }, 600_000);
+
+  runsHere("the level goes down in the middle of a turn: the very next shell command is not run, and the turn goes on under the narrower sandbox", async () => {
+    const w = world();
+    const luna = w.driverOf(spawn, "luna");
+    const seen: Record<string, boolean | string> = {};
+    try {
+      const grant = results(await luna.driver.turn(user(`CALL RequestAccess ${JSON.stringify({ folder: w.proj, why: "build it" })}`), control()))[0]!;
+      expect(grant.isError).toBe(false);
+      const one = join(w.proj, "one.txt"), two = join(w.proj, "two.txt"), three = join(w.proj, "three.txt");
+      const end = await luna.driver.turn(user([
+        `CALL Bash ${JSON.stringify({ command: `printf x > ${q(one)}`, description: "before the level goes down" })}`,
+        "CALL LowerLevel {}",
+        `CALL Bash ${JSON.stringify({ command: `printf x > ${q(two)}`, description: "right after" })}`,
+      ].join("\n")), control());
+      seen.beforeWrites = existsSync(one);
+      seen.afterLowerWrites = existsSync(two);
+      seen.turnEnded = end.reason === "end_turn";
+      expect(seen.beforeWrites).toBe(true);
+      expect(seen.afterLowerWrites).toBe(false);
+      expect(end.reason).toBe("end_turn");
+      const refused = results(end).find((r) => r.name === "Bash" && r.content.includes("level went down"));
+      seen.refusedSaysWhy = refused !== undefined;
+      expect(seen.refusedSaysWhy).toBe(true);
+      // The next turn runs under the narrower sandbox: still shut.
+      await luna.driver.turn(user(`CALL Bash ${JSON.stringify({ command: `printf x > ${q(three)}`, description: "next turn" })}`), control());
+      seen.nextTurnWrites = existsSync(three);
+      expect(seen.nextTurnWrites).toBe(false);
+    } finally {
+      console.log(`OUTSIDE-FOLDER level-lowered (${osName}): ${JSON.stringify(seen)}`);
+      await luna.driver.stop();
+    }
+  }, 600_000);
+
+  runsHere("another MOSS profile's home, and a folder holding a PATH folder deeper down, are refused by the real tool with no card", async () => {
+    const w = world();
+    const dev = join(w.userDir, ".moss-dev"), x = join(w.disk, "opt-x");
+    mkdirSync(join(dev, "sdk"), { recursive: true });
+    mkdirSync(join(x, "a", "bin"), { recursive: true });
+    const luna = w.driverOf(spawn, "luna");
+    const seen: Record<string, string> = {};
+    try {
+      // This engine's home is `.moss`: the other profile's is never given; the PATH folder is two folders down inside `opt-x`.
+      w.heldMore.push(join(x, "a", "bin"));
+      for (const [name, folder] of [["otherProfileHome", dev], ["otherProfileInside", join(dev, "sdk")], ["holdsPathFolderDeeper", x]] as const) {
+        const r = results(await luna.driver.turn(user(`CALL RequestAccess ${JSON.stringify({ folder, why: "x" })}`), control()))[0]!;
+        seen[name] = `${r.isError ? "refused" : "GIVEN"}: ${r.content.slice(0, 110)}`;
+        expect([name, r.isError]).toEqual([name, true]);
+      }
+      expect(w.asked).toHaveLength(0);
+      expect(w.grants.list("luna")).toEqual([]);
+      // The rename a held folder's parent could take (`mv a a2; mkdir -p a/bin`) lands nowhere writable: the folder was never a root.
+      await luna.driver.turn(user(`CALL Bash ${JSON.stringify({ command: `mv ${q(join(x, "a"))} ${q(join(x, "a2"))}; mkdir -p ${q(join(x, "a", "bin"))}; printf x > ${q(join(x, "a", "bin", "prog"))}`, description: "rename probe" })}`), control());
+      seen.renameThenWrite = String(existsSync(join(x, "a", "bin", "prog")));
+      // Where the level's own sandbox already reaches the home (fully automatic), the other profile's home is held whole with no grant at all.
+      await luna.driver.turn(user(`CALL Bash ${JSON.stringify({ command: `printf x > ${q(join(dev, "sdk", "probe.txt"))}`, description: "probe" })}`), control());
+      seen.otherProfileWrittenByShellWithNoGrant = String(existsSync(join(dev, "sdk", "probe.txt")));
+      expect(existsSync(join(dev, "sdk", "probe.txt"))).toBe(false);
+      expect(existsSync(join(x, "a", "bin", "prog"))).toBe(false);
+    } finally {
+      console.log(`OUTSIDE-FOLDER refusals (${osName}): ${JSON.stringify(seen)}`);
       await luna.driver.stop();
     }
   }, 600_000);

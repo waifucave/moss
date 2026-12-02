@@ -20,6 +20,7 @@ import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
 import { outsideFolderVerdict } from "./approvals/outside-folders";
+import { shellGrantWatch } from "./approvals/shell-grant-watch";
 import { createCoworkSessionDeletionHook, CoworkWorkspaceEvents } from "./cowork/workspace-events";
 import { createMacCoworkHost } from "./cowork/mac-host";
 import { coworkNativeProductionEnvironment } from "./cowork/native-activation";
@@ -4917,13 +4918,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
         // A folder outside the ordinary ones (another disk, /srv/site, a dot-folder) that the person's decision opens: it must still pass the never-list at each look (macOS and Linux; Windows' fence is another lane's).
+        // `personRule` (lane BR's read rules) is a hook of the never-list that this wiring doesn't pass yet: it is wired once BR's source has merged.
         const outsideOk = (f: string) => hostOs() !== "windows" && outsideFolderVerdict(f, {
           home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : "linux",
-          heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass,
+          heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass, recheck: true,
         }).ok;
         const grants = new SandboxGrants({ home: mossHome, isOrdinary: (f) => folderClass([f]) === "ordinary", isOutside: outsideOk, log: (line) => console.error(line) });
         shellGrants = grants;
         const levelOfSession = (ctx: BotSessionContext) => ctx.level ?? node?.registry.get(ctx.computer)?.level;
+        // The folders given to a shell with no card at fully automatic: one notice per turn, and a lapse before the next command when the level goes down mid-turn.
+        const shellGrantsWatch = shellGrantWatch({ grants, levelOf: levelOfSession, notice: (n) => void engineNotices.add(n) });
         const sandboxOf = (ctx: BotSessionContext) => {
           return botSandboxSettings(fence.forCaller(ctx.caller).policy(), {
             mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
@@ -5116,7 +5120,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...(broker === undefined ? [] : [requestAccessTool({
             broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, mossHome,
             pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
-            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), record: (line) => console.error(line),
+            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
           }, ctx, origin)]),
           ...winShellTools(ctx),
         ],
@@ -5152,6 +5156,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // With what RequestAccess granted the conversation: a grant changes it, so the runtime reopens on it.
         // Its own Unix sockets, inside its own scratch folder (a browser's profile): the runtime's seccomp filter and our inner shim, or the Seatbelt rule (fence/runtime-sockets.ts).
         sandbox: (ctx: BotSessionContext) => ({ ...sandboxOf(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
+        shellGrants: shellGrantsWatch,
         ...(node ? {
           holds: node.holds, terminals: node.terminals,
           computers: () => node.registry.list().map((c) => ({ name: c.name, os: c.os, online: c.state === "online", main: c.isMain })),

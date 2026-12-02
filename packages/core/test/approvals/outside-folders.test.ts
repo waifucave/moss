@@ -4,13 +4,15 @@
 // folders (links, `..`, case variants), judged by REAL paths; the disk reads (a mount point, a disk that ignores case)
 // have seams, and the real sandboxes are in test/runtime-sdk/turn-loop/outside-folder-shell.e2e.test.ts.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card, Level, Os } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { editFolderOffer } from "../../src/approvals/edit-folders";
-import { outsideFolderVerdict, type OutsideDeps, type OutsideRule } from "../../src/approvals/outside-folders";
+import { onNetworkMount, outsideFolderVerdict, parseMounts, type OutsideDeps, type OutsideRule } from "../../src/approvals/outside-folders";
+import { renamedFromHomes } from "../../src/other-installs";
+import { shellGrantWatch } from "../../src/approvals/shell-grant-watch";
 import { pathsClassOnDisk } from "../../src/approvals/ordinary-paths";
 import { ruleKeyHash } from "../../src/approvals/strings";
 import { darwinTest } from "../helpers/darwin-only";
@@ -65,7 +67,8 @@ describe("the never-list, on real paths", () => {
     expect(ruleOf(join(w.disk, "work"), { ...w.deps, mountPoint: (r) => r === join(w.disk, "work") })).toBe("root-or-disk");
     expect(say("/Volumes/Work")).toContain("whole disk or volume");
     // System folders, and a folder that holds one.
-    for (const f of ["/etc/no-such-folder", "/usr/local/src/x", "/System/Library/x", "/Library/Preferences/x", "/Applications/x", "/private/etc/x", "/private/var/db/x", "/var/lib/x"]) expect([f, ruleOf(f, w.deps)]).toEqual([f, "system"]);
+    for (const f of ["/etc/no-such-folder", "/usr/local/src/x", "/var/lib/x"]) expect([f, ruleOf(f, w.deps)]).toEqual([f, "system"]);
+    for (const f of ["/System/Library/x", "/Library/Preferences/x", "/Applications/x", "/private/etc/x", "/private/var/db/x"]) expect([f, ruleOf(f, { ...w.deps, os: "macos" })]).toEqual([f, "system"]);
     for (const f of ["/lib/x", "/boot/x", "/proc/x", "/run/x", "/root/x", "/snap/x"]) expect([f, ruleOf(f, { ...w.deps, os: "linux" })]).toEqual([f, "system"]);
     expect(say("/etc/no-such-folder")).toContain("system folder");
     // Another account's home.
@@ -142,7 +145,7 @@ describe("the never-list, on real paths", () => {
     expect(["system", "not-real"]).toContain(ruleOf("/ETC/ssh", w.deps)); // /ETC is /private/etc's second name where it exists: refused either way
     expect(ruleOf("/users/someone-else/x", w.deps)).toBe("other-account");
     // The data volume's own name for the home and for /etc is a second name for a place the disk already says no to.
-    expect(ruleOf("/System/Volumes/Data/etc", w.deps)).toBe("system");
+    expect(["system", "second-path"]).toContain(ruleOf("/System/Volumes/Data/etc", w.deps));
     // The unicode form of a name is the same name.
     mkdirSync(join(w.disk, "café"), { recursive: true });
     mkdirSync(join(w.disk, "café", "x"), { recursive: true });
@@ -348,25 +351,28 @@ describe("a grant is looked at again at every draw", () => {
     for (const f of [a, b, c]) grants.grantFolder("s1", "luna", f, false);
     expect(grants.folders("s1", "luna")).toEqual([a, b, c]);
     mkdirSync(join(a, "src", "deep"), { recursive: true });
-    held.push(join(a, "src", "deep")); // a folder of programs now on the PATH inside it, not at its top: the folder is still given, with that folder held
-    expect(grants.folders("s1", "luna")).toContain(a);
+    held.push(join(a, "src", "deep")); // a folder of programs now on the PATH anywhere inside it: the folder is no longer given (a rename above it could un-hold it)
+    expect(grants.folders("s1", "luna")).toEqual([b, c]);
     held.push(b); // the folder itself on the PATH now
-    expect(grants.folders("s1", "luna")).toEqual([a, c]);
+    expect(grants.folders("s1", "luna")).toEqual([c]);
+    const a2 = join(w.disk, "work", "proj2");
+    mkdirSync(a2, { recursive: true });
+    grants.grantFolder("s1", "luna", a2, false);
+    expect(grants.folders("s1", "luna")).toEqual([c, a2]);
     // The sandbox draws the grants as roots with the held names under them and the PATH folder inside held.
     const fence = new MossFence({ home: w.user, mossHome: w.moss, temp: join(w.user, "tmp") });
     for (const level of ["accept-edits", "ask-risky"] as const) {
       const s = botSandboxSettings(fence.forCaller(w.ctx.caller).policy(), { mossHome: w.moss, userHome: w.user, level, ownFolders: [w.ctx.paths.scratch], grantedWrite: grants.folders("s1", "luna"), pathFolders: held, os: w.deps.os });
       const roots = s.filesystem?.allowWrite ?? [];
-      expect([level, roots.includes(a), roots.includes(c)]).toEqual([level, true, true]);
+      expect([level, roots.includes(a2), roots.includes(c)]).toEqual([level, true, true]);
       const denies = s.filesystem?.denyWrite ?? [];
-      expect(rootCovered(join(a, "x", ".git", "hooks", "pre-commit"), denies, w.deps.os)).toBe(true);
-      expect(rootCovered(join(a, ".vscode", "tasks.json"), denies, w.deps.os)).toBe(true);
-      expect(rootCovered(join(a, "src", "deep", "tool"), denies, w.deps.os)).toBe(true); // the PATH folder inside it
-      expect(rootCovered(join(a, "notes.txt"), denies, w.deps.os)).toBe(false);
+      expect(rootCovered(join(a2, "x", ".git", "hooks", "pre-commit"), denies, w.deps.os)).toBe(true);
+      expect(rootCovered(join(a2, ".vscode", "tasks.json"), denies, w.deps.os)).toBe(true);
+      expect(rootCovered(join(a2, "notes.txt"), denies, w.deps.os)).toBe(false);
       expect(rootCovered(join(c, "notes.txt"), denies, w.deps.os)).toBe(false);
       expect(rootCovered(join(w.user, ".ssh", "id"), denies, w.deps.os)).toBe(true);
     }
-    rmSync(a, { recursive: true, force: true });
+    rmSync(a2, { recursive: true, force: true });
     expect(grants.folders("s1", "luna")).toEqual([c]);
   });
 });
@@ -385,5 +391,212 @@ describe("taking a shell folder back", () => {
     expect(grants.folders("s1", "luna")).toEqual([]);
     expect(forgot.map(([, b]) => b)).toEqual(["nova", "luna"]);
     expect(forgot[1]![0]).toBe(ruleKeyHash(`access:write(${folder})`));
+  });
+});
+
+const idOf = (p: string): string | undefined => { try { const st = statSync(p); return `${st.dev}:${st.ino}`; } catch { return undefined; } };
+
+describe("what the first review round found", () => {
+  test("another MOSS profile's home is never given, from either profile, by path and by which folder it is", () => {
+    for (const [own, other] of [[".moss", ".moss-dev"], [".moss-dev", ".moss"]] as const) {
+      const w = world();
+      const mine = join(w.user, own), theirs = join(w.user, other);
+      mkdirSync(join(mine, "scratch"), { recursive: true });
+      mkdirSync(join(theirs, "sdk"), { recursive: true });
+      const deps: OutsideDeps = { ...w.deps, mossHome: mine };
+      expect([own, ruleOf(theirs, deps)]).toEqual([own, "moss-home"]);
+      expect([own, ruleOf(join(theirs, "sdk"), deps)]).toEqual([own, "moss-home"]);
+      expect([own, ruleOf(join(mine, "scratch"), deps)]).toEqual([own, "moss-home"]);
+      // By which folder it really is: another path into it (a bind mount, a share) is the same home.
+      const alias = join(w.disk, "work", "dev-alias");
+      mkdirSync(join(alias, "sdk"), { recursive: true });
+      const identityOf = (p: string) => (p === alias || p === join(alias, "sdk") ? idOf(p === alias ? theirs : join(theirs, "sdk")) : idOf(p));
+      expect([own, ruleOf(join(alias, "sdk"), { ...deps, identityOf })]).toEqual([own, "second-path"]);
+      expect([own, ruleOf(alias, { ...deps, identityOf })]).toEqual([own, "second-path"]);
+    }
+    // The homes MOSS was renamed from, and a home another engine recorded since boot (anywhere), are refused too.
+    const w = world();
+    const renamedFrom = renamedFromHomes(w.user)[0]!;
+    mkdirSync(join(renamedFrom, "x"), { recursive: true });
+    expect(ruleOf(join(renamedFrom, "x"), w.deps)).not.toBe("ok");
+    const recorded = join(w.base, "srv", "site", "other-home");
+    mkdirSync(join(recorded, "scratch"), { recursive: true });
+    expect(ruleOf(join(recorded, "scratch"), { ...w.deps, mossHomes: () => [recorded] })).toBe("moss-home");
+    expect(ruleOf(join(w.base, "srv", "site"), { ...w.deps, mossHomes: () => [recorded] })).toBe("moss-home");
+  });
+
+  test("another disk's homes, Library and system folders are refused as this computer's are (read from that disk's own top)", () => {
+    const w = world();
+    const top = join(w.base, "oldmac");
+    for (const d of ["Users/me/Library/LaunchAgents", "Users/me/proj", "Users/Shared/x", "Library/LaunchDaemons", "System/Library", "work/proj"]) mkdirSync(join(top, d), { recursive: true });
+    const deps = { ...w.deps, volumeRoot: () => top };
+    for (const f of ["Users/me/Library/LaunchAgents", "Users/me/proj", "Users/me"]) expect([f, ruleOf(join(top, f), deps)]).toEqual([f, "other-account"]);
+    for (const f of ["Library/LaunchDaemons", "System/Library", "Library"]) expect([f, ruleOf(join(top, f), deps)]).toEqual([f, "system"]);
+    expect(ruleOf(join(top, "Users"), deps)).toBe("other-account");
+    // What is not a home or a system folder there is a project like any other; and a disk that is no system's is not judged so.
+    expect(ruleOf(join(top, "work", "proj"), deps)).toBe("ok");
+    expect(ruleOf(join(top, "Users", "Shared", "x"), deps)).toBe("ok");
+    const plain = join(w.base, "plain");
+    mkdirSync(join(plain, "home", "x"), { recursive: true });
+    expect(ruleOf(join(plain, "home", "x"), { ...w.deps, volumeRoot: () => plain })).toBe("ok"); // one marker is a data disk with a folder named home
+    // A Linux root disk, and a Windows disk.
+    const lin = join(w.base, "oldlinux");
+    for (const d of ["etc/x", "home/me/.config/autostart", "usr/bin", "srv/site"]) mkdirSync(join(lin, d), { recursive: true });
+    const ld = { ...w.deps, os: "linux" as const, volumeRoot: () => lin };
+    expect(ruleOf(join(lin, "home", "me", ".config", "autostart"), ld)).toBe("other-account");
+    expect(ruleOf(join(lin, "etc", "x"), ld)).toBe("system");
+    expect(ruleOf(join(lin, "srv", "site"), ld)).toBe("ok");
+    const win = join(w.base, "windisk");
+    for (const d of ["Windows/System32", "Users/me/AppData", "Program Files/x", "data/proj"]) mkdirSync(join(win, d), { recursive: true });
+    const wd = { ...w.deps, volumeRoot: () => win };
+    expect(ruleOf(join(win, "Users", "me", "AppData"), wd)).toBe("other-account");
+    expect(ruleOf(join(win, "Windows", "System32"), wd)).toBe("system");
+    expect(ruleOf(join(win, "data", "proj"), wd)).toBe("ok");
+    // This computer's own folders on a disk whose top is not a system's are judged as before, and the real disk read never refuses a plain project.
+    expect(ruleOf(join(w.disk, "work", "proj"), w.deps)).toBe("ok");
+  });
+
+  test("a second mount of the home, or of a never-given place, is refused by the folder's device and inode", () => {
+    const w = world();
+    const alias = join(w.disk, "work", "home-alias");
+    mkdirSync(join(alias, "proj"), { recursive: true });
+    mkdirSync(join(alias, ".config", "autostart"), { recursive: true });
+    const aliasOf = new Map<string, string>([[alias, w.user], [join(alias, "proj"), join(w.user, "Documents")], [join(alias, ".config"), join(w.user, ".config")]]);
+    const identityOf = (p: string) => idOf(aliasOf.get(p) ?? p);
+    const deps = { ...w.deps, identityOf };
+    for (const f of [alias, join(alias, "proj"), join(alias, ".config")]) expect([f, ruleOf(f, deps)]).toEqual([f, "second-path"]);
+    // A folder below the alias, whose own identity is nothing known, is refused by the way up to it.
+    mkdirSync(join(alias, ".config", "autostart", "deep"), { recursive: true });
+    expect(ruleOf(join(alias, ".config", "autostart", "deep"), deps)).toBe("second-path");
+    // The same folders reached by their own paths are judged as before: the home's ordinary dot-folder is still given, the alias of it is not.
+    expect(ruleOf(join(w.user, ".proj"), deps)).toBe("ok");
+    // A second way into a PATH folder and into the system's.
+    const toBin = join(w.disk, "work", "bin-alias");
+    mkdirSync(toBin, { recursive: true });
+    expect(ruleOf(toBin, { ...w.deps, identityOf: (p) => (p === toBin ? idOf(join(w.disk, "bin")) : idOf(p)) })).toBe("second-path");
+    const toEtc = join(w.disk, "work", "etc-alias");
+    mkdirSync(toEtc, { recursive: true });
+    expect(ruleOf(toEtc, { ...w.deps, identityOf: (p) => (p === toEtc ? idOf("/etc") : idOf(p)) })).toBe("second-path");
+    // On macOS the data volume's own name for a place is a firmlink: another way into it.
+    if (w.deps.os === "macos" && existsSync("/System/Volumes/Data/Users")) expect(["system", "second-path", "not-real"]).toContain(ruleOf(`/System/Volumes/Data${realpathSync(w.user)}`, w.deps));
+  });
+
+  test("a network share is given only on a card, at every level, and the card says other computers may run files from it", async () => {
+    const w = world();
+    const folder = join(w.disk, "work", "proj");
+    const deps = { ...w.deps, networkShare: () => true };
+    const v = outsideFolderVerdict(folder, deps);
+    expect(v).toMatchObject({ ok: true, card: { rules: ["network-share"] } });
+    expect(v.ok && v.card?.say).toContain("other computers may run files from it");
+    for (const level of ["automatic", "accept-edits", "ask-risky"] as const) {
+      const a = access(w, level, { extra: { disk: { mountPoint: () => false, foldsCase: () => false, networkShare: () => true } } });
+      const yes = a.answer("approve");
+      const r = await a.tool.run({ folder, why: "serve the scripts" });
+      await yes;
+      expect([level, a.cards.length]).toEqual([level, 1]);
+      const risk = a.cards[0]!.fields.risk;
+      expect(risk?.type === "text" ? risk.text : "").toContain("other computers may run files from it");
+      expect(r).toMatchObject({ isError: false });
+      // A card's yes is the person's: it counts at any level, and is no "auto" grant.
+      expect(a.grants.list("luna")).toEqual([{ folder, how: "card", session: "s1" }]);
+      expect(a.records).toEqual([]);
+    }
+    // A no is a no.
+    const a = access(w, "automatic", { extra: { disk: { mountPoint: () => false, foldsCase: () => false, networkShare: () => true } } });
+    const no = a.answer("deny");
+    expect(await a.tool.run({ folder, why: "x" })).toMatchObject({ isError: true });
+    await no;
+    expect(a.grants.folders("s1", "luna", "automatic")).toEqual([]);
+    // The mount table's own words.
+    const linux = parseMounts("linux", [
+      "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw",
+      "40 22 0:35 / /mnt/team\\040share rw,relatime shared:9 - nfs4 server:/export rw,vers=4.2",
+      "41 22 0:36 / /mnt/local rw - ext4 /dev/sdb1 rw",
+      "42 22 0:37 / /mnt/sshfs rw - fuse.sshfs me@host:/ rw",
+    ].join("\n"));
+    expect(onNetworkMount("/mnt/team share/scripts", linux)).toBe(true);
+    expect(onNetworkMount("/mnt/sshfs/x", linux)).toBe(true);
+    expect(onNetworkMount("/mnt/local/x", linux)).toBe(false);
+    expect(onNetworkMount("/srv/x", linux)).toBe(false);
+    const mac = parseMounts("macos", ["/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)", "//me@nas._smb._tcp.local/TeamShare on /Volumes/TeamShare (smbfs, nodev, nosuid, mounted by me)", "/dev/disk5s1 on /Volumes/Work (apfs, local, journaled)", "nas:/export on /Volumes/export (nfs, nodev, nosuid)"].join("\n"));
+    expect(onNetworkMount("/Volumes/TeamShare/scripts", mac)).toBe(true);
+    expect(onNetworkMount("/Volumes/export/x", mac)).toBe(true);
+    expect(onNetworkMount("/Volumes/Work/proj", mac)).toBe(false);
+  });
+
+  test("a folder too large to look through is given only on a card, at every level, and the card says so", async () => {
+    const w = world();
+    const big = join(w.base, "srv", "big");
+    mkdirSync(big, { recursive: true });
+    for (let i = 0; i < 6_100; i++) writeFileSync(join(big, `f${i}`), "");
+    // The sandbox's own look (its budget) is cut short by it.
+    const v = outsideFolderVerdict(big, w.deps);
+    expect(v).toMatchObject({ ok: true, card: { rules: ["scan-cut"] } });
+    expect(v.ok && v.card?.say).toContain("too large for MOSS to check fully");
+    // A small folder is still given with no card at automatic.
+    expect(outsideFolderVerdict(join(w.disk, "work", "proj"), w.deps)).toEqual({ ok: true });
+    for (const level of ["automatic", "accept-edits"] as const) {
+      const a = access(w, level);
+      const yes = a.answer("approve");
+      const r = await a.tool.run({ folder: big, why: "tidy it" });
+      await yes;
+      expect([level, a.cards.length, r.isError]).toEqual([level, 1, false]);
+      const risk = a.cards[0]!.fields.risk;
+      expect(risk?.type === "text" ? risk.text : "").toContain("too large for MOSS to check fully");
+      expect(a.grants.list("luna")[0]?.how).toBe("card");
+    }
+    // A kept grant is looked at again without the scan (it was answered when the card was).
+    expect(outsideFolderVerdict(big, { ...w.deps, recheck: true })).toEqual({ ok: true });
+  });
+
+  test("a folder holding a PATH folder anywhere inside it is refused: a rename above it could un-hold it on Linux", () => {
+    const w = world();
+    const x = join(w.base, "srv", "opt-x");
+    mkdirSync(join(x, "a", "bin"), { recursive: true });
+    const held = [...w.held, join(x, "a", "bin")];
+    const deps = { ...w.deps, os: "linux" as const, heldFolders: () => held };
+    for (const f of [x, join(x, "a"), join(x, "a", "bin")]) expect([f, ruleOf(f, deps)]).toEqual([f, "path-folder"]);
+    // A sibling that holds none is given.
+    mkdirSync(join(x, "other"), { recursive: true });
+    expect(ruleOf(join(x, "other"), deps)).toBe("ok");
+  });
+
+  test("the person is told once per turn, naming the folders that turn added; a level that goes down ends the grant at the next command", () => {
+    const w = world();
+    const grants = new SandboxGrants({ isOrdinary: () => false, isOutside: (f) => outsideFolderVerdict(f, w.deps).ok });
+    let level: Level | undefined = "automatic";
+    const notices: { kind: string; text: string; where: { bot: string } }[] = [];
+    const watch = shellGrantWatch({ grants, levelOf: () => level, notice: (n) => notices.push(n) });
+    const a = join(w.disk, "work", "proj"), b = join(w.base, "srv", "site");
+    watch.drawn(w.ctx);
+    expect(watch.lapsed(w.ctx)).toEqual([]);
+    for (const f of [a, b]) { grants.grantFolder("s1", "luna", f, false, "auto"); watch.granted(w.ctx, f); }
+    watch.drawn(w.ctx); // the runtime opened again under the wider sandbox
+    expect(notices).toEqual([]); // told at the turn's end, not per folder
+    watch.turnEnded(w.ctx);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ kind: "shell-folders-given", where: { bot: "luna" } });
+    expect(notices[0]!.text).toContain(a);
+    expect(notices[0]!.text).toContain(b);
+    expect(notices[0]!.text).toContain("no card");
+    expect(notices[0]!.text).toContain("fully automatic");
+    watch.turnEnded(w.ctx); // a turn that added none says nothing
+    expect(notices).toHaveLength(1);
+    // The level goes down in the middle of a turn: both folders lapse for the next command, at once.
+    expect(watch.lapsed(w.ctx)).toEqual([]);
+    level = "accept-edits";
+    expect(watch.lapsed(w.ctx).sort()).toEqual([a, b].sort());
+    // The runtime opens again under the narrower sandbox: nothing is left to lapse.
+    watch.drawn(w.ctx);
+    expect(watch.lapsed(w.ctx)).toEqual([]);
+    // A revoke lapses it too; a card's grant (the person's yes) never does.
+    level = "automatic";
+    watch.drawn(w.ctx);
+    grants.grantFolder("s1", "luna", join(w.disk, "work", "proj", "src"), false);
+    grants.revoke("luna", a);
+    expect(watch.lapsed(w.ctx)).toEqual([a].filter((f) => grants.folders("s1", "luna", level).includes(f) === false));
+    level = undefined;
+    expect(watch.lapsed(w.ctx)).toContain(b);
+    expect(watch.lapsed(w.ctx)).not.toContain(join(w.disk, "work", "proj", "src"));
   });
 });

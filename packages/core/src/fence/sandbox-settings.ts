@@ -24,7 +24,9 @@
 // runtime's ancestor fence denies creating, removing or renaming the kept folder itself (its entry, not its insides:
 // #356's review); and no `.git/hooks` (nor `<name>.git/hooks`) anywhere under a write root, as the macOS profile has.
 import { liveMounts } from "./live-mounts";
-import { mountHomeDenies, mountHomePatterns } from "./mount-homes";
+import { deniedMossHomes, mountHomeDenies, mountHomePatterns } from "./mount-homes";
+import { defaultMossHomes } from "../mount/engine-records";
+import { renamedFromHomes } from "../other-installs";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { posix, win32 } from "node:path";
@@ -302,7 +304,10 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
     // NuGet's lowercase user-config spellings, a file of their own on Linux only (contracts/fence.ts).
     ...(os === "linux" ? NUGET_LOWERCASE_SPELLINGS.map((rel) => posix.join(o.userHome, ...rel.split("/"))) : [])];
   // What's held under each root, under the folders only (a root that is a file holds nothing: `realNonFolder`).
-  const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [] }), ...secrets];
+  // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
+  // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
+  const otherMossHomes = [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomes(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && drawable(h));
+  const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [] }), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
   // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
@@ -529,7 +534,7 @@ function linkChain(start: string, f: { p: typeof posix; lstat: (x: string) => { 
 }
 
 /** How many folders the look for repositories' configs walks under all the roots together, each time it runs. */
-const SCAN_BUDGET = 6_000;
+export const SCAN_BUDGET = 6_000;
 /** How long a look is kept: the sandbox is drawn at each turn's start, and a file tool's call during a background
  *  command reads the roots again. */
 const SCAN_TTL_MS = 10_000;
