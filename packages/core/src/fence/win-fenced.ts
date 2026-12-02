@@ -1068,6 +1068,13 @@ export function strayRoots(granted: Iterable<string>, denyRead: readonly string[
   const same = (a: string, b: string) => win32.normalize(a).toUpperCase() === win32.normalize(b).toUpperCase();
   return [...granted].filter((g) => !own.some((o) => winUnder(g, o)) && !denyRead.some((d) => same(d, g)) && denyRead.some((d) => winUnder(g, d)));
 }
+/** The roots this process granted that lie strictly under a place the person's rules hold (`held`: what exists of them now) without being denied by name
+ *  there, and that are not the command's own roots or read grants (`own`; those are `personRootsUnder`'s): each gets a read deny of its own for the
+ *  command, since the root's own allow would beat the deny it inherits, whoever's folder it lies in. */
+export function strayRootsUnder(granted: Iterable<string>, held: readonly string[], own: readonly string[]): string[] {
+  const same = (a: string, b: string) => win32.normalize(a).toUpperCase() === win32.normalize(b).toUpperCase();
+  return [...granted].filter((g) => !own.some((o) => same(o, g)) && !held.some((d) => same(d, g)) && held.some((d) => winUnder(g, d)));
+}
 /** The command's own roots and read grants that lie at or under a place the person's rules deny (`held`: what exists of them
  *  now): each is denied by name for the command and left out of its grant's exceptions, so a grant never re-opens a rule. */
 export function personRootsUnder(held: readonly string[], own: readonly string[]): string[] {
@@ -2054,8 +2061,12 @@ export function winFencedSpawner(o: {
         const own = uniq([...plan.writeRoots, ...plan.readGrants]);
         // The person's pattern matches that exist now count as literal denies here too: another session's root still granted under one (rule
         // `Read(**/secrets)` with `C:\\proj\\secrets\\gen` another command's root) carries an explicit allow that beats the deny it inherits.
-        const literalDenies = uniq([...plan.denyRead.filter((d) => !GLOB.test(d)), ...personHeld]);
-        const stray = strayRoots(grantedRoots.values(), literalDenies, own);
+        const planLiteral = plan.denyRead.filter((d) => !GLOB.test(d));
+        const literalDenies = uniq([...planLiteral, ...personHeld]);
+        // The person's places are denied to every root another command was granted under them, also one inside this command's OWN folders (a project
+        // folder that holds another session's root): the fence's own denies leave a folder under an own root open (the command may read it), a rule of
+        // the person's does not (`strayRootsUnder`).
+        const stray = uniq([...strayRoots(grantedRoots.values(), planLiteral, own), ...strayRootsUnder(grantedRoots.values(), personHeld, own)]);
         // Only what is granted opens anything: the roots that exist (a missing one isn't granted) and the read grants.
         flight = { caller: callerKey(r.who.caller), opens: uniq([...roots, ...plan.readGrants]), denyRead: [...literalDenies, ...stray], roots };
         const waitUntil = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
