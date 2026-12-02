@@ -137,8 +137,9 @@ describe("the engine's mounts", () => {
     expect(seen.length).toBeGreaterThan(0);
   });
 
-  test("the guard with an older MOSS running: no live folder, the reason in the bot's unavailable line; once it closes, the next command mounts", async () => {
-    if (process.platform === "win32") return;
+  // macOS only: the guard reads the profile this computer draws (a Linux runner draws no macOS read denies, so the
+  // guard refuses there on the profile before it looks for an older MOSS); session mounts are macOS's form.
+  darwinTest("the guard with an older MOSS running: no live folder, the reason in the bot's unavailable line; once it closes, the next command mounts", async () => {
     const root = mkdtempSync(join(tmpdir(), "em-"));
     dirs.push(root);
     const ours = realpathSync(root), other = join(root, "b");
