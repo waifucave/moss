@@ -44,6 +44,8 @@ describe("the person's Read deny rules in the Windows shell: the mapping", () =>
     const capped = personReadRulesFromRules(["Read(x)"], opts, mapper(many));
     expect(capped.paths.length).toBe(MAX_PERSON_READ_DENIES);
     expect(capped.unmapped.length).toBe(5);
+    expect(capped.unmapped.every((u) => u.why === "too-many")).toBe(true);
+    expect(personReadRulesNotice(capped, new Set())!.text).toContain("only the first 200 denies are held");
   });
 
   test("the notice says what is held and what is not, once for one set of rules", () => {

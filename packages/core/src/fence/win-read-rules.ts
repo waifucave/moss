@@ -17,7 +17,7 @@ import { win32 } from "node:path";
 import { ruleSandboxPathsFor, type RuleSandboxPaths } from "@waifucave/clover-agent-runtime/sandbox";
 
 /** Why a rule is not a deny in this shell: the runtime's reasons (`RuleUnmappedWhy`) and one of ours. */
-export type PersonRuleWhy = "no-path" | "unresolvable-anchor" | "tool-not-mapped" | "ask" | "not-a-windows-path";
+export type PersonRuleWhy = "no-path" | "unresolvable-anchor" | "tool-not-mapped" | "ask" | "not-a-windows-path" | "too-many";
 
 export interface PersonReadRules {
   /** Denies that name one place (a folder or a file). */
@@ -61,7 +61,7 @@ export function personReadRulesFromRules(
     const k = win32.normalize(d).toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
-    if (paths.length + patterns.length >= MAX_PERSON_READ_DENIES) { unmapped.push({ rule: d, why: "not-a-windows-path" }); continue; }
+    if (paths.length + patterns.length >= MAX_PERSON_READ_DENIES) { unmapped.push({ rule: d, why: "too-many" }); continue; }
     (GLOB.test(d) ? patterns : paths).push(win32.normalize(d));
   }
   return { paths, patterns, unmapped };
@@ -82,6 +82,7 @@ export function personReadRulesNotice(r: PersonReadRules, told: Set<string>): { 
     "tool-not-mapped": "it is not a Read deny",
     "ask": "it asks and denies nothing",
     "not-a-windows-path": "it is not a Windows path",
+    "too-many": `only the first ${MAX_PERSON_READ_DENIES} denies are held in one command`,
   };
   const parts = [`Your Read deny rules hold in a coding session's shell on this computer: ${r.paths.length} place(s) and ${r.patterns.length} pattern(s).`];
   if (r.patterns.length > 0) parts.push("A pattern covers the files that exist when a command starts; a file a command makes later is not held until the next command.");
