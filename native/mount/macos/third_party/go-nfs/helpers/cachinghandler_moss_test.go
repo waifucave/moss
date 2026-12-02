@@ -1,4 +1,4 @@
-// Clover's tests for its change to the caching handler (spikes/s6-mounts/native/third_party/README.md).
+// MOSS's tests for its change to the caching handler (native/mount/macos/third_party/README.md).
 package helpers
 
 import (

@@ -5,7 +5,7 @@
 [github.com/willscott/go-nfs](https://github.com/willscott/go-nfs) at v0.0.4, Apache-2.0 (its
 `LICENSE` is kept beside it), without its examples and tests. `go.mod` replaces the module with
 this copy. Five files are changed, each marked at its top, and `helpers/` has one test file of
-ours (`cachinghandler_clover_test.go`):
+ours (`cachinghandler_moss_test.go`):
 
 * `conn.go`: an error from a computer that is offline (EHOSTDOWN, EHOSTUNREACH, ETIMEDOUT)
   answers NFS3ERR_IO, whatever status the handler chose. Unpatched, a read in flight reported
@@ -19,14 +19,16 @@ ours (`cachinghandler_clover_test.go`):
   (`results/macos2?-nfs-failfast-concurrent-writes.json`). A queue of their own, with the loop
   reading on, was tried for review S5 and did the same (18–29 s), so a lookup can still wait
   behind one write. Third, every NFS procedure served is counted, with the time spent on it
-  (`Calls`, `CallNanos`; clover-nfs's status endpoint reports them per workload).
+  (`Calls`, `CallNanos`; the S6 spike's NFS server reported them per workload on its status
+  endpoint).
 * `helpers/cachinghandler.go`: `FromHandle` walked every live handle on every call to keep the
   handle's ancestors recent in the LRU, which every NFS procedure pays: 2.3 µs with 100 handles,
   112 µs with 4,000, 5.1 ms with 100,000 (review B1). It now looks each ancestor up through the
   reverse map instead: about 0.3 µs at any size (`TestFromHandleCostIsFlat`).
 * `mount.go`: a refused MOUNT answers without a root handle. Upstream built the handle for any
-  status and crashed on the nil file system a refusing handler returns (clover-nfs refuses every
-  MOUNT but the first with its one-time export path: `nfsloop/gate.go`).
+  status and crashed on the nil file system a refusing handler returns (the S6 spike's NFS server
+  refused every MOUNT but the first with its one-time export path; moss-mount does the same:
+  `handler.go`).
 * `nfs_onlookup.go`: a lookup answers NFS3ERR_NOENT only when the name is really missing.
 * `nfs_onread.go`: a read that comes back shorter than the size the client was given answers
   NFS3ERR_IO instead of a short read. Unpatched, macOS's NFS client padded such a read with

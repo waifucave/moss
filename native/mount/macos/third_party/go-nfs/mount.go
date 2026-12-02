@@ -1,4 +1,4 @@
-// Modified for Clover's spike S6 (spikes/s6-mounts/native/third_party/README.md): a refused MOUNT answers
+// Modified for MOSS, first in its spike S6 (native/mount/macos/third_party/README.md): a refused MOUNT answers
 // without a root handle.
 package nfs
 
@@ -41,7 +41,7 @@ func onMount(ctx context.Context, w *response, userHandle Handler) error {
 		return err
 	}
 
-	// Clover: a refused MOUNT has no file system to hand out; upstream made a handle for it
+	// MOSS: a refused MOUNT has no file system to hand out; upstream made a handle for it
 	// anyway and crashed on the nil file system.
 	if status == MountStatusOk {
 		_ = xdr.Write(writer, userHandle.ToHandle(handle, []string{}))

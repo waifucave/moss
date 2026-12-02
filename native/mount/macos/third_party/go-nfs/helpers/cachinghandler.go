@@ -1,4 +1,4 @@
-// Modified for Clover's spike S6 (spikes/s6-mounts/native/third_party/README.md): FromHandle keeps a
+// Modified for MOSS, first in its spike S6 (native/mount/macos/third_party/README.md): FromHandle keeps a
 // handle's ancestors recent by looking each one up, instead of walking every live handle.
 package helpers
 
@@ -87,7 +87,7 @@ func (c *CachingHandler) FromHandle(fh []byte) (billy.Filesystem, []string, erro
 	}
 
 	if f, ok := c.activeHandles.Get(id); ok {
-		// Clover: keep the handle's ancestors recent, so the LRU never evicts a folder before
+		// MOSS: keep the handle's ancestors recent, so the LRU never evicts a folder before
 		// what is inside it. Upstream did that by walking every live handle on every call
 		// (Keys() copies them all): 112 µs with 4,000 handles live, 5.1 ms with 100,000, on
 		// every GETATTR, LOOKUP, ACCESS, READ and WRITE. Each ancestor is one map lookup.

@@ -1,4 +1,4 @@
-// Modified for Clover's spike S6 (spikes/s6-mounts/native/third_party/README.md): a lookup that fails for any
+// Modified for MOSS, first in its spike S6 (native/mount/macos/third_party/README.md): a lookup that fails for any
 // reason but a missing name answers NFS3ERR_IO, not NFS3ERR_NOENT or NFS3ERR_NOTDIR.
 package nfs
 

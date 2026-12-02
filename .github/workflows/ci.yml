@@ -600,14 +600,22 @@ jobs:
           # fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).
           bash scripts/ci/apt-retry.sh install -y -qq --download-only "./$code" "./$moss"
           sudo apt-get install -y -qq "./$code" "./$moss"
+          # The safeguard, shown: GitHub's runner leaves /opt writable by everyone (mode 777), which no packaged system
+          # has. On such a machine the launcher is root's but not in effect (anyone could swap the folder above it), so
+          # the path check refuses it, as the agent runtime's requireRootOwnedStages refuses the stage: the person is
+          # simply not offered live folders of other computers there.
+          if [ "$(stat -c '%a' /opt)" = 777 ]; then
+            ! bash native/mount/ci/root-path.sh /opt/moss-code/resources/daemon/moss-mount || { echo "::error::a launcher under a world-writable /opt was taken as root's"; exit 1; }
+            # The runner's own oddity, put right before the real check: /opt as a real system has it.
+            sudo chmod 755 /opt
+          fi
           for root in /opt/moss-code /opt/moss; do
             test -x $root/resources/daemon/moss-link
             test "$(cat $root/resources/daemon/install.json)" = '{"kind":"package"}'
             # The mount launcher: root's, 0755, and its AppArmor entry names exactly that path.
             test "$(stat -c '%a %U %G' $root/resources/daemon/moss-mount)" = "755 root root"
             # Every folder up its real path root's and writable by no one else (the runtime's requireRootOwnedStages).
-            d=$(dirname "$(readlink -f $root/resources/daemon/moss-mount)")
-            while :; do s=$(stat -c '%U %a' "$d"); echo "mount path: $d $s"; { [ "${s%% *}" = root ] && [ $(( 0${s##* } & 022 )) = 0 ]; } || { echo "::error::$d is not root's alone ($s)"; exit 1; }; [ "$d" = / ] && break; d=$(dirname "$d"); done
+            bash native/mount/ci/root-path.sh $root/resources/daemon/moss-mount || { echo "::error::the launcher's path is not root's alone"; exit 1; }
           done
           grep -q 'profile moss-code-mount /opt/moss-code/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-code
           grep -q 'profile moss-app-mount /opt/moss/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-app

@@ -1,4 +1,4 @@
-// Modified for Clover's spike S6 (spikes/s6-mounts/native/third_party/README.md): a read that comes back
+// Modified for MOSS, first in its spike S6 (native/mount/macos/third_party/README.md): a read that comes back
 // shorter than the size the client was given answers NFS3ERR_IO, never a short read.
 package nfs
 
@@ -82,7 +82,7 @@ func onRead(ctx context.Context, w *response, userHandle Handler) error {
 	// A read that came back shorter than the size the client was given means the file shrank
 	// since the stat above. macOS's NFS client pads such a reply with zeros up to the size it
 	// holds, even when the reply's attributes carry the new one (S6 CI), so it must never see a
-	// short read inside the file: answer EIO instead, as Clover's FSKit module does (report §2).
+	// short read inside the file: answer EIO instead, as the S6 spike's FSKit module did (report §2).
 	// The file system has dropped its cached size, so the client's next GETATTR gets the new one.
 	if uint32(cnt) < obj.Count {
 		return &NFSStatusError{NFSStatusIO, fmt.Errorf("%s shrank under the read: %d of %d bytes", fullPath, cnt, obj.Count)}
