@@ -135,6 +135,11 @@ if [ -n "$RDEV" ]; then
   say ram.newfs_hfs "rc=$(to 30 newfs_hfs -v ramvol "$RDEV" >"$W/ram.out" 2>&1; echo $?) out=[$(head -c 140 "$W/ram.out" | tr '\n' ' ')]"
   say ram.diskutil-erase "rc=$(to 60 diskutil eraseVolume HFS+ ramvol "$RDEV" >"$W/ram.out" 2>&1; echo $?) out=[$(head -c 160 "$W/ram.out" | tr '\n' ' ')]"
   mkdir -p "$W/rammp"; say ram.mount "rc=$(to 30 mount -t hfs -o nobrowse "$RDEV" "$W/rammp" >"$W/ram.out" 2>&1; echo $?) out=[$(head -c 140 "$W/ram.out" | tr '\n' ' ')]"
+  say ram.where-erase-mounted "[$(mount | grep "^${RDEV}s" | head -2 | sed 's/^[^ ]* on //' | tr '\n' '|')]"
+  say ram.unmount "rc=$(to 30 diskutil unmount "${RDEV}s1" >"$W/ram.out" 2>&1; echo $?) out=[$(head -c 100 "$W/ram.out" | tr '\n' ' ')]"
+  say ram.mount-at-chosen "diskutil mount -mountPoint: rc=$(to 30 diskutil mount -mountPoint "$W/rammp" "${RDEV}s1" >"$W/ram.out" 2>&1; echo $?) out=[$(head -c 120 "$W/ram.out" | tr '\n' ' ')] mounted-there=$(mounted "$W/rammp") flags=[$(mount | grep " on $W/rammp (" | sed 's/^[^ ]* on [^ ]* //')]"
+  say ram.socket "$(to 20 python3 "$HERE/sock.py" roundtrip "$W/rammp/s.sock" 2>&1 | head -c 100)"
+  say ram.sandbox-detach "sandboxed umount -f: rc=$(sb /sbin/umount -f "$W/rammp" >/dev/null 2>&1; echo $?) still-mounted=$(mounted "$W/rammp") (profile roots were the volume's folder: see sandbox rows)"
   if sudo -n true 2>/dev/null; then
     say WITHSUDO.ram.newfs_hfs "rc=$(to 30 sudo -n newfs_hfs -v ramvol "$RDEV" >"$W/ram.out" 2>&1; echo $?) (the product has no root: this only says what root would have bought)"
   fi
@@ -144,10 +149,20 @@ fi
 # ---------------------------------------------------------------- 8. AFTER A CRASH: the attaching process killed hard; a later process finds the image from facts a bot cannot write
 rm -rf "$W/crash"; mkdir -p "$W/crash"; CIMG="$ENGINE/crash.sparseimage"; CMP="$W/crash/mp"; mkdir -p "$CMP"; chmod 700 "$CMP"
 to 60 hdiutil create -quiet -size 8m -type SPARSE -fs HFS+ -volname crash "$CIMG" >/dev/null 2>&1
-( hdiutil attach -nobrowse -owners on -mountpoint "$CMP" "$CIMG" >/dev/null 2>&1 & ATT=$!; kill -9 $ATT 2>/dev/null; wait $ATT 2>/dev/null )
-sleep 3
-say crash.state "attaching process killed with -9 right after it started: image attached now=$(mounted "$CMP") (1 = it survived or finished attaching)"
+# (a) the attaching process (a shell that ran hdiutil attach and stays alive) killed with -9 once the image is attached
+bash -c 'hdiutil attach -nobrowse -owners on -mountpoint "$1" "$2" >/dev/null 2>&1; sleep 300' x "$CMP" "$CIMG" & ATT=$!
+for _ in $(seq 1 100); do [ "$(mounted "$CMP")" = "1" ] && break; sleep 0.2; done
+say crash.a.before-kill "attached=$(mounted "$CMP")"
+kill -9 $ATT 2>/dev/null; wait $ATT 2>/dev/null; sleep 3
+say crash.a.after-kill "the attaching shell killed with -9: image still attached=$(mounted "$CMP") (1 = it stays attached and nothing detaches it)"
+# (b) hdiutil itself killed with -9 a tenth of a second after it started (mid-attach), three times
+for k in 1 2 3; do
+  [ "$(mounted "$CMP")" = "1" ] && python3 "$HERE/info.py" rule "$ENGINE" --detach >/dev/null 2>&1
+  hdiutil attach -nobrowse -owners on -mountpoint "$CMP" "$CIMG" >/dev/null 2>&1 & H=$!; sleep 0.1; kill -9 $H 2>/dev/null; wait $H 2>/dev/null; sleep 3
+  say "crash.b.$k" "hdiutil killed 0.1 s into the attach: mounted=$(mounted "$CMP") attached-images-of-the-engine-folder=$(python3 "$HERE/info.py" rule "$ENGINE" | wc -l | tr -d ' ')"
+done
 [ "$(mounted "$CMP")" = "0" ] && to 60 hdiutil attach -nobrowse -owners on -mountpoint "$CMP" "$CIMG" >/dev/null 2>&1
+say crash.attached-for-the-rest "$(mounted "$CMP")"
 say crash.hdiutil-info "$(python3 "$HERE/info.py" list | sed "s#$W#<w>#g" | tr '\n' '|')"
 say crash.rule-finds "$(python3 "$HERE/info.py" rule "$ENGINE" "$CMP" | tr '\n' ' ') (engine-only folder $ENGINE, recorded mount point $CMP)"
 say crash.rule-misses-other-folder "$(python3 "$HERE/info.py" rule "$W/elsewhere-nonexistent" "$CMP" | wc -l | tr -d ' ') devices for a folder the image is not in"
