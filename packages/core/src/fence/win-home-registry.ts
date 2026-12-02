@@ -29,7 +29,8 @@ import { homedir } from "node:os";
 import { join, win32 } from "node:path";
 import { BOT_READ_DENIED } from "../contracts/fence";
 import { ffiLib, ffiPtr, ffiWide } from "../platform/ffi";
-import { sddlOf } from "../platform/win-acl";
+import { sddlOf, sidOfAccountName } from "../platform/win-acl";
+import { installMarkerPath, parseInstallMarker } from "./win-sandbox";
 import { currentUserSid } from "../platform/win-pipe";
 
 /** `%LOCALAPPDATA%` as the shell knows it (`SHGetKnownFolderPath(FOLDERID_LocalAppData)`); null when it can't be read. */
@@ -84,11 +85,28 @@ export const mossHomeItems = (home: string): string[] => MOSS_HOME_ITEMS.map((re
  *  a migration reads), nor a file. */
 const MADE_FOLDERS: readonly string[] = ["run", "remote-reads", "credentials", "runtimes", "plugin-data", "browser", "quarantine", "cache\\runs", "cache\\plugin-builds", "sdk\\cache\\runs", "sdk\\file-history", "sdk\\image-prep", "sdk\\tasks"];
 /** The folders locked AT ONCE at a start (they hold credentials: the run folder's tokens, the credential index, the Console
- *  profile, plugins' tokens, the browsers' cookies and sign-ins); the others (caches and stores) behind it. One whose walk takes
- *  longer than `atOnceMs` has its own list set by then (icacls writes the folder's list first, then goes down): nothing new made
- *  in it inherits anything but the person, and it refuses itself; the walk of what was in it already finishes behind (until
- *  then, an item deep in it keeps what it had: the residual). */
+ *  profile, plugins' tokens, the browsers' cookies and sign-ins), each walked to the end on the start's path; the others (caches
+ *  and stores) behind it. `browser` alone is bounded (`atOnceMs`): past it its own list is set (icacls writes the folder's list
+ *  first, then goes down), so nothing new made in it inherits anything but the person and it refuses itself, and the walk of
+ *  what was in it already finishes behind. RESIDUAL until then: a file deep in it keeps what it had; the browsers' cookies and
+ *  saved sign-ins there are sealed for the person by Windows (DPAPI), so a pool account reading them gets ciphertext. */
 const AT_ONCE: readonly string[] = ["run", "credentials", "runtimes", "plugin-data", "browser"];
+const CUT_AT_ONCE: readonly string[] = ["browser"];
+/** The trustees taken off a whole tree at a folder's first lock (`/remove:g … /T`): the sandbox group, every pool account (the
+ *  install record), and the broad groups a pool account is in or matches (Users, Authenticated Users, Everyone, INTERACTIVE,
+ *  write-restricted). An explicit entry below the folder (a home copied or restored with its lists) would otherwise keep a child
+ *  readable through the traverse right; propagation rewrites only what children inherit. */
+function poolReachSids(): string[] {
+  const out = ["S-1-5-32-545", "S-1-5-11", "S-1-1-0", "S-1-5-4", "S-1-5-33"];
+  const group = sidOfAccountName("sandbox-runtime-users");
+  if (group !== null) out.push(group);
+  const owner = currentUserSid();
+  const pd = process.env.ProgramData;
+  if (owner !== null && pd !== undefined) {
+    try { for (const m of parseInstallMarker(readFileSync(installMarkerPath(pd, owner), "utf8"))?.members ?? []) if (m.principalSid !== null) out.push(m.principalSid); } catch { /* no install: none */ }
+  }
+  return out;
+}
 
 export interface HomeRegistryDeps {
   /** Runs a System32 tool (icacls) by its full path, arguments as argv: its exit code; -1 when it ran past `timeoutMs`
@@ -117,6 +135,8 @@ export interface HomeRegistryDeps {
   beforeRename?(): void;
   /** Now, for the dated name of a list moved aside. */
   now?(): Date;
+  /** The trustees a first lock takes off a folder's whole tree (`poolReachSids`); a test's stand-in. */
+  treeReach?(): readonly string[];
 }
 
 const runDisk = (argv: readonly string[], timeoutMs?: number): number => {
@@ -136,42 +156,57 @@ const runAsyncDisk = async (argv: readonly string[], timeoutMs?: number): Promis
   } catch { return 1; }
 };
 
-/** SDDL's short trustee names, as SIDs (the ones an allow entry may carry). */
+/** SDDL's short trustee names for the machine's own and the well-known groups and accounts, as SIDs (every documented alias that
+ *  isn't relative to a domain). The domain-relative ones (`DA`, `DG`, `DU`, `DC`, `DD`, `CA`, `EA`, `SA`, `PA`, `RS`, `RO`, `CN`,
+ *  `AP`, `KA`, `EK`) name a DOMAIN's groups: a pool account is a local account (srt-win puts it in BUILTIN\Users and the sandbox
+ *  group alone), never a member of one, so they are no way in. `LA` and `LG` are this machine's Administrator and Guest accounts,
+ *  neither a pool account. The integrity labels (`LW`, `ME`, `MP`, `HI`, `SI`) are never an allow's trustee. */
 const SDDL_SHORT: Readonly<Record<string, string>> = {
-  SY: "S-1-5-18", BA: "S-1-5-32-544", BU: "S-1-5-32-545", BG: "S-1-5-32-546", AU: "S-1-5-11", WD: "S-1-1-0", IU: "S-1-5-4", AN: "S-1-5-7",
-  SU: "S-1-5-6", NU: "S-1-5-2", BO: "S-1-5-32-551", PU: "S-1-5-32-547", RD: "S-1-5-32-555", OW: "S-1-3-4", CO: "S-1-3-0", CG: "S-1-3-1",
-  PS: "S-1-5-10", RC: "S-1-5-12", AC: "S-1-15-2-1", LS: "S-1-5-19", NS: "S-1-5-20",
+  AA: "S-1-5-32-579", AC: "S-1-15-2-1", AN: "S-1-5-7", AO: "S-1-5-32-548", AS: "S-1-18-1", AU: "S-1-5-11", BA: "S-1-5-32-544",
+  BG: "S-1-5-32-546", BO: "S-1-5-32-551", BU: "S-1-5-32-545", CD: "S-1-5-32-574", CG: "S-1-3-1", CO: "S-1-3-0", CY: "S-1-5-32-569",
+  ED: "S-1-5-9", ER: "S-1-5-32-573", ES: "S-1-5-32-576", HA: "S-1-5-32-578", IS: "S-1-5-32-568", IU: "S-1-5-4", LS: "S-1-5-19",
+  MU: "S-1-5-32-558", NO: "S-1-5-32-556", NS: "S-1-5-20", NU: "S-1-5-2", OW: "S-1-3-4", PO: "S-1-5-32-550", PS: "S-1-5-10",
+  PU: "S-1-5-32-547", RA: "S-1-5-32-575", RC: "S-1-5-12", RD: "S-1-5-32-555", RE: "S-1-5-32-552", RM: "S-1-5-32-580",
+  RU: "S-1-5-32-554", SO: "S-1-5-32-549", SS: "S-1-18-2", SU: "S-1-5-6", SY: "S-1-5-18", UD: "S-1-5-84-0-0-0-0-0", WD: "S-1-1-0",
+  WR: "S-1-5-33",
 };
+const NO_WAY_IN = new Set(["DA", "DG", "DU", "DC", "DD", "CA", "EA", "SA", "PA", "RS", "RO", "CN", "AP", "KA", "EK", "LA", "LG", "LW", "ME", "MP", "HI", "SI"]);
 export interface ItemListVerdict {
   /** Protected, owned by the person, SYSTEM or Administrators, with the person's full entry and no allow to anyone else that
    *  could be a pool account's way in. */
   readonly own: boolean;
-  /** The trustees (as SIDs) of the allow entries that must go: anyone but the person, SYSTEM, Administrators and a program's
-   *  own sandbox (an AppContainer, S-1-15-2-…: Chromium's on its profile). That is every way a pool account could read it:
-   *  the sandbox group, a pool account, Users, Authenticated Users, Everyone, INTERACTIVE, srt-win's capabilities (S-1-15-3-…),
-   *  and any other account besides. */
+  /** The trustees (as SIDs) of the EXPLICIT allow entries that must go: anyone but the person, SYSTEM, Administrators, a
+   *  program's own sandbox (an AppContainer, S-1-15-2-…: Chromium's on its profile) and a domain's groups. That is every way a
+   *  pool account could read it: the sandbox group, a pool account, Users, Authenticated Users, Everyone, INTERACTIVE,
+   *  write-restricted, srt-win's capabilities (S-1-15-3-…), and any other account besides. An INHERITED one is never here: the
+   *  lock's `/inheritance:r` takes it off (`/remove:g` takes only explicit ones). Administrators stay: no pool account is ever a
+   *  member (srt-win adds it to BUILTIN\Users and the sandbox group alone). */
   readonly reach: readonly string[];
+  /** Explicit allows whose trustee is an alias this can't resolve: the lock goes on, and they are said. */
+  readonly unknown: readonly string[];
 }
 /** Layer 1's reading of an item's list (owner and DACL as SDDL) for the person `sid`. Pure. */
 export function itemListVerdict(sddl: string, sid: string): ItemListVerdict {
   const me = sid.toUpperCase();
   const full = (t: string) => (SDDL_SHORT[t.toUpperCase()] ?? t).toUpperCase();
+  const unknown = new Set<string>();
   const owner = full(/(?:^|[^A-Z])O:(.+?)(?=G:|D:|S:|$)/.exec(sddl)?.[1] ?? "");
   const dacl = sddl.includes("D:") ? sddl.slice(sddl.indexOf("D:") + 2) : "";
   const isProtected = /^P/.test(dacl);
-  const kept = (t: string) => t === me || t === "S-1-5-18" || t === "S-1-5-32-544" || t === "LA" || t.startsWith("S-1-15-2-");
+  const kept = (t: string) => t === me || t === "S-1-5-18" || t === "S-1-5-32-544" || NO_WAY_IN.has(t) || t.startsWith("S-1-15-2-");
   const reach = new Set<string>();
   let mine = false, inherited = false;
   for (const m of dacl.matchAll(/\(([^)]*)\)/g)) {
     const f = m[1]!.split(";");
     if (!/^(A|OA|XA|ZA)$/.test(f[0] ?? "")) continue;
-    if ((f[1] ?? "").includes("ID")) inherited = true;
     const t = full(f[5] ?? "");
+    if ((f[1] ?? "").includes("ID")) { inherited = true; continue; }
     if (t === me && /^(FA|0x1f01ff)$/i.test(f[2] ?? "")) mine = true;
-    if (!kept(t)) reach.add(t);
+    if (kept(t)) continue;
+    if (/^S-1-[0-9-]+$/.test(t)) reach.add(t); else unknown.add(t);
   }
   const ownerOk = [me, "S-1-5-18", "S-1-5-32-544", "LA"].includes(owner);
-  return { own: isProtected && !inherited && ownerOk && mine && reach.size === 0, reach: [...reach] };
+  return { own: isProtected && !inherited && ownerOk && mine && reach.size === 0 && unknown.size === 0, reach: [...reach], unknown: [...unknown] };
 }
 const listOfDisk = (p: string): ItemListVerdict | null => {
   const sddl = sddlOf(p);
@@ -305,6 +340,9 @@ export interface ProtectReport {
   readonly manyNames: { path: string; names: number }[];
   /** Entries taken off an item before its lock: another account's or group's allow (`itemListVerdict`'s `reach`). */
   readonly removed: { path: string; sid: string }[];
+  /** Explicit allows that couldn't be taken off (icacls refused, or an alias this can't resolve): the item is locked anyway and
+   *  said, as it may still be read through them. */
+  readonly kept: { path: string; trustee: string }[];
   /** What goes on off the caller's path (`foldersInBackground`): what it couldn't set. */
   readonly folders?: Promise<string[]>;
 }
@@ -332,7 +370,9 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
   const links: string[] = [];
   const manyNames: { path: string; names: number }[] = [];
   const removed: { path: string; sid: string }[] = [];
+  const kept: { path: string; trustee: string }[] = [];
   const later: string[] = [];
+  const firstLocks: string[] = [];
   if (o.make === true) for (const rel of MADE_FOLDERS) {
     const p = join(home, ...rel.split("\\"));
     if (lstat(p) === null) { try { mkdirSync(p, { recursive: true }); } catch { /* looked at below */ } }
@@ -340,13 +380,13 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
   const lockArgs = (path: string, folder: boolean): string[] => [icaclsOf(deps), path, "/inheritance:r", "/grant:r", `*${sid}:${folder ? "(OI)(CI)F" : "F"}`, "/L"];
   const marked = (path: string): boolean => existsSync(markOf(stateDir, path));
   const mark = (path: string): void => { try { mkdirSync(join(stateDir, "locked"), { recursive: true }); writeFileSync(markOf(stateDir, path), path); } catch { /* done again next start */ } };
-  /** Takes off what may reach it (said), at once; false when one couldn't be. */
-  const strip = (path: string, v: ItemListVerdict | null): boolean => {
+  /** Takes off the explicit allows that may reach it (said); one that can't be (refused, or an unknown alias) is kept and said:
+   *  the lock goes on all the same, its `/inheritance:r` taking every inherited one. */
+  const strip = (path: string, v: ItemListVerdict | null): void => {
     for (const r of v?.reach ?? []) {
-      if (!/^S-1-[0-9-]+$/i.test(r) || run([icaclsOf(deps), path, "/remove:g", `*${r}`, "/L"]) !== 0) return false;
-      removed.push({ path, sid: r });
+      if (run([icaclsOf(deps), path, "/remove:g", `*${r}`, "/L"]) === 0) removed.push({ path, sid: r }); else kept.push({ path, trustee: r });
     }
-    return true;
+    for (const u of v?.unknown ?? []) kept.push({ path, trustee: u });
   };
   for (const path of MOSS_HOME_ITEMS.map((rel) => join(home, ...rel))) {
     const st = lstat(path);
@@ -359,20 +399,30 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
     const v = listOf(path);
     if (v?.own === true && (!folder || marked(path))) continue;
     if (sid === null) { failed.push(path); continue; }
-    if (!strip(path, v)) { failed.push(path); continue; }
+    strip(path, v);
     const rel = path.slice(home.length + 1);
     if (folder && o.foldersInBackground === true && !AT_ONCE.includes(rel)) { later.push(path); continue; }
-    const code = run(lockArgs(path, folder), o.foldersInBackground === true ? (deps.atOnceMs ?? 5_000) : undefined);
+    const code = run(lockArgs(path, folder), o.foldersInBackground === true && CUT_AT_ONCE.includes(rel) ? (deps.atOnceMs ?? 5_000) : undefined);
     if (code === -1 && folder) later.push(path); // its own list is set; the rest of its walk goes behind
     else if (code !== 0) failed.push(path);
-    else if (folder) mark(path);
+    else if (folder) firstLocks.push(path);
   }
-  if (o.foldersInBackground !== true) return { failed, links, manyNames, removed };
+  /** A folder's first lock ends with one pass over its whole tree taking off the explicit entries of `poolReachSids` (a protected
+   *  child with its OWN foreign entries for anyone else is left: the residual, said by its own lock's verdict only at the top);
+   *  then it is marked done. */
+  const treeArgs = (path: string, sids: readonly string[]): string[] => [icaclsOf(deps), path, "/remove:g", ...sids.map((x) => `*${x}`), "/T", "/C", "/L"];
+  if (o.foldersInBackground !== true) {
+    const sids = firstLocks.length > 0 ? (deps.treeReach ?? poolReachSids)() : [];
+    for (const f of firstLocks) { if (run(treeArgs(f, sids)) === 0) mark(f); else failed.push(f); }
+    return { failed, links, manyNames, removed, kept };
+  }
   const folders = (async (): Promise<string[]> => {
     const bad: string[] = [];
     const runAsync = deps.runAsync ?? runAsyncDisk;
     const budget = deps.backgroundMs ?? 600_000;
-    for (const path of later) { if ((await runAsync(lockArgs(path, true), budget)) !== 0) bad.push(path); else mark(path); }
+    const sids = firstLocks.length + later.length > 0 ? (deps.treeReach ?? poolReachSids)() : [];
+    for (const path of later) { if ((await runAsync(lockArgs(path, true), budget)) !== 0) bad.push(path); else firstLocks.push(path); }
+    for (const f of firstLocks) { if ((await runAsync(treeArgs(f, sids), budget)) === 0) mark(f); else bad.push(f); }
     // The pattern items there: one level of projects in each layout, a file at a time, those not yet so.
     for (const projects of [join(home, "projects"), join(home, "sdk", "projects")]) {
       let dirs: string[] = [];
@@ -386,13 +436,33 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
           if (st === null || !st.isFile() || sid === null) continue;
           const v = listOf(f);
           if (v?.own === true) continue;
-          if (!strip(f, v) || (await runAsync(lockArgs(f, false), budget)) !== 0) bad.push(f);
+          strip(f, v);
+          if ((await runAsync(lockArgs(f, false), budget)) !== 0) bad.push(f);
         }
       }
     }
     return bad;
   })();
-  return { failed, links, manyNames, removed, folders };
+  return { failed, links, manyNames, removed, kept, folders };
+}
+
+/** A SID's account name (`DOMAIN\name`), for the person's notice; null when it doesn't resolve. */
+export function sidNameWin(sid: string): string | null {
+  if (process.platform !== "win32") return null;
+  const a = ffiLib("home-registry-advapi", "advapi32.dll", {
+    ConvertStringSidToSidW: { args: ["ptr", "ptr"], returns: "i32" },
+    LookupAccountSidW: { args: ["ptr", "u64", "ptr", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
+  });
+  const k = ffiLib("home-registry-k32-free", "kernel32.dll", { LocalFree: { args: ["u64"], returns: "u64" } });
+  if (a === null || k === null) return null;
+  const psid = new BigUint64Array(1);
+  if ((a.ConvertStringSidToSidW!(ffiPtr(Buffer.from(`${sid}\0`, "utf16le")), ffiPtr(psid)) as number) === 0) return null;
+  try {
+    const name = Buffer.alloc(512), dom = Buffer.alloc(512), cn = new Uint32Array([256]), cd = new Uint32Array([256]), use = new Uint32Array(1);
+    if ((a.LookupAccountSidW!(null, psid[0]!, ffiPtr(name), ffiPtr(cn), ffiPtr(dom), ffiPtr(cd), ffiPtr(use)) as number) === 0) return null;
+    const n = name.toString("utf16le", 0, cn[0]! * 2), d = dom.toString("utf16le", 0, cd[0]! * 2);
+    return d === "" ? n : `${d}\\${n}`;
+  } finally { k.LocalFree!(psid[0]!); }
 }
 
 /** The items of a home that are links (`sandbox status` and the start's notice): what MOSS can't protect. */
@@ -423,7 +493,7 @@ const backgroundLocks = new Map<string, Promise<string[]>>();
 /** The start's report of a home's items, kept beside the list (the person's own folder) so a start made by a CLI command reaches
  *  the engine's notices too. */
 const reportOf = (stateDir: string, home: string): string => join(stateDir, "reports", `${createHash("sha256").update(homeKey(home)).digest("hex").slice(0, 32)}.json`);
-interface ItemsReport { links: string[]; failed: string[] }
+interface ItemsReport { links: string[]; failed: string[]; removed?: { path: string; sid: string }[]; kept?: { path: string; trustee: string }[] }
 const writeReport = (stateDir: string, home: string, r: ItemsReport): void => {
   try { mkdirSync(join(stateDir, "reports"), { recursive: true }); writeFileSync(reportOf(stateDir, home), JSON.stringify(r)); } catch { /* the log line stands */ }
 };
@@ -442,15 +512,16 @@ export function bootstrapHomeWin(home: string, step: "before" | "after", deps: H
   const r = protectHomeItemsWin(home, d, { make: true, foldersInBackground: true });
   if (r.failed.length > 0) console.error(`[moss-dir] ${r.failed.join(", ")}: couldn't be given an access list of their own (the person alone)`);
   for (const x of r.removed) console.error(`[moss-dir] ${x.path}: an entry for ${x.sid} taken off (a pool account's way in) before its lock`);
+  for (const x of r.kept) console.error(`[moss-dir] ${x.path}: an entry for ${x.trustee} couldn't be taken off; locked all the same, it may still be read through it`);
   for (const l of r.links) console.error(`[moss-dir] ${linkAdvice(l)}`);
   for (const m of r.manyNames) console.error(`[moss-dir] ${m.path} has ${m.names} names (a hard link): locked, and with it the file under its other names`);
-  writeReport(stateDir, home, { links: r.links, failed: r.failed });
+  writeReport(stateDir, home, { links: r.links, failed: r.failed, removed: r.removed, kept: r.kept });
   if (r.folders !== undefined) {
     backgroundLocks.set(home, r.folders);
     void r.folders.then((bad) => {
       if (bad.length === 0) return;
       console.error(`[moss-dir] ${bad.join(", ")}: couldn't be given an access list of their own (the person alone)`);
-      writeReport(stateDir, home, { links: r.links, failed: [...r.failed, ...bad] });
+      writeReport(stateDir, home, { links: r.links, failed: [...r.failed, ...bad], removed: r.removed, kept: r.kept });
     });
   }
 }
@@ -464,6 +535,11 @@ export async function homeItemsNoticesWin(home: string, stateDir: string = mossH
   try { saved = JSON.parse(readFileSync(reportOf(stateDir, home), "utf8")) as ItemsReport; } catch { /* none yet */ }
   const links = new Set([...homeItemLinksWin(home), ...(saved.links ?? [])].filter((p) => lstatDisk(p)?.isSymbolicLink() === true));
   for (const l of links) out.push({ kind: "home-item-link", text: linkAdvice(l), where: { file: l } });
+  for (const x of saved.removed ?? []) {
+    const name = sidNameWin(x.sid);
+    out.push({ kind: "home-item-entry-removed", text: `MOSS took an entry for ${x.sid}${name === null ? "" : ` (${name})`} off ${x.path}: it let another MOSS's bots on this computer read it. If you added it on purpose, add it again knowing that`, where: { file: x.path } });
+  }
+  for (const x of saved.kept ?? []) out.push({ kind: "home-item-entry-kept", text: `${x.path} still allows ${x.trustee}, which MOSS couldn't take off: another MOSS's bots on this computer may be able to read it. Remove that entry from its access list`, where: { file: x.path } });
   for (const f of new Set([...(saved.failed ?? []), ...background])) out.push({ kind: "home-item-open", text: `${f} couldn't be made yours alone: another MOSS's bots on this computer may be able to read it. Start MOSS again; if it stays, the folder's owner or a program holding it may be the cause`, where: { file: f } });
   return out;
 }
