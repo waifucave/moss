@@ -61,6 +61,13 @@
 //     `f_mntfromname` naming the mount id, and `f_mntonname` exactly the point's path as the engine made it; any other
 //     recorded path is no mount. Linux: the launcher's `mount.mounted` (below). The engine keeps answering "no live
 //     folder" for a session-scoped mount until the helper mounts by handle and the profiles deny (its hard guard).
+//   * What `--expect` proves: "a folder with that number on that device", never "the very folder the engine made".
+//     On Linux, ext4 gives a freed inode number straight to the next folder made, so a folder removed and made again
+//     at the same path can carry the same dev:ino (APFS doesn't reuse numbers). The rest is carried by the walk with no
+//     link followed and the owner check, the mount living in the command's own namespace, the profiles' write denies on
+//     `home/` and its points (nothing sandboxed can remove and remake them), and the engine's check before each command,
+//     which catches a rename (a renamed folder keeps its number, so whatever replaces it has another). A same-number
+//     folder can only follow a removed one, so no live mount is redirected: the mount lands at the path the engine made.
 //
 // DEADLINES (a silent link must become an error, never a frozen mount: lane FS's probe, S6):
 //   * The engine answers every request within `MOUNT_DEADLINE.engineMs` of reading it. A holder call still running then

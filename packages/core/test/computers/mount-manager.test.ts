@@ -327,13 +327,25 @@ describe("the mount manager: THE HARD GUARD (the security review's conditions 1 
   test("command scope: each command's point comes with the identities as checked before it", async () => {
     if (!POSIX) return;
     const scratch = scratchDir();
-    const { m } = make();
+    const read: string[] = [];
+    const fs: PointFs = {
+      lstat: (x) => lstatSync(x), mkdir: (x, mode) => mkdirSync(x, { mode }), readdir: (x) => readdirSync(x), realpath: (x) => realpathSync.native(x),
+      identity: (x) => { read.push(x); const st = lstatSync(x, { bigint: true }); return `${st.dev}:${st.ino}`; },
+    };
+    const { m } = make({ fs });
     m.attach("s1", scratch);
+    const onDisk = () => { const base = realpathSync.native(scratch); return [base, join(base, "home"), join(base, "home", "Studio")].map((x) => { const st = lstatSync(x, { bigint: true }); return `${st.dev}:${st.ino}`; }).join(","); };
     const [p] = await m.prepare("s1");
     expect(p!.expect).toMatch(/^\d+:\d+,\d+:\d+,\d+:\d+$/);
+    expect(p!.expect).toBe(onDisk());
     rmSync(join(scratch, "home"), { recursive: true });
-    const [q] = await m.prepare("s1"); // made again: new folders, new identities
-    expect(q!.expect).not.toBe(p!.expect);
+    read.length = 0;
+    const [q] = await m.prepare("s1"); // made again, and its identities read AFRESH from the disk
+    expect(read.length).toBeGreaterThanOrEqual(3);
+    expect(q!.expect).toBe(onDisk());
+    // A volume that gives a new folder a new number (APFS) shows a new string; ext4 may hand the freed numbers straight
+    // back, so on Linux the same string is the same truth (manager.ts `#point`: a dev:ino proves "a folder with that number").
+    if (process.platform === "darwin") expect(q!.expect).not.toBe(p!.expect);
   });
 });
 
