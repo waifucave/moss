@@ -2,6 +2,7 @@ import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
 import { engineMounts, thisComputerMountSupport } from "./mount/engine-mounts";
 import { commandSandboxHook } from "./mount/command-sandbox";
+import { otherScratchHomes, watchScratchFolders } from "./mount/scratch-homes";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
 import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
@@ -2066,10 +2067,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The plugins bots built (their install records' `provenance {by: "bot"}`), once the registry opens: a bot session whose
   // sandbox names one as a write root gets it opened in its Worker's host protection (`withWorkshopOpen`).
   let workshopFolders: () => readonly string[] = () => [];
-  const embeddedSessions = createEmbeddedSessionHost({ ...(opts.embeddedHost ?? {}), home: mossHome, log: (line) => console.error(`runtime-sdk: ${line}`), workshopFolders: () => workshopFolders(), walkStops: () => liveMounts.points() });
-  // Lane XC: a live folder made or ended, the walk stops go to every live Worker (agent runtime 0.0.98's walkStops).
-  const stopWatchingMounts = liveMounts.watch(() => { void embeddedSessions.refreshProtectedPaths?.()?.catch((err: unknown) => console.error(`[mounts] the walk stops weren't pushed: ${err instanceof Error ? err.message : String(err)}`)); });
+  // Lane XC: the walk stops: the live points, and (condition 26) every scratch folder's `home/` but the session's own.
+  const embeddedSessions = createEmbeddedSessionHost({ ...(opts.embeddedHost ?? {}), home: mossHome, log: (line) => console.error(`runtime-sdk: ${line}`), workshopFolders: () => workshopFolders(), walkStops: (roots) => [...liveMounts.points(), ...otherScratchHomes(mossHome, roots)] });
+  // A live folder made or ended, or a scratch folder made, the walk stops go to every live Worker (agent runtime 0.0.98's
+  // walkStops).
+  const pushWalkStops = () => { void embeddedSessions.refreshProtectedPaths?.()?.catch((err: unknown) => console.error(`[mounts] the walk stops weren't pushed: ${err instanceof Error ? err.message : String(err)}`)); };
+  const stopWatchingMounts = liveMounts.watch(pushWalkStops);
+  const stopWatchingScratch = watchScratchFolders(mossHome, pushWalkStops);
   void stopWatchingMounts;
+  void stopWatchingScratch;
   onEmbeddedHost(embeddedSessions);
   // The version lock, said ONCE at boot: every embedded session re-checks it at `spawnHookFor` and
   // refuses typed (`embedded_runtime_unavailable`); this line is where an operator finds out why.
