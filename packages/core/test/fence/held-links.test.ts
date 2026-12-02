@@ -679,7 +679,7 @@ describe.skipIf(!linuxBwrap)("linux: a socket bound at a held name is gone after
       const kept = existsSync(q) ? readdirSync(q).flatMap((t) => (existsSync(join(q, t, ".zshenv")) ? [t] : [])) : [];
       expect(kept.length).toBe(1);
       expect(out).toContain("moved to");
-    } else expect(out).toContain("Operation not permitted");
+    } else expect(out).toMatch(/Operation not permitted|Permission denied/); // the supervisor now refuses a socket outside the run's own folders (EACCES, with a note), before there is anything to move
     expect(existsSync(h.at(".zshenv"))).toBe(false);
   }, slow);
   test("a link made under the supervisor points where the command says, and a link whose target is a held name is refused before it exists", async () => {

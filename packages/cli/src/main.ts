@@ -3448,7 +3448,7 @@ if (import.meta.main) {
         if (os === "linux") {
           const { probeSandboxMode } = await import("@waifucave/moss-core");
           const m = probeSandboxMode();
-          console.log(`${AQUA}fence:${RESET} sandbox mode: ${m.mode === "names" ? "names (nothing is made in your home; the supervisor holds every protected name)" : "placeholders (the older mode: empty folders and files are made first)"}: ${m.why}`);
+          console.log(`${AQUA}fence:${RESET} sandbox mode: ${m.mode === "names" ? "names (nothing is made in your home; the supervisor holds every protected name; a command's own Unix sockets work inside its own scratch and temp folders and nowhere else)" : "placeholders (the older mode: empty folders and files are made first; every Unix socket a command tries to make is refused, so a browser cannot start in the sandbox)"}: ${m.why}`);
         }
         { const { quarantineDoctorLines } = await import("@waifucave/moss-core"); for (const l of quarantineDoctorLines(home)) console.log(`${AQUA}fence:${RESET} ${l}`); }
         for (const note of runLaterNotes(os, userInfo().homedir)) console.log(`${AQUA}fence:${RESET} ${note}: what was found stays held, the rest is not looked for`);

@@ -45,6 +45,13 @@ describe("the supervisor's filter and decisions", () => {
     expect(trapTable("ia32")).toBeNull();
   });
 
+  test("x86-64 traps rename(2) as 82 (what glibc and Python call), never 38 (setitimer there); every x86-64 number is the kernel's", () => {
+    const x64 = trapTable("x64")!;
+    expect(x64.find((t) => t.nr === 82)).toMatchObject({ dirfd: -1, paths: [0, 1] });
+    expect(x64.map((t) => t.nr)).not.toContain(38);
+    expect(x64.map((t) => t.nr)).toEqual([257, 437, 2, 85, 258, 83, 259, 133, 316, 264, 82, 265, 86, 266, 88]);
+  });
+
   test("openWrites reads the access and creation flags", () => {
     expect(openWrites(0n)).toBe(false); // O_RDONLY
     expect(openWrites(0o1n)).toBe(true); // O_WRONLY

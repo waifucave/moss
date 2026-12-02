@@ -42,6 +42,8 @@ async function main(): Promise<number> {
   // The held NAMES of the mode where MOSS makes nothing in the home (`{ home, paths }`), or none: the older mode supervises the files above only.
   const heldSpec = JSON.parse(process.env.MOSS_HELD_NAMES ?? "null") as { home: string; paths: string[] } | null;
   const held = heldSpec === null ? null : buildHeldIndex(heldSpec.home, heldSpec.paths);
+  // The folders a command's own Unix sockets may live in, or none: `bind` and `connect` are then left to the filter's blanket refusal of Unix sockets (the older mode).
+  const socketRoots: string[] = (() => { try { const v = JSON.parse(process.env.MOSS_SOCKET_ROOTS ?? "[]") as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.startsWith("/")) : []; } catch { return []; } })();
   const closed = (why: string): number => {
     console.error(`${SUPERVISOR_CLOSED_MARKER}: ${why}`);
     return CLOSED_CODE;
@@ -66,9 +68,13 @@ async function main(): Promise<number> {
   const env = { ...process.env } as Record<string, string>;
   const extraFds = (env.MOSS_SANDBOX_EXTRA_FDS ?? "").split(",").filter((s) => /^\d+$/.test(s)).map(Number).filter((n) => n > 3);
   delete env.MOSS_SANDBOX_EXTRA_FDS;
+  delete env.MOSS_SOCKET_ROOTS;
+  // Where a refused socket's path is reported (the engine's pipe, one end passed to this program only: the command never holds it).
+  const notesFd = /^\d+$/.test(env.MOSS_SOCKET_NOTES ?? "") ? Number(env.MOSS_SOCKET_NOTES) : -1;
+  delete env.MOSS_SOCKET_NOTES;
   const readySpec = env.MOSS_SHIM_READY; // the command's environment never carries it
   delete env.MOSS_SHIM_READY;
-  const req: SupervisorRequest = { argv: [bwrap, ...args], env, seccompFd: 3, extraFds, shared };
+  const req: SupervisorRequest = { argv: [bwrap, ...args], env, seccompFd: 3, extraFds, shared, sockets: socketRoots.length > 0 };
   worker.postMessage(req);
   // Wait for the worker to install (or give up): it signals before spawning anything that could trap.
   const started = Date.now();
@@ -81,7 +87,7 @@ async function main(): Promise<number> {
   const listener = Atomics.load(flag, 2);
   reportReady(readySpec);
   try {
-    await supervise(lib, listener, unsafe, () => Atomics.load(flag, 0) === SupervisorState.Done, held);
+    await supervise(lib, listener, unsafe, () => Atomics.load(flag, 0) === SupervisorState.Done, held, socketRoots, notesFd);
   } finally {
     try { worker!.terminate(); } catch { /* gone */ }
   }
