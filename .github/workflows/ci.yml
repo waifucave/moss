@@ -1715,6 +1715,16 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # A fresh macOS runner spends its first minutes on its own work (Spotlight's indexing, the Shortcuts runner, trustd: the load reads 100 on
+      # 3 CPUs). Spotlight's indexing is turned off first (the runner is thrown away after the job; the script refuses anywhere else), so the
+      # rows' own wait on measured CPU (stall-watch.ts settleLoad) is short: ten fresh jobs started their rows after 7 to 34 s of waiting. It
+      # prints the load and the busiest process names before and after.
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
