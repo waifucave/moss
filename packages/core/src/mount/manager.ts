@@ -49,6 +49,9 @@ export interface MountHandle {
   readonly gone: Promise<string>;
   /** Ends it; settles once the kernel mount is really gone. */
   end(reason: string): Promise<void>;
+  /** The helper still runs AND its link is open (condition 13: a session mount counts as live before a command only
+   *  with both, and the mount table's check). Absent: not known, so not asked. */
+  alive?(): boolean;
 }
 
 /** Starts a session-scoped mount at `point` (Form B: the listening channel; slice 2). Throws with a plain reason when
@@ -60,6 +63,10 @@ export interface MountStarter {
   readonly byHandle: boolean;
   /** `expect`: the three folders' identities, `<dev>:<ino>,<dev>:<ino>,<dev>:<ino>` (scratch, `home`, the point). */
   start(o: { computer: string; point: string; expect: string; sessions: readonly string[] }): Promise<MountHandle>;
+  /** Before a point is made or looked into: a MOSS mount found there (an earlier engine's, whose helper didn't take it
+   *  down) is never adopted: it is unmounted first, by the helper's own `--unmount` mode. `expect`: the scratch
+   *  folder's and `home`'s identities. True when nothing of ours is there now, or why the point can't be used. */
+  clearLeftover?(o: { point: string; expect: string }): Promise<true | string>;
 }
 
 /** The file system calls the point is made with (tests fake them). */
@@ -474,6 +481,16 @@ export class MountManager implements SessionMounts {
   }
 
   async #start(place: Place, computer: string, entry: Entry, scope: "session" | "command"): Promise<void> {
+    if (scope === "session" && this.#o.starter?.clearLeftover !== undefined) {
+      // The point itself is never looked into before this (a dead mount there could make a call wait on its link):
+      // only the folders above it, then any MOSS mount found ON it taken down by the helper's `--unmount`.
+      const above = this.#point(place.scratch, computer, "above");
+      if ("why" in above) { entry.state = { kind: "unavailable", why: above.why }; return; }
+      if (above.expect !== undefined) {
+        const cleared = await this.#o.starter.clearLeftover({ point: above.point, expect: above.expect });
+        if (cleared !== true) { entry.state = { kind: "unavailable", why: cleared }; return; }
+      }
+    }
     const made = this.#point(place.scratch, computer);
     if ("why" in made) { entry.state = { kind: "unavailable", why: made.why }; return; }
     const point = made.point;
@@ -548,6 +565,9 @@ export class MountManager implements SessionMounts {
     if ("why" in again) return again;
     if (again.point !== point) return { why: `home/${computer} in your scratch folder moved` };
     if (scope === "session") {
+      // Condition 13: live only while its helper runs AND its link is open (a helper gone leaves a mount anyone could
+      // answer for, once its port is free); otherwise it is ended now, which unmounts it by force.
+      if (handle?.alive !== undefined && !handle.alive()) return { why: `the live folder for ${computer} is gone (its helper stopped)` };
       // The same scratch folder and `home` the mount was made in, by identity: a `home` renamed away (taking the live
       // mount with it, while the mount table keeps the old text) and made again is another folder.
       if (expect !== undefined && again.expect !== undefined && !expect.startsWith(`${again.expect},`)) return { why: `home/ in your scratch folder isn't the one the live folder for ${computer} was made in` };
