@@ -14,7 +14,7 @@ import type { TurnControl, TurnInput } from "../../../src/contracts/session-host
 import { BotSessionDriver, botFileFence, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 import { MossFence } from "../../../src/fence/fence";
 import { botSandboxSettings } from "../../../src/fence/sandbox-settings";
-import { personReadRules, type PersonReadRules } from "../../../src/fence/person-reads";
+import { judgeStats, personReadDeniedForGrant, personReadRules, type PersonReadRules } from "../../../src/fence/person-reads";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 import { onDarwin } from "../../helpers/darwin-only";
 import type { TreeRouteDeps } from "../../../src/tree/route";
@@ -501,6 +501,34 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       expect(readFileSync(join(proj, "got-after.txt"), "utf8")).not.toContain(OPEN);
     } finally {
       await session.stop();
+    }
+  });
+
+  test("a folder the bot was GIVEN that merely holds a pattern's file (a `.env` under Read(**/.env)): the grant stands, and the `.env` is unreadable to its shell and its file tools there", async () => {
+    const w = world();
+    const ctx = contextOf(w);
+    const given = w.file("given");
+    mkdirSync(join(given, "sub"), { recursive: true });
+    writeFileSync(join(given, "sub", ".env"), SECRET);
+    writeFileSync(join(given, "sub", "ok.txt"), OPEN);
+    const rules = personReadRules({ user: ["Read(**/.env)"], userHome: w.userHome, sdkHome: join(w.home, "sdk") });
+    // The grant judge (the daemon's `personRule`): no refusal for a folder that only holds the pattern's files, and no walk.
+    const walked = judgeStats.walked;
+    expect(personReadDeniedForGrant(given, rules, { userHome: w.userHome })).toBeUndefined();
+    expect(judgeStats.walked).toBe(walked);
+    const driver = new BotSessionDriver(ctx, depsOf(w, spawn, { readRules: () => rules, granted: [given] }));
+    const sh = (command: string) => `Bash ${q({ command, description: "read in the given folder" })}`;
+    try {
+      const okOut = await call(driver, sh(`cat ${q(join(given, "sub", "ok.txt"))}`));
+      expect(okOut).toContain(OPEN);
+      const catOut = await call(driver, sh(`cat ${q(join(given, "sub", ".env"))}`));
+      evidence("cat of a .env in a folder the bot was given, under Read(**/.env)", catOut);
+      expect(catOut).not.toContain(SECRET);
+      const readOut = await call(driver, read(join(given, "sub", ".env")));
+      evidence("Read of that .env", readOut);
+      expect(readOut).not.toContain(SECRET);
+    } finally {
+      await driver.stop();
     }
   });
 

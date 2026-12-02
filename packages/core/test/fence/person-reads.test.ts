@@ -6,7 +6,7 @@ import { ruleSandboxPathsFor } from "@waifucave/clover-agent-runtime/sandbox";
 import { mkdirSync, mkdtempSync, linkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PERSON_READ_RULES_MAX, personReadDenied, personReadRefusal, personReadRules } from "../../src/fence/person-reads";
+import { patternForms, windowsRegexSource, PERSON_READ_RULES_MAX, personReadDenied, personReadRefusal, personReadRules } from "../../src/fence/person-reads";
 
 const HOME = "/Users/pat";
 const SDK = "/Users/pat/.moss/sdk";
@@ -190,4 +190,39 @@ test("a Windows home is spelled with the filesystem-root anchor before its drive
   const r = personReadRules({ user: ["Read(~/notes/**)", "Read(~)"], userHome: "C:\\Users\\pat", sdkHome: "C:\\Users\\pat\\.moss\\sdk", os: "windows" });
   expect(r.held.map((h) => h.held.startsWith("Read(//C:"))).toEqual([true, true]);
   expect(r.held[0]!.held).toContain("/notes/**");
+});
+
+describe("Windows spellings", () => {
+  test("a regex whose fixed prefix has the escaped backslashes of a Windows real path matches the forward-slash spelling the judge tests", () => {
+    // What the runtime's own split gives for `~/notes/*.txt` on a Windows home (its prefix is the folder as realpath spells it).
+    const source = "^C:\\\\Users\\\\pat\\\\notes/[^/]*\\.txt(/.*)?$";
+    const rewritten = windowsRegexSource(source);
+    expect(rewritten).toBe("^C:/Users/pat/notes/[^/]*\\.txt(/.*)?$");
+    const re = new RegExp(rewritten, "i");
+    const asked = (p: string) => patternForms(p, "windows").some((f) => re.test(f));
+    expect(asked("C:\\Users\\pat\\notes\\diary.txt")).toBe(true);
+    expect(asked("c:\\users\\PAT\\Notes\\DIARY.TXT")).toBe(true);
+    expect(asked("C:\\Users\\pat\\notes\\diary.md")).toBe(false);
+    expect(asked("C:\\Users\\pat\\other\\diary.txt")).toBe(false);
+    // Other escapes stay: the dot, the group.
+    expect(windowsRegexSource("^/(.*/)?\\.env(/.*)?$")).toBe("^/(.*/)?\\.env(/.*)?$");
+  });
+
+  test("a name as NTFS opens it: a stream suffix, trailing dots and spaces fall away before a pattern is tested", () => {
+    const re = new RegExp(windowsRegexSource("^/(.*/)?\\.env(/.*)?$"), "i");
+    const asked = (p: string) => patternForms(p, "windows").some((f) => re.test(f));
+    for (const p of ["C:\\h\\open\\.env", "C:\\h\\open\\.env::$DATA", "C:\\h\\open\\.env:stream", "C:\\h\\open\\.env. ", "C:\\h\\open\\.ENV"]) expect([p, asked(p)]).toEqual([p, true]);
+    expect(asked("C:\\h\\open\\.env.example")).toBe(false);
+    // The drive keeps its colon.
+    expect(patternForms("C:\\h\\a", "windows")).toContain("C:/h/a");
+    expect(patternForms("/h/.env", "linux")).toEqual(["/h/.env"]);
+  });
+
+  test("`~\\notes\\**` and `C:\\Users\\pat\\x` are the places they say; on other systems a backslash stays an escape", () => {
+    const r = personReadRules({ user: ["Read(~\\notes\\**)", "Read(C:\\Users\\pat\\keys\\id_*)"], userHome: "C:\\Users\\pat", sdkHome: "C:\\Users\\pat\\.moss\\sdk", os: "windows" });
+    expect(r.unmapped).toEqual([]);
+    expect(r.held[0]!.held.startsWith("Read(//C:")).toBe(true);
+    expect(r.held[0]!.held).toContain("/notes/**");
+    expect(r.held[1]!.held).toBe("Read(//C:/Users/pat/keys/id_*)");
+  });
 });

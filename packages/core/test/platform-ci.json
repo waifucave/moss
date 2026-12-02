@@ -50,7 +50,8 @@
     "test/platform/win-pipe.test.ts": "Windows' named pipes: Windows only",
     "test/runtime-sdk/embedded-live-path-protection.test.ts": "a live run with its env only, on every OS",
     "test/runtime-sdk/hooks-measure.e2e.test.ts": "one measurement needs the built runtime binary, on every OS",
-    "test/runtime-sdk/worker-churn-soak.test.ts": "a soak, run on demand with its env, on every OS"
+    "test/runtime-sdk/worker-churn-soak.test.ts": "a soak, run on demand with its env, on every OS",
+    "test/tree/person-reads-windows.test.ts": "two cases need a real Windows disk (stream suffixes, trailing dots, a realpath with backslashes): Windows only (the tree job's Windows leg runs them); the third case runs everywhere"
   },
   "darwinGateAllowed": {
     "src/registry/tests/remove-busy.test.ts": "\"darwin\" is the platform argument of the retry and removal functions (which errno codes count as busy per OS), not a gate; its gates skip on win32 only",

@@ -168,7 +168,7 @@ import { plainText } from "./bots/service";
 import { ClientBuilds } from "./registry/client-builds";
 import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
 import { livePersonReads } from "./fence/person-reads-live";
-import { personReadDeniedMoving, type PersonReadRules } from "./fence/person-reads";
+import { personReadDeniedForGrant, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
 import { onUndeniedCredential, windowsSessionEnded } from "./fence/win-fenced";
@@ -4929,9 +4929,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
         // A folder outside the ordinary ones (another disk, /srv/site, a dot-folder) that the person's decision opens: it must still pass the never-list at each look (macOS and Linux; Windows' fence is another lane's).
-        // The person's read rules are a hook of the never-list (`personRule`): a folder a rule names, or one that holds a place a rule rules out, is never given to a shell, and the card for it is never raised.
+        // The person's read rules are a hook of the never-list (`personRule`): a folder a rule names (or one inside it, or one that holds a ruled-out place) is never given to a shell, by path comparison alone: no walk runs here. A folder that only holds files a pattern rule names is given, and the rule holds inside it through the sandbox and the file tools.
         const personRule = (f: string): string | undefined => {
-          try { return personReadDeniedMoving(f, personReads(), { userHome }); } catch { return "its read rules could not be checked"; }
+          try { return personReadDeniedForGrant(f, personReads(), { userHome }); } catch { return "its read rules could not be checked"; }
         };
         // A folder given with no card is judged whole at each draw (a share it moved onto, or a look through it that is now cut short, ends it); one a card answered keeps the person's yes.
         const outsideOk = (f: string, o?: { auto: boolean }) => {

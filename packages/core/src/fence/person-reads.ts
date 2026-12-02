@@ -31,6 +31,7 @@ import type { Os } from "@waifucave/moss-protocol";
 import { reachesInside, realPathOf } from "../agents/memory";
 import { anchorRule } from "../runtime-sdk/host/run-home/settings";
 import { escapeRulePath } from "../runtime-sdk/host/run-home/types";
+import { diskName } from "./fold";
 import { askedForms } from "./secret-reads";
 
 /** The runtime's reasons a rule contributed nothing (`no-path`, `unresolvable-anchor`, `tool-not-mapped`, `ask`). */
@@ -101,7 +102,13 @@ const osOf = (o: { os?: Os }): Os => o.os ?? (process.platform === "darwin" ? "m
 
 /** The pattern of a `Read(...)` rule, spelled absolute for a bot, or why it can't be. */
 function spell(rule: string, spec: string, o: PersonReadInput): { held: string } | { why: "up" | "user-form" } {
-  const text = spec.trim();
+  let text = spec.trim();
+  // Windows: a person writes `~\notes\**` or `C:\Users\pat\notes` as readily as `~/notes/**`; the backslashes are separators here
+  // (the pattern grammar's own escape is not a thing a Windows path has), so they are slashes before the rule is read.
+  if (osOf(o) === "windows") {
+    if (/^~\\/.test(text) || /^[A-Za-z]:[\\/]/.test(text)) text = text.replace(/\\/g, "/");
+    if (/^[A-Za-z]:\//.test(text)) return { held: `Read(//${text})` };
+  }
   // `~user/x`, `$HOME/x`, `${HOME}/x`, `%USERPROFILE%\x`: forms the runtime reads as a pattern that names nothing.
   if (/^~[^/\\]/.test(text) || /^\$/.test(text) || /^%[A-Za-z_]+%/.test(text)) return { why: "user-form" };
   if (text.startsWith("//")) return { held: rule };
@@ -223,7 +230,7 @@ const COMPILED = new WeakMap<PersonReadRules, Map<string, Compiled>>();
 const unescaped = (p: string): string => p.replace(/\\([\\\[\]])/g, "$1");
 
 /** How many times a rule's own place was looked at on disk (a row counts them: a search of many files looks once). */
-export const judgeStats = { stats: 0 };
+export const judgeStats = { stats: 0, walked: 0 };
 
 function identOf(path: string): string | undefined {
   try {
@@ -244,6 +251,22 @@ function ruleIdentOf(path: string, memo: RuleIdentMemo | undefined): string | un
   return ident;
 }
 
+/** The runtime's regex for a pattern rule, for Windows: its fixed prefix is the folder as `realpath` spells it, with backslashes
+ *  (`^C:\\Users\\pat\\notes/[^/]*\.txt`), and its wildcard part has forward slashes. Every escaped backslash becomes the
+ *  slash the candidate paths are spelled with here (`patternForms`); every other escape is kept as it is. */
+export function windowsRegexSource(source: string): string {
+  let out = "";
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
+    if (ch !== "\\") { out += ch; continue; }
+    const next = source[i + 1];
+    if (next === undefined) { out += ch; continue; }
+    out += next === "\\" ? "/" : `\\${next}`;
+    i++;
+  }
+  return out;
+}
+
 function compile(rules: PersonReadRules, o: { userHome: string; os: Os }): Compiled {
   let byOs = COMPILED.get(rules);
   if (byOs === undefined) COMPILED.set(rules, (byOs = new Map()));
@@ -256,7 +279,10 @@ function compile(rules: PersonReadRules, o: { userHome: string; os: Os }): Compi
     if (h.path === "") continue;
     if (h.pattern) {
       let regex: RegExp | undefined;
-      try { regex = new RegExp(splitDenyPathsByGlobShape([h.path]).regexes[0] ?? "", folds ? "i" : ""); } catch { regex = undefined; }
+      try {
+        const source = splitDenyPathsByGlobShape([h.path]).regexes[0] ?? "";
+        regex = new RegExp(o.os === "windows" ? windowsRegexSource(source) : source, folds ? "i" : "");
+      } catch { regex = undefined; }
       out.patterns.push({ rule: h.rule, regex });
     } else {
       const path = unescaped(h.path);
@@ -270,10 +296,15 @@ function compile(rules: PersonReadRules, o: { userHome: string; os: Os }): Compi
 /** A path as a pattern rule's regex is tested against it: as is, and on Windows (where the patterns are spelled with forward
  *  slashes, a drive's `C:/…` or a root's `/…`) in that spelling with and without the leading slash. Every place a pattern is
  *  tested against a path found by listing goes through this one function. */
-function patternForms(path: string, os: Os): string[] {
+export function patternForms(path: string, os: Os): string[] {
   if (os !== "windows") return [path];
   const fwd = path.replace(/\\/g, "/");
-  return [fwd, `/${fwd.replace(/^\/+/, "")}`];
+  // Each name as NTFS opens it (a stream suffix `::$DATA` or `:x` names its file, trailing dots and spaces fall away), as literal
+  // rules are judged (`pathKey`): the drive (`C:`) is left as it is.
+  const opened = fwd.split("/").map((c, i) => (i === 0 && /^[A-Za-z]:$/.test(c) ? c : diskName(c, "windows"))).join("/");
+  const out: string[] = [];
+  for (const f of new Set([fwd, opened])) out.push(f, `/${f.replace(/^\/+/, "")}`);
+  return out;
 }
 
 export interface PersonReadJudgeOptions {
@@ -318,6 +349,21 @@ export function personReadDenied(path: string, rules: PersonReadRules | undefine
   return undefined;
 }
 
+/** Whether a folder may be given to a bot's shell as a place to write (`RequestAccess`, the outside-folder grants): by path
+ *  comparison ALONE, never a walk (it runs before every shell command for every granted folder). Refused when the folder is at or
+ *  under a place a literal rule names, is an ANCESTOR of one (at any depth: the grant would put a ruled-out place inside it), or
+ *  its own path matches a pattern rule. A folder that merely HOLDS files a pattern rule names is granted: the rule keeps
+ *  holding inside it, through the shell's sandbox and the file tools. Returns the rule, or undefined. */
+export function personReadDeniedForGrant(path: string, rules: PersonReadRules | undefined, o: PersonReadJudgeOptions): string | undefined {
+  const direct = personReadDenied(path, rules, o);
+  if (direct !== undefined || rules === undefined || rules.held.every((h) => h.path === "")) return direct;
+  const os: Os = o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  const c = compile(rules, { userHome: o.userHome, os });
+  const forms = [path, realPathOf(path, o.userHome)];
+  for (const p of c.places) for (const at of p.at) for (const f of forms) if (reachesInside(at, f, os)) return p.rule;
+  return undefined;
+}
+
 /** The most entries a moved folder is walked through for a pattern rule; a bigger one is refused (never half-checked). */
 export const MOVE_WALK_MAX = 20_000;
 
@@ -343,6 +389,7 @@ export function personReadDeniedMoving(path: string, rules: PersonReadRules | un
     let names: import("node:fs").Dirent[];
     try { names = readdirSync(dir, { withFileTypes: true }); } catch { return c.patterns[0]!.rule; }
     for (const e of names) {
+      judgeStats.walked++;
       if (++seen > MOVE_WALK_MAX) return `${c.patterns[0]!.rule} (too many files to check before moving)`;
       const full = join(dir, e.name);
       const asked = patternForms(full, os);

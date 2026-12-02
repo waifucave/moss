@@ -32,6 +32,11 @@ async function two(rulesFor: (name: string, home: string) => string[]) {
     writeFileSync(join(c.home, "notes", "diary.txt"), SECRET);
     writeFileSync(join(c.home, "open", "b.txt"), OPEN);
     writeFileSync(join(c.home, "open", ".env"), SECRET);
+    // Fixed-prefix patterns (a folder before the wildcard): their prefix is the folder as the disk spells it, on Windows with backslashes.
+    for (const [rel, text] of [["notes2/a.txt", SECRET], ["notes2/b.md", OPEN], ["proj/deep/.env", SECRET], ["proj/deep/ok.txt", OPEN], ["keys/id_rsa", SECRET], ["keys/known_hosts", OPEN]] as const) {
+      mkdirSync(join(c.home, rel, ".."), { recursive: true });
+      writeFileSync(join(c.home, rel), text);
+    }
   }
   return { studio, laptop };
 }
@@ -53,7 +58,9 @@ describe("another computer's bot", () => {
     // Hits of a search are left out, with the open file's present.
     const grep = await tree.grep("(RULEDOUT|OPEN)-", { path: "home/Laptop", as: BOT, here: JUDGED });
     evidence("Grep over Laptop's home", JSON.stringify(grep));
-    expect(grep.map((h) => h.path)).toEqual(["home/Laptop/open/b.txt"]);
+    const gp = grep.map((h) => h.path);
+    expect(gp).toContain("home/Laptop/open/b.txt");
+    expect(gp.some((p) => p.endsWith("diary.txt") || p.endsWith("/.env"))).toBe(false);
     const glob = await tree.glob("**/*", { cwd: "home/Laptop", as: BOT, here: JUDGED });
     expect(glob).toContain("home/Laptop/open/b.txt");
     expect(glob.some((p) => p.endsWith("diary.txt") || p.endsWith(".env"))).toBe(false);
@@ -101,6 +108,52 @@ describe("another computer's bot", () => {
     expect(await tree.read("home/Laptop/notes/diary.txt", { as: { kind: "user", client: "app" } })).toEqual({ encoding: "utf8", text: SECRET });
     expect(await tree.read("home/Laptop/notes/diary.txt", { as: { kind: "core" } })).toEqual({ encoding: "utf8", text: SECRET });
   });
+});
+
+const FIXED = ["Read(~/notes2/*.txt)", "Read(~/proj/**/.env)", "Read(~/keys/id_*)"];
+
+describe("a pattern rule with a fixed folder before its wildcard (`~/notes2/*.txt`, `~/proj/**/.env`, `~/keys/id_*`)", () => {
+  const run = (studio: { node: { tools: { run: (...a: never[]) => Promise<{ isError: boolean; output: unknown }> } } }, command: string, callId: string) =>
+    (studio.node.tools.run as unknown as (n: string, i: unknown, c: unknown) => Promise<{ isError: boolean; output: unknown }>)("Bash", { command }, { session: "s_alpha", sessionKind: "bot", bot: "alpha", callId, cwd: "home/Studio", here: JUDGED });
+
+  test("another computer's bot cannot Read, Grep, Glob, copy or rename what they name (a file, or a folder holding one); the files they do not name read", async () => {
+    const { studio, laptop } = await two(() => FIXED);
+    const tree = studio.node.tree;
+    for (const secret of ["notes2/a.txt", "proj/deep/.env", "keys/id_rsa"]) {
+      const e = await rejection(tree.read(`home/Laptop/${secret}`, { as: BOT, here: JUDGED }));
+      evidence(`Read of ${secret} under a fixed-prefix pattern`, `${e?.code}: ${e?.message}`);
+      expect(e?.code).toBe("fenced");
+      expect(e?.message).toContain("ruled out by a read rule");
+    }
+    for (const open of [["notes2/b.md", OPEN], ["proj/deep/ok.txt", OPEN], ["keys/known_hosts", OPEN]] as const) {
+      expect(await tree.read(`home/Laptop/${open[0]}`, { as: BOT, here: JUDGED })).toEqual({ encoding: "utf8", text: open[1] });
+    }
+    // Hits and names of a search from above leave them out.
+    const hits = await tree.grep("(RULEDOUT|OPEN)-", { path: "home/Laptop", as: BOT, here: JUDGED });
+    evidence("Grep over Laptop's home, fixed-prefix patterns", JSON.stringify(hits.map((h) => h.path).sort()));
+    const paths = hits.map((h) => h.path);
+    expect(paths).toContain("home/Laptop/notes2/b.md");
+    expect(paths).toContain("home/Laptop/keys/known_hosts");
+    for (const gone of ["notes2/a.txt", "proj/deep/.env", "keys/id_rsa"]) expect(paths).not.toContain(`home/Laptop/${gone}`);
+    const names = await tree.glob("**/*", { cwd: "home/Laptop", as: BOT, here: JUDGED });
+    for (const gone of ["notes2/a.txt", "proj/deep/.env", "keys/id_rsa"]) expect(names).not.toContain(`home/Laptop/${gone}`);
+    expect(names).toContain("home/Laptop/notes2/b.md");
+    // A copy: the file, and a folder holding one.
+    for (const [i, cmd] of ["cp home/Laptop/notes2/a.txt home/Studio/c1.txt", "cp home/Laptop/keys/id_rsa home/Studio/c2", "cp -r home/Laptop/proj home/Studio/c3", "cp -r home/Laptop/notes2 home/Studio/c4"].entries()) {
+      const r = await run(studio as never, cmd, `fx${i}`);
+      evidence(cmd, JSON.stringify(r.output));
+      expect(r.isError).toBe(true);
+    }
+    for (const gone of ["c1.txt", "c2", join("c3", "deep", ".env"), join("c4", "a.txt")]) expect(existsSync(join(studio.home, gone))).toBe(false);
+    // A rename: the file, and a folder holding one. Nothing moves.
+    for (const [from, to] of [["notes2/a.txt", "open/m1.txt"], ["keys/id_rsa", "open/m2"], ["proj", "open/proj2"], ["notes2", "open/notes3"]] as const) {
+      const e = await rejection(tree.move(`home/Laptop/${from}`, `home/Laptop/${to}`, { as: BOT, here: JUDGED }));
+      evidence(`rename of ${from}`, `${e?.code}: ${e?.message}`);
+      expect(e?.code).toBe("fenced");
+      expect(existsSync(join(laptop.home, to))).toBe(false);
+    }
+    expect(existsSync(join(laptop.home, "notes2", "a.txt"))).toBe(true);
+  }, 60_000);
 });
 
 describe("a rename is judged as a read of its source", () => {
