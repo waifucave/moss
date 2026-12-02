@@ -351,7 +351,7 @@ func (f *linkFS) Readlink(link string) (string, error) {
 
 func (f *linkFS) TempFile(dir, prefix string) (billy.File, error) { return nil, syscall.ENOTSUP }
 func (f *linkFS) Chroot(p string) (billy.Filesystem, error)       { return nil, syscall.ENOTSUP }
-func (f *linkFS) Root() string                                     { return "/" }
+func (f *linkFS) Root() string                                    { return "/" }
 
 // ---- billy.Change
 
@@ -503,7 +503,7 @@ func (h *file) Seek(offset int64, whence int) (int64, error) {
 	return h.off, nil
 }
 
-func (h *file) Close() error             { return nil }
-func (h *file) Lock() error              { return nil }
-func (h *file) Unlock() error            { return nil }
+func (h *file) Close() error              { return nil }
+func (h *file) Lock() error               { return nil }
+func (h *file) Unlock() error             { return nil }
 func (h *file) Truncate(size int64) error { return h.fs.truncate(h.p, size) }

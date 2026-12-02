@@ -15,6 +15,7 @@ package main
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/param.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <nfs/nfs.h>
 
@@ -154,6 +155,17 @@ static int moss_unmount(int home, const char *name, const char *mntfrom, fsid_t 
   return 0;
 }
 
+// One folder opened relative to `at` (or the working folder for at < 0): no link followed, a folder, close-on-exec;
+// its device, inode and owner. Returns the descriptor, or -errno.
+static int moss_open_dir(int at, const char *name, uint64_t *dev, uint64_t *ino, uint32_t *uid) {
+  int fd = openat(at < 0 ? AT_FDCWD : at, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) return -errno;
+  struct stat st;
+  if (fstat(fd, &st) != 0) { int e = errno; close(fd); return -e; }
+  *dev = (uint64_t)st.st_dev; *ino = (uint64_t)st.st_ino; *uid = (uint32_t)st.st_uid;
+  return fd;
+}
+
 static void fsid_parts(fsid_t f, int32_t *a, int32_t *b) { *a = f.val[0]; *b = f.val[1]; }
 static fsid_t fsid_of(int32_t a, int32_t b) { fsid_t f; f.val[0] = a; f.val[1] = b; return f; }
 */
@@ -163,6 +175,20 @@ import (
 	"syscall"
 	"unsafe"
 )
+
+// openDir opens one folder relative to `at` (-1: the working folder) through no link: its descriptor, device, inode
+// and owner.
+func openDir(at int, name string) (fd int, dev, ino uint64, uid uint32, err error) {
+	cn := C.CString(name)
+	defer C.free(unsafe.Pointer(cn))
+	var d, i C.uint64_t
+	var u C.uint32_t
+	r := int(C.moss_open_dir(C.int(at), cn, &d, &i, &u))
+	if r < 0 {
+		return -1, 0, 0, 0, syscall.Errno(-r)
+	}
+	return r, uint64(d), uint64(i), uint32(u), nil
+}
 
 func fmountNFS(fd int, port int, export, mntfrom string) error {
 	ce, cf := C.CString(export), C.CString(mntfrom)

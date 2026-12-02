@@ -3,18 +3,18 @@
 // moss-mount on macOS: another computer's folder at `<scratch>/home/<Computer>` for a bot's session (lane FS; the
 // contract is packages/protocol/src/mount.ts, Form B):
 //
-//	moss-mount --socket <engine's mount socket> --mount <point> --expect D:I,D:I,D:I --ready-fd 3   (the token on stdin)
+//		moss-mount --socket <engine's mount socket> --mount <point> --expect D:I,D:I,D:I --ready-fd 3   (the token on stdin)
 //
-//  1. The token from stdin (nothing else); one connection to the engine's socket, never another; `mount.hello`.
-//  2. The scratch folder, `home` and the point opened one from the other, each O_NOFOLLOW|O_DIRECTORY, the user's own
-//     and the folder `--expect` names.
-//  3. A loopback NFSv3 server of its own on 127.0.0.1 (an unprivileged port), whose one export path carries the mount
-//     id; then fmount onto the point's handle. The server takes exactly one MOUNT, and its listener is closed once
-//     the mount is made: nothing else can talk NFS to the port.
-//  4. The mount read back from the mount table (type nfs, this mount-from name, on the point); then one byte on the
-//     ready descriptor.
-//  5. It serves until the engine ends the mount (mount.end, or the link closes) or it is told to stop, then unmounts
-//     from inside the held `home` and exits.
+//	 1. The token from stdin (nothing else); one connection to the engine's socket, never another; `mount.hello`.
+//	 2. The scratch folder, `home` and the point opened one from the other, each O_NOFOLLOW|O_DIRECTORY, the user's own
+//	    and the folder `--expect` names.
+//	 3. A loopback NFSv3 server of its own on 127.0.0.1 (an unprivileged port), whose one export path carries the mount
+//	    id; then fmount onto the point's handle. The server takes exactly one MOUNT, and its listener is closed once
+//	    the mount is made: nothing else can talk NFS to the port.
+//	 4. The mount read back from the mount table (type nfs, this mount-from name, on the point); then one byte on the
+//	    ready descriptor.
+//	 5. It serves until the engine ends the mount (mount.end, or the link closes) or it is told to stop, then unmounts
+//	    from inside the held `home` and exits.
 //
 // It holds no policy: every NFS call becomes mount-link requests, and the engine judges each.
 package main
@@ -138,26 +138,21 @@ func openChain(point string, expect [3][2]uint64) (home, pt int, err error) {
 		return -1, -1, fmt.Errorf("the mount point must be <scratch>/home/<Computer>")
 	}
 	open := func(at int, name, what string, want [2]uint64) (int, error) {
-		fd, err := syscall.Openat(at, name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		fd, dev, ino, uid, err := openDir(at, name)
 		if err != nil {
 			return -1, fmt.Errorf("%s (a folder reached through no link): %v", what, err)
 		}
-		var st syscall.Stat_t
-		if err := syscall.Fstat(fd, &st); err != nil {
-			syscall.Close(fd)
-			return -1, fmt.Errorf("%s: %v", what, err)
-		}
-		if st.Uid != uint32(os.Getuid()) {
+		if uid != uint32(os.Getuid()) {
 			syscall.Close(fd)
 			return -1, fmt.Errorf("%s isn't the user's own", what)
 		}
-		if uint64(st.Dev) != want[0] || st.Ino != want[1] {
+		if dev != want[0] || ino != want[1] {
 			syscall.Close(fd)
 			return -1, fmt.Errorf("%s isn't the folder the engine made", what)
 		}
 		return fd, nil
 	}
-	s, err := open(syscall.AT_FDCWD, scratch, "the scratch folder", expect[0])
+	s, err := open(-1, scratch, "the scratch folder", expect[0])
 	if err != nil {
 		return -1, -1, err
 	}

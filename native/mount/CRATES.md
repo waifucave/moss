@@ -26,10 +26,10 @@ repository states them (read 2026-12-02).
 | module | version | licence | repository | why |
 | :- | :- | :- | :- | :- |
 | github.com/willscott/go-nfs | v0.0.4 + our patches | Apache-2.0 | willscott/go-nfs; kept in `macos/third_party/go-nfs` with its LICENSE and the patches' README | the NFSv3 server |
-| github.com/willscott/go-nfs-client | (go-nfs's) | BSD-2-Clause (its NOTICE.txt) | willscott/go-nfs-client | go-nfs's XDR and RPC packages |
+| github.com/willscott/go-nfs-client | v0.0.0-20240104095149-b44639837b00 | BSD-2-Clause (its NOTICE.txt) | willscott/go-nfs-client | go-nfs's XDR and RPC packages |
 | github.com/go-git/go-billy/v5 | v5.6.0 | Apache-2.0 | go-git/go-billy | the file-system interface go-nfs serves |
-| github.com/rasky/go-xdr | (go-nfs's) | ISC | rasky/go-xdr | XDR, under go-nfs-client |
-| golang.org/x/sys | (go-nfs's) | BSD-3-Clause | golang/sys | system calls, under go-nfs |
+| github.com/rasky/go-xdr | v0.0.0-20170124162913-1a41d1a06c93 | ISC | rasky/go-xdr | XDR, under go-nfs-client |
+| golang.org/x/sys | v0.24.0 | BSD-3-Clause | golang/sys | system calls, under go-nfs |
 
 Not in the binary: go-nfs's `helpers/` (golang-lru, MPL-2.0; google/uuid) is never imported; go-billy's memfs and
 willscott/memphis are go-nfs's tests only.
