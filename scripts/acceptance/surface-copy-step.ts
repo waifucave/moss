@@ -20,6 +20,7 @@ import { buildPluginModule } from "../../packages/core/src/registry/build";
 import { fail, layerDocs, sleep, until, type ExampleCtx } from "./example-steps";
 import { islandDrawsOkCard } from "./usage-drawn";
 import { foldNote } from "./fold-note";
+import { holdCard, type Hold } from "./hold-card";
 
 export const SURFACE_COPY_STEP = "a folder-installed copy of the island and of the pill, under other ids and behind their OK cards (shows all your cards, on top of everything, sends as you), takes the bundled ones' place: its island draws a plugin's OK card's sealed buttons and takes the press, lets go while the window is in front and draws it again after, and its pill sends the user's words as the user on a real press";
 
@@ -95,6 +96,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
   const installed: string[] = [];
   const switchedOff: string[] = [];
   let fixtureCard: string | undefined;
+  let heldCard: Hold | undefined;
   try {
     // 1. Both copies install behind their OK cards, which say what each holds, and run once pressed.
     for (const kind of ["island", "pill"] as const) {
@@ -137,6 +139,8 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     installed.push(r.id);
     const card = await until(`${FIXTURE_ID}'s OK card`, 30_000, okCardOf(ctx, FIXTURE_ID));
     fixtureCard = card.id;
+    // Held as a person holds a card they are reading (the pointer over it), so the island does not fold it into the strip after 12 s while this step's reads and the window's moves go on; let go after the press below.
+    heldCard = holdCard(cdp, card.id);
     const frames = await until("the copy island to place the OK card's sealed frames", 30_000, async () => {
       const n = await sealedFramesOf(ctx, MIRROR_ID.island, card.id);
       return n >= 3 ? n : undefined;
@@ -183,6 +187,8 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     await ctx.pressCard("the plugin OK card, pressed on the copy island", (c) => c.id === card.id);
     await until(`${FIXTURE_ID} running`, 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: FIXTURE_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     fixtureCard = undefined;
+    await heldCard?.stop();
+    heldCard = undefined;
     said.push("a real press on the copy's sealed Approve answered the card");
 
     // 6. The copy pill sends the user's words as the user, on a real press of its Send circle.
@@ -288,6 +294,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     said.push("a press held 6 s and released let the page send once 3 s later (the words arrived once); a second send on that release, and a send after a press with no release, were refused");
     return said.join("; ");
   } finally {
+    await heldCard?.stop();
     if (fixtureCard !== undefined) await ctx.denyCard(fixtureCard).catch(() => undefined);
     for (const id of switchedOff) await rpc.request("plugin.setEnabled", { id, enabled: true }, 30_000).catch(() => undefined);
     for (const id of installed.reverse()) {
