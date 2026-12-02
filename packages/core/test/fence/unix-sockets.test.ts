@@ -10,6 +10,7 @@ import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner, socketRootsOf, unixSocketNote } from "../../src/fence/fenced-process";
 import { buildUserNotifFilter, folderUnderRoots, openSupervisorLib, socketTrapTable, trapTable } from "../../src/fence/linux-supervisor";
 import { unixSocketFilter } from "../../src/fence/seccomp";
+import { SessionSockets } from "../../src/fence/socket-table";
 import type { FencedRunResult } from "../../src/fence/spawn";
 
 setDefaultTimeout(120_000);
@@ -175,9 +176,10 @@ function world(mode: "names" | "placeholders") {
   const home = join(root, "home"), moss = join(home, ".moss"), temp = join(root, "tmp"), project = join(home, "project"), scratch = join(moss, "scratch", "luna");
   for (const d of [moss, project, temp, scratch, join(root, "xdg")]) mkdirSync(d, { recursive: true });
   const fence = new MossFence({ os: "linux", home, mossHome: moss, temp });
-  const spawner = fencedSpawner({ fence, sandboxMode: mode });
+  const sockets = new SessionSockets();
+  const spawner = fencedSpawner({ fence, sandboxMode: mode, sockets });
   const run = (command: string, session = "s1", tmpdir = scratch) => spawner.run({ command, cwd: project, env: { PATH: "/usr/bin:/bin", HOME: home, TMPDIR: tmpdir }, timeoutMs: 90_000, who: { caller: botCaller("luna", session) } });
-  return { root, home, temp, project, scratch, xdg: join(root, "xdg"), run };
+  return { root, home, temp, project, scratch, xdg: join(root, "xdg"), run, sockets };
 }
 
 /** A python probe, as a here-document: runs `body`, prints OK on success or the errno name on a refusal. */
@@ -320,9 +322,16 @@ describe.skipIf(!linuxBwrap)("a command's own Unix sockets, on the real sandbox 
     expect(text(await w.run(`python3 '${S}/bg.py' & P=$!; ${waitFor}\n${py(`c=socket.socket(socket.AF_UNIX);c.connect('${S}/bg.sock');assert c.recv(2)==b'bg'`)}\nkill $P 2>/dev/null`))).toContain("OK");
     // 200 sockets made (under the table's cap of 256), one unlinked after another: none ever gets the (device, inode) of one still held (the handle keeps the number from being given out again).
     expect(text(await w.run(py(`seen=set()\nfor i in range(200):\n    a=socket.socket(socket.AF_UNIX);p='${S}/n%d.sock'%i;a.bind(p);st=os.stat(p);k=(st.st_dev,st.st_ino);assert k not in seen,'reused';seen.add(k);os.unlink(p);a.close()`)))).toBe("OK");
-    // A socket made by an earlier command is another command's (and another session's) to refuse: the table lives with the supervisor of one command.
+    // The table is the SESSION's: a socket an earlier command of this session made is reachable from its next command (the connect then meets whatever listens: here nothing,
+    // the command having ended, so the kernel says ECONNREFUSED and the sandbox's own refusals EACCES/EPERM are the other answer); another session's command is refused.
     await w.run(`python3 -c "import socket,os;a=socket.socket(socket.AF_UNIX);a.bind('${S}/earlier.sock');a.listen(1);os._exit(0)"`);
-    expect(text(await w.run(py(`c=socket.socket(socket.AF_UNIX);c.connect('${S}/earlier.sock')`)))).toMatch(/^ERR (EACCES|EPERM)$/);
+    const connect = py(`c=socket.socket(socket.AF_UNIX);c.connect('${S}/earlier.sock')`);
+    expect(text(await w.run(connect))).toBe("ERR ECONNREFUSED");
+    expect(text(await w.run(connect, "s2"))).toMatch(/^ERR (EACCES|EPERM)$/);
+    expect(w.sockets.table("s1", "luna").size).toBeGreaterThan(0);
+    w.sockets.end("s1");
+    expect(w.sockets.size).toBe(0);
+    expect(text(await w.run(connect))).toMatch(/^ERR (EACCES|EPERM)$/); // a resumed session starts with none
   });
 
   test("a failed command is told which socket was refused, by its path", async () => {

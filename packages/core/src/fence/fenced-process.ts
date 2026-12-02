@@ -27,6 +27,7 @@ import { unixSocketNoteText } from "./unix-socket-note";
 import { usernsRefusal } from "./linux-userns-hint";
 import { unixSocketFilter } from "./seccomp";
 import { BROKER_LIMITS, type CredentialPolicy, type SecretBackend, serveSandboxBus, sessionBusSecrets, unixBusPath } from "./linux-secret-broker";
+import { SessionSockets, closeQuiet, sendAll, sessionSockets, socketPair } from "./socket-table";
 import { BoundedPipeWriter, closeFd, linuxPipe, PipeReader, setNonBlocking } from "./relay-pipe";
 import { PROCESS_HOLDER_FILE } from "../build-kind";
 import { agentConfigDirs, agentConfigFiles, gitTemplateDir, globalHooksPathDirs, loginStartDirs, loginStartPaths, loginStartSafeFiles, loginStartUnsafeFiles, selfUpdateFiles } from "./layout";
@@ -50,6 +51,8 @@ export interface FencedProcessOptions {
   readonly perUserTemp?: () => string | null;
   /** Linux: bubblewrap's path (default `/usr/bin/bwrap`, never a PATH search). */
   readonly bwrap?: string;
+  /** Linux: the sockets a session's commands have made (`socket-table.ts`); default the engine's own registry. A test passes its own. */
+  readonly sockets?: SessionSockets;
   /** Linux: `names` makes nothing in the person's home (the supervisor holds every held name, present or not); `placeholders` is the older mode (holder folders, empty
    *  start files). Default: probed (`probeSandboxMode`: pidfd_open and pidfd_getfd are there). A test forces `placeholders` to keep that path exercised. */
   readonly sandboxMode?: "names" | "placeholders";
@@ -387,6 +390,16 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           // Where the supervisor reports the path of a Unix socket it refused (only a run that is allowed sockets of its own has one).
           const refused = socketRoots.length === 0 ? null : linuxPipe();
           if (refused !== null) { shimEnv.MOSS_SOCKET_NOTES = String(3 + extraFds.length); extraFds.push(refused[1]); }
+          // The session's table of sockets its commands made (`socket-table.ts`): what it holds goes to this command's supervisor down a socketpair, and each socket this
+          // command's own bind makes comes back down it. Only a session's commands have one (anyone else's stays this command's alone).
+          const owner = sessionOf(r);
+          const table = owner === undefined || socketRoots.length === 0 ? null : (o.sockets ?? sessionSockets).table(owner, r.who.caller.kind === "session" ? r.who.caller.bot : undefined);
+          const pair = table === null ? null : socketPair();
+          if (table !== null && pair !== null) {
+            sendAll(pair[0], table.fds());
+            shimEnv.MOSS_SOCKET_TABLE = String(3 + extraFds.length);
+            extraFds.push(pair[1]);
+          }
           let result: FencedRunResult;
           try {
             result = await runCommand({ ...r, env: shimEnv }, {
@@ -401,6 +414,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
             await broker?.end();
             closeFd(ready[1]);
             if (refused !== null) closeFd(refused[1]);
+            if (pair !== null) { closeQuiet(pair[1]); table?.drain(pair[0]); closeQuiet(pair[0]); }
           }
           const socketNote = refused === null ? null : unixSocketNote(readRefusals(refused[0]), socketRoots, result);
           if (refused !== null) closeFd(refused[0]);
