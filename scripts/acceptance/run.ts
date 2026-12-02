@@ -87,6 +87,8 @@ import { MossClient, RpcError, hello } from "./client";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp } from "./cdp";
+import { foldNote } from "./fold-note";
+import { holdCard } from "./hold-card";
 import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines } from "./stall-watch";
 // lane HS
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
@@ -1759,7 +1761,7 @@ async function islandCardLayout(cdp: Cdp, cardId: string): Promise<string> {
   return out.join(" || ") || "no island document holds the card's frames";
 }
 
-async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), which: "approve" | "always" = "approve"): Promise<string> {
+async function pressOnIslandHeld(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), which: "approve" | "always" = "approve"): Promise<string> {
   await appGotCard(card, appLog);
   // lane HS: the island's Always allow too, for a run whose cards are answered only where they are drawn (a host's island).
   const BUTTON = which === "always" ? ".seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]" : PLAIN_APPROVE;
@@ -1846,6 +1848,20 @@ async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"
   if (!new RegExp(`sealed: press on (?:${idRe}|\\[x\\]) \\S+ in \\S+#island: fresh report uncovered after \\d+ ms`).test(log)) fail(`the ${card.kind} card was answered, but the app logged no island press read as uncovered for it (the answer did not come from the island's own press): ${log.split("\n").filter((l) => l.includes("sealed: press on")).slice(-4).join(" | ").slice(0, 400)}`);
   if (new RegExp(`sealed: press on (?:${idRe}|\\[x\\]) \\S+ in the main window`).test(log)) fail(`the ${card.kind} card was also pressed in the main window, so the island's press is not what answered it`);
   return "pressed on the island (its own window's sealed Approve, the page ready, read uncovered fresh at the press, accepted by the app and the core, the fallback card never drawn, no press in the main window)";
+}
+
+/** `pressOnIslandHeld` with the card HELD the way a person holds it (the pointer over it: the island does not fold a card it is held on, hold-card.ts), until the press is made or the step fails; a failure says
+ *  whether the island showed the card and then folded it before the step looked (fold-note.ts) and where the hold stood. `hold: false` for a step that tests the fold itself. */
+async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), which: "approve" | "always" = "approve", opts: { hold?: boolean } = {}): Promise<string> {
+  if (opts.hold === false) return pressOnIslandHeld(cdp, card, appLog, which);
+  const hold = holdCard(cdp, card.id);
+  try {
+    return await pressOnIslandHeld(cdp, card, appLog, which);
+  } catch (err) {
+    return fail(`${why(err)} [${foldNote(readLog(appLog), card.id)}; hold: ${hold.state()}]`);
+  } finally {
+    await hold.stop();
+  }
 }
 
 /** Presses the card's Approve where the person would, in HER conversation: the sealed button drawn in the main window's own
