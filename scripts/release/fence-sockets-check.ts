@@ -55,6 +55,26 @@ try {
     "  const p = await b.newPage(); await p.setContent('<title>moss-title</title><p>hi</p>'); console.log('TITLE', await p.title()); await b.close(); } catch (e) { console.log('LAUNCH-FAILED', String(e.message).split('\\n').slice(0, 4).join(' ')); process.exit(1); } })();",
   ].join("\n"));
 
+  // Package managers and git over SYMLINKED folders (the layout of most Linux projects: pnpm's whole node_modules, npm's `file:` links, a project reached through a linked folder), prepared OUTSIDE the
+  // fence: pnpm itself, two tiny local packages (a depends on b by `workspace:*`; app depends on lib by `file:`), and a folder `gw` that is a link to a real one. Inside the fence everything runs offline.
+  const tools = join(project, "tools");
+  mkdirSync(tools, { recursive: true });
+  writeFileSync(join(tools, "package.json"), JSON.stringify({ name: "tools", private: true }));
+  const prepPm = sh(`cd '${tools}' && npm i --no-audit --no-fund pnpm@10.33.0 >/dev/null 2>&1; ls node_modules/pnpm/bin/pnpm.cjs`, 240_000);
+  const pnpmBin = join(tools, "node_modules", "pnpm", "bin", "pnpm.cjs");
+  const havePnpm = existsSync(pnpmBin);
+  say(`pnpm prepared outside the fence: ${havePnpm} (${prepPm.replace(/\s+/g, " ").slice(0, 100)})`);
+  const put = (rel: string, body: string): void => { mkdirSync(join(project, rel, ".."), { recursive: true }); writeFileSync(join(project, rel), body); };
+  put("ws/pnpm-workspace.yaml", "packages:\n  - 'packages/*'\n");
+  put("ws/package.json", JSON.stringify({ name: "ws", private: true }));
+  put("ws/packages/a/package.json", JSON.stringify({ name: "a", version: "1.0.0", dependencies: { b: "workspace:*" } }));
+  put("ws/packages/b/package.json", JSON.stringify({ name: "b", version: "1.0.0" }));
+  put("npmp/lib/package.json", JSON.stringify({ name: "lib", version: "1.0.0" }));
+  put("npmp/app/package.json", JSON.stringify({ name: "app", version: "1.0.0", dependencies: { lib: "file:../lib" } }));
+  mkdirSync(join(project, "real", "gw"), { recursive: true });
+  spawnSync("ln", ["-s", "real/gw", "gw"], { cwd: project });
+  const wr = "const fs=require('fs');fs.mkdirSync('node_modules/%/dist',{recursive:true});fs.writeFileSync('node_modules/%/dist/o.js','x');fs.renameSync('node_modules/%/dist/o.js','node_modules/%/dist/o2.js');console.log('RENAMED-THROUGH-LINK')";
+
   const fence = new MossFence({ os: "linux", home, mossHome: join(home, ".moss"), temp });
   const caller = { kind: "session", sessionId: "bot-1", sessionKind: "bot", bot: "luna" } as const;
   const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, TMPDIR: scratch, PLAYWRIGHT_BROWSERS_PATH: join(pw, "browsers") };
@@ -76,6 +96,9 @@ try {
     { name: "headless Chrome, --no-sandbox, a profile in the scratch folder: prints the page's title", command: chrome(""), works: /TITLE moss-title/, needs: sh("command -v google-chrome") !== "" },
     { name: "headless Chrome, --no-sandbox, run twice on one profile (the second meets the first's socket by its link)", command: `${chrome("")}; ${chrome("")}`, works: /TITLE moss-title/, needs: sh("command -v google-chrome") !== "" },
     { name: "Playwright's bundled Chromium, --no-sandbox: prints the page's title", command: "cd pw && node launch.js", works: /TITLE moss-title/, needs: havePw },
+    { name: "pnpm workspace offline (workspace:*): install makes the symlinked node_modules, a write and a rename through the link, pnpm -r exec", command: `cd ws && node ${pnpmBin} install --offline --store-dir ${scratch}/pnpm-store >/dev/null 2>&1; echo install=$?; (cd packages/a && node -e "${wr.replaceAll("%", "b")}"); echo rename=$?; node ${pnpmBin} -r exec node -e "require('fs').writeFileSync('built.txt','1')" >/dev/null 2>&1; echo exec=$?; ls packages/a/built.txt packages/b/built.txt >/dev/null 2>&1 && echo PNPM-OK`, works: /install=0.*RENAMED-THROUGH-LINK.*rename=0.*exec=0.*PNPM-OK/, must: "works", needs: havePnpm },
+    { name: "npm install --offline of a local file: dependency (npm links it), a write and a rename through the link", command: `cd npmp/app && npm install --offline --no-audit --no-fund --cache ${scratch}/npm-cache >/dev/null 2>&1; echo install=$?; node -e "${wr.replaceAll("%", "lib")}"; echo rename=$?; echo NPM-OK`, works: /install=0.*RENAMED-THROUGH-LINK.*rename=0.*NPM-OK/, must: "works", needs: sh("command -v npm") !== "" },
+    { name: "git in a folder reached through a symlinked folder: init, commit, git mv", command: `cd gw && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; git init -q . && echo 1 > f && git add f && git -c user.email=a@b.c -c user.name=n commit -qm one && git mv f g && git -c user.email=a@b.c -c user.name=n commit -qam two && git log --oneline | wc -l && echo GIT-OK`, works: /GIT-OK/, must: "works", needs: sh("command -v git") !== "" },
   ];
   for (const p of probes) {
     if (p.needs === false) { say(`${p.name}: not tested (not installed here)`); continue; }
