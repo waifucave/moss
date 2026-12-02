@@ -143,8 +143,9 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     let reads = 1;
     let got = await readOnce();
     for (const end = t0 + scaled(20_000); (got.page.isError || got.m === null) && Date.now() < end;) { await sleep(500); reads++; got = await readOnce(); }
-    if (got.page.isError || got.m === null) fail(`read of ${url} showed no "Say hello" element in ${reads} read(s) over ${Date.now() - t0} ms: ${got.page.text.slice(0, 300)}`);
-    return got.m[1]!;
+    const hit = got.m;
+    if (got.page.isError || hit === null) fail(`read of ${url} showed no "Say hello" element in ${reads} read(s) over ${Date.now() - t0} ms: ${got.page.text.slice(0, 300)}`);
+    return hit![1]!;
   };
   const ref = await buttonRef(fixture.url);
   const first = await browse(ctx, session, { verb: "click", ref }, { always: true });
