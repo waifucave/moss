@@ -51,6 +51,9 @@ export interface PeerRootsOptions {
   readonly idleMs?: number;
   /** The folders a command in flight opens, every spawner of this process (win-fenced.ts `openedInFlight`). */
   readonly inFlight?: () => readonly string[];
+  /** Resolves once the engine's start duties are done (win-fenced.ts `startDutiesDone`): `acl forget` takes srt-win's lock, whose crash
+   *  recovery lifts a dead holder's stamps for every account, so no forget runs before the start reap has answered. Bounded by its own limit. */
+  readonly afterStartDuties?: () => Promise<void>;
   readonly log?: (line: string) => void;
 }
 
@@ -215,6 +218,7 @@ export class PeerRoots {
       if (o.idleBefore !== undefined && !rec.wasRoot && rec.last > o.idleBefore) return false;
       if (rec.wasRoot) { s.roots = s.roots.filter((r) => r !== rec); this.#write(s); return true; }
       if ((this.#o.inFlight?.() ?? []).some((p) => pathWithin(p, path, "windows") || pathWithin(path, p, "windows"))) return false;
+      await this.#o.afterStartDuties?.();
       const r = await this.#o.exec([this.#o.launcher, "acl", "forget", "--json", path], { timeoutMs: 600_000 });
       if (!forgetDone(r, path)) {
         this.#o.log?.(`[peer-folder] the grant on ${path} couldn't be taken back yet (srt-win acl forget exited ${r.code}); tried again later`);

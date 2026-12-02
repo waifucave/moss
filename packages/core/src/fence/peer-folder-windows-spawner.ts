@@ -21,7 +21,7 @@ import { peerFence, type PeerWriteFolder } from "./peer-floor";
 import { closeToOthers, holdFolders } from "./win-close";
 import { PeerRoots } from "./peer-roots-windows";
 import type { MossFence } from "./fence";
-import { openedInFlight, rootGrantListeners, windowsDeps, winFencedSpawner } from "./win-fenced";
+import { openedInFlight, rootGrantListeners, startDutiesDone, windowsDeps, winFencedSpawner } from "./win-fenced";
 import { currentUserSid } from "../platform/win-pipe";
 import type { EndProblems, FencedRun, FencedRunResult, FencedSpawner } from "./spawn";
 
@@ -329,7 +329,7 @@ export function windowsPeerFolders(o: { fence: MossFence; userHome: string; moss
   const sid = currentUserSid();
   const deps = windowsDeps(o.mossHome, { ownerSid: sid, programData: process.env.ProgramData ?? null });
   const roots = new PeerRoots({
-    mossHome: o.mossHome, launcher: deps.launcher, exec: (argv, x) => deps.exec(argv, x), inFlight: openedInFlight,
+    mossHome: o.mossHome, launcher: deps.launcher, exec: (argv, x) => deps.exec(argv, x), inFlight: openedInFlight, afterStartDuties: startDutiesDone,
     ...(o.log ? { log: o.log } : {}),
   });
   const listener = (granted: readonly string[], caller: Caller) => roots.noteGrant(granted, caller);

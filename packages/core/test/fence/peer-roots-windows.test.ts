@@ -124,6 +124,38 @@ describe("the grant record and its forgets (§4)", () => {
     expect(roots.roots()).toEqual([]);
   });
 
+  test("the start's forget waits for the start duties (srt-win's lock runs crash recovery first); the stop waits too, bounded", async () => {
+    const home = mkdtempSync(join(tmpdir(), "pw-roots-"));
+    mkdirSync(join(home, "run"), { recursive: true });
+    writeFileSync(join(home, "run", "peer-roots.json"), JSON.stringify({ version: 1, unchecked: [], roots: [
+      { path: FOLDER, id: "7:9", computer: "Alpha", first: 1, last: 1, wasRoot: false },
+    ] }));
+    const calls: string[][] = [];
+    let open!: () => void;
+    const gate = new Promise<void>((r) => { open = r; });
+    const roots = new PeerRoots({ mossHome: home, launcher: LAUNCHER, afterStartDuties: () => gate, exec: async (argv) => {
+      calls.push([...argv]);
+      if (argv[1] === "user") return { code: 0, stdout: status([FOLDER]), stderr: "" };
+      return { code: 0, stdout: JSON.stringify([{ path: argv[4], status: "removed" }]), stderr: "" };
+    } });
+    const started = roots.start();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(forgets(calls)).toEqual([]); // user status is read-only and may run; no acl forget before the gate opens
+    open();
+    await started;
+    expect(forgets(calls)).toEqual([[LAUNCHER, "acl", "forget", "--json", FOLDER]]);
+    // A stop while the gate is shut gives up at its own bound and runs no forget.
+    const home2 = mkdtempSync(join(tmpdir(), "pw-roots-"));
+    mkdirSync(join(home2, "run"), { recursive: true });
+    writeFileSync(join(home2, "run", "peer-roots.json"), JSON.stringify({ version: 1, unchecked: [], roots: [
+      { path: FOLDER, id: "7:9", computer: "Alpha", first: 1, last: 1, wasRoot: false },
+    ] }));
+    const calls2: string[][] = [];
+    const shut = new PeerRoots({ mossHome: home2, launcher: LAUNCHER, afterStartDuties: () => new Promise<void>(() => {}), exec: async (argv) => { calls2.push([...argv]); return { code: 0, stdout: "[]", stderr: "" }; } });
+    await shut.stop(50);
+    expect(forgets(calls2)).toEqual([]);
+  });
+
   test("user status that can't be read at a first call: no folder", async () => {
     const home = mkdtempSync(join(tmpdir(), "pw-roots-"));
     mkdirSync(join(home, "run"), { recursive: true });
