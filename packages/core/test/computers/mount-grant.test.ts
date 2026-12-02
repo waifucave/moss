@@ -116,7 +116,10 @@ describe("a mount's write grant, settled once on the holder", () => {
     const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
     if (!w) return;
     const { holder, call } = w.remote();
-    const g = await holder.grant("home/Beta/Projects/app", "make", call);
+    // tree 1.3: one grant call per command and computer names its folders as a list (one here) and gets a grant per folder.
+    const { grants } = await holder.grant(["home/Beta/Projects/app"], "make", call);
+    expect(grants.length).toBe(1);
+    const g = grants[0]!;
     // The same peer, session and grant the mount uses, but through `judge` (a transfer's move or copy end): a grant judges a mount's own requests, which name
     // their real paths; it never stands in for a transfer's one judgement. Each end, inside F and outside it, is refused the same way.
     const asPeer = { kind: "peer" as const, device: w.studio.device, sessionId: SESSION };
