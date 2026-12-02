@@ -283,3 +283,16 @@ describe("tree routes: another computer", () => {
     expect(r.route("Bash", { command: "mv notes home/Beta/" })).toEqual({ kind: "local" });
   });
 });
+
+describe("tree routes: the forms the bot's prompt promises run on that computer", () => {
+  // The prompt (`otherComputersLine`): "For git, builds and anything that walks a whole project in another computer's
+  // folder, start the command with `cd home/<Computer>/…`: it runs on that computer". Each form it shows, pinned here.
+  test("`cd home/<C>/x && …`, `cd home/<C>/x; …` and a new line after the cd all go to C", async () => {
+    const { a } = await two();
+    const r = routerOn(a);
+    for (const command of ["cd home/Beta/proj && git status", "cd home/Beta/proj; npm run build", "cd home/Beta/proj\ngit status", "cd home/Beta/proj\n  npm run build\n", "cd home/Beta/proj"]) {
+      const got = r.route("Bash", { command });
+      expect([command, got.kind, (got as { computer?: string }).computer]).toEqual([command, "other", "Beta"]);
+    }
+  });
+});
