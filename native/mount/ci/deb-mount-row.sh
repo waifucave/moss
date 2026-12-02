@@ -16,11 +16,16 @@ h=$!
 for _ in $(seq 1 100); do [ -S "$work/s.sock" ] && break; sleep 0.05; done
 out=$(printf '%s\n' "$token" | timeout -k 5 30 "$MM" --socket "$work/s.sock" --mount "$work/home/Mini" -- /usr/bin/bwrap --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc -- /bin/sh -c "grep -c ' - fuse.host-mount host-mount:mini-mount-0001 ' /proc/self/mountinfo" 2>&1)
 rc=$?
+# The dynamic loader's own warning about a symbol version this system's libc lacks comes before the program's first word:
+# recorded as a finding of its own, and taken off before the launcher's output is judged.
+warn=$(printf '%s\n' "$out" | grep -c "weak version .* not found")
+out=$(printf '%s\n' "$out" | grep -v "weak version .* not found")
 kill "$h" 2>/dev/null; wait "$h" 2>/dev/null
 visible=$(grep -c fuse.host-mount /proc/self/mountinfo)
 say whoami "$(id -un) uid=$(id -u)"
 say launcher "rc=$rc out=$out"
 say visibleOutside "$visible"
+say loaderWarnings "$warn"
 res="FAILED"
 if [ "$visible" = 0 ]; then
   if [ "$rc" = 0 ] && [ "$(printf '%s\n' "$out" | head -1)" = 1 ]; then res=mounted

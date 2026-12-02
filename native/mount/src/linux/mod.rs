@@ -160,7 +160,7 @@ fn refused(detail: String, copy_at: Option<&str>) -> String {
         );
     }
     format!(
-        "the system won't let the mount launcher make its private view ({detail}): on Ubuntu, the AppArmor entry for moss-mount is not loaded; or user namespaces are turned off on this system"
+        "the system won't let the mount launcher make its private view ({detail}): where AppArmor restricts user namespaces (Ubuntu 24.04 and later) the AppArmor entry for moss-mount is not loaded; or user namespaces are turned off on this system"
     )
 }
 
