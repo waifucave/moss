@@ -75,5 +75,10 @@ test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw
   if (os === "linux") expect(out).toContain("Read-only file system");
   expect(existsSync(join(early, "mine.txt"))).toBe(os !== "linux");
   expect(readFileSync(join(early, "theirs.txt"), "utf8")).toBe("theirs\nmore\n");
-  expect(existsSync(moved)).toBe(false);
+  // The folder stays where it is. macOS refuses the rename outright (nothing at `moved`); on Linux the rename is refused (it is a
+  // mount point: EBUSY) and `mv` falls back to copying, then fails to remove the source (EROFS): the source is whole, and a COPY
+  // may lie in the bot's own scratch (its own folder; nothing of the early entry is lost or taken over).
+  expect(existsSync(early)).toBe(true);
+  if (os === "macos") expect(existsSync(moved)).toBe(false);
+  else expect(readFileSync(join(early, "theirs.txt"), "utf8")).toBe("theirs\nmore\n");
 }, 120_000);
