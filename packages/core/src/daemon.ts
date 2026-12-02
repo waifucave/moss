@@ -231,6 +231,10 @@ import { pickerModels } from "./ipc/picker-models";
 import { ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME, credentialPresenceFrom } from "./runtime-sdk/keychain";
 import { refreshOauthMaterial } from "@waifucave/clover-provider-runtime";
 import { createMemoryMcpOAuthStore, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
+import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
+import { LOCAL_PORTS_RUNTIME_MIN, runtimeAtLeast } from "./runtime-sdk/versions";
+import { SessionNetworks } from "./fence/session-network";
 import { CREDENTIAL_MATERIAL_NAMES } from "./auth/credential-material";
 import { credentialStoreOverSecretStore } from "./providers/credential-store";
 import { CODEX } from "./providers/codex-config";
@@ -4918,7 +4922,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           return botSandboxSettings(fence.forCaller(ctx.caller).policy(), {
             mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
             ...(process.platform === "win32" ? { windows: true } : {}),
-            grantedWrite: grants.folders(ctx.sessionId, ctx.botId), ownFolders: [ctx.paths.scratch, ctx.paths.root],
+            grantedWrite: grants.folders(ctx.sessionId, ctx.botId), ownFolders: [ctx.paths.scratch, ctx.paths.root], localPorts: true,
             // Windows: the person's PATH from the registry at this draw (lane PW), as the command's own PATH. macOS and
             // Linux: the person's PATH folders and tool homes as their shell last answered too (never a write root).
             pathFolders: hostShellHeldFolders(hostOs(), fence.home),
@@ -5080,8 +5084,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           tellPerson: (text) => void engineNotices.add({ kind: "mount-restart", text }),
           ...(process.getuid ? { uid: process.getuid() } : {}), log: (line) => console.error(`[mounts] ${line}`),
         }).manager;
+        // Linux: a bot session's one private network namespace for its commands' loopback (`fence/session-network.ts`), from the first
+        // agent runtime that can join one; a computer without bubblewrap or `nsenter` gets none, and each command keeps its own.
+        const sessionNetworks = hostOs() === "linux" && runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN)
+          ? new SessionNetworks({ bwrap: launcherBwrapPath(), log: (line) => console.error(line) })
+          : undefined;
         return botDriverFactory({
         home: mossHome,
+        ...(sessionNetworks === undefined || !sessionNetworks.available ? {} : { localNetwork: sessionNetworks }),
         ...(mounts === undefined ? {} : { mounts }),
         spawn: (options, perCommand) => embeddedSessions.spawn(options, perCommand),
         // Lane XC: a bot shell's per-command sandbox, DORMANT: no launcher deps are given (Linux's Form A waits for the

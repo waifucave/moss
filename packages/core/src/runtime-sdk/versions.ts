@@ -3,6 +3,18 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
 export const REQUIRED_WINTER_AGENT_SDK = "0.0.102";
+/** The first agent runtime whose sandbox opens loopback to a command (`network.allowLocalBinding`; on Linux `launcher.networkNamespace`
+ *  "joined"). Older ones ignore both: MOSS draws the setting everywhere and gives Linux its session namespace only from this one,
+ *  since a stage joined for a runtime that makes its own namespace anyway would be a hop with nothing gained. */
+export const LOCAL_PORTS_RUNTIME_MIN = "0.0.103";
+/** Whether `version` (`x.y.z`) is `min` or later; an unreadable version is not. */
+export function runtimeAtLeast(version: string, min: string): boolean {
+  const parse = (v: string): number[] | undefined => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v); return m === null ? undefined : [Number(m[1]), Number(m[2]), Number(m[3])]; };
+  const a = parse(version), b = parse(min);
+  if (a === undefined || b === undefined) return false;
+  for (let i = 0; i < 3; i++) if (a[i]! !== b[i]!) return a[i]! > b[i]!;
+  return true;
+}
 /**
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that

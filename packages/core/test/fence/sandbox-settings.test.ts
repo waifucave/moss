@@ -12,6 +12,7 @@ import { buildMandatoryFloorProfile } from "@waifucave/clover-agent-sdk";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings, KEPT_FOLDER_PIN, sandboxEnvOf, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { setOtherMossHomes } from "../../src/fence/mount-homes";
+import { peerRuntimeSettings } from "../../src/fence/peer-folder-linux";
 import { darwinDescribe } from "../helpers/darwin-only";
 
 const HOME = "/home/me";
@@ -286,5 +287,28 @@ describe("NuGet's lowercase spelling, in a bot's shell", () => {
     expect(linux).toEqual(expect.arrayContaining(["/U/me/.nuget/NuGet/nuget.config", "/U/me/.config/NuGet/nuget.config"]));
     const mac = botSandboxSettings(pol, { mossHome: "/U/me/.moss", userHome: "/U/me", level: "automatic", os: "macos", ownFolders: [], pathFolders: [] } as never).filesystem?.denyWrite ?? [];
     expect(mac).not.toContain("/U/me/.nuget/NuGet/nuget.config");
+  });
+});
+
+// Local ports (the owner's decision of 2 December 2026): a bot's own commands may bind and connect on loopback, with no card and no
+// setting; nothing else about the network is drawn. A peer's command here, Windows and a plain call carry none.
+describe("local ports in a bot's shell settings", () => {
+  const pol = { allowWrite: ["/U/me"], denyWrite: [], denyRead: [] } as never;
+  const draw = (os: "linux" | "macos" | "windows", extra: Record<string, unknown> = {}) =>
+    botSandboxSettings(pol, { mossHome: "/U/me/.moss", userHome: "/U/me", level: "ask-risky", os, ownFolders: [], pathFolders: [], ...(os === "windows" ? { windows: true } : {}), ...extra } as never);
+  test("macOS and Linux with localPorts: allowLocalBinding true and no other network key; at every level", () => {
+    for (const os of ["linux", "macos"] as const) {
+      for (const level of [undefined, "ask", "ask-risky", "accept-edits", "automatic", "read-only"] as const) {
+        const s = draw(os, { localPorts: true, level });
+        expect(s.network).toEqual({ allowLocalBinding: true });
+      }
+      console.log(`[local-ports] ${os} settings.network = ${JSON.stringify(draw(os, { localPorts: true }).network)}`);
+    }
+  });
+  test("without localPorts, on Windows, and for a peer's runtime settings: no network key at all", () => {
+    expect(draw("linux").network).toBeUndefined();
+    expect(draw("macos").network).toBeUndefined();
+    expect(draw("windows", { localPorts: true }).network).toBeUndefined();
+    expect(Object.keys(peerRuntimeSettings({ allowWrite: [], denyWrite: [], denyRead: [] } as never))).not.toContain("network");
   });
 });

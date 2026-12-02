@@ -258,8 +258,11 @@ export { mountHomePatterns };
  *  write root only at accept edits and fully automatic. What `RequestAccess` granted the conversation joins it (stage
  *  2): `grantedWrite` as more write roots. Under every root, whatever the level, the shell writes nothing that runs
  *  later outside the sandbox (`shellRunLaterDenies`), and reads none of the user's secret places (`SECRET_READ_PLACES`,
- *  the same list Read is refused by). It never carries a `network` key: the runtime then denies the whole network,
- *  unix sockets included (macOS `(deny network*)` under `(deny default)`; Linux `--unshare-net` and seccomp's refused
+ *  the same list Read is refused by). Its `network` is none, plus (`localPorts`, set for a bot's own commands and its
+ *  children's on macOS and Linux, never a peer's) the runtime's `allowLocalBinding`: the command may bind and connect on
+ *  loopback and nothing else on the network (the owner's decision of 2 December 2026: no card, no setting). The runtime
+ *  then still denies every other address and the unix sockets (macOS `(deny network*)` under `(deny default)`, loopback
+ *  rules after it; Linux `--unshare-net` or the session's one loopback-only namespace, and seccomp's refused
  *  `socket(AF_UNIX)`), so `core.sock`, the plugin host's sockets, the SSH agent, Docker and any launchd socket are out
  *  of reach at every level and whatever folder is granted.
  *
@@ -278,6 +281,9 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   list?: (dir: string) => readonly { name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[];
   /** The OS whose settings are drawn (tests draw all three on one computer); otherwise `windows`, then this one's. */
   os?: Os;
+  /** The command may bind and connect on loopback (`network.allowLocalBinding`): a bot's own commands and its children's on macOS
+   *  and Linux. Never Windows (its own filters), never another computer's command here (`peerRuntimeSettings`). */
+  localPorts?: boolean;
 }): SandboxSettingsConfig {
   const wide = o.level === "accept-edits" || o.level === "automatic";
   const os: Os = o.os ?? (o.windows ? "windows" : process.platform === "darwin" ? "macos" : "linux");
@@ -314,6 +320,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   // automatic, the largest may drop per command, the bot is told: driver.ts `droppedRootsNote`).
   return {
     ...out,
+    ...(o.localPorts === true && os !== "windows" ? { network: { allowLocalBinding: true } } : {}),
     filesystem: {
       ...out.filesystem,
       allowWrite: covered,

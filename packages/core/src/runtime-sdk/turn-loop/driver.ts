@@ -254,6 +254,11 @@ export interface BotDriverDeps {
    *  with no per-command mount support). `base` is the session's settings as its runtime has them; the answer is drawn
    *  after this call's PreToolUse (`mounts.before`). */
   commandSandbox?: (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) => { sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>; end(reason: string): void } | undefined;
+  /** Linux: the session's ONE private network namespace for its commands' loopback (`fence/session-network.ts`, the owner's decision of
+   *  2 December 2026): a command's server is reached by the next command of the session. Its launcher goes into the runtime's sandbox
+   *  only when the session's settings carry `network.allowLocalBinding` and this is a bot's own session. Undefined: each command keeps a
+   *  network namespace of its own, as before. */
+  localNetwork?: { open(session: string): Promise<{ readonly launcher: unknown } | undefined>; close(session: string): void };
   /** macOS: the process holder (`EmbeddedSessionDeps.processHolder`); default, the one beside the daemon. */
   processHolder?: string;
   /** Test seam: the agent SDK's `query`. */
@@ -1597,10 +1602,14 @@ export class BotSessionDriver implements SessionDriver {
     const runtimeSandbox = this.#ctx.kind === "bot"
       ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
       : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome());
+    // Linux: the session's one private network namespace, joined by an outer stage before each command's bubblewrap (the same one at every
+    // reopen: it lives with the driver). Only for settings that ask for local ports; none made leaves the settings as they are.
+    const joined = runtimeSandbox.network?.allowLocalBinding === true ? await this.#d.localNetwork?.open(ctx.sessionId) : undefined;
+    const sandboxWithPorts = joined === undefined ? runtimeSandbox : { ...runtimeSandbox, launcher: joined.launcher as NonNullable<SandboxSettingsConfig["launcher"]> };
     // Lane XC: the shell's per-command sandbox, where this computer hands a command its mounts (dormant until then: the
     // daemon gives none). Each answer starts from a fresh copy of these settings (the runtime ends each by its object).
     this.#endCommandSandbox("the runtime reopened");
-    const perCommand = this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch }, () => structuredClone(runtimeSandbox) as SandboxSettingsConfig);
+    const perCommand = this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch }, () => structuredClone(sandboxWithPorts) as SandboxSettingsConfig);
     this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,
@@ -1624,8 +1633,8 @@ export class BotSessionDriver implements SessionDriver {
       // runtime state and deleted with it, never copied into the engine log (the deletion lane, item 6).
       stderr: runtimeStderrSink({ home: this.#d.home, sessionId: ctx.sessionId, log: this.#log }),
       additionalDirectories: [ctx.paths.root],
-      // The session's sandbox (`runtimeSandbox` above).
-      sandbox: runtimeSandbox,
+      // The session's sandbox (`runtimeSandbox` above, with the session's network namespace where it has one).
+      sandbox: sandboxWithPorts,
       // Agent runtime 0.0.95: the host's own sandbox (its `allowRead`, the session's folder of copies, counts).
       sandboxFromHost: true,
       // Every notification the runtime delivers, a completion or a Monitor event folded into a running turn included,
@@ -2245,7 +2254,7 @@ export class BotSessionDriver implements SessionDriver {
     if (inc !== undefined) await this.#closeIncarnation(inc, "end");
     await this.#sweepCopies(true);
     const session = this.#ctx.sessionId;
-    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#endCommandSandbox("the session ended"), () => this.#d.mounts?.close(session), () => this.#d.mountWrites?.dropSession(session)]) {
+    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#endCommandSandbox("the session ended"), () => this.#d.localNetwork?.close(session), () => this.#d.mounts?.close(session), () => this.#d.mountWrites?.dropSession(session)]) {
       try {
         await step();
       } catch (err) {
@@ -2262,6 +2271,7 @@ export class BotSessionDriver implements SessionDriver {
     // Its live folders end with the runtime (nothing of them outlives the engine); the next one makes them again.
     try {
       this.#endCommandSandbox("the runtime was let go");
+      this.#d.localNetwork?.close(this.#ctx.sessionId);
       await this.#d.mounts?.close(this.#ctx.sessionId);
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: ending its live folders failed: ${err instanceof Error ? err.message : String(err)}`);
