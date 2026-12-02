@@ -209,13 +209,42 @@ export interface ItemListVerdict {
   /** Explicit allows whose trustee is an alias this can't resolve: the lock goes on, and they are said. */
   readonly unknown: readonly string[];
 }
-/** Layer 1's reading of an item's list (owner and DACL as SDDL) for the person `sid`. Pure. */
-export function itemListVerdict(sddl: string, sid: string): ItemListVerdict {
+const aliasCache = new Map<string, string | null>();
+/** The SID this machine means by an SDDL short name (`LA` is its own Administrator account: the machine's SID and `-500`),
+ *  asked of Windows itself (`ConvertStringSidToSidW`, which takes the aliases); null off Windows or when it can't be answered
+ *  (a domain's alias on a machine with no domain). Each answer is kept: an alias doesn't change while the engine runs. */
+export function sddlAliasSid(alias: string): string | null {
+  if (process.platform !== "win32") return null;
+  const key = alias.toUpperCase();
+  if (aliasCache.has(key)) return aliasCache.get(key)!;
+  let out: string | null = null;
+  try {
+    const adv = ffiLib("home-registry-adv", "advapi32.dll", { ConvertStringSidToSidW: { args: ["ptr", "ptr"], returns: "i32" }, ConvertSidToStringSidW: { args: ["u64", "ptr"], returns: "i32" } });
+    const k = ffiLib("home-registry-k32", "kernel32.dll", { LocalFree: { args: ["u64"], returns: "u64" }, lstrlenW: { args: ["u64"], returns: "i32" } });
+    if (adv !== null && k !== null) {
+      const wide = Buffer.from(`${key}\0`, "utf16le");
+      const sid = new BigUint64Array(1);
+      if ((adv.ConvertStringSidToSidW!(ffiPtr(wide), ffiPtr(sid)) as number) !== 0) {
+        try {
+          const str = new BigUint64Array(1);
+          if ((adv.ConvertSidToStringSidW!(sid[0]!, ffiPtr(str)) as number) !== 0) {
+            try { out = ffiWide(str[0]!, k.lstrlenW!(str[0]!) as number).toUpperCase(); } finally { k.LocalFree!(str[0]!); }
+          }
+        } finally { k.LocalFree!(sid[0]!); }
+      }
+    }
+  } catch { out = null; }
+  aliasCache.set(key, out);
+  return out;
+}
+/** Layer 1's reading of an item's list (owner and DACL as SDDL) for the person `sid`. Pure but for `resolve`, the
+ *  alias-to-SID answer (Windows' own by default; a test passes its own). */
+export function itemListVerdict(sddl: string, sid: string, resolve: (alias: string) => string | null = sddlAliasSid): ItemListVerdict {
   const me = sid.toUpperCase();
-  // SDDL spells this machine's built-in Administrator `LA`: when the person IS that account, `LA` is the person (else their
-  // own full entry never reads as theirs, and every start locks every item again).
-  const builtinAdmin = /^S-1-5-21-\d+-\d+-\d+-500$/.test(me);
-  const full = (t: string) => (builtinAdmin && t.toUpperCase() === "LA" ? me : (SDDL_SHORT[t.toUpperCase()] ?? t).toUpperCase());
+  // SDDL spells this machine's built-in Administrator `LA`: when the person IS that account (the SID Windows gives the alias is
+  // theirs), `LA` is the person (else their own full entry never reads as theirs, and every start locks every item again).
+  const laIsMe = resolve("LA")?.toUpperCase() === me;
+  const full = (t: string) => (laIsMe && t.toUpperCase() === "LA" ? me : (SDDL_SHORT[t.toUpperCase()] ?? t).toUpperCase());
   const unknown = new Set<string>();
   const owner = full(/(?:^|[^A-Z])O:(.+?)(?=G:|D:|S:|$)/.exec(sddl)?.[1] ?? "");
   const dacl = sddl.includes("D:") ? sddl.slice(sddl.indexOf("D:") + 2) : "";
