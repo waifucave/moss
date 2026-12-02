@@ -316,23 +316,34 @@ describe.skipIf(!run)("the person's Read deny rules in a coding session's Bash o
     rules = NO_PERSON_READ_RULES;
   }, 1_800_000);
 
-  test("a rule that names a folder the profile grant opens child by child (~\\.config): its children are refused", async () => {
-    const cfg = join(home, ".config");
-    const had = existsSync(cfg);
-    put(join(cfg, "rr-cfg", "f.txt"), "PROBE_SECRET=dummy-rr12\n");
-    try {
-      rules = NO_PERSON_READ_RULES;
-      const control = await cat(coding, join(cfg, "rr-cfg", "f.txt"));
-      say("control, no rules: a file under ~\\.config", control.includes("dummy-rr12") ? "read" : "not readable without a rule either", flat(control));
-      rules = rulesOf("Read(~/.config)");
-      expect(rules.paths.map((x) => x.toLowerCase())).toContain(cfg.toLowerCase());
-      const r = await cat(coding, join(cfg, "rr-cfg", "f.txt"));
-      say("Read(~/.config): the same read is refused", !r.includes("dummy-rr12"), flat(r));
-      expect(r).not.toContain("dummy-rr12");
-      const git = await cat(coding, join(cfg, "git", "config"));
-      say("Read(~/.config): ~\\.config\\git\\config (a person's own file, if there is one) is not read", !git.includes("[user]"), flat(git));
-      expect(git).not.toContain("[user]");
-    } finally { rules = NO_PERSON_READ_RULES; rmSync(join(cfg, "rr-cfg"), { recursive: true, force: true }); if (!had) rmSync(cfg, { recursive: true, force: true }); }
+  test("a rule that names a CONTAINER of the profile grant (~\\.cargo, ~\\.rustup): a child the grant opened with its own allow is refused, each with a control that reads it", async () => {
+    // The containers whose children the profile grant opens one by one (rule 8d, srt-win patch 0008): a new child gets an explicit allow of the sandbox
+    // group, which would beat a deny inherited from the container. Each child is new here, so its allow is the grant's refresh of this run; the control
+    // must READ it (asked twice: the first command may be the one that refreshes), else the row shows nothing and fails.
+    for (const [container, child, tag] of [[".cargo", "rr-store", "dummy-rr12"], [".rustup", "rr-toolchain", "dummy-rr13"]] as const) {
+      const dir = join(home, container);
+      const had = existsSync(dir);
+      const file = join(dir, child, "f.txt");
+      put(file, `PROBE_SECRET=${tag}\n`);
+      try {
+        rules = NO_PERSON_READ_RULES;
+        let control = await cat(coding, file);
+        if (!control.includes(tag)) control = await cat(coding, file);
+        say(`control, no rules: ~\\${container}\\${child}\\f.txt (a new child of a profile-grant container)`, control.includes(tag) ? "read" : "NOT read", flat(control));
+        expect(control, `control: the command reads a new child of ~\\${container}`).toContain(tag);
+        const acl = spawnSync("icacls.exe", [join(dir, child)], { encoding: "utf8" }).stdout.replace(/\s+/g, " ").slice(0, 300);
+        say(`the child's own entries (an explicit allow of the sandbox group is the case this row is about)`, acl);
+        rules = rulesOf(`Read(~/${container})`);
+        expect(rules.paths.map((x) => x.toLowerCase())).toContain(dir.toLowerCase());
+        const r = await cat(coding, file);
+        say(`Read(~/${container}): control reads / with the rule`, `true / ${!r.includes(tag)}`, flat(r));
+        expect(r).not.toContain(tag);
+      } finally {
+        rules = NO_PERSON_READ_RULES;
+        rmSync(join(dir, child), { recursive: true, force: true });
+        if (!had) rmSync(dir, { recursive: true, force: true });
+      }
+    }
   }, 1_800_000);
 
   test("spellings of a denied file: another case, 8.3, a stream, the extended prefix and an admin share are all refused (each with its control)", async () => {
