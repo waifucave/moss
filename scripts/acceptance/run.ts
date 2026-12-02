@@ -5674,9 +5674,9 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
       const hostPort = freePort();
       const hostApp = hostAppCopy(app);
       const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${hostPort}`]);
-      // On Linux the host's surfaces are real windows (composited under the unit's xvfb, shown at opacity 0 and deaf to the mouse: `MOSS_TEST_INVISIBLE`),
-      // the way a person's host draws them, not offscreen: an offscreen window on a runner stopped producing frames (step 125, seven runs on seven branches).
-      const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, MOSS_TEST_BROWSER_NAMES: browserFixture.names, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1", ...(process.platform === "linux" ? { MOSS_TEST_INVISIBLE: "1" } : {}) });
+      // CI's Linux acceptance sets MOSS_TEST_VISIBLE_ON_XVFB (the workflow's own variable): the host's surfaces are then real, visible windows on the
+      // virtual display when the host itself finds Xvfb there (xvfb-visible.ts); nothing here sets it, so a run on a person's machine is unchanged.
+      const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, MOSS_TEST_BROWSER_NAMES: browserFixture.names, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1", ...(process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1" ? { MOSS_TEST_VISIBLE_ON_XVFB: "1" } : {}) });
       await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
       hostCdp = await until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(hostPort); } catch { return undefined; } }, 250);
     } else await startDaemonProc();
