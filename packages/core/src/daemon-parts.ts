@@ -64,6 +64,7 @@ import { approvalCoreEvents } from "./approvals/core-events";
 import type { CoreEventInput, CoreEventOptions } from "./ipc/core-events";
 import { MossRpcError, type BridgeGate, type CodeAgentDoor, type MossConn } from "./ipc/moss";
 import { embeddedSessionOptions } from "./runtime-sdk/turn-loop/embedded-session";
+import { livePersonReads } from "./fence/person-reads-live";
 import { ERR } from "@waifucave/moss-protocol";
 import type { BotSide, BotSideOptions, ComposerSources } from "./bots/wiring";
 import { commandViews } from "./commands/views";
@@ -564,6 +565,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (a && node && links && broker) {
         const n = node;
         const approvals = broker;
+        // The read rules the person wrote bind a bot's agents as they bind the bot (fence/person-reads.ts).
+        const readRules = livePersonReads({ mossHome: input.mossHome, userHome: input.userHome, ...(input.notices === undefined ? {} : { tell: (notice: { kind: string; text: string }) => { input.notices?.add(notice); } }) });
         agentsFactory = (d) => {
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
@@ -573,7 +576,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // A computer's level changing (the user lowers it, or it goes off) reaches every running agent's mode floor.
             watchLevels: (fn) => n.registry.watch(() => fn()),
             mossCode: {
-              baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn }, s),
+              baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
@@ -603,7 +606,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               })() : {}),
             },
             inProcess: {
-              home: input.mossHome, spawn: a.spawn, defaultModel: a.defaultModel, ...(a.fillProvider ? { provider: a.fillProvider } : {}),
+              home: input.mossHome, spawn: a.spawn, readRules, defaultModel: a.defaultModel, ...(a.fillProvider ? { provider: a.fillProvider } : {}),
               // The plugins' tool hooks cover a delegation's calls as a bot's: a guard a bot holds covers the agents it starts.
               ...(a.hooks ? { hooks: a.hooks } : {}), computer: () => here,
             },

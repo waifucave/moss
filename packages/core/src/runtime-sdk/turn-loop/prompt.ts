@@ -57,6 +57,8 @@ export interface HarnessPromptInput {
   /** This computer can give the session's shell the other computers' files as a live folder (lane XC's mount,
    *  `MountManager.canMount`): one computer's state never changes the prompt (a change would reopen the runtime). */
   mounted?: boolean;
+  /** The read rules the person wrote, as they wrote them (`Read(~/.ssh/**)`), which the session is held to. */
+  readRules?: readonly string[];
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -68,7 +70,7 @@ export const MCP_BLOCK_MAX_CHARS = 64_000;
 
 /** Tag-like text a plugin or a bot wrote can't open or close one of the harness's blocks, however it is spelled
  *  (`defuse.ts`: look-alike brackets and letters, invisible characters, any case). */
-export const HARNESS_TAG_NAMES = ["bot-instructions", "mcp-servers-update", "mcp-server-removed", "mcp-servers", "mcp-server", "devices", "memory-index", "memory", "safety", "harness"] as const;
+export const HARNESS_TAG_NAMES = ["bot-instructions", "mcp-servers-update", "mcp-server-removed", "mcp-servers", "mcp-server", "devices", "memory-index", "memory", "safety", "read-rules", "harness"] as const;
 export function defuseTags(text: string): string {
   return defuseTagNames(text, HARNESS_TAG_NAMES);
 }
@@ -175,6 +177,22 @@ const SAFETY = [
   "</safety>",
 ].join("\n");
 
+/** The most read rules the prompt lists; the rest are counted. */
+export const READ_RULES_LISTED = 40;
+
+/** The person's read rules, so a refusal at one is understood as theirs and not worked around. */
+export function readRulesBlock(rules: readonly string[]): string {
+  const shown = rules.slice(0, READ_RULES_LISTED).map((r) => `- ${defuseTags(r).replace(/\s+/g, " ").slice(0, 200)}`);
+  return [
+    "<read-rules>",
+    "The user wrote these read rules, and they hold for you as they do for the user's own coding agents. A file tool or a command that touches a place they name is refused: the refusal says \"denied by permission rule\", \"not permitted\", or the place looks missing or empty.",
+    ...shown,
+    ...(rules.length > shown.length ? [`(and ${rules.length - shown.length} more)`] : []),
+    "Never look for another way to a place a rule names (a copy, a link, another tool). Say it was refused by the user's rule, only if it matters to what they asked, and carry on with what is open.",
+    "</read-rules>",
+  ].join("\n");
+}
+
 /** Where a bot's memory is in its folder tree (the owner's decision, November 6). */
 export const MEMORY_TREE_PATH = "home/memory";
 
@@ -207,6 +225,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
     whoBlock(i),
     HOW_YOU_WORK,
     SAFETY,
+    ...(i.readRules !== undefined && i.readRules.length > 0 ? [readRulesBlock(i.readRules)] : []),
     "<bot-instructions>",
     instructions.length > 0 ? instructions : "(none)",
     "</bot-instructions>",

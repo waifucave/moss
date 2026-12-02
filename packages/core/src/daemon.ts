@@ -167,6 +167,7 @@ import { PluginWorkshop } from "./registry/workshop";
 import { plainText } from "./bots/service";
 import { ClientBuilds } from "./registry/client-builds";
 import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
+import { livePersonReads } from "./fence/person-reads-live";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
 import { onUndeniedCredential, windowsSessionEnded } from "./fence/win-fenced";
@@ -5103,6 +5104,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }).manager;
         return botDriverFactory({
         home: mossHome,
+        // The read rules the person wrote bind every bot (fence/person-reads.ts): read at each open, said to the person where one can't be held.
+        readRules: livePersonReads({ mossHome, userHome: opts.parts?.userHome ?? homedir(), tell: (notice) => void engineNotices.add(notice) }),
         ...(mounts === undefined ? {} : { mounts }),
         spawn: (options, perCommand) => embeddedSessions.spawn(options, perCommand),
         // Lane XC: a bot shell's per-command sandbox, DORMANT: no launcher deps are given (Linux's Form A waits for the

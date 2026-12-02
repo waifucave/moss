@@ -74,6 +74,7 @@ import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFla
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
 import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
+import { personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
 import { noNetworkHint } from "./network-hint";
 import { TreeRouter, bashFailed, elsewhereHint, treeBashFailed, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
@@ -257,6 +258,10 @@ export interface BotDriverDeps {
   commandSandbox?: (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) => { sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>; end(reason: string): void } | undefined;
   /** macOS: the process holder (`EmbeddedSessionDeps.processHolder`); default, the one beside the daemon. */
   processHolder?: string;
+  /** The read rules the person wrote (`fence/person-reads.ts`), as they bind this session now: read at each turn's
+   *  start, like the sandbox. They reach the runtime as the person's own (its managed tier), so a rule of theirs is
+   *  never one MOSS can re-open, and a change reopens the runtime. One that can't be read fails the turn (never "none"). */
+  readRules?(): PersonReadRules | undefined;
   /** Test seam: the agent SDK's `query`. */
   query?: typeof sdkQuery;
   /** The drop (the owner's ask on 14c): the plugins folder, and who made a new folder there. A bot's own session's shell
@@ -757,6 +762,9 @@ export class BotSessionDriver implements SessionDriver {
    *  is one turn: what a turn runs, a message folded into it mid-turn included, runs under the sandbox read at the
    *  turn's start; a change made during a turn reaches the next. */
   #builtSandbox: string | undefined;
+  /** The person's read rules the open runtime was given (their signature): the runtime takes its managed tier only when it
+   *  opens, so a rule added or taken away reopens it at the next turn start (`#ensureOpen`). */
+  #builtPerson: string | undefined;
   /** The open runtime's per-command sandbox (lane XC), ended with it. */
   #commandSandbox: { end(reason: string): void } | undefined;
 
@@ -1055,7 +1063,13 @@ export class BotSessionDriver implements SessionDriver {
 
   #fileFenceRefusal(input: ToolUseInput): string | undefined {
     if (this.#fileFence === undefined) return undefined;
-    return fileToolFenceRefusal(input.tool_name ?? "", input.tool_input, this.#fileFence, this.#ctx.paths.scratch);
+    const fenced = fileToolFenceRefusal(input.tool_name ?? "", input.tool_input, this.#fileFence, this.#ctx.paths.scratch);
+    if (fenced !== undefined || this.#fileFence.userHome === undefined) return fenced;
+    // The person's own read rules, in plain words for a plain path (the runtime's rule check refuses the rest, and every
+    // rule again behind this one). Read now, as the sandbox is: ones that can't be read refuse the call.
+    const person = this.#d.readRules?.();
+    if (person === undefined) return undefined;
+    return personReadFileRefusal(input.tool_name ?? "", input.tool_input, person, { cwd: this.#ctx.paths.scratch, userHome: this.#fileFence.userHome, ...(this.#fileFence.os === undefined ? {} : { os: this.#fileFence.os }) });
   }
 
   /** Lane XC, the very last `PreToolUse` hook: a call `#preTool` found on another computer's path runs there through
@@ -1531,7 +1545,7 @@ export class BotSessionDriver implements SessionDriver {
     for (const name of now ?? []) if (!before.has(name)) this.#d.pluginDrops!.dropped(name, this.#ctx.botId);
   }
 
-  async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined }): Promise<Incarnation> {
+  async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined; person?: PersonReadRules | undefined }): Promise<Incarnation> {
     const ctx = this.#ctx;
     const bot = ctx.current();
     const state = this.#readState();
@@ -1544,11 +1558,15 @@ export class BotSessionDriver implements SessionDriver {
     }, this.#reservedNames());
     const servers = all.filter((s) => !refused.has(`${s.plugin}\u0000${s.server}`));
     const promptServers = this.#promptServers(servers);
+    // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
+    const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
+    this.#builtPerson = person?.signature;
     const systemPrompt = harnessPrompt({
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: bot.instructions },
       kind: ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(),
       ...(this.#d.computers === undefined ? {} : { computers: this.#d.computers() }),
       ...(this.#d.mounts?.canMount() ? { mounted: true } : {}),
+      ...(person === undefined || person.held.length === 0 ? {} : { readRules: person.held.map((h) => h.rule) }),
       mcpServers: promptServers,
     });
     this.#builtMcp = mcpFingerprint(promptServers);
@@ -1600,7 +1618,11 @@ export class BotSessionDriver implements SessionDriver {
     this.#catalogHeldSaid = undefined;
     this.#builtInstructions = bot.instructions;
     this.#instructionsHeldSaid = undefined;
-    const base = embeddedSessionOptions(this.#d, { model: bot.model, ...(bot.effort === undefined ? {} : { effort: bot.effort }), cwd });
+    // `base` carries the person's own read rules (`managedSettings`, the runtime's managed tier, from the snapshot this open
+    // read): refused to its file tools by its rule check, denied to the shell by its sandbox, and kept as the session's
+    // floor, so nothing MOSS draws (an allow, a mount point, a scratch folder) and no per-command answer re-opens a place
+    // inside one (`fence/person-reads.ts`).
+    const base = embeddedSessionOptions({ ...this.#d, readRules: () => person }, { model: bot.model, ...(bot.effort === undefined ? {} : { effort: bot.effort }), cwd });
     // This runtime's life as its hooks see it (`#promptHold`): marked closing when its close begins.
     const life: IncarnationLife = { closing: false };
     // The host's sandbox, or the runtime's default floor, with the bot's own floor over it (`botSandbox`: `BOT_SANDBOX`
@@ -1862,10 +1884,13 @@ export class BotSessionDriver implements SessionDriver {
     // The host's sandbox now. One that can't be read (it throws, or the host has a sandbox and gives none) fails the
     // turn, and the runtime open under the old one is closed first: nothing runs on a stale sandbox.
     let settings: SandboxSettingsConfig | undefined;
+    // The person's read rules now, read as the sandbox is: ones that can't be read fail the turn too.
+    let person: PersonReadRules | undefined;
     try {
       settings = this.#hostSandbox();
+      person = this.#d.readRules?.();
     } catch (err) {
-      this.#log(`bot driver ${this.#ctx.sessionId}: the sandbox could not be read: ${err instanceof Error ? err.message : String(err)}`);
+      this.#log(`bot driver ${this.#ctx.sessionId}: the sandbox or the person's read rules could not be read: ${err instanceof Error ? err.message : String(err)}`);
       if (this.#inc !== undefined) {
         await this.#closeIncarnation(this.#inc, "reopen");
         this.#inc = undefined;
@@ -1874,6 +1899,7 @@ export class BotSessionDriver implements SessionDriver {
     }
     const open = this.#inc !== undefined && !this.#inc.closed;
     const sandboxChanged = open && canonicalSandbox(settings) !== this.#builtSandbox;
+    const personChanged = open && (person?.signature ?? "") !== (this.#builtPerson ?? "");
     // The bot's model now (a model switch, its manifest's or the user's): a new model reopens the runtime, resuming
     // the transcript, with its own provider and credential allowlist. One that can't be read is taken as changed.
     // An effort change alone goes to the open runtime live (`setEffort`, applied at its next quiescent boundary,
@@ -1934,14 +1960,15 @@ export class BotSessionDriver implements SessionDriver {
         }
       }
     }
-    if (open && !this.#rebuild && !coldCache && !sandboxChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged) return this.#inc!;
+    if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged) return this.#inc!;
     if (sandboxChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: sandbox changed`);
+    if (personChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: the person's read rules changed`);
     if (modelChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: model changed`);
     if (catalogChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its provider ${this.#builtCatalog?.provider} changed in the model plugins`);
     if (instructionsChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its instructions changed`);
     // A rebuild resumes the transcript under the new prompt; the old runtime ends first (one engine per transcript).
     if (this.#inc !== undefined) await this.#closeIncarnation(this.#inc, "reopen");
-    this.#inc = await this.#open({ settings });
+    this.#inc = await this.#open({ settings, person });
     return this.#inc;
   }
 

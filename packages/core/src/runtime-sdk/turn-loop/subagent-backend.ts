@@ -28,6 +28,7 @@ import type {
 import { AGENT_CANCEL_WAIT_MS, UNCLASSIFIED_TOOL_KIND } from "../../contracts/agent-backend";
 import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
+import { readRulesBlock } from "./prompt";
 import { mergedHooks } from "./hook-merge";
 import type { HookSession, HookSource } from "./hooks";
 import { botSandbox, isUnknownTask } from "./driver";
@@ -409,10 +410,13 @@ class InProcessSession implements AgentSession {
     const privateFolders = [...(deps.privateFoldersFor?.(spec) ?? [])].map((p) => p.replace(/\/+$/, "")).filter((p) => p !== "");
     const queue = createHostPromptQueue();
     const fence = spec.fence;
-    const base = embeddedSessionOptions(deps, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
+    // The person's read rules, read once for this open: the runtime holds them (its managed tier, in `base`) and the prompt says so.
+    const person = deps.readRules?.();
+    const base = embeddedSessionOptions({ ...deps, readRules: () => person }, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
+    const rulesBlock = person === undefined || person.held.length === 0 ? "" : `\n\n${readRulesBlock(person.held.map((h) => h.rule))}`;
     const options: Options = {
       ...base,
-      systemPrompt: spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`,
+      systemPrompt: `${spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`}${rulesBlock}`,
       tools: [...SUBAGENT_TOOLS],
       // Lane K's bridge: in process when the manager hands one (`inProcessBridge`, for a backend that says `inProcess`:
       // a session with no pid can't pass the stdio bridge's pid binding), else the stdio server.
