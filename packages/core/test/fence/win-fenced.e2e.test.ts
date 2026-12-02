@@ -34,7 +34,7 @@ import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { resolveEndpoint } from "../../src/platform/transport";
 import { currentUserSid, lockPipeDacl } from "../../src/platform/win-pipe";
 import { processStartTime } from "../../src/platform/win-acl";
-import { sddlOf } from "../../src/platform/win-acl";
+import { sddlOf, sidOfAccountName } from "../../src/platform/win-acl";
 import { OneShotPipes, sameUserSid } from "../../src/ipc/one-shot-pipes";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 import { createThrowawaySecretStore } from "@waifucave/moss-test-harness";
@@ -1681,7 +1681,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const raw = (): string => Bun.spawnSync(["icacls", root], { stdout: "pipe", stderr: "pipe" }).stdout.toString().replace(/\r/g, "").trim();
     try {
       const before = list();
-      console.log(`[e2e] dead engine's root: the raw list BEFORE: ${JSON.stringify(raw())}`);
+      const sddlBefore = sddlOf(root) ?? "";
+      console.log(`[e2e] dead engine's root: the raw list BEFORE: ${JSON.stringify(raw())}; its SDDL ${sddlBefore}; the home's DACL control: ${/D:([A-Z]*)\(/.exec(sddlOf(home) ?? "")?.[1] ?? "?"} (no AI: its children's handed-down entries carry no inherited mark)`);
       // The folder is a write root of the session's sandbox (`allowWrite`), the route a real session takes (a project folder): the command's grant makes it a persistent root and
       // records it in win-roots.json. (The bot's own `sandboxFor()` names only the scratch and bot folders, so a cwd of this folder was never a root: the first version of this row.)
       const tools = Object.fromEntries(windowsShellTools({
@@ -1705,7 +1706,56 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       // readable, run 46795318498: `sandbox-runtime-users:(OI)(CI)(RX)` after the forget), so the list is exactly as before PLUS that one read entry, nothing else.
       const after = list();
       expect(after.split("\n").filter((l) => /\(M\)|\(W|S-1-0-|OWNER RIGHTS|WDAC/.test(l)), "a dead engine's write-level grant stayed on the folder after the next start").toEqual([]);
-      expect(after.split("\n").filter((l) => !/sandbox-runtime-users:\(OI\)\(CI\)\(RX\)/.test(l)).join("\n"), "the folder's list differs from before by more than rule 8d's read grant").toBe(before);
+      // The ordinary (unprotected) folder: the same entries as before, but for the inherited mark. Run 46809233808: under a home whose DACL lacks the auto-inherited
+      // control (no `AI`), a new folder's handed-down entries are written WITHOUT the inherited mark (icacls shows them as explicit); srt-win's write-back of an
+      // unprotected list (`SetNamedSecurityInfoW`, UNPROTECTED) re-derives them from the parent and marks them inherited. Same trustees, same rights; no duplicate,
+      // no explicit leftover (a duplicate would make the lists differ here). Protection is unchanged; the protected folder's own row below is the guard of that.
+      const unmarked = (x: string) => x.split("\n").map((l) => l.replace(/\(I\)/g, "")).sort().join("\n");
+      expect(unmarked(after.split("\n").filter((l) => !/sandbox-runtime-users:\(OI\)\(CI\)\(RX\)/.test(l)).join("\n")), "the folder's list differs from before by more than rule 8d's read grant and the inherited mark").toBe(unmarked(before));
+      const protectedOf = (sddl: string) => (/D:([A-Z]*)/.exec(sddl)?.[1] ?? "").includes("P");
+      expect(protectedOf(sddlOf(root) ?? ""), "the forget changed the folder's protection").toBe(protectedOf(sddlBefore));
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, 300_000);
+
+  test("a PROTECTED folder (inheritance off, the person's entry alone) only a dead engine was granted: after the next start's forget its list is exactly the person's entry (plus at most rule 8d's read entry), inheritance still off", async () => {
+    const root = join(home, `moss-dead-prot-${process.pid}`);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(root, { recursive: true });
+    const icacls = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe");
+    const me = currentUserSid()!;
+    const group = sidOfAccountName("sandbox-runtime-users");
+    expect(group).not.toBeNull();
+    const aces = (sddl: string): string[] => [...(/D:[A-Z]*(.*?)(?:S:|$)/.exec(sddl)?.[1] ?? "").matchAll(/\(([^)]*)\)/g)].map((m) => m[1]!.toUpperCase());
+    const daclFlags = (sddl: string): string => /D:([A-Z]*)/.exec(sddl)?.[1] ?? "";
+    const personOnly = (a: string) => new RegExp(`^A;OICI;(FA|0X1F01FF);;;${me.toUpperCase()}$`).test(a);
+    const groupRead = (a: string) => a === `A;OICI;0X1200A9;;;${group!.toUpperCase()}`;
+    try {
+      // Inheritance off and the person's full entry alone: no SYSTEM, no Administrators, nothing handed down.
+      Bun.spawnSync([icacls, root, "/inheritance:r", "/grant:r", `*${me}:(OI)(CI)F`, "/L"], { stdout: "ignore", stderr: "ignore" });
+      Bun.spawnSync([icacls, root, "/remove:g", "*S-1-5-18", "*S-1-5-32-544", "/L"], { stdout: "ignore", stderr: "ignore" });
+      const sddlBefore = sddlOf(root) ?? "";
+      console.log(`[e2e] dead engine's protected root: BEFORE ${sddlBefore}`);
+      expect(daclFlags(sddlBefore), "setup: the folder's list is not protected").toContain("P");
+      expect(aces(sddlBefore).every(personOnly) && aces(sddlBefore).length === 1, `setup: the list is not the person's entry alone: ${sddlBefore}`).toBe(true);
+      const tools = Object.fromEntries(windowsShellTools({
+        spawner: fencedSpawner({ fence }), caller: CALLER, kind: "bot", cwd: () => root,
+        sandbox: () => botSandbox(withSecretReads({ filesystem: { allowWrite: [root], denyWrite: [], denyRead: [moss] } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" }),
+        userHome: home, temp: fence.temp, mossHome: moss,
+      }).map((t) => [t.name, t]));
+      expect((await call(tools.Bash!, { command: "echo granted" })).text).toContain("granted");
+      await settleStandingStamps();
+      const during = sddlOf(root) ?? "";
+      console.log(`[e2e] dead engine's protected root: DURING ${during}`);
+      expect(during, "the command's cwd was not granted as a root, so this row would prove nothing").not.toBe(sddlBefore);
+      const out = await forgetWindowsRootsAtStart(windowsDeps(moss, { ownerSid: me, programData: process.env.ProgramData ?? null }), moss, (line) => console.log(`[e2e] ${line}`));
+      const after = sddlOf(root) ?? "";
+      const rest = aces(after).filter((a) => !personOnly(a) && !groupRead(a));
+      console.log(`[e2e] dead engine's protected root: AFTER ${after}; forgotten ${out.forgotten.length}, left ${out.left.length}; rule 8d's read entry ${aces(after).some(groupRead) ? "there" : "not there"}; anything else: ${JSON.stringify(rest)}`);
+      expect(out.left).toEqual([]);
+      expect(daclFlags(after), "the forget turned the protected folder's inheritance back on").toContain("P");
+      expect(aces(after).filter((a) => /^[A-Z]+;[A-Z]*ID/.test(a)), "the protected folder gained handed-down entries").toEqual([]);
+      expect(aces(after).filter(personOnly).length).toBe(1);
+      expect(rest, "the protected folder's list holds more than the person's entry and rule 8d's read entry").toEqual([]);
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, 300_000);
 
