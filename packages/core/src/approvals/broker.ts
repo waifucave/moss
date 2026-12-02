@@ -30,6 +30,7 @@ import type { Clock, TimerHandle } from "../contracts/clock";
 import { Listeners, type Unsubscribe } from "../contracts/common";
 import type { Fence } from "../contracts/fence";
 import type { HeldFolder, PathClass } from "./ordinary-paths";
+import { shortFolder } from "./edit-folders";
 import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } from "./strings";
 import { ruleShapeOf } from "./bot-check";
 import { botOwnerPlugin } from "../runtime-sdk/turn-loop/only-backends";
@@ -71,7 +72,7 @@ export interface MossApprovalRequest extends ApprovalRequest {
    *  reach it, and it asks on a small card (one path, no input JSON), no reviewer first; a saved "always" for that file
    *  still answers it, as at ask for risky actions. */
   outsideWriteRoots?: boolean;
-  /** With `outsideWriteRoots`: the folder the card offers as its first answer, "Let it work in <folder>" (a real folder the bot check chose, never one the requester names): the answer
+  /** With `outsideWriteRoots`: the folder the card offers as its second answer, "Let its file tools change files in <folder>" (a real folder the bot check chose, never one the requester names): the answer
    *  `FOLDER_OPTION_ID` lets the bot's file tools write there with no card for the rest of the session. */
   folderOffer?: string;
   /** With `pathsUnresolved`: an agent's move or delete whose input names files its listing doesn't read
@@ -95,7 +96,7 @@ export function botDisplayName(name: Text | undefined, id: string, lang = "en"):
 export const UNRESOLVED_PATHS_REASON = "These paths weren't checked on the computer that runs this session, so this asks every time.";
 /** The card's reason for an agent's request that names files its listing doesn't show. */
 export const OUTSIDE_WRITE_ROOTS_REASON = "This file is outside the folders its commands may write to at \"Accept edits\" (your Documents-style folders and its own). Allow this one change?";
-/** The option id of the card's first answer, "Let it work in <folder>"; the second is `once` ("Just this change"). */
+/** The option id of the card's folder answer ("Let its file tools change files in <folder>"); the first option, `once`, is "Just this change". */
 export function outsideFolderReason(computer: string | undefined, folder: string): string {
   return `This file is outside the folders its commands may write to at "Accept edits"${computer === undefined ? "" : ` on ${computer}`}. Its file tools may change files in ${folder} for this conversation (its commands still can't write there), or you can allow only this change.`;
 }
@@ -420,8 +421,9 @@ export class MossApprovalBroker implements ApprovalBroker {
     const folderOffer = this.#outsideRoots(req) ? (req as MossApprovalRequest).folderOffer : undefined;
     const options = folderOffer !== undefined
       ? [
-        { id: FOLDER_OPTION_ID, kind: "approve" as const, label: `Let its file tools change files in ${shownCode(folderOffer).slice(0, 120)}` },
+        // The first approve option is the card's primary one: "Just this change" (the narrow answer); the folder answer follows it and never leads.
         { id: "once", kind: "approve" as const, label: "Just this change" },
+        { id: FOLDER_OPTION_ID, kind: "approve" as const, label: `Let its file tools change files in ${shortFolder(shownCode(folderOffer))}` },
         DEFAULT_OPTIONS[1]!,
       ]
       : once || !this.#rememberable(req)

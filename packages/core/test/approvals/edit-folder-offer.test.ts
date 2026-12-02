@@ -13,7 +13,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import type { BotSessionContext } from "../../src/bots/service";
-import { EditFolderGrants, editFolderOffer } from "../../src/approvals/edit-folders";
+import { EditFolderGrants, editFolderOffer, shortFolder } from "../../src/approvals/edit-folders";
 
 setDefaultTimeout(60_000);
 const temps: string[] = [];
@@ -77,8 +77,9 @@ describe("the card for an edit outside the shell's folders offers the folder fir
     const file = join(w.places.elsewhere, "y.txt");
     await w.call(...write(file));
     const card = w.cards[0]!;
-    expect(optionsOf(card)).toEqual(["folder:approve", "once:approve", "deny:deny"]);
-    expect(card.options[0]!.label).toEqual(`Let its file tools change files in ${w.places.elsewhere}`);
+    expect(optionsOf(card)).toEqual(["once:approve", "folder:approve", "deny:deny"]);
+    expect(card.options[0]!.label).toEqual("Just this change");
+    expect(card.options[1]!.label).toEqual(`Let its file tools change files in ${shortFolder(w.places.elsewhere)}`);
     const reason = card.fields.reason;
     expect(reason?.type === "text" ? reason.text : "").toContain("on Studio");
     expect(reason?.type === "text" ? reason.text : "").toContain(`change files in ${w.places.elsewhere} for this conversation`);
@@ -120,6 +121,14 @@ describe("the card for an edit outside the shell's folders offers the folder fir
       await w.call(...write(join(w.places.elsewhere, "y.txt")));
       expect(w.cards.flatMap((c) => c.options.map((o) => o.id)).includes("folder")).toBe(false);
     }
+  });
+});
+
+describe("the label's folder keeps its end", () => {
+  test("the last two parts, the beginning elided; a short one whole", () => {
+    expect(shortFolder("/srv/work/proj")).toBe("…/work/proj");
+    expect(shortFolder("/Volumes/Work/deep/er/proj")).toBe("…/er/proj");
+    expect(shortFolder("/srv/proj")).toBe("/srv/proj");
   });
 });
 
