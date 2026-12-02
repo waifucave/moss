@@ -1,0 +1,55 @@
+name: Sealed card measurement (throwaway)
+on:
+  push:
+    branches: [lane/sf2-card-measure]
+    paths: ['.github/workflows/sf2-card-matrix.yml']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  row:
+    name: window-1 on a fresh macOS job ${{ matrix.n }}, Spotlight left on
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Load before
+        run: |
+          uptime
+          top -l 1 -n 0 | grep -E "CPU usage|Load Avg"
+          sysctl -n hw.ncpu
+      - name: Acceptance window-1
+        id: w1
+        continue-on-error: true
+        run: |
+          # a sampler of the runner's load every 15 s while the unit runs (its pid is ours; stopped at the end)
+          ( while true; do echo "load-sample $(date -u +%T) $(uptime | sed 's/.*load averages*: //') $(top -l 1 -n 0 | grep 'CPU usage')"; sleep 15; done ) &
+          SAMPLER=$!
+          bun scripts/ci/acceptance-unit.ts window-1 "$RUNNER_TEMP/acc-w1"; RC=$?
+          kill $SAMPLER 2>/dev/null
+          exit $RC
+      - name: The card's own lines (pass or fail)
+        if: always()
+        run: |
+          grep -rhE "^(card|sealed|island): " "$RUNNER_TEMP/acc-w1/logs" 2>/dev/null | grep -E "first ask|both buttons visible|said nothing visible|fallback|a [a-z-]+ card .* arrived|visible in|made" | cut -c1-200 | head -80 || true
+      - name: What it did
+        if: always()
+        run: |
+          echo "window-1: ${{ steps.w1.outcome }}"
+          [ "${{ steps.w1.outcome }}" = success ]
