@@ -35,14 +35,14 @@ function world(mode: "names" | "placeholders" = "names") {
 describe.skipIf(!linuxBwrap)("a command's pseudo-terminals, on the real sandbox (names mode)", () => {
   test("python's pty.openpty() works and a write through it comes out of the other end; the sandbox's /dev/pts is its own", async () => {
     const w = world();
-    writeFileSync(join(w.scratch, "pty.py"), [
+    writeFileSync(join(w.scratch, "pty_probe.py"), [
       "import os,pty,errno",
       "m, s = pty.openpty()",
       "os.write(m, b'hello\\n')",
       "print('master-write-read', os.read(s, 16))",
       "print('pts', sorted(os.listdir('/dev/pts')), 'ptmx-is-link', os.path.islink('/dev/ptmx'))",
     ].join("\n"));
-    const out = text(await w.run(`python3 '${w.scratch}/pty.py'`));
+    const out = text(await w.run(`python3 '${w.scratch}/pty_probe.py'`));
     console.log(`names mode, openpty: ${out.slice(0, 300)}`);
     expect(out).toContain("master-write-read");
     expect(out).toContain("ptmx-is-link True");
