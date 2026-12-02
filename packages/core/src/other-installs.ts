@@ -48,6 +48,13 @@ export const OTHER_INSTALL_HOMES: readonly { dir: string; what: string }[] = [
   { dir: CLOVER_DEV_HOME_DIR, what: "Clover Dev's home" },
 ];
 
+/** The homes of the installs MOSS was renamed from (its own and its dev profile's), under the user's home `home`: where
+ *  an older engine of this product may still run and answer (`mount/engine-mounts.ts`, the older-install probe). The
+ *  old names stay in this one helper. */
+export function renamedFromHomes(home: string): string[] {
+  return [join(home, CLOVER_HOME_DIR), join(home, CLOVER_DEV_HOME_DIR)];
+}
+
 /** The installed Clover app's data folders (Electron's userData, named after its product name), its own and Clover
  *  Dev's, under the OS's app-data folder. */
 export const OTHER_INSTALL_APP_DATA_DIRS: readonly string[] = ["Clover", "Clover Dev"];

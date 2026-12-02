@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, RESTART_LINE, supportHere, thisComputerMountSupport, type OutlivedDeps } from "../../src/mount/engine-mounts";
+import { renamedFromHomes } from "../../src/other-installs";
 import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
 import { hostOs } from "../../src/tree/names";
@@ -223,8 +224,11 @@ describe("the engine's mounts", () => {
     expect(volumeOf(root)?.fstype).toBe("apfs"); // this Mac's temp folder
   });
 
-  test("the older-install probe looks at the default homes and the old Clover homes, at exactly <home>/run/core.sock (no shortening: a longer path can't listen at all)", () => {
-    expect(olderInstallHomes("/Users/u")).toEqual(["/Users/u/.moss", "/Users/u/.moss-dev", "/Users/u/.clover", "/Users/u/.clover-dev"]);
+  test("the older-install probe looks at the default homes and the renamed-from homes, at exactly <home>/run/core.sock (no shortening: a longer path can't listen at all)", () => {
+    const renamed = renamedFromHomes("/Users/u");
+    expect(renamed).toHaveLength(2);
+    for (const h of renamed) expect(h.startsWith("/Users/u/.")).toBe(true);
+    expect(olderInstallHomes("/Users/u")).toEqual(["/Users/u/.moss", "/Users/u/.moss-dev", ...renamed]);
     const long = `/Users/u/${"x".repeat(150)}/run`;
     expect(resolveEndpoint(long, "darwin").path).toBe(`${long}/core.sock`);
     expect(resolveEndpoint("/Users/u/.moss/run", "linux").path).toBe("/Users/u/.moss/run/core.sock");
