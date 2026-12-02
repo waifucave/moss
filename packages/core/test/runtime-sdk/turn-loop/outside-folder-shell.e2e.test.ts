@@ -152,6 +152,12 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
       seen.newNamesInside = JSON.stringify([existsSync(vs), existsSync(fresh), existsSync(app)]);
       if (process.platform === "darwin") expect([existsSync(vs), existsSync(fresh), existsSync(app)]).toEqual([false, false, false]);
       expect(existsSync(join(w.proj, ".git", "config"))).toBe(true);
+      // The same three made new inside an ordinary folder of the home, at fully automatic, with no grant at all: the level's own roots, for comparison.
+      const hd = join(w.userDir, "Documents", "p");
+      const hvs = join(hd, ".vscode", "tasks.json"), hfresh = join(hd, "fresh", ".git", "hooks", "pre-commit"), happ = join(hd, "Made.app", "Contents", "x");
+      await run(luna, [`mkdir -p ${q(dirname(hvs))} && ${write(hvs)}`, `mkdir -p ${q(dirname(hfresh))} && ${write(hfresh)}`, `mkdir -p ${q(dirname(happ))} && ${write(happ)}`].join("; "));
+      seen.homeNewNamesInside = JSON.stringify([existsSync(hvs), existsSync(hfresh), existsSync(happ)]);
+      if (process.platform === "darwin") expect([existsSync(hvs), existsSync(hfresh), existsSync(happ)]).toEqual([false, false, false]);
       // Another bot has none of it.
       const novaFile = join(w.proj, "nova.txt");
       await run(nova, write(novaFile));

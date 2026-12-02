@@ -307,7 +307,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
   // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
   const otherMossHomes = [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomes(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && drawable(h));
-  const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [] }), ...otherMossHomes, ...secrets];
+  const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted }), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
   // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
@@ -427,7 +427,7 @@ export function runLaterByName(path: string, o: { userHome: string; mossHome: st
  *  On Linux the runtime holds a glob's matches that exist when a command starts, and puts away after it what a command
  *  made at a held place: a `.git` made fresh there is only taken away after the run (under every root alike: the home
  *  at the wider levels, a granted folder). */
-export function shellRunLaterDenies(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; pathFolders: readonly string[] }): string[] {
+export function shellRunLaterDenies(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; pathFolders: readonly string[]; ownBudgetRoots?: readonly string[] }): string[] {
   const p = o.os === "windows" ? win32 : posix;
   const sep = p.sep;
   // From `/`, one per name: on macOS Seatbelt matches a regex as each path is opened; on Linux the agent runtime walks a
@@ -451,7 +451,7 @@ export function shellRunLaterDenies(roots: readonly string[], o: { userHome: str
   }
   const pathFolders = [...o.pathFolders, ...FIXED_PATH_FOLDERS, ...FIXED_HOME_PATH_FOLDERS.map((f) => p.join(o.userHome, ...f.split("/")))];
   for (const f of pathFolders) if (!CONTROL.test(f) && roots.some((r) => isInsideOrSame(f, r, o.os) || isInsideOrSame(r, f, o.os))) out.push(f);
-  out.push(...configNamed(roots, o).filter((x) => !CONTROL.test(x)));
+  out.push(...configNamed(roots, { userHome: o.userHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [] }).filter((x) => !CONTROL.test(x)));
   out.push(...heldLinkTargets(roots, names, { userHome: o.userHome, os: o.os, mossHome: o.mossHome }).filter((x) => !CONTROL.test(x)));
   return [...new Set(out)];
 }
@@ -544,16 +544,18 @@ let scanCache: { key: string; at: number; places: string[]; complete: boolean } 
  *  of them (`SCAN_BUDGET` folders, 6 deep, package installs and `~/Library` skipped). Past the budget, what was found
  *  is held and the rest isn't looked for (`scanComplete` says so): a hooks folder by another name deeper than that is
  *  the stated gap; `.husky` and `.githooks`, where `core.hooksPath` most often points, are held by name anyway. */
-function configNamed(roots: readonly string[], o: { userHome: string; os: Os }): string[] {
+function configNamed(roots: readonly string[], o: { userHome: string; os: Os; ownBudgetRoots: readonly string[] }): string[] {
   // The live mounts' revision too: a mount made or gone changes what the scan may enter (fence/live-mounts.ts).
-  const key = `${o.os}\0${o.userHome}\0${liveMounts.revision}\0${[...roots].sort().join("\0")}`;
+  const own = new Set(o.ownBudgetRoots);
+  const key = `${o.os}\0${o.userHome}\0${liveMounts.revision}\0${[...roots].sort().join("\0")}\0${[...own].sort().join("\0")}`;
   const now = Date.now();
   if (scanCache !== undefined && scanCache.key === key && now - scanCache.at < SCAN_TTL_MS) return scanCache.places;
   const budget = { left: SCAN_BUDGET };
   const places: string[] = [];
   let complete = true;
   for (const root of roots) {
-    const r = gitRunLaterPlaces(root, { home: o.userHome, os: o.os }, budget);
+    // A folder a person's decision or the level handed the shell (`ownBudgetRoots`: the granted folders) is looked through on a budget of its own: a huge home can't cut its look short.
+    const r = gitRunLaterPlaces(root, { home: o.userHome, os: o.os }, own.has(root) ? { left: SCAN_BUDGET } : budget);
     places.push(...r.places);
     if (!r.complete) complete = false;
   }
