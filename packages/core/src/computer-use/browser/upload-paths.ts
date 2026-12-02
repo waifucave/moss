@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, rmSync, statSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
+import { localReadRefusal } from "../local-reads";
 import { AutomationFailure } from "../errors";
 
 export const UPLOAD_MAX_FILES = 10;
@@ -103,6 +104,9 @@ export function checkUploadFiles(input: unknown, roots: UploadRoots): CheckedUpl
     try { assertDaemonPathAccess(roots.home, path, "/"); } catch {
       throw new AutomationFailure("NotAllowed", "Protected MOSS storage cannot be uploaded");
     }
+    // The person's read rules: a ruled-out file is not uploaded into a page (the page, or the site, would have it).
+    const ruledOut = localReadRefusal(path);
+    if (ruledOut !== undefined) throw new AutomationFailure("NotAllowed", ruledOut);
     const st = statSync(path);
     if (!st.isFile()) throw new AutomationFailure("NotAllowed", `${shown} is not a regular file`);
     // A hard link is the same file under another name (one in the working folder may be ~/.ssh's key): where it really

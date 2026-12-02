@@ -168,6 +168,7 @@ import { plainText } from "./bots/service";
 import { ClientBuilds } from "./registry/client-builds";
 import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
 import { livePersonReads } from "./fence/person-reads-live";
+import type { PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
 import { onUndeniedCredential, windowsSessionEnded } from "./fence/win-fenced";
@@ -1785,8 +1786,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // (cheap: nothing connects or spawns until a script runs); the capability is built per session only while
   // computer use is on. `interrupt` reaches `mossDrivers` late (the helper's Esc), as the capability
   // closures below do.
+  // The person's read rules (set below, once the notices exist): Computer use reads them late, at each open it is asked for.
+  let personReadsLate: (() => PersonReadRules) | undefined;
   const computerUseRuntime = createComputerUseRuntime({
     home: mossHome,
+    personReads: () => personReadsLate?.(),
     ...(opts.parts?.userHome === undefined ? {} : { userHome: opts.parts.userHome }),
     profile,
     settings: () => settings,
@@ -3756,6 +3760,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The read rules the person wrote (fence/person-reads.ts): ONE reader for the daemon, read at each use; the bots, their agents,
   // the tree holder and the fenced processes all take it. What can't be held is told to the person once (the notices).
   const personReads = livePersonReads({ mossHome, userHome: opts.parts?.userHome ?? homedir(), tell: (notice) => void engineNotices.add(notice) });
+  personReadsLate = personReads;
   // The user's look at what this computer's app draws (`moss-core app screenshot`): the app's own capture of its windows.
   const appDoors = {
     connections: () => mossServer?.connections() ?? [],
