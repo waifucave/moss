@@ -57,7 +57,7 @@ $PinnedPatches = @{
   "0005-cwd-unusable-is-not-a-mapped-drive.patch" = "251bb4f8f1279b9a99421e601a7f45a45ffc1467f7c673bddef640ba7185af8b"
   "0006-no-placeholder-folders-in-the-profile.patch" = "7c9140ed46f103e80865c1dcef18f001833652e215fc0d31768c880ceeb079bf"
   "0007-one-holder-several-accounts.patch" = "54223db0194fe3e61e5452c75141401bbede2c35810ed68cd240171b5c1e423c"
-  "0009-unrecorded-holds-count-for-every-account.patch" = "0b36b550353ea524a35b5f4d6795572dff70c2545f109b95233ed11a204ac513"
+  "0009-unrecorded-holds-count-for-every-account.patch" = "37a56d6f683e6cafb0984ecc41d2fecd7b96bc26d5894d55e9e3d29415a5a494"
 }
 
 # What the pinned patch set must change (per-principal records; session 0's named objects; a network-open principal;
@@ -80,7 +80,7 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/state_db.rs",
   "vendor/srt-win-src/tests/persistent_grant_access_check.rs"
 )
-$ExpectedPatchAdded = 1376
+$ExpectedPatchAdded = 1410
 $ExpectedPatchDeleted = 108
 
 function Check-Tools {
