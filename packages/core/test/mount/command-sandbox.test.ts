@@ -7,7 +7,8 @@ import type { FormALink } from "../../src/mount/form-a";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commandSandboxFor, commandSandboxHook, MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN, withWritesThrough, writeClosedLine, writeNotReopenedOf, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
+import { LAUNCHER_LINK_CLOSED } from "../../src/mount/form-a";
+import { commandSandboxFor, commandSandboxHook, liveFolderDroppedLine, MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN, withWritesThrough, writeClosedLine, writeNotReopenedOf, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
 import { botPaths } from "../../src/bots/paths";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings, mountHomePatterns } from "../../src/fence/sandbox-settings";
@@ -181,6 +182,41 @@ describe("one command's sandbox", () => {
     const s = await commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: broken, failed }), { id: "b", scratch: "/s" }, base).sandboxFor(call);
     expect(s).toEqual(base());
     expect(failed[0]).toContain("couldn't be made (socketpair failed)");
+  });
+});
+
+// (B) A link that dies while its command runs (after its mount came): told ONCE per drop; a normal end and a link the
+// engine ended at the spawn's end are not drops; a fresh mount re-arms the line.
+describe("a live folder that drops mid-command", () => {
+  test("told once per drop, never for a normal end (the launcher's own close) or the spawn's end; a fresh mount re-arms it", async () => {
+    const told: string[] = [];
+    const closers: ((why: string) => void)[] = [];
+    const make = (async (a: { computer: string; point: string }) => {
+      let close!: (why: string) => void;
+      const closed = new Promise<string>((r) => { close = r; });
+      closers.push(close);
+      const l: FormALink = { mountId: "m", computer: a.computer, point: a.point, stage: { argv: ["/x"], fds: [1, 2], ready: true }, mounted: Promise.resolve(true), closed, failure: () => undefined, end: (r) => close(r) };
+      return l;
+    }) as unknown as NonNullable<CommandSandboxDeps["link"]>;
+    const c = commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: make, told }), { id: "b", scratch: "/s" }, base);
+    const tick = () => Bun.sleep(5);
+    // 1: a normal end (the launcher's end closed), then the runtime's end: nothing.
+    const a1 = await c.sandboxFor(call); await tick();
+    closers[0]!(LAUNCHER_LINK_CLOSED); c.ended(a1); await tick();
+    expect(told).toEqual([]);
+    // 2: the spawn's end ends the link itself: nothing.
+    const a2 = await c.sandboxFor(call); await tick();
+    c.ended(a2); await tick();
+    expect(told).toEqual([]);
+    // 3 and 4: the link dies mid-command twice in a row (no fresh mount between the tellings): one line.
+    await c.sandboxFor(call); await tick();
+    closers[2]!("the helper sent what isn't JSON"); await tick();
+    expect(told).toEqual([liveFolderDroppedLine("Studio", "the helper sent what isn't JSON")]);
+    // A fresh mount came for the next command, and it drops too: told again.
+    await c.sandboxFor(call); await tick();
+    closers[3]!("a deadline passed"); await tick();
+    expect(told.length).toBe(2);
+    expect(told[1]).toContain("dropped while that command ran (a deadline passed)");
   });
 });
 

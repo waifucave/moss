@@ -17,7 +17,7 @@ import type { Holder, HolderCall } from "../tree/holder";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../runtime-sdk/versions";
 import { commandSandboxHook, PER_COMMAND_RUNTIME_MIN } from "./command-sandbox";
 import { linuxLauncherPair, mountSwitchOn, realLauncherPairDeps, thisComputerMountSupport } from "./engine-mounts";
-import { realFdOps, type FdOps } from "./form-a";
+import { realFdOps, type FdOps, type formALink } from "./form-a";
 import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
 import { mountRequests } from "./requests";
@@ -55,6 +55,8 @@ export interface MountWiringOptions {
   runtime?: string;
   /** Tests: the descriptor calls (otherwise the real ones). */
   fds?: () => FdOps | undefined;
+  /** Tests: the Form A link maker (otherwise `formALink`; a test wraps it to end a link mid-command). */
+  link?: typeof formALink;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -125,6 +127,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
       deps: {
         os: o.os, mounts: o.manager, linux: p, requests, writable, fds,
         writes: { take: (s, id, c) => writes.take(s, id, c) },
+        ...(o.link === undefined ? {} : { link: o.link }),
         ...(log === undefined ? {} : { log }),
       },
     })(session, base);

@@ -9,7 +9,8 @@
 //      refused and the bot is told why; a person's own deny over the scratch keeps it closed, the bot told;
 //   2. the next command, which names no folder there (so no grant), can't write through it;
 //   3. bot X's command, running from before bot Z's mount comes up until after, sees nothing under Z's home/<Computer>
-//      (on Linux a mount lives only in its own command's namespace).
+//      (on Linux a mount lives only in its own command's namespace);
+//   4. the link dies mid-command: the command stops promptly, nothing is mounted here, told once, the next mounts anew.
 // Gated: they need the launcher (MOSS_TEST_MOUNT_LAUNCHER) AND an agent runtime that keeps the person's denies under a
 // per-command answer (0.0.101+, `PER_COMMAND_RUNTIME_MIN`). When either is missing the file says which, in ONE line,
 // and its rows skip (listed with why in platform-ci.json's linuxSkips).
@@ -26,6 +27,7 @@ import { MossFence } from "../../src/fence/fence";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floor";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
+import { formALink, type FormALink } from "../../src/mount/form-a";
 import { MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN, writeClosedLine } from "../../src/mount/command-sandbox";
 import { engineMounts, launcherBwrapPaths, linuxLauncherPair, rootOwnedAlone, setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "../../src/mount/engine-wiring";
@@ -108,7 +110,10 @@ async function world(o: { personDeniesScratch?: boolean } = {}) {
   manager.manager.notes = (s: string) => { const r = notes(s); told.push(...r); return r; };
   const sessions = new Map<string, BotSessionContext>();
   const level: Level = "accept-edits";
-  const wiring = mountWiring({ os: "linux", manager: manager.manager, tree: studio.node.tree, pair, callerOf: (s) => { const c = sessions.get(s); return c === undefined ? undefined : { as: c.caller, level }; }, log: (l) => console.log(l) });
+  // Every Form A link the engine makes, as made (row 4 ends one mid-command).
+  const links: FormALink[] = [];
+  const link = (async (a: Parameters<typeof formALink>[0]) => { const l = await formALink(a); links.push(l); return l; }) as typeof formALink;
+  const wiring = mountWiring({ os: "linux", link, manager: manager.manager, tree: studio.node.tree, pair, callerOf: (s) => { const c = sessions.get(s); return c === undefined ? undefined : { as: c.caller, level }; }, log: (l) => console.log(l) });
   const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["xbot", "zbot"] });
   const host = createEmbeddedSessionHost({ home: mossHome });
   stops.push(() => host.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS));
@@ -138,8 +143,41 @@ async function world(o: { personDeniesScratch?: boolean } = {}) {
     const bash = async (command: string) => bashOut(await driver.turn(user(`CALL Bash ${JSON.stringify({ command })}`), control()));
     return { ctx, driver, bash };
   };
-  return { beta, bot, told, mossHome };
+  return { beta, bot, told, mossHome, links };
 }
+
+// (B) On Linux the mount lives in the command's own namespace, so the engine has nothing to unmount: this row proves
+// the other half. The link dies under a running command (the engine's end ended mid-command, which takes the launcher's
+// path for a dead far end: lane FS's moss-mount kills the command, a read in flight gets EIO, its namespace and the mount
+// go with it): the command stops promptly (never a hang), nothing is mounted on this host, the bot is told ONCE, and
+// the next command gets a fresh mount.
+row("the link dies mid-command: the command stops promptly, nothing stays mounted here, the bot is told once, and the next command mounts anew", async () => {
+  const w = await world();
+  const x = w.bot("xbot");
+  const started = Date.now();
+  const run = x.bash(`cat home/Beta/proj/a.txt; echo "r1=$?"; for i in $(seq 1 60); do e=$(cat home/Beta/proj/a.txt 2>&1 >/dev/null) || echo "read-error: $e"; sleep 0.25; done; echo finished`);
+  for (let i = 0; i < 300 && w.links.length === 0; i++) await Bun.sleep(50);
+  const first = w.links[0]!;
+  expect(await first.mounted).toBe(true);
+  await Bun.sleep(1_500);
+  first.end("the far end of the live folder's link went away (test)");
+  const out = await run;
+  const took = Date.now() - started;
+  const mountinfo = readFileSync("/proc/self/mountinfo", "utf8").split("\n").filter((l) => l.includes("fuse.host-mount"));
+  console.log(`linux-launcher row 4: took ${took} ms; ${JSON.stringify(out)}; host fuse.host-mount lines ${mountinfo.length}; told ${JSON.stringify(w.told)}`);
+  expect(out).toContain(`${MARK} from Beta`);
+  expect(out).not.toContain("finished");
+  expect(took).toBeLessThan(15_000 + 10_000); // the loop alone is 15 s; a hang would run past the row's budget
+  expect(mountinfo).toEqual([]);
+  const dropped = w.told.filter((l) => l.includes("dropped while that command ran"));
+  expect(dropped.length).toBe(1);
+  // The next command: a fresh link and mount, reading again; the drop isn't told again.
+  const next = await x.bash(`cat home/Beta/proj/a.txt; echo "r2=$?"`);
+  console.log(`linux-launcher row 4 next: ${JSON.stringify(next)}; links ${w.links.length}`);
+  expect(next).toContain(`${MARK} from Beta`);
+  expect(w.links.length).toBeGreaterThanOrEqual(2);
+  expect(w.told.filter((l) => l.includes("dropped while that command ran")).length).toBe(1);
+}, 180_000);
 
 readOnlyRow(`below ${MOUNT_WRITES_RUNTIME_MIN}: the first command reads through the mount; its granted write is refused, and the bot is TOLD why (never a bare EROFS)`, async () => {
   const unavailable = embeddedVersionCheck();

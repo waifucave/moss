@@ -17,7 +17,7 @@ import { lstatSync } from "node:fs";
 import { posix } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Os } from "@waifucave/moss-protocol";
-import { formALink, type FdOps, type FormALink, type LauncherStage } from "./form-a";
+import { formALink, LAUNCHER_LINK_CLOSED, type FdOps, type FormALink, type LauncherStage } from "./form-a";
 import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../runtime-sdk/versions";
@@ -48,6 +48,11 @@ export function writeClosedLine(computer: string, code: WriteClosedCode): string
     case "unnamed-deny": return `${where} was read-only to this command: another deny around it wasn't one MOSS could open. ${way}`;
     case "denied-path-itself": return `${where} was read-only to this command: the folder itself is denied. ${way}`;
   }
+}
+
+/** The bot's one line when a command's live folder dropped while it ran (its link died). */
+export function liveFolderDroppedLine(computer: string, why: string): string {
+  return `The live folder for ${computer} dropped while that command ran (${why.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 200)}), so the command was stopped; the next command gets it anew.`;
 }
 
 type Fs = NonNullable<SandboxSettingsConfig["filesystem"]> & { allowWriteWithin?: string[] };
@@ -190,6 +195,8 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     told.add(k);
     deps.mounts.tell(session.id, writeClosedLine(computer, code));
   };
+  /** Computers whose live folder's drop was told and not followed by a fresh mount yet. */
+  const dropTold = new Set<string>();
   const writesOn = versionAtLeast(deps.runtime ?? REQUIRED_WINTER_AGENT_SDK, MOUNT_WRITES_RUNTIME_MIN);
   const sandboxFor = async (call: CommandCall): Promise<CommandSandbox> => {
     const settings = base();
@@ -220,10 +227,24 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       }
       links.add(l);
       mine.push(l);
+      let up = false;
       void l.mounted.then((ok) => {
+        up = ok;
+        // A fresh mount: a later drop is told again.
+        if (ok) dropTold.delete(computer);
         if (!ok && !endedHere.has(l)) deps.mounts.commandFailed(session.id, computer, l.failure() ?? "the mount launcher could not start");
       });
-      void l.closed.then(() => { links.delete(l); });
+      void l.closed.then((why) => {
+        links.delete(l);
+        // THE LINK DIED MID-COMMAND (the engine dropped it: a broken frame, a deadline; or it was ended under the command):
+        // the launcher then kills the command and its mount goes with its namespace (lane FS: a read in flight gets EIO,
+        // nothing stays mounted on the host). Told ONCE per drop; the next command mounts anew. A launcher that simply
+        // exits closes with `LAUNCHER_LINK_CLOSED`, which is also every command's normal end: the engine can't tell a
+        // launcher killed mid-command from it until the runtime reports the spawn's end (0.0.103's report).
+        if (!up || endedHere.has(l) || why === LAUNCHER_LINK_CLOSED || dropTold.has(computer)) return;
+        dropTold.add(computer);
+        deps.mounts.tell(session.id, liveFolderDroppedLine(computer, why));
+      });
       outer.push(l.stage);
       if (granted.has(computer)) writePoints.push({ computer, point });
     }
