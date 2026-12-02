@@ -61,6 +61,13 @@
 //     `f_mntfromname` naming the mount id, and `f_mntonname` exactly the point's path as the engine made it; any other
 //     recorded path is no mount. Linux: the launcher's `mount.mounted` (below). The engine keeps answering "no live
 //     folder" for a session-scoped mount until the helper mounts by handle and the profiles deny (its hard guard).
+//   * A helper that is gone never leaves its mount (macOS, the review's condition 13): when the helper exits or its link
+//     closes, the engine unmounts that point AT ONCE, by force, through the helper's own `--unmount --mount <point>
+//     --expect <scratch D:I>,<home D:I> --fsid <v0>:<v1> --from <mounted-from name>` (exit 0 gone, 3 nothing of ours,
+//     125 refused, with `moss-mount: <reason>`), the fsid and source recorded when it mounted. Before every command a
+//     session mount is live only with its helper running, its link open AND the mount table's check. A helper whose
+//     link dies unmounts and exits by itself; an engine never adopts a MOSS mount it finds at a point: it unmounts it
+//     the same way before making its own.
 //   * What `--expect` proves: "a folder with that number on that device", never "the very folder the engine made".
 //     On Linux, ext4 gives a freed inode number straight to the next folder made, so a folder removed and made again
 //     at the same path can carry the same dev:ino (APFS doesn't reuse numbers). The rest is carried by the walk with no

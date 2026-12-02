@@ -10,6 +10,18 @@
 //      line, clamped, or the deadline). The manager then reads the mount back itself (`verify`) before it counts.
 //   5. Gone when the link is lost or the helper exits, whichever first (the other is then ended too). `end` says
 //      `mount.end` on the link and waits for the helper to unmount and exit, then kills it if it hasn't.
+//   6. CONDITION 13 (the security review of the helper): a helper that is gone leaves its NFS mount pointing at a
+//      loopback port nobody holds; any local process could bind it, answer the kernel with any file and receive the
+//      person's writes (NFSv3 has no server identity, and a server that answers never times out), while the mount
+//      table still reads right. So the moment the helper exits or its link closes, the engine takes the mount down
+//      ITSELF, by force: it runs the helper's own `--unmount` mode (lane FS: the same walk of the scratch folder and
+//      `home` with no link followed, the entry found by type, source and the `f_fsid` recorded when it mounted, unmounted
+//      by name from inside `home`), never waiting for the next command. And before every command a session mount
+//      counts as live only with its helper running AND its link open (`alive`) AND the mount table's check.
+//   What outlives an engine that is itself killed: its helpers, each with a dead link; a helper whose link dies
+//   unmounts and exits by itself (lane FS's row: the same `moss_unmount` it runs for `--unmount`). What the NEXT engine
+//   does with a MOSS mount it finds at a point: never adopts it; it unmounts it with the same mode before making its
+//   own (`clearLeftover`).
 // The helper's command line on macOS is lane FS's to settle (its Linux form is `--socket`, `--mount`, `--ready-fd`; this
 // uses the same).
 import { spawn as nodeSpawn } from "node:child_process";
@@ -17,7 +29,38 @@ import { randomBytes } from "node:crypto";
 import type { Readable, Writable } from "node:stream";
 import { openChannel } from "./channel";
 import { MountLink, type MountRequests } from "./link";
+import { isMossNfs, mountTable, type MountEntry } from "./macos-mounts";
 import type { MountHandle, MountStarter } from "./manager";
+
+/** What the helper's `--unmount` mode said: 0 gone, 3 nothing of ours there, 125 (or anything else) refused with its
+ *  first stderr line (`moss-mount: <reason>`), e.g. something else stacked over ours. */
+export type UnmountOutcome = "gone" | "none" | { refused: string };
+
+/** One forced unmount: the point, the scratch folder's and `home`'s identities, and the entry as recorded. */
+export interface UnmountOrder { point: string; expect: string; fsid: [number, number]; from: string }
+
+/** The helper's `--unmount` command line (lane FS's flags, agreed 2026-12-02). */
+export function unmountArgv(helper: string, o: UnmountOrder): string[] {
+  return [helper, "--unmount", "--mount", o.point, "--expect", o.expect, "--fsid", `${o.fsid[0]}:${o.fsid[1]}`, "--from", o.from];
+}
+
+/** Runs the helper's `--unmount` (no secret, an empty environment), killed past `ms`. */
+export async function runUnmount(argv: readonly string[], ms = 10_000): Promise<UnmountOutcome> {
+  const child = nodeSpawn(argv[0]!, argv.slice(1), { stdio: ["ignore", "ignore", "pipe"], env: {} });
+  let err = "";
+  (child.stderr as Readable | null)?.on("data", (b: Buffer) => { if (err.length < 4096) err += b.toString("utf8"); });
+  child.on("error", () => { /* a spawn that fails exits */ });
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const code = await Promise.race([
+    new Promise<number | null>((r) => child.once("exit", (c) => r(c))),
+    new Promise<"late">((r) => { t = setTimeout(() => r("late"), ms); }),
+  ]);
+  if (t !== undefined) clearTimeout(t);
+  if (code === "late") { try { child.kill("SIGKILL"); } catch { /* gone */ } return { refused: "the unmount didn't finish in time" }; }
+  if (code === 0) return "gone";
+  if (code === 3) return "none";
+  return { refused: firstLine(err) ?? `the unmount helper exited (${code ?? "signal"})` };
+}
 
 /** A spawned helper, as the starter needs it (tests fake it). */
 export interface SpawnedHelper {
@@ -67,14 +110,46 @@ export interface HelperStarterOptions {
   uid?: number;
   log?: (line: string) => void;
   spawn?: (argv: readonly string[]) => SpawnedHelper;
+  /** The kernel's mount table, read without waiting (macOS: `getfsstat` MNT_NOWAIT). */
+  table?: () => MountEntry[] | undefined;
+  /** Runs one forced unmount (default: the helper's `--unmount` mode, `runUnmount`). */
+  unmount?: (o: UnmountOrder) => Promise<UnmountOutcome>;
 }
 
 const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find((l) => l !== "")?.slice(0, 200);
+const named = (point: string) => `home/${point.split("/").pop() ?? ""} in your scratch folder`;
 
 export class HelperStarter implements MountStarter {
   /** The helper mounts by handle: `--expect` names the three folders it must find (lane FS; the review's condition 1). */
   readonly byHandle = true;
   constructor(private readonly o: HelperStarterOptions) {}
+
+  #table(): MountEntry[] | undefined {
+    return (this.o.table ?? mountTable)();
+  }
+
+  #unmount(o: UnmountOrder): Promise<UnmountOutcome> {
+    if (this.o.unmount !== undefined) return this.o.unmount(o);
+    const helper = this.o.helperPath();
+    if (helper === undefined) return Promise.resolve({ refused: "no mount helper for this computer" });
+    return runUnmount(unmountArgv(helper, o));
+  }
+
+  /** A MOSS mount found on `point` before a mount is made there is never adopted: taken down first (see the header). */
+  async clearLeftover(o: { point: string; expect: string }): Promise<true | string> {
+    const table = this.#table();
+    if (table === undefined) return process.platform === "darwin" ? "the mount table can't be read" : true;
+    const on = table.filter((e) => e.on === o.point);
+    if (on.length === 0) return true;
+    if (on.length > 1 || !isMossNfs(on[0]!) || on[0]!.fsid === undefined) return `something MOSS didn't make is mounted at ${named(o.point)}; ask the person to restart this computer or remove it`;
+    const e = on[0]!;
+    const r = await this.#unmount({ point: o.point, expect: o.expect, fsid: e.fsid!, from: e.from });
+    if (r === "gone" || r === "none") {
+      this.o.log?.(`mount: an earlier live folder at ${o.point} taken down before a new one (${r})`);
+      return true;
+    }
+    return `an earlier live folder at ${named(o.point)} couldn't be taken down (${r.refused})`;
+  }
 
   async start(s: { computer: string; point: string; expect: string; sessions: readonly string[] }): Promise<MountHandle> {
     const helper = this.o.helperPath();
@@ -110,10 +185,31 @@ export class HelperStarter implements MountStarter {
     }
     child.giveToken(`${token}\n`);
     const c = child;
+    // The scratch folder's and `home`'s identities: what `--unmount` walks to (the point itself is the mount).
+    const above = s.expect.split(",").slice(0, 2).join(",");
+    /** Our entry on the point now, if the table shows exactly ours (its source names this mount's id). */
+    const ours = (): MountEntry | undefined => {
+      const on = (this.#table() ?? []).filter((e) => e.on === s.point);
+      return on.length === 1 && isMossNfs(on[0]!) && on[0]!.from.includes(mountId) && on[0]!.fsid !== undefined ? on[0] : undefined;
+    };
+    let recorded: MountEntry | undefined;
+    let forcing: Promise<void> | undefined;
+    /** Takes the mount down by force, once: the entry as recorded when it mounted (or found now), by its fsid. */
+    const forceDown = (why: string): Promise<void> => {
+      forcing ??= (async () => {
+        const e = recorded ?? ours();
+        if (e === undefined || e.fsid === undefined) return;
+        const r = await this.#unmount({ point: s.point, expect: above, fsid: e.fsid, from: e.from }).catch((err: unknown) => ({ refused: err instanceof Error ? err.message : String(err) }));
+        this.o.log?.(`mount: ${s.computer} at ${s.point} taken down (${why}): ${typeof r === "string" ? r : `refused: ${r.refused}`}`);
+      })();
+      return forcing;
+    };
     const failed = async (why: string): Promise<never> => {
       c.kill();
       link?.lost(why);
       channel.close();
+      // A helper that mounted and then failed (late, its link lost) leaves no mount behind either.
+      await forceDown(why);
       throw new Error(why);
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -129,16 +225,24 @@ export class HelperStarter implements MountStarter {
     if (typeof outcome === "object" && "lost" in outcome) return failed(`the mount helper's link ended: ${outcome.lost}`);
     // The one connection is taken; the socket is gone already. Nothing else listens.
     channel.close();
+    // Recorded now, as it mounted: the fsid and source the forced unmount names (`verify` reads the same table).
+    recorded = ours();
     let ending = false;
-    const gone = Promise.race([lost, c.exit.then((code) => `the mount helper exited (${code ?? "signal"})`)]).then((why) => {
+    let linkOpen = true;
+    void lost.then(() => { linkOpen = false; });
+    const gone = Promise.race([lost, c.exit.then((code) => `the mount helper exited (${code ?? "signal"})`)]).then(async (why) => {
+      linkOpen = false;
       link?.lost(why);
-      // Gone by itself: the helper goes too. (An end the engine asked for lets it unmount and exit on its own first.)
-      if (!ending) c.kill();
+      if (ending) return why;
+      // Gone by itself: the helper goes too, and the mount is taken down AT ONCE (condition 13), before anyone is told.
+      c.kill();
+      await forceDown(why);
       return why;
     });
     const endMs = this.o.endMs ?? 5_000;
     return {
       mountId, gone,
+      alive: () => c.running() && linkOpen,
       end: async (reason: string) => {
         ending = true;
         // `mount.end`, the link kept open while the helper unmounts (it may still ask), then closed.
@@ -148,6 +252,8 @@ export class HelperStarter implements MountStarter {
         if (t !== undefined) clearTimeout(t);
         if (c.running()) { c.kill(); await c.exit; }
         link?.lost(reason);
+        // A helper that didn't take its mount down (killed late, or already gone): the engine does, by force.
+        if (ours() !== undefined) await forceDown(reason);
       },
     };
   }

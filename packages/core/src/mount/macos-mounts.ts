@@ -11,10 +11,14 @@ export interface MountEntry {
   fstype: string;
   from: string;
   on: string;
+  /** `f_fsid`'s two words (signed 32-bit), as the helper's `--unmount --fsid <v0>:<v1>` names the entry. Absent in a
+   *  table a test makes by hand. */
+  fsid?: [number, number];
 }
 
 // `struct statfs` (64-bit inodes, the only layout on arm64 and the default since 10.6): 2168 bytes.
 const STATFS_SIZE = 2168;
+const FSID = 48; // fsid_t: int32_t val[2]
 const FSTYPENAME = 72; // char[16]
 const MNTONNAME = 88; // char[1024]
 const MNTFROMNAME = 1112; // char[1024]
@@ -47,13 +51,29 @@ export function mountTable(): MountEntry[] | undefined {
     if (got < 0) return undefined;
     if (got >= room) continue; // the table grew past the room: read it again
     const out: MountEntry[] = [];
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
     for (let i = 0; i < got; i++) {
       const at = i * STATFS_SIZE;
-      out.push({ fstype: cString(buf, at + FSTYPENAME, 16), on: cString(buf, at + MNTONNAME, 1024), from: cString(buf, at + MNTFROMNAME, 1024) });
+      out.push({
+        fstype: cString(buf, at + FSTYPENAME, 16), on: cString(buf, at + MNTONNAME, 1024), from: cString(buf, at + MNTFROMNAME, 1024),
+        fsid: [view.getInt32(at + FSID, true), view.getInt32(at + FSID + 4, true)],
+      });
     }
     return out;
   }
   return undefined;
+}
+
+/** The one entry mounted on exactly `point` (undefined when none, or when more than one is stacked there, or the table
+ *  can't be read). */
+export function macosEntryAt(point: string, table: () => MountEntry[] | undefined = mountTable): MountEntry | undefined {
+  const on = (table() ?? []).filter((e) => e.on === point);
+  return on.length === 1 ? on[0] : undefined;
+}
+
+/** Whether `e` is a MOSS helper's NFS mount (`localhost:/moss-…`, the helper's own source name). */
+export function isMossNfs(e: MountEntry): boolean {
+  return e.fstype === "nfs" && e.from.startsWith("localhost:/moss-");
 }
 
 /** The manager's `verify` on macOS: this mount, and only it, is on exactly `point`. */

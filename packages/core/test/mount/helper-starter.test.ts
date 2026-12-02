@@ -7,7 +7,8 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
-import { HelperStarter, type SpawnedHelper } from "../../src/mount/helper-starter";
+import { HelperStarter, unmountArgv, type SpawnedHelper, type UnmountOrder, type UnmountOutcome } from "../../src/mount/helper-starter";
+import type { MountEntry } from "../../src/mount/macos-mounts";
 
 const POSIX = process.platform !== "win32";
 const dirs: string[] = [];
@@ -30,6 +31,7 @@ function fakeSpawn(b: Behaviour, seen: { argv?: readonly string[]; got: string[]
     let exited = false;
     let exitWith!: (c: number | null) => void;
     const exit = new Promise<number | null>((r) => { exitWith = (c) => { exited = true; r(c); }; });
+    (seen as { die?: (c: number | null) => void }).die = (c) => { if (!exited) exitWith(c); };
     let readyNow!: () => void;
     const ready = new Promise<void>((r) => { readyNow = r; });
     const socket = argv[argv.indexOf("--socket") + 1]!;
@@ -115,5 +117,80 @@ describe("the session-scoped starter", () => {
     const s = new HelperStarter({ runDir: run, helperPath: () => undefined, requests: () => async () => ({}), writable: () => false });
     await expect(s.start({ computer: "Studio", point: "/p", expect: "1:2,1:3,1:4", sessions: [] })).rejects.toThrow("no mount helper");
     expect(existsSync(join(run, "mounts"))).toBe(false);
+  });
+});
+
+/** A world with a mount table: the fake helper's mount shows there once it is ready (its source names the mount id the
+ *  hello gave), and the forced unmount (`--unmount`) is recorded and takes the entry away. */
+function tableWorld(o: { outcome?: UnmountOutcome; leftover?: MountEntry } = {}) {
+  const seen = { got: [] as string[], killed: false } as { argv?: readonly string[]; got: string[]; killed: boolean; client?: { end(): void }; die?: (c: number | null) => void };
+  const orders: { order: UnmountOrder; at: number }[] = [];
+  let mounted = true;
+  const point = "/s/home/Studio";
+  const mountIdSeen = () => { try { return JSON.parse(seen.got[0] ?? "{}").result?.mountId as string | undefined; } catch { return undefined; } };
+  const table = (): MountEntry[] => [
+    ...(o.leftover ? [o.leftover] : []),
+    ...(mounted && mountIdSeen() ? [{ fstype: "nfs", on: point, from: `localhost:/moss-${mountIdSeen()}-00ff`, fsid: [5, -7] as [number, number] }] : []),
+  ];
+  const make = (b: Behaviour) => new HelperStarter({
+    runDir: runDir(), helperPath: () => "/opt/moss/moss-mount", requests: () => async () => ({ ok: true }), writable: () => false,
+    readyMs: 300, endMs: 200, spawn: fakeSpawn(b, seen), ...(POSIX ? { uid: process.getuid!() } : {}),
+    table, unmount: async (order) => { orders.push({ order, at: Date.now() }); if ((o.outcome ?? "gone") === "gone") { mounted = false; if (o.leftover) o.leftover = undefined; } return o.outcome ?? "gone"; },
+  });
+  return { seen, orders, point, make, unmounted: () => !mounted, mountIdSeen };
+}
+
+describe("condition 13: a helper that is gone never leaves its mount behind", () => {
+  test("the helper killed hard: the engine takes the mount down at once, by its fsid, before `gone` says so; alive() is false", async () => {
+    if (!POSIX) return;
+    const w = tableWorld();
+    const h = await w.make({ exitAt: "never" }).start({ computer: "Studio", point: w.point, expect: "1:2,1:3,1:4", sessions: [] });
+    expect(h.alive!()).toBe(true);
+    const t0 = Date.now();
+    w.seen.die!(null); // SIGKILL
+    expect(await h.gone).toBe("the mount helper exited (signal)");
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(w.orders.map((x) => x.order)).toEqual([{ point: w.point, expect: "1:2,1:3", fsid: [5, -7], from: `localhost:/moss-${w.mountIdSeen()}-00ff` }]);
+    expect(w.unmounted()).toBe(true);
+    expect(h.alive!()).toBe(false);
+    // The order the helper runs (lane FS's flags).
+    expect(unmountArgv("/opt/moss/moss-mount", w.orders[0]!.order)).toEqual(["/opt/moss/moss-mount", "--unmount", "--mount", w.point, "--expect", "1:2,1:3", "--fsid", "5:-7", "--from", `localhost:/moss-${w.mountIdSeen()}-00ff`]);
+  });
+
+  test("the helper alive but its link closed: the same (the helper killed, the mount taken down, not alive)", async () => {
+    if (!POSIX) return;
+    const w = tableWorld();
+    const h = await w.make({ exitAt: "never" }).start({ computer: "Studio", point: w.point, expect: "1:2,1:3,1:4", sessions: [] });
+    w.seen.client!.end();
+    expect(await h.gone).toBe("the helper's link closed");
+    expect(w.seen.killed).toBe(true);
+    expect(w.orders.length).toBe(1);
+    expect(h.alive!()).toBe(false);
+  });
+
+  test("an end the engine asks for: a helper that unmounts by itself needs nothing more; one that leaves its mount gets it taken down", async () => {
+    if (!POSIX) return;
+    const a = tableWorld();
+    const ha = await a.make({}).start({ computer: "Studio", point: a.point, expect: "1:2,1:3,1:4", sessions: [] });
+    // This fake helper exits on mount.end but leaves its entry: the engine takes it down.
+    await ha.end("the session ended");
+    expect(a.orders.length).toBe(1);
+    expect(a.unmounted()).toBe(true);
+  });
+
+  test("the next start never adopts a MOSS mount it finds on the point: it is taken down first; something else there, or a refusal, keeps the point unused", async () => {
+    if (!POSIX) return;
+    const leftover = (): MountEntry => ({ fstype: "nfs", on: "/s/home/Studio", from: "localhost:/moss-m_earlier00000000-abcd", fsid: [9, 9] });
+    const w = tableWorld({ leftover: leftover() });
+    expect(await w.make({}).clearLeftover({ point: w.point, expect: "1:2,1:3" })).toBe(true);
+    expect(w.orders.map((x) => x.order)).toEqual([{ point: w.point, expect: "1:2,1:3", fsid: [9, 9], from: "localhost:/moss-m_earlier00000000-abcd" }]);
+    const refused = tableWorld({ leftover: leftover(), outcome: { refused: "moss-mount: something else is mounted over this computer's folder: left as it is" } });
+    expect(await refused.make({}).clearLeftover({ point: refused.point, expect: "1:2,1:3" })).toContain("couldn't be taken down (moss-mount: something else is mounted over");
+    const foreign = tableWorld({ leftover: { fstype: "smbfs", on: "/s/home/Studio", from: "//server/share", fsid: [1, 1] } });
+    expect(await foreign.make({}).clearLeftover({ point: foreign.point, expect: "1:2,1:3" })).toContain("something MOSS didn't make is mounted at home/Studio");
+    expect(foreign.orders).toEqual([]);
+    const empty = tableWorld();
+    expect(await empty.make({}).clearLeftover({ point: empty.point, expect: "1:2,1:3" })).toBe(true);
+    expect(empty.orders).toEqual([]);
   });
 });
