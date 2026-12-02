@@ -122,7 +122,9 @@ describe("RequestAccess", () => {
     const w = world();
     const broker = brokerAt("ask-risky");
     const grants = new SandboxGrants({ isOrdinary: (f) => w.classOf([f]) === "ordinary" });
-    const tool = requestAccessTool({ broker, grants, pathClass: w.classOf, home: w.user, levelOf: () => "ask-risky", os: "macos" }, w.ctx, () => "user");
+    const tool = requestAccessTool({ broker, grants, pathClass: w.classOf, home: w.user, levelOf: () => "ask-risky", os: "macos", mossHome: w.moss, pathFolders: () => [join(w.user, "bin")] }, w.ctx, () => "user");
+    mkdirSync(join(w.user, "bin"), { recursive: true });
+    mkdirSync(join(w.user, "Projects", "app", ".git"), { recursive: true });
     for (const folder of [join(w.user, ".aws"), w.moss, join(w.user, "bin"), "/etc", w.user, join(w.user, "Projects", "app", ".git")]) {
       const r = await tool.run({ folder, why: "x" });
       expect([folder, r.isError, r.text]).toEqual([folder, true, expect.stringContaining("never get write access")]);
@@ -190,7 +192,7 @@ describe("RequestAccess", () => {
     try {
       const broker = brokerAt("ask-risky");
       const grants = new SandboxGrants({ isOrdinary: (f) => w.classOf([f]) === "ordinary" });
-      const tool = requestAccessTool({ broker, grants, pathClass: w.classOf, home: w.user, levelOf: () => "ask-risky", os: "macos" }, w.ctx, () => "user");
+      const tool = requestAccessTool({ broker, grants, pathClass: w.classOf, home: w.user, levelOf: () => "ask-risky", os: "macos", mossHome: w.moss }, w.ctx, () => "user");
       for (const folder of [core, join(w.moss, "run"), sock, join(w.user, "Documents", "notes.txt"), "/var/run/docker.sock", "/var/run"]) {
         const r = await tool.run({ folder, why: "x" });
         expect([folder, r.isError]).toEqual([folder, true]);
@@ -428,7 +430,7 @@ describe("RequestAccess looks down before its card, and refuses what is never gi
     expect(holdsLine(h)).toContain("isn't protected");
   });
 
-  test("never given, with no card: ~, ~/Applications, ~/Library, a PATH folder or one holding one, a folder holding the MOSS home, a hidden character, Linux", async () => {
+  test("never given, with no card: ~, ~/Applications, ~/Library, a PATH folder or one holding one, a folder holding the MOSS home, a hidden character", async () => {
     const w = world();
     const broker = brokerAt("ask-risky");
     const grants = new SandboxGrants({ isOrdinary: () => true });
@@ -448,8 +450,6 @@ describe("RequestAccess looks down before its card, and refuses what is never gi
     const nested = requestAccessTool({ ...deps, mossHome: join(parent, "x", ".moss") }, w.ctx, () => "user");
     mkdirSync(parent, { recursive: true });
     expect((await nested.run({ folder: parent, why: "x" })).text).toContain("MOSS's own folder");
-    const linux = requestAccessTool({ ...deps, os: "linux" as const }, w.ctx, () => "user");
-    expect((await linux.run({ folder: join(w.user, "Documents"), why: "x" })).text).toContain("On Linux");
     expect(broker.cards()).toHaveLength(0);
     expect(grants.folders("s1", "luna")).toEqual([]);
   });

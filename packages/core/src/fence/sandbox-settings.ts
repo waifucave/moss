@@ -420,8 +420,8 @@ export function runLaterByName(path: string, o: { userHome: string; mossHome: st
  *  The names are globs from `/` (`/**\/<name>`): they hold under every root, the runtime's own (its temp folder, the
  *  working folder) included, and a rename of a parent changes nothing, as the glob matches wherever the name lands.
  *  On Linux the runtime holds a glob's matches that exist when a command starts, and puts away after it what a command
- *  made at a held place: a `.git` made fresh there is only taken away after the run (a known residual; Linux grants
- *  are refused, so it can arise only under the home at the wider levels). */
+ *  made at a held place: a `.git` made fresh there is only taken away after the run (under every root alike: the home
+ *  at the wider levels, a granted folder). */
 export function shellRunLaterDenies(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; pathFolders: readonly string[] }): string[] {
   const p = o.os === "windows" ? win32 : posix;
   const sep = p.sep;
