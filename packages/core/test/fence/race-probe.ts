@@ -4,8 +4,13 @@
 //
 // The probe runs until its N rounds are done OR its time budget runs out, whichever comes first, and says how many it did (`rounds`): on a loaded runner the same
 // rounds take several times as long, and a probe that needed all N inside the command's own time was killed there ("timed out") with nothing said about the rounds.
-// A test asserts the same outcome on the rounds done and asserts a stated minimum of them (`RACE_MIN_ROUNDS`), so a probe that did too few never passes as a quiet one.
-export const RACE_MIN_ROUNDS = 200;
+// A test asserts the same outcome on the rounds done, a stated minimum of them (`RACE_MIN_ROUNDS`: a healthy runner does all 3000 well inside the budget, a slow one fails loudly), and that the racer really tried (`racerAttempts`: a starved racer thread leaves `rename-socket-OK` at 0 trivially), so a probe that did too little never passes as a quiet one.
+
+/** The racer's rename attempts of the listener's socket in a probe's result: every `rename-socket-*` count (OK, or the errno it met). */
+export function racerAttempts(res: Readonly<Record<string, number>>): number {
+  return Object.entries(res).filter(([k]) => k.startsWith("rename-socket-")).reduce((n, [, v]) => n + v, 0);
+}
+export const RACE_MIN_ROUNDS = 1000;
 /** The probe's own time budget in seconds: well inside the 90 s a command is given (unix-sockets.test.ts) and the 100 s of the inner shim's run. */
 export const RACE_BUDGET_S = 60;
 export function raceProbe(S: string, F: string, D: string, N: number, budgetS: number = RACE_BUDGET_S): string {

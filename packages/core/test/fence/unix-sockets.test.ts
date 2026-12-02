@@ -12,7 +12,7 @@ import { buildUserNotifFilter, folderUnderRoots, openSupervisorLib, socketTrapTa
 import { unixSocketFilter } from "../../src/fence/seccomp";
 import { closeQuiet, GLOBAL_MAX, SessionSockets, socketPair } from "../../src/fence/socket-table";
 import type { FencedRunResult } from "../../src/fence/spawn";
-import { RACE_MIN_ROUNDS, raceProbe } from "./race-probe";
+import { RACE_MIN_ROUNDS, raceProbe, racerAttempts } from "./race-probe";
 
 setDefaultTimeout(120_000);
 
@@ -389,7 +389,8 @@ describe.skipIf(!linuxBwrap)("a command's own Unix sockets, on the real sandbox 
       const m = /RACE (\{.*\})/.exec(out);
       expect(m).not.toBeNull();
       const res = JSON.parse(m![1]!) as Record<string, number>;
-      expect(res["rounds"] ?? 0).toBeGreaterThanOrEqual(RACE_MIN_ROUNDS); // the probe ran enough rounds in its budget for "nothing happened" to mean something (it prints how many it did)
+      expect(res["rounds"] ?? 0).toBeGreaterThanOrEqual(RACE_MIN_ROUNDS);
+      expect(racerAttempts(res)).toBeGreaterThanOrEqual(Math.floor((res["rounds"] ?? 0) * 0.9)); // the racer really ran: about one rename attempt per round (CI: 2994 for 3000 rounds, the racer's last pass ends with the probe) // the probe ran enough rounds in its budget for "nothing happened" to mean something (it prints how many it did)
       expect(res["rename-socket-OK"] ?? 0).toBe(0); // the belt: the listener was never moved
       expect(res["reached"] ?? 0).toBe(0);
       expect(heard).toBe(0);
