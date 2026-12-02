@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RACE_MIN_ROUNDS, raceProbe } from "./race-probe";
+import { RACE_MIN_ROUNDS, raceProbe, racerAttempts } from "./race-probe";
 
 const bwrap = "/usr/bin/bwrap";
 const usable = process.platform === "linux" && existsSync(bwrap) && existsSync("/usr/bin/python3")
@@ -103,6 +103,7 @@ describe.skipIf(!usable)("the inner socket shim can't be controlled by the comma
       expect(m).not.toBeNull();
       const res = JSON.parse(m![1]!) as Record<string, number>;
       expect(res["rounds"] ?? 0).toBeGreaterThanOrEqual(RACE_MIN_ROUNDS);
+      expect(racerAttempts(res)).toBeGreaterThanOrEqual(Math.floor((res["rounds"] ?? 0) * 0.9)); // the racer really ran: about one rename attempt per round (CI: 2994 for 3000 rounds, the racer's last pass ends with the probe)
       expect(res["rename-socket-OK"] ?? 0).toBe(0);
       expect(res["reached"] ?? 0).toBe(0);
       expect(heard).toBe(0);
