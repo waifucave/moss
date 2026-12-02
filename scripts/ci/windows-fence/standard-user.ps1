@@ -7,7 +7,12 @@
 # -Pass: "interactive" (only the pass in the administrator's own session, where every launch must fail closed),
 # "session0" (only the password startup task's pass) or "both". The workflow runs the two as parallel jobs: each pass is
 # 25-30 minutes on the shared runner, and together they outgrew one step's cap as tests were added.
-param([ValidateSet("both", "interactive", "session0")][string]$Pass = "both")
+# -Part (the Session 0 pass only; the interactive pass always runs everything, and fails closed at the first launch):
+# "rows" (the four small files: no-placeholders, new-folders, automatic-level, win-path), "suite" (win-fenced.e2e.test.ts,
+# the long one) or "all". The workflow runs "rows" and "suite" as two parallel jobs, each with its own runner, setup,
+# 5400 s task and removal: the one task that ran all of them ended at its limit (rows 229 + 837 + 812 + 871 s, then the
+# suite's 2661 s and more) while every row it had run passed. Each part prints its own total (the "[part]" line).
+param([ValidateSet("both", "interactive", "session0")][string]$Pass = "both", [ValidateSet("all", "rows", "suite")][string]$Part = "all")
 . "$PSScriptRoot/lib.ps1"
 $name = "mossowner"
 $bytes = New-Object byte[] 24; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -124,12 +129,14 @@ if ($pp -notmatch "read-gen=True" -or $pp -notmatch "write-used=True" -or $pp -n
 # The used record just written ("x") is no generation: the principal stays fresh for the suite below.
 
 # The fenced suite in the user's own task: an unelevated daemon in Session 0.
-$e2e = @(
+$e2eHead = @(
   "cd /d `"$Root\packages\core`"",
   "set MOSS_WIN_FENCE_E2E=1",
   "set MOSS_WIN_FENCE_TIMING=1",
   $(if (Test-Path (Join-Path $Root ".github\e2e-facts.txt")) { "set MOSS_WIN_FENCE_FACTS=1" } else { "rem facts off" }),
-  $probe,
+  $probe
+)
+$e2eRows = @(
   # Lane PW: no placeholder folders in the home (srt-win patch 0006), first, on the home as setup left it.
   "`"$bun`" test --timeout 1800000 test/fence/win-no-placeholders.e2e.test.ts",
   "echo no-placeholders=%ERRORLEVEL%",
@@ -142,10 +149,24 @@ $e2e = @(
   # Lane PW: a fenced command's PATH and tools, and the write roots' should-fixes (run-later folders, links, forgets): facts
   # and proof rows, before the suite (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-path.e2e.test.ts",
-  "echo win-path=%ERRORLEVEL%",
+  "echo win-path=%ERRORLEVEL%"
+)
+$e2eSuite = @(
   "`"$bun`" test --timeout 900000 test/fence/win-fenced.e2e.test.ts",
   "echo exit=%ERRORLEVEL%"
 )
+# The interactive pass runs everything (every launch fails closed there); the Session 0 pass runs the part it is given.
+$e2e = @($e2eHead)
+if ($Pass -ne "session0" -or $Part -ne "suite") { $e2e += $e2eRows }
+if ($Pass -ne "session0" -or $Part -ne "rows") { $e2e += $e2eSuite }
+
+# What a Session 0 part ran, in one line: its files' times, its rows, and how much of the task's limit it used.
+function Write-PartTotal([string]$Which, [string]$Log, [double]$Wall, [int]$Limit) {
+  $times = @([regex]::Matches($Log, "Ran (\d+) tests across 1 file\. \[([\d.]+)s\]") | ForEach-Object { [double]$_.Groups[2].Value })
+  $row = [double]($times | Measure-Object -Sum).Sum
+  $pass = ([regex]::Matches($Log, "(?m)^(\S+Z )?\(pass\) ")).Count; $skip = ([regex]::Matches($Log, "(?m)^(\S+Z )?\(skip\) ")).Count; $fail = ([regex]::Matches($Log, "(?m)^(\S+Z )?\(fail\) ")).Count
+  Write-Output ("[part] {0}: {1} test file(s) finished, {2} pass, {3} skip, {4} fail; {5:N0} s of row time ({6}), {7:N0} s on the task's clock of its {8} s limit" -f $Which, $times.Count, $pass, $skip, $fail, $row, (($times | ForEach-Object { '{0:N0}' -f $_ }) -join " + "), $Wall, $Limit)
+}
 # 1. As the login item runs it: the user's interactive session.
 # Start-Process -Credential hands the child this (administrator's) environment block: the user's own folders are set
 # here, as a logon would set them.
@@ -163,11 +184,16 @@ if ($Pass -ne "session0") {
 }
 # 2. As a password startup task runs it ("whether the user is logged on or not"): Session 0 (spec §14.1 item 2).
 if ($Pass -ne "interactive") {
-  # 5400 s (was 2400, then 3300, which a slow runner reached: task result 267014, then 4500): the automatic-level and PATH files run first
-  # (npm, cargo and go builds, ten more commands, a junction row and the engine stop's forgets), then the suite, which takes 36-43 min
-  # on the base and more on a slow runner.
-  $code = Invoke-AsUser "e2e" $e2e 5400
+  # 5400 s a part (was 2400, then 3300, which a slow runner reached: task result 267014, then 4500, then 5400 for all of it, which
+  # the stack's 20 new rows passed: 5249 s of row time and 15 rows to go). Now two parts, each in a job of its own: "rows" (the four
+  # small files, about 2,800 s: npm, cargo and go builds, ten more commands, a junction row, the engine stop's forgets, the
+  # new-folder rows on a populated profile) and "suite" (win-fenced, about 2,700 s on the stack's base). Neither is near 5400 s.
+  $limit = 5400
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
+  $code = Invoke-AsUser "e2e" $e2e $limit
+  $clock.Stop()
   $text = Get-Content (Join-Path $ci "e2e.log") -Raw
+  Write-PartTotal $Part $text $clock.Elapsed.TotalSeconds $limit
 }
 # The uninstaller's order: the user forgets its own grants, then the administrator removes the rest.
 $null = Invoke-AsUser "forget" @("`"$ucore`" sandbox forget", "echo exit=%ERRORLEVEL%", "`"$prot\srt-win.exe`" user status") 300
@@ -203,12 +229,14 @@ function Assert-FailedClosed([string]$Text, [string]$Where, [string]$Known) {
 if ($Pass -ne "session0") { Assert-FailedClosed $here "in the administrator's interactive session" "BaseNamedObjects, READ_CONTROL|WRITE_DAC): NTSTATUS 0xC0000022" }
 if ($Pass -ne "interactive") {
   if ($text -notmatch "session: 0") { throw "the user's task didn't run in Session 0" }
-  if ($text -notmatch "exit=0") { throw "the fenced suite failed as the standard user in Session 0 (a password startup task)" }
-  if ($text -notmatch "no-placeholders=0") { throw "the home's no-placeholder rows failed as the standard user in Session 0 (win-no-placeholders.e2e.test.ts)" }
-  if ($text -notmatch "new-folders=0") { throw "the new-folder rows failed as the standard user in Session 0 (win-new-folders.e2e.test.ts)" }
-  if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
-  if ($text -notmatch "win-path=0") { throw "the PATH and write-root rows failed as the standard user in Session 0 (win-path.e2e.test.ts)" }
-  Write-Output "the fenced suite passed as the standard user in Session 0"
+  if ($Part -ne "rows" -and $text -notmatch "exit=0") { throw "the fenced suite failed as the standard user in Session 0 (a password startup task)" }
+  if ($Part -ne "suite") {
+    if ($text -notmatch "no-placeholders=0") { throw "the home's no-placeholder rows failed as the standard user in Session 0 (win-no-placeholders.e2e.test.ts)" }
+    if ($text -notmatch "new-folders=0") { throw "the new-folder rows failed as the standard user in Session 0 (win-new-folders.e2e.test.ts)" }
+    if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
+    if ($text -notmatch "win-path=0") { throw "the PATH and write-root rows failed as the standard user in Session 0 (win-path.e2e.test.ts)" }
+  }
+  Write-Output "the fenced suite passed as the standard user in Session 0 (part: $Part)"
 }
 if ($removeCode -ne 0) { throw "remove for the standard user exited $removeCode" }
 if ($left.Count -gt 0) { throw "forget and remove left $($left.Count) thing(s)" }
