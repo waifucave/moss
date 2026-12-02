@@ -14,7 +14,7 @@ import { chmodSync, closeSync, existsSync, realpathSync, fchmodSync, fstatSync, 
 import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { identOfPath, placeInWords, quoted, recordPutAway, sizeOf, type PutAway } from "./quarantine-log.js";
+import { identOfPath, placeInWords, quoted, recordPutAway, sizeOf, type HeldChange, type PutAway } from "./quarantine-log.js";
 import type { Os } from "@waifucave/moss-protocol";
 import { autoRunPaths, fenceContextFor } from "../contracts/fence";
 import { missingAncestorDenies, missingFolderKind, missingFolderSentence, runLaterExtras } from "./run-later";
@@ -54,6 +54,8 @@ export interface FencedProcessOptions {
   readonly sandboxMode?: "names" | "placeholders";
   /** Told of each put-away (the person's notice: the id and the restore command); the command's own output never carries them. */
   readonly onPutAway?: (e: PutAway) => void;
+  /** Linux: a held name that came back a different file, or not at its name (`quarantinePlanted`), told to the person; the engine's notice channel. */
+  readonly onHeldChange?: (e: HeldChange) => void;
   /** Windows: the launcher, the owner's install and the shells (`windowsDeps`, the machine's own, by default). */
   readonly windows?: WinFencedDeps;
 }
@@ -397,7 +399,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const notes = [
             between,
             heldFolderNote(result.stderr, plan.held),
-            quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home, undefined, callerWords(r.who.caller), o.onPutAway, beltIds),
+            quarantinePlanted(beltBefore, o.fence.mossHome, o.fence.home, undefined, callerWords(r.who.caller), o.onPutAway, beltIds, o.onHeldChange),
             revertPlantedGitKeys(configBefore),
           ].filter((n): n is string => n !== null);
           configs.settled(sessionOf(r), configBefore.keys());
@@ -584,11 +586,26 @@ export function identitiesOf(before: ReadonlyMap<string, boolean>): Map<string, 
   for (const [p, wasThere] of before) {
     if (!wasThere) continue;
     try { const st = lstatSync(p, { bigint: true }); ids.set(p, `${st.dev}:${st.ino}`); } catch { /* gone already */ }
+    try { const st = lstatSync(dirname(p), { bigint: true }); ids.set(`${p}\0dir`, `${st.dev}:${st.ino}`); } catch { /* no folder */ }
   }
   return ids;
 }
 
-export function quarantinePlanted(before: Map<string, boolean>, mossHome: string, home?: string, now: () => Date = () => new Date(), by = "a command", onPutAway?: (e: PutAway) => void, identities?: ReadonlyMap<string, string>): string | null {
+/** Where a held name's folder went when it was moved aside: the entry next to that folder's old place with the folder's old identity, joined with the name; undefined when not found. */
+function whereMovedTo(held: string, identities: ReadonlyMap<string, string>): string | undefined {
+  const dirId = identities.get(`${held}\0dir`);
+  if (dirId === undefined) return undefined;
+  const dir = dirname(held), above = dirname(dir);
+  try {
+    for (const name of readdirSync(above).slice(0, 500)) {
+      const st = lstatSync(join(above, name), { bigint: true });
+      if (`${st.dev}:${st.ino}` === dirId) return join(above, name, basename(held));
+    }
+  } catch { /* not findable */ }
+  return undefined;
+}
+
+export function quarantinePlanted(before: Map<string, boolean>, mossHome: string, home?: string, now: () => Date = () => new Date(), by = "a command", onPutAway?: (e: PutAway) => void, identities?: ReadonlyMap<string, string>, onHeldChange?: (e: HeldChange) => void): string | null {
   const stamp = now().toISOString().replace(/[:.]/g, "-");
   const where: string[] = [];
   const moved: string[] = [];
@@ -600,11 +617,18 @@ export function quarantinePlanted(before: Map<string, boolean>, mossHome: string
       if (was === undefined) continue;
       let now_: string | null = null;
       try { const s2 = lstatSync(p, { bigint: true }); now_ = `${s2.dev}:${s2.ino}`; } catch { /* gone */ }
-      if (now_ === null) { moved.push(quoted(p)); continue; } // moved out of its place by the run: told below, never put back by guessing
+      if (now_ === null) {
+        // Moved out of its place by the run: told, never put back by guessing. Where it went, when the folder above it was moved aside: an entry beside that folder with its old identity.
+        moved.push(quoted(p));
+        const movedTo = whereMovedTo(p, identities!);
+        try { onHeldChange?.({ kind: "gone", original: p, by, place: placeInWords(p), ...(movedTo === undefined ? {} : { movedTo }) }); } catch { /* telling the person never stops the check */ }
+        continue;
+      }
       if (now_ === was) continue;
       // Replaced: whatever stands at the name now is not what was there. Told, never moved: the person's own editor saves by replacing a file too, and a run that lasts can overlap
       // such a save; a replacement the run made under a read-only bind is refused by the supervisor first, so this line is the second one.
       replaced.push(quoted(p));
+      try { onHeldChange?.({ kind: "replaced", original: p, by, place: placeInWords(p) }); } catch { /* telling the person never stops the check */ }
       continue;
     }
     let st: ReturnType<typeof lstatSync>;

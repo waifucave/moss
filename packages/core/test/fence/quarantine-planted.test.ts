@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { identitiesOf, quarantinePlanted } from "../../src/fence/fenced-process";
+import { heldChangeNotice, type HeldChange } from "../../src/fence/quarantine-log";
 
 const world = () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-quarantine-")));
@@ -76,6 +77,25 @@ describe("the end-of-command check on held names", () => {
     const { home, moss } = world();
     expect(quarantinePlanted(new Map([[join(home, ".nothing"), false]]), moss, home, fixed)).toBeNull();
   });
+
+  test("a name gone because the folder above it was moved aside is told with where it is now", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-qid-")));
+    try {
+      const home = join(root, "home"), moss = join(home, ".moss");
+      mkdirSync(moss, { recursive: true });
+      mkdirSync(join(home, ".cfg"));
+      const hook = join(home, ".cfg", "hook");
+      writeFileSync(hook, "was");
+      const before = new Map<string, boolean>([[hook, true]]);
+      const ids = identitiesOf(before);
+      renameSync(join(home, ".cfg"), join(home, "aside"));
+      const told: HeldChange[] = [];
+      quarantinePlanted(before, moss, home, () => new Date(), "a command", undefined, ids, (e) => told.push(e));
+      expect(told).toHaveLength(1);
+      expect(told[0]!.movedTo).toBe(join(home, "aside", "hook"));
+      expect(heldChangeNotice(told[0]!).text).toContain("is now at");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
 describe("a name that was there and is not the same file afterwards", () => {
@@ -91,13 +111,21 @@ describe("a name that was there and is not the same file afterwards", () => {
       writeFileSync(`${replaced}.new`, "other");
       renameSync(`${replaced}.new`, replaced); // another inode at the same name
       renameSync(gone, join(home, ".gone-aside"));
-      const note = quarantinePlanted(before, moss, home, () => new Date("2026-12-01T10:00:00.000Z"), "a command", undefined, ids);
+      const told: HeldChange[] = [];
+      const note = quarantinePlanted(before, moss, home, () => new Date("2026-12-01T10:00:00.000Z"), "bot b1 (session s1)", undefined, ids, (e) => told.push(e));
       expect(note).toContain(replaced);
       expect(note).toContain("different file");
       expect(note).toContain(gone);
       expect(note).toContain("not put back");
       expect(note).not.toContain(same);
       expect(readFileSync(replaced, "utf8")).toBe("other"); // told, not moved
+      // The person is told, once each, with the command's own words: a replaced name and a name moved out of its place.
+      expect(told.map((e) => [e.kind, e.original, e.by])).toEqual([["replaced", replaced, "bot b1 (session s1)"], ["gone", gone, "bot b1 (session s1)"]]);
+      const notices = told.map((e) => heldChangeNotice(e));
+      expect(notices.map((n) => n.kind)).toEqual(["held-replaced", "held-gone"]);
+      expect(notices[0]!.text).toContain("may be your own edit");
+      expect(notices[1]!.text).toContain("did not put it back");
+      expect(notices.every((n) => !n.text.includes("quarantine restore"))).toBe(true);
       expect(quarantinePlanted(before, moss, home, () => new Date(), "a command")).toBeNull(); // without identities: as before
     } finally { rmSync(root, { recursive: true, force: true }); }
   });

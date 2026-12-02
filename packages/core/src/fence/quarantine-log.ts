@@ -217,6 +217,25 @@ export function emptyPutAways(mossHome: string, days: number, now: Date = new Da
 
 export const QUARANTINE_USAGE = "usage: moss-core quarantine list | restore <id> | empty --days <n> [--dry-run]   (run in your own terminal)";
 
+/** A held name that is not the same file after a command, or is not at its name any more (`replaced` / `gone`): nothing was moved or put back. */
+export interface HeldChange {
+  readonly kind: "replaced" | "gone";
+  readonly original: string;
+  /** Whose command (the engine's own words, never from the content). */
+  readonly by: string;
+  readonly place: string;
+  /** Where the place is now, when the run could tell (the folder above it was moved aside). */
+  readonly movedTo?: string;
+}
+
+/** The engine notice the person sees for a held name that changed under a command. Nothing here asks them to restore: nothing was moved by MOSS. */
+export function heldChangeNotice(e: HeldChange): { kind: string; text: string; where: { file: string } } {
+  const text = e.kind === "replaced"
+    ? `${quoted(e.by)} left ${quoted(e.original)} in your home (${e.place}) as a different file than before the command. MOSS did not move it: it may be your own edit. Check it.`
+    : `${quoted(e.by)} moved ${quoted(e.original)} in your home (${e.place}) out of its name${e.movedTo === undefined ? "" : `; it is now at ${quoted(e.movedTo)}`}. MOSS did not put it back.`;
+  return { kind: e.kind === "replaced" ? "held-replaced" : "held-gone", text, where: { file: e.original } };
+}
+
 /** The engine notice the person sees for a put-away (kind and words); the command's own output never carries the id or this instruction. */
 export function putAwayNotice(e: PutAway): { kind: string; text: string; where: { file: string } } {
   return { kind: "put-away", text: `${quoted(e.by)} made ${quoted(e.original)} in your home (${e.place}), and MOSS put it away. If you made it yourself (an installer, a login), run in your own terminal: moss-core quarantine restore ${e.id}`, where: { file: e.original } };

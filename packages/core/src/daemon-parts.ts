@@ -29,7 +29,7 @@ import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { LEVELS, type AgentDefView, type Caller, type Level } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
-import { putAwayNotice } from "./fence/quarantine-log";
+import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
 import { peerFolderSpawnerLinux } from "./fence/peer-folder-linux";
 import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
@@ -432,13 +432,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Another computer's command runs on a view of the same fence whose one write root is the call's own temp folder
         // (fence/peer-floor.ts): never more than a bot here gets.
         ...(input.spawner === false ? {} : { bash: {
-          spawner: input.spawner ?? fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)) }) }), home: input.userHome, mossHome: input.mossHome, temp: fence.temp,
+          spawner: input.spawner ?? fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }), home: input.userHome, mossHome: input.mossHome, temp: fence.temp,
           // A Linux holder runs a peer's call that was given its folder under the agent runtime's own sandbox, the one a
           // local bot's Bash gets (fence/peer-folder-linux.ts); a temp-only call, and every call elsewhere, under the fence.
           peerSpawner: input.peerSpawner ?? ((root: string, folder?: PeerWriteFolder) => {
             const peer = peerFence(fence, root, { userHome: input.userHome, mossHome: input.mossHome, os: hostOs() }, folder);
             if (folder !== undefined && winPeer !== undefined) return winPeer.spawner(root, folder);
-            return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)) }) });
+            return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
           }),
           // Step 3b: the folder a peer's command runs in, judged as a bot's grant here (its PATH read at each call).
           peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostShellHeldFolders(hostOs(), input.userHome) },
@@ -575,7 +575,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               // Windows (lane WS8): its Bash and PowerShell are MOSS's, under the fence's Windows leg, on the agent's own
               // sandbox and as its own caller; it runs there once the fence is set up (`moss-core sandbox setup`).
               ...(process.platform === "win32" ? (() => {
-                const spawner = fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)) }) });
+                const spawner = fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
                 return {
                   sandboxReady: () => spawner.available,
                   windowsShell: (s: { sessionId: string; root: string; sandbox: () => SandboxSettingsConfig; served: boolean; bot?: string }) => agentShellTools({

@@ -88,6 +88,7 @@ export function buildUserNotifFilter(arch: string = process.arch): Buffer | null
   const AUDIT = arch === "arm64" ? 0xc00000b7 : 0xc000003e;
   const X32 = 0x40000000;
   const k = traps.length;
+  if (k + 8 > 255) throw new Error(`the trap table has ${k} calls: a classic-BPF jump is one byte, so the filter builder cannot place more than ${255 - 8}`);
   const ENOSYS_RET = 0x00050026; // SECCOMP_RET_ERRNO | ENOSYS: what a kernel without io_uring answers, so a program falls back to its other I/O. A second line only: the inner unix-socket filter (seccomp.ts, installed later, so it runs first) answers EPERM today.
   const IO_URING_SETUP = 425; // the same number on x86-64 and arm64
   // 0: the architecture; 1: wrong arch goes to EPERM; 2: the call number; 3: x32 numbers go to EPERM;
@@ -766,6 +767,15 @@ function performMake(lib: SupervisorLib, procFd: number, dirfd: number, path: st
   return done({ val: 0, error: 0, cont: false });
 }
 
+const toldHeldMoves = new Set<string>();
+/** Tells the command (on its stderr: the shim's is the command's) that a held place was not moved, once per path, at most eight paths. */
+function noteHeldMove(path: string): void {
+  if (toldHeldMoves.size >= 8 || toldHeldMoves.has(path)) return;
+  toldHeldMoves.add(path);
+  const shown = path.replace(/[^\x20-\x7e]/g, "?").slice(0, 200);
+  try { process.stderr.write(`moss: "${shown}" is a protected start-up place, or a folder holding one, and a command can't move it away from its name; it stays where it is.\n`); } catch { /* the command ended */ }
+}
+
 /** Performs a two-path mutating call (rename/link): walks both parents, refuses a supervised destination, runs
  *  it on the walked handles, and returns the real result or errno. */
 function performMove(lib: SupervisorLib, procFd: number, srcDirfd: number, srcPath: string, srcAbsolute: boolean, dstDirfd: number, dstPath: string, dstAbsolute: boolean, unsafe: readonly string[], exchange: boolean, move: (srcFd: number, srcName: string, dstFd: number, dstName: string) => number): SuperviseVerdict {
@@ -779,8 +789,10 @@ function performMove(lib: SupervisorLib, procFd: number, srcDirfd: number, srcPa
     return v;
   };
   if (matchSupervised(dst.parentFd, dst.name, unsafe) || heldRefuses(dst.parentFd, dst.name, "other")) return done(VERDICT_DENY);
-  // An exchange puts the source's name where the destination's was AND the other way round: the source's place is a destination too.
-  if (exchange && heldRefuses(src.parentFd, src.name, "other")) return done(VERDICT_DENY);
+  // The SOURCE too, in every move: a held name, or a folder above one, is never moved away from its name (a folder moved aside takes its read-only binds with it, and a staged copy could then be put
+  // at the old name). An exchange puts the source's name where the destination's was as well, so it is a destination too. The command is told, once per path, on its own stderr.
+  if (heldRefuses(src.parentFd, src.name, "other")) { noteHeldMove(srcPath); return done(VERDICT_DENY); }
+  void exchange;
   // Mountpoints can never be renamed (the kernel reports EBUSY): a final name whose mount id differs from its
   // parent's lives on another mount — including same-filesystem bind mounts, which share the parent's device
   // and a dev+ino check would miss. Detected through the supervisor's own fds; fail closed when unreadable.
