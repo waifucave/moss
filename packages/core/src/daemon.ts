@@ -4743,6 +4743,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The conversations' shell grants (lane C's `SandboxGrants`, made with the drivers): a removed bot's go with it, and
     // a conversation's own when it ends.
     let shellGrants: SandboxGrants | undefined;
+    // The card's "let its file tools change files in <folder>" answers, per conversation: ended with it (a resumed one asks again).
+    const editFolderGrants = new EditFolderGrants();
     return {
       sideUp: (side) => {
         // A bot-built plugin's OK card names its builder as the user sees the bot (the workshop rule, §5.6).
@@ -4755,6 +4757,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const offEnded = side.host.watch((view) => {
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
+          editFolderGrants.end(view.id);
           // Windows (lane PW, should-fix c): the write grants its commands' current plan named, no other caller's, go.
           if (process.platform === "win32") windowsSessionEnded(view.id, (line) => console.error(line));
         });
@@ -4879,7 +4882,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // One source on every system (the security reviewer's should-fix 3): Windows' registry read, as the card's and the draw's.
           pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
-        const editFolderGrants = new EditFolderGrants();
         const grants = new SandboxGrants({ home: mossHome, isOrdinary: (f) => folderClass([f]) === "ordinary", log: (line) => console.error(line) });
         shellGrants = grants;
         const levelOfSession = (ctx: BotSessionContext) => ctx.level ?? node?.registry.get(ctx.computer)?.level;
