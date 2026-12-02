@@ -87,6 +87,12 @@ const KEPT: string[] = [
   "window: the test seam closes the main window",
   "window: moved by its title area, from (10, 20) to (-4, 8)",
   "window: shown invisible while headless (the sealed smoke's input routing: opacity 0, ignores the mouse)",
+  "window: visible-on-xvfb: :99 is served by Xvfb; the host's surfaces are real visible windows",
+  "window: visible-on-xvfb asked for but not taken (CI is not true); the host's surfaces stay offscreen",
+  "window: visible-on-xvfb asked for but not taken (the server on :99 is Xorg, not Xvfb); the host's surfaces stay offscreen",
+  "window: visible-on-xvfb asked for but not taken (the server on :99 is not known, not Xvfb); the host's surfaces stay offscreen",
+  "window: visible-on-xvfb asked for but not taken (no DISPLAY); the host's surfaces stay offscreen",
+  "window: visible-on-xvfb asked for but not taken (not Linux); the host's surfaces stay offscreen",
   "window 4 stayed unresponsive: restarting in safe mode",
   "window 4 went unresponsive; not answering: none",
   "window 4 went unresponsive; not answering: moss/shell, moss/sidebar",
@@ -400,8 +406,8 @@ describe("what MOSS Code writes to its log file", () => {
       "ui/runtime.ts": 13, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
-    // audio line, `placeLine` (card-place.ts), the ipc counter's `ipcLine`, and the pass-throughs of one `log` into another module.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 7, "ui/ipc-stats.ts": 1 });
+    // audio line, `placeLine` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 8, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.
