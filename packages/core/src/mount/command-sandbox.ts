@@ -60,6 +60,9 @@ export interface CommandSandboxDeps {
  *  until it exists writes through a live folder stay off (the coordinator's ruling). */
 export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) {
   const links = new Set<FormALink>();
+  /** Each answer's own links, by the very answer object (the runtime's `sandboxForEnded` hands it back once its spawn
+   *  is over: ended, refused, late, never spawned). Keyed by the engine's own object, never by anything the call says. */
+  const byAnswer = new WeakMap<object, FormALink[]>();
   const sandboxFor = async (call: CommandCall): Promise<CommandSandbox> => {
     const settings = base();
     deps.writes?.take(session.id, call.toolUseId, call.command);
@@ -68,6 +71,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     const points = await deps.mounts.prepare(session.id);
     if (points.length === 0) return settings;
     const outer: LauncherStage[] = [];
+    const mine: FormALink[] = [];
     for (const { computer, point, expect } of points) {
       if (expect === undefined) {
         deps.mounts.commandFailed(session.id, computer, "the live folder's place couldn't be read");
@@ -85,6 +89,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
         continue;
       }
       links.add(l);
+      mine.push(l);
       void l.mounted.then((ok) => {
         if (!ok) deps.mounts.commandFailed(session.id, computer, l.failure() ?? "the mount launcher could not start");
       });
@@ -92,10 +97,21 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       outer.push(l.stage);
     }
     if (outer.length === 0) return settings;
-    return { ...settings, launcher: { outer, bwrap: deps.linux.bwrap } };
+    const answer: CommandSandbox = { ...settings, launcher: { outer, bwrap: deps.linux.bwrap } };
+    byAnswer.set(answer, mine);
+    return answer;
   };
   return {
     sandboxFor,
+    /** The runtime's `sandboxForEnded`: the spawn this answer was for is over, so its links end now (a launcher that
+     *  never started, or a command refused before it ran, leaves no link waiting). Any other object: nothing. */
+    ended(settings: object): void {
+      const mine = byAnswer.get(settings);
+      if (mine === undefined) return;
+      byAnswer.delete(settings);
+      // Only a link still open (one the session's end, or its own close, let go already is left alone).
+      for (const l of mine) if (links.delete(l)) l.end("the command ended");
+    },
     /** The session stopped: every command's link still open ends. */
     end(reason: string): void { for (const l of links) l.end(reason); links.clear(); },
     /** Open links (tests). */
