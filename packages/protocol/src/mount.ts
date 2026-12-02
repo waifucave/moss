@@ -75,13 +75,16 @@
 //     launcher stage per live point, writes as the grant says. macOS: OFF until the agent runtime can re-open a write
 //     inside a plain deny the host set (`allowWriteWithin`); until then a bot changes another computer's files with the
 //     tree's own write and transfer tools.
-//   * STATUS (engine-7): ON NO OS DOES A PRODUCTION ENGINE MOUNT ANYTHING YET. This computer's mount support is "none"
-//     everywhere (`thisComputerMountSupport`). The per-command sandbox is plumbed (the embedded host hands a session's
-//     `sandboxFor` to its Worker; the bot driver installs it where support is per command) but DORMANT: the daemon gives
-//     no launcher deps, never on macOS, and on Linux not until (i) the agent runtime keeps the person's own denies under
-//     an answer (0.0.98 to 0.0.100 take an answer WHOLE, so it would drop their settings-file denies, permission-rule
-//     denies and managed policy for that command) and (ii) the production pieces exist (`mountRequests` with its reach,
-//     `EngineGrants` and `RefusedChanges`, `MountWrites`, the moss-mount and bubblewrap launcher pair).
+//   * STATUS (engine-8): ON NO OS DOES A PRODUCTION ENGINE MOUNT ANYTHING YET. THE SWITCH (`mountSwitchOn`, per OS) is
+//     OFF in production everywhere, so this computer's mount support is "none" (`thisComputerMountSupport`) and nothing
+//     below the switch is looked at or run. The daemon's pieces are WIRED behind it (`mount/engine-wiring.ts`): a mount's
+//     requests and a grant reach the other computer as the session's own tree call (`CoreTree.mountReach`), `MountWrites`
+//     grants through the holder (on = the switch AND the pinned runtime at 0.0.101 or later), and the bot driver gets the
+//     per-command sandbox with the runtime's `sandboxForEnded`. With the switch on, Linux only, and only with (i) the
+//     agent runtime keeping the person's own denies under an answer (0.0.101; 0.0.98 to 0.0.100 take an answer WHOLE,
+//     so the hook installs nothing on them) and (ii) the launcher pair (`moss-mount` beside the engine, root's alone,
+//     whose `--bwrap-paths` lists the bubblewrap the runtime itself picks). macOS stays off until condition 26's
+//     runtime form (0.0.102) and the per-command write path (condition 25).
 //   * macOS: the engine reads the mount back itself from the mount table without waiting: `f_fstypename` `nfs`,
 //     `f_mntfromname` naming the mount id, and `f_mntonname` exactly the point's path as the engine made it; any other
 //     recorded path is no mount. Linux: the launcher's `mount.mounted` (below). The engine keeps answering "no live
