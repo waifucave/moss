@@ -72,8 +72,9 @@ function globMatches(pattern: string, path: string): boolean {
  * command holding a write grant on these points. The session's drawn settings write-deny every scratch's `home/` by
  * PATTERN (`scratch/*\/home`) and its own by literal path too. The runtime never re-opens a root under a pattern deny
  * that matches it, so the answer drops the ONE pattern that matches the session's own `home/` and keeps the literal
- * deny of its own `home/` (added if the draw lacked it), names every plain deny around each point in
- * `allowWriteWithin`, and adds the points to `allowWrite`.
+ * deny of its own `home/` (added if the draw lacked it), names THAT literal alone in `allowWriteWithin` (any other plain
+ * deny around a point is the person's or the policy's: the point stays closed, told), and adds the points to
+ * `allowWrite`.
  * Why dropping that pattern opens nothing else to WRITES: no other scratch folder's `home/` lies under this bot's write
  * roots unguarded. Its roots hold no `scratch/` whole (the MOSS home is taken out of every root, `sandboxSettingsOf`);
  * the other scratch folders that ARE roots (open access lists each one there at the draw) have their `home/` denied by
@@ -102,13 +103,16 @@ export function withWritesThrough(fs: Fs, o: { scratch: string; points: readonly
     const chain: string[] = [];
     for (let p = point; strictlyWithin(p, scratchRoot); p = posix.dirname(p)) chain.push(p);
     if (denyWrite.some((d) => GLOB.test(d) && chain.some((c) => globMatches(d, c)))) { closed.push({ computer, code: "pattern" }); continue; }
+    if (denyWrite.some((d) => !GLOB.test(d) && d === point)) { closed.push({ computer, code: "denied-path-itself" }); continue; }
+    // ONLY the own `home/` literal is ever named: it is the one plain deny MOSS draws around a point (the row over the
+    // real drawn settings pins it). Any other plain deny around it is the person's or the policy's (one that reached
+    // the drawn settings), and MOSS never lifts it: the point stays closed and the bot is told so.
+    if (denyWrite.some((d) => !GLOB.test(d) && d !== ownHome && strictlyWithin(point, d))) { closed.push({ computer, code: "floor" }); continue; }
     open.push(point);
   }
   if (open.length === 0) return { fs, closed };
-  // EVERY plain deny strictly around a re-opened point is named (an unnamed one would keep it closed).
-  const named = denyWrite.filter((d) => !GLOB.test(d) && open.some((p) => strictlyWithin(p, d)));
   return {
-    fs: { ...fs, denyWrite, allowWrite: [...new Set([...(fs.allowWrite ?? []), ...open])], allowWriteWithin: [...new Set([...(fs.allowWriteWithin ?? []), ...named])] },
+    fs: { ...fs, denyWrite, allowWrite: [...new Set([...(fs.allowWrite ?? []), ...open])], allowWriteWithin: [...new Set([...(fs.allowWriteWithin ?? []), ownHome])] },
     closed,
   };
 }
