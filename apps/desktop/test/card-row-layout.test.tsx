@@ -108,9 +108,24 @@ function cases(): Case[] {
   return out;
 }
 
+/** Each app's own card page (the window the card opens in, 440 wide) with the three answers and each longest label. */
+interface OwnCase { name: string; kind: "own"; html: string; labels: Record<string, string> }
+function ownCases(): OwnCase[] {
+  const out: OwnCase[] = [];
+  for (const [app, p] of Object.entries({ "MOSS Code": codePages, MOSS: mossPages as unknown as Pages })) {
+    for (const [ln, folderLabel] of Object.entries(LABELS)) {
+      const labels: Record<string, string> = { ...WORDS, folder: folderLabel };
+      const options = META.map((o) => ({ ...o, label: labels[o.id]! }));
+      out.push({ name: `${app}: own card, ${ln} label`, kind: "own", labels, html: p.ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "Edit a file?" } }, options }) });
+    }
+  }
+  return out;
+}
+
 interface Box { left: number; top: number; right: number; bottom: number }
 interface Measured {
   name: string; classic: boolean; error?: string;
+  buttons?: (Box & { option: string; background: string; text: string })[]; scrollWidth: number; clientWidth: number; innerWidth: number;
   card: Box; frames: (Box & { id: string; hit: boolean })[];
   inside: { option: string; text: string; background: string; color: string; button: Box; scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number }[];
 }
@@ -130,7 +145,7 @@ describe.if(enabled)("a card with two approvals fits its card, in the island and
   test("no button outside the card or covered, each its own option, the two approvals differ in look and words", () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-card-row-"));
     try {
-      const all = cases();
+      const all: (Case | OwnCase)[] = [...cases(), ...ownCases()];
       const input = join(dir, "in.json");
       const out = join(dir, "out.json");
       writeFileSync(input, JSON.stringify({ cases: all, own: { width: 440, minHeight: 190, maxHeight: 560 } }));
@@ -139,17 +154,33 @@ describe.if(enabled)("a card with two approvals fits its card, in the island and
       const r = spawnSync(electron(), [`--user-data-dir=${join(dir, "user-data")}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 280_000 });
       expect(existsSync(out), `${r.stdout ?? ""}${r.stderr ?? ""}`.slice(-3000)).toBe(true);
       const got = JSON.parse(readFileSync(out, "utf8")) as Measured[];
-      expect(got).toHaveLength(all.length * 2);
+      // Each case once (a row has no classic-bars pass: its frames' pages are measured by sealed-layout.test.ts both ways).
+      expect(got).toHaveLength(all.length + all.filter((x) => x.kind === "own").length);
       const faults: string[] = [];
       for (const m of got) {
-        const c = all.find((x) => x.name === m.name)!;
+        const found = all.find((x) => x.name === m.name)!;
         const at = `${m.name}${m.classic ? " (classic bars)" : ""}`;
         if (m.error !== undefined) { faults.push(`${at}: ${m.error}`); continue; }
+        if (found.kind === "own") {
+          // The card's own page: the three answers, the narrow one last and at the trailing end, each whole in the window, none covering another, the wider grant
+          // neither the accent of the narrow answer nor the grey of the Deny.
+          const bs = m.buttons ?? [];
+          if (bs.map((b) => b.option).join() !== "folder,deny,once") { faults.push(`${at}: the buttons are ${bs.map((b) => b.option).join()}`); continue; }
+          if (m.scrollWidth > m.clientWidth) faults.push(`${at}: overflows sideways`);
+          for (const b of bs) if (b.left < 0 || b.right > m.clientWidth + 0.5) faults.push(`${at}: ${b.option} is outside the window (${b.left}..${b.right} of ${m.clientWidth})`);
+          const [folderB, denyB, onceB] = bs as [typeof bs[number], typeof bs[number], typeof bs[number]];
+          if (onceB.right < folderB.right - 1 || onceB.right < denyB.right - 1 || onceB.bottom < folderB.bottom - 4) faults.push(`${at}: "once" is not last`);
+          for (const [x, y] of [[onceB, folderB], [onceB, denyB], [folderB, denyB]] as const) if (x.background === y.background && x.text !== y.text) faults.push(`${at}: ${x.option} and ${y.option} look alike (${x.background})`);
+          continue;
+        }
+        const c = found;
         const byId = new Map(m.frames.map((f) => [f.id.replace(/^button:/, ""), f]));
         if ([...byId.keys()].sort().join() !== "deny,folder,once") { faults.push(`${at}: frames ${[...byId.keys()].join(",")}`); continue; }
         for (const f of m.frames) {
           // Inside the card's own padding, sideways, and never above the card.
           if (f.left < m.card.left + c.inner.left - 0.5 || f.right > m.card.left + c.inner.right + 0.5 || f.top < m.card.top - 0.5) faults.push(`${at}: ${f.id} is outside its card (${JSON.stringify(f)} in ${JSON.stringify(m.card)})`);
+          // And inside it from below: a wrapped label's frame is taller than the slot a circle gets.
+          if (f.bottom > m.card.bottom + 0.5) faults.push(`${at}: ${f.id} is below its card (${f.bottom} > ${m.card.bottom})`);
           if (!f.hit) faults.push(`${at}: ${f.id} is covered at its centre`);
           if (f.right - f.left < 24 || f.bottom - f.top < 24) faults.push(`${at}: ${f.id} is smaller than 24 px`);
         }

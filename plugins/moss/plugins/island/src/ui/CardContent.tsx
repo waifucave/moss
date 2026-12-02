@@ -47,8 +47,8 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
   const [all, setAll] = useState(false);
   const tool = card.kind === "approval" && card.tool === true;
   const plan = sealedButtons(card);
-  // Two or more approves: each sits on a row of its own width (a long label wraps in its frame), never past the card.
-  const multi = plan.filter((button) => button.approve).length > 1 ? "" : undefined;
+  // More than one plain approve (the card's order rule): each sits on a row of its own width (a long label wraps in its frame), never past the card.
+  const multi = (card.options ?? []).filter((o) => o.kind === "approve" && o.remember !== "always").length > 1 ? "" : undefined;
   const buttons = plan.map((button) => (
     <SealedSlot
       key={button.option ?? (button.approve ? "approve" : "deny")}
