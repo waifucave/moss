@@ -290,6 +290,17 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     expect(itemListVerdict(`O:${me}D:P(A;OICI;0x1200a9;;;${me})`, me).own).toBe(false); // the person's entry isn't full
   });
 
+  test("the person who is this machine's built-in Administrator: SDDL's LA is them (owner and entry); for anyone else LA is no way in and not their entry", () => {
+    const admin = "S-1-5-21-1-2-3-500";
+    expect(itemListVerdict("O:BAD:PAI(A;OICI;FA;;;LA)", admin)).toEqual({ own: true, reach: [], unknown: [] });
+    expect(itemListVerdict("O:LAD:PAI(A;OICI;FA;;;LA)", admin).own).toBe(true);
+    // Another person: LA's entry is kept (no pool account is that account) but it is not theirs: their own entry missing.
+    expect(itemListVerdict("O:BAD:PAI(A;OICI;FA;;;LA)", SID)).toEqual({ own: false, reach: [], unknown: [] });
+    expect(itemListVerdict(`O:BAD:PAI(A;OICI;FA;;;LA)(A;OICI;FA;;;${SID})`, SID).own).toBe(true);
+    // The admin's list with the group's allow beside it still reads as a way in.
+    expect(itemListVerdict("O:BAD:PAI(A;OICI;FA;;;LA)(A;OICI;0x1200a9;;;S-1-5-21-1-2-3-1100)", admin)).toEqual({ own: false, reach: ["S-1-5-21-1-2-3-1100"], unknown: [] });
+  });
+
   test("icacls refusing: the item is said as failed", () => {
     const home = temp();
     mkdirSync(join(home, "credentials"));

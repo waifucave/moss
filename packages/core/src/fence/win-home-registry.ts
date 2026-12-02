@@ -212,7 +212,10 @@ export interface ItemListVerdict {
 /** Layer 1's reading of an item's list (owner and DACL as SDDL) for the person `sid`. Pure. */
 export function itemListVerdict(sddl: string, sid: string): ItemListVerdict {
   const me = sid.toUpperCase();
-  const full = (t: string) => (SDDL_SHORT[t.toUpperCase()] ?? t).toUpperCase();
+  // SDDL spells this machine's built-in Administrator `LA`: when the person IS that account, `LA` is the person (else their
+  // own full entry never reads as theirs, and every start locks every item again).
+  const builtinAdmin = /^S-1-5-21-\d+-\d+-\d+-500$/.test(me);
+  const full = (t: string) => (builtinAdmin && t.toUpperCase() === "LA" ? me : (SDDL_SHORT[t.toUpperCase()] ?? t).toUpperCase());
   const unknown = new Set<string>();
   const owner = full(/(?:^|[^A-Z])O:(.+?)(?=G:|D:|S:|$)/.exec(sddl)?.[1] ?? "");
   const dacl = sddl.includes("D:") ? sddl.slice(sddl.indexOf("D:") + 2) : "";
