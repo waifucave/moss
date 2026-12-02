@@ -58,8 +58,29 @@ function deps(o: { os?: "linux" | "macos"; points?: { computer: string; point: s
 }
 
 const base = () => ({ enabled: true, filesystem: { allowWrite: ["/s"], denyWrite: [], denyRead: [] } });
+/** An answer: the settings, the command kept in the sandbox (what the runtime requires). */
+const inSandbox = <T extends object>(s: T) => ({ ...s, allowUnsandboxedCommands: false });
 
 describe("one command's sandbox", () => {
+  // Found by the first run on the real runtime (0.0.102): a bot conversation's own settings allow an approved escape, and the
+  // runtime refuses a per-command answer that carries it ("allows commands outside the sandbox (allowUnsandboxedCommands)").
+  test("every answer keeps the command in the sandbox whatever the session's settings say (the runtime refuses one that does not), with or without a live folder", async () => {
+    const escape = () => ({ ...base(), allowUnsandboxedCommands: true, excludedCommands: ["git"], hostFenced: true });
+    const f = fakeLink({ mounted: true });
+    for (const points of [[], [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }]]) {
+      const c = commandSandboxFor(deps({ points, link: f.make }), { id: "b_luna", scratch: "/s" }, escape as never);
+      const a = await c.sandboxFor(call) as Record<string, unknown>;
+      expect(a["allowUnsandboxedCommands"]).toBe(false);
+      expect(a["excludedCommands"]).toBeUndefined();
+      expect(a["hostFenced"]).toBeUndefined();
+      expect(a["enabled"]).toBe(true);
+      c.end("test over");
+    }
+    // The other early return too: no launcher at all.
+    const c = commandSandboxFor({ ...deps({ link: f.make }), linux: undefined }, { id: "b_luna", scratch: "/s" }, escape as never);
+    expect((await c.sandboxFor(call) as Record<string, unknown>)["allowUnsandboxedCommands"]).toBe(false);
+  });
+
   test("Linux: a stage per live point, fresh for every call (a retry or a background run makes its own), the runtime's bubblewrap", async () => {
     const f = fakeLink({ mounted: true });
     const c = commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }, { computer: "Laptop", point: "/s/home/Laptop", expect: "1:2,1:3,1:5" }], link: f.make }), { id: "b_luna", scratch: "/s" }, base);
@@ -130,10 +151,10 @@ describe("one command's sandbox", () => {
     expect(failed).toHaveLength(1);
   });
 
-  test("no live point, or not Linux: the session's own settings, untouched", async () => {
+  test("no live point, or not Linux: the session's own settings, untouched but for the one thing the runtime requires of an answer (it keeps the command in the sandbox)", async () => {
     const f = fakeLink({ mounted: true });
-    expect(await commandSandboxFor(deps({ link: f.make }), { id: "b", scratch: "/s" }, base).sandboxFor(call)).toEqual(base());
-    expect(await commandSandboxFor(deps({ os: "macos", points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: f.make }), { id: "b", scratch: "/s" }, base).sandboxFor(call)).toEqual(base());
+    expect(await commandSandboxFor(deps({ link: f.make }), { id: "b", scratch: "/s" }, base).sandboxFor(call)).toEqual(inSandbox(base()));
+    expect(await commandSandboxFor(deps({ os: "macos", points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: f.make }), { id: "b", scratch: "/s" }, base).sandboxFor(call)).toEqual(inSandbox(base()));
     expect(f.count()).toBe(0);
   });
 
@@ -180,7 +201,7 @@ describe("one command's sandbox", () => {
     const failed: string[] = [];
     const broken = (async () => { throw new Error("socketpair failed"); }) as unknown as NonNullable<CommandSandboxDeps["link"]>;
     const s = await commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: broken, failed }), { id: "b", scratch: "/s" }, base).sandboxFor(call);
-    expect(s).toEqual(base());
+    expect(s).toEqual(inSandbox(base()));
     expect(failed[0]).toContain("couldn't be made (socketpair failed)");
   });
 });

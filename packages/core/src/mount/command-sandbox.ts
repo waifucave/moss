@@ -173,6 +173,16 @@ export interface CommandSandboxDeps {
   writes?: { take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[] };
 }
 
+/** What the runtime accepts as a per-command answer: one that keeps the command in the sandbox. A bot conversation's own
+ *  settings allow an approved escape (`allowUnsandboxedCommands: true`), and the runtime REFUSES an answer that carries it
+ *  (or `excludedCommands`, or `hostFenced`: `perCommandFloorProblem`), so every answer states none and says
+ *  `allowUnsandboxedCommands: false`. Whether a call runs outside the sandbox is decided before this callback is asked
+ *  (the session's own settings), never by it. */
+export function sandboxedOnly(s: SandboxSettingsConfig): SandboxSettingsConfig {
+  const { allowUnsandboxedCommands: _a, excludedCommands: _e, hostFenced: _h, ...rest } = s as SandboxSettingsConfig & { hostFenced?: boolean };
+  return { ...rest, allowUnsandboxedCommands: false };
+}
+
 const isFolder = (path: string): boolean => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
 
 /** The engine's side of the runtime's per-command callback for one bot session (Linux today; on macOS no hook is
@@ -199,7 +209,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
   const dropTold = new Set<string>();
   const writesOn = versionAtLeast(deps.runtime ?? REQUIRED_WINTER_AGENT_SDK, MOUNT_WRITES_RUNTIME_MIN);
   const sandboxFor = async (call: CommandCall): Promise<CommandSandbox> => {
-    const settings = base();
+    const settings = sandboxedOnly(base());
     // The computers this very call holds a write grant on (settled in its PreToolUse): only those points are re-opened.
     const granted = new Set((deps.writes?.take(session.id, call.toolUseId, call.command) ?? []).map((g) => g.computer));
     if (deps.os !== "linux" || deps.linux === undefined || deps.fds === undefined) return settings;
