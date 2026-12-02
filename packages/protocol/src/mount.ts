@@ -84,7 +84,14 @@
 //     agent runtime keeping the person's own denies under an answer (0.0.101; 0.0.98 to 0.0.100 take an answer WHOLE,
 //     so the hook installs nothing on them) and (ii) the launcher pair (`moss-mount` beside the engine, root's alone,
 //     whose `--bwrap-paths` lists the bubblewrap the runtime itself picks). macOS stays off until condition 26's
-//     runtime form (0.0.102) and the per-command write path (condition 25).
+//     runtime form (0.0.102) and the per-command write path (condition 25), and condition 30.
+//   * Condition 30 (a named macOS gate beside 26): an open-access bot writes inside `scratch/_` (a write root), so it
+//     could MOVE a botless session's scratch folder made after its draw (only the pattern `scratch/_/*/home` covers it,
+//     whose ancestor fence is `scratch/_` alone) into its own scratch, its `home/` with it. One there at the draw can't
+//     be moved (its `home/` literal's ancestor fence; `test/mount/scratch-entries-fence.e2e.test.ts`). WAITS FOR a
+//     runtime field denying create and unlink of the ENTRIES a pattern matches, their contents left writable (Seatbelt:
+//     a regex on the entry's own path); `scratch/_` stays a bots' write root (the owner's rule). Linux: not needed (a
+//     mount lives only in its own command's namespace, so nothing live can be moved).
 //   * macOS: the engine reads the mount back itself from the mount table without waiting: `f_fstypename` `nfs`,
 //     `f_mntfromname` naming the mount id, and `f_mntonname` exactly the point's path as the engine made it; any other
 //     recorded path is no mount. Linux: the launcher's `mount.mounted` (below). The engine keeps answering "no live
