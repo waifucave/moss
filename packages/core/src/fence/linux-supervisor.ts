@@ -207,15 +207,23 @@ const WALK_LINK_HOPS = 40;
  *  root (an absolute one: needs `procFd`, else the walk fails closed), at most 40 links, `..` taken on the walked handles and never as text. Every check the callers make (the held names,
  *  the belt, the mount ids, the sockets' folders) is on the handle the walk ends at, the place the call REALLY lands, and the operation is performed on that handle: nothing is looked up
  *  again by name afterwards, so a link retargeted during or after the walk can't move where the call lands. The kernel still applies the target's mounts at every step. The base is
- *  consumed; the caller closes the returned parent. Returns the kernel's errno on failure. (The LAST component, the final name, is not resolved here: a rename or a link of it acts on the link itself.) */
-export function openParentDir(lib: SupervisorLib, baseFd: number, dir: string, procFd = -1): { parentFd: number } | { errno: number } {
+ *  consumed; the caller closes the returned parent. Returns the kernel's errno on failure (`visit`, when given, is asked about each component (never `..`) from the handle it is looked up in, and `true` stops the walk with WALK_STOPPED; at most WALK_COMPONENT_CAP components in all). (The LAST component, the final name, is not resolved here: a rename or a link of it acts on the link itself.) */
+/** Most components one walk handles in all, the links' own components put back on the queue included: past it the walk stops with ENAMETOOLONG. */
+export const WALK_COMPONENT_CAP = 4096;
+/** The errno `openParentDir` gives back when its `visit` callback stopped the walk. */
+export const WALK_STOPPED = -1;
+
+export function openParentDir(lib: SupervisorLib, baseFd: number, dir: string, procFd = -1, visit?: (parentFd: number, name: string) => boolean): { parentFd: number } | { errno: number } {
   if (dir === "") return { parentFd: baseFd };
   let queue = dir.split("/").filter((c) => c !== "" && c !== ".");
   let cur = baseFd;
   let hops = 0;
   const fail = (errno: number): { errno: number } => { try { closeSync(cur); } catch { /* gone */ } return { errno }; };
+  let walked = 0;
   while (queue.length > 0) {
     const c = queue.shift()!;
+    if (++walked > WALK_COMPONENT_CAP) return fail(36); // ENAMETOOLONG
+    if (visit !== undefined && c !== ".." && visit(cur, c)) return fail(WALK_STOPPED); // the caller's check of this very step, on our own handle
     const nfd = Number(lib.openat(cur, bufOf(c), O_PATH | O_NOFOLLOW, 0));
     if (nfd < 0) return fail(errNo(lib));
     let kind: "dir" | "link" | "other" = "other";
@@ -489,23 +497,21 @@ export function matchHeld(parentFd: number, finalName: string, held: HeldIndex |
   return hit;
 }
 
-/** Whether a link made in `parentFd` with this target text would lead to a held name or INSIDE a held folder (the path after the folders and links on the way are resolved; a dangling
- *  target is resolved as far as it goes). A command can make a link at an ordinary name that points at `~/.bashrc`; the sandbox refuses writes through it, but a program of the person's
- *  that later writes that name outside the sandbox would edit the held file. */
-export function heldTargetRefuses(target: string, parentFd: number): boolean {
+/** Whether a link made in `parentFd` with this target text would lead to a held name or INSIDE a held folder: the target is WALKED on handles from the command's own root (an absolute text) or from the
+ *  link's folder (a relative one), the way every other call is, so the places a link or a bind in the command's view leads to are the places judged, not the supervisor's own view of the same names. Each
+ *  component, the final one and the ones a link on the way puts back included, is asked of the held names from the handle it is looked up in (`matchHeld`: by identity of that folder, a held entry's
+ *  `exact` name), so a held FOLDER holds everything under it; a mere ancestor of a held name (`~/.config`, the home) is an ordinary target. A walk that can't finish (a dangling or missing component, a loop,
+ *  more than WALK_COMPONENT_CAP components) is judged on what it passed: a link to a place that does not exist yet is ordinary unless it already named a held entry. */
+export function heldTargetRefuses(lib: SupervisorLib, procFd: number, target: string, parentFd: number): boolean {
   if (heldNow === null || target === "") return false;
   try {
-    const base = target.startsWith("/") ? "/" : readlinkSync(`/proc/self/fd/${parentFd}`);
-    let full = resolvePath(base, target);
-    try { full = realpathSync(full); } catch { try { full = join(realpathSync(dirname(full)), basename(full)); } catch { /* dangling above: the lexical path */ } }
-    // AT a held entry or INSIDE one (`~/.config/autostart/x.desktop`, a file in a held folder): each component of the resolved path, from the final name up, is looked up among the held names, so a held
-    // FOLDER holds everything under it. A mere ancestor of a held name (`~/.config`, the home) is an ordinary target.
-    for (let p = full; p !== "/" && p !== "." && p !== ""; p = dirname(p)) {
-      const entries = heldNow.get(foldName(basename(p)));
-      if (entries === undefined) continue;
-      const dir = dirname(p);
-      if (entries.some((e) => e.kind === "exact" && ((): boolean => { try { return realpathSync(e.parent) === dir; } catch { return e.parent === dir; } })())) return true;
-    }
+    let base: number;
+    if (target.startsWith("/")) { const r = resolveBase(lib, procFd, true, AT_FDCWD); if (r.fd < 0) return false; base = r.fd; }
+    else { base = Number(lib.openat(parentFd, bufOf("."), O_PATH, 0)); if (base < 0) return false; }
+    const held = heldNow;
+    const w = openParentDir(lib, base, target, procFd, (folderFd, name) => matchHeld(folderFd, name, held) === "exact");
+    if ("errno" in w) return w.errno === WALK_STOPPED;
+    try { closeSync(w.parentFd); } catch { /* inspected */ }
     return false;
   } catch { return false; }
 }
@@ -1274,7 +1280,7 @@ function dispatchTrap(lib: SupervisorLib, listener: number, n: SupervisorNotif, 
         if (matchSupervised(w.parentFd, w.name, unsafe) || heldRefuses(w.parentFd, w.name, "other")) return done(VERDICT_DENY);
         const target = readAt(0); // the TARGET is argument 0 of symlink and symlinkat; `at` is the walked linkpath, and reading it made every link point at its own name
         if (target === null) return done(VERDICT_DENY);
-        if (heldTargetRefuses(target, w.parentFd)) return done(VERDICT_DENY); // a link whose target IS a held name: a program of the person's writing through it later (outside this sandbox) would edit the held file
+        if (heldTargetRefuses(lib, proc.fd, target, w.parentFd)) return done(VERDICT_DENY); // a link whose target IS a held name: a program of the person's writing through it later (outside this sandbox) would edit the held file
         const r = lib.symlinkat(bufOf(target), w.parentFd, bufOf(w.name));
         if (r !== 0) return done(verdictErr(errNo(lib)));
         return done({ val: 0, error: 0, cont: false });
