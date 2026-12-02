@@ -11,7 +11,8 @@ const jobs = (Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", "ci
 
 test("the script refuses off a GitHub-hosted runner: not CI, not GITHUB_ACTIONS, no hosted mark (a pasted shell or act has the first two), a self-hosted one", () => {
   const run = (env: Record<string, string>) => Bun.spawnSync(["bash", join(root, "scripts", "ci", "mac-quiet.sh")], { env: { PATH: process.env.PATH ?? "", ...env } });
-  for (const env of [{}, { CI: "true" }, { GITHUB_ACTIONS: "true" }, { CI: "false", GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }, { CI: "true", GITHUB_ACTIONS: "true" }, { CI: "true", GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" }]) {
+  const wrong: Array<Record<string, string>> = [{}, { CI: "true" }, { GITHUB_ACTIONS: "true" }, { CI: "false", GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }, { CI: "true", GITHUB_ACTIONS: "true" }, { CI: "true", GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" }];
+  for (const env of wrong) {
     const r = run(env);
     expect(r.exitCode).toBe(2);
     expect(r.stderr.toString()).toContain("mac-quiet: refused");
