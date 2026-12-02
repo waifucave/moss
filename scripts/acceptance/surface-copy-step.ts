@@ -19,6 +19,7 @@ import { join, resolve } from "node:path";
 import { buildPluginModule } from "../../packages/core/src/registry/build";
 import { fail, layerDocs, sleep, until, type ExampleCtx } from "./example-steps";
 import { islandDrawsOkCard } from "./usage-drawn";
+import { foldNote } from "./fold-note";
 
 export const SURFACE_COPY_STEP = "a folder-installed copy of the island and of the pill, under other ids and behind their OK cards (shows all your cards, on top of everything, sends as you), takes the bundled ones' place: its island draws a plugin's OK card's sealed buttons and takes the press, lets go while the window is in front and draws it again after, and its pill sends the user's words as the user on a real press";
 
@@ -147,7 +148,7 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
         return `${d.url.slice(0, 60)} ${String(dom)}`;
       };
       const docs = await layerDocs(cdp, MIRROR_ID.island);
-      return `the copy island's documents: ${(await Promise.all(docs.map(look))).join(" ; ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`;
+      return `${foldNote(ctx.appLog(), card.id)}; the copy island's documents: ${(await Promise.all(docs.map(look))).join(" ; ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`;
     });
     said.push(`the copy island drew the plugin OK card's ${frames} sealed frames, a card of no bot`);
     const surfaceLines = (ref: string) => ctx.appLog().split("\n").filter((l) => l.includes(`surface: ${ref} `));
