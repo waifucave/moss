@@ -17,5 +17,6 @@ require (
 	golang.org/x/sys v0.43.0 // indirect
 )
 
-// go-nfs with four patches for the macOS loopback (third_party/README.md)
-replace github.com/willscott/go-nfs => ./third_party/go-nfs
+// go-nfs with four patches for the macOS loopback, now in its permanent place beside the macOS mount helper
+// (native/mount/macos/third_party/README.md)
+replace github.com/willscott/go-nfs => ../../../native/mount/macos/third_party/go-nfs
