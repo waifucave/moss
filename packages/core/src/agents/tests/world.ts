@@ -52,6 +52,9 @@ export function fakeAdmissions(sandbox: "protected" | "none", modeFloor?: (level
 }
 
 export interface WorldOptions {
+  /** `AgentManagerOptions.readRules` and `readRulesGap`: the person's read rules, and the notice for an agent outside the sandbox. */
+  readRules?: AgentManagerOptions["readRules"];
+  readRulesGap?: AgentManagerOptions["readRulesGap"];
   /** The manager's log lines. */
   log?: (line: string) => void;
   /** `AgentManagerOptions.bundledPlugin`: which plugin ids are of the bundled tree (default none, so every card title is the fixed one). */
@@ -203,6 +206,8 @@ export class World {
       home: this.mossHome, userHome: this.userHome, computer: this.computer, host: this.host, approvals: this.approvals, tree: this.tree, fence: this.fence,
       backends: () => [this.backend, ...extra], tokens: this.tokens, bridge: { ...bridgeCommand(), socketPath: sock, ...(o.bridgeServerName ? { serverName: o.bridgeServerName } : {}) }, watchdog: this.watchdog, clock: this.clock,
       ...(o.depths ? { depths: o.depths } : {}),
+      ...(o.readRules ? { readRules: o.readRules } : {}),
+      ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),
       ...(o.watchTools ? { watchTools: o.watchTools } : {}),

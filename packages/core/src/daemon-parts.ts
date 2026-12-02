@@ -580,6 +580,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         agentsFactory = (d) => {
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
+            // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
+            // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
+            readRules: personReads,
+            ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
             registry: b.registry, levelOf: d.levelOf, pause, userHome: input.userHome,
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).
             ...(a.hooks ? { hooks: a.hooks } : {}),
@@ -587,6 +591,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             watchLevels: (fn) => n.registry.watch(() => fn()),
             mossCode: {
               baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
+              readRules: () => readRules(),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),

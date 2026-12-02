@@ -47,10 +47,12 @@ interface Setup {
 /** A world whose manager also knows `claude-code`, an adapter backend: its adapter's run file is the scripted fake agent
  *  (what a published adapter package would hold); `claude` is a stand-in program on its PATH. `own`: the person's own
  *  adapter installed too (a program that is the same scripted agent, saying "OWN"). */
-function make(o: { own?: boolean; claude?: boolean; sandbox?: "protected" | "none"; versions?: string; verify?: WorldOptions["verify"]; bundled?: boolean; name?: string; pluginId?: string } = {}): Setup {
+function make(o: { readRules?: WorldOptions["readRules"]; readRulesGap?: WorldOptions["readRulesGap"]; own?: boolean; claude?: boolean; sandbox?: "protected" | "none"; versions?: string; verify?: WorldOptions["verify"]; bundled?: boolean; name?: string; pluginId?: string } = {}): Setup {
   const reg = new FakeRegistry();
   let setup!: Setup;
   const w = new World({
+    ...(o.readRules ? { readRules: o.readRules } : {}),
+    ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
     ...(o.verify ? { verify: o.verify } : {}),
     // The daemon's own answer, by the plugin's install record: the stand-in for the bundled tree's Claude Code plugin is bundled, a third party's is not.
     bundledPlugin: (id) => o.bundled !== false && id.startsWith("moss/"),
@@ -548,5 +550,40 @@ describe("agent.backends", () => {
     const r = await methods["agent.backends"]!({}, { caller: { kind: "user", client: "app" } as never }) as { backends: { id: string; name: string; computers: { installed: boolean }[] }[] };
     expect(most).toBe(2);
     expect(r.backends.map((b) => [b.id, b.name, b.computers[0]!.installed])).toEqual([["fake", "fake", false], ["claude-code", "Claude Code", true]]);
+  });
+});
+
+describe("the person's read rules and an agent outside MOSS's sandbox", () => {
+  const rules = (held: boolean) => () => ({ held: held ? [{ rule: "Read(~/notes/**)", path: "/x/notes" }] : [], literal: ["/x/notes"], denyRead: [], patterns: [], unmapped: [], partial: [], managedSettings: {}, signature: "s" }) as never;
+
+  test("the OK card says the agent is not held to them, and the engine is told once per start; with no rules, neither", async () => {
+    const told: string[] = [];
+    const s = make({ sandbox: "none", readRules: rules(true), readRulesGap: (b) => told.push(b) });
+    await s.backend.provideAdapter();
+    await s.w.delegate("one", { backend: "claude-code" });
+    const card = await waitFor(() => allCards(s.w)[0], "the card");
+    const what = (card.fields["what"] as { text: string }).text;
+    expect(what).toContain("It is not held to your read rules either: it can read a file you ruled out.");
+    expect(told).toEqual(["claude-code"]);
+    await answer(s.w, card, "approve");
+    await waitFor(() => notification(s.w), "the turn's end");
+
+    const plain = make({ sandbox: "none", readRules: rules(false), readRulesGap: (b) => told.push(`none:${b}`) });
+    await plain.backend.provideAdapter();
+    await plain.w.delegate("one", { backend: "claude-code" });
+    const card2 = await waitFor(() => allCards(plain.w)[0], "the card with no rules");
+    expect((card2.fields["what"] as { text: string }).text).not.toContain("read rules");
+    expect(told).toEqual(["claude-code"]);
+    await answer(plain.w, card2, "approve");
+    await waitFor(() => notification(plain.w), "the turn's end");
+  });
+
+  test("the plain places go to the agent's sandbox writer as read denies, never a pattern", async () => {
+    const { withPersonLiterals } = await import("../../fence/person-fence");
+    const policy = { allowWrite: [], denyWrite: [], denyRead: ["/a"], allowRead: [] } as never;
+    const out = withPersonLiterals(policy, () => ({ literal: ["/x/notes", "/a"], denyRead: ["^/(.*/)?\\.env(/.*)?$"] }) as never) as { denyRead: string[] };
+    expect(out.denyRead).toEqual(["/a", "/x/notes"]);
+    expect(withPersonLiterals(policy, () => { throw new Error("x"); })).toBe(policy);
+    expect(withPersonLiterals(policy, undefined)).toBe(policy);
   });
 });

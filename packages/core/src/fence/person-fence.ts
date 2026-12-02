@@ -31,3 +31,14 @@ export function withPersonReads<F extends Pick<Fence, "policy">>(fence: F, reads
     },
   });
 }
+
+/** `policy` with the plain places of the person's read rules added to its read denies (never a pattern: a writer for an
+ *  agent's own sandbox takes folders and files, and one that can't state a pattern would refuse the start). It is what a
+ *  fenced external agent's writer is given (`agents/sandbox/writers.ts`); an agent whose sandbox MOSS has not admitted has
+ *  none, and is told of the rules in its OK card and the engine's notices instead. A reader that throws adds none. */
+export function withPersonLiterals(policy: SandboxPolicy, reads: (() => PersonReadRules | undefined) | undefined): SandboxPolicy {
+  let rules: PersonReadRules | undefined;
+  try { rules = reads?.(); } catch { rules = undefined; }
+  if (rules === undefined || rules.literal.length === 0) return policy;
+  return { ...policy, denyRead: [...new Set([...policy.denyRead, ...rules.literal])] };
+}
