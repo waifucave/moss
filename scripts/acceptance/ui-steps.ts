@@ -797,8 +797,11 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         return undefined;
       }, dumpIsland);
       const frames = part.n;
-      const mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
-      const words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
+      // The island holds the card hidden until its sealed frames are whole (see island-shown.ts), and a sealed frame's words and its picture are of what
+      // it then shows: nothing is read before the card is shown. On a runner at a load of 30 to 100 on 3 cores (the first minutes of a fresh macOS job) the
+      // card was whole 2 to 8 s after the frames were placed, and a read before that found no words, or the line without its "Always allow" (window-1 step 17,
+      // 6 of 12 fresh jobs, run 46883102241; the picture 2 s after the failing read held 11 to 13 colours). The failure line of a card that is never shown says
+      // how it stood.
       // What a failing line says besides the failure: the card's own log lines, the runner's load, each sealed frame as the island holds it and as
       // its document reads, and the island's picture again seconds later (a card that is whole by then was only late; one that is not is empty).
       const diagnose = async (): Promise<string> => {
@@ -813,6 +816,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         }
         return ` [diagnosis: ${loadNote()}; frames in the island: ${state === undefined ? "not readable" : state.join(", ") || "none"}; sealed documents: ${docs.map((d) => sealedFrameLine(d.url, card.id, d.text.length)).join(", ") || "none"}; ${silent} sealed frame(s) silent; the island's picture ${laterPictures(shots)}; the app's lines about the card: ${cardLogLines(ctx.appLog(), card.id).join(" | ") || "none"}]`;
       };
+      await until("the island to show the card (not held back)", 30_000, async () => ((await cdp.evaluate(part.session, cardShownJs(card.id)).catch(() => false)) === true ? true : undefined), async () => `${await dumpIsland()}${await diagnose()}`);
+      const mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
+      const words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
       if (words === "") fail(`the island's card frames hold no words (${frames} frames, ${mine.length} sealed documents)${await diagnose()}`);
       // The line names the file the core resolved and sealed into the card, whole (its folder and its name), never only a name.
       const got = await rpc.request<{ card: { fields?: { paths?: { code?: string } } } }>("card.get", { id: card.id }).catch(() => undefined);
@@ -827,8 +833,6 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (raw !== null) fail(`the island's card shows raw JSON: "${words.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}"`);
       // The picture of the island: more than one colour in it (a black or empty rectangle is one), measured over the whole
       // page the app drew (the island's window, which is transparent outside the card).
-      // The island holds the card hidden until its sealed frames are whole (see island-shown.ts); the picture is of what it then shows.
-      await until("the island to show the card (not held back)", 30_000, async () => ((await cdp.evaluate(part.session, cardShownJs(card.id)).catch(() => false)) === true ? true : undefined), dumpIsland);
       await sleep(600);
       const shot = (await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string };
       const { colours, width, height } = distinctColours(Buffer.from(shot.data, "base64"));
