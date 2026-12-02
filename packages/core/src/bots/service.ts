@@ -68,6 +68,7 @@ import { refreshDefaultBot } from "./default-bot-refresh";
 import { moveInputs, pendingPluginBots } from "./move";
 import { readMarkFile, type BotRecordStore } from "./records";
 import type { BotSource } from "./source";
+import { hostOs } from "../tree/names";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
 export interface EffectiveBot {
@@ -1270,7 +1271,8 @@ export class BotService {
           this.#current(live, sessionId), model, live.mainSession, { asker: sessionId, ...(origin === undefined ? {} : { origin }) },
         ),
       }),
-      memoryBlock: () => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(this.#o.canMount?.() ? { mount: {} } : {}) }),
+      // A live folder is read-only on macOS until a write there can be opened for one command (lane XC, condition 25).
+      memoryBlock: () => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(this.#o.canMount?.() ? { mount: hostOs() === "macos" ? { readOnly: true } : {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
       mayStart: () => gate.mayStart({ kind }),

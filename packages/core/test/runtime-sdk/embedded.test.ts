@@ -330,6 +330,21 @@ describe("WS-24: process groups a Worker leaves behind are killed when it closes
     expect(logged.filter((l) => l.includes("process group"))).toEqual([]);
   });
 
+  test("lane XC: a session's per-command sandbox reaches its Worker (sandboxFor and its end hook); a session without one passes none", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const worker = fakeWorker(() => []);
+    const host = createEmbeddedSessionHost({ spawnWorker: (o) => (seen.push(o as unknown as Record<string, unknown>), worker.proc) });
+    const sandboxFor = async () => ({ enabled: true });
+    const sandboxForEnded = () => {};
+    host.spawn(spawnOptions("with-per-command"), { sandboxFor, sandboxForEnded });
+    host.spawn(spawnOptions("without"));
+    expect(seen[0]!.sandboxFor).toBe(sandboxFor);
+    expect(seen[0]!.sandboxForEnded).toBe(sandboxForEnded);
+    expect("sandboxFor" in seen[1]!).toBe(false);
+    worker.close();
+    await worker.proc.exited;
+  });
+
   test("every reported group is attempted, even when one is already gone", async () => {
     const kills: number[] = [];
     const logged: string[] = [];
