@@ -43,6 +43,27 @@ ours (`cachinghandler_clover_test.go`):
   2 GiB on the announced length), and any call but WRITE above `MaxSmallRecord` (64 KiB) ends it
   too, so the 64 calls a connection runs at once stay small. A record in several fragments was
   already refused. A refused record now closes the connection (upstream left it open, unread).
+* `xdrlimit.go`, `conn.go` and every handler that decodes (MOSS's macOS mount helper, 12-02, the
+  security review's must-fix): no decode allocates more than its record still holds. Upstream's
+  decoders allocated the announced length before reading (go-nfs-client's `xdr.ReadOpaque`: up to
+  4 GiB from four bytes, read with one `Read`; rasky's `Unmarshal` with no limit: up to 2 GiB for
+  any opaque, string or slice, the RPC credential included). The caps, call by call:
+  - the RPC header (`readHeader`, conn.go): rpcvers, prog, vers, proc by hand; the credential and
+    the verifier each at most 400 bytes (RFC 5531 MAX_AUTH_BYTES) and within the record;
+  - a file handle (`readOpaque(…, 64)`, NFS3_FHSIZE): GETATTR, ACCESS, COMMIT, FSINFO, FSSTAT,
+    PATHCONF, READLINK, SETATTR, LINK's file;
+  - a path (`readOpaque(…, 1024)`, MNTPATHLEN): MOUNT's and UMNT's dirpath, SYMLINK's target;
+  - every struct decoded by reflection (`readXDR`: rasky's `UnmarshalLimited` with the record's
+    remaining bytes): the names and handles of LOOKUP, CREATE, MKDIR, MKNOD, REMOVE, RMDIR,
+    RENAME, LINK, SYMLINK, READ's and READDIR(PLUS)'s arguments (counts are plain integers, no
+    allocation), a WRITE's data (at most MaxIO by the record cap), SETATTR's fields, CREATE's
+    verifier;
+  - every opaque is read whole (`io.ReadFull`) with its XDR padding.
+  A name longer than 255 bytes is then refused by the handlers' PathNameMax check; what it cost
+  was at most the bytes the record carried.
+* `conn.go`: a connection on which an NFS call (not NULL) succeeded is told so (`Trustable`): it
+  presented a handle this run made. The helper's listener, at its bound of 8 connections, makes
+  room by closing the oldest connection never so told.
 
 Known gaps, for M2 (the report's rules): WRITE always answers FILE_SYNC and COMMIT never
 reaches the holder, so an fsync on the Mac does not sync the holder's disk; each WRITE costs a

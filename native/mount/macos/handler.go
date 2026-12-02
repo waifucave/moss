@@ -128,11 +128,15 @@ type gate struct {
 	conns    []*tconn
 }
 
-// tconn is one accepted connection, marked done once it is closed or its peer has gone.
+// tconn is one accepted connection, marked done once it is closed or its peer has gone, and trusted once a call on
+// it has succeeded with a handle this run made (go-nfs's conn.handle tells it: only the kernel's client has those).
 type tconn struct {
 	net.Conn
-	done atomic.Bool
+	done    atomic.Bool
+	trusted atomic.Bool
 }
+
+func (c *tconn) Trust() { c.trusted.Store(true) }
 
 func (c *tconn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
@@ -162,13 +166,26 @@ func (g *gate) Accept() (net.Conn, error) {
 				kept = append(kept, o)
 			}
 		}
-		// The kernel's client uses one connection; a few more cover its reconnects. Past the bound, a new one is
-		// closed at once: strangers can't pile up connections (each holds a goroutine and buffers) in the helper.
+		// At most maxConns open (each holds a goroutine and buffers). At the bound, the OLDEST connection that has
+		// never presented a handle of this run makes room: strangers can't hold slots against the kernel's client,
+		// which presents one on its first call. Only when every open connection is trusted is the new one refused.
 		if len(kept) >= maxConns {
-			g.conns = kept
-			g.mu.Unlock()
-			c.Close()
-			continue
+			evict := -1
+			for i, o := range kept {
+				if !o.trusted.Load() {
+					evict = i
+					break
+				}
+			}
+			if evict < 0 {
+				g.conns = kept
+				g.mu.Unlock()
+				c.Close()
+				continue
+			}
+			old := kept[evict]
+			kept = append(kept[:evict], kept[evict+1:]...)
+			old.Close()
 		}
 		g.conns = append(kept, t)
 		g.mu.Unlock()

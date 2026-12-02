@@ -341,7 +341,7 @@ func ReadSetFileAttributes(r io.Reader) (*SetFileAttributes, error) {
 	if hasSize != 0 {
 		var size uint64
 		attrs.SetSize = &size
-		if err := xdr.Read(r, &size); err != nil {
+		if err := readXDR(r, &size); err != nil {
 			return nil, err
 		}
 	}
@@ -354,7 +354,7 @@ func ReadSetFileAttributes(r io.Reader) (*SetFileAttributes, error) {
 		attrs.SetAtime = &now
 	} else if aTime == 2 {
 		t := FileTime{}
-		if err := xdr.Read(r, &t); err != nil {
+		if err := readXDR(r, &t); err != nil {
 			return nil, err
 		}
 		attrs.SetAtime = t.Native()
@@ -368,7 +368,7 @@ func ReadSetFileAttributes(r io.Reader) (*SetFileAttributes, error) {
 		attrs.SetMtime = &now
 	} else if mTime == 2 {
 		t := FileTime{}
-		if err := xdr.Read(r, &t); err != nil {
+		if err := readXDR(r, &t); err != nil {
 			return nil, err
 		}
 		attrs.SetMtime = t.Native()

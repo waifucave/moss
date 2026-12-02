@@ -18,7 +18,7 @@ const (
 func onCreate(ctx context.Context, w *response, userHandle Handler) error {
 	w.errorFmt = wccDataErrorFormatter
 	obj := DirOpArg{}
-	err := xdr.Read(w.req.Body, &obj)
+	err := readXDR(w.req.Body, &obj)
 	if err != nil {
 		return &NFSStatusError{NFSStatusInval, err}
 	}
@@ -36,7 +36,7 @@ func onCreate(ctx context.Context, w *response, userHandle Handler) error {
 	} else if how == createModeExclusive {
 		// read createverf3
 		var verf [8]byte
-		if err := xdr.Read(w.req.Body, &verf); err != nil {
+		if err := readXDR(w.req.Body, &verf); err != nil {
 			return &NFSStatusError{NFSStatusInval, err}
 		}
 		Log.Errorf("failing create to indicate lack of support for 'exclusive' mode.")

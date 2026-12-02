@@ -11,7 +11,7 @@ import (
 
 func onSetAttr(ctx context.Context, w *response, userHandle Handler) error {
 	w.errorFmt = wccDataErrorFormatter
-	handle, err := xdr.ReadOpaque(w.req.Body)
+	handle, err := readOpaque(w.req.Body, maxHandleBytes)
 	if err != nil {
 		return &NFSStatusError{NFSStatusInval, err}
 	}
@@ -40,7 +40,7 @@ func onSetAttr(ctx context.Context, w *response, userHandle Handler) error {
 	} else if guard != 0 {
 		// read the ctime.
 		t := FileTime{}
-		if err := xdr.Read(w.req.Body, &t); err != nil {
+		if err := readXDR(w.req.Body, &t); err != nil {
 			return &NFSStatusError{NFSStatusInval, err}
 		}
 		attr := ToFileAttribute(info, fullPath)

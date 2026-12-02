@@ -183,6 +183,18 @@ if [ -n "$MMT" ]; then
   rd=$(timeout 20 cat "$M/flood.txt" 2>&1 | head -c 40); wait "$FP" 2>/dev/null
   say flood.many "$(head -1 "$W/many.out") kernelRead=$rd rssKB=$(rss) helperAlive=$(kill -0 "$MP" 2>/dev/null && echo yes || echo NO)"
   r0=$(rss); o=$(timeout 30 python3 native/mount/macos/ci/flood.py frag "$PORT" 2>&1); say flood.frag "$o rssKB=$r0->$(rss) read=$(timeout 10 cat "$M/stat.txt" 2>&1 | head -c 20)"
+  # One small record whose inner length announces gigabytes: in the credential, a MOUNT path, a file handle, a name.
+  for k in cred mountpath handle name; do
+    r0=$(rss); o=$(timeout 20 python3 native/mount/macos/ci/hostile.py "$PORT" "$k" 2>&1)
+    echo "hostile-$k" > "$FAR/hostile-$k.txt"
+    say "hostile.$k" "$o rssKB=$r0->$(rss) kernelRead=$(timeout 15 cat "$M/hostile-$k.txt" 2>&1 | head -c 30) helperAlive=$(kill -0 "$MP" 2>/dev/null && echo yes || echo NO)"
+  done
+  # The slots: 8 strangers connect and hold, then the kernel's connection is reset; its new one takes the oldest
+  # stranger's slot and the next read works.
+  timeout 40 python3 native/mount/macos/ci/flood.py many "$PORT" 8 20 > "$W/slots.out" 2>&1 &
+  SP=$!; sleep 4; kill -USR1 "$MP"; sleep 1; echo after-slots > "$FAR/slots.txt"
+  rd=$(timeout 20 cat "$M/slots.txt" 2>&1 | head -c 40); wait "$SP" 2>/dev/null
+  say slots "$(head -1 "$W/slots.out") kernelRead=$rd conns=$(conns) helperAlive=$(kill -0 "$MP" 2>/dev/null && echo yes || echo NO)"
   # Can a sandboxed command unmount it? MOSS's own profile for a bot's command (rendered by the product).
   "$BUN" native/mount/macos/ci/seatbelt.ts "$W/scratch" "$HOME" "$HOME/.moss-sim" "$W/bot.sb"
   FSID=$(python3 native/mount/macos/ci/fsid.py "$M"); FROM=$(mount | grep " on $M " | awk '{print $1}')

@@ -22,7 +22,7 @@ func onLink(ctx context.Context, w *response, userHandle Handler) error {
 		return &NFSStatusError{NFSStatusNotSupp, os.ErrPermission}
 	}
 	obj := DirOpArg{}
-	err := xdr.Read(w.req.Body, &obj)
+	err := readXDR(w.req.Body, &obj)
 	if err != nil {
 		return &NFSStatusError{NFSStatusInval, err}
 	}
@@ -31,7 +31,7 @@ func onLink(ctx context.Context, w *response, userHandle Handler) error {
 		return &NFSStatusError{NFSStatusInval, err}
 	}
 
-	target, err := xdr.ReadOpaque(w.req.Body)
+	target, err := readOpaque(w.req.Body, maxHandleBytes)
 	if err != nil {
 		return &NFSStatusError{NFSStatusInval, err}
 	}

@@ -33,6 +33,9 @@ var (
 // rtmax/wtmax (and as the preferred sizes), so a client never sends a WRITE with more. MaxRecord is the largest
 // record read off a connection: a MaxIO WRITE plus its RPC and NFS headers (credential up to 400 bytes, file handle
 // up to 64, the arguments), with room to spare. MaxSmallRecord bounds every other call, which carries no data.
+// Trustable (MOSS patch) is a connection that can be told it has presented a handle the server made (see handle).
+type Trustable interface{ Trust() }
+
 const (
 	MaxIO          = 1 << 20
 	MaxRecord      = MaxIO + 64<<10
@@ -184,6 +187,13 @@ func (c *conn) handle(ctx context.Context, w *response) error {
 		return c.err(ctx, w, &ResponseCodeProcUnavailableError{})
 	}
 	appError := handler(ctx, w, c.Server.Handler)
+	// MOSS patch: an NFS call other than NULL that succeeded took a handle the server made (every such procedure
+	// resolves one first, and a handle it didn't make is refused as stale): the connection is a real client's.
+	if appError == nil && w.req.Header.Prog == nfsServiceID && w.req.Header.Proc != 0 {
+		if t, ok := c.Conn.(Trustable); ok {
+			t.Trust()
+		}
+	}
 	if drainErr := w.drain(ctx); drainErr != nil {
 		return drainErr
 	}
@@ -387,7 +397,9 @@ func (c *conn) readRequestHeader(ctx context.Context, reader *bufio.Reader) (w *
 		rpc.Header{},
 		&r,
 	}
-	if err = xdr.Read(&r, &req.Header); err != nil {
+	// MOSS patch: the header by hand, each auth body bounded (xdrlimit.go); upstream's reflection decode allocated
+	// whatever the credential announced.
+	if req.Header, err = readHeader(&r); err != nil {
 		return nil, err
 	}
 	// MOSS patch: only a WRITE carries data; any other call (handled concurrently, up to 64 at a time) is small, so
