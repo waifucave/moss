@@ -78,13 +78,15 @@ type linkFS struct {
 	data       map[string]cdata
 	dataBytes  int
 	siblingsAt map[string]time.Time
-	// Folders listed whole, with when (absent).
-	listed map[string]listed
+	// Folders listed whole, with when (absent). Kept only where the engine watches (the hello's watch "mount"): a
+	// miss is never kept elsewhere (the contract), a new name there must be seen at once.
+	listed  map[string]listed
+	watched bool
 }
 
-func newLinkFS(l *link, ttl time.Duration, writable func() bool) *linkFS {
+func newLinkFS(l *link, ttl time.Duration, writable func() bool, watched bool) *linkFS {
 	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
-		data: map[string]cdata{}, siblingsAt: map[string]time.Time{}, listed: map[string]listed{}}
+		data: map[string]cdata{}, siblingsAt: map[string]time.Time{}, listed: map[string]listed{}, watched: watched}
 }
 
 // rel turns go-nfs's path ("/a/b", "a/b", "" or "/") into the contract's ("a/b", "" for the root), refusing `.` and `..`.
@@ -121,6 +123,9 @@ func (f *linkFS) drop(p string) {
 	f.mu.Lock()
 	delete(f.attrs, p)
 	f.dropDataLocked(p)
+	// A name that changed changes its folder's listing (a new or gone name) and, for a folder, its own.
+	delete(f.listed, p)
+	delete(f.listed, strings.Trim(path.Dir("/"+p), "/"))
 	f.mu.Unlock()
 }
 
@@ -131,6 +136,12 @@ func (f *linkFS) dropUnder(p string) {
 			delete(f.attrs, k)
 		}
 	}
+	for k := range f.listed {
+		if p == "" || k == p || strings.HasPrefix(k, p+"/") {
+			delete(f.listed, k)
+		}
+	}
+	delete(f.listed, strings.Trim(path.Dir("/"+p), "/"))
 	for k := range f.data {
 		if p == "" || k == p || strings.HasPrefix(k, p+"/") {
 			f.dropDataLocked(k)
@@ -385,13 +396,17 @@ type listed struct {
 	at    time.Time
 }
 
-// absent: p's folder was listed whole within the attribute lifetime, and p wasn't in it. The kernel asks for many
-// names that aren't there (the AppleDouble `._<name>` beside every file a tool opens): each would be a call.
+// absent: in a watched mount, p's folder was listed whole within the attribute lifetime and p wasn't in it (the
+// engine's invalidate notes drop the listing when a name comes or goes). The kernel asks for many names that aren't
+// there (the AppleDouble `._<name>` beside every file a tool opens): each would be a call. Never where unwatched.
 func (f *linkFS) absent(p string) bool {
 	parent, name := path.Split("/" + p)
 	parent = strings.Trim(parent, "/")
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if !f.watched {
+		return false
+	}
 	l, ok := f.listed[parent]
 	if !ok || time.Since(l.at) >= f.ttl {
 		return false
@@ -574,6 +589,10 @@ func (f *linkFS) note(n note) {
 		if json.Unmarshal(n.params, &v) == nil {
 			f.dropUnder(v.Path)
 		}
+		// Somewhere is no longer watched: misses are no longer kept anywhere, for the rest of this mount.
+		f.mu.Lock()
+		f.watched = false
+		f.mu.Unlock()
 	}
 }
 

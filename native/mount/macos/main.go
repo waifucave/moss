@@ -323,7 +323,7 @@ func run() int {
 	l := startLink(conn, reader, deadline, hello.Inflight)
 	var writable atomic.Bool
 	writable.Store(hello.Writable)
-	fs := newLinkFS(l, ttl, writable.Load)
+	fs := newLinkFS(l, ttl, writable.Load, hello.Watch == "mount")
 	ended := make(chan string, 1)
 	applyNote = func(n note) {
 		switch n.method {
