@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, RESTART_LINE, supportHere, thisComputerMountSupport, type OutlivedDeps } from "../../src/mount/engine-mounts";
+import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, RESTART_LINE, linuxLauncherPair, mountSwitchOn, setMountSwitchForTest, supportHere, thisComputerMountSupport, type LauncherPairDeps, type OutlivedDeps } from "../../src/mount/engine-mounts";
 import { renamedFromHomes } from "../../src/other-installs";
 import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
@@ -39,6 +39,36 @@ describe("the engine's mounts", () => {
     expect("none" in thisComputerMountSupport("windows")).toBe(true);
     expect(supportHere("linux", { linuxLauncher: { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" } })).toEqual({ scope: "command" });
     expect(supportHere("macos", { macosHelper: "/Applications/MOSS.app/Contents/Helpers/moss-mount" })).toEqual({ scope: "session" });
+  });
+
+  test("THE SWITCH: off in production on every OS, a launcher pair or not; a test turns it on for itself; on, Linux has live folders only with the pair", () => {
+    const pair = () => ({ mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" });
+    expect(mountSwitchOn("linux")).toBe(false);
+    expect(mountSwitchOn("macos")).toBe(false);
+    expect(thisComputerMountSupport("linux", { linux: pair })).toEqual({ none: "live folders are off on this computer for now" });
+    setMountSwitchForTest({ linux: true });
+    try {
+      expect(thisComputerMountSupport("linux", { linux: pair })).toEqual({ scope: "command" });
+      expect(thisComputerMountSupport("linux", { linux: () => ({ why: "bubblewrap isn't installed" }) })).toEqual({ none: "bubblewrap isn't installed" });
+      expect("none" in thisComputerMountSupport("linux")).toBe(true);
+      expect("none" in thisComputerMountSupport("macos")).toBe(true);
+    } finally { setMountSwitchForTest(undefined); }
+    expect(mountSwitchOn("linux")).toBe(false);
+  });
+
+  test("Linux's launcher pair: installed, root-owned, bubblewrap there, and the bubblewrap the runtime uses is one the launcher runs", () => {
+    const deps = (o: { exists?: string[]; root?: boolean; accepted?: string[] | undefined }): LauncherPairDeps => ({
+      mossMount: "/opt/moss/resources/daemon/moss-mount",
+      exists: (p) => (o.exists ?? ["/opt/moss/resources/daemon/moss-mount", "/usr/bin/bwrap"]).includes(p),
+      rootOwned: () => o.root ?? true,
+      accepted: () => ("accepted" in o ? o.accepted : ["/usr/bin/bwrap"]),
+    });
+    expect(linuxLauncherPair(deps({}))).toEqual({ mossMount: "/opt/moss/resources/daemon/moss-mount", bwrap: "/usr/bin/bwrap" });
+    expect(linuxLauncherPair(deps({ exists: ["/usr/bin/bwrap"] }))).toEqual({ why: "no mount launcher is installed beside the engine" });
+    expect("why" in linuxLauncherPair(deps({ root: false }))).toBe(true);
+    expect(linuxLauncherPair(deps({ exists: ["/opt/moss/resources/daemon/moss-mount"] }))).toEqual({ why: "bubblewrap isn't installed" });
+    expect("why" in linuxLauncherPair(deps({ accepted: undefined }))).toBe(true);
+    expect(linuxLauncherPair(deps({ exists: ["/opt/moss/resources/daemon/moss-mount", "/usr/local/bin/bwrap"] }))).toEqual({ why: "the mount launcher doesn't run the bubblewrap the agent runtime uses (/usr/local/bin/bwrap)" });
   });
 
   test("the profile half of the hard guard is drawn from the settings every caller starts from", () => {
