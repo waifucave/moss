@@ -187,9 +187,10 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     await ctx.pressCard("the plugin OK card, pressed on the copy island", (c) => c.id === card.id);
     await until(`${FIXTURE_ID} running`, 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: FIXTURE_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     fixtureCard = undefined;
+    const holdState = heldCard?.state() ?? "not held";
     await heldCard?.stop();
     heldCard = undefined;
-    said.push("a real press on the copy's sealed Approve answered the card");
+    said.push(`a real press on the copy's sealed Approve answered the card (the card was held under the pointer: ${holdState})`);
 
     // 6. The copy pill sends the user's words as the user, on a real press of its Send circle.
     const tag = `ACCEPTANCE-MIRROR-${Math.random().toString(16).slice(2, 10).toUpperCase()}`;
