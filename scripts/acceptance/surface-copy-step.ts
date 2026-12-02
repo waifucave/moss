@@ -21,6 +21,8 @@ import { fail, layerDocs, sleep, until, type ExampleCtx } from "./example-steps"
 import { islandDrawsOkCard } from "./usage-drawn";
 import { foldNote } from "./fold-note";
 import { holdCard, type Hold } from "./hold-card";
+import { loadNote, recentIslandLines } from "./card-diagnosis";
+import { cardShownJs } from "./island-shown";
 
 export const SURFACE_COPY_STEP = "a folder-installed copy of the island and of the pill, under other ids and behind their OK cards (shows all your cards, on top of everything, sends as you), takes the bundled ones' place: its island draws a plugin's OK card's sealed buttons and takes the press, lets go while the window is in front and draws it again after, and its pill sends the user's words as the user on a real press";
 
@@ -152,7 +154,12 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
         return `${d.url.slice(0, 60)} ${String(dom)}`;
       };
       const docs = await layerDocs(cdp, MIRROR_ID.island);
-      return `${foldNote(ctx.appLog(), card.id)}; the copy island's documents: ${(await Promise.all(docs.map(look))).join(" ; ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`;
+      // The card's whole timeline in the app's log, the island's lines (its resizes, surfaces and the router's), the runner's load, and whether the island's page says the card is shown now and 5 s later.
+      const shownNow = async () => (await Promise.all(docs.map((d) => cdp.evaluate(d.session, cardShownJs(card.id)).catch(() => "unreadable")))).join(",");
+      const first = await shownNow();
+      await sleep(5_000);
+      const later = await Promise.all(docs.map(look));
+      return `${foldNote(ctx.appLog(), card.id)}; the copy island's documents: ${(await Promise.all(docs.map(look))).join(" ; ")}; card shown now ${first}, 5 s later ${await shownNow()} (${later.join(" ; ").slice(0, 200)}); ${loadNote()}; the app's lines about cards and the island: ${recentIslandLines(ctx.appLog(), 40).join(" | ")}; log: ${ctx.appLog().split("\n").filter((l) => /sealed|card:/.test(l)).slice(-4).join(" | ")}`;
     });
     said.push(`the copy island drew the plugin OK card's ${frames} sealed frames, a card of no bot`);
     const surfaceLines = (ref: string) => ctx.appLog().split("\n").filter((l) => l.includes(`surface: ${ref} `));
