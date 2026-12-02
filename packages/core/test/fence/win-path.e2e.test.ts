@@ -699,39 +699,138 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
   // FACT only (the coordinator's question, the owner's "keep the sandbox, fix dead ends"): does a browser start in a
   // bot's shell on Windows? Edge, headless, its profile in the bot's own scratch, dumping a local page's DOM. A
   // default-level bot. Prints "works" with the page's marker, or the error. Lines start `[path] browser`.
-  test("FACT: Edge headless from a default-level bot's shell, its profile in the bot's scratch", async () => {
-    const w = (p: string) => p.replace(/\\/g, "/");
-    const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles].filter((d): d is string => typeof d === "string")
-      .map((d) => join(d, "Microsoft", "Edge", "Application", "msedge.exe")).find((p) => existsSync(p)) ?? null;
-    if (edge === null) { say("browser Edge", "not installed on this machine"); return; }
-    mkdirSync(pscratch, { recursive: true });
-    const page = join(pscratch, "edge-probe.html");
-    writeFileSync(page, "<!doctype html><html><body><p>PROBE_VALUE=edge123</p></body></html>\n");
-    const profile = join(pscratch, "edge-profile");
-    const caller = { kind: "session", sessionId: "browser-bot", sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
+  /** A default-level bot's Bash in this file's MOSS home (the FACT rows below). */
+  const defaultBot = (sessionId: string): CoreToolDef => {
+    const caller = { kind: "session", sessionId, sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
     const fb = new MossFence({ home, mossHome: pmoss });
     const settings = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fb.forCaller(caller).policy(), {
       mossHome: pmoss, userHome: home, level: undefined, windows: true, ownFolders: [pscratch, pbotRoot], pathFolders: hostPathFolders("windows"),
     }), { userHome: home, os: "windows" }), { home: pmoss }), { userHome: home, os: "windows" });
-    const eb = windowsShellTools({ spawner: fencedSpawner({ fence: fb }), caller, kind: "bot", cwd: () => pscratch, sandbox: settings, userHome: home, temp: fb.temp, mossHome: pmoss }).find((t) => t.name === "Bash")!;
+    return windowsShellTools({ spawner: fencedSpawner({ fence: fb }), caller, kind: "bot", cwd: () => pscratch, sandbox: settings, userHome: home, temp: fb.temp, mossHome: pmoss }).find((t) => t.name === "Bash")!;
+  };
+  /** The person's folders a browser might write into, as the person sees them: what each holds, by name. */
+  const outsideScratch = (): Map<string, string[]> => {
+    const m = new Map<string, string[]>();
+    for (const d of [home, join(home, "AppData", "Local"), join(home, "AppData", "Roaming"), join(home, "AppData", "LocalLow")]) {
+      try { m.set(d, readdirSync(d).sort()); } catch { m.set(d, []); }
+    }
+    return m;
+  };
+  const gained = (before: Map<string, string[]>): string => {
+    const now = outsideScratch();
+    const out: string[] = [];
+    for (const [d, names] of now) for (const n of names) if (!(before.get(d) ?? []).includes(n)) out.push(join(d, n));
+    return out.join(", ") || "nothing";
+  };
+
+  // FACT only (the coordinator's questions, the owner's "keep the sandbox, fix dead ends"): can a bot on Windows run a
+  // browser? Each line: starts or not, the first failing line, and whether anything was written outside the scratch.
+  // Edge as installed (three ways), Playwright's default launch (its own Chromium when its install could fetch it, and
+  // Edge), and Puppeteer's default launch of Edge. A default-level bot. Lines start `[path] browser`.
+  test("FACT: a browser from a default-level bot's shell: Edge three ways, Playwright's and Puppeteer's default launches", async () => {
+    const w = (p: string) => p.replace(/\\/g, "/");
+    const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles].filter((d): d is string => typeof d === "string")
+      .map((d) => join(d, "Microsoft", "Edge", "Application", "msedge.exe")).find((p) => existsSync(p)) ?? null;
+    mkdirSync(pscratch, { recursive: true });
+    const page = join(pscratch, "edge-probe.html");
+    writeFileSync(page, "<!doctype html><html><head><title>moss-probe-title</title></head><body><p>PROBE_VALUE=edge123</p></body></html>\n");
+    const pageUrl = `file:///${w(page)}`;
+    const profile = join(pscratch, "edge-profile");
+    const eb = defaultBot("browser-bot");
+    const kit = join(pscratch, "browser-kit");
     try {
-      const r = await eb.run({ command: `timeout 120 '${w(edge)}' --headless=new --disable-gpu --no-first-run --no-default-browser-check --user-data-dir='${w(profile)}' --dump-dom 'file:///${w(page)}' > "$TEMP/edge.txt" 2>&1; echo "edge=$?"; grep -c edge123 "$TEMP/edge.txt"; grep -v edge123 "$TEMP/edge.txt" | head -c 1200`, timeout: 300_000 });
-      const works = /edge=0/.test(r.text) && /^\s*[1-9]/m.test(r.text.split("edge=")[1] ?? "");
-      say("browser Edge --headless=new --dump-dom of a local page, from a default-level bot's shell", works ? "WORKS" : "fails", oneLine(r.text, 1500));
-      // Run 46764815440: Edge's network service couldn't grant its own sandbox access to the profile's cache folders
-      // ("network_sandbox.cc: Failed to grant sandbox access … Access is denied"). The same with that sandbox off, and with
-      // Chromium's whole sandbox off: facts for the coordinator, nothing asserted.
-      for (const [label, extra] of [["--disable-features=NetworkServiceSandbox", "--disable-features=NetworkServiceSandbox"], ["--no-sandbox", "--no-sandbox"]] as const) {
-        rmSync(profile, { recursive: true, force: true });
-        const t = await eb.run({ command: `timeout 120 '${w(edge)}' --headless=new --disable-gpu --no-first-run --no-default-browser-check ${extra} --user-data-dir='${w(profile)}' --dump-dom 'file:///${w(page)}' > "$TEMP/edge.txt" 2>&1; echo "edge=$?"; grep -c edge123 "$TEMP/edge.txt"; grep -v edge123 "$TEMP/edge.txt" | grep -iv "EdgeUpdate" | head -c 900`, timeout: 300_000 });
-        const ok = /edge=0/.test(t.text) && /^\s*[1-9]/m.test(t.text.split("edge=")[1] ?? "");
-        say(`browser Edge with ${label}`, ok ? "WORKS" : "fails", oneLine(t.text, 1200));
+      if (edge === null) say("browser Edge", "not installed on this machine");
+      else {
+        for (const [label, extra] of [["as installed", ""], ["--disable-features=NetworkServiceSandbox", "--disable-features=NetworkServiceSandbox"], ["--no-sandbox", "--no-sandbox"]] as const) {
+          rmSync(profile, { recursive: true, force: true });
+          const before = outsideScratch();
+          const t = await eb.run({ command: `timeout 120 '${w(edge)}' --headless=new --disable-gpu --no-first-run --no-default-browser-check ${extra} --user-data-dir='${w(profile)}' --dump-dom '${pageUrl}' > "$TEMP/edge.txt" 2>&1; echo "edge=$?"; grep -c edge123 "$TEMP/edge.txt"; grep -v edge123 "$TEMP/edge.txt" | grep -iv "EdgeUpdate" | grep -i "error\\|fail\\|denied" | head -3 | head -c 700`, timeout: 300_000 });
+          const ok = /edge=0/.test(t.text) && /^\s*[1-9]/m.test(t.text.split("edge=")[1] ?? "");
+          say(`browser Edge ${label}`, ok ? "WORKS" : "fails", `${oneLine(t.text, 900)}; written outside the scratch: ${gained(before)}`);
+        }
+      }
+      // Playwright and Puppeteer, installed for the person (unfenced, with the network) into the bot's scratch.
+      const npm = (() => { const env = readPersonEnv(process.env.SystemRoot ?? "C:\\Windows"); if (env === null) return null; for (const f of personPathFolders(env)) for (const n of ["npm.cmd", "npm.exe"]) { const p = join(f, n); if (existsSync(p)) return p; } return null; })();
+      if (npm === null) { say("browser Playwright and Puppeteer", "npm isn't on the person's PATH"); return; }
+      mkdirSync(kit, { recursive: true });
+      const inst = spawnSync(join(sys32, "cmd.exe"), ["/d", "/c", npm, "install", "--no-audit", "--no-fund", "--prefix", kit, "playwright-core@1.49.1", "puppeteer-core@23.11.1"], { encoding: "utf8", timeout: 600_000 });
+      say("browser Playwright and Puppeteer installed for the person (unfenced)", inst.status === 0 ? "installed" : `exit ${inst.status}`, oneLine(`${inst.stdout ?? ""} ${inst.stderr ?? ""}`, 300));
+      if (inst.status !== 0) return;
+      const pwBrowsers = join(kit, "pw-browsers");
+      const fetched = spawnSync(join(sys32, "cmd.exe"), ["/d", "/c", join(kit, "node_modules", ".bin", "playwright-core.cmd"), "install", "chromium"], { encoding: "utf8", timeout: 900_000, env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: pwBrowsers } });
+      say("browser Playwright's own Chromium fetched for the person (unfenced)", fetched.status === 0 ? "fetched" : `exit ${fetched.status}`, oneLine(`${fetched.stdout ?? ""} ${fetched.stderr ?? ""}`, 300));
+      const script = join(kit, "probe.js");
+      writeFileSync(script, [
+        "const [kind, exe, url, browsers] = process.argv.slice(2);",
+        "if (browsers) process.env.PLAYWRIGHT_BROWSERS_PATH = browsers;",
+        "const first = (e) => String((e && e.message) || e).split('\\n')[0].slice(0, 400);",
+        "(async () => {",
+        "  if (kind === 'puppeteer') {",
+        "    const pp = require(__dirname + '/node_modules/puppeteer-core');",
+        "    const b = await pp.launch({ executablePath: exe, headless: true, userDataDir: __dirname + '/pp-profile' });",
+        "    const p = await b.newPage(); await p.goto(url); console.log('TITLE=' + await p.title()); await b.close();",
+        "  } else {",
+        "    const { chromium } = require(__dirname + '/node_modules/playwright-core');",
+        "    const b = await chromium.launch(exe ? { executablePath: exe } : {});",
+        "    const p = await b.newPage(); await p.goto(url); console.log('TITLE=' + await p.title()); await b.close();",
+        "  }",
+        "})().catch((e) => { console.log('ERR=' + first(e)); process.exit(1); });",
+        "",
+      ].join("\n"));
+      const tries: [string, string][] = [];
+      if (fetched.status === 0) tries.push(["Playwright's default launch of its own Chromium", `node '${w(script)}' playwright '' '${pageUrl}' '${w(pwBrowsers)}'`]);
+      if (edge !== null) {
+        tries.push(["Playwright's default launch, Edge as the browser", `node '${w(script)}' playwright '${w(edge)}' '${pageUrl}'`]);
+        tries.push(["Puppeteer's default launch, Edge as the browser", `node '${w(script)}' puppeteer '${w(edge)}' '${pageUrl}'`]);
+      }
+      for (const [label, cmd] of tries) {
+        const before = outsideScratch();
+        const t = await eb.run({ command: `timeout 180 ${cmd} 2>&1 | tail -3; echo "rc=\${PIPESTATUS[0]}"`, timeout: 400_000 });
+        say(`browser ${label}`, t.text.includes("TITLE=moss-probe-title") ? "WORKS" : "fails", `${oneLine(t.text, 900)}; written outside the scratch: ${gained(before)}`);
       }
     } finally {
-      rmSync(page, { force: true });
-      rmSync(profile, { recursive: true, force: true });
+      for (const p of [page, profile, kit]) rmSync(p, { recursive: true, force: true });
     }
-  }, 900_000);
+  }, 2_400_000);
+
+  // FACT only (the coordinator's loopback question; no product change): from a default-level bot's command, (a) a
+  // listener the command starts on 127.0.0.1:0 and a client in the same command; (b) the same on [::1]; and a listener
+  // in srt-win's proxy range (60080-60089) as a control. Then (d): what listens on this machine's loopback or on every
+  // address, as the person sees it (port and program name), which an account with loopback open could reach.
+  test("FACT: the loopback inside one bot command, and what listens locally", async () => {
+    mkdirSync(pscratch, { recursive: true });
+    const lb = join(pscratch, "loopback-probe.js");
+    writeFileSync(lb, [
+      "const net = require('net');",
+      "const one = (host, port) => new Promise((done) => {",
+      "  const s = net.createServer((c) => c.end('hi'));",
+      "  s.on('error', (e) => done(`${host}:${port} listen ${e.code}`));",
+      "  s.listen(port, host, () => {",
+      "    const p = s.address().port;",
+      "    const c = net.connect(p, host); c.setTimeout(5000);",
+      "    c.on('data', (d) => { done(`${host}:${p} listen ok, connect ok (${d})`); c.destroy(); s.close(); });",
+      "    c.on('error', (e) => { done(`${host}:${p} listen ok, connect ${e.code}`); s.close(); });",
+      "    c.on('timeout', () => { done(`${host}:${p} listen ok, connect TIMEOUT`); c.destroy(); s.close(); });",
+      "  });",
+      "});",
+      "(async () => { for (const [h, p] of [['127.0.0.1', 0], ['::1', 0], ['127.0.0.1', 60085]]) console.log('LB ' + await one(h, p)); })();",
+      "",
+    ].join("\n"));
+    try {
+      const r = await defaultBot("loopback-bot").run({ command: `timeout 60 node '${lb.replace(/\\/g, "/")}' 2>&1 | head -5`, timeout: 120_000 });
+      for (const l of r.text.split(/\r?\n/).filter((x) => x.startsWith("LB "))) say("loopback from a bot's command", l.slice(3));
+      if (!r.text.includes("LB ")) say("loopback from a bot's command", "no answer", oneLine(r.text, 600));
+    } finally { rmSync(lb, { force: true }); }
+    // (d) What listens: netstat's listening TCP sockets on loopback or every address, with each one's program name.
+    const ns = spawnSync(join(sys32, "NETSTAT.EXE"), ["-ano", "-p", "TCP"], { encoding: "utf8" }).stdout ?? "";
+    const ns6 = spawnSync(join(sys32, "NETSTAT.EXE"), ["-ano", "-p", "TCPv6"], { encoding: "utf8" }).stdout ?? "";
+    const tl = spawnSync(join(sys32, "tasklist.exe"), ["/FO", "CSV", "/NH"], { encoding: "utf8" }).stdout ?? "";
+    const names = new Map<string, string>();
+    for (const line of tl.split(/\r?\n/)) { const m = /^"([^"]+)","(\d+)"/.exec(line); if (m) names.set(m[2]!, m[1]!); }
+    const listening = [...ns.split(/\r?\n/), ...ns6.split(/\r?\n/)].map((l) => l.trim().split(/\s+/)).filter((c) => c.length >= 5 && c[3] === "LISTENING")
+      .filter((c) => /^(127\.|0\.0\.0\.0|\[::1\]|\[::\])/.test(c[1]!)).map((c) => `${c[1]} ${names.get(c[4]!) ?? `pid ${c[4]}`}`);
+    say("what listens on this machine's loopback or every address (an account with loopback open could reach these)", [...new Set(listening)].join(" ; ") || "nothing");
+  }, 600_000);
 
   test("(c) after the engine's stop the person's folders carry no sandbox entry its commands left: every root they were granted is forgotten", async () => {
     const deps = windowsDeps(pmoss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null });
