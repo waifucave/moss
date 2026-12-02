@@ -734,6 +734,12 @@ impl Server {
 
     fn lookup(&self, parent: u64, body: &[u8]) -> Res {
         let (name, _) = cname(body).ok_or(libc::ENOENT)?;
+        // CI's panic row only (the `test-panic` feature, never in a package): a panic in a FUSE thread must end the
+        // launcher (panic = "abort"), so the command ends and no mount is left serving nobody.
+        #[cfg(feature = "test-panic")]
+        if name == ".moss-test-panic" {
+            panic!("the panic row");
+        }
         let pp = self.path(parent)?;
         let path = join(&pp, name);
         let a = match self.mirror.attr(&path) {

@@ -380,11 +380,16 @@ fn run() -> Result<i32, String> {
     let mut cmd = Command::new(&a.command[0]);
     cmd.args(&a.command[1..]);
     let ready = a.ready_fd.unwrap_or(-1);
+    let launcher = unsafe { libc::getpid() };
     unsafe {
         cmd.pre_exec(move || {
             // The command dies with the launcher; it never outlives its mount.
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
                 return Err(std::io::Error::last_os_error());
+            }
+            // The launcher died between the fork and the line above: no signal will come, so end here.
+            if libc::getppid() != launcher {
+                libc::_exit(125);
             }
             // The mount is up: the sandbox starts now (the descriptor closes at the exec that follows).
             if ready >= 0 && libc::write(ready, b"r".as_ptr() as *const libc::c_void, 1) != 1 {

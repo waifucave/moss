@@ -188,6 +188,16 @@ sleep 1
 say launcherKilled "pid=${G:-none}; after: $(pgrep -u "$A" -a | grep -v -e timeout -e sudo | cut -c1-60 | tr '\n' ';') mounts $(mounts_left)"
 wait
 
+# A panic in a FUSE thread (the test-panic build): the launcher aborts, the command gets its death signal at once,
+# and no mount is left (never a command hanging on a mount nobody serves).
+if [ -n "${FSP_MM_PANIC:-}" ]; then
+  holder
+  t=$(date +%s%N)
+  r=$(MM="$FSP_MM_PANIC" inmount 'cat '"$M"'/stat.txt; ls '"$M"'/.moss-test-panic; echo "command went on"; sleep 30' 60)
+  say panic "$(printf '%s' "$r" | tail -c 300) after=$(ms "$t")ms launchers=$(pgrep -u "$A" -x moss-mount | wc -l) mounts=$(mounts_left)"
+  stop_holder
+fi
+
 # ---- 6. Cost: git status and a grep, cold then warm in the same command, at 0, 20 and 150 ms per answer, in a
 # subtree the engine watches and in one it doesn't (a Linux holder only watches subtrees).
 COST='cd '"$M"'

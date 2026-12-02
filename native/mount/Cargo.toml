@@ -16,7 +16,16 @@ path = "src/main.rs"
 libc = "0.2"
 serde_json = "1"
 
+[features]
+# CI only (native/mount/ci/linux-e2e.sh's panic row): a lookup of `.moss-test-panic` panics in a FUSE thread. Never
+# in a package (scripts/build-packages.ts builds without features).
+test-panic = []
+
 [profile.release]
+# A panic ends the launcher, not one FUSE thread: with unwinding, the shared locks would be poisoned, every thread
+# would follow, and the kernel's requests would wait for ever on a mount nobody serves. Ended, the command gets the
+# launcher's death signal and the mount goes with the namespace.
+panic = "abort"
 opt-level = 3
 debug = false
 codegen-units = 16

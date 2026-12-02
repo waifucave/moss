@@ -40,7 +40,9 @@ type info struct {
 func (i *info) Name() string { return i.name }
 func (i *info) Size() int64  { return i.a.Size }
 func (i *info) Mode() os.FileMode {
-	m := os.FileMode(i.a.Mode & 0o777)
+	// The owner's bits only: a macOS NFS mount is visible to every user of the Mac, and its files are the person's;
+	// nothing of them is anyone else's to read (executable bits are moot: the mount is noexec).
+	m := os.FileMode(i.a.Mode & 0o700)
 	switch i.a.Type {
 	case "dir":
 		m |= os.ModeDir
@@ -403,8 +405,14 @@ func (f *linkFS) dataOf(p string, a mattr) []byte {
 // Whether the listing was asked for now.
 func (f *linkFS) siblings(p string) bool {
 	parent := path.Dir("/" + p)[1:]
+	// Once per folder for as long as what it brought is good (the attribute lifetime, at most 5 s): after that a
+	// miss lists the folder again (one call) instead of asking for each name.
+	window := 5 * time.Second
+	if f.ttl > 0 && f.ttl < window {
+		window = f.ttl
+	}
 	f.mu.Lock()
-	if t, ok := f.siblingsAt[parent]; ok && time.Since(t) < 5*time.Second {
+	if t, ok := f.siblingsAt[parent]; ok && time.Since(t) < window {
 		f.mu.Unlock()
 		return false
 	}

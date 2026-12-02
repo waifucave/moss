@@ -116,6 +116,52 @@ mv "$M" "$M.moved"
 down; say swap.renamedWhileUp "$DOWN ours=$(mount | grep -c " on $W/scratch/home/") helper: $(head -c 200 "$W/helper.err")"
 [ -d "$M.moved" ] && mv "$M.moved" "$M"
 
+# The update path. An updated app replaces moss-mount on disk while a session's mount is up (on macOS the mount lives
+# as long as the session, across commands): the running helper is the old file's image and goes on serving; the
+# engine that started it ends it (mount.end, or its link closing when that engine exits: engineGone above).
+cp "$MM" "$W/mm-installed"
+MM="$W/mm-installed" up; say update.up "$UP"
+cp "$MM" "$W/mm-new" && printf 'x' >> "$W/mm-new" && mv -f "$W/mm-new" "$W/mm-installed"
+say update.replacedWhileUp "read=$(timeout 10 cat "$M/stat.txt" 2>&1) helperAlive=$(kill -0 "$MP" 2>/dev/null && echo yes || echo NO)"
+# A second helper for the same point while the first one's mount is up (the next engine, or a second start): the
+# point now opens as the mount's root, not the folder the engine made, so it is refused and the first is untouched.
+SOCK2="$W/run/m2.sock"; rm -f "$SOCK2"
+"$BUN" "$HOLDER" < "$W/token" --socket "$SOCK2" --root "$FAR" > "$W/holder2.log" 2>&1 &
+HP2=$!
+for _ in $(seq 1 200); do [ -S "$SOCK2" ] && break; sleep 0.05; done
+r2=$(printf '%s\n' "$TOKEN" | timeout 20 "$MM" --socket "$SOCK2" --mount "$M" --expect "$EXPECT" --ready-fd 3 3> "$W/ready2" 2>&1 > /dev/null; echo "rc=$?")
+say update.secondHelper "$(printf '%s' "$r2" | tr '\n' ' ' | cut -c1-200) ready=$([ -s "$W/ready2" ] && echo YES || echo none) ours=$(ours) firstRead=$(timeout 10 cat "$M/stat.txt" 2>&1)"
+kill "$HP2" 2>/dev/null; wait "$HP2" 2>/dev/null
+down; say update.down "$DOWN mounts=$(ours)"
+
+# Something of the person's mounted OVER ours (a disk image at the point): the helper's unmount at its end leaves it
+# alone (ours is not the top mount there), never unmounting theirs.
+hdiutil create -quiet -size 2m -fs HFS+ -volname Stacked "$W/stacked.dmg" >/dev/null 2>&1
+up; say stacked.up "$UP"
+hdiutil attach -quiet -nobrowse -mountpoint "$M" "$W/stacked.dmg" >/dev/null 2>&1
+st=$(mount | grep " on $M " | awk '{print $1}' | tr '\n' ' ')
+down; say stacked "$DOWN on the point: [$st] after: [$(mount | grep " on $M " | awk '{print $1}' | tr '\n' ' ')] helper: $(head -c 200 "$W/helper.err")"
+hdiutil detach -quiet "$M" >/dev/null 2>&1; umount -f "$M" 2>/dev/null; say stacked.cleaned "mounts=$(ours)"
+
+# The port while the helper lives: still bound by it, so no other process can listen there.
+up; say held.up "$UP"
+PORT=$(lsof -nP -iTCP -sTCP:LISTEN -a -p "$MP" 2>/dev/null | awk 'NR>1{print $9}' | sed 's/.*://' | head -1)
+say held.port "listening=${PORT:-none} anotherBinds=$(timeout 5 python3 native/mount/macos/ci/impostor.py "${PORT:-1}" | head -1)"
+# The helper killed hard, a stand-in bound to the freed port at once: the engine's unmount (`--unmount`, the same
+# code) takes the mount away within a second, and a read of the point never returns the stand-in's bytes.
+FSID=$(python3 native/mount/macos/ci/fsid.py "$M"); FROM=$(mount | grep " on $M " | awk '{print $1}')
+EXP2="$(di "$W/scratch"),$(di "$W/scratch/home")"
+kill -9 "$MP"
+python3 native/mount/macos/ci/impostor.py "$PORT" > "$W/impostor.out" 2>&1 &
+IP=$!
+for _ in $(seq 1 40); do [ -s "$W/impostor.out" ] && break; sleep 0.05; done
+t=$(ms)
+uo=$(timeout 10 "$MM" --unmount --mount "$M" --expect "$EXP2" --fsid "$FSID" --from "$FROM" 2>&1; echo "rc=$?")
+say impostor "stand-in: $(head -1 "$W/impostor.out") unmount: $(printf '%s' "$uo" | tr '\n' ' ') in=$(( $(ms) - t ))ms mounts=$(ours) read=$(timeout 10 cat "$M/stat.txt" 2>&1 | head -c 80)"
+uo2=$(timeout 10 "$MM" --unmount --mount "$M" --expect "$EXP2" --fsid "$FSID" --from "$FROM" 2>&1; echo "rc=$?")
+say impostor.again "$(printf '%s' "$uo2" | tr '\n' ' ')"
+kill "$IP" "$HP" 2>/dev/null; wait "$IP" "$HP" 2>/dev/null; umount -f "$M" 2>/dev/null
+
 # Cost: git status on a 2,000-file repository and a grep over 2,000 small files, cold then warm in one session, at
 # 20 and 150 ms per answer; the holder watching the whole mount (macOS holders do) and not.
 # The repository as the other computer left it: its index refreshed there (its own stat data, nothing racily clean).

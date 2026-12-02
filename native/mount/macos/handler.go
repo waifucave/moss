@@ -2,7 +2,8 @@ package main
 
 // The NFS side's policy-free surface: exactly ONE MOUNT (the export path the helper chose, and only while it is
 // mounting), file handles that name a path only for this run (a random run key in every handle, so a handle from one
-// helper means nothing on another's port), and a listener that is closed as soon as the kernel's client is connected.
+// helper means nothing on another's port), and a listener that takes no connection once the kernel's client is
+// connected (see gate).
 
 import (
 	"context"
@@ -113,12 +114,37 @@ func (h *handler) InvalidateHandle(f billy.Filesystem, fh []byte) error {
 func (h *handler) HandleLimit() int { return 1 << 22 }
 
 // gate is the listener the server takes connections from: it hands out connections only while the helper is
-// mounting, and is closed for good once the mount is made (the kernel's client is connected by then), so nothing
-// else can talk NFS to the port afterwards.
+// mounting. Once the mount is made it stays BOUND but shut: every connection after that is closed at once. This guards
+// the port only WHILE THE HELPER LIVES: no other process can listen there then, so a client that reconnects reaches
+// only this helper's refusal. When the helper dies (a panic, a kill, the engine gone) the port is free and the mount
+// would reconnect to whoever binds it next: that is closed by the ENGINE, which unmounts at once on the helper's exit
+// or its link closing (`moss-mount --unmount`), never by this listener. Nothing keeps the port past the helper's own
+// life: it never starts another process, and Go opens every descriptor close-on-exec.
 type gate struct {
 	net.Listener
 	open     atomic.Bool
 	accepted atomic.Int64
+	mu       sync.Mutex
+	conns    []*tconn
+}
+
+// tconn is one accepted connection, marked done once it is closed or its peer has gone.
+type tconn struct {
+	net.Conn
+	done atomic.Bool
+}
+
+func (c *tconn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if err != nil {
+		c.done.Store(true)
+	}
+	return n, err
+}
+
+func (c *tconn) Close() error {
+	c.done.Store(true)
+	return c.Conn.Close()
 }
 
 func (g *gate) Accept() (net.Conn, error) {
@@ -132,6 +158,32 @@ func (g *gate) Accept() (net.Conn, error) {
 			continue
 		}
 		g.accepted.Add(1)
-		return c, nil
+		t := &tconn{Conn: c}
+		g.mu.Lock()
+		g.conns = append(g.conns, t)
+		g.mu.Unlock()
+		return t, nil
+	}
+}
+
+// live: how many accepted connections are still open.
+func (g *gate) live() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n := 0
+	for _, c := range g.conns {
+		if !c.done.Load() {
+			n++
+		}
+	}
+	return n
+}
+
+// closeAll ends every accepted connection (failing closed).
+func (g *gate) closeAll() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, c := range g.conns {
+		c.Close()
 	}
 }

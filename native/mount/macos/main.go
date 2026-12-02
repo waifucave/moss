@@ -9,8 +9,10 @@
 //	 2. The scratch folder, `home` and the point opened one from the other, each O_NOFOLLOW|O_DIRECTORY, the user's own
 //	    and the folder `--expect` names.
 //	 3. A loopback NFSv3 server of its own on 127.0.0.1 (an unprivileged port), whose one export path carries the mount
-//	    id; then fmount onto the point's handle. The server takes exactly one MOUNT, and its listener is closed once
-//	    the mount is made: nothing else can talk NFS to the port.
+//	    id; then fmount onto the point's handle. The server takes exactly one MOUNT; once the mount is made it needs
+//	    exactly the kernel's one connection open (else it fails closed), and its listener stays bound but closes every
+//	    new connection, so nothing else can talk NFS to the port while the helper lives. After the helper's death the
+//	    engine unmounts at once (`moss-mount --unmount`, below).
 //	 4. The mount read back from the mount table (type nfs, this mount-from name, on the point); then one byte on the
 //	    ready descriptor.
 //	 5. It serves until the engine ends the mount (mount.end, or the link closes) or it is told to stop, then unmounts
@@ -124,34 +126,134 @@ func readToken() (string, error) {
 	return t, nil
 }
 
-// openChain opens the scratch folder, `home` and the point, one from the other, through no link; each the user's
-// own and the folder the engine made.
-func openChain(point string, expect [3][2]uint64) (home, pt int, err error) {
+// openFolder opens one folder relative to `at` (-1: the working folder) through no link, and checks it is the user's
+// own and the folder the engine recorded (device and inode).
+func openFolder(at int, name, what string, want [2]uint64) (int, error) {
+	fd, dev, ino, uid, err := openDir(at, name)
+	if err != nil {
+		return -1, fmt.Errorf("%s (a folder reached through no link): %v", what, err)
+	}
+	if uid != uint32(os.Getuid()) {
+		syscall.Close(fd)
+		return -1, fmt.Errorf("%s isn't the user's own", what)
+	}
+	if dev != want[0] || ino != want[1] {
+		syscall.Close(fd)
+		return -1, fmt.Errorf("%s isn't the folder the engine made", what)
+	}
+	return fd, nil
+}
+
+// splitPoint: a mount point's scratch folder and computer name (`<scratch>/home/<Computer>`, clean and absolute).
+func splitPoint(point string) (scratch, computer string, err error) {
 	if !filepath.IsAbs(point) || filepath.Clean(point) != point {
-		return -1, -1, fmt.Errorf("the mount point must be a clean absolute path")
+		return "", "", fmt.Errorf("the mount point must be a clean absolute path")
 	}
 	homeDir, computer := filepath.Split(point)
 	homeDir = filepath.Clean(homeDir)
 	scratch, homeName := filepath.Split(homeDir)
-	scratch = filepath.Clean(scratch)
 	if homeName != "home" || computer == "" {
-		return -1, -1, fmt.Errorf("the mount point must be <scratch>/home/<Computer>")
+		return "", "", fmt.Errorf("the mount point must be <scratch>/home/<Computer>")
 	}
-	open := func(at int, name, what string, want [2]uint64) (int, error) {
-		fd, dev, ino, uid, err := openDir(at, name)
+	return filepath.Clean(scratch), computer, nil
+}
+
+// unmountMode is `moss-mount --unmount`, the engine's own unmount when a helper has died or its link has closed (and
+// at an engine start, for a mount it finds at a point): the SAME unmount the helper makes at its end, from a `home`
+// opened here through no link and checked against what the engine recorded:
+//
+//	moss-mount --unmount --mount <point> --expect <scratch D:I>,<home D:I> --fsid <val0>:<val1> --from <f_mntfromname>
+//
+// Exit 0: unmounted; 3: nothing of ours is mounted (already gone); 125: refused, the reason on stderr's first line.
+func unmountMode(v []string) int {
+	var point, expectS, fsidS, from string
+	for i := 0; i < len(v); i++ {
+		if i+1 >= len(v) {
+			return fail("%s needs a value", v[i])
+		}
+		switch v[i] {
+		case "--mount":
+			point = v[i+1]
+		case "--expect":
+			expectS = v[i+1]
+		case "--fsid":
+			fsidS = v[i+1]
+		case "--from":
+			from = v[i+1]
+		default:
+			return fail("unknown argument %q", v[i])
+		}
+		i++
+	}
+	if point == "" || expectS == "" || fsidS == "" || from == "" {
+		return fail("usage: moss-mount --unmount --mount <scratch>/home/<Computer> --expect D:I,D:I --fsid A:B --from <mount-from name>")
+	}
+	scratch, _, err := splitPoint(point)
+	if err != nil {
+		return fail("%v", err)
+	}
+	var expect [2][2]uint64
+	parts := strings.Split(expectS, ",")
+	if len(parts) != 2 {
+		return fail("--expect names two folders: the scratch folder and its home")
+	}
+	for j := 0; j < 2; j++ {
+		di := strings.SplitN(parts[j], ":", 2)
+		if len(di) != 2 {
+			return fail("--expect is <dev>:<ino>,<dev>:<ino>")
+		}
+		var e1, e2 error
+		expect[j][0], e1 = strconv.ParseUint(di[0], 10, 64)
+		expect[j][1], e2 = strconv.ParseUint(di[1], 10, 64)
+		if e1 != nil || e2 != nil {
+			return fail("--expect is <dev>:<ino>,<dev>:<ino>")
+		}
+	}
+	var fsid [2]int32
+	fp := strings.SplitN(fsidS, ":", 2)
+	if len(fp) != 2 {
+		return fail("--fsid is <val0>:<val1>")
+	}
+	for j := 0; j < 2; j++ {
+		x, err := strconv.ParseInt(fp[j], 10, 32)
 		if err != nil {
-			return -1, fmt.Errorf("%s (a folder reached through no link): %v", what, err)
+			return fail("--fsid is <val0>:<val1>, each a signed 32-bit number")
 		}
-		if uid != uint32(os.Getuid()) {
-			syscall.Close(fd)
-			return -1, fmt.Errorf("%s isn't the user's own", what)
-		}
-		if dev != want[0] || ino != want[1] {
-			syscall.Close(fd)
-			return -1, fmt.Errorf("%s isn't the folder the engine made", what)
-		}
-		return fd, nil
+		fsid[j] = int32(x)
 	}
+	if !strings.HasPrefix(from, "localhost:/moss-") {
+		return fail("--from isn't a mount of moss-mount's")
+	}
+	s, err := openFolder(-1, scratch, "the scratch folder", expect[0])
+	if err != nil {
+		return fail("%v", err)
+	}
+	home, err := openFolder(s, "home", "the scratch folder's home", expect[1])
+	syscall.Close(s)
+	if err != nil {
+		return fail("%v", err)
+	}
+	defer syscall.Close(home)
+	switch err := unmountByHome(home, from, fsid); err {
+	case nil:
+		return 0
+	case syscall.ESRCH:
+		return 3
+	case syscall.EBUSY:
+		return fail("something else is mounted over this computer's folder: left as it is")
+	default:
+		return fail("the unmount: %v", err)
+	}
+}
+
+// openChain opens the scratch folder, `home` and the point, one from the other, through no link; each the user's
+// own and the folder the engine made.
+func openChain(point string, expect [3][2]uint64) (home, pt int, err error) {
+	scratch, computer, err := splitPoint(point)
+	if err != nil {
+		return -1, -1, err
+	}
+	open := openFolder
 	s, err := open(-1, scratch, "the scratch folder", expect[0])
 	if err != nil {
 		return -1, -1, err
@@ -169,7 +271,12 @@ func openChain(point string, expect [3][2]uint64) (home, pt int, err error) {
 	return h, p, nil
 }
 
-func main() { os.Exit(run()) }
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--unmount" {
+		os.Exit(unmountMode(os.Args[2:]))
+	}
+	os.Exit(run())
+}
 
 func run() int {
 	a, err := parse()
@@ -241,8 +348,6 @@ func run() int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	_, computer := filepath.Split(a.mount)
-
 	// The server: its own export path, carrying the mount id (the engine reads it back), and 128 random bits.
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
@@ -263,28 +368,34 @@ func run() int {
 	h.expecting.Store(true)
 	err = fmountNFS(point, port, export, mntfrom)
 	h.expecting.Store(false)
+	// Shut, but still bound (see gate): from here every new connection is closed at once.
 	g.open.Store(false)
-	ln.Close()
 	syscall.Close(point)
 	if err != nil {
+		g.closeAll()
 		return fail("the mount was refused (%v): this computer's folder is unavailable here", err)
 	}
-	if !h.mounted.Load() || h.refused.Load() > 0 {
-		// Someone else reached the port while it was open: fail closed.
+	// The kernel's client keeps exactly one connection (its MOUNT call's own ends with the call). Any other still open
+	// is another program's, accepted while the port was open: fail closed.
+	for i := 0; i < 20 && g.live() > 1; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !h.mounted.Load() || h.refused.Load() > 0 || g.live() != 1 {
 		var fsid [2]int32
 		if n, f, _ := findMount(mntfrom); n == 1 {
 			fsid = f
 		}
-		_ = unmountByHome(home, computer, mntfrom, fsid)
+		_ = unmountByHome(home, mntfrom, fsid)
+		g.closeAll()
 		return fail("another program reached the mount's server while it was mounting: nothing is mounted")
 	}
 	n, fsid, on := findMount(mntfrom)
 	if n != 1 || on != a.mount {
-		_ = unmountByHome(home, computer, mntfrom, fsid)
+		_ = unmountByHome(home, mntfrom, fsid)
 		return fail("the mount table doesn't show this mount at %s", a.mount)
 	}
 	if _, err := ready.Write([]byte{1}); err != nil {
-		_ = unmountByHome(home, computer, mntfrom, fsid)
+		_ = unmountByHome(home, mntfrom, fsid)
 		return fail("the ready descriptor: %v", err)
 	}
 	ready.Close()
@@ -296,7 +407,7 @@ func run() int {
 	case <-ended:
 	case <-l.done:
 	}
-	if err := unmountByHome(home, computer, mntfrom, fsid); err != nil && err != syscall.ESRCH {
+	if err := unmountByHome(home, mntfrom, fsid); err != nil && err != syscall.ESRCH {
 		fmt.Fprintf(os.Stderr, "moss-mount: the unmount: %v\n", err)
 		return 1
 	}

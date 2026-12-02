@@ -70,6 +70,17 @@ jobs:
           go version -m "$RUNNER_TEMP/moss-mount"
           # Every module linked into the binary is named in CRATES.md.
           for m in $(go version -m "$RUNNER_TEMP/moss-mount" | awk '$1=="dep"{print $2}'); do grep -q "| $m |" ../CRATES.md || { echo "::error::$m is linked but not in CRATES.md"; exit 1; }; done
+      # Signed as a release signs it (scripts/release/lib.ts: the hardened runtime, its own identifier, no
+      # entitlements), ad hoc: the kernel and dyld apply the runtime flag to any signer, so the end to end below runs
+      # the binary under the rules a Developer ID build has. What this can't show: notarization and the Developer ID
+      # chain, which only the owner's signed build has.
+      - name: Sign ad hoc with the hardened runtime
+        run: |
+          set -e
+          codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount"
+          codesign -dvvv "$RUNNER_TEMP/moss-mount" 2>&1 | grep -E '^(Identifier|CodeDirectory)'
+          codesign -dvvv "$RUNNER_TEMP/moss-mount" 2>&1 | grep -qE 'flags=0x[0-9a-f]+\([^)]*runtime' || { echo "::error::not hardened"; exit 1; }
+          ! codesign -d --entitlements - --xml "$RUNNER_TEMP/moss-mount" 2>/dev/null | grep -q get-task-allow || { echo "::error::get-task-allow"; exit 1; }
       - name: End to end
         run: bash native/mount/macos/ci/e2e.sh "$RUNNER_TEMP/moss-mount" "$(command -v bun)"
 
@@ -135,6 +146,10 @@ jobs:
           cargo build --release --locked
           sudo install -d /opt/fsprobe/bin
           sudo install -m 0755 -o root -g root target/release/moss-mount /opt/fsprobe/bin/moss-mount
+          # The panic row's own build (the test-panic feature, never packaged), at a path of its own.
+          cargo build --release --locked --features test-panic --target-dir target-panic
+          sudo install -d /opt/fsprobe/panic
+          sudo install -m 0755 -o root -g root target-panic/release/moss-mount /opt/fsprobe/panic/moss-mount
       - name: bubblewrap, its profile as the packages install it, and moss-mount's AppArmor entry
         run: |
           set -e
@@ -144,6 +159,8 @@ jobs:
           sudo bash -c "source '$RUNNER_TEMP/bwp.sh' && bwrap_profile_reconcile"
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-mount /opt/fsprobe/bin/moss-mount flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/moss-mount >/dev/null
           sudo apparmor_parser -r /etc/apparmor.d/moss-mount
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-mount-panic /opt/fsprobe/panic/moss-mount flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/moss-mount-panic >/dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/moss-mount-panic
           sudo aa-status | grep -E 'moss|bwrap' || true
       - name: A standard account (no sudo), and the far disk (a tmpfs the runner, as the engine, owns)
         run: |
@@ -159,6 +176,7 @@ jobs:
           FSP_ACTOR_HOME: /home/fsprobe
           FSP_FAR: /mnt/fsprobe-far
           FSP_MM: /opt/fsprobe/bin/moss-mount
+          FSP_MM_PANIC: /opt/fsprobe/panic/moss-mount
           FSP_HOLDER: packages/core/src/mount/fake-holder.ts
 
   linux-settle:
