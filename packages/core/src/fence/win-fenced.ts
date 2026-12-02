@@ -76,7 +76,8 @@ import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
 import { childToolEnv, enginePathFolders, personEnvNow, personPathFolders, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
-import { NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
+import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
+import { mossHomesRegistryPath, registeredMossHomesWin, touchesRegisteredHome } from "./win-home-registry";
 
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
@@ -517,6 +518,8 @@ export interface WinFencedDeps {
   readonly fenceWatchMs?: number;
   /** Rule 8d: how the containers of the profile read grant are looked at (tests), and how long a refresh may take. */
   readonly childrenFs?: ChildrenFs;
+  /** Rule 8d's guard: this user's list of MOSS homes (`registeredMossHomesWin`); null when it can't be read. A test's stand-in. */
+  readonly mossHomes?: () => readonly string[] | null;
   /** Rule 8d: how a command's read denies are matched on the disk inside a new folder (`lateDeniesUnder`); the real disk when absent. */
   readonly lateWalk?: WalkOptions;
   readonly newFoldersRefreshMs?: number;
@@ -707,7 +710,15 @@ let commandsActive = 0;
 const grantedExcludes = new Map<string, string[]>();
 /** Rule 8d: what is new in the grant's containers, by the same key (`newFolders`): the watch, and the one look (with
  *  its refresh) in flight, which every command starting meanwhile waits for. */
-const newFolderWatches = new Map<string, { watch: NewFolderWatch; flight: Promise<NewFoldersLook> | null; toldWaiting: Set<string> }>();
+const newFolderWatches = new Map<string, { watch: NewFolderWatch; flight: Promise<NewFoldersLook> | null; toldWaiting: Set<string>; granted: Map<string, string>; homes: Map<string, string> }>();
+/** Rule 8d's layer 3, by the same key: the read denies a full grant would carry for a MOSS home found later inside a folder
+ *  rule 8d granted (its secret items, by name), stamped for every command from then on and excluded by the next full grant. */
+const homeReadDenies = new Map<string, Set<string>>();
+/** What no command of any home may read in a MOSS home found inside a granted folder: its run folders and what bots may never
+ *  read there, the names without a pattern (a pattern has no path to stamp). */
+export function mossHomeReadDenies(home: string): string[] {
+  return [["run"], ["remote-reads"], ...BOT_READ_DENIED].filter((rel) => !rel.some((x) => x.includes("*"))).map((rel) => win32.join(home, ...rel));
+}
 /** One look at the containers: its time listing, its time in srt-win's refresh (0 when none ran), and the command's
  *  note when the refresh didn't complete. `behind`: the command started before the refresh ended (`NEW_FOLDERS_START_MS`). */
 export interface NewFoldersLook { readonly listMs: number; readonly stampMs: number; readonly note: string | null; readonly behind?: boolean }
@@ -799,9 +810,9 @@ export function lateDeniesUnder(denyRead: readonly string[], fresh: readonly str
 
 /** Before a refresh grants `fresh`: each running command's read denies inside them stamped for its account, as standing
  *  stamps (`RunningReads.stamp`). False when one can't be: then nothing is granted this time. */
-async function stampRunningFor(fresh: readonly string[]): Promise<boolean> {
+async function stampRunningFor(fresh: readonly string[], extra: readonly string[] = []): Promise<boolean> {
   for (const run of [...runningReads]) {
-    const paths = lateDeniesUnder(run.denyRead, fresh, run.walk).filter((x) => !run.lateStamped.has(fold(x)));
+    const paths = lateDeniesUnder([...run.denyRead, ...extra], fresh, run.walk).filter((x) => !run.lateStamped.has(fold(x)));
     if (paths.length === 0) continue;
     if (!(await run.stamp(paths))) return false;
     for (const x of paths) run.lateStamped.add(fold(x));
@@ -1186,7 +1197,7 @@ export function winFencedSpawner(o: {
   //  - Speed: a per-exec read deny under the profile grant is also stamped on every allow the grant recorded beneath
   //    it, then taken off after (srt-win's deny expansion: seconds a command); what is excluded here needs no per-exec
   //    deny at all (`perExecReadDenies`).
-  const profileExcludes = (): string[] => profileExcludeCandidates(fence).filter((p) => existsSync(p)).slice(0, 400);
+  const profileExcludes = (): string[] => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => existsSync(p)).slice(0, 400);
   /** A command's read denies less what the profile grant IN FORCE excludes (a path at or under one), read back at
    *  each command (the reviewer's WS2 finding 1): another engine of the same Windows user, with another home, makes
    *  the grant too, so what this process asked for is never assumed to hold. Unreadable: nothing is dropped. */
@@ -1316,7 +1327,7 @@ export function winFencedSpawner(o: {
   };
   const newFolders = (): Promise<NewFoldersLook> => {
     let w = newFolderWatches.get(grantKey);
-    if (w === undefined) { w = { watch: new NewFolderWatch(fence.home, deps.childrenFs), flight: null, toldWaiting: new Set() }; newFolderWatches.set(grantKey, w); }
+    if (w === undefined) { w = { watch: new NewFolderWatch(fence.home, deps.childrenFs), flight: null, toldWaiting: new Set(), granted: new Map(), homes: new Map() }; newFolderWatches.set(grantKey, w); }
     const state = w;
     if (state.flight !== null) return state.flight;
     const look = (async (): Promise<NewFoldersLook> => {
@@ -1338,9 +1349,53 @@ export function winFencedSpawner(o: {
       // denied by name to the others, and a folder made there while another caller's command runs must stay
       // unreadable to that command. srt-win is told so too (`--skip`), so this never rests on this filter alone.
       found = found.filter((f) => !winUnder(f, fence.mossHome));
-      const fresh = found.slice(0, NEW_FOLDERS_MAX);
       state.watch.defer(found.slice(NEW_FOLDERS_MAX));
-      if (fresh.length === 0) return { listMs, stampMs: 0, note: null };
+      // Nor ANOTHER MOSS home (rule 8d's guard, fence/win-home-registry.ts): one made while this engine runs has none of its
+      // exclusions recorded until its own engine's grant, and a refresh would grant it whole, what is written in it later with
+      // it. Layer 1 (its secrets files and `run` keep lists of their own) holds whatever this does; here: layer 2, a name that
+      // is, is inside or holds a home named in this user's list of homes (read at each look, every name it ever gave kept);
+      // layer 3, a name that is or holds one by its name or what it holds (`mossHomeIn`, failing closed). Such a name is left
+      // to the next full grant. The list unreadable: NO new name is granted (any folder may be a home).
+      // A test's switch (`MOSS_TEST_NO_HOME_GUARD=1`, read only where `MOSS_SRT_WIN` is: run from source or a test-marked build,
+      // never a release): layers 2 and 3 off, so a row proves layer 1 alone keeps the three items unread.
+      const guardOff = typeof __MOSS_TEST_BUILD__ !== "boolean" && process.env.MOSS_TEST_NO_HOME_GUARD === "1";
+      const listed = guardOff ? [] : (deps.mossHomes ?? (() => registeredMossHomesWin(fence.home)))();
+      if (listed !== null) for (const h of listed) state.homes.set(foldedSpelling(h), h);
+      const known = [...state.homes.values()];
+      const fresh: string[] = [];
+      const homes: string[] = [];
+      for (const f of found.slice(0, NEW_FOLDERS_MAX)) {
+        const isHome = !guardOff && (listed === null || touchesRegisteredHome(f, known, (p, r) => insideFolded(p, r)) || (await mossHomeIn(f, deps.childrenFs)) !== null);
+        (isHome ? homes : fresh).push(f);
+      }
+      let homeNote: string | null = null;
+      if (homes.length > 0) {
+        state.watch.settled(homes);
+        const hn = homes.slice(0, 3).join(", ") + (homes.length > 3 ? ", …" : "");
+        if (listed === null) {
+          console.error(`[win-fence] the new folders in the home (${hn}) wait for the engine's next start: this user's list of MOSS homes (${mossHomesRegistryPath(fence.home)}) can't be read, so none of them can be told from another MOSS's home`);
+          homeNote = `${hn} ${homes.length === 1 ? "is" : "are"} new in your home and not readable to commands until MOSS starts again: MOSS's list of its homes on this computer can't be read, so it can't tell ${homes.length === 1 ? "it" : "them"} from another MOSS's home`;
+        } else {
+          console.error(`[win-fence] the new folders in the home (${hn}) are, or hold, a MOSS home: not made readable to sandboxed commands until the engine's next start`);
+          homeNote = `${hn} ${homes.length === 1 ? "is" : "are"} new in your home and ${homes.length === 1 ? "is, or holds," : "are, or hold,"} another MOSS's home: not readable to commands until MOSS starts again`;
+        }
+      }
+      // Layer 3 again for every folder at the home's top a refresh of this engine granted: a home that appears in one later (copied
+      // or restored into it) gets the denies a full grant would carry for it, by name, stamped for every command running or bound
+      // now (`stampRunningFor`) and for every command from now on, and excluded by the next full grant. RESIDUAL: a command already
+      // running while such a home is being copied in can read what layer 1 doesn't cover until this engine's next look.
+      for (const [k, top] of guardOff ? [] : [...state.granted]) {
+        const inner = await mossHomeIn(top, deps.childrenFs, { failClosed: false });
+        if (inner === null) continue;
+        state.granted.delete(k);
+        const denies = mossHomeReadDenies(inner);
+        let set = homeReadDenies.get(grantKey);
+        if (set === undefined) { set = new Set(); homeReadDenies.set(grantKey, set); }
+        for (const d of denies) set.add(d);
+        const stamped = await stampRunningFor([inner], denies);
+        console.error(`[win-fence] ${inner}: a MOSS home inside a folder made readable earlier: its secret items denied to every command from now on${stamped ? "" : " (a running command couldn't be stamped for)"}`);
+      }
+      if (fresh.length === 0) return { listMs, stampMs: 0, note: homeNote };
       const named = fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? ", …" : "");
       const refreshAt = Date.now();
       const failed = (why: string): NewFoldersLook => {
@@ -1373,6 +1428,7 @@ export function winFencedSpawner(o: {
         return failed(`srt-win exit ${r.code}, ${Date.now() - refreshAt} ms${why === "" ? "" : `: ${why}`}`);
       }
       state.watch.settled(fresh);
+      for (const f of fresh) if (fold(win32.dirname(f)) === fold(fence.home)) state.granted.set(fold(f), f);
       try {
         const out = JSON.parse(r.stdout.trim().split(/\r?\n/).pop() ?? "{}") as { containers?: number; granted?: number; files?: number; not_owned?: unknown; plan_ms?: number; stamp_ms?: number; tree_walks?: number };
         // The windows-fence workflow's measurement (MOSS_WIN_FENCE_TIMING=1): what was refreshed, and srt-win's own times.
@@ -2022,9 +2078,10 @@ export function winFencedSpawner(o: {
           // didn't read are denied whole (`existingDeniesOf`). And rule 3c's stray roots, by name.
           // Rule 8d: registered BEFORE its denies are drawn from the disk, so a folder made after that draw and granted by
           // another command's refresh gets this command's denies stamped first (`stampRunningFor`).
-          running = { denyRead: plan.denyRead, ...(deps.lateWalk !== undefined ? { walk: deps.lateWalk } : {}), lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null, lease.usedGen) };
+          const readDenies = [...plan.denyRead, ...(homeReadDenies.get(grantKey) ?? [])];
+          running = { denyRead: readDenies, ...(deps.lateWalk !== undefined ? { walk: deps.lateWalk } : {}), lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null, lease.usedGen) };
           releaseReads = holdReadsForRefresh(running);
-          const readWalk = existingDeniesOf(plan.denyRead);
+          const readWalk = existingDeniesOf(readDenies);
           const denyRead = await perExecReadDenies(uniq([...readWalk.paths, ...stray.filter((x) => existsSync(x))]));
           // A root its caller checks by identity (`identityChecked`) is stamped with exactly what the caller recorded.
           const split = checkedRootSplit(plan.denyWrite, roots, o.identityChecked);
