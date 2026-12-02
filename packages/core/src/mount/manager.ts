@@ -592,6 +592,16 @@ export class MountManager implements SessionMounts {
     }
     // The three folders' identities, read right after they were made or checked (the helper and the launcher mount by
     // handle and refuse any folder that isn't one of these: `--expect`).
+    // WHAT A dev:ino PROVES: "a folder with that number on that device", not "the very folder made here". ext4 hands a
+    // freed inode number straight to the next folder made, so a `home` removed and made again can carry the same numbers
+    // (APFS doesn't reuse them). The rest is carried elsewhere (protocol `mount.ts`, THE MOUNT POINT): the helper walks
+    // every component with no link followed and checks the owner; on Linux the mount lives in the command's own namespace;
+    // every caller's profile denies writes to `<scratch>/home` and its points, so nothing sandboxed can remove and remake
+    // them; and `#moved`'s check before each command catches a rename (a renamed folder keeps its number, so whatever
+    // stands in its place has another). A same-number folder can only follow a REMOVED one (its number freed): no live
+    // mount sits behind it to be redirected, and the mount lands exactly at the path the engine made, onto a plain folder
+    // of the person's own, which is all the mount needs. So birth time (statx btime) is not added: it would refuse
+    // nothing that matters, and not every Linux file system reports it.
     if (fs.identity === undefined) return { point };
     try {
       // `above`: the scratch folder's and `home`'s only (the point is a live mount, never touched).
