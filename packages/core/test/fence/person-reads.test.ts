@@ -3,11 +3,14 @@
 // (`ruleSandboxPathsFor`): a row compares with it, so the two can't drift.
 import { describe, expect, test } from "bun:test";
 import { ruleSandboxPathsFor } from "@waifucave/clover-agent-runtime/sandbox";
-import { PERSON_READ_RULES_MAX, personReadRefusal, personReadRules } from "../../src/fence/person-reads";
+import { mkdirSync, mkdtempSync, linkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PERSON_READ_RULES_MAX, personReadDenied, personReadRefusal, personReadRules } from "../../src/fence/person-reads";
 
 const HOME = "/Users/pat";
 const SDK = "/Users/pat/.moss/sdk";
-const rules = (user: string[], over: { managed?: string[]; os?: "linux" | "macos" } = {}) => personReadRules({ user, userHome: HOME, sdkHome: SDK, ...over });
+const rules = (user: string[], over: { managed?: string[]; os?: "linux" | "macos" | "windows" } = {}) => personReadRules({ user, userHome: HOME, sdkHome: SDK, ...over });
 
 describe("which rules count", () => {
   test("only Read deny entries of the list: Skill, Bash, Edit and WebFetch toggles are none of its business and never said as unheld", () => {
@@ -88,7 +91,7 @@ describe("what can't be held is said", () => {
     const many = Array.from({ length: PERSON_READ_RULES_MAX + 2 }, (_, i) => `Read(~/f${i}/**)`);
     const r = rules(many);
     expect(r.held).toHaveLength(PERSON_READ_RULES_MAX);
-    expect(r.unmapped.map((u) => u.why)).toEqual(["too-many", "too-many"]);
+    expect(r.unmapped.map((u) => u.why)).toEqual(["too-many"]);
     expect(rules([`Read(~/${"a".repeat(3_000)})`]).unmapped[0]!.why).toBe("too-long");
   });
 
@@ -102,4 +105,78 @@ test("a refusal is plain words naming the person's rule, never JSON", () => {
   const said = personReadRefusal("Read", "~/.ssh/id_ed25519", "Read(~/.ssh/**)");
   expect(said).toBe("Read was not run: ~/.ssh/id_ed25519 is ruled out by a read rule the person set (Read(~/.ssh/**)), which bots follow too. Don't look for another way to it: if it matters, tell them it was refused by their rule.");
   expect(said.startsWith("{")).toBe(false);
+});
+
+describe("the forms that name nothing, and the Windows commands", () => {
+  test("`~user/x`, `$HOME/x`, `${HOME}/x` and `%USERPROFILE%` name no place: said, never stored as a pattern that matches nothing", () => {
+    const r = rules(["Read(~bob/x)", "Read($HOME/.ssh/**)", "Read(${HOME}/a)", "Read(%USERPROFILE%/a)", "Read(~/ok/**)"]);
+    expect(r.held.map((h) => h.rule)).toEqual(["Read(~/ok/**)"]);
+    expect(r.unmapped.map((u) => u.why)).toEqual(["user-form", "user-form", "user-form", "user-form"]);
+    expect(r.unmapped[0]!.say).toContain("Read(~bob/x)");
+    expect(r.unmapped[0]!.say).toContain("~/");
+  });
+
+  test("on Windows the engine says once that the rules hold for the file tools and not yet for commands; nowhere else", () => {
+    const w = rules(["Read(~/a/**)", "Read(~/b/**)"], { os: "windows" });
+    expect(w.partial.filter((p) => p.why === "windows-commands")).toHaveLength(1);
+    expect(w.partial[0]!.say).toBe("On Windows your read rules hold for a bot's file tools, not yet for its commands.");
+    expect(rules(["Read(~/a/**)"], { os: "macos" }).partial.some((p) => p.why === "windows-commands")).toBe(false);
+    expect(rules([], { os: "windows" }).partial).toEqual([]);
+  });
+
+  test("five thousand rules past the cap are one sentence, not five thousand", () => {
+    const r = rules(Array.from({ length: PERSON_READ_RULES_MAX + 4_000 }, (_, i) => `Read(~/f${i}/**)`));
+    expect(r.held).toHaveLength(PERSON_READ_RULES_MAX);
+    expect(r.unmapped).toHaveLength(1);
+    expect(r.unmapped[0]!.say).toContain("and 3999 more rules");
+  });
+});
+
+describe("personReadDenied: the one judge over a real path", () => {
+  const dirs: string[] = [];
+  const world = () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "br-judge-")));
+    dirs.push(home);
+    for (const [rel, text] of [["notes/diary.txt", "s"], ["private/a.txt", "s"], ["open/b.txt", "o"], ["open/.env", "s"], ["open/key.pem", "s"]] as const) {
+      mkdirSync(join(home, rel, ".."), { recursive: true });
+      writeFileSync(join(home, rel), text);
+    }
+    return home;
+  };
+  const judge = (home: string, user: string[], path: string, os: "macos" | "linux" = "macos") =>
+    personReadDenied(path, personReadRules({ user, userHome: home, sdkHome: join(home, "sdk"), os }), { userHome: home, os });
+  const done = () => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); };
+
+  test("a literal place by its path, inside it, by a link to it, by `..`; a pattern by name in any folder and any case on macOS; the rest reads", () => {
+    const home = world();
+    try {
+      symlinkSync(join(home, "notes"), join(home, "open", "linknotes"));
+      const user = ["Read(~/notes/**)", "Read(~/private/a.txt)", "Read(**/.env)", "Read(*.pem)"];
+      for (const p of [join(home, "notes", "diary.txt"), join(home, "notes"), join(home, "private", "a.txt"), join(home, "open", "linknotes", "diary.txt"), join(home, "open", "..", "notes", "diary.txt"), join(home, "open", ".env"), join(home, "open", ".ENV"), join(home, "open", "key.pem"), join(home, "NOTES", "DIARY.TXT"), join(home, "notes", "new-later.txt")]) {
+        expect([p, judge(home, user, p) !== undefined]).toEqual([p, true]);
+      }
+      for (const p of [join(home, "open", "b.txt"), join(home, "open"), home, join(home, "open", ".env.example"), join(home, "private", "other.txt")]) {
+        expect([p, judge(home, user, p)]).toEqual([p, undefined]);
+      }
+    } finally { done(); }
+  });
+
+  test("a hard link to a ruled-out FILE is the same file: refused by identity, whatever its name or folder", () => {
+    const home = world();
+    try {
+      linkSync(join(home, "private", "a.txt"), join(home, "open", "hard.txt"));
+      expect(judge(home, ["Read(~/private/a.txt)"], join(home, "open", "hard.txt"))).toBe("Read(~/private/a.txt)");
+      // A hard link into a ruled-out FOLDER from outside is a second name outside it: only the file's own rule or its pattern can name it.
+      expect(judge(home, ["Read(~/private/**)"], join(home, "open", "hard.txt"))).toBeUndefined();
+    } finally { done(); }
+  });
+
+  test("no rules, none held with a path, or a bare Read: nothing is judged", () => {
+    const home = world();
+    try {
+      expect(personReadDenied(join(home, "notes", "diary.txt"), undefined, { userHome: home })).toBeUndefined();
+      expect(judge(home, [], join(home, "notes", "diary.txt"))).toBeUndefined();
+      expect(judge(home, ["Read"], join(home, "notes", "diary.txt"))).toBeUndefined();
+    } finally { done(); }
+  });
 });

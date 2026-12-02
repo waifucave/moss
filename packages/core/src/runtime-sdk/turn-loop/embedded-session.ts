@@ -31,8 +31,9 @@ export interface EmbeddedSessionDeps {
   processHolder?: string;
   /** The read rules the person wrote, as they bind every session of the bot side (`fence/person-reads.ts`), read when a
    *  session opens. They go to the runtime as its managed tier, so they are the person's, never MOSS's own deny: nothing
-   *  MOSS allows (a mount point, a scratch folder, a per-command answer) re-opens a place inside one. One that throws
-   *  fails the open (never "no rules"). */
+   *  MOSS allows (a mount point, a scratch folder, a per-command answer) re-opens a place inside one. A reader that throws
+   *  fails the open; `livePersonReads` never does: a file that can't be read keeps the last good rules, and with none says
+   *  so (`PersonReadRules.unreadable`), never "no rules" in silence. */
   readRules?(): PersonReadRules | undefined;
 }
 

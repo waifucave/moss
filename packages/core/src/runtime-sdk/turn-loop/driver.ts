@@ -260,7 +260,9 @@ export interface BotDriverDeps {
   processHolder?: string;
   /** The read rules the person wrote (`fence/person-reads.ts`), as they bind this session now: read at each turn's
    *  start, like the sandbox. They reach the runtime as the person's own (its managed tier), so a rule of theirs is
-   *  never one MOSS can re-open, and a change reopens the runtime. One that can't be read fails the turn (never "none"). */
+   *  never one MOSS can re-open, and a change reopens the runtime. A reader that throws fails the turn; `livePersonReads` never does: a settings file that
+   *  can't be read keeps the last good rules, and with none says so (`PersonReadRules.unreadable`: the person is told and
+   *  the prompt says the rules are not followed), never "no rules" in silence. */
   readRules?(): PersonReadRules | undefined;
   /** Test seam: the agent SDK's `query`. */
   query?: typeof sdkQuery;
@@ -1566,7 +1568,7 @@ export class BotSessionDriver implements SessionDriver {
       kind: ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(),
       ...(this.#d.computers === undefined ? {} : { computers: this.#d.computers() }),
       ...(this.#d.mounts?.canMount() ? { mounted: true } : {}),
-      ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRules: person.held.map((h) => h.rule) }),
+      ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,
     });
     this.#builtMcp = mcpFingerprint(promptServers);

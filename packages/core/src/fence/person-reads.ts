@@ -132,12 +132,14 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
   const seen = new Set<string>();
   const say = (rule: string, why: PersonReadWhy): void => { unmapped.push({ rule, why, say: SAY[why](rule) }); };
   let count = 0;
+  let over = 0;
+  let overFirst = "";
   for (const raw of [...input.user, ...(input.managed ?? [])]) {
     if (typeof raw !== "string") continue;
     const rule = raw.trim();
     // Not a read rule at all (`Skill(x)`, `Bash(...)`, `Edit(...)`): none of this module's business, and not noise for the person.
     if (rule !== "Read" && !READ_RULE.test(rule)) continue;
-    if (++count > PERSON_READ_RULES_MAX) { say(rule.slice(0, 80), "too-many"); continue; }
+    if (++count > PERSON_READ_RULES_MAX) { over++; if (over === 1) overFirst = rule.slice(0, 80); continue; }
     if (rule.length > PERSON_READ_RULE_MAX_CHARS) { say(`${rule.slice(0, 60)}…`, "too-long"); continue; }
     // `Read` alone turns the file Read tool off. The runtime refuses it with no path; the shell has none to deny.
     if (rule === "Read") { if (!seen.has(rule)) { seen.add(rule); held.push({ rule, held: rule, path: "", pattern: false }); say(rule, "no-path"); } continue; }
@@ -153,6 +155,8 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
     seen.add(spelled.held);
     held.push({ rule, held: spelled.held, path, pattern: splitDenyPathsByGlobShape([path]).regexes.length > 0 });
   }
+  // Every rule past the cap is one sentence, never one each (a file of five thousand rules is not five thousand notices).
+  if (over > 0) unmapped.push({ rule: overFirst, why: "too-many", say: `${overFirst}${over > 1 ? ` and ${over - 1} more rules` : ""} came after the first ${PERSON_READ_RULES_MAX} read rules, which is as many as bots follow, so a bot is not held to ${over > 1 ? "them" : "it"}.` });
   const withPath = held.filter((h) => h.path !== "");
   const denyRead = [...new Set(withPath.map((h) => h.path))];
   const patterns = [...new Set(withPath.filter((h) => h.pattern).map((h) => h.path))];

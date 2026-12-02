@@ -24,13 +24,18 @@ export interface LivePersonReadsOptions {
    *  notice door. Each distinct one is told once while the daemon runs (and again at the next start). */
   tell?: (notice: { kind: string; text: string; where?: { file?: string } }) => void;
   log?: (line: string) => void;
+  /** The system the rules are held on; default this one (tests). */
+  os?: import("@waifucave/moss-protocol").Os;
 }
 
 /** The notice kinds already told in this process. */
 const told = new Set<string>();
 
+/** The rules objects already gone through (an unchanged reading is not hashed again at every open). */
+let toldRules = new WeakSet<PersonReadRules>();
+
 /** Forgets what was told (tests). */
-export function forgetToldReadRules(): void { told.clear(); }
+export function forgetToldReadRules(): void { told.clear(); toldRules = new WeakSet(); }
 
 /** The notice kind and sentence for a settings file that can't be read and has no good copy. */
 export const READ_RULES_UNREADABLE_KIND = "read-rule.unreadable";
@@ -38,16 +43,35 @@ export function readRulesUnreadableSentence(file: string, why: string): string {
   return `Your read rules could not be read (${why}), so bots are not following them until the file is fixed: ${file}`;
 }
 
-/** Tells each rule of `rules` that is not held, or held in part, once. */
+/** The most notices one reading says by name; the rest are one summary (a long file of rules the system can't hold is not a flood). */
+export const READ_RULE_NOTICES_MAX = 10;
+
+/** Tells each rule of `rules` that is not held, or held in part, once (at most `READ_RULE_NOTICES_MAX` by name, then one summary). */
 export function tellUnheldReadRules(rules: PersonReadRules, tell: NonNullable<LivePersonReadsOptions["tell"]>): void {
-  const say = (u: PersonReadUnmapped, kind: "not-held" | "held-in-part"): void => {
-    const id = `read-rule.${kind}.${createHash("sha256").update(`${u.rule}\0${u.why}`).digest("hex").slice(0, 16)}`;
-    if (told.has(id)) return;
+  if (toldRules.has(rules)) return;
+  toldRules.add(rules);
+  const all: { u: PersonReadUnmapped; kind: "not-held" | "held-in-part" }[] = [
+    ...rules.unmapped.map((u) => ({ u, kind: "not-held" as const })),
+    ...rules.partial.map((u) => ({ u, kind: "held-in-part" as const })),
+  ];
+  const idOf = (u: PersonReadUnmapped, kind: string) => `read-rule.${kind}.${createHash("sha256").update(`${u.rule}\0${u.why}`).digest("hex").slice(0, 16)}`;
+  let named = 0;
+  const rest: typeof all = [];
+  for (const x of all) {
+    const id = idOf(x.u, x.kind);
+    if (told.has(id)) continue;
+    if (named >= READ_RULE_NOTICES_MAX) { rest.push(x); continue; }
+    named++;
     told.add(id);
-    tell({ kind: id, text: u.say });
-  };
-  for (const u of rules.unmapped) say(u, "not-held");
-  for (const u of rules.partial) say(u, "held-in-part");
+    tell({ kind: id, text: x.u.say });
+  }
+  if (rest.length > 0) {
+    const id = `read-rule.more.${createHash("sha256").update(rest.map((x) => idOf(x.u, x.kind)).join("\0")).digest("hex").slice(0, 16)}`;
+    if (!told.has(id)) {
+      told.add(id);
+      tell({ kind: id, text: `${rest.length} more of your read rules can't be held fully by bots here (each is a pattern or a form MOSS can't turn into a place, or past the limit); the first ${READ_RULE_NOTICES_MAX} are listed in the notices above.` });
+    }
+  }
 }
 
 /** A reader of the person's read rules, for a bot-side session to take when it opens: the settings file now (an edit
@@ -77,7 +101,7 @@ export function livePersonReads(o: LivePersonReadsOptions): () => PersonReadRule
     const managed = [...(o.managed?.() ?? [])];
     const key = JSON.stringify([rules ?? null, managed]);
     if (cached?.key !== key) {
-      const built = personReadRules({ user: rules ?? [], managed, userHome: o.userHome, sdkHome: sdkHomeFor(o.mossHome) });
+      const built = personReadRules({ user: rules ?? [], managed, userHome: o.userHome, sdkHome: sdkHomeFor(o.mossHome), ...(o.os === undefined ? {} : { os: o.os }) });
       cached = { key, rules: rules === undefined ? { ...built, unreadable: file, signature: `${built.signature}|unreadable` } : built };
     }
     if (o.tell !== undefined) {

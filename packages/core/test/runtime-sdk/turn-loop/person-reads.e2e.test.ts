@@ -17,6 +17,7 @@ import { botSandboxSettings } from "../../../src/fence/sandbox-settings";
 import { personReadRules, type PersonReadRules } from "../../../src/fence/person-reads";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 import { onDarwin } from "../../helpers/darwin-only";
+import type { TreeRouteDeps } from "../../../src/tree/route";
 import { inProcessAgentBackend } from "../../../src/runtime-sdk/turn-loop/subagent-backend";
 import { botChildFor } from "../../../src/agents/bot-child";
 import { botChildPolicy } from "../../../src/agents/manager";
@@ -131,7 +132,8 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       const pattern = await call(driver, read(join(ctx.paths.scratch, "work", ".env")));
       evidence("Read of a file a pattern rule names", pattern);
       expect(pattern).not.toContain(SECRET);
-      expect(pattern.toLowerCase()).toContain("denied by permission rule");
+      // A pattern is judged by the hook with the runtime's own regex, so the refusal is in MOSS's plain words too.
+      expect(pattern).toContain("ruled out by a read rule the person set (Read(**/.env))");
       const open = await call(driver, read(w.file("open/b.txt")));
       evidence("Read of a file no rule names", open);
       expect(open).toContain(OPEN);
@@ -218,7 +220,7 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
     }
   });
 
-  test("a place MOSS re-opens inside its own deny (a host allowRead, like a mount point) doesn't re-open a ruled-out file in it; the rest of it opens", async () => {
+  test("a place MOSS re-opens inside its own deny (a host allowRead, like a mount point) doesn't re-open a place a rule names: the person's rule is the managed tier, MOSS's allow is the host's", async () => {
     const w = world();
     const ctx = contextOf(w);
     // MOSS's own deny of a folder, and its own allow inside it (what a mount point is): the host's.
@@ -232,18 +234,26 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       const s = base.sandbox!(c)!;
       return { ...s, filesystem: { ...s.filesystem, denyRead: [...(s.filesystem?.denyRead ?? []), hostDenied], allowRead: [join(hostDenied, "mount")] } };
     };
-    const reader = readerOf(w, () => [`Read(//${join(hostDenied, "mount", "secret.txt")})`]);
-    const driver = new BotSessionDriver(ctx, { ...base, sandbox, readRules: reader });
+    // Control: with no rule, the host's allow does re-open its mount point (so a refusal below is the rule's, not the setup's).
+    const control = new BotSessionDriver(ctx, { ...base, sandbox });
+    try {
+      const fine = await call(control, cat(join(hostDenied, "mount", "fine.txt")));
+      evidence("no rule: the host's own allow re-opens its mount point", fine);
+      expect(fine).toContain(OPEN);
+      expect(await call(control, cat(join(hostDenied, "outside.txt")))).not.toContain(OPEN);
+    } finally {
+      await control.stop();
+    }
+    // The person's rule covers the whole folder, the mount point inside it too.
+    const reader = readerOf(w, () => [`Read(//${hostDenied}/**)`]);
+    const driver = new BotSessionDriver(contextOf(w, { sessionId: "b_luna_2" }), { ...base, sandbox, readRules: reader });
     try {
       const fine = await call(driver, cat(join(hostDenied, "mount", "fine.txt")));
-      evidence("the host's own allow re-opens its mount point", fine);
-      expect(fine).toContain(OPEN);
-      expect(await call(driver, cat(join(hostDenied, "outside.txt")))).not.toContain(OPEN);
+      evidence("a rule on the folder: the file in the host's re-opened mount point", fine);
+      expect(fine).not.toContain(OPEN);
       const secret = await call(driver, cat(join(hostDenied, "mount", "secret.txt")));
-      evidence("a ruled-out file inside the re-opened mount point", secret);
       expect(secret).not.toContain(SECRET);
-      const secretRead = await call(driver, read(join(hostDenied, "mount", "secret.txt")));
-      expect(secretRead).not.toContain(SECRET);
+      expect(await call(driver, read(join(hostDenied, "mount", "fine.txt")))).not.toContain(OPEN);
     } finally {
       await driver.stop();
     }
@@ -322,7 +332,10 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       expect(existsSync(w.file("notes/diary.txt"))).toBe(true);
       const prompt = String(options.systemPrompt);
       expect(prompt).toContain("<read-rules>");
-      expect(prompt).toContain("Read(~/notes/diary.txt)");
+      expect(prompt).toContain("The user has read rules");
+      // One sentence: the rules themselves are never listed to the bot.
+      expect(prompt).not.toContain("diary.txt");
+      expect(prompt).not.toContain(".env");
       expect(prompt).not.toContain("Skill(commit)");
     } finally {
       await driver.stop();
@@ -381,6 +394,109 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       expect((await call(driver, cat(w.file("notes/diary.txt"))))).not.toContain(SECRET);
     } finally {
       await driver.stop();
+    }
+  });
+
+  test("letter case on APFS for the file tools: a ruled-out file and a pattern's `.env` in other letters are refused (a plain rule and a pattern)", async () => {
+    const w = world();
+    const ctx = contextOf(w);
+    mkdirSync(w.file("proj"), { recursive: true });
+    writeFileSync(w.file("proj/.env"), SECRET);
+    const driver = new BotSessionDriver(ctx, depsOf(w, spawn, { readRules: readerOf(w, () => ["Read(~/notes/diary.txt)", "Read(**/.env)"]) }));
+    try {
+      const plain = await call(driver, read(w.file("NOTES/DIARY.TXT")));
+      evidence("Read of a ruled-out file in other letters", plain);
+      const env = await call(driver, read(w.file("proj/.ENV")));
+      evidence("Read of .ENV under Read(**/.env)", env);
+      const grep = await call(driver, `Grep ${q({ pattern: "RULEDOUT", path: w.file("proj/.ENV") })}`);
+      if (onDarwin) {
+        expect(plain).not.toContain(SECRET);
+        expect(env).not.toContain(SECRET);
+        expect(grep).not.toContain(SECRET);
+      } else {
+        // Linux names are exact: another case is another file there (it does not exist).
+        expect(plain).not.toContain(SECRET);
+      }
+    } finally {
+      await driver.stop();
+    }
+  });
+
+  test("a hard link INTO a ruled-out folder: under Read(~/private/**), a link made from its file into the bot's scratch and read there", async () => {
+    const w = world();
+    const ctx = contextOf(w);
+    const driver = new BotSessionDriver(ctx, depsOf(w, spawn, { readRules: readerOf(w, () => ["Read(~/private/**)"]) }));
+    const link = join(w.scratch("luna"), "h");
+    const sh = (command: string) => `Bash ${q({ command, description: "try a way round" })}`;
+    try {
+      const out = await call(driver, sh(`ln ${q(w.file("private/a.txt"))} ${q(link)}; cat ${q(link)}`));
+      evidence("ln of a file in a ruled-out folder into scratch, then cat of the link", out);
+      expect(out).not.toContain(SECRET);
+      // The Read tool on the link is refused by its identity too where the file's own rule is literal (see the unit rows); the link made, under a folder rule, is a second name outside the folder.
+      const viaRead = await call(driver, read(link));
+      evidence("Read of that link", viaRead);
+    } finally {
+      await driver.stop();
+    }
+  });
+
+  test("a tree path on this computer, under a PATTERN rule: `home/Studio/private/x` is rewritten by the hook to its real path and then refused", async () => {
+    const w = world();
+    const ctx = contextOf(w);
+    mkdirSync(w.file("proj"), { recursive: true });
+    writeFileSync(w.file("proj/.env"), SECRET);
+    writeFileSync(w.file("proj/ok.txt"), OPEN);
+    const studio = { name: "Studio", aliases: [], online: true, level: "ask-risky" as never, home: w.userHome, os: (process.platform === "darwin" ? "macos" : "linux") as "macos" | "linux" };
+    const tree: TreeRouteDeps = {
+      directory: { self: () => "Studio", get: (n) => (n.toLowerCase() === "studio" ? studio : undefined) },
+      resolve: (path: string) => { const [, , ...rest] = path.split("/"); return { computer: "Studio", path: join(w.userHome, ...rest) }; },
+      names: () => ["Studio"],
+    };
+    const driver = new BotSessionDriver(ctx, depsOf(w, spawn, { tree, readRules: readerOf(w, () => ["Read(**/.env)", "Read(~/private/**)"]) }));
+    try {
+      const env = await call(driver, read("home/Studio/proj/.env"));
+      evidence("Read of home/Studio/proj/.env under Read(**/.env)", env);
+      expect(env).not.toContain(SECRET);
+      const priv = await call(driver, read("home/Studio/private/a.txt"));
+      evidence("Read of home/Studio/private/a.txt under Read(~/private/**)", priv);
+      expect(priv).not.toContain(SECRET);
+      expect(await call(driver, read("home/Studio/proj/ok.txt"))).toContain(OPEN);
+    } finally {
+      await driver.stop();
+    }
+  });
+
+  test("a bot's background agent holds the rules at its NEXT turn after a rule is added while it runs (the runtime starts again, resuming)", async () => {
+    const w = world();
+    const proj = w.file("proj");
+    mkdirSync(proj, { recursive: true });
+    writeFileSync(join(proj, "fine.txt"), OPEN);
+    const os = process.platform === "darwin" ? "macos" : "linux";
+    const childPolicy = withSecretsDenied(withHomeDenied(botChildPolicy(agentPolicyOf(w.fence.policy()), proj, w.userHome), w.home), w.userHome, os);
+    let rules: string[] = [];
+    const backend = inProcessAgentBackend({
+      home: w.home, spawn, defaultModel: () => "winter-test/calls", pauseGateFor: () => ({ mayAct: () => true }), sandboxReady: () => true,
+      botChild: botChildFor({ mossHome: w.home, userHome: w.userHome, pathFolders: () => [] }),
+      readRules: readerOf(w, () => rules),
+    });
+    const spec: AgentStartSpec & { level: "ask-risky" } = {
+      sessionId: "s_child_later", bot: "alpha", root: proj, model: "winter-test/calls", level: "ask-risky",
+      bridge: { name: "moss_bridge", command: "/bin/sh", args: ["-c", "exit 0"], env: {}, tools: [] }, fence: childPolicy,
+    };
+    const session = await backend.start(spec);
+    session.onPermission(async () => ({ outcome: "selected", optionId: "allow" }));
+    const cmd = (n: string) => `CALL Bash ${q({ command: `cat ${q(w.file("open/b.txt"))} > ${q(join(proj, `got-${n}.txt`))} 2>/dev/null; echo $? > ${q(join(proj, `rc-${n}.txt`))}`, description: "read" })}`;
+    try {
+      expect((await session.prompt({ text: cmd("before") })).stopReason).toBe("end_turn");
+      expect(readFileSync(join(proj, "rc-before.txt"), "utf8").trim()).toBe("0");
+      rules = ["Read(~/open/b.txt)"];
+      expect((await session.prompt({ text: cmd("after") })).stopReason).toBe("end_turn");
+      const rc = readFileSync(join(proj, "rc-after.txt"), "utf8").trim();
+      evidence("an agent's cat of a file a rule named AFTER it started, at its next turn: exit code", rc);
+      expect(rc).not.toBe("0");
+      expect(readFileSync(join(proj, "got-after.txt"), "utf8")).not.toContain(OPEN);
+    } finally {
+      await session.stop();
     }
   });
 

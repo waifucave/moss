@@ -58,7 +58,8 @@ export interface HarnessPromptInput {
    *  `MountManager.canMount`): one computer's state never changes the prompt (a change would reopen the runtime). */
   mounted?: boolean;
   /** The read rules the person wrote, as they wrote them (`Read(~/.ssh/**)`), which the session is held to. */
-  readRules?: readonly string[];
+  /** The person has read rules that bind this session (never listed in the prompt). */
+  readRulesHeld?: boolean;
   /** The person's read rules could not be read (no good copy): the prompt says they are not followed. */
   readRulesUnreadable?: boolean;
 }
@@ -179,27 +180,21 @@ const SAFETY = [
   "</safety>",
 ].join("\n");
 
-/** The most read rules the prompt lists; the rest are counted. */
-export const READ_RULES_LISTED = 40;
-
-/** The person's read rules, so a refusal at one is understood as theirs and not worked around. */
-export function readRulesBlock(rules: readonly string[], unreadable?: boolean): string {
-  if (unreadable === true) {
-    return [
+/** The person's read rules, said in one sentence (never listed), so a refusal at one is understood as theirs. */
+export function readRulesBlock(unreadable?: boolean): string {
+  // The rules themselves are never listed: that list is exactly what the person keeps private, and the refusal names the
+  // rule when it happens.
+  return unreadable === true
+    ? [
       "<read-rules>",
-      "The user's read rules (the permission rules in their settings file) could not be read, so they are not being followed right now, by you or by anything you start, until the file is fixed. The user has been told. If what they ask might touch a place they would have ruled out, say so and ask first.",
+      "The user's read rules could not be read, so they are not being followed right now, by you or by anything you start, until the file is fixed (the user has been told): if what they ask might touch a place they would have ruled out, say so and ask first.",
+      "</read-rules>",
+    ].join("\n")
+    : [
+      "<read-rules>",
+      "The user has read rules that hold for you and for anything you start: a read they refuse is their rule, not a fault, so carry on with what is open and mention it only if it matters.",
       "</read-rules>",
     ].join("\n");
-  }
-  const shown = rules.slice(0, READ_RULES_LISTED).map((r) => `- ${defuseTags(r).replace(/\s+/g, " ").slice(0, 200)}`);
-  return [
-    "<read-rules>",
-    "The user wrote these read rules, and they hold for you as they do for the user's own coding agents. A file tool or a command that touches a place they name is refused: the refusal says \"denied by permission rule\", \"not permitted\", or the place looks missing or empty.",
-    ...shown,
-    ...(rules.length > shown.length ? [`(and ${rules.length - shown.length} more)`] : []),
-    "Never look for another way to a place a rule names (a copy, a link, another tool). Say it was refused by the user's rule, only if it matters to what they asked, and carry on with what is open.",
-    "</read-rules>",
-  ].join("\n");
 }
 
 /** Where a bot's memory is in its folder tree (the owner's decision, November 6). */
@@ -234,7 +229,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
     whoBlock(i),
     HOW_YOU_WORK,
     SAFETY,
-    ...(i.readRulesUnreadable === true ? [readRulesBlock([], true)] : i.readRules !== undefined && i.readRules.length > 0 ? [readRulesBlock(i.readRules)] : []),
+    ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock()] : []),
     "<bot-instructions>",
     instructions.length > 0 ? instructions : "(none)",
     "</bot-instructions>",

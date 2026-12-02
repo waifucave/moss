@@ -189,6 +189,9 @@ class InProcessSession implements AgentSession {
   #query: Query | undefined;
   #queue: HostPromptQueue | undefined;
   #abort = new AbortController();
+  /** Which launch of the runtime this is (a reopen for a changed rule makes a new one), and the read rules it holds. */
+  #gen = 0;
+  #rulesSignature: string | undefined;
   #permission: ((ask: AgentPermissionAsk) => Promise<AgentPermissionAnswer>) | undefined;
   readonly #listeners = new Set<(e: AgentEvent) => void>();
   #progressAt = Date.now();
@@ -403,6 +406,13 @@ class InProcessSession implements AgentSession {
     if (spec.reattach !== undefined) {
       try { await mossSessions(deps.home).getSessionInfo(spec.reattach.agentSessionId); resume = true; } catch { resume = false; }
     }
+    await this.#launch(resume ? spec.reattach!.agentSessionId : undefined);
+  }
+
+  /** Starts the runtime: fresh, or resuming `resumeId`. A reopen (the person's read rules changed) is this again, resuming. */
+  async #launch(resumeId: string | undefined): Promise<void> {
+    const { spec, deps } = this;
+    const resume = resumeId !== undefined;
     const model = spec.model ?? deps.defaultModel();
     // No model asked for and no default model (a fresh home before a provider is added): refused with the plain sentence.
     if (model === "") throw new ContractError("refused", noDefaultModelReason());
@@ -412,8 +422,9 @@ class InProcessSession implements AgentSession {
     const fence = spec.fence;
     // The person's read rules, read once for this open: the runtime holds them (its managed tier, in `base`) and the prompt says so.
     const person = deps.readRules?.();
+    this.#rulesSignature = person?.signature;
     const base = embeddedSessionOptions({ ...deps, readRules: () => person }, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
-    const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock([], true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock(person.held.map((h) => h.rule))}`;
+    const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock(true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock()}`;
     const options: Options = {
       ...base,
       systemPrompt: `${spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`}${rulesBlock}`,
@@ -439,21 +450,24 @@ class InProcessSession implements AgentSession {
       notificationPreamble: TASK_NOTIFICATION_FRAME,
       // The file tools too: `//` anchors a rule at the filesystem root (mode-options.ts).
       ...(privateFolders.length === 0 ? {} : { permissions: { deny: privateFolders.flatMap((p) => ["Read", "Edit", "Write", "Glob", "Grep"].flatMap((t) => [`${t}(/${p})`, `${t}(/${p}/**)`])) } }),
-      ...(resume ? { resume: spec.reattach!.agentSessionId } : { sessionId: this.agentSessionId }),
+      ...(resume ? { resume: resumeId } : { sessionId: this.agentSessionId }),
     };
     await fillProvider(deps, options);
     this.#queue = queue;
+    const gen = ++this.#gen;
     this.#query = (deps.query ?? sdkQuery)({ prompt: queue, options });
-    this.#pump = this.#run(this.#query);
+    this.#pump = this.#run(this.#query, gen);
     this.#state = "ready";
   }
 
-  async #run(q: Query): Promise<void> {
+  async #run(q: Query, gen: number): Promise<void> {
     try {
-      for await (const raw of q) this.#accept(raw as Record<string, unknown>);
+      for await (const raw of q) { if (gen === this.#gen) this.#accept(raw as Record<string, unknown>); }
     } catch (err) {
-      this.deps.log?.(`in-process agent ${this.agentSessionId}: the runtime ended: ${err instanceof Error ? err.message : String(err)}`);
+      if (gen === this.#gen) this.deps.log?.(`in-process agent ${this.agentSessionId}: the runtime ended: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
+      // A runtime a reopen replaced ends without touching the session's state.
+      if (gen !== this.#gen) return;
       const t = this.#turn;
       this.#turn = undefined;
       t?.resolve({ stopReason: this.#state === "cancelling" ? "cancelled" : "error", text: t.text, usage: t.usage });
@@ -562,6 +576,31 @@ class InProcessSession implements AgentSession {
   prompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
     if (this.#queue === undefined || this.#queue.closed || this.#state === "stopped" || this.#state === "failed") return Promise.resolve({ stopReason: "error", text: "the agent has stopped" });
     if (this.#turn !== undefined) return Promise.resolve({ stopReason: "error", text: "a turn is running" });
+    // The person's read rules changed since this runtime started: it holds the rules it started with, so it is started
+    // again (resuming this session) before this turn, which is the next one after the change.
+    const now = this.deps.readRules?.()?.signature;
+    if (now !== this.#rulesSignature) return this.#reopenThenPrompt(input);
+    return this.#send(input);
+  }
+
+  async #reopenThenPrompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
+    this.#state = "prompting";
+    try {
+      const old = this.#pump;
+      const oldQueue = this.#queue;
+      ++this.#gen; // the old runtime's end is no longer this session's
+      if (oldQueue !== undefined && !oldQueue.closed) oldQueue.close();
+      await Promise.race([old ?? Promise.resolve(), new Promise<void>((r) => setTimeout(r, AGENT_CANCEL_WAIT_MS))]);
+      await this.#launch(this.agentSessionId);
+    } catch (err) {
+      this.deps.log?.(`in-process agent ${this.agentSessionId}: starting again for the person's changed read rules failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.#state = "failed";
+      return { stopReason: "error", text: "the agent could not start again for the person's changed read rules" };
+    }
+    return this.#send(input);
+  }
+
+  #send(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
     this.#state = "prompting";
     return new Promise<AgentTurnEnd>((resolve) => {
       this.#turn = { resolve, text: "", usage: { inputTokens: 0, outputTokens: 0 } };
