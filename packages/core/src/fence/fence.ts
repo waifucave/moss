@@ -25,6 +25,7 @@ import {
 import { canonicalPath, linksOnTheWay, TooManyLinks } from "./canonical";
 import { components, foldPath, nonAsciiAlias } from "./fold";
 import { mountHomeDenies } from "./mount-homes";
+import { engineRecordsDir } from "../mount/engine-records";
 import { instructionsReach } from "../bots/made-by";
 import { otherInstallReadDenied, otherInstallReadPatterns } from "../other-installs";
 import { botFolders, fenceLayout, globalHooksPathDirs, loginStartPaths, pendingFenced, type LaidOutKind } from "./layout";
@@ -550,8 +551,10 @@ export class MossFence implements Fence {
       // `ownFoldersOf`), and every `node_modules` above a folder plugin code loads from.
       // A bot writes every bot's memory (the owner's amendment): no memory pattern in its write list either.
       // Every scratch folder's `home/`, where the other computers' live folders are (lane XC, `fence/mount-homes.ts`):
-      // written by the engine alone, for every runner, a bot's own Bash included.
-      denyWrite: [...set.map((i) => i.path), ...(isBotCaller(ctx) ? [] : [patterns[0]!]), `${this.#mossHome}/bots`, this.#mossHome, ...this.#pluginLoadDenies(), ...mountHomeDenies(this.#mossHome, this.os)],
+      // written by the engine alone, for every runner, a bot's own Bash included; this MOSS home's, the two profiles'
+      // default homes' and every home an engine recorded since boot (another install's bots write the user's home too).
+      // And the engines' start records (mount/engine-records.ts), which the hard guard reads.
+      denyWrite: [...set.map((i) => i.path), ...(isBotCaller(ctx) ? [] : [patterns[0]!]), `${this.#mossHome}/bots`, this.#mossHome, ...this.#pluginLoadDenies(), ...mountHomeDenies(this.#mossHome, this.os), engineRecordsDir()],
       // A bot's own conversation and side threads have open access to the home (the owner's ruling of November 9):
       // no memory or sessions-runtime pattern in their read list (the bot driver's state is a transcript id, no
       // secret), and what they still can't read named one by one (`BOT_READ_DENIED`),

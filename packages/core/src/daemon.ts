@@ -1,6 +1,8 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
 import { engineMounts, thisComputerMountSupport } from "./mount/engine-mounts";
+import { currentBootId, EngineRecords, engineRecordsDir } from "./mount/engine-records";
+import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
 import { homeEraseMethods } from "./deletion/erase-rpc";
 import { dropMossOsItems, ensureHomeMarker, eraseHome, takeEraseSignalAtStart, writeEraseResult, writeEraseSignal } from "./deletion/erase-home";
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./registry/read-only-tools";
@@ -26,7 +28,7 @@ import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
 import { randomBytes } from "node:crypto";
 import { bootstrapMossDir, resolveMossHome, isDefaultMossHome } from "./moss-dir";
-import { assertNotOtherInstallHome } from "./other-installs";
+import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
 import { installMossProcessIdentity } from "./runtime-sdk/process-identity";
 import { acquireLock, type Lock } from "./lock";
 import { keychainService, resolveMossProfile } from "./profile";
@@ -968,8 +970,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // whole staged copy is swapped in (a swap a start cut short is finished), one cut short is removed (the offer comes
   // again). The offer itself is raised once the broker is up (below, after the parts).
   if (homeWasNew) markFresh(home, Date.now());
+  let swappedIn = false;
   try {
     if (applyStagedCopy(home, { log: (line) => console.error(line) }).kind === "swapped") {
+      swappedIn = true;
       dirs = bootstrapMossDir(home);
       ensureHomeMarker(home);
     }
@@ -977,6 +981,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     lock.release();
     throw err;
   }
+  // Lane XC: the MOSS engines that ran on this account since this computer started, read BEFORE this start is recorded
+  // (written at every start): a home this start's own `mkdir` made, with no engine on its path since boot, is fresh (no
+  // restart wait for its live folders); the other homes' engines are denied this one's live folders and must deny ours
+  // (mount/engine-mounts.ts's hard guard, mount/engine-records.ts).
+  const engineRecords = new EngineRecords({ dir: engineRecordsDir(), boot: currentBootId(hostOs()), ...(process.getuid ? { uid: process.getuid() } : {}) });
+  const realMossHome = realPathOf(home);
+  const mountHomeFresh = dirs.createdHome === true && !swappedIn && !engineRecords.ranSinceBoot(realMossHome);
+  setOtherMossHomes((engineRecords.thisBoot() ?? []).map((r) => r.home).filter((h) => h !== realMossHome));
+  try { engineRecords.note(realMossHome, deniedMossHomes(realMossHome).map((h) => realPathOf(h))); } catch (err) { console.error(`[mounts] this start isn't recorded: ${err instanceof Error ? err.message : String(err)}`); }
 
   // A3: legacy top-level files an earlier Migration B copied but nothing reads (`mcp.json`,
   // `tools.json`, …). One line when any exist — never touched, only named (`moss doctor` repeats it).
@@ -5047,6 +5060,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // made or told and the prompt keeps the cp/mv form; the manager already follows the registry.
         const mounts = node === undefined ? undefined : engineMounts({
           os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: () => thisComputerMountSupport(hostOs()),
+          fresh: mountHomeFresh, records: engineRecords,
+          // Told to the person where they see it (the engine notices), once: why their other computers' folders wait.
+          tellPerson: (text) => void engineNotices.add({ kind: "mount-restart", text }),
           ...(process.getuid ? { uid: process.getuid() } : {}), log: (line) => console.error(`[mounts] ${line}`),
         }).manager;
         return botDriverFactory({

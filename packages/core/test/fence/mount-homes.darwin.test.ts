@@ -14,6 +14,7 @@ import { macFenceProfile } from "../../src/fence/macos-profile";
 import { callerPlaces } from "../../src/fence/per-caller";
 import { sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { darwinDescribe } from "../helpers/darwin-only";
+import { setOtherMossHomes } from "../../src/fence/mount-homes";
 
 
 const BOT = { sessionId: "s1", memoryOf: "luna" };
@@ -78,5 +79,23 @@ darwinDescribe("each scratch's home/ under real Seatbelt", () => {
     expect(run(profile, 'printf x > "$1"', join(moss, "scratch", "nova", "home", "new.txt")).status).not.toBe(0);
     expect(run(profile, 'cat "$1"', join(moss, "scratch", "nova", "home", "theirs.txt")).stdout).not.toContain("nova");
     expect(existsSync(join(moss, "scratch", "nova", "home", "new.txt"))).toBe(false);
+  });
+
+  test("another MOSS home's live folders: a bot of this home, at a level that writes the user's home, neither writes nor reads them", () => {
+    const { home, moss } = homeWithPoints();
+    const other = join(home, "other-moss");
+    mkdirSync(join(other, "scratch", "ada", "home", "Studio"), { recursive: true });
+    writeFileSync(join(other, "scratch", "ada", "home", "Studio", "theirs.txt"), "other-home");
+    setOtherMossHomes([other]);
+    try {
+      const policy = new MossFence({ os: "macos", home, mossHome: moss, temp: join(home, "tmp") }).policy(BOT);
+      const profile = macFenceProfile({ policy, mossHome: moss, home, caller: callerPlaces(moss, "macos", BOT) });
+      // The user's home is writable here (the policy's allowWrite), the other home's scratch too, but not its home/.
+      expect(run(profile, 'printf x > "$1"', join(other, "scratch", "ada", "note.txt")).status).toBe(0);
+      expect(run(profile, 'printf x > "$1"', join(other, "scratch", "ada", "home", "Studio", "new.txt")).status).not.toBe(0);
+      expect(run(profile, 'mv "$1" "$2"', join(other, "scratch", "ada", "home"), join(other, "scratch", "ada", "h2")).status).not.toBe(0);
+      expect(run(profile, 'cat "$1"', join(other, "scratch", "ada", "home", "Studio", "theirs.txt")).stdout).not.toContain("other-home");
+      expect(existsSync(join(other, "scratch", "ada", "home", "Studio", "new.txt"))).toBe(false);
+    } finally { setOtherMossHomes([]); }
   });
 });

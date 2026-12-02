@@ -16,6 +16,8 @@ export interface MossDirs {
   settingsPath: string;
   runtimesDir: string;
   runtimeStatePath: string;
+  /** This call's own `mkdir` made the home folder (it wasn't there): lane XC's fresh-home rule (`mount/engine-mounts.ts`). */
+  createdHome?: boolean;
 }
 
 /**
@@ -75,6 +77,8 @@ function bootstrapSdkHome(home: string): void {
 }
 
 export function bootstrapMossDir(home: string = resolveMossHome()): MossDirs {
+  // `mkdirSync`'s recursive form names the first folder it made: the home, or one above it, when it wasn't there.
+  const createdHome = mkdirSync(home, { recursive: true }) !== undefined;
   for (const d of SUBDIRS) mkdirSync(join(home, d), { recursive: true });
   chmodSync(join(home, "run"), 0o700);
   bootstrapSdkHome(home);
@@ -97,5 +101,6 @@ export function bootstrapMossDir(home: string = resolveMossHome()): MossDirs {
     settingsPath,
     runtimesDir: join(home, "runtimes"),
     runtimeStatePath: join(home, "runtimes", "runtime-state.db"),
+    createdHome,
   };
 }
