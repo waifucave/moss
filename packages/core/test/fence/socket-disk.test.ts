@@ -1,0 +1,240 @@
+// A bot's own socket disk on a Mac (fence/socket-disk), over a FAKE disk layer: no `hdiutil` is ever called here (the real calls run only on a GitHub-hosted runner, socket-disk.darwin.test.ts).
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DiskError, SocketDisks, type DiskOps, type Measure } from "../../src/fence/socket-disk/disks";
+import { MOUNT_POINT_MAX, SOCKET_PATH_MAX, diskPaths, shortAlias } from "../../src/fence/socket-disk/paths";
+import { parseInfo } from "../../src/fence/socket-disk/hdiutil";
+import { socketDiskCommandSandbox } from "../../src/fence/socket-disk/hook";
+
+const made: string[] = [];
+afterEach(() => { while (made.length > 0) rmSync(made.pop()!, { recursive: true, force: true }); });
+const tmpHome = (): string => { const d = realpathSync(mkdtempSync(join(tmpdir(), "sd-"))); made.push(d); return d; };
+
+/** A disk layer that mounts nothing: it keeps a table, and `isVolumeRoot` answers from it. */
+class FakeOps implements DiskOps {
+  gui = true;
+  mounts = new Map<string, string>();
+  calls: string[] = [];
+  attachFailures: DiskError[] = [];
+  attachHangs = false;
+  async guiSession() { return this.gui; }
+  async create(image: string) { this.calls.push("create"); writeFileSync(image, "img"); }
+  async attach(image: string, mountPoint: string) {
+    this.calls.push("attach");
+    if (this.attachHangs) return new Promise<void>(() => undefined);
+    const f = this.attachFailures.shift();
+    if (f !== undefined) throw f;
+    this.mounts.set(mountPoint, image);
+  }
+  async detach(mountPoint: string) { this.calls.push("detach"); this.mounts.delete(mountPoint); }
+  async attached() { return [...this.mounts].map(([mountPoint, image]) => ({ image, mountPoint })); }
+}
+const make = (home: string, ops: FakeOps, extra: Partial<ConstructorParameters<typeof SocketDisks>[0]> = {}) => new SocketDisks({ home, ops, isVolumeRoot: (p) => ops.mounts.has(p), sleep: async () => undefined, mountPointMax: 400, uid: process.getuid?.(), ...extra });
+
+describe("where a bot's disk lives, and how long a socket's path can be", () => {
+  test("a plain bot id is the folder's name; the limit is what the socket's own name leaves", () => {
+    expect(MOUNT_POINT_MAX).toBe(SOCKET_PATH_MAX - 1 - 24);
+    const p = diskPaths("/h/.moss", "luna");
+    expect(p).toMatchObject({ ok: true, alias: "luna", mountPoint: "/h/.moss/sockets/luna", image: "/h/.moss/socket-disks/luna.sparseimage", usedShortAlias: false });
+  });
+  test("a bot id that is long or not a plain name takes its short alias, and says so", () => {
+    const home = "/Users/someone/.moss-home";
+    const long = "b".repeat(60);
+    const p = diskPaths(home, long);
+    expect(p).toMatchObject({ ok: true, alias: shortAlias(long), usedShortAlias: true });
+    if (p.ok) expect(Buffer.byteLength(p.mountPoint)).toBeLessThanOrEqual(MOUNT_POINT_MAX);
+    expect(diskPaths("/h", "a name with spaces / and a slash")).toMatchObject({ ok: true, usedShortAlias: true });
+  });
+  test("a home so long that even the short alias does not fit is refused, and the reason names the limit", () => {
+    const p = diskPaths(`/${"x".repeat(90)}`, "luna");
+    expect(p.ok).toBe(false);
+    if (!p.ok) expect(p.reason).toContain(`at most ${SOCKET_PATH_MAX}`);
+  });
+});
+
+describe("making and attaching the disk", () => {
+  test("the first command makes the image, attaches it, records it and reports what it cost; the second makes nothing", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const seen: Measure[] = [];
+    const d = make(home, ops, { measure: (m) => seen.push(m) });
+    const a = await d.ensure("luna");
+    expect(a).toEqual({ ok: true, root: join(home, "sockets", "luna") });
+    expect(ops.calls).toEqual(["create", "attach"]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ bot: "luna", created: true, attempts: 1 });
+    expect(existsSync(join(home, "socket-disks", "records.json"))).toBe(true);
+    await d.ensure("luna");
+    expect(ops.calls).toEqual(["create", "attach"]);
+  });
+  test("two commands at once share one attach; two bots get two roots", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    const [x, y, z] = await Promise.all([d.ensure("luna"), d.ensure("luna"), d.ensure("nova")]);
+    expect(x).toEqual(y);
+    expect(z).toEqual({ ok: true, root: join(home, "sockets", "nova") });
+    expect(ops.calls.filter((c) => c === "attach")).toHaveLength(2);
+  });
+  test("\"Resource temporarily unavailable\" is tried again, within the budget, and the tries are counted", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const seen: Measure[] = [];
+    ops.attachFailures = [new DiskError("hdiutil: Resource temporarily unavailable", true), new DiskError("hdiutil: Resource temporarily unavailable", true)];
+    const r = await make(home, ops, { measure: (m) => seen.push(m) }).ensure("luna");
+    expect(r.ok).toBe(true);
+    expect(seen[0]!.attempts).toBe(3);
+  });
+  test("tries that never clear fall back with the reason and the count, not a hang", async () => {
+    const home = tmpHome(); const ops = new FakeOps();
+    ops.attachFailures = Array.from({ length: 50 }, () => new DiskError("Resource temporarily unavailable", true));
+    let t = 0;
+    const r = await make(home, ops, { now: () => t, sleep: async (ms) => { t += ms; }, budgetMs: 5_000 }).ensure("luna");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/Resource temporarily unavailable.*\d+ tries/);
+    expect(ops.mounts.size).toBe(0);
+  });
+  test("an attach that does not answer is given up on at the budget, with the budget in the reason", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); ops.attachHangs = true;
+    const started = Date.now();
+    const r = await make(home, ops, { budgetMs: 120 }).ensure("luna");
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain("took longer than");
+  });
+  test("an error that is not the busy kind is not tried again", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); ops.attachFailures = [new DiskError("a disk images policy blocks it", false)];
+    const r = await make(home, ops).ensure("luna");
+    expect(r.ok).toBe(false);
+    expect(ops.calls.filter((c) => c === "attach")).toHaveLength(1);
+    if (!r.ok) expect(r.reason).toContain("policy blocks it");
+  });
+  test("a session without the person's GUI gets no disk, and says why", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); ops.gui = false;
+    const r = await make(home, ops).ensure("luna");
+    expect(r).toMatchObject({ ok: false });
+    if (!r.ok) expect(r.reason).toContain("person's own session");
+    expect(ops.calls).toEqual([]);
+  });
+  test("the engine's folders are made 0700, and a mount point that is a link, not empty, or already a disk is refused", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    await d.ensure("luna");
+    expect(statMode(join(home, "sockets")) & 0o077).toBe(0);
+    expect(statMode(join(home, "socket-disks")) & 0o077).toBe(0);
+    mkdirSync(join(home, "sockets", "full")); writeFileSync(join(home, "sockets", "full", "x"), "");
+    expect((await d.ensure("full")).ok).toBe(false);
+    symlinkSync(tmpHome(), join(home, "sockets", "linked"));
+    const l = await d.ensure("linked");
+    expect(l.ok).toBe(false);
+    expect(ops.mounts.has(join(home, "sockets", "linked"))).toBe(false);
+    mkdirSync(join(home, "sockets", "taken"));
+    ops.mounts.set(join(home, "sockets", "taken"), "someone's image");
+    expect((await d.ensure("taken")).ok).toBe(false);
+  });
+  test("past the most disks the next bot falls back, with the number in the reason", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops, { maxDisks: 2 });
+    await d.ensure("a1"); await d.ensure("a2");
+    const r = await d.ensure("a3");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain("2 socket disks");
+  });
+});
+
+const statMode = (p: string): number => { const { statSync } = require("node:fs") as typeof import("node:fs"); return statSync(p).mode; };
+
+describe("a disk that goes away under a running command", () => {
+  test("the bot's commands are stopped, it is told once in one sentence, and the next command makes the disk again", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const told: string[] = [];
+    let tick: (() => void) | undefined;
+    const d = make(home, ops, { every: (fn) => { tick = fn; return () => { tick = undefined; }; }, tell: (_b, s) => told.push(s) });
+    await d.ensure("luna");
+    let stopped = 0;
+    d.use("luna", () => { stopped++; });
+    tick?.();
+    expect(stopped).toBe(0);
+    ops.mounts.clear(); // detached from outside
+    tick?.();
+    expect(stopped).toBe(1);
+    expect(told).toHaveLength(1);
+    expect(told[0]!.split(/[.!?]\s/).length).toBeLessThanOrEqual(2);
+    tick?.();
+    expect(told).toHaveLength(1);
+    expect((await d.ensure("luna")).ok).toBe(true);
+  });
+  test("a command that ended is no longer watched", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); let stopped = 0;
+    const d = make(home, ops, { every: () => () => undefined });
+    await d.ensure("luna");
+    const end = d.use("luna", () => { stopped++; });
+    end();
+    ops.mounts.clear();
+    d.check();
+    expect(stopped).toBe(0);
+  });
+});
+
+describe("taking the disk away", () => {
+  test("deleting a bot detaches its disk and deletes its image, mount point and record", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    await d.ensure("luna"); await d.ensure("nova");
+    await d.remove("luna");
+    expect(ops.mounts.has(join(home, "sockets", "luna"))).toBe(false);
+    expect(existsSync(join(home, "socket-disks", "luna.sparseimage"))).toBe(false);
+    expect(existsSync(join(home, "sockets", "luna"))).toBe(false);
+    expect(readdirSync(join(home, "socket-disks")).sort()).toEqual(["nova.sparseimage", "records.json"]);
+    expect(ops.mounts.has(join(home, "sockets", "nova"))).toBe(true);
+  });
+  test("uninstalling or resetting leaves no attached disk and no image, mount point or record behind (and a stray file of ours goes too)", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    await d.ensure("luna"); await d.ensure("nova");
+    writeFileSync(join(home, "socket-disks", "stray.sparseimage"), "x");
+    await d.removeAll();
+    expect(ops.mounts.size).toBe(0);
+    expect(existsSync(join(home, "socket-disks"))).toBe(false);
+    expect(existsSync(join(home, "sockets"))).toBe(false);
+  });
+  test("a disk an earlier run left attached is detached at start, only when image (device and inode) and mount point are the recorded ones", async () => {
+    const home = tmpHome(); const ops = new FakeOps();
+    const first = make(home, ops);
+    await first.ensure("luna"); await first.ensure("nova");
+    // a crash: a new engine, the disks still attached
+    const next = make(home, ops);
+    // another program's disk, and a disk of the same name at the recorded mount point but a swapped image file
+    ops.mounts.set(join(tmpHome(), "elsewhere"), join(tmpHome(), "theirs.dmg"));
+    rmSync(join(home, "socket-disks", "nova.sparseimage")); writeFileSync(join(home, "socket-disks", "nova.sparseimage"), "another file now");
+    const reaped = await next.reapOrphans();
+    expect(reaped).toEqual(["luna"]);
+    expect(ops.mounts.has(join(home, "sockets", "luna"))).toBe(false);
+    expect(ops.mounts.has(join(home, "sockets", "nova"))).toBe(true);
+    expect([...ops.mounts.keys()].some((k) => k.endsWith("elsewhere"))).toBe(true);
+  });
+});
+
+describe("what the command's sandbox gets", () => {
+  const base = () => ({ enabled: true, filesystem: { allowWrite: ["/work"] } }) as never;
+  test("its own root as the one place for sockets and as a write root, and never the moves-in switch", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    const hook = socketDiskCommandSandbox({ disks: d })({ id: "s", scratch: "/s", bot: "luna" }, base)!;
+    const s = (await (hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>)()) as { unixSocketRoots?: string[]; unixSocketRootsAllowMovesIn?: unknown; filesystem: { allowWrite: string[] } };
+    expect(s.unixSocketRoots).toEqual([join(home, "sockets", "luna")]);
+    expect(s.filesystem.allowWrite).toEqual(["/work", join(home, "sockets", "luna")]);
+    expect("unixSocketRootsAllowMovesIn" in s).toBe(false);
+  });
+  test("without a disk the settings stay as they were, and the bot is told once why", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); ops.gui = false; const told: string[] = [];
+    const d = make(home, ops);
+    const hook = socketDiskCommandSandbox({ disks: d, tell: (_b, s) => told.push(s) })({ id: "s", scratch: "/s", bot: "luna" }, base)!;
+    const f = hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>;
+    expect(await f()).toEqual({ enabled: true, filesystem: { allowWrite: ["/work"] } });
+    await f();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("outside the sandbox");
+  });
+  test("a session with no bot (a coding session) gets none", () => {
+    const hook = socketDiskCommandSandbox({ disks: make(tmpHome(), new FakeOps()) })({ id: "s", scratch: "/s" }, base);
+    expect(hook).toBeUndefined();
+  });
+});
+
+describe("hdiutil's own table", () => {
+  test("the image file and mount point of each attached image are read from info's plist", () => {
+    const plist = `<plist><dict><key>images</key><array><dict><key>image-path</key><string>/h/a &amp; b.sparseimage</string><key>system-entities</key><array><dict><key>mount-point</key><string>/h/sockets/luna</string></dict></array></dict><dict><key>image-path</key><string>/x/other.dmg</string><key>system-entities</key><array><dict><key>dev-entry</key><string>/dev/disk9</string></dict></array></dict></array></dict></plist>`;
+    expect(parseInfo(plist)).toEqual([{ image: "/h/a & b.sparseimage", mountPoint: "/h/sockets/luna" }]);
+  });
+});
