@@ -6,6 +6,9 @@ import { otherComputersLine } from "../prompt";
 describe("the other computers' files in the bot's prompt", () => {
   test("with a mount: the live folder, no cd needed, cd still runs there, writes only where the command was let; no cp/mv form", () => {
     const line = otherComputersLine({ computer: "Studio", scratch: "/s/bots/luna/scratch", mount: {} });
+    // Lane FS's measured costs: whole-project work goes to the computer (route.test.ts pins the forms this promises).
+    expect(line).toContain("For git, builds and anything that walks a whole project in another computer's folder, start the command with `cd home/<Computer>/…`: it runs on that computer, where the files are local. The folder under `home/` is for this computer's own tools reading or editing those files.");
+    expect(otherComputersLine({ computer: "Studio", scratch: "/s/bots/luna/scratch" })).not.toContain("walks a whole project");
     expect(line).toContain("/s/bots/luna/scratch/home/<Computer>/");
     expect(line).toContain("doesn't `cd` into another computer reaches every computer's files there");
     expect(line).toContain("`cd home/…` into another computer runs on that computer");
