@@ -1284,7 +1284,9 @@ export function winFencedSpawner(o: {
       }
       state.watch.settled(fresh);
       try {
-        const out = JSON.parse(r.stdout.trim().split(/\r?\n/).pop() ?? "{}") as { containers?: number; not_owned?: unknown };
+        const out = JSON.parse(r.stdout.trim().split(/\r?\n/).pop() ?? "{}") as { containers?: number; granted?: number; files?: number; not_owned?: unknown; plan_ms?: number; stamp_ms?: number; tree_walks?: number };
+        // The windows-fence workflow's measurement (MOSS_WIN_FENCE_TIMING=1): what was refreshed, and srt-win's own times.
+        if (process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] refreshed: ${fresh.join(" | ")}; srt-win plan ${out.plan_ms ?? "?"} ms, stamps ${out.stamp_ms ?? "?"} ms, ${out.containers ?? 0} container(s), ${out.granted ?? 0} folder(s), ${out.files ?? 0} file(s), ${out.tree_walks ?? 0} walk(s); ${Date.now() - refreshAt} ms in all`);
         if (Array.isArray(out.not_owned) && out.not_owned.length > 0) console.error(`[win-fence] ${out.not_owned.length} new folder(s) in the home aren't yours (another account made them): not made readable to sandboxed commands`);
         // A container this refresh granted is watched from now on when it is one of the watched (srt-win's record, read again).
         if ((out.containers ?? 0) > 0) { const rec = await recordNow(); if (rec !== null) await state.watch.seed(rec); }
