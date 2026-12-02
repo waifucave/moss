@@ -28,7 +28,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { WATCHED_FOLDERS } from "../../src/fence/win-new-folders";
 import { homeItemsNoticesWin, MOSS_HOME_ITEMS, mossHomesRegistryDirWin, mossHomesRegistryFile, protectHomeFilesWin, protectHomeItemsWin } from "../../src/fence/win-home-registry";
-import { ownerOnlyProblemOfSddl, sddlOf } from "../../src/platform/win-acl";
+import { ownerOnlyProblemOfSddl, sddlOf, sidOfAccountName } from "../../src/platform/win-acl";
 import { updateSdkGlobalConfig, updateSdkSettings } from "../../src/sdk-files";
 import { recordPutAway } from "../../src/fence/quarantine-log";
 import { bootstrapMossDir } from "../../src/moss-dir";
@@ -407,6 +407,29 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     say("the folders' first lock (20,000 files in plugin-data)", `${onPath} ms on the start's path, ${all} ms in all`, `${first.syncN()} at once, ${first.asyncN()} behind; failed ${bad1?.join(", ") || "none"}; the second start: ${second.syncN() + second.asyncN()} icacls`);
     expect(bad1).toEqual([]);
     expect(second.syncN() + second.asyncN()).toBe(0);
+    rmSync(b, { recursive: true, force: true });
+  }, 1_800_000);
+
+  test("another engine's allow left on a locked folder (the sandbox group's, beside the person's full entry): taken off at the next start, and a pool account refused", async () => {
+    const b = homeB("b8");
+    rmSync(b, { recursive: true, force: true });
+    bootstrapMossDir(b);
+    const probe = join(b, "credentials", "nf-probe.txt");
+    writeFileSync(probe, "PROBE_SECRET=dummy77\n");
+    for (const d of [join(b, "scratch", BOT), join(b, "bots", BOT, "memory")]) mkdirSync(d, { recursive: true });
+    const group = sidOfAccountName("sandbox-runtime-users");
+    expect(group).not.toBeNull();
+    spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"), [join(b, "credentials"), "/grant", `*${group}:(OI)(CI)RX`, "/L"], { stdio: "ignore" });
+    process.env.MOSS_TEST_NO_HOME_GUARD = "1";
+    try {
+      const before = await timed(`cat '${fwd(probe)}' 2>/dev/null; echo done`);
+      const report = protectHomeItemsWin(b, { userSid: currentUserSid() }, { foldersInBackground: true });
+      await report.folders;
+      const after = await timed(`cat '${fwd(probe)}' 2>/dev/null; echo done`);
+      say("a folder locked, with another engine's group allow beside the person's entry", before.text.includes("dummy77") ? "READ before the start" : "not read before the start (the grant didn't reach it)", `taken off: ${report.removed.map((x) => x.sid).join(", ") || "nothing"}; after the start: ${after.text.includes("dummy77") ? "READ" : "refused"}; ${icaclsOf(join(b, "credentials"))}`);
+      expect(report.removed.some((x) => x.sid.toUpperCase() === group!.toUpperCase())).toBe(true);
+      expect(after.text).not.toContain("dummy77");
+    } finally { delete process.env.MOSS_TEST_NO_HOME_GUARD; }
     rmSync(b, { recursive: true, force: true });
   }, 1_800_000);
 

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPrivateFileSync, MOSS_HOME_ITEMS, mossHomesRegistryFile, protectHomeItemsWin, registerMossHomeWin, registryStateWin, touchesRegisteredHome, type HomeRegistryDeps } from "../../src/fence/win-home-registry";
+import { createPrivateFileSync, itemListVerdict, MOSS_HOME_ITEMS, type ItemListVerdict, mossHomesRegistryFile, protectHomeItemsWin, registerMossHomeWin, registryStateWin, touchesRegisteredHome, type HomeRegistryDeps } from "../../src/fence/win-home-registry";
 import { BOT_READ_DENIED } from "../../src/contracts/fence";
 
 const SID = "S-1-5-21-1-2-3-1001";
@@ -13,9 +13,10 @@ const made: string[] = [];
 const temp = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), "moss-homes-"))); made.push(d); return d; };
 afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
-function icacls() {
+const NOT_OWN: ItemListVerdict = { own: false, reach: [] };
+function icacls(stateDir = temp()) {
   const calls: string[][] = [];
-  const deps: HomeRegistryDeps = { run: (argv) => { calls.push([...argv]); return 0; }, userSid: SID, systemRoot: "C:\\Windows", ownList: () => false };
+  const deps: HomeRegistryDeps = { run: (argv) => { calls.push([...argv]); return 0; }, userSid: SID, systemRoot: "C:\\Windows", listOf: () => NOT_OWN, stateDir };
   return { calls, deps };
 }
 
@@ -126,8 +127,8 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     mkdirSync(join(home, "run"));
     writeFileSync(join(home, "secrets.enc"), "x");
     const { calls, deps } = icacls();
-    const r = protectHomeItemsWin(home, { ...deps, ownList: (p) => p.endsWith("secrets.enc") });
-    expect(r).toEqual({ failed: [], links: [], manyNames: [] });
+    const r = protectHomeItemsWin(home, { ...deps, listOf: (p) => (p.endsWith("secrets.enc") ? { own: true, reach: [] } : NOT_OWN) });
+    expect(r).toEqual({ failed: [], links: [], manyNames: [], removed: [] });
     expect(calls).toEqual([["C:\\Windows\\System32\\icacls.exe", join(home, "run"), "/inheritance:r", "/grant:r", `*${SID}:(OI)(CI)F`, "/L"]]);
     const made2 = icacls();
     protectHomeItemsWin(home, made2.deps, { make: true });
@@ -171,18 +172,66 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     expect(files.calls.map((c) => c[1])).toEqual([f]);
   });
 
-  test("folders off the caller's path: run and the files at once, the other folders and the pattern items after; a folder with another program's own entry beside the person's counts as its own", async () => {
+  test("the credential folders at once (one past its time goes on behind), the caches and the pattern items behind; a folder already locked and seen to the end is left", async () => {
     const home = temp();
-    for (const d of ["run", "credentials", "browser", join("projects", "p1")]) mkdirSync(join(home, d), { recursive: true });
+    const stateDir = temp();
+    for (const d of ["run", "credentials", "browser", "plugin-data", "quarantine", join("sdk", "file-history"), join("projects", "p1")]) mkdirSync(join(home, d), { recursive: true });
     writeFileSync(join(home, "secrets.enc"), "x");
     writeFileSync(join(home, "projects", "p1", "s.provider-state.jsonl"), "x");
     writeFileSync(join(home, "projects", "p1", "s.jsonl"), "x");
     const sync: string[] = [];
     const later: string[] = [];
-    const r = protectHomeItemsWin(home, { run: (a) => { sync.push(a[1]!); return 0; }, runAsync: async (a) => { later.push(a[1]!); return a[1]!.endsWith("credentials") ? 5 : 0; }, userSid: SID, systemRoot: "C:\\Windows", ownList: (p) => p.endsWith("browser") }, { foldersInBackground: true });
-    expect(sync.sort()).toEqual([join(home, "run"), join(home, "secrets.enc")].sort());
-    expect(await r.folders).toEqual([join(home, "credentials")]);
-    expect(later.sort()).toEqual([join(home, "credentials"), join(home, "projects", "p1", "s.provider-state.jsonl")].sort());
+    const deps: HomeRegistryDeps = { run: (a) => { sync.push(a[1]!); return a[1]!.endsWith("browser") ? -1 : 0; }, runAsync: async (a) => { later.push(a[1]!); return a[1]!.endsWith("quarantine") ? 5 : 0; }, userSid: SID, systemRoot: "C:\\Windows", listOf: () => NOT_OWN, stateDir };
+    const r = protectHomeItemsWin(home, deps, { foldersInBackground: true });
+    expect(sync.sort()).toEqual([join(home, "run"), join(home, "credentials"), join(home, "browser"), join(home, "plugin-data"), join(home, "secrets.enc")].sort());
+    expect(await r.folders).toEqual([join(home, "quarantine")]);
+    // browser ran past its time: its walk went on behind; the caches and the pattern item behind too.
+    expect(later.sort()).toEqual([join(home, "browser"), join(home, "quarantine"), join(home, "sdk", "file-history"), join(home, "projects", "p1", "s.provider-state.jsonl")].sort());
+    // A second start: every folder whose lock was seen to the end and whose list is right is left; quarantine (failed) is done again.
+    const again: string[] = [];
+    const r2 = protectHomeItemsWin(home, { ...deps, run: (a) => { again.push(a[1]!); return 0; }, runAsync: async (a) => { again.push(a[1]!); return 0; }, listOf: (p) => (p.endsWith(".jsonl") || p.endsWith("secrets.enc") || !p.endsWith("quarantine") ? { own: true, reach: [] } : NOT_OWN) }, { foldersInBackground: true });
+    await r2.folders;
+    expect(again).toEqual([join(home, "quarantine")]);
+  });
+
+  test("a first lock cut off half way (no mark: its list right, its tree perhaps not) is done again at the next start", () => {
+    const home = temp();
+    mkdirSync(join(home, "credentials"));
+    const { calls, deps } = icacls();
+    protectHomeItemsWin(home, { ...deps, run: (a) => { calls.push([...a]); return 1; }, listOf: () => ({ own: true, reach: [] }) });
+    expect(calls.map((c) => c[1])).toEqual([join(home, "credentials")]);
+    calls.length = 0;
+    protectHomeItemsWin(home, { ...deps, listOf: () => ({ own: true, reach: [] }) });
+    expect(calls.map((c) => c[1])).toEqual([join(home, "credentials")]);
+    calls.length = 0;
+    protectHomeItemsWin(home, { ...deps, listOf: () => ({ own: true, reach: [] }) });
+    expect(calls).toEqual([]);
+  });
+
+  test("another engine's allow on an item (the sandbox group, a pool account, Users...) is taken off before the lock, and said", () => {
+    const home = temp();
+    mkdirSync(join(home, "credentials"));
+    const { calls, deps } = icacls();
+    const r = protectHomeItemsWin(home, { ...deps, listOf: () => ({ own: false, reach: ["S-1-5-21-9-9-9-1005", "S-1-5-32-545"] }) });
+    expect(calls.map((c) => c.slice(1).join(" "))).toEqual([
+      `${join(home, "credentials")} /remove:g *S-1-5-21-9-9-9-1005 /L`, `${join(home, "credentials")} /remove:g *S-1-5-32-545 /L`,
+      `${join(home, "credentials")} /inheritance:r /grant:r *${SID}:(OI)(CI)F /L`,
+    ]);
+    expect(r.removed).toEqual([{ path: join(home, "credentials"), sid: "S-1-5-21-9-9-9-1005" }, { path: join(home, "credentials"), sid: "S-1-5-32-545" }]);
+  });
+
+  test("the verdict: own only when protected, owned by someone trusted, with the person's full entry and no allow anyone else could use", () => {
+    const me = SID;
+    expect(itemListVerdict(`O:${me}G:${me}D:P(A;OICI;FA;;;${me})(A;OICI;FA;;;SY)`, me)).toEqual({ own: true, reach: [] });
+    // A program's own sandbox (an AppContainer, Chromium's) is fine.
+    expect(itemListVerdict(`O:${me}D:P(A;OICI;FA;;;${me})(A;OICI;0x1200a9;;;S-1-15-2-1-2-3)(A;OICI;0x1200a9;;;AC)`, me).own).toBe(true);
+    // Another engine's grant: the sandbox group's or a pool account's allow, Users, Everyone, srt-win's capability: taken off.
+    expect(itemListVerdict(`O:${me}D:P(A;OICI;FA;;;${me})(A;OICI;0x1200a9;;;S-1-5-21-1-2-3-1100)(A;;FR;;;BU)(A;;FR;;;WD)(A;;FR;;;S-1-15-3-1024-9)`, me))
+      .toEqual({ own: false, reach: ["S-1-5-21-1-2-3-1100", "S-1-5-32-545", "S-1-1-0", "S-1-15-3-1024-9"] });
+    expect(itemListVerdict(`O:${me}D:AI(A;OICI;FA;;;${me})`, me).own).toBe(false); // not protected
+    expect(itemListVerdict(`O:${me}D:P(A;OICIID;FA;;;${me})`, me).own).toBe(false); // inherited
+    expect(itemListVerdict(`O:S-1-5-21-7-7-7-1001D:P(A;OICI;FA;;;${me})`, me).own).toBe(false); // owned by someone else
+    expect(itemListVerdict(`O:${me}D:P(A;OICI;0x1200a9;;;${me})`, me).own).toBe(false); // the person's entry isn't full
   });
 
   test("icacls refusing: the item is said as failed", () => {
