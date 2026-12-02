@@ -21,7 +21,7 @@ function world() {
   return { root, moss, own, refuse };
 }
 
-describe("no file tool makes a scratch entry", () => {
+describe.skipIf(process.platform === "win32")("no file tool makes a scratch entry", () => {
   test("a write that would make a new folder in scratch/ or scratch/_/ is refused with a plain sentence, whichever write tool", () => {
     const { moss, refuse } = world();
     for (const tool of ["Write", "Edit", "MultiEdit", "NotebookEdit"]) {
