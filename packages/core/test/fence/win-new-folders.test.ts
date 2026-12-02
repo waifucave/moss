@@ -11,7 +11,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { lateDeniesUnder, winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
 import { diskChildrenFs, NEW_FOLDER_TRIES, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "../../src/fence/win-new-folders";
-import { formatInstallMarker, type LeaseStore } from "../../src/fence/win-sandbox";
+import { formatInstallMarker, poolLockPath, type LeaseStore } from "../../src/fence/win-sandbox";
 
 const made: string[] = [];
 afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
@@ -186,7 +186,7 @@ function machine(refresh: { code: number; stdout?: string; stderr?: string }, o:
   const spawner = winFencedSpawner({ fence, deps, grantAhead: false });
   const run = () => spawner.run({ command: "echo hi", cwd: home, env: {}, timeoutMs: 1000, who: { caller: BOT } }).catch(() => undefined);
   const refreshes = () => execs.filter((a) => a.includes("--refresh-children"));
-  return { home, execs, times, run, refreshes };
+  return { home, execs, times, run, refreshes, held, leasesDir: deps.leasesDir };
 }
 
 describe("the Windows spawner: srt-win's refresh only when something is new, and never in a command's way", () => {
@@ -214,6 +214,27 @@ describe("the Windows spawner: srt-win's refresh only when something is new, and
     const rule8d = m.execs.map((a, i) => ({ a, t: m.times[i]! })).filter(({ a }) => (a[1] === "profile" && ((a[2] === "status" && a.includes("--paths")) || a.includes("--refresh-children"))) || (a[1] === "acl" && a[2] === "stamp"));
     expect(rule8d.length).toBeGreaterThan(0);
     for (const { t } of rule8d) expect(t - t0).toBeGreaterThanOrEqual(550);
+  });
+
+  test("another engine's command holding a pool account: no refresh, the name stays owed (no try counted), one note; granted once the lock is free", async () => {
+    const m = machine({ code: 0, stdout: "{}" });
+    await m.run();
+    // A second MOSS home's engine runs a command on account 2 (its lease's lock), which this engine can't stamp for.
+    const other = poolLockPath(m.leasesDir, "moss-sb-aaaaaa-2");
+    m.held.add(other);
+    mkdirSync(join(m.home, ".gradle"));
+    const logged: string[] = [];
+    const was = console.error;
+    console.error = (...a: unknown[]) => { logged.push(a.join(" ")); };
+    try {
+      for (let i = 0; i < 4; i++) await m.run();
+    } finally { console.error = was; }
+    expect(m.refreshes()).toHaveLength(0);
+    expect(logged.filter((l) => l.includes("wait: moss-sb-aaaaaa-2"))).toHaveLength(1);
+    // Four looks while it was held, more than NEW_FOLDER_TRIES: still owed, then granted once the lock is free.
+    m.held.delete(other);
+    await m.run();
+    expect(m.refreshes().map((a) => a[a.length - 1])).toEqual([join(m.home, ".gradle")]);
   });
 
   test("something new only in MOSS's own home: no refresh (its folders are each caller's own, never granted by one)", async () => {

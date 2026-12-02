@@ -705,7 +705,7 @@ let commandsActive = 0;
 const grantedExcludes = new Map<string, string[]>();
 /** Rule 8d: what is new in the grant's containers, by the same key (`newFolders`): the watch, and the one look (with
  *  its refresh) in flight, which every command starting meanwhile waits for. */
-const newFolderWatches = new Map<string, { watch: NewFolderWatch; flight: Promise<NewFoldersLook> | null }>();
+const newFolderWatches = new Map<string, { watch: NewFolderWatch; flight: Promise<NewFoldersLook> | null; toldWaiting: Set<string> }>();
 /** One look at the containers: its time listing, its time in srt-win's refresh (0 when none ran), and the command's
  *  note when the refresh didn't complete. `behind`: the command started before the refresh ended (`NEW_FOLDERS_START_MS`). */
 export interface NewFoldersLook { readonly listMs: number; readonly stampMs: number; readonly note: string | null; readonly behind?: boolean }
@@ -728,6 +728,9 @@ interface RunningReads {
   stamp(paths: readonly string[]): Promise<boolean>;
 }
 const runningReads = new Set<RunningReads>();
+/** The pool accounts this process leases now, every spawner of it, by `<leases folder>\0<principal>` (rule 8d: an account
+ *  locked by anyone else is another engine's command, or the reset task, which this process can't stamp for). */
+const leasedHere = new Set<string>();
 
 /** The paths a command's read denies match at or under the new `fresh` folders, on the disk now: the literal ones, and
  *  each glob whose fixed part lies under one of them, or (a `**` right after its fixed part) re-based on it; a fixed-depth
@@ -1227,17 +1230,33 @@ export function winFencedSpawner(o: {
   //    What the fence holds there by pattern is not one of srt-win's exclusions (another app home's
   //    `projects\*\*.provider-state.jsonl`): so before the allow is written, every running command's read denies that
   //    match inside the new folder are stamped for its own account (`stampRunningFor`); when one can't be, nothing is
-  //    granted this time. A command of ANOTHER engine on this account (a second MOSS home) isn't reached: it reads
-  //    what its own denies left open until its next command.
+  //    granted this time. A command of ANOTHER engine on this account (a second MOSS home) can't be stamped for: while
+  //    any pool account is locked by another process, nothing is granted, and the names wait (`otherEngineHolds`).
   //  - One look at a time per MOSS home; a command starting meanwhile waits for it, at most `NEW_FOLDERS_START_MS`, and
   //    then goes on (srt-win's lock, held while Windows carries a big new folder's entry down to everything in it, still
   //    holds its session grant until the refresh ends: measured in win-new-folders.e2e.test.ts).
   //  - A refresh that fails, meets another profile operation past its bound, or names more than `NEW_FOLDERS_MAX`
   //    paths doesn't stop the command: the names are looked at again at the next commands (`NEW_FOLDER_TRIES`), then
   //    left readable after the engine's next start, with one log line and a note.
+  /** The pool accounts locked now by a process other than this one (another engine's command, or a reset): each lock taken
+   *  without waiting and let go at once; none when the pool or its locks can't be read (no command of any engine runs then). */
+  const otherEngineHolds = (): string[] => {
+    const got = install();
+    if ("why" in got) return [];
+    let store: LeaseStore;
+    try { store = deps.leases(); } catch { return []; }
+    const busy: string[] = [];
+    for (const m of got.marker.members) {
+      if (leasedHere.has(`${fold(deps.leasesDir)}\0${m.principal}`)) continue;
+      const g = store.tryLock(poolLockPath(deps.leasesDir, m.principal));
+      if (g === null) busy.push(m.principal);
+      else { try { g.release(); } catch { /* freed with the handle */ } }
+    }
+    return busy;
+  };
   const newFolders = (): Promise<NewFoldersLook> => {
     let w = newFolderWatches.get(grantKey);
-    if (w === undefined) { w = { watch: new NewFolderWatch(fence.home, deps.childrenFs), flight: null }; newFolderWatches.set(grantKey, w); }
+    if (w === undefined) { w = { watch: new NewFolderWatch(fence.home, deps.childrenFs), flight: null, toldWaiting: new Set() }; newFolderWatches.set(grantKey, w); }
     const state = w;
     if (state.flight !== null) return state.flight;
     const look = (async (): Promise<NewFoldersLook> => {
@@ -1269,6 +1288,17 @@ export function winFencedSpawner(o: {
         console.error(`[win-fence] the new folders in the home (${named}) weren't made readable to sandboxed commands (${why})${given.length > 0 ? `; ${given.length} of them given up on until the engine's next start` : "; tried again at the next command"}`);
         return { listMs, stampMs: Date.now() - refreshAt, note: `${named} ${fresh.length === 1 ? "is" : "are"} new in your home since MOSS started and couldn't be made readable to this command yet (${why})` };
       };
+      // The security reviewer's other-engine gap: a command of ANOTHER engine on this Windows account (a second MOSS home)
+      // can't be stamped for, so while any pool account is locked by a process other than this one, nothing is granted:
+      // the names stay owed (no try counted) and are granted at a later command's start, once the lock is free.
+      const busy = otherEngineHolds();
+      if (busy.length > 0) {
+        state.watch.defer(fresh);
+        const unsaid = fresh.filter((f) => !state.toldWaiting.has(f.toLowerCase()));
+        for (const f of unsaid) state.toldWaiting.add(f.toLowerCase());
+        if (unsaid.length > 0) console.error(`[win-fence] the new folders in the home (${named}) wait: ${busy.join(", ")} ${busy.length === 1 ? "is" : "are"} in use by another process (another MOSS home's command, or a reset)`);
+        return { listMs, stampMs: 0, note: unsaid.length === 0 ? null : `${unsaid.slice(0, 3).join(", ")}${unsaid.length > 3 ? ", …" : ""} ${unsaid.length === 1 ? "is" : "are"} new in your home and will be readable to commands once another MOSS on this computer has finished the command it is running` };
+      }
       if (!(await stampRunningFor(fresh))) return failed("a command already running couldn't be kept from what the fence holds inside them");
       const until = refreshAt + (deps.newFoldersRefreshMs ?? NEW_FOLDERS_REFRESH_MS);
       let r: { code: number; stdout: string; stderr: string };
@@ -1722,6 +1752,7 @@ export function winFencedSpawner(o: {
       let runHome: string | null = null;
       let flight: PlanInFlight | null = null;
       heldNow.add(lease.principal);
+      leasedHere.add(`${fold(deps.leasesDir)}\0${lease.principal}`);
       try {
         const drawn = r.sandbox !== undefined ? planFromSettings(r.sandbox) : planFromPolicy(fence, r.who.caller, r.cwd, { ...(o.bots ? { bots: o.bots() } : {}) });
         const session = r.who.caller.kind === "session" ? r.who.caller.sessionId : "shared";
@@ -2126,6 +2157,7 @@ export function winFencedSpawner(o: {
         if (deferredForgets.size > 0) { const keys = [...deferredForgets]; void forgetBehind(keys, (line) => console.error(line)); }
         lease.release();
         heldNow.delete(lease.principal);
+        leasedHere.delete(`${fold(deps.leasesDir)}\0${lease.principal}`);
         if (runHome !== null) { try { rmSync(runHome, { recursive: true, force: true }); } catch { /* best effort: it is in the command's own temp */ } }
         // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM; it ends every process of the
         // account and checks that none remains before it writes the new generation). The account's stamps come off then.
