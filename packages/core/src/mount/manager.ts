@@ -430,6 +430,12 @@ export class MountManager implements SessionMounts {
     return new Map([...(place?.computers ?? new Map<string, Entry>())].map(([c, e]) => [c, e.state]));
   }
 
+  /** The sessions sharing `session`'s scratch folder (its bot's conversation and side threads), earliest first; none
+   *  when it isn't attached. A bot's grants and its mounts are per bot: a change rides the narrowest live grant of any. */
+  sessionsOf(session: string): string[] {
+    return [...(this.#placeOf(session)?.sessions ?? [])];
+  }
+
   /** The sessions using `point`'s place, earliest first (a read is stamped as the first). */
   sessionsAt(point: string): string[] {
     for (const place of this.#places.values()) {
