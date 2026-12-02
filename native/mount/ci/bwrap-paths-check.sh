@@ -51,6 +51,16 @@ mount_via() { # <row> <bubblewrap path>: one mount through the launcher with tha
 [ -L /bin ] && [ "$(readlink -f /bin)" = /usr/bin ] || bad "this runner isn't merged-usr (/bin is not a link to /usr/bin): the rows below assume it"
 [ ! -e "$LB/bwrap" ] || bad "$LB/bwrap exists before the rows"
 
+# 0. /usr/local/bin as GitHub's runners ship it (world-writable, like /opt): a root-owned bubblewrap there is refused
+#    for its folder. From here on the folder is root's alone (755), and put back as found on exit.
+echo "bwrap-paths: /usr/local/bin as found: mode $lb_mode"
+if [ $(( 0$lb_mode & 022 )) != 0 ]; then
+  sudo install -m 0755 -o root -g root /usr/bin/bwrap "$LB/bwrap"
+  bp "/usr/local/bin as found" "/usr/bin/bwrap$nl/bin/bwrap"
+  printf '%s' "$BP_ERR" | grep -q "the folder /usr/local/bin is not root's alone" || bad "/usr/local/bin as found: the reason isn't the folder"
+  sudo rm -f "$LB/bwrap"
+fi
+sudo chmod 755 "$LB"
 # 1. Stock: /usr/bin/bwrap, and /bin/bwrap (the same file on merged-usr, each printed in the runtime's spelling).
 bp "stock" "/usr/bin/bwrap$nl/bin/bwrap"
 # 2. The exec is of the file that was checked: a real mount through the descriptor's execveat (bubblewrap is an ELF).
@@ -85,7 +95,7 @@ bp "link, folder group-writable" "/usr/bin/bwrap$nl/bin/bwrap"
 printf '%s' "$BP_ERR" | grep -q "the folder /usr/local/bin is not root's alone" || bad "link, folder group-writable: the reason isn't the folder"
 mount_via "link, folder group-writable" "$LB/bwrap"
 [ "$MRC" = 125 ] && grep -q "the command /usr/local/bin/bwrap is refused: the folder /usr/local/bin is not root's alone" "$work/out.txt" || bad "link, folder group-writable: the launcher didn't refuse it"
-sudo chmod "$lb_mode" "$LB"
+sudo chmod 755 "$LB"
 # 7. The basename guard: a root-owned link from a listed name to a root-owned program not named bwrap.
 sudo ln -sfn /usr/bin/true "$LB/bwrap"
 bp "link to another program" "/usr/bin/bwrap$nl/bin/bwrap"
@@ -108,7 +118,7 @@ mount_via "script" "$LB/bwrap"
 # 10. Couldn't decide: a folder on the way the user can't search; exit 2 and nothing on stdout.
 sudo chmod 700 "$LB"
 bp "can't search /usr/local/bin" "" 2
-sudo chmod "$lb_mode" "$LB"
+sudo chmod 755 "$LB"
 # 11. A spelling not on the list, even of the same file.
 mount_via "spelling" /usr/bin/../bin/bwrap
 [ "$MRC" = 125 ] && grep -q "the command must be one of" "$work/out.txt" || bad "spelling: /usr/bin/../bin/bwrap wasn't refused"
