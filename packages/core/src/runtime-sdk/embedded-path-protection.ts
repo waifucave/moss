@@ -10,6 +10,10 @@ export interface EmbeddedHostPathProtection {
   revision: number;
   denyReadPaths: readonly string[];
   denyWritePaths: readonly string[];
+  /** The engine's live mount points (lane XC, `fence/live-mounts.ts`): the runtime's walks (the deny-pattern walk, Glob and
+   *  Grep) never enter one (agent runtime 0.0.98, `HostCodeProtection.walkStops`; its deny walks honour one only where
+   *  the mount table shows a mount there). Sent only when there is one, so an older runtime never sees the field. */
+  walkStops?: readonly string[];
 }
 export interface EmbeddedProtectionCoverage {
   fileTools: readonly string[];
