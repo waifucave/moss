@@ -89,6 +89,8 @@ jobs:
       - run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # What ci.yml gives the release tests on Linux: xmllint and bsdtar (the name scan).
+      - run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends libxml2-utils libarchive-tools
       - run: bun test scripts/packaging.test.ts scripts/ci-changes.test.ts scripts/bundled-binaries.test.ts scripts/release/release.test.ts scripts/dev-daemon.test.ts packages/core/test/update/
       - run: bun run typecheck:core
       - run: bun scripts/build-packages.ts --dry-run --arch x64
