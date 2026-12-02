@@ -61,6 +61,9 @@ jobs:
           echo "[deb] launcherNeedsGlibc=$(objdump -T native/mount/target/release/moss-mount | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
           echo "[deb] launcherSymbols>=2.34: $(objdump -T native/mount/target/release/moss-mount | grep -E 'GLIBC_2\.(3[4-9]|[4-9][0-9])' | awk '{print $NF, $(NF-1)}' | tr '\n' ';')"
           echo "[deb] linkSidecarSymbols>=2.34: $(objdump -T native/link/target/release/moss-link | grep -E 'GLIBC_2\.(3[4-9]|[4-9][0-9])' | awk '{print $NF, $(NF-1)}' | tr '\n' ';')"
+          # The floor the packages claim (Debian 12 has glibc 2.36, Ubuntu 22.04 2.35): nothing newer than 2.34 (native/mount/build.rs).
+          need="$(objdump -T native/mount/target/release/moss-mount | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+          [ "$(printf '%s\n' "$need" GLIBC_2.34 | sort -V | tail -1)" = GLIBC_2.34 ] || { echo "::error::the launcher needs $need; the floor is GLIBC_2.34"; exit 1; }
           echo "[deb] launcherDynamic=$(file -b native/mount/target/release/moss-mount | cut -c1-160)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
