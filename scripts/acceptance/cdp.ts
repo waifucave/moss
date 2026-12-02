@@ -133,18 +133,32 @@ export class Cdp {
     return r.result.value;
   }
 
-  /** Every attached document: its session, URL now, and title. */
+  /** How long `documents()` waits for one frame to answer before it goes on without it (a seam for the stand-in test). */
+  frameAnswerMs = scaled(8_000);
+
+  /** Every attached document: its session, URL now, and title. The frames are asked all at once and each is given `frameAnswerMs`: a page that
+   *  cannot answer (a throttled or still-loading window) used to hold the whole listing for a command's full wait (60 s on a runner), so the page
+   *  that was drawn and ready was not seen in time (step 61, runs 46809233808 and 46836715443). A frame that did not answer is named (its kind and
+   *  address up to the host: never a token) and left out of that listing. */
   async documents(): Promise<{ session: string; url: string; text: string }[]> {
-    const out: { session: string; url: string; text: string }[] = [];
-    for (const f of this.frames.values()) {
-      if (f.type !== "page" && f.type !== "iframe" && f.type !== "webview") continue;
+    const asked = [...this.frames.values()].filter((f) => f.type === "page" || f.type === "iframe" || f.type === "webview");
+    const answers = await Promise.all(asked.map(async (f) => {
+      const slow = Symbol("slow");
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const v = (await this.evaluate(f.session, "JSON.stringify({u:location.href,t:(document.body&&document.body.innerText||'').slice(0,400)})")) as string;
-        const o = JSON.parse(v) as { u: string; t: string };
-        out.push({ session: f.session, url: o.u, text: o.t });
-      } catch { /* a frame that is gone */ }
-    }
-    return out;
+        const v = await Promise.race([
+          this.evaluate(f.session, "JSON.stringify({u:location.href,t:(document.body&&document.body.innerText||'').slice(0,400)})"),
+          new Promise<typeof slow>((r) => { timer = setTimeout(() => r(slow), this.frameAnswerMs); }),
+        ]);
+        if (v === slow) {
+          console.error(`cdp: a ${f.type} (${f.url.replace(/^([a-z-]+:\/\/[^/?#]*).*$/, "$1")}) did not answer in ${Math.round(this.frameAnswerMs / 1000)} s; the listing goes on without it`);
+          return undefined;
+        }
+        const o = JSON.parse(v as string) as { u: string; t: string };
+        return { session: f.session, url: o.u, text: o.t };
+      } catch { return undefined; /* a frame that is gone */ } finally { if (timer !== undefined) clearTimeout(timer); }
+    }));
+    return answers.filter((x): x is { session: string; url: string; text: string } => x !== undefined);
   }
 
   /** Waits until `probe` is truthy for some document, polling; the document that satisfied it. */
