@@ -13,10 +13,13 @@ const made: string[] = [];
 const temp = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), "moss-homes-"))); made.push(d); return d; };
 afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
-const NOT_OWN: ItemListVerdict = { own: false, reach: [] };
+const NOT_OWN: ItemListVerdict = { own: false, reach: [], unknown: [] };
+const OWN: ItemListVerdict = { own: true, reach: [], unknown: [] };
+const TREE = ["S-1-5-32-545", "S-1-5-21-1-2-3-1100"];
+const isTree = (a: readonly string[]) => a.includes("/T");
 function icacls(stateDir = temp()) {
   const calls: string[][] = [];
-  const deps: HomeRegistryDeps = { run: (argv) => { calls.push([...argv]); return 0; }, userSid: SID, systemRoot: "C:\\Windows", listOf: () => NOT_OWN, stateDir };
+  const deps: HomeRegistryDeps = { run: (argv) => { calls.push([...argv]); return 0; }, userSid: SID, systemRoot: "C:\\Windows", listOf: () => NOT_OWN, stateDir, treeReach: () => TREE };
   return { calls, deps };
 }
 
@@ -127,9 +130,11 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     mkdirSync(join(home, "run"));
     writeFileSync(join(home, "secrets.enc"), "x");
     const { calls, deps } = icacls();
-    const r = protectHomeItemsWin(home, { ...deps, listOf: (p) => (p.endsWith("secrets.enc") ? { own: true, reach: [] } : NOT_OWN) });
-    expect(r).toEqual({ failed: [], links: [], manyNames: [], removed: [] });
-    expect(calls).toEqual([["C:\\Windows\\System32\\icacls.exe", join(home, "run"), "/inheritance:r", "/grant:r", `*${SID}:(OI)(CI)F`, "/L"]]);
+    const r = protectHomeItemsWin(home, { ...deps, listOf: (p) => (p.endsWith("secrets.enc") ? OWN : NOT_OWN) });
+    expect(r).toEqual({ failed: [], links: [], manyNames: [], removed: [], kept: [] });
+    // The run folder's first lock, then one pass over its tree taking the pool's ways in off every explicit entry there.
+    expect(calls).toEqual([["C:\\Windows\\System32\\icacls.exe", join(home, "run"), "/inheritance:r", "/grant:r", `*${SID}:(OI)(CI)F`, "/L"],
+      ["C:\\Windows\\System32\\icacls.exe", join(home, "run"), "/remove:g", ...TREE.map((x) => `*${x}`), "/T", "/C", "/L"]]);
     const made2 = icacls();
     protectHomeItemsWin(home, made2.deps, { make: true });
     for (const f of ["credentials", "plugin-data", "browser", "quarantine", "runtimes", join("cache", "runs"), join("sdk", "file-history")]) expect(existsSync(join(home, f))).toBe(true);
@@ -181,15 +186,18 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     writeFileSync(join(home, "projects", "p1", "s.jsonl"), "x");
     const sync: string[] = [];
     const later: string[] = [];
-    const deps: HomeRegistryDeps = { run: (a) => { sync.push(a[1]!); return a[1]!.endsWith("browser") ? -1 : 0; }, runAsync: async (a) => { later.push(a[1]!); return a[1]!.endsWith("quarantine") ? 5 : 0; }, userSid: SID, systemRoot: "C:\\Windows", listOf: () => NOT_OWN, stateDir };
+    const timeouts = new Map<string, number | undefined>();
+    const deps: HomeRegistryDeps = { run: (a, t) => { sync.push(a[1]!); timeouts.set(a[1]!, t); return a[1]!.endsWith("browser") ? -1 : 0; }, runAsync: async (a) => { if (!isTree(a)) later.push(a[1]!); return a[1]!.endsWith("quarantine") ? 5 : 0; }, userSid: SID, systemRoot: "C:\\Windows", listOf: () => NOT_OWN, stateDir, treeReach: () => TREE };
     const r = protectHomeItemsWin(home, deps, { foldersInBackground: true });
     expect(sync.sort()).toEqual([join(home, "run"), join(home, "credentials"), join(home, "browser"), join(home, "plugin-data"), join(home, "secrets.enc")].sort());
+    // Only the browser's walk is bounded on the start's path; the credential folders go to the end.
+    expect([...timeouts.entries()].filter(([, t]) => t !== undefined).map(([p]) => p)).toEqual([join(home, "browser")]);
     expect(await r.folders).toEqual([join(home, "quarantine")]);
     // browser ran past its time: its walk went on behind; the caches and the pattern item behind too.
     expect(later.sort()).toEqual([join(home, "browser"), join(home, "quarantine"), join(home, "sdk", "file-history"), join(home, "projects", "p1", "s.provider-state.jsonl")].sort());
     // A second start: every folder whose lock was seen to the end and whose list is right is left; quarantine (failed) is done again.
     const again: string[] = [];
-    const r2 = protectHomeItemsWin(home, { ...deps, run: (a) => { again.push(a[1]!); return 0; }, runAsync: async (a) => { again.push(a[1]!); return 0; }, listOf: (p) => (p.endsWith(".jsonl") || p.endsWith("secrets.enc") || !p.endsWith("quarantine") ? { own: true, reach: [] } : NOT_OWN) }, { foldersInBackground: true });
+    const r2 = protectHomeItemsWin(home, { ...deps, run: (a) => { again.push(a[1]!); return 0; }, runAsync: async (a) => { if (!isTree(a)) again.push(a[1]!); return 0; }, listOf: (p) => (p.endsWith(".jsonl") || p.endsWith("secrets.enc") || !p.endsWith("quarantine") ? OWN : NOT_OWN) }, { foldersInBackground: true });
     await r2.folders;
     expect(again).toEqual([join(home, "quarantine")]);
   });
@@ -198,13 +206,14 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     const home = temp();
     mkdirSync(join(home, "credentials"));
     const { calls, deps } = icacls();
-    protectHomeItemsWin(home, { ...deps, run: (a) => { calls.push([...a]); return 1; }, listOf: () => ({ own: true, reach: [] }) });
+    protectHomeItemsWin(home, { ...deps, run: (a) => { calls.push([...a]); return 1; }, listOf: () => OWN });
     expect(calls.map((c) => c[1])).toEqual([join(home, "credentials")]);
     calls.length = 0;
-    protectHomeItemsWin(home, { ...deps, listOf: () => ({ own: true, reach: [] }) });
-    expect(calls.map((c) => c[1])).toEqual([join(home, "credentials")]);
+    // Its own list reads right, but no mark: the lock again (its walk) and the pass over its tree, then the mark.
+    protectHomeItemsWin(home, { ...deps, listOf: () => OWN });
+    expect(calls.map((c) => [c[1], isTree(c)])).toEqual([[join(home, "credentials"), false], [join(home, "credentials"), true]]);
     calls.length = 0;
-    protectHomeItemsWin(home, { ...deps, listOf: () => ({ own: true, reach: [] }) });
+    protectHomeItemsWin(home, { ...deps, listOf: () => OWN });
     expect(calls).toEqual([]);
   });
 
@@ -212,22 +221,39 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     const home = temp();
     mkdirSync(join(home, "credentials"));
     const { calls, deps } = icacls();
-    const r = protectHomeItemsWin(home, { ...deps, listOf: () => ({ own: false, reach: ["S-1-5-21-9-9-9-1005", "S-1-5-32-545"] }) });
-    expect(calls.map((c) => c.slice(1).join(" "))).toEqual([
+    const r = protectHomeItemsWin(home, { ...deps, listOf: () => ({ own: false, reach: ["S-1-5-21-9-9-9-1005", "S-1-5-32-545"], unknown: [] }) });
+    expect(calls.filter((c) => !isTree(c)).map((c) => c.slice(1).join(" "))).toEqual([
       `${join(home, "credentials")} /remove:g *S-1-5-21-9-9-9-1005 /L`, `${join(home, "credentials")} /remove:g *S-1-5-32-545 /L`,
       `${join(home, "credentials")} /inheritance:r /grant:r *${SID}:(OI)(CI)F /L`,
     ]);
     expect(r.removed).toEqual([{ path: join(home, "credentials"), sid: "S-1-5-21-9-9-9-1005" }, { path: join(home, "credentials"), sid: "S-1-5-32-545" }]);
   });
 
+  test("an entry that can't be taken off (icacls refuses, or an alias this can't resolve) never stops the lock; it is kept and said", () => {
+    const home = temp();
+    mkdirSync(join(home, "credentials"));
+    const { calls, deps } = icacls();
+    const r = protectHomeItemsWin(home, { ...deps, run: (a) => { calls.push([...a]); return a.includes("/remove:g") && !isTree(a) ? 5 : 0; }, listOf: () => ({ own: false, reach: ["S-1-5-32-545"], unknown: ["ZZ"] }) });
+    expect(calls.some((c) => c.includes("/inheritance:r"))).toBe(true);
+    expect(r.failed).toEqual([]);
+    expect(r.kept).toEqual([{ path: join(home, "credentials"), trustee: "S-1-5-32-545" }, { path: join(home, "credentials"), trustee: "ZZ" }]);
+  });
+
   test("the verdict: own only when protected, owned by someone trusted, with the person's full entry and no allow anyone else could use", () => {
     const me = SID;
-    expect(itemListVerdict(`O:${me}G:${me}D:P(A;OICI;FA;;;${me})(A;OICI;FA;;;SY)`, me)).toEqual({ own: true, reach: [] });
+    expect(itemListVerdict(`O:${me}G:${me}D:P(A;OICI;FA;;;${me})(A;OICI;FA;;;SY)`, me)).toEqual(OWN);
+    // A domain's group (no local pool account is in one) is no way in; the machine's own aliases are SIDs (IIS_IUSRS, ED, WR).
+    expect(itemListVerdict(`O:${me}D:P(A;OICI;FA;;;${me})(A;;FR;;;DA)`, me).own).toBe(true);
+    expect(itemListVerdict(`O:${me}D:P(A;OICI;FA;;;${me})(A;;FR;;;IS)(A;;FR;;;ED)(A;;FR;;;WR)`, me).reach).toEqual(["S-1-5-32-568", "S-1-5-9", "S-1-5-33"]);
+    // An alias it doesn't know: never own, and named apart (the lock goes on).
+    expect(itemListVerdict(`O:${me}D:P(A;OICI;FA;;;${me})(A;;FR;;;ZZ)`, me)).toEqual({ own: false, reach: [], unknown: ["ZZ"] });
+    // An INHERITED allow for the group is not stripped (icacls /remove:g takes only explicit ones): the lock's /inheritance:r takes it.
+    expect(itemListVerdict(`O:${me}D:AI(A;OICI;FA;;;${me})(A;OICIID;0x1200a9;;;S-1-5-21-1-2-3-1100)`, me)).toEqual({ own: false, reach: [], unknown: [] });
     // A program's own sandbox (an AppContainer, Chromium's) is fine.
     expect(itemListVerdict(`O:${me}D:P(A;OICI;FA;;;${me})(A;OICI;0x1200a9;;;S-1-15-2-1-2-3)(A;OICI;0x1200a9;;;AC)`, me).own).toBe(true);
     // Another engine's grant: the sandbox group's or a pool account's allow, Users, Everyone, srt-win's capability: taken off.
     expect(itemListVerdict(`O:${me}D:P(A;OICI;FA;;;${me})(A;OICI;0x1200a9;;;S-1-5-21-1-2-3-1100)(A;;FR;;;BU)(A;;FR;;;WD)(A;;FR;;;S-1-15-3-1024-9)`, me))
-      .toEqual({ own: false, reach: ["S-1-5-21-1-2-3-1100", "S-1-5-32-545", "S-1-1-0", "S-1-15-3-1024-9"] });
+      .toEqual({ own: false, reach: ["S-1-5-21-1-2-3-1100", "S-1-5-32-545", "S-1-1-0", "S-1-15-3-1024-9"], unknown: [] });
     expect(itemListVerdict(`O:${me}D:AI(A;OICI;FA;;;${me})`, me).own).toBe(false); // not protected
     expect(itemListVerdict(`O:${me}D:P(A;OICIID;FA;;;${me})`, me).own).toBe(false); // inherited
     expect(itemListVerdict(`O:S-1-5-21-7-7-7-1001D:P(A;OICI;FA;;;${me})`, me).own).toBe(false); // owned by someone else

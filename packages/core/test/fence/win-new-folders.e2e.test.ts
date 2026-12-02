@@ -27,7 +27,7 @@ import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { WATCHED_FOLDERS } from "../../src/fence/win-new-folders";
-import { homeItemsNoticesWin, MOSS_HOME_ITEMS, mossHomesRegistryDirWin, mossHomesRegistryFile, protectHomeFilesWin, protectHomeItemsWin } from "../../src/fence/win-home-registry";
+import { homeItemsNoticesWin, itemListVerdict, MOSS_HOME_ITEMS, mossHomesRegistryDirWin, mossHomesRegistryFile, protectHomeFilesWin, protectHomeItemsWin } from "../../src/fence/win-home-registry";
 import { ownerOnlyProblemOfSddl, sddlOf, sidOfAccountName } from "../../src/platform/win-acl";
 import { updateSdkGlobalConfig, updateSdkSettings } from "../../src/sdk-files";
 import { recordPutAway } from "../../src/fence/quarantine-log";
@@ -431,6 +431,35 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
       expect(after.text).not.toContain("dummy77");
     } finally { delete process.env.MOSS_TEST_NO_HOME_GUARD; }
     rmSync(b, { recursive: true, force: true });
+  }, 1_800_000);
+
+  test("a home whose parent gives the sandbox group an inheritable read: every item ends locked; a first lock cut off half way is finished at the next start, down to a deep file", async () => {
+    const parent = join(home, `nf-parent-${tag}`);
+    rmSync(parent, { recursive: true, force: true });
+    mkdirSync(parent, { recursive: true });
+    const group = sidOfAccountName("sandbox-runtime-users");
+    expect(group).not.toBeNull();
+    const icacls = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe");
+    spawnSync(icacls, [parent, "/grant", `*${group}:(OI)(CI)RX`, "/L"], { stdio: "ignore" });
+    const b = join(parent, "mh");
+    // A home made under it, the way an engine makes one; its folders filled before the start's lock.
+    mkdirSync(join(b, "plugin-data", "p"), { recursive: true });
+    for (let i = 0; i < 20_000; i++) writeFileSync(join(b, "plugin-data", "p", `f${i}.txt`), "x");
+    // First: a lock cut off half way (as a daemon killed mid-walk): the folder's own list set, its tree partly not.
+    const cut = spawnSync(icacls, [join(b, "plugin-data"), "/inheritance:r", "/grant:r", `*${currentUserSid()}:(OI)(CI)F`, "/L"], { stdio: "ignore", timeout: 300 });
+    const groupOn = (p: string) => (sddlOf(p) ?? "").toUpperCase().includes(group!.toUpperCase());
+    const deep = [0, 5_000, 10_000, 15_000, 19_999].map((i) => join(b, "plugin-data", "p", `f${i}.txt`));
+    const beforeRedo = deep.filter(groupOn).length;
+    bootstrapMossDir(b);
+    // The start's background pass (folders behind, the tree passes).
+    const notices = await homeItemsNoticesWin(b);
+    const sid = currentUserSid()!;
+    const notOwn = MOSS_HOME_ITEMS.map((rel) => join(b, ...rel)).filter((p) => existsSync(p)).filter((p) => !itemListVerdict(sddlOf(p) ?? "", sid).own);
+    const afterRedo = deep.filter(groupOn).length;
+    say("a home under a parent that gives the group a read", notOwn.length === 0 ? "every item locked" : `NOT locked: ${notOwn.join(", ")}`, `the cut-off lock ${cut.error !== undefined ? "was cut" : "finished in 300 ms"}; deep files with the group's entry: ${beforeRedo} of 5 before the next start, ${afterRedo} after; notices ${notices.length}`);
+    expect(notOwn).toEqual([]);
+    expect(afterRedo).toBe(0);
+    rmSync(parent, { recursive: true, force: true });
   }, 1_800_000);
 
   test("the file items made after a start: the SDK's settings and config copy written with their own list, the put-away record born with one, the runtime's own write put back", async () => {
