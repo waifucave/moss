@@ -171,6 +171,13 @@ func (f *linkFS) attr(p string) (mattr, error) {
 	if ok && time.Since(c.at) < f.ttl {
 		return c.a, nil
 	}
+	// Not kept: the folder's first listing page brings this name's attributes and its neighbours' in one round trip
+	// (the kernel looks up a tree's names one by one; at most once per folder per 5 s).
+	if p != "" && f.ttl > 0 && f.siblings(p) {
+		if a, ok := f.attrKept(p); ok {
+			return a, nil
+		}
+	}
 	var r struct {
 		Attr *mattr `json:"attr"`
 	}
@@ -393,19 +400,21 @@ func (f *linkFS) dataOf(p string, a mattr) []byte {
 // (one round trip), so the files beside it are read without a call each. A program reading every file of a tree (a
 // first `git status` re-hashing what the index's stat data, taken on the other computer, can't vouch for) costs a call
 // per folder instead of per file. At most once per folder per 5 s.
-func (f *linkFS) siblings(p string) {
+// Whether the listing was asked for now.
+func (f *linkFS) siblings(p string) bool {
 	parent := path.Dir("/" + p)[1:]
 	f.mu.Lock()
 	if t, ok := f.siblingsAt[parent]; ok && time.Since(t) < 5*time.Second {
 		f.mu.Unlock()
-		return
+		return false
 	}
 	if len(f.siblingsAt) >= 4096 {
 		f.siblingsAt = map[string]time.Time{}
 	}
 	f.siblingsAt[parent] = time.Now()
 	f.mu.Unlock()
-	_, _, _ = f.readdirPage(parent, "")
+	_, _, err := f.readdirPage(parent, "")
+	return err == nil
 }
 
 func (f *linkFS) MkdirAll(name string, perm os.FileMode) error {
