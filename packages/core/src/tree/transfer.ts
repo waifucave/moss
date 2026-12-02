@@ -80,7 +80,7 @@ async function judgeEnd(
     throw new ContractError("refused", `${from} isn't on ${source}, or ${to} isn't on ${destination}`);
   }
   if (role === "source" && !move) return;
-  await holder.judge(call, transferChange(move, from, to, source, destination), role === "source" || move ? "move" : "edit", [role === "source" ? from : to]);
+  await holder.judge(call, transferChange(move, from, to, source, destination), role === "source" || move ? "move" : "edit", [role === "source" ? from : to], role !== "source");
 }
 
 interface Entry {

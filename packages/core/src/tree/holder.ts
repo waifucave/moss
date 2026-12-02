@@ -339,11 +339,12 @@ export class LocalHolder implements Holder {
   }
 
   /** Judges a whole operation once, with one binding (the direct path's move or copy; review S1). */
-  async judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move", treePaths: readonly string[] = []): Promise<void> {
+  async judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move", treePaths: readonly string[] = [], create = true): Promise<void> {
     // `treePaths`: the paths of THIS computer the operation changes, resolved here to their real paths for the accept-edits rule (`peerEditRoots`).
     const reals: string[] = [];
-    if (call.as.kind === "peer" && this.#o.peerEditRoots !== undefined) {
-      for (const p of treePaths) reals.push((await this.#resolve(p, call, { follow: false, create: true })).real);
+    // A mount's grant judges the change alone (as before): no real paths are asked of the disk for it. The source end of a move is only looked up, never made.
+    if (call.as.kind === "peer" && call.grant === undefined && this.#o.peerEditRoots !== undefined) {
+      for (const p of treePaths) reals.push((await this.#resolve(p, call, create ? { follow: false, create: true } : { follow: false })).real);
     }
     await this.#judge(call, change, effect, reals.length > 0 ? reals : undefined);
   }
