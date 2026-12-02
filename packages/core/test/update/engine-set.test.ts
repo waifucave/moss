@@ -50,7 +50,7 @@ describe("the set a copy places", () => {
     for (const platform of ["linux", "darwin", "win32"] as const) {
       const home = homeOf();
       place(home, bundle("1.0.0", "a", platform), { release: "1.0.0", build: "20261120100000" }, platform);
-      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"] : ["moss-plugin-bun", "moss-link"]);
+      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"] : ["moss-plugin-bun", "moss-link"]);
       expect(tagsOf(home, platform)).toEqual(Array(engineSidecars(platform).length + 2).fill("a"));
       for (const p of [engineBinaryPath(home, platform), ...engineSidecarPaths(home, platform)]) expect(lstatSync(p).mode & 0o111).not.toBe(0);
       expect(readEngineMarker(home)).toMatchObject({ release: "1.0.0", build: "20261120100000" });
@@ -278,7 +278,7 @@ describe("the checks cover the set", () => {
     const seen: string[] = [];
     const ok = policy({ versionOf: () => "moss 1.1.0", check: (path) => { seen.push(path.split("/").at(-1)!); return true; } });
     verifyBundleEngine(home, bundle("1.1.0", "n", "darwin"), "1.1.0", ok);
-    expect(seen.sort()).toEqual(["moss-core", "moss-link", "moss-plugin-bun", "moss-process-holder"]);
+    expect(seen.sort()).toEqual(["moss-core", "moss-link", "moss-mount", "moss-plugin-bun", "moss-process-holder"]);
     expect(() => verifyBundleEngine(home, bundle("1.1.0", "n", "darwin", ["moss-process-holder"]), "1.1.0", ok)).toThrow("moss-process-holder is missing from the bundle");
     expect(() => verifyBundleEngine(home, bundle("1.1.0", "n", "darwin"), "1.1.0", policy({ versionOf: () => "moss 1.1.0", check: (path) => !path.endsWith("moss-link") }))).toThrow("moss-link's code signature isn't MOSS's");
     expect(() => verifyBundleEngine(home, bundle("1.1.0", "n", "darwin"), "1.1.0", policy({ versionOf: () => "moss 1.1.0", check: (path) => !path.endsWith("moss-core") }))).toThrow("the engine copy's code signature");
@@ -421,7 +421,7 @@ describe("which copy replaces which", () => {
     // The installed link sidecar now fails its requirement: the repair places the bundle's, whose staged copy (`.new`) passes.
     const r = await h.install({ release: "0.124.0", build: "1", from: dir });
     expect(r.installed).toBe(true);
-    expect(tagsOf(t.home, "darwin")).toEqual(["x", "x", "x", "x", "x"]);
+    expect(tagsOf(t.home, "darwin")).toEqual(["x", "x", "x", "x", "x", "x"]);
   });
 
   test("an installed copy that is NEWER is never replaced to repair it by an older one", async () => {

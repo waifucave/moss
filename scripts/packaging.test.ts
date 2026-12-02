@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
-import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_OUTPUT, packageArchNames, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
+import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
 import { caskFrom } from "./release-lib";
 import { windowsInstallFolder } from "./release/install-check";
 import { BUNDLED_PLUGIN_IDS, BUNDLED_PLUGINS_DIR, STAGED_PLUGINS } from "./release/bundled-plugins";
@@ -636,5 +636,21 @@ describe("MOSS's Windows installer and Homebrew cask: removing one app leaves th
     expect([...zap.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["~/Library/Caches/@waifucavemoss-moss-updater", "~/Library/Caches/com.waifucave.moss", "~/Library/Caches/com.waifucave.moss.ShipIt", "~/Library/Logs/MOSS", "~/Library/Preferences/com.waifucave.moss.plist"]);
     expect(zap).not.toContain("LaunchAgents");
     expect(zap).not.toContain("~/.moss");
+  });
+});
+
+describe("the macOS mount helper's build (native/mount/macos)", () => {
+  const goMod = "module mossmount/macos\n\ngo 1.25.0\n";
+  test("a machine without Go, or with one older than go.mod's, is refused with a plain line; the same or newer builds", () => {
+    expect(goProblem(undefined, goMod)).toContain("no `go` is on this machine's PATH");
+    expect(goProblem("go version go1.24.9 darwin/arm64", goMod)).toBe("the macOS mount helper needs Go 1.25.0 or newer (native/mount/macos/go.mod); this machine has 1.24.9");
+    expect(goProblem("go version go1.25.0 darwin/arm64", goMod)).toBeUndefined();
+    expect(goProblem("go version go1.27.0 darwin/arm64", goMod)).toBeUndefined();
+    expect(goProblem("go version go1.25 darwin/arm64", goMod)).toBeUndefined();
+    expect(goProblem("go version go1.25.0", "module x\n")).toBe("native/mount/macos/go.mod names no Go version");
+  });
+  test("built as committed: go.sum read-only, the installed toolchain only, cgo on, no local paths", () => {
+    expect([...MOUNT_MAC_BUILD]).toEqual(["go", "build", "-mod=readonly", "-trimpath", "-o", "moss-mount", "."]);
+    expect(mountMacEnv({ PATH: "/p" })).toEqual({ PATH: "/p", CGO_ENABLED: "1", GOTOOLCHAIN: "local", GOFLAGS: "-mod=readonly" });
   });
 });

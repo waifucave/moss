@@ -124,6 +124,30 @@ export const LINK_OUTPUT = "native/link/target/release/moss-link";
 export const MOUNT_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/mount/Cargo.toml"] as const;
 export const MOUNT_OUTPUT = "native/mount/target/release/moss-mount";
 
+/** The mount helper on macOS (native/mount/macos, one Go binary with cgo), built in that folder: go.mod and go.sum as
+ *  committed (`-mod=readonly`), the toolchain installed (`GOTOOLCHAIN=local`: nothing fetched or switched), no paths of
+ *  this machine in the binary (`-trimpath`). scripts/release/build.ts runs it for a macOS build. */
+export const MOUNT_MAC_DIR = "native/mount/macos";
+export const MOUNT_MAC_BUILD = ["go", "build", "-mod=readonly", "-trimpath", "-o", "moss-mount", "."] as const;
+export const MOUNT_MAC_OUTPUT = "native/mount/macos/moss-mount";
+export function mountMacEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  return { ...env, CGO_ENABLED: "1", GOTOOLCHAIN: "local", GOFLAGS: "-mod=readonly" };
+}
+
+/** Why the installed Go can't build the macOS mount helper (none, or older than go.mod's `go` line), or undefined. A
+ *  macOS package without the helper has no live folders of other computers, so a build never goes on without it. */
+export function goProblem(goVersionOutput: string | undefined, goMod: string): string | undefined {
+  const want = /^go (\d+)\.(\d+)(?:\.(\d+))?\s*$/m.exec(goMod);
+  if (!want) return "native/mount/macos/go.mod names no Go version";
+  if (goVersionOutput === undefined) return `the macOS mount helper needs Go ${want.slice(1).filter(Boolean).join(".")} or newer, and no \`go\` is on this machine's PATH: install it (CI pins it by go.mod) and build again`;
+  const have = /go(\d+)\.(\d+)(?:\.(\d+))?/.exec(goVersionOutput);
+  if (!have) return `\`go version\` said something this build can't read: ${goVersionOutput.trim().slice(0, 120)}`;
+  const n = (m: RegExpExecArray) => [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+  const [a, b] = [n(have), n(want)];
+  const older = a[0]! < b[0]! || (a[0] === b[0] && (a[1]! < b[1]! || (a[1] === b[1] && a[2]! < b[2]!)));
+  return older ? `the macOS mount helper needs Go ${b.join(".")} or newer (native/mount/macos/go.mod); this machine has ${a.join(".")}` : undefined;
+}
+
 /** The terminal's pseudo-console helper on Windows (native/conpty, moss-conpty.exe), relative to the repo root: built for the
  *  machine it is on, like the link sidecar, and staged beside the daemon by the Windows release build only. */
 export const CONPTY_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/conpty/Cargo.toml"] as const;

@@ -332,6 +332,9 @@ export const RESOURCE_BINARIES = [
   // plain Bun for plugins (JIT, bun:ffi, native addons), and lane A's process holder (none).
   { file: "moss-plugin-bun", identifier: "com.waifucave.moss.core.plugin-bun", entitlements: "scripts/moss-plugin-bun.entitlements", restrict: true },
   { file: "moss-process-holder", identifier: "com.waifucave.moss.core.process-holder", entitlements: undefined, restrict: false },
+  // The cross-computer mount helper (native/mount/macos): fmount and a loopback listener need no entitlement, and nothing
+  // secret is in its environment (the token comes on stdin), so no restrict flag.
+  { file: "moss-mount", identifier: "com.waifucave.moss.core.mount", entitlements: undefined, restrict: false },
 ] as const;
 
 /** codesign's `--options` for a binary: the hardened runtime, and `restrict` where `RESOURCE_BINARIES` asks it. */

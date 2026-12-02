@@ -89,7 +89,7 @@ import { BUNDLED_MANIFEST_FILE, type BundledManifest } from "../../packages/core
 import { MOSS_APP_IDENTIFIER as MOSS_APP_IDENTIFIERS, MOSS_PROGRAM_IDENTIFIERS, appRequirement } from "../../packages/core/src/bundled-identities";
 import { hostRequirement } from "../../packages/core/src/host/world";
 import { CODE_APP, HOST_HELPER, HOST_HELPER_STASH, MOSS_APP as MOSS_BOTS_APP, MOSS_TEST_BUILD_ARTIFACT_ARGS, hostTreeProblems, mossFeedFile, mossInstallers, mossServedCopies, mossTestBuildArtifacts, moveMossOutputs, oneVersionProblems, samePayloadProblems, type ReleaseApp } from "./two-apps";
-import { CONPTY_BUILD, CONPTY_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv } from "../build-packages";
+import { CONPTY_BUILD, CONPTY_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
 import { bundledBinaryProblems, bundledFiles } from "../bundled-binaries";
 import { sealProblems } from "../seal-bun-doors";
 import { runNameScan } from "./name-scan";
@@ -573,6 +573,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     console.log(`release/build: the daemon: bun scripts/build-daemon.ts --target ${target} --plugins-manifest apps/desktop/out/${BUNDLED_MANIFEST_FILE}${testFlag}`);
     console.log(`release/build: the link sidecar: ${LINK_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the terminal's pseudo-console helper: ${CONPTY_BUILD.join(" ")}`);
+    if (a.os === "mac") console.log(`release/build: the mount helper: (in ${MOUNT_MAC_DIR}, CGO_ENABLED=1 GOTOOLCHAIN=local) ${MOUNT_MAC_BUILD.join(" ")}`);
     if (a.sign && a.os === "mac") console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignArgs("out/plugins/<file>", "<MOSS_MAC_IDENTITY>", nativeIdentifier("<file>")).join(" ")}`);
     if (a.sign && a.os === "mac") for (const b of RESOURCE_BINARIES) console.log(`release/build: sign ${b.file}: ${codesignArgs(`out/daemon/${b.file}`, "<MOSS_MAC_IDENTITY>", b.identifier, b.entitlements, { restrict: b.restrict }).join(" ")}`);
     if (a.signDev) console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignDevArgs("out/plugins/<file>", dev!.hash, nativeIdentifier("<file>"), MOSS_TEAM_ID).join(" ").replace(dev!.hash, "<SHA-1>")}`);
@@ -639,6 +640,15 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       mkdirSync(staged, { recursive: true });
       copyFileSync(join(root, ...daemonOutput(target).split("/")), join(staged, `moss-core${exe}`));
       copyFileSync(join(root, ...`${LINK_OUTPUT}${exe}`.split("/")), join(staged, `moss-link${exe}`));
+      // macOS: the cross-computer mount helper (native/mount/macos, Go with cgo), beside the engine; never a package without it.
+      if (a.os === "mac") {
+        const goV = spawnSync("go", ["version"], { encoding: "utf8", env: mountMacEnv(process.env) as NodeJS.ProcessEnv });
+        const problem = goProblem(goV.status === 0 ? goV.stdout : undefined, readFileSync(join(root, MOUNT_MAC_DIR, "go.mod"), "utf8"));
+        if (problem !== undefined) throw new Error(problem);
+        console.log(`release/build: the mount helper with ${goV.stdout.trim()}`);
+        must("the cross-computer mount helper", MOUNT_MAC_BUILD, join(root, MOUNT_MAC_DIR), mountMacEnv(process.env));
+        copyFileSync(join(root, ...MOUNT_MAC_OUTPUT.split("/")), join(staged, "moss-mount"));
+      }
       // Windows: the terminal's pseudo-console helper, beside the engine as the link sidecar is (tree/conpty.ts finds it there).
       if (a.os === "win") {
         must("the terminal's pseudo-console helper", CONPTY_BUILD, root, linkBuildEnv(process.env, root));
