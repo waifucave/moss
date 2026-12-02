@@ -48,8 +48,6 @@ export const PROCESS_HOLDER_IDENTIFIER = { dist: "com.waifucave.moss.core.proces
 export const LINK_FILE = "moss-link";
 export const LINK_IDENTIFIER = { dist: "com.waifucave.moss.core.link", dev: "com.waifucave.moss.core.link.dev" } as const;
 
-/** The terminal's pseudo-console helper on Windows (native/conpty), beside the core: the engine starts the terminal panel's
- *  shell through it (`tree/conpty.ts`). Windows only; the identifier is the set's shape, no macOS build carries it. */
 /** The cross-computer mount helper on macOS (native/mount/macos, lane FS): beside the core, the engine starts it for a
  *  session's live folder of another computer (`mount/helper-starter.ts`). Signed under its own identifier by the release
  *  build (`RESOURCE_BINARIES`). On Linux the launcher is the installed package's own root-owned copy, never one beside a
@@ -57,6 +55,8 @@ export const LINK_IDENTIFIER = { dist: "com.waifucave.moss.core.link", dev: "com
 export const MOUNT_FILE = "moss-mount";
 export const MOUNT_IDENTIFIER = { dist: "com.waifucave.moss.core.mount", dev: "com.waifucave.moss.core.mount.dev" } as const;
 
+/** The terminal's pseudo-console helper on Windows (native/conpty), beside the core: the engine starts the terminal panel's
+ *  shell through it (`tree/conpty.ts`). Windows only; the identifier is the set's shape, no macOS build carries it. */
 export const CONPTY_FILE = "moss-conpty";
 export const CONPTY_IDENTIFIER = { dist: "com.waifucave.moss.core.conpty", dev: "com.waifucave.moss.core.conpty.dev" } as const;
 

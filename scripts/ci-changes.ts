@@ -109,7 +109,9 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   installers: ["apps/desktop/electron-builder.yml", "apps/desktop/package.json", "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/", "packaging/", "scripts/release/", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts",
     "scripts/build-packages.ts", "packages/update-feed/",
     // the Windows installer carries the terminal's helper (moss-conpty.exe, native/conpty), built by the release build
-    "native/conpty/"],
+    "native/conpty/",
+    // the macOS installer carries the mount helper (moss-mount, native/mount/macos, Go), built by the release build
+    "native/mount/macos/"],
   // (the galleries are built against the plugin SDK and the protocol the plugins import)
   gallery: ["plugins/", "packages/plugin-sdk/", "packages/protocol/"],
   typecheck: ["packages/", "apps/desktop/", "apps/moss/", "plugins/", "services/", "examples/", "scripts/", "**/tsconfig*.json"],

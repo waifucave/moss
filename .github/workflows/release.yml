@@ -64,6 +64,13 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
+      # The macOS mount helper (native/mount/macos) is Go: exactly the version its go.mod names, never the image's.
+      - if: matrix.os == 'mac'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
         env:

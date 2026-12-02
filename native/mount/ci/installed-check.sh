@@ -6,7 +6,7 @@
 set -u
 MM="$1"
 here="$(cd "$(dirname "$0")" && pwd)"
-work="$(mktemp -d)"; mkdir -p "$work/home/Mini"
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; mkdir -p "$work/home/Mini"
 token="$(openssl rand -hex 32)"
 status=0
 try() { # <launcher>
@@ -27,5 +27,4 @@ rc=$(try "$work/moss-mount-copy")
 echo "installed-mount: a copy at $work/moss-mount-copy: rc=$rc, $(tr '\n' ' ' < "$work/out.txt")"
 [ "$rc" = 125 ] && grep -q "making the namespace" "$work/out.txt" || { echo "::error::a copy of the launcher was not refused the namespace"; status=1; }
 grep -c fuse.host-mount /proc/self/mountinfo | grep -qx 0 || { echo "::error::a mount is visible outside the command"; status=1; }
-rm -rf "$work"
 exit $status

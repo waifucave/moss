@@ -120,7 +120,9 @@ export const LINK_OUTPUT = "native/link/target/release/moss-link";
 
 /** The cross-computer mount launcher (native/mount, moss-mount), Linux only: built for this machine like the link sidecar, and
  *  installed beside the daemon at a fixed root-owned path, the one path its AppArmor entry (packaging/linux/apparmor-profile)
- *  grants a user namespace. The engine runs it from there, never from a copy. */
+ *  grants a user namespace. The engine runs it from there, never from a copy. The AppImage carries the file too (every
+ *  Linux target stages it), but nothing inside an AppImage is root-owned: the runtime's root-owned-stage rule and
+ *  AppArmor refuse it at run time, so an AppImage has no live folders of other computers. */
 export const MOUNT_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/mount/Cargo.toml"] as const;
 export const MOUNT_OUTPUT = "native/mount/target/release/moss-mount";
 

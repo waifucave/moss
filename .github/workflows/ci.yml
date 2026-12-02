@@ -611,7 +611,8 @@ jobs:
           done
           grep -q 'profile moss-code-mount /opt/moss-code/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-code
           grep -q 'profile moss-app-mount /opt/moss/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-app
-          sudo aa-status | grep -qx '   moss-code-mount' && sudo aa-status | grep -qx '   moss-app-mount'
+          # Loaded, asked so that a failing aa-status can't pass (native/mount/ci/aa-loaded.sh: 0 loaded, 1 not, 2 can't tell).
+          for p in moss-code-mount moss-app-mount; do bash native/mount/ci/aa-loaded.sh "$p" || { echo "::error::$p is not loaded (or aa-status can't tell)"; exit 1; }; done
           test -x /opt/moss-code/moss-code
           test -x /opt/moss/moss-app
           test -f /etc/apparmor.d/moss-code
@@ -637,7 +638,9 @@ jobs:
           sudo apt-get remove -y -qq moss
           test ! -e /opt/moss/resources/daemon/install.json
           test ! -e /etc/apparmor.d/moss-app
-          ! sudo aa-status | grep -qx '   moss-app-mount' || { echo "::error::moss-app-mount is still loaded after MOSS is removed"; exit 1; }
+          rc=0; bash native/mount/ci/aa-loaded.sh moss-app-mount || rc=$?
+          [ "$rc" = 1 ] || { echo "::error::moss-app-mount is still loaded after MOSS is removed, or aa-status can't tell (rc $rc)"; exit 1; }
+          bash native/mount/ci/aa-loaded.sh moss-code-mount || { echo "::error::moss-code-mount went with MOSS"; exit 1; }
           test -f /etc/apparmor.d/moss-bwrap
           test "$(readlink -f /usr/bin/moss)" = /opt/moss-code/resources/daemon/moss-core
           MOSS_HOME="$(mktemp -d)" moss --version
@@ -647,7 +650,8 @@ jobs:
           test ! -e /opt/moss-code/resources/daemon/install.json
           test ! -e /usr/bin/moss
           test ! -e /etc/apparmor.d/moss-code
-          ! sudo aa-status | grep -qx '   moss-code-mount' || { echo "::error::moss-code-mount is still loaded after MOSS Code is removed"; exit 1; }
+          rc=0; bash native/mount/ci/aa-loaded.sh moss-code-mount || rc=$?
+          [ "$rc" = 1 ] || { echo "::error::moss-code-mount is still loaded after MOSS Code is removed, or aa-status can't tell (rc $rc)"; exit 1; }
           test ! -e /etc/apparmor.d/moss-bwrap
           # And the other way round: MOSS Code first.
           # Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that
@@ -752,8 +756,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time.
-      - name: Install both rpms in Fedora, check them, and remove them one at a time
+      # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time. For the
+      # mount launcher a container shows only what is on disk (owner, mode, every folder up its path, its bubblewrap
+      # list): it has no AppArmor or SELinux of its own and makes no mount. Whether Fedora's own policy (SELinux) lets it
+      # mount needs a Fedora VM; that row is not here.
+      - name: Install both rpms in Fedora (files only for the mount launcher, no mount), check them, and remove them one at a time
         run: |
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           rpmarch=${{ matrix.arch == 'x64' && 'x86_64' || 'aarch64' }}
@@ -822,7 +829,8 @@ jobs:
           bun scripts/release/internal-entries-check.ts /opt/moss-code/resources/daemon/moss-core || status=1
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the end"; exit 1; }
           sudo apt-get remove -y -qq moss moss-code
-          ! sudo aa-status | grep -q -- '-mount$' || { echo "::error::a mount launcher's profile is still loaded after removal"; status=1; }
+          rc=0; bash native/mount/ci/aa-loaded.sh '.*-mount' || rc=$?
+          [ "$rc" = 1 ] || { echo "::error::a mount launcher's profile is still loaded after removal, or aa-status can't tell (rc $rc)"; status=1; }
           exit $status
 
   # The macOS and Windows installers (plan §4 M-M2): the release build itself, unsigned (scripts/release/build.ts), so
@@ -853,6 +861,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      # The macOS mount helper (native/mount/macos) is Go: exactly the version its go.mod names, never the image's.
+      - if: matrix.os == 'mac'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
