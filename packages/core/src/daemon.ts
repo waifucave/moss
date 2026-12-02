@@ -19,6 +19,7 @@ import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
+import { outsideFolderVerdict } from "./approvals/outside-folders";
 import { createCoworkSessionDeletionHook, CoworkWorkspaceEvents } from "./cowork/workspace-events";
 import { createMacCoworkHost } from "./cowork/mac-host";
 import { coworkNativeProductionEnvironment } from "./cowork/native-activation";
@@ -4915,14 +4916,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // One source on every system (the security reviewer's should-fix 3): Windows' registry read, as the card's and the draw's.
           pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
-        const grants = new SandboxGrants({ home: mossHome, isOrdinary: (f) => folderClass([f]) === "ordinary", log: (line) => console.error(line) });
+        // A folder outside the ordinary ones (another disk, /srv/site, a dot-folder) that the person's decision opens: it must still pass the never-list at each look (macOS and Linux; Windows' fence is another lane's).
+        const outsideOk = (f: string) => hostOs() !== "windows" && outsideFolderVerdict(f, {
+          home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : "linux",
+          heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass,
+        }).ok;
+        const grants = new SandboxGrants({ home: mossHome, isOrdinary: (f) => folderClass([f]) === "ordinary", isOutside: outsideOk, log: (line) => console.error(line) });
         shellGrants = grants;
         const levelOfSession = (ctx: BotSessionContext) => ctx.level ?? node?.registry.get(ctx.computer)?.level;
         const sandboxOf = (ctx: BotSessionContext) => {
           return botSandboxSettings(fence.forCaller(ctx.caller).policy(), {
             mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
             ...(process.platform === "win32" ? { windows: true } : {}),
-            grantedWrite: grants.folders(ctx.sessionId, ctx.botId), ownFolders: [ctx.paths.scratch, ctx.paths.root],
+            grantedWrite: grants.folders(ctx.sessionId, ctx.botId, levelOfSession(ctx)), ownFolders: [ctx.paths.scratch, ctx.paths.root],
             // Windows: the person's PATH from the registry at this draw (lane PW), as the command's own PATH. macOS and
             // Linux: the person's PATH folders and tool homes as their shell last answered too (never a write root).
             pathFolders: hostShellHeldFolders(hostOs(), fence.home),
@@ -4952,7 +4958,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const session = conversation ?? "";
           const paths = botPaths(mossHome, bot);
           return botShellWriteRoots(fence.forCaller({ kind: "session", sessionId: session, sessionKind: "bot", bot } as BotSessionContext["caller"]).policy(), {
-            mossHome: fence.mossHome, userHome: fence.home, os: hostOs(), level, grants: grants.folders(session, bot), ownFolders: [paths.scratch, paths.root],
+            mossHome: fence.mossHome, userHome: fence.home, os: hostOs(), level, grants: grants.folders(session, bot, level), ownFolders: [paths.scratch, paths.root],
             pathFolders: () => hostShellHeldFolders(hostOs(), fence.home),
           });
         };
@@ -5110,6 +5116,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...(broker === undefined ? [] : [requestAccessTool({
             broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, mossHome,
             pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
+            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), record: (line) => console.error(line),
           }, ctx, origin)]),
           ...winShellTools(ctx),
         ],
