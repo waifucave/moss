@@ -16,6 +16,9 @@ import { randomBytes } from "node:crypto";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { MountError, MountLink, type MountRequests } from "./link";
 
+/** Why a link closed when the launcher's end simply closed: a command's normal end, or a launcher that died. */
+export const LAUNCHER_LINK_CLOSED = "the launcher's link closed";
+
 /** One launcher stage, as the runtime's `SandboxLauncherStage` (clover-sdk PR 107). */
 export interface LauncherStage {
   argv: string[];
@@ -158,7 +161,7 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
     close: () => { sock?.end(); },
   });
   try {
-    sock = await (o.connect ?? bunConnect)(mine, { data: (b) => link.receive(b), close: () => link.lost("the launcher's link closed") });
+    sock = await (o.connect ?? bunConnect)(mine, { data: (b) => link.receive(b), close: () => link.lost(LAUNCHER_LINK_CLOSED) });
   } catch (e) {
     o.fds.close(mine); o.fds.close(theirs); o.fds.close(tokenFd);
     throw e;
