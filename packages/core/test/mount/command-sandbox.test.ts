@@ -283,7 +283,7 @@ describe("writes through a live folder (one granted command)", () => {
     expect(told[0]).toContain("home/Studio was read-only to this command");
   });
 
-  test("a deny of the person's or the policy's around the point (any plain deny but the own home/ literal): never named, the point stays closed, and the bot is told `floor`", async () => {
+  test("a deny of the person's or the policy's around the point (any plain deny but the own home/ literal): never named, the point stays closed, and the bot is told in neutral words (the engine cannot know whose deny it is from its own draw)", async () => {
     const told: string[] = [];
     const theirs = () => ({ enabled: true, filesystem: { ...drawn().filesystem, denyWrite: [...deny, scratch] } });
     const c = commandSandboxFor({ ...deps({ points, link: fakeLink({ mounted: true }).make, told }), writes: grantOn("Studio"), runtime: MOUNT_WRITES_RUNTIME_MIN, exists: () => true }, { id: "b_luna", scratch }, theirs);
@@ -291,8 +291,10 @@ describe("writes through a live folder (one granted command)", () => {
     expect(a.filesystem!.allowWrite).not.toContain(`${own}/Studio`);
     expect((a.filesystem as Within).allowWriteWithin).toBeUndefined();
     expect(a.filesystem!.denyWrite).toContain(scratch);
-    expect(told).toEqual([writeClosedLine("Studio", "floor")]);
-    expect(told[0]).toContain("your settings deny writes there");
+    expect(told).toEqual([writeClosedLine("Studio", "deny-around")]);
+    // No cause is named from the engine's own draw: not the person's settings, not a permission rule, not the policy.
+    expect(told[0]).toContain("a deny around this folder keeps it read-only");
+    expect(told[0]).not.toMatch(/your settings|of yours|permission rule|managed policy/);
   });
 
   test("a point that isn't there when the command starts: not named, and the bot is told by the code `missing`", async () => {

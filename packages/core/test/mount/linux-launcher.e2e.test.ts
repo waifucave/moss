@@ -200,7 +200,7 @@ writeRow("a person's own deny over the bot's scratch keeps the live folder close
   expect(out).toContain(`${MARK} from Beta`);
   expect(out).toMatch(/w=[1-9]/);
   expect(existsSync(join(w.beta.home, "proj", "made.txt"))).toBe(false);
-  expect(w.told).toContain(writeClosedLine("Beta", "floor"));
+  expect(w.told).toContain(writeClosedLine("Beta", "deny-around"));
 }, 180_000);
 
 writeRow("the first command that brings a mount up reads through it and writes per its grant, in that same command (another scratch's home/ stays unwritable); the next one, with no grant, can't write", async () => {
