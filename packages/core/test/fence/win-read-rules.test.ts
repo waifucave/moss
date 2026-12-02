@@ -7,7 +7,7 @@ import { projectDenyRules } from "../../src/fence/win-project-rules";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { personRootsUnder, planFromSettings } from "../../src/fence/win-fenced";
+import { personRootsUnder, planFromSettings, strayRoots, strayRootsUnder } from "../../src/fence/win-fenced";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -173,5 +173,20 @@ describe("a trusted project's own deny rules", () => {
     const c = mergePersonReadRules(many(150, "a"), many(150, "b"));
     expect(c.paths.length).toBe(MAX_PERSON_READ_DENIES);
     expect(c.unmapped.filter((u) => u.why === "too-many").length).toBe(100);
+  });
+});
+
+describe("another command's root under a place the person's rules hold", () => {
+  test("denied by name even inside the command's own folder; the command's own roots and a place already named are not touched", () => {
+    const granted = ["C:\\proj\\secrets\\gen", "C:\\proj", "C:\\other\\x", "C:\\proj\\secrets"];
+    const held = ["C:\\proj\\secrets"];
+    const own = ["C:\\proj"];
+    // The fence's own rule leaves a root inside an own folder alone ...
+    expect(strayRoots(granted, held, own)).toEqual([]);
+    // ... the person's rule does not; the own root, the place itself and an unrelated root are not named.
+    expect(strayRootsUnder(granted, held, own)).toEqual(["C:\\proj\\secrets\\gen"]);
+    expect(strayRootsUnder(["c:\\PROJ\\Secrets\\gen"], held, own)).toEqual(["c:\\PROJ\\Secrets\\gen"]);
+    expect(strayRootsUnder(granted, [], own)).toEqual([]);
+    expect(strayRootsUnder(["C:\\proj\\secrets\\gen"], held, ["C:\\proj\\secrets\\gen"])).toEqual([]); // its own: `personRootsUnder`'s
   });
 });

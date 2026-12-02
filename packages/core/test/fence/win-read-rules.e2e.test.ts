@@ -338,7 +338,7 @@ describe.skipIf(!run)("the person's Read deny rules in a coding session's Bash o
   test("spellings of a denied file: another case, 8.3, a stream, the extended prefix and an admin share are all refused (each with its control)", async () => {
     const secret = join(priv, "secret.txt");
     const q = (p: string) => `'${p.replace(/'/g, "''")}'`;
-    const short = spawnSync("cmd.exe", ["/d", "/c", `for %I in ("${secret}") do @echo %~sI`], { encoding: "utf8" }).stdout.trim();
+    const short = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(New-Object -ComObject Scripting.FileSystemObject).GetFile('${secret.replace(/'/g, "''")}').ShortPath`], { encoding: "utf8" }).stdout.trim();
     const spellings: [string, string][] = [
       ["another case", secret.toUpperCase()],
       ["the extended prefix \\\\?\\", `\\\\?\\${secret}`],
