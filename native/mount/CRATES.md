@@ -17,3 +17,19 @@ is built in CI and in the packages (`scripts/build-packages.ts` `MOUNT_BUILD`).
 | quote | 1.0.47 | MIT OR Apache-2.0 | dtolnay/quote | serde_derive's, build time only |
 | syn | 3.0.10 | MIT OR Apache-2.0 | dtolnay/syn | serde_derive's, build time only |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | dtolnay/unicode-ident | syn's, build time only |
+
+## The macOS helper's Go modules (`macos/`, one binary)
+
+Only modules whose packages are linked into the binary; the build lists them (`go version -m`). Licences as each
+repository states them (read 2026-12-02).
+
+| module | version | licence | repository | why |
+| :- | :- | :- | :- | :- |
+| github.com/willscott/go-nfs | v0.0.4 + our patches | Apache-2.0 | willscott/go-nfs; kept in `macos/third_party/go-nfs` with its LICENSE and the patches' README | the NFSv3 server |
+| github.com/willscott/go-nfs-client | (go-nfs's) | BSD-2-Clause (its NOTICE.txt) | willscott/go-nfs-client | go-nfs's XDR and RPC packages |
+| github.com/go-git/go-billy/v5 | v5.6.0 | Apache-2.0 | go-git/go-billy | the file-system interface go-nfs serves |
+| github.com/rasky/go-xdr | (go-nfs's) | ISC | rasky/go-xdr | XDR, under go-nfs-client |
+| golang.org/x/sys | (go-nfs's) | BSD-3-Clause | golang/sys | system calls, under go-nfs |
+
+Not in the binary: go-nfs's `helpers/` (golang-lru, MPL-2.0; google/uuid) is never imported; go-billy's memfs and
+willscott/memphis are go-nfs's tests only.
