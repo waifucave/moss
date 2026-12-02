@@ -36,6 +36,9 @@ describe("the app's main bundle and the test-build markers", () => {
     for (const t of TEST_ONLY_APP_STRINGS) expect([t, test.includes(t)]).toEqual([t, true]);
     const acceptance = await compile(false, true);
     for (const t of TEST_ONLY_APP_STRINGS) expect([t, acceptance.includes(t)]).toEqual([t, true]);
+    // The xvfb mode's module (its "not taken" lines included) is folded out of a release with the compile-time marks; only file-log.ts's classing text for those lines is in a real bundle.
+    expect(real.includes("/tmp/.X11-unix/X")).toBe(false);
+    expect(test.includes("/tmp/.X11-unix/X") && acceptance.includes("/tmp/.X11-unix/X")).toBe(true);
     // The acceptance build isn't a test build: no label, no test-only branch.
     expect(acceptance.includes(TEST_BUILD_LABEL)).toBe(false);
     expect(acceptance.includes(TEST_BUILD_SENTINEL)).toBe(false);
