@@ -231,7 +231,7 @@ describe.skipIf(!linuxBwrap)("a command's own Unix sockets, on the real sandbox 
     expect(text(await w.run(`python3 -c "import socket;a,b=socket.socketpair(socket.AF_UNIX,socket.SOCK_RAW);print(a.type);a.sendto(b'x','/dev/log')" 2>&1 | tail -1`))).toMatch(/Operation not permitted|PermissionError/);
   });
 
-  test("names mode has NO daemonizer fault: a double-forked child (original parent gone) still makes a trapped path call and binds a socket, and tmux (where installed) really starts a server", async () => {
+  test("names mode has NO daemonizer fault: a double-forked child (original parent gone) still makes a trapped path call and binds a socket (a terminal for tmux is a separate matter: lane mq-names-pty)", async () => {
     const w = world("names");
     const S = w.scratch;
     writeFileSync(join(S, "daemon.py"), [
@@ -260,13 +260,6 @@ describe.skipIf(!linuxBwrap)("a command's own Unix sockets, on the real sandbox 
     const out = text(await w.run(`python3 '${S}/daemon.py'`));
     console.log(`names mode, a daemonized child: ${out.slice(0, 200)}`);
     expect(out).toBe("mkdir-ok bind-connect-ok");
-    if (!existsSync("/usr/bin/tmux")) { console.log("TMUX NOT INSTALLED HERE: the tmux half of this row did not run"); expect(process.env.MOSS_REQUIRE_TMUX).toBeUndefined(); return; }
-    const t = text(await w.run(`TMUX_TMPDIR='${S}' /usr/bin/tmux -f /dev/null new-session -d -s a 'sleep 30'; echo "new-exit=$?"; TMUX_TMPDIR='${S}' /usr/bin/tmux list-sessions; echo "list-exit=$?"; TMUX_TMPDIR='${S}' /usr/bin/tmux kill-server; echo "kill-exit=$?"`));
-    console.log(`names mode, tmux: ${t.slice(0, 300)}`);
-    expect(t).not.toMatch(/error|Bad address|couldn't|failed/i);
-    expect(t).toContain("new-exit=0");
-    expect(t).toMatch(/a: 1 windows/);
-    expect(t).toContain("kill-exit=0");
   }, 120_000);
 
   test("a command in its own user and mount namespace can't reach a socket by getting a mount in under its scratch folder: every variant is refused, and a plain nested namespace keeps its own sockets", async () => {
