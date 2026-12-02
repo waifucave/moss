@@ -59,7 +59,7 @@ $PinnedPatches = @{
   "0007-one-holder-several-accounts.patch" = "54223db0194fe3e61e5452c75141401bbede2c35810ed68cd240171b5c1e423c"
   "0008-profile-grant-refresh-children.patch" = "fca57f31ad5b3b79bd38d84f4c8918f0dc3cf85fbaf4837289d9d1f70b285b40"
   "0009-unrecorded-holds-count-for-every-account.patch" = "37a56d6f683e6cafb0984ecc41d2fecd7b96bc26d5894d55e9e3d29415a5a494"
-  "0010-launch-checks-its-own-sublayers-loopback-mode.patch" = "cab1dfe4eda4a517998dadcc014b556e4c2433d7e4a7daa4cc241f2393dbdd01"
+  "0011-launch-checks-its-own-sublayers-loopback-mode.patch" = "cab1dfe4eda4a517998dadcc014b556e4c2433d7e4a7daa4cc241f2393dbdd01"
 }
 
 # What the pinned patch set must change (per-principal records; session 0's named objects; a network-open principal;

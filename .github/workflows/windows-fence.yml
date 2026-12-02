@@ -105,7 +105,7 @@ jobs:
           $refresh = $LASTEXITCODE
           cargo test --locked --lib profile_subcommands_parse
           $parse = $LASTEXITCODE
-          # Patch 0010 (lane PW): a launch as one account is checked against that account's own recorded loopback mode.
+          # Patch 0011 (lane PW): a launch as one account is checked against that account's own recorded loopback mode.
           cargo test --locked --lib one_account_closed_does_not_close_another_s_launch
           $mode = $LASTEXITCODE
           Write-Output "acl unit tests: exit $unit; hold-record unit tests: exit $holds; access-check tests: exit $access; refresh: exit $refresh; profile parse: exit $parse; loopback mode: exit $mode"

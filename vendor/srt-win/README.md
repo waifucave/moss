@@ -50,7 +50,7 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   while sessions run. Each new object gets the entry a full run would give it; only allows are written,
   no exclusion or recorded path is touched, and an object owned by anyone but the user, Administrators
   or SYSTEM is skipped. Recorded like a full run's entries, so `profile forget` removes them.
-  `0010-launch-checks-its-own-sublayers-loopback-mode.patch`: `exec --user <name> --allow-loopback` checks the loopback mode recorded for THAT account's
+  `0011-launch-checks-its-own-sublayers-loopback-mode.patch`: `exec --user <name> --allow-loopback` checks the loopback mode recorded for THAT account's
   sublayer (`Users\<name>\SublayerGuid`), not the machine-wide reading, which is open only when every recorded sublayer is: one account installed without loopback
   (the escape account's network-open filters) made every launch as a pool account exit 19. Without `--user` the machine-wide reading is used as before.
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
