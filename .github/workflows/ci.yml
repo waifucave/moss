@@ -689,8 +689,10 @@ jobs:
           bun scripts/release/stock-sandbox-check.ts || status=$?
           # A command's own Unix sockets in the fence, measured here (mq-23): the table is the output.
           bun scripts/release/fence-sockets-check.ts || status=1
-          # The cross-computer mount launcher, installed: it mounts from its own path, and a copy elsewhere is refused the namespace.
-          for mm in /opt/moss-code/resources/daemon/moss-mount /opt/moss/resources/daemon/moss-mount; do bash native/mount/ci/installed-check.sh "$mm" || status=1; done
+          # The cross-computer mount launcher, installed: it mounts from its own path, and a copy elsewhere is refused the namespace; MOSS Code's
+          # also with its AppArmor entry taken out (refused, the message naming the system's causes, not "a copy"), then put back.
+          bash native/mount/ci/installed-check.sh /opt/moss-code/resources/daemon/moss-mount --unloaded moss-code-mount /etc/apparmor.d/moss-code || status=1
+          bash native/mount/ci/installed-check.sh /opt/moss/resources/daemon/moss-mount || status=1
           # The COMPILED, installed engine (/opt, not the source): one command a bot would run, as this ordinary user, under the restricted
           # profile; then the profile taken away (as it would be on a system that never had it), where its refusal must name the cause and
           # the docs, not the .deb (this is a package install); then put back.

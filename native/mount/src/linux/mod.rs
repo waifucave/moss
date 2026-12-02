@@ -129,25 +129,56 @@ fn cstr(s: &str) -> std::ffi::CString {
     std::ffi::CString::new(s).expect("no NUL in a path")
 }
 
-/// Why the system refused the private view, in words the engine can show. Ubuntu (24.04 and later, its restriction
-/// on) refuses an unconfined program in one of two ways: `unshare` itself fails (EPERM/EACCES), or the namespace is
-/// made but stripped of every capability (AppArmor's `unprivileged_userns` profile), so writing its maps is refused.
-/// Either way the cause is that this file isn't the installed launcher its AppArmor entry names.
-const NOT_INSTALLED: &str = "this copy of the mount launcher isn't the installed one, so the system won't let it make its private view";
+/// The system's refusal of the private view, said in words the engine can show, with the system's own error in brackets.
+/// Ubuntu (its restriction on) refuses a program its AppArmor entry doesn't name in one of two ways: `unshare` itself
+/// fails (EPERM/EACCES), or the namespace is made but stripped of every capability (AppArmor's `unprivileged_userns`
+/// profile), so writing its maps is refused. The same errors come to the INSTALLED launcher when its entry isn't loaded,
+/// or when user namespaces are off (Debian's `kernel.unprivileged_userns_clone=0`: EPERM; `user.max_user_namespaces=0`
+/// or a container without them: ENOSPC). So "not the installed one" is said only of a file that isn't on a path root
+/// alone can change (what native/mount/ci/root-path.sh checks from outside); anything else names the system causes.
+fn refused(detail: String, copy_at: Option<&str>) -> String {
+    if let Some(at) = copy_at {
+        return format!(
+            "this copy of the mount launcher isn't the installed one (it runs from {at}), so the system won't let it make its private view ({detail})"
+        );
+    }
+    format!(
+        "the system won't let the mount launcher make its private view ({detail}): on Ubuntu, the AppArmor entry for moss-mount is not loaded; or user namespaces are turned off on this system"
+    )
+}
+
+/// This program's own file, when it or a folder above it is not root's alone (not root's, or writable by group or others);
+/// None when every one is, or when that can't be read (then nothing is claimed about the file).
+fn not_roots_alone() -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let exe = std::fs::read_link("/proc/self/exe").ok()?;
+    let mut at: Option<&std::path::Path> = Some(exe.as_path());
+    while let Some(p) = at {
+        let m = std::fs::symlink_metadata(p).ok()?;
+        if m.file_type().is_symlink() || m.uid() != 0 || m.mode() & 0o022 != 0 {
+            return Some(exe.display().to_string());
+        }
+        at = p.parent();
+    }
+    None
+}
 
 /// The user + mount namespace, the user mapped to itself.
 fn namespace(uid: u32, gid: u32) -> Result<(), String> {
+    // Read before the namespace: inside one whose maps aren't written yet, every file shows as the overflow user's.
+    let copy_at = not_roots_alone();
     if unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNS) } != 0 {
         let e = std::io::Error::last_os_error();
         return Err(match e.raw_os_error() {
-            Some(libc::EPERM) | Some(libc::EACCES) => format!("{NOT_INSTALLED} (making the namespace: {e})"),
+            Some(libc::EPERM) | Some(libc::EACCES) => refused(format!("making the namespace: {e}"), copy_at.as_deref()),
+            Some(libc::ENOSPC) => refused(format!("making the namespace: {e}"), None),
             _ => format!("making the namespace: {e}"),
         });
     }
     let map = |path: &str, text: &str| -> Result<(), String> {
         std::fs::OpenOptions::new().write(true).open(path).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
-                format!("{NOT_INSTALLED} ({path}: {e})")
+                refused(format!("{path}: {e}"), copy_at.as_deref())
             } else {
                 format!("{path}: {e}")
             }
