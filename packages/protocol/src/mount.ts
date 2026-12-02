@@ -100,6 +100,28 @@
 //   * "subtrees": a Linux holder (inotify: one watch per folder, so never a whole home), watching the subtrees
 //     `mount.tree` answered `watched: true` for; the rule below for those, the short lifetimes elsewhere.
 //   * "none": no watch could be had; the short lifetimes everywhere.
+//   WHAT "mount" PROMISES (condition 23; it lets the helper keep a MISS, which nothing else may, so it must hold
+//   exactly). The engine says `watch: "mount"` in hello, or `mount.watching` later, only while ALL of these hold:
+//     1. Coverage: it holds on the holder ONE recursive watch over the whole folder the mount shows (its root), armed
+//        AND shown listening (the holder's catch-up rule in `tree/watch.ts`: the state noted as it is armed, compared
+//        on catch-up looks until the watcher's first event) before the promise is made. Until then: "none".
+//     2. What is reported: every name made, removed or renamed under the root (a rename by both its names), every
+//        content write, every attribute change (size, mtime, mode, ownership) and every link made or changed, by ANY
+//        process on the holder (the person, its own bots, another computer's mount, a sync tool). For each, the engine
+//        sends `mount.invalidate` naming the path AND its folder (whose listing and misses changed); for a rename, both
+//        names and both folders.
+//     3. How fast: a change on the holder reaches the helper as `mount.invalidate` within 2 s (the holder's coalescing,
+//        the platform watcher's own latency, the link); until then the helper may answer what it kept. Past that the
+//        promise is broken: the engine says `mount.unwatched` `""` instead.
+//     4. Loss is never silent: an event the watcher can't name (FSEvents' MustScanSubDirs, UserDropped or
+//        KernelDropped; ReadDirectoryChangesW's buffer overflow; more paths in one window than an event carries), the
+//        watch failing, the root replaced, the link to the holder lost or the holder restarted: `mount.unwatched` `""`
+//        BEFORE the engine answers anything else for that mount; the helper drops everything it kept, and the promise
+//        is made again (`mount.watching`) only once a new watch is armed and listening, as in 1.
+//     5. The engine's own changes and those it knows of outside this mount (its file tools, another mount) are
+//        invalidated as before, whether or not the holder's watch also reports them.
+//   A holder that can't watch a whole folder at one cost (Linux, inotify) is never "mount". Until a holder accepts a
+//   mount's whole-root watch (the holder refuses whole homes today), the engine says "none".
 //   A watch that fails or overflows (Windows' buffer, FSEvents' MustScanSubDirs, inotify's queue or watch limit) is
 //   `mount.unwatched` for its path (`""`: the whole mount) BEFORE anything else is answered, and what was kept under it is
 //   dropped: never stale data served silently. The engine arms a whole-mount watch again with backoff and says so by
