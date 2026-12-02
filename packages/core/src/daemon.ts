@@ -5861,8 +5861,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           .then(() => console.error(`[stop] the embedded host shut down (${since()})`))
           // One macrotask for the iterations whose stdout just ended to run their `finally` blocks.
           .then(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
-      // The bots' socket disks (switch on only): detached once the runtime's sessions have ended, so a stopped engine leaves no disk of ours attached (the images stay in the home for the next start). This is the
-      // path an uninstall takes on a Mac: nothing of MOSS runs when an app is dragged to the Trash, and `autostart remove --stop` stops the engine through here.
+      // The bots' socket disks (switch on only): detached once the runtime's sessions have ended, so a stopped engine leaves no disk of ours attached (the images stay in the home for the next start).
+      // On a Mac there is no uninstaller: dragging an app to the Trash runs nothing of MOSS, and the one door that stops the engine for an uninstall is the CLI's `autostart remove` (`pair.quit`, else SIGTERM), which ends it through here. The home, and the images in it, stay as the person's data (docs/moss-spec.md item 109: what an uninstall cleans up is open); the erase-home door deletes them.
       const disksDone = socketDisks === undefined
         ? undefined
         : tracked("the bots' socket disks", Promise.resolve(mossDone).then(() => socketDisks.shutdown()))

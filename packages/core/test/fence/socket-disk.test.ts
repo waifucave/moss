@@ -1,12 +1,15 @@
 // A bot's own socket disk on a Mac (fence/socket-disk), over a FAKE disk layer: no `hdiutil` is ever called here (the real calls run only on a GitHub-hosted runner, socket-disk.darwin.test.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DiskError, SocketDisks, type DiskOps, type Measure } from "../../src/fence/socket-disk/disks";
 import { MOUNT_POINT_MAX, SOCKET_PATH_MAX, diskPaths, shortAlias } from "../../src/fence/socket-disk/paths";
 import { parseInfo } from "../../src/fence/socket-disk/hdiutil";
 import { socketDiskCommandSandbox } from "../../src/fence/socket-disk/hook";
+import { darwinDescribe } from "../helpers/darwin-only";
+import { writeRuntimeBotProfile } from "../helpers/runtime-profile";
+import { sandboxedBatch } from "./seatbelt-batch";
 
 const made: string[] = [];
 afterEach(() => { while (made.length > 0) rmSync(made.pop()!, { recursive: true, force: true }); });
@@ -268,5 +271,26 @@ describe("hdiutil's own table", () => {
   test("the image file and mount point of each attached image are read from info's plist", () => {
     const plist = `<plist><dict><key>images</key><array><dict><key>image-path</key><string>/h/a &amp; b.sparseimage</string><key>system-entities</key><array><dict><key>mount-point</key><string>/h/sockets/luna</string></dict></array></dict><dict><key>image-path</key><string>/x/other.dmg</string><key>system-entities</key><array><dict><key>dev-entry</key><string>/dev/disk9</string></dict></array></dict></array></dict></plist>`;
     expect(parseInfo(plist)).toEqual([{ image: "/h/a & b.sparseimage", mountPoint: "/h/sockets/luna" }]);
+  });
+});
+
+// The bot's profile is drawn when its turn starts; the engine's two folders are made by the first disk, after that. A command of a session drawn BEFORE they existed must not be able to write in them (the image
+// folder holds the records and the images the engine deletes by path), at any level. Only sandbox-exec on temp folders: no disk call.
+darwinDescribe("the engine's folders made after a session's profile was drawn", () => {
+  test("a command cannot write the image folder or make anything in the sockets folder, at fully automatic or below", () => {
+    const base = realpathSync(mkdtempSync("/tmp/sd-later-")); made.push(base);
+    const H = join(base, "h"), M = join(H, ".moss"), scratch = join(M, "scratch", "luna");
+    for (const d of [H, M, scratch]) mkdirSync(d, { recursive: true });
+    for (const level of ["automatic", "ask-risky"] as const) {
+      const profile = readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch, home: H, out: join(base, `p-${level}.sb`), bot: "luna", level }), "utf8");
+      mkdirSync(join(M, "sockets"), { recursive: true }); mkdirSync(join(M, "socket-disks"), { recursive: true });
+      const done = sandboxedBatch(profile, [
+        { id: "image-folder", script: 'touch "$1/records.json"', args: [join(M, "socket-disks")] },
+        { id: "sockets-folder", script: 'mkdir "$1/x"', args: [join(M, "sockets")] },
+        { id: "control", script: 'touch "$1/ok"', args: [scratch] },
+      ]);
+      expect([level, done["image-folder"]!.status !== 0, done["sockets-folder"]!.status !== 0, done.control!.status]).toEqual([level, true, true, 0]);
+      rmSync(join(M, "sockets"), { recursive: true, force: true }); rmSync(join(M, "socket-disks"), { recursive: true, force: true });
+    }
   });
 });
