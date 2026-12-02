@@ -4,12 +4,12 @@
 // refresh that fails never stops the command. The refresh itself is srt-win's (its unit test runs in the
 // windows-fence workflow's srt-win step); the end-to-end row is in win-fenced.e2e.test.ts.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
-import { holdAccountHere, holdReadsForRefresh, lateDeniesUnder, refreshReadsCount, winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
+import { holdAccountHere, holdReadsForRefresh, lateDeniesUnder, planFromPolicy, refreshReadsCount, winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
 import { diskChildrenFs, NEW_FOLDER_TRIES, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "../../src/fence/win-new-folders";
 import { formatInstallMarker, poolLockPath, type LeaseStore } from "../../src/fence/win-sandbox";
 
@@ -141,15 +141,30 @@ describe("the running commands' denies inside a new folder (stamped for them bef
   });
 });
 
+const posixOf = (p: string) => p.replaceAll("\\", "/");
 const BOT = { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } as Extract<Caller, { kind: "session" }>;
 
+/** Makes, in `home`, another app's home whose state file the bot's read denies name by pattern (`projects\*\*.provider-state.jsonl`,
+ *  the app's home taken from the bot's own plan, not MOSS's), as a new folder at the home's top. */
+function heldAppState(home: string): string {
+  const fence = new MossFence({ home, mossHome: join(home, ".moss"), os: "windows" });
+  const top = planFromPolicy(fence, BOT, home).denyRead
+    .map((d) => /^(.*)\\projects\\\*\\\*\.provider-state\.jsonl$/.exec(d)?.[1])
+    .find((d): d is string => d !== undefined && win32.dirname(d) === win32.normalize(home) && !d.endsWith("\\.moss"));
+  if (top === undefined) throw new Error("no pattern-held app home in the bot's read denies");
+  const local = join(home, win32.basename(top));
+  mkdirSync(join(local, "projects", "p1"), { recursive: true });
+  writeFileSync(join(local, "projects", "p1", "x.provider-state.jsonl"), "PROBE_SECRET=dummy123");
+  return local;
+}
+
 /** A fake machine whose launcher answers `profile status --paths` with the home as srt-win's one container. */
-function machine(refresh: { code: number; stdout?: string; stderr?: string }, o: { startReapMs?: number; unavailable?: Set<string>; resetWatchMs?: number } = {}) {
+function machine(refresh: { code: number; stdout?: string; stderr?: string }, o: { startReapMs?: number; unavailable?: Set<string>; resetWatchMs?: number; resetPollMs?: number; onRelease?: (lock: string) => void } = {}) {
   const home = temp();
   // What the engine makes at its first command (the home's temp folder, MOSS's own), there before the first look.
   for (const d of [join(home, ".moss", "git-template"), join(home, "AppData", "Local", "Temp")]) mkdirSync(d, { recursive: true });
   const held = new Set<string>();
-  const take = (p: string) => (held.has(p) ? null : (held.add(p), { release: () => { held.delete(p); } }));
+  const take = (p: string) => (held.has(p) ? null : (held.add(p), { release: () => { held.delete(p); o.onRelease?.(p); } }));
   // As lane WA's store: says why there is no lock (a lock file that can't be opened is `unavailable`).
   const leases = { tryLock: take, tryLockEx: (p: string) => {
     if (o.unavailable?.has(p)) return { guard: null, why: "unavailable" as const };
@@ -186,7 +201,9 @@ function machine(refresh: { code: number; stdout?: string; stderr?: string }, o:
     profileBusyPollMs: 1,
     // A remade generation is looked for briefly (no reset remakes one here): what a command registered goes soon after it.
     resetWatchMs: o.resetWatchMs ?? 100,
-    resetPollMs: 5,
+    resetPollMs: o.resetPollMs ?? 5,
+    // This disk in Windows spelling (the plan's paths are drawn as Windows paths).
+    lateWalk: { exists: (p) => existsSync(posixOf(p)), isDir: (p) => { try { return statSync(posixOf(p)).isDirectory(); } catch { return false; } }, list: (d) => { try { return readdirSync(posixOf(d)); } catch { return []; } } },
     // No start reap in these rows (lane WA's start duties: every account counts as confirmed).
     startReapMs: o.startReapMs ?? 0,
     comProblem: async () => null,
@@ -298,6 +315,69 @@ describe("the Windows spawner: srt-win's refresh only when something is new, and
     m.files["moss-sb-aaaaaa-1.gen"] = "4".repeat(32);
     while (refreshReadsCount() > before && Date.now() < until + 2_000) await Bun.sleep(5);
     expect(refreshReadsCount()).toBe(before);
+  });
+
+  test("a reset that never comes: the command's entry is kept past the watch, until a remade generation", async () => {
+    const m = machine({ code: 0, stdout: "{}" });
+    const until = Date.now() + 2_000;
+    while (refreshReadsCount() > 0 && Date.now() < until) await Bun.sleep(5); // what earlier rows left
+    const before = refreshReadsCount();
+    await m.run();
+    // Well past this machine's watch (100 ms): no reset came, so the entry stays.
+    await Bun.sleep(400);
+    expect(refreshReadsCount()).toBe(before + 1);
+    m.files["moss-sb-aaaaaa-1.gen"] = "5".repeat(32);
+    while (refreshReadsCount() > before && Date.now() < until + 4_000) await Bun.sleep(5);
+    expect(refreshReadsCount()).toBe(before);
+  });
+
+  // The Windows reviewer's races at a command's end. (1) A reset that takes the lock the moment the command lets it go and
+  // writes the next generation, which another engine then leases: that engine's command is not this engine's reset.
+  test("the generation recorded at a command's end is the one its lease used, not one a reset wrote after the lock was let go", async () => {
+    let files: Record<string, string> | null = null;
+    // Only once command 1's lease marked its generation used (earlier looks at the lock let it go too).
+    const m = machine({ code: 0, stdout: "{}" }, { onRelease: (lock) => {
+      if (files !== null && lock.endsWith("moss-sb-aaaaaa-1.lock") && files["moss-sb-aaaaaa-1.used"] === "1".repeat(32)) files["moss-sb-aaaaaa-1.gen"] = "6".repeat(32);
+    } });
+    files = m.files;
+    await m.run();
+    expect(m.files["moss-sb-aaaaaa-1.gen"]).toBe("6".repeat(32));
+    // Another engine leases the remade generation and runs a command on it.
+    m.files["moss-sb-aaaaaa-1.used"] = "6".repeat(32);
+    const other = poolLockPath(m.leasesDir, "moss-sb-aaaaaa-1");
+    m.held.add(other);
+    files = null;
+    mkdirSync(join(m.home, ".nuget"));
+    const was = console.error;
+    console.error = () => {};
+    try { await m.run(); } finally { console.error = was; m.held.delete(other); }
+    expect(m.refreshes()).toHaveLength(0);
+  });
+
+  // (2) An ended command's entry, its account remade but not yet seen by the watch: nothing is stamped for it, as the
+  // stamps would deny the account's next holder.
+  test("an ended command's entry stamps nothing once its account's generation is remade", async () => {
+    const m = machine({ code: 0, stdout: "{}" }, { resetWatchMs: 60_000, resetPollMs: 30_000 });
+    await m.run();
+    const stampsFor1001 = () => m.execs.filter((a) => a[1] === "acl" && a[2] === "stamp" && a.includes("S-1-5-21-1001")).length;
+    m.files["moss-sb-aaaaaa-1.gen"] = "7".repeat(32);
+    const before = stampsFor1001();
+    heldAppState(m.home);
+    await m.run();
+    const refreshAt = m.execs.findIndex((a) => a.includes("--refresh-children"));
+    expect(refreshAt).toBeGreaterThanOrEqual(0);
+    expect(m.execs.slice(0, refreshAt).filter((a) => a[1] === "acl" && a[2] === "stamp" && a.includes("S-1-5-21-1001")).length).toBe(before);
+  });
+
+  test("an ended command's entry, its account not remade, still stamps its denies inside a new folder", async () => {
+    const m = machine({ code: 0, stdout: "{}" }, { resetWatchMs: 60_000, resetPollMs: 30_000 });
+    await m.run();
+    const before = m.execs.filter((a) => a[1] === "acl" && a[2] === "stamp" && a.includes("S-1-5-21-1001")).length;
+    heldAppState(m.home);
+    await m.run();
+    const refreshAt = m.execs.findIndex((a) => a.includes("--refresh-children"));
+    expect(refreshAt).toBeGreaterThanOrEqual(0);
+    expect(m.execs.slice(0, refreshAt).filter((a) => a[1] === "acl" && a[2] === "stamp" && a.includes("S-1-5-21-1001")).length).toBe(before + 1);
   });
 
   // Lane WA's session affinity (the Windows reviewer's conditions for whichever branch merges second): a session keeps its

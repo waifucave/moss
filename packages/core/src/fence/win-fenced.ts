@@ -517,6 +517,8 @@ export interface WinFencedDeps {
   readonly fenceWatchMs?: number;
   /** Rule 8d: how the containers of the profile read grant are looked at (tests), and how long a refresh may take. */
   readonly childrenFs?: ChildrenFs;
+  /** Rule 8d: how a command's read denies are matched on the disk inside a new folder (`lateDeniesUnder`); the real disk when absent. */
+  readonly lateWalk?: WalkOptions;
   readonly newFoldersRefreshMs?: number;
   readonly newFoldersStartMs?: number;
 }
@@ -1658,8 +1660,11 @@ export function winFencedSpawner(o: {
     return true;
   };
   /** Rule 8d: how a refresh stamps for an account (a running command's, or lane WA's idle binding's): as rule 8c's late
-   *  stamps, noted and journaled before the stamp, through the one holder queue, standing until the account's reset. */
-  const refreshStampFor = (principal: string, sid: string | null) => async (paths: readonly string[]): Promise<boolean> => {
+   *  stamps, noted and journaled before the stamp, through the one holder queue, standing until the account's reset. Once
+   *  the account's generation is another than `usedGen` (its reset remade it: every process of the one that used it ended),
+   *  nothing is stamped for it: the stamps would deny the account's NEXT holder what isn't its to be denied. */
+  const refreshStampFor = (principal: string, sid: string | null, usedGen: string) => async (paths: readonly string[]): Promise<boolean> => {
+    if (isFreshGeneration(deps.readFile(poolStateFiles(deps.leasesDir, principal).gen), usedGen)) return true;
     if (sid === null || !noteStanding(principal, sid, paths, [])) return false;
     await writeJournal(principal, [...(standingStamps.get(standKey(principal))?.paths ?? [])]);
     const st = await holderOp(() => deps.exec([deps.launcher, "acl", "stamp", "--holder-pid", String(process.pid), "--sandbox-user-sid", sid],
@@ -1692,24 +1697,28 @@ export function winFencedSpawner(o: {
     return e.restoring;
   };
   /** Rule 8d, after an ordinary command's reset was asked: what it registered for the refresh (`holdReadsForRefresh`) stays
-   *  until the account's generation is no longer the one it used (the reset ended every process of the account before it
-   *  remade it), the sandbox is removed, or the watch runs out. Lane WA's bindings let go of theirs the same way. */
+   *  until the account has a remade generation, one other than the one it used (the reset ended every process of the
+   *  account before it wrote it), or the sandbox is removed. Never on a time limit: a reset that doesn't come leaves a
+   *  process that outlived the command able to run, and it is still covered by the command's denies in every new folder
+   *  (a cost of more stamps only). Looked at every `resetPollMs` for `resetWatchMs`, then thirty times less often.
+   *  Lane WA's bindings let go of theirs the same way. */
   const letGoAtRemade = (principal: string, usedGen: string, releases: readonly (() => void)[]): void => {
     const k = leaseKey(deps.leasesDir, principal);
     const files = poolStateFiles(deps.leasesDir, principal);
+    const poll = deps.resetPollMs ?? 1_000;
     const until = Date.now() + (deps.resetWatchMs ?? 300_000);
     const done = (remade: boolean): void => {
       if (remade && resetAskedHere.get(k) === usedGen) resetAskedHere.delete(k);
       for (const r of releases) { try { r(); } catch { /* each one alone */ } }
     };
     const look = (): void => {
-      const remade = (deps.readFile(files.gen) ?? "").trim() !== usedGen;
-      if (remade || "why" in install() || Date.now() >= until) { done(remade); return; }
-      const t = setTimeout(look, deps.resetPollMs ?? 1_000);
+      // Remade: a generation is there and it is another (an unreadable one, or the one used, is not remade).
+      const remade = isFreshGeneration(deps.readFile(files.gen), usedGen);
+      if (remade || "why" in install()) { done(remade); return; }
+      const t = setTimeout(look, Date.now() < until ? poll : poll * 30);
       (t as { unref?: () => void }).unref?.();
     };
-    if (usedGen === "") { done(true); return; }
-    const t = setTimeout(look, deps.resetPollMs ?? 1_000);
+    const t = setTimeout(look, poll);
     (t as { unref?: () => void }).unref?.();
   };
   /** After an account's reset was asked: the moment its generation is remade (the reset ended every process of the account and checked that
@@ -2013,7 +2022,7 @@ export function winFencedSpawner(o: {
           // didn't read are denied whole (`existingDeniesOf`). And rule 3c's stray roots, by name.
           // Rule 8d: registered BEFORE its denies are drawn from the disk, so a folder made after that draw and granted by
           // another command's refresh gets this command's denies stamped first (`stampRunningFor`).
-          running = { denyRead: plan.denyRead, lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null) };
+          running = { denyRead: plan.denyRead, ...(deps.lateWalk !== undefined ? { walk: deps.lateWalk } : {}), lateStamped: new Set(), stamp: refreshStampFor(lease.principal, got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null, lease.usedGen) };
           releaseReads = holdReadsForRefresh(running);
           const readWalk = existingDeniesOf(plan.denyRead);
           const denyRead = await perExecReadDenies(uniq([...readWalk.paths, ...stray.filter((x) => existsSync(x))]));
@@ -2232,12 +2241,14 @@ export function winFencedSpawner(o: {
         if (flight !== null) plansInFlight.delete(flight);
         // Roots a forget left because this command (or another) opened them: tried again now that it ended.
         if (deferredForgets.size > 0) { const keys = [...deferredForgets]; void forgetBehind(keys, (line) => console.error(line)); }
-        lease.release();
-        heldNow.delete(lease.principal);
-        // Rule 8d: the generation this command used; its lock held while that is still the used one is the reset's (`ownResetHolds`).
-        const usedGen = (deps.readFile(poolStateFiles(deps.leasesDir, lease.principal).gen) ?? "").trim();
+        // Rule 8d: the generation this command's lease marked used (the lease's own value, never one read after the lock is let
+        // go: a reset could have written the next one by then); its lock held while that is still the used one is the reset's
+        // (`ownResetHolds`). The account stops being this process's own (`holdAccountHere`) before its lock is let go, never after.
+        const usedGen = lease.usedGen;
         if (usedGen !== "") resetAskedHere.set(leaseKey(deps.leasesDir, lease.principal), usedGen);
         letGoHere();
+        lease.release();
+        heldNow.delete(lease.principal);
         letGoAtRemade(lease.principal, usedGen, releaseReads === null ? [] : [releaseReads]);
         if (runHome !== null) { try { rmSync(runHome, { recursive: true, force: true }); } catch { /* best effort: it is in the command's own temp */ } }
         // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM; it ends every process of the
@@ -2426,7 +2437,7 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
  *  member not remade yet is let go and the reset task asked for; past the wait, the command is refused, never run on
  *  a profile another command wrote. The reset's own work (delete and `CreateProfile`, ~10 s a member) is off every
  *  command's path: the task is started when a command ends. */
-export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, marker: InstallMarker, ownerSid: string): Promise<{ ok: true; principal: string; release: () => void; proof: LeaseProof } | { ok: false; reason: string }> {
+export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, marker: InstallMarker, ownerSid: string): Promise<{ ok: true; principal: string; release: () => void; proof: LeaseProof; usedGen: string } | { ok: false; reason: string }> {
   // Up to two minutes: when more commands come at once than the pool has principals, the later ones wait for the
   // reset to remake one (~10–30 s each on the runner, one at a time) rather than being refused.
   const deadline = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
@@ -2451,7 +2462,7 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
           return false;
         } } as unknown as LeaseProof;
         issuedProofs.add(proof);
-        return { ok: true, principal: m.principal, release: () => { if (!released) { released = true; issuedProofs.delete(proof); guard.release(); } }, proof };
+        return { ok: true, principal: m.principal, release: () => { if (!released) { released = true; issuedProofs.delete(proof); guard.release(); } }, proof, usedGen: gen!.trim() };
       }
       stale++;
       guard.release();
