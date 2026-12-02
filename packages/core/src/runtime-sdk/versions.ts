@@ -2,7 +2,7 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.99";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.102";
 /**
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that
@@ -11,7 +11,20 @@ export const REQUIRED_WINTER_AGENT_SDK = "0.0.99";
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.99 (2026-12-02): the per-command sandbox across an embedded Worker (`spawnEmbeddedWorker({ sandboxFor,
+/** Bumped to 0.0.102 (2026-12-02): `filesystem.allowWriteWithin`, a host's write root inside a plain `denyWrite` the
+ *  host names is re-opened (per command too; never under a pattern deny, a protected path or a deny the person or the
+ *  policy also set; what stays closed is on the run's result as `writeNotReopened` with a typed code, and in Bash's
+ *  note): what writes through a live folder wait for on Linux (`MOUNT_WRITES_RUNTIME_MIN`), still only behind the
+ *  mount switch, off in production. A write root inside a deny that lay above every write root, silently open on Linux
+ *  before, is closed unless named (MOSS draws none: every root a deny would hold is written out of it). Also
+ *  `ruleSandboxPathsFor` on `./sandbox` for hosts.
+ *  This pin also brings 0.0.101 (the pin went from 0.0.99 straight here): a per-command `sandboxFor` answer is MERGED with the person's and
+ *  the policy's floor (denies unioned, tightenings kept), never replacing it (clover-sdk PR 120): the deny union the
+ *  per-command sandbox waits for (`PER_COMMAND_RUNTIME_MIN`), so from this pin `commandSandboxHook` may install one, and
+ *  still only behind the mount switch, which stays off in production. The wired `config.sandbox` is never undefined any
+ *  more (`{ enabled: true }` plus the recorded floor). Also: literal deny rules and protected files hold for a file's
+ *  other names (device and inode), rewind goes through the write check (PR 119).
+ *  Earlier: bumped to 0.0.99 (2026-12-02): the per-command sandbox across an embedded Worker (`spawnEmbeddedWorker({ sandboxFor,
  *  sandboxForTimeoutMs, sandboxForEnded })`, the timer and floors run in the Worker, every handed-over descriptor closed
  *  once), `EngineOptions.sandboxForEnded` (once per answer, keyed by the host's own settings object), `SandboxForCall.attempt`
  *  counted per tool call, the runtime's renderers on `./testing` (`buildSeatbeltProfile`, `buildBwrapPlan`; tests only),
