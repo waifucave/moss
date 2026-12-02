@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { buildMandatoryFloorProfile } from "@waifucave/clover-agent-sdk";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings, KEPT_FOLDER_PIN, sandboxEnvOf, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
+import { setOtherMossHomes } from "../../src/fence/mount-homes";
 import { darwinDescribe } from "../helpers/darwin-only";
 
 const HOME = "/home/me";
@@ -107,6 +108,11 @@ describe("sandboxSettingsOf", () => {
   });
 
   test("the settings stay small at 10k sessions: other sessions' outputs are never listed (#356's review)", () => {
+    // The other MOSS homes known (`setOtherMossHomes`) are process-wide: an engine started earlier in this test process
+    // (a daemon test) sets them from `<tmpdir>/moss-engines`, which every test daemon of the process writes to, so a CI
+    // shard that ran many of them first drew dozens of temp homes' `home/` patterns here (Linux measured 25.1 KB and
+    // 24.4 KB against 22 KB and 21 KB). Measured with none known, as a fresh engine with no other install starts.
+    setOtherMossHomes([]);
     const many: Record<string, string[]> = { ...disk, [`${MOSS}/outputs`]: Array.from({ length: 10_000 }, (_, i) => `s${i}`) };
     const fs = sandboxSettingsOf(policyFor(BOT), MOSS, { list: (d) => many[d] ?? [], plain }).filesystem!;
     const all = [...fs.allowWrite!, ...fs.denyWrite!, ...fs.denyRead!];
@@ -117,10 +123,11 @@ describe("sandboxSettingsOf", () => {
     // 16 KB before mq-17's audit; the run-later list grew by ~75 names (about 1.6 KB of denies), a fixed part like the others, never per session.
     // 20.2 KB once the person-env stack's names (the version managers' start files, NuGet's and Maven's secret places) met mq-18's and mq-20's:
     // still a fixed part, the same at any number of sessions (the three lines above and the profile comparison below are what hold that).
-    // 25.1 KB on a Linux runner once lane XC's home/ denies cover every MOSS home on the account (its own, the two
-    // profiles' defaults, those recorded since boot): again a fixed part, as the next line shows.
+    // Lane XC adds a fixed ~0.4 KB to the writes (two `home/` patterns for each of three homes, its own and the two
+    // profiles' defaults, each bot's scratch `home/` by name, the engine records' folder) and on macOS the same to the
+    // reads: hence 22.5 KB, not 22 KB. Each further MOSS home recorded since boot adds two patterns (about 0.1 KB).
     expect(JSON.stringify(fs).length).toBe(JSON.stringify(sandboxSettingsOf(policyFor(BOT), MOSS, { list, plain }).filesystem!).length);
-    expect(JSON.stringify(fs).length).toBeLessThan(27_000);
+    expect(JSON.stringify(fs).length).toBeLessThan(22_500);
     // And as a Seatbelt profile (what goes through sandbox-exec's argv, 1 MB at most): the same size as with 3 sessions.
     const small = buildMandatoryFloorProfile(floorOf(sandboxSettingsOf(policyFor(BOT), MOSS, { list, plain }).filesystem!)).length;
     const big = buildMandatoryFloorProfile(floorOf(fs)).length;
@@ -131,7 +138,9 @@ describe("sandboxSettingsOf", () => {
     expect(Math.abs(big - small)).toBeLessThan(200);
     // The same for a runner that isn't a bot: its reads deny outputs/ whole.
     const coding = sandboxSettingsOf(policyFor({ sessionId: "s1" }), MOSS, { list: (d) => many[d] ?? [], plain }).filesystem!;
-    // 20.1 KB with the other MOSS homes' scratch home/ globs (lane XC): fixed, never per session.
+    // 20.1 KB on macOS with lane XC's fixed ~0.4 KB of `home/` denies (above): fixed, never per session (the same size as
+    // with three sessions).
+    expect(JSON.stringify(coding).length).toBe(JSON.stringify(sandboxSettingsOf(policyFor({ sessionId: "s1" }), MOSS, { list, plain }).filesystem!).length);
     expect(JSON.stringify(coding).length).toBeLessThan(21_000);
     expect(coding.denyRead).toContain(`${MOSS}/outputs`);
   });
