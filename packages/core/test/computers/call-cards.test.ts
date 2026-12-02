@@ -66,6 +66,18 @@ describe("the call cards", () => {
     expect(bash.fields.command).toEqual({ type: "code", code: "make test" });
   });
 
+  test("a mount's write grant names the folder it opens whole, and on which computer, beside the command", () => {
+    const card = render({ computer: "Studio", method: "tree.grant", params: { folder: "home/Studio/proj", command: "touch home/Studio/proj/a" } })!;
+    expect(card.kind).toBe("tool");
+    const what = (card.fields.what as { text: string }).text;
+    expect(what).toContain("anything in home/Studio/proj on Studio, the whole folder?");
+    expect(card.fields.paths).toEqual({ type: "list", items: ["home/Studio/proj"] });
+    expect(card.fields.command).toEqual({ type: "code", code: "touch home/Studio/proj/a" });
+    // A folder name that hides characters: plain in the text too.
+    const hidden = render({ computer: "Studio", method: "tree.grant", params: { folder: "home/Studio/a‮b", command: "make" } })!;
+    expect((hidden.fields.what as { text: string }).text).toContain("anything in home/Studio/ab on Studio");
+  });
+
   test("the same call renders the same card on any computer with these tables; another call never matches it", () => {
     const a = render({ computer: "Studio", method: "tree.remove", params: { path: "home/Studio/old.log" } })!;
     const again = callCardRenderer(sha256)({ computer: "Studio", method: "tree.remove", params: { path: "home/Studio/old.log" } })!;
