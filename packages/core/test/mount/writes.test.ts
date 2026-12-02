@@ -28,17 +28,17 @@ describe("writes around a command", () => {
     const { w, asked } = make({ on: false });
     await w.before({ session: "b_luna", scratch: "/s", toolUseId: "t1", command: cmd, signal });
     expect(asked).toEqual([]);
-    expect(w.take("b_luna", "t1", cmd, "c1")).toEqual([]);
+    expect(w.take("b_luna", "t1", cmd)).toEqual([]);
   });
 
   test("on: the named folder asked before; taken by exactly that call; let go after, with the note", async () => {
     const { w, asked, ungranted } = make();
     await w.before({ session: "b_luna", scratch: "/s", toolUseId: "t1", command: cmd, signal });
     expect(asked).toEqual([`Studio home/Studio/proj ${cmd}`]);
-    expect(w.take("b_luna", "t1", `${cmd}; rm -rf home/Studio`, "c1")).toEqual([]); // another command text: none
-    expect(w.take("b_luna", "t1", cmd, "c1").map((g) => g.folder)).toEqual(["home/Studio/proj"]);
+    expect(w.take("b_luna", "t1", `${cmd}; rm -rf home/Studio`)).toEqual([]); // another command text: none
+    expect(w.take("b_luna", "t1", cmd).map((g) => g.folder)).toEqual(["home/Studio/proj"]);
     w.refused.add("b_luna", { computer: "Studio", path: "home/Studio/other/x", why: "no_grant" });
-    const note = await w.after({ session: "b_luna", toolUseId: "t1", command: cmd, liveKey: "c1" });
+    const note = await w.after({ session: "b_luna", toolUseId: "t1", command: cmd });
     expect(ungranted).toEqual(["mg_1"]);
     expect(note).toContain("1 change through the live folder was refused (home/Studio/other/x)");
   });
@@ -46,13 +46,13 @@ describe("writes around a command", () => {
   test("the holder's no (read_only, not_granted): no grant, no error", async () => {
     const { w } = make({ refuse: "not_granted" });
     await w.before({ session: "b_luna", scratch: "/s", toolUseId: "t1", command: cmd, signal });
-    expect(w.take("b_luna", "t1", cmd, "c1")).toEqual([]);
+    expect(w.take("b_luna", "t1", cmd)).toEqual([]);
   });
 
   test("the session's level changed or it ended: every grant of it let go", async () => {
     const { w, ungranted } = make();
     await w.before({ session: "b_luna", scratch: "/s", toolUseId: "t1", command: cmd, signal });
-    w.take("b_luna", "t1", cmd, "c1");
+    w.take("b_luna", "t1", cmd);
     await w.dropSession("b_luna");
     expect(ungranted).toEqual(["mg_1"]);
     expect(w.grants.anyLive(["b_luna"], "Studio")).toBe(false);

@@ -54,15 +54,19 @@ export class MountWrites {
     this.grants.settle(EngineGrants.key(s.session, s.toolUseId, s.command), held);
   }
 
-  /** The runtime's per-command callback: the grants settled for exactly this call, live from now under `liveKey`. */
-  take(session: string, toolUseId: string | undefined, command: string, liveKey: string): HeldGrant[] {
+  /** The runtime's per-command callback: the grants settled for exactly this call, live from now (under the same key,
+   *  so the command's end, `after`, lets them go whether they were taken or not). A retry of the same call takes none:
+   *  they were taken by its first spawn. */
+  take(session: string, toolUseId: string | undefined, command: string): HeldGrant[] {
     if (toolUseId === undefined) return [];
-    return this.grants.take(EngineGrants.key(session, toolUseId, command), liveKey);
+    const key = EngineGrants.key(session, toolUseId, command);
+    return this.grants.take(key, key);
   }
 
-  /** After a command: its grants let go; the note on refused changes, once. */
-  async after(s: { session: string; toolUseId: string; command: string; liveKey?: string }): Promise<string | undefined> {
-    const gone = [...this.grants.release(EngineGrants.key(s.session, s.toolUseId, s.command)), ...(s.liveKey === undefined ? [] : this.grants.release(s.liveKey))];
+  /** After a command (its PostToolUse, the foreground's end; a background command's grants go then too: it keeps no
+   *  write past its launch, the conservative side): its grants let go; the note on refused changes, once. */
+  async after(s: { session: string; toolUseId: string; command: string }): Promise<string | undefined> {
+    const gone = this.grants.release(EngineGrants.key(s.session, s.toolUseId, s.command));
     await this.#ungrant(gone);
     return this.refused.take(s.session);
   }

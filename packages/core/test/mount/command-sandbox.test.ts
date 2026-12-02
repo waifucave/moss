@@ -63,6 +63,15 @@ describe("one command's sandbox", () => {
     expect(failed).toEqual(["Studio: bwrap: setting up uid map: Permission denied"]);
   });
 
+  test("the grants settled for this call are taken for it, by its id and very command text, on every OS", async () => {
+    const taken: string[] = [];
+    for (const os of ["linux", "macos"] as const) {
+      const d = { ...deps({ os, link: fakeLink({ mounted: true }).make }), writes: { take: (s: string, id: string | undefined, c: string) => { taken.push(`${os} ${s} ${id} ${c}`); return []; } } };
+      await commandSandboxFor(d, { id: "b_luna", scratch: "/s" }, base).sandboxFor(call);
+    }
+    expect(taken).toEqual([`linux b_luna toolu_x ${call.command}`, `macos b_luna toolu_x ${call.command}`]);
+  });
+
   test("a link that can't be made: the command runs without that mount, and the place says why", async () => {
     const failed: string[] = [];
     const broken = (async () => { throw new Error("socketpair failed"); }) as unknown as NonNullable<CommandSandboxDeps["link"]>;
