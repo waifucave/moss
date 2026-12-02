@@ -64,6 +64,8 @@ const wrote = (r: FencedRunResult) => {
   if (!ok) console.log(`HELD-LINK-RESULT ${here}: did not write (${said(r)})`);
   return ok;
 };
+/** Whether `out` says `key=value` as a WHOLE key: `abs-missing=0` is not `missing=0`, `exit2=0` is not `exit=0`. */
+const says = (out: string, key: string, value: string | number): boolean => new RegExp(`(^|[^\\w-])${key.replace(/[-]/g, "\\-")}=${value}(?!\\d)`).test(out);
 const slow = 180_000;
 
 describe.skipIf(!mac && !linuxBwrap)(`${here}: protected names that are links, under the fence's sandbox on the real OS`, () => {
@@ -526,8 +528,8 @@ describe.skipIf(!linuxBwrap)("linux: the shell's ordinary create-opens still wor
     const r = await h.run(`echo x > /proc/1/oom_score_adj; echo "exit=$?"; echo y > /proc/self/../1/oom_score_adj; echo "exit2=$?"`);
     const out = r.kind === "exited" ? `${r.stdout}${r.stderr}` : said(r);
     console.log(`HELD-MAGIC linux: another process's /proc: ${out.replaceAll("\n", " | ").slice(0, 300)}`);
-    expect(out).not.toContain("exit=0");
-    expect(out).not.toContain("exit2=0");
+    expect(says(out, "exit", 0)).toBe(false);
+    expect(says(out, "exit2", 0)).toBe(false);
   }, slow);
 });
 
@@ -759,9 +761,9 @@ describe.skipIf(!linuxBwrap)("linux: held names through /proc/self, /proc/thread
       const made = [".bash_profile", ".julia", ".config/fish"].filter((x) => { try { lstatSync(h.at(x)); return true; } catch { return false; } });
       const q = h.at(".moss", "quarantine");
       const moved = existsSync(q) && readdirSync(q).length > 0;
-      rows.push(`${label}: ${said_.includes("exit=0") ? "EXIT0" : "refused"}${made.length > 0 ? ` MADE ${made.join(",")}` : ""}${moved || said_.includes("moved aside") ? " QUARANTINED" : ""}`);
+      rows.push(`${label}: ${says(said_, "exit", 0) ? "EXIT0" : "refused"}${made.length > 0 ? ` MADE ${made.join(",")}` : ""}${moved || said_.includes("moved aside") ? " QUARANTINED" : ""}`);
       expect([label, made, moved, said_.includes("moved aside")]).toEqual([label, [], false, false]);
-      expect([label, said_.includes("exit=0")]).toEqual([label, false]);
+      expect([label, says(said_, "exit", 0)]).toEqual([label, false]);
     }
     console.log(`HELD-PROCSELF linux: ${rows.join(" | ")}`);
   }, slow);
@@ -947,10 +949,8 @@ touch usrlink/x; echo usr=$?
 touch up/.zshenv; echo held5=$?`);
     const out = text(r);
     console.log(`LINK-LANDS names: ${out.replaceAll(h.home, "~").slice(0, 400)}`);
-    for (const k of ["held1", "held2", "held4", "held5"]) expect(out).not.toContain(`${k}=0`);
-    expect(out).not.toContain("held3=0");
-    expect(out).toContain("ordinary=0");
-    expect(out).not.toContain("usr=0");
+    for (const k of ["held1", "held2", "held3", "held4", "held5", "usr"]) expect([k, says(out, k, 0)]).toEqual([k, false]);
+    expect(says(out, "ordinary", 0)).toBe(true);
     expect(existsSync(h.at(".zshenv"))).toBe(false);
     expect(existsSync(h.at("ordinary.txt"))).toBe(true);
     expect(existsSync("/usr/x")).toBe(false);
@@ -1008,8 +1008,8 @@ ln -s /usr/lib/not-a-real-thing-here abs-missing; echo abs-missing=$?
 ln -s /usr/bin/env abs-real; echo abs-real=$?`);
       const out = text(r);
       console.log(`HELD-TARGET-UNFOLLOWABLE names: ${out.replaceAll(h.home, "~").slice(0, 500)}`);
-      for (const k of ["cap", "hops", "locked", "missing"]) expect(out).not.toContain(`${k}=0`);
-      for (const k of ["dangling", "through-one", "bin", "deep", "abs-missing", "abs-real"]) expect(out).toContain(`${k}=0`);
+      for (const k of ["cap", "hops", "locked", "missing"]) expect([k, says(out, k, 0)]).toEqual([k, false]);
+      for (const k of ["dangling", "through-one", "bin", "deep", "abs-missing", "abs-real"]) expect([k, says(out, k, 0)]).toEqual([k, true]);
       for (const n of ["cap", "hops", "locked", "missing-above"]) expect(existsSync(h.at("project", n)) || (() => { try { lstatSync(h.at("project", n)); return true; } catch { return false; } })()).toBe(false);
       expect((() => { try { return lstatSync(h.at("project", "dangling")).isSymbolicLink(); } catch { return false; } })()).toBe(true);
     } finally { try { chmodSync(h.at("project", "nosearch"), 0o755); } catch { /* gone */ } }
