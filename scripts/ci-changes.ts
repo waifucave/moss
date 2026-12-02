@@ -98,7 +98,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   workspaces: ["packages/", "apps/desktop/", "apps/moss/", "apps/*/package.json", "plugins/", "services/", "native/*/package.json", "examples/", "spikes/", "scripts/workspaces.ts", "scripts/with-private-secret-service.sh", ...READ_BY_WORKSPACES, ...READ_BY_MACHINE],
   daemon: [...CORE, "packages/cli/", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/verify-sealed-core.ts", "scripts/moss-core.entitlements", ...READ_BY_MACHINE],
   // the app, and what it loads: MOSS's own plugins and the plugin SDK's UI API (E-M1)
-  app: ["apps/desktop/", "apps/moss/", "plugins/moss/", "packages/plugin-sdk/", "packages/app-release/", ...READ_BY_MACHINE],
+  app: ["apps/desktop/", "apps/moss/", "plugins/moss/", "packages/plugin-sdk/", "packages/app-release/", "packages/protocol/src/card-order.ts", ...READ_BY_MACHINE],
   // the Linux packages: the app, its builder config, packaging/, the scripts that build them, and the daemon and the
   // link sidecar they carry (the job installs the deb and runs its `moss`)
   // (MOSS's packages are built beside MOSS Code's: its builder config, its host layout script and its icons)
