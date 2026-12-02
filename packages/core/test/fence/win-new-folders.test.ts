@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
-import { holdAccountHere, holdReadsForRefresh, lateDeniesUnder, winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
+import { holdAccountHere, holdReadsForRefresh, lateDeniesUnder, refreshReadsCount, winFencedSpawner, type WinFencedDeps } from "../../src/fence/win-fenced";
 import { diskChildrenFs, NEW_FOLDER_TRIES, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "../../src/fence/win-new-folders";
 import { formatInstallMarker, poolLockPath, type LeaseStore } from "../../src/fence/win-sandbox";
 
@@ -144,12 +144,18 @@ describe("the running commands' denies inside a new folder (stamped for them bef
 const BOT = { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } as Extract<Caller, { kind: "session" }>;
 
 /** A fake machine whose launcher answers `profile status --paths` with the home as srt-win's one container. */
-function machine(refresh: { code: number; stdout?: string; stderr?: string }, o: { startReapMs?: number } = {}) {
+function machine(refresh: { code: number; stdout?: string; stderr?: string }, o: { startReapMs?: number; unavailable?: Set<string>; resetWatchMs?: number } = {}) {
   const home = temp();
   // What the engine makes at its first command (the home's temp folder, MOSS's own), there before the first look.
   for (const d of [join(home, ".moss", "git-template"), join(home, "AppData", "Local", "Temp")]) mkdirSync(d, { recursive: true });
   const held = new Set<string>();
-  const leases: LeaseStore = { tryLock: (p) => (held.has(p) ? null : (held.add(p), { release: () => { held.delete(p); } })) };
+  const take = (p: string) => (held.has(p) ? null : (held.add(p), { release: () => { held.delete(p); } }));
+  // As lane WA's store: says why there is no lock (a lock file that can't be opened is `unavailable`).
+  const leases = { tryLock: take, tryLockEx: (p: string) => {
+    if (o.unavailable?.has(p)) return { guard: null, why: "unavailable" as const };
+    const g = take(p);
+    return g === null ? { guard: null, why: "held" as const } : { guard: g };
+  } } as LeaseStore;
   const execs: (readonly string[])[] = [];
   const times: number[] = [];
   const files: Record<string, string> = { "moss-sb-aaaaaa-1.gen": "1".repeat(32), "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": "2".repeat(32), "moss-sb-aaaaaa-2.used": "", "moss-sb-aaaaaa-1.reap": "", "moss-sb-aaaaaa-2.reap": "" };
@@ -178,6 +184,9 @@ function machine(refresh: { code: number; stdout?: string; stderr?: string }, o:
     writeFile: (p, text) => { const k = win32.basename(p); if (!(k in files)) return false; files[k] = text; return true; },
     leaseTimeoutMs: 0,
     profileBusyPollMs: 1,
+    // A remade generation is looked for briefly (no reset remakes one here): what a command registered goes soon after it.
+    resetWatchMs: o.resetWatchMs ?? 100,
+    resetPollMs: 5,
     // No start reap in these rows (lane WA's start duties: every account counts as confirmed).
     startReapMs: o.startReapMs ?? 0,
     comProblem: async () => null,
@@ -186,7 +195,7 @@ function machine(refresh: { code: number; stdout?: string; stderr?: string }, o:
   const spawner = winFencedSpawner({ fence, deps, grantAhead: false });
   const run = () => spawner.run({ command: "echo hi", cwd: home, env: {}, timeoutMs: 1000, who: { caller: BOT } }).catch(() => undefined);
   const refreshes = () => execs.filter((a) => a.includes("--refresh-children"));
-  return { home, execs, times, run, refreshes, held, leasesDir: deps.leasesDir };
+  return { home, execs, times, run, refreshes, held, files, leasesDir: deps.leasesDir };
 }
 
 describe("the Windows spawner: srt-win's refresh only when something is new, and never in a command's way", () => {
@@ -235,6 +244,60 @@ describe("the Windows spawner: srt-win's refresh only when something is new, and
     m.held.delete(other);
     await m.run();
     expect(m.refreshes().map((a) => a[a.length - 1])).toEqual([join(m.home, ".gradle")]);
+  });
+
+  // One MOSS: after every command this engine asks the account's reset, which holds the account's lock while it remakes it
+  // (10-30 s). A command in that time is not waiting on "another MOSS": the refresh goes on, and no note says otherwise.
+  test("one engine: the next command during its own command's reset still refreshes; no note of another MOSS", async () => {
+    const m = machine({ code: 0, stdout: "{}" });
+    await m.run();
+    // Command 1 ran on account 1: its generation marked used, the reset asked; the reset now holds account 1's lock.
+    expect(m.files["moss-sb-aaaaaa-1.used"]).toBe("1".repeat(32));
+    const resetting = poolLockPath(m.leasesDir, "moss-sb-aaaaaa-1");
+    m.held.add(resetting);
+    mkdirSync(join(m.home, ".cargo"));
+    const logged: string[] = [];
+    const was = console.error;
+    console.error = (...a: unknown[]) => { logged.push(a.join(" ")); };
+    try { await m.run(); } finally { console.error = was; m.held.delete(resetting); }
+    expect(m.refreshes().map((a) => a[a.length - 1])).toEqual([join(m.home, ".cargo")]);
+    expect(logged.filter((l) => l.includes(" wait: "))).toEqual([]);
+  });
+
+  test("an account held with a generation this engine didn't use (a reset another MOSS asked, or its command) still waits", async () => {
+    const m = machine({ code: 0, stdout: "{}" });
+    await m.run();
+    // Account 1 was remade and leased again elsewhere: its generation is another, marked used, its lock held.
+    m.files["moss-sb-aaaaaa-1.gen"] = "3".repeat(32);
+    m.files["moss-sb-aaaaaa-1.used"] = "3".repeat(32);
+    const other = poolLockPath(m.leasesDir, "moss-sb-aaaaaa-1");
+    m.held.add(other);
+    mkdirSync(join(m.home, ".m2"));
+    const was = console.error;
+    console.error = () => {};
+    try { await m.run(); } finally { console.error = was; m.held.delete(other); }
+    expect(m.refreshes()).toHaveLength(0);
+  });
+
+  test("an account whose lock file can't be opened is nobody's command: the refresh goes on", async () => {
+    const m = machine({ code: 0, stdout: "{}" }, { unavailable: new Set(["C:\\ProgramData\\MOSS Sandbox\\pool\\S-1-5-21-1\\moss-sb-aaaaaa-2.lock"]) });
+    await m.run();
+    mkdirSync(join(m.home, ".gradle"));
+    await m.run();
+    expect(m.refreshes().map((a) => a[a.length - 1])).toEqual([join(m.home, ".gradle")]);
+  });
+
+  test("a command's entry stays registered after it ends until its account's generation is remade", async () => {
+    const m = machine({ code: 0, stdout: "{}" }, { resetWatchMs: 10_000 });
+    const until = Date.now() + 2_000;
+    while (refreshReadsCount() > 0 && Date.now() < until) await Bun.sleep(5); // what earlier rows left, gone with their short watch
+    const before = refreshReadsCount();
+    await m.run();
+    await Bun.sleep(50);
+    expect(refreshReadsCount()).toBe(before + 1);
+    m.files["moss-sb-aaaaaa-1.gen"] = "4".repeat(32);
+    while (refreshReadsCount() > before && Date.now() < until + 2_000) await Bun.sleep(5);
+    expect(refreshReadsCount()).toBe(before);
   });
 
   // Lane WA's session affinity (the Windows reviewer's conditions for whichever branch merges second): a session keeps its
