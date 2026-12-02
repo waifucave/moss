@@ -13,6 +13,7 @@ describe("the other computers' files in the bot's prompt", () => {
     expect(line).not.toContain("only `cp` and `mv` move files between computers");
     expect(line).toContain("`cd home/<Computer>/x && git init`");
     expect(line).toContain("nothing you run can create, rename or remove anything directly there");
+    expect(line).toContain("A command run outside the sandbox doesn't get the live folder");
   });
 
   test("without one: as before, cp and mv carry files between computers", () => {

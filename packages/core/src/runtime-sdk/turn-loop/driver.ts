@@ -44,6 +44,7 @@ import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import { remoteReadsFolder, withOwnMountReads, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import type { SessionMounts } from "../../mount/manager";
 import type { MountWrites } from "../../mount/writes";
+import { namedPaths } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
 import type { Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
@@ -594,6 +595,8 @@ export class BotSessionDriver implements SessionDriver {
     this.#bashTurned.clear();
   }
 
+  /** Bash calls run outside the sandbox that name a live folder's path, by call id: the computers (lane XC). */
+  readonly #outsideNamed = new Map<string, string[]>();
   readonly #remoteCalls = new Map<string, { ask?: string; askBy?: string; answered?: true; result?: Record<string, unknown>; copy?: RemoteCopy }>();
   /** The copies `#copyForRead` made, by call id, until the call ends (its PostToolUse or PostToolUseFailure), the
    *  turn ends, or the session does: never left behind, whatever ends first. */
@@ -640,6 +643,15 @@ export class BotSessionDriver implements SessionDriver {
       }
       throw e;
     }
+  }
+
+  /** The line for a command that ran outside the sandbox and named a live folder's path (once, then forgotten). */
+  #outsideNote(callId: string): string | undefined {
+    const computers = this.#outsideNamed.get(callId);
+    if (computers === undefined) return undefined;
+    this.#outsideNamed.delete(callId);
+    const c = computers[0]!;
+    return `This command ran outside the sandbox, where the live folder for ${computers.join(", ")} isn't there for it (it may see an empty folder, and it can't change files through it). Run it in the sandbox to use the live folder, or \`cd home/${c}/…\` to run it on ${c}.`;
   }
 
   /** The line for a failed command that names another computer's path (`tree/route.ts` `elsewhereHint`). */
@@ -1205,6 +1217,7 @@ export class BotSessionDriver implements SessionDriver {
   async #abandonCall(callId: string): Promise<void> {
     this.#bashTurnDone(callId);
     this.#remoteCalls.delete(callId);
+    this.#outsideNamed.delete(callId);
     this.#pluginNamesBefore.delete(callId);
     await this.#dropCopy(callId);
   }
@@ -1266,6 +1279,12 @@ export class BotSessionDriver implements SessionDriver {
       // runtime's per-command callback); for exactly this call's command text.
       const command = (writtenInput as { command?: unknown } | null)?.command;
       if (typeof command === "string" && callId !== "") await this.#d.mountWrites?.before({ session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal });
+      // A command that asks to run OUTSIDE the sandbox and names a live folder's path: no mount launcher reaches it (on
+      // Linux it sees the empty folder; on macOS it can't write there without a grant): its result says so.
+      if (typeof command === "string" && callId !== "" && this.#d.mounts !== undefined && (writtenInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true) {
+        const named = [...namedPaths(command, { computers: this.#d.mounts.folders(this.#ctx.sessionId), scratch: this.#ctx.paths.scratch, os: this.#hostOs() }).keys()];
+        if (named.length > 0) this.#outsideNamed.set(callId, named);
+      }
     }
     // A command asking to leave the sandbox always reaches the approval check: the runtime handles a hook's ask
     // before its own allow rules and permission mode, and the check cards every such call. Seen on the input as
@@ -1334,6 +1353,8 @@ export class BotSessionDriver implements SessionDriver {
       const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
       if (refused !== undefined) lines.push(refused);
     }
+    const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
+    if (outside !== undefined) lines.push(outside);
     const hint = lines.length > 0 ? lines.join("\n") : undefined;
     if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
     if (result === input.tool_response) return stop;
@@ -1373,6 +1394,8 @@ export class BotSessionDriver implements SessionDriver {
             const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
             if (refused !== undefined) lines.push(refused);
           }
+          const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
+          if (outside !== undefined) lines.push(outside);
           const hint = lines.length > 0 ? lines.join("\n") : undefined;
           return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
         }
@@ -2063,6 +2086,7 @@ export class BotSessionDriver implements SessionDriver {
     // A call whose hook ran but which the round then dropped (agent SDK 0.0.93: no PostToolUse comes for it): its mark
     // and its plugins-folder listing go with the turn (its copy goes with the sweep below).
     this.#remoteCalls.clear();
+    this.#outsideNamed.clear();
     this.#pluginNamesBefore.clear();
     await this.#sweepCopies(false);
     try {
