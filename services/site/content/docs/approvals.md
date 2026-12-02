@@ -28,7 +28,7 @@ The level says how much a bot may do on its own on a computer. You set it for ea
 | Read only | Yes | No | No | No |
 | Ask before every action | Yes | Asks | Asks | Asks |
 | Ask before risky actions | Yes | In your ordinary folders, yes. Elsewhere, checked | Inside the sandbox, yes. Otherwise, checked | Asks |
-| Ask before risky actions, edits allowed | Yes | Yes | Inside the sandbox, yes. Otherwise, checked | Asks |
+| Ask before risky actions, edits allowed | Yes | Yes in the folders its commands may write (your home's ordinary folders and its own). A card elsewhere | Inside the sandbox, yes. Otherwise, checked | Asks |
 | Fully automatic | Yes | Yes | Yes | Yes |
 
 **Checked** means MOSS's safety reviewer, a model, looks at the action first. If it is sure the action is safe, the bot goes ahead; if it isn't sure, you get a card.
@@ -70,7 +70,7 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 
 Every command a bot runs goes through a sandbox: the Mac's own sandbox on macOS, bubblewrap on Linux, and a separate, restricted account on Windows.
 
-At the default level, a command can write only to the bot's own folders and the temporary folder, and can't reach the network. From **Ask before risky actions, edits allowed** up, it can also write to your home folder.
+At the default level, a command can write only to the bot's own folders and the temporary folder, and can't reach the network. At **Ask before risky actions, edits allowed** it can also write to the ordinary folders of your home (Documents, Downloads, your projects, not `~/Library`, a dot-folder or the files at the top of the home), and the bot's file changes follow the same folders: a card for anywhere else. At **Fully automatic** it can write to your whole home.
 
 **When a command needs more,** the bot asks for it on a card: *"Juniper wants write access to Projects for shell commands."* **Always allow** keeps that folder for that bot. A sensitive folder is never given to commands, and in the first release neither is the network.
 
