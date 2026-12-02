@@ -86,6 +86,26 @@ describe("a mount's write grant, settled once on the holder", () => {
     expect(readFileSync(join(w.beta.home, "Projects", "app", "a.txt"), "utf8")).toBe("A");
   });
 
+  test("a transfer's end never rides a mount grant: the direct path's judgement under a grant is refused with EACCES, even for a path inside F, and nothing changes", async () => {
+    const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
+    if (!w) return;
+    const { holder, call } = w.remote();
+    const g = await holder.grant("home/Beta/Projects/app", "make", call);
+    // The same peer, session and grant the mount uses, but through `judge` (a transfer's move or copy end): a grant judges a mount's own requests, which name
+    // their real paths; it never stands in for a transfer's one judgement. Each end, inside F and outside it, is refused the same way.
+    const asPeer = { kind: "peer" as const, device: w.studio.device, sessionId: SESSION };
+    const ride = (paths: string[], effect: "edit" | "move") =>
+      code(w.holderBeta.judge({ as: asPeer, level: "ask-risky", grant: g.grant }, { method: effect === "move" ? "tree.move" : "tree.write", params: { path: paths[0]! } } as never, effect, paths));
+    expect(await ride(["home/Beta/Projects/app/a.txt"], "edit")).toBe("refused:EACCES");
+    expect(await ride(["home/Beta/Projects/app/a.txt", "home/Beta/Projects/app/moved.txt"], "move")).toBe("refused:EACCES");
+    expect(await ride(["home/Beta/Projects/other/b.txt", "home/Beta/Projects/app/b.txt"], "move")).toBe("refused:EACCES");
+    expect(readFileSync(join(w.beta.home, "Projects", "app", "a.txt"), "utf8")).toBe("A");
+    expect(readFileSync(join(w.beta.home, "Projects", "other", "b.txt"), "utf8")).toBe("B");
+    // The grant itself still serves a mount's own request afterwards.
+    await holder.writeAt("home/Beta/Projects/app/a.txt", 0, { encoding: "utf8", text: "Z" }, { ...call, grant: g.grant, noCard: true });
+    expect(readFileSync(join(w.beta.home, "Projects", "app", "a.txt"), "utf8")).toBe("Z");
+  });
+
   test("lowering the holder to read-only voids a grant at once; the person's no gives none; a read-only command needs none", async () => {
     const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
     if (!w) return;
