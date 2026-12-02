@@ -136,9 +136,9 @@ row("the first command that brings a mount up reads through it and writes per it
   expect(first).toContain(`${MARK} from Beta`);
   expect(first).toContain("w=0");
   expect(readFileSync(join(w.beta.home, "proj", "made.txt"), "utf8")).toBe("made\n");
-  // The next command names no folder on Beta (a variable hides it): no grant, so the write is refused (EROFS), and
-  // Beta's file is untouched; the read still works.
-  const next = await x.bash(`d=home/Beta/proj; cat "$d/a.txt"; echo again > "$d/made.txt"; echo "w=$?"`);
+  // The next command names no folder on Beta (the computer's name built in a variable, which `namedPaths` never reads):
+  // no grant, so the write is refused (EROFS), and Beta's file is untouched; the read still works.
+  const next = await x.bash(`b=Be; b="\${b}ta"; cat "home/$b/proj/a.txt"; echo again > "home/$b/proj/made.txt"; echo "w=$?"`);
   console.log(`linux-launcher row 2: ${JSON.stringify(next)}`);
   expect(next).toContain(`${MARK} from Beta`);
   expect(next).toMatch(/w=[1-9]/);

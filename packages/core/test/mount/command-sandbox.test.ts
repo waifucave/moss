@@ -89,6 +89,40 @@ describe("one command's sandbox", () => {
     expect(f.ended).toHaveLength(4);
   });
 
+  test("the runtime owns the stages' descriptors (fdsOwned); a link the engine ended before its mount came (the command ended, refused or never spawned) never marks the place, one whose launcher failed by itself does", async () => {
+    const failed: string[] = [];
+    const made: { settle: (ok: boolean) => void; why?: string }[] = [];
+    const link = (async (a: { computer: string; point: string }) => {
+      let settle!: (ok: boolean) => void;
+      const mounted = new Promise<boolean>((r) => { settle = r; });
+      const m: { settle: (ok: boolean) => void; why?: string } = { settle };
+      made.push(m);
+      const l: FormALink = {
+        mountId: `m_${made.length}`, computer: a.computer, point: a.point, stage: { argv: ["/usr/lib/moss/moss-mount"], fds: [7, 8], ready: true },
+        mounted, closed: new Promise(() => {}), failure: () => m.why, end: (why) => { m.why ??= why; settle(false); },
+      };
+      return l;
+    }) as unknown as NonNullable<CommandSandboxDeps["link"]>;
+    const c = commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link, failed }), { id: "b", scratch: "/s" }, base);
+    const a = await c.sandboxFor(call);
+    expect(a.launcher!.fdsOwned).toBe(true);
+    c.ended(a); // the command ended (or was refused, or never ran) before any mount
+    await Bun.sleep(1);
+    expect(failed).toEqual([]);
+    // A launcher that refused by itself: its link closed with its reason before the end came.
+    const b = await c.sandboxFor(call);
+    made[1]!.why = "moss-mount: refused: the point isn't the folder the engine made";
+    made[1]!.settle(false);
+    c.ended(b);
+    await Bun.sleep(1);
+    expect(failed).toEqual(["Studio: moss-mount: refused: the point isn't the folder the engine made"]);
+    // The session's end before a mount: nothing marked either.
+    await c.sandboxFor(call);
+    c.end("the session stopped");
+    await Bun.sleep(1);
+    expect(failed).toHaveLength(1);
+  });
+
   test("no live point, or not Linux: the session's own settings, untouched", async () => {
     const f = fakeLink({ mounted: true });
     expect(await commandSandboxFor(deps({ link: f.make }), { id: "b", scratch: "/s" }, base).sandboxFor(call)).toEqual(base());

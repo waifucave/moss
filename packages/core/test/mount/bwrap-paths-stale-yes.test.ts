@@ -29,7 +29,10 @@ test.if(process.platform === "linux")("a cached yes whose launcher refuses at ex
   // launcher does when something it checks at exec changed since.
   const bin = temp("bin");
   const standIn = join(bin, "moss-mount");
-  writeFileSync(standIn, `#!/bin/sh\nif [ "$1" = --bwrap-paths ]; then echo ${bwrap}; exit 0; fi\necho "moss-mount: refused: a folder on the way to the mount point changed since it was checked" >&2\nexit 125\n`, { mode: 0o755 });
+  // Run as a stage, it leaves a mark first: the row proves the runtime RAN it (and refused on its word), not that it
+  // refused the stage before running it.
+  const mark = join(bin, "ran-as-stage");
+  writeFileSync(standIn, `#!/bin/sh\nif [ "$1" = --bwrap-paths ]; then echo ${bwrap}; exit 0; fi\n: > ${JSON.stringify(mark)}\necho "moss-mount: refused: a folder on the way to the mount point changed since it was checked" >&2\nexit 125\n`, { mode: 0o755 });
   // The cached yes (root's alone stands for the check that passed when the answer was cached).
   const cache = bwrapPathsCache();
   const pair = linuxLauncherPair({ mossMount: standIn, exists: (p) => existsSync(p), rootOwned: () => true, accepted: (m) => cache(m) });
@@ -67,9 +70,11 @@ test.if(process.platform === "linux")("a cached yes whose launcher refuses at ex
   }
   const result = JSON.stringify((messages.find((m) => (m as { type?: string }).type === "result") as { result?: string } | undefined)?.result ?? "");
   for (let i = 0; i < 100 && failed.length === 0; i++) await Bun.sleep(20);
-  console.log(`stale-yes: result ${result.slice(0, 400)}; place told ${JSON.stringify(failed)}`);
-  expect(existsSync(ran)).toBe(false); // never ran
+  console.log(`stale-yes: stage ran ${existsSync(mark)}; result ${result.slice(0, 400)}; place told ${JSON.stringify(failed)}`);
+  expect(existsSync(mark)).toBe(true); // the launcher itself ran, and refused
+  expect(existsSync(ran)).toBe(false); // the command never ran
   expect(result).not.toContain("RAN-THROUGH");
-  expect(failed).toHaveLength(1);
-  expect(failed[0]).toStartWith("Beta: ");
+  // The place hears of it when the launcher's close is seen before the runtime's end of the answer; either way the next
+  // command offers the stage again (the launcher stays the judge).
+  for (const f of failed) expect(f).toStartWith("Beta: ");
 }, 120_000);
