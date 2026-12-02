@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
-import { MOSS_NAME_SCAN_EXCLUSIONS, countFiles, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
+import { attachWithRetry, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
 
 // A stand-in guard with the real one's interface (`<guard> artifacts <paths…>`, non-zero on a hit), looking for a
 // planted word that is nobody's name.
@@ -149,5 +149,30 @@ describe("the release's identity scan", () => {
     expect(MOSS_NAME_SCAN_EXCLUSIONS).toEqual([]);
     expect(nameGuardPath({ HOME: "/Users/x" })).toBe("/Users/x/norma-private/git-hooks/name-guard.sh");
     expect(nameGuardPath({ HOME: "/Users/x", MOSS_NAME_GUARD: "/elsewhere/g.sh" })).toBe("/elsewhere/g.sh");
+  });
+});
+
+describe("the disk-image attach is asked again while the service is busy", () => {
+  const busy = { ok: false, why: "hdiutil exit 1: hdiutil: attach failed - Resource temporarily unavailable" };
+  test("a stand-in attach that fails twice and then works: three tries, the waits taken, and it says so", () => {
+    let calls = 0;
+    const waits: number[] = [];
+    const r = attachWithRetry(() => (++calls <= 2 ? busy : { ok: true, why: "" }), [1_000, 2_000, 4_000, 8_000], (ms) => waits.push(ms));
+    expect(r).toEqual({ ok: true, why: "", tries: 3 });
+    expect(waits).toEqual([1_000, 2_000]);
+  });
+  test("busy to the end: every wait taken, the last refusal kept, five tries said", () => {
+    const waits: number[] = [];
+    const r = attachWithRetry(() => busy, [1_000, 2_000, 4_000, 8_000], (ms) => waits.push(ms));
+    expect(r.ok).toBe(false);
+    expect(r.tries).toBe(5);
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
+    expect(r.why).toContain("temporarily unavailable");
+  });
+  test("any other refusal ends at once: one try, no wait; a first success is one try", () => {
+    const waits: number[] = [];
+    expect(attachWithRetry(() => ({ ok: false, why: "hdiutil exit 1: no mountable file systems" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
+    expect(waits).toEqual([]);
+    expect(attachWithRetry(() => ({ ok: true, why: "" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
   });
 });
