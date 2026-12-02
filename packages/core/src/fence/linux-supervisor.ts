@@ -295,9 +295,12 @@ let lastReadErrno = 0;
 export function becomeSubreaper(lib: SupervisorLib): boolean { return Number(lib.prctl(36 /* PR_SET_CHILD_SUBREAPER */, 1, 0, 0, 0)) === 0; }
 
 /** Reaps the zombies of the orphans this process adopted (never `mainPid`, whose exit the spawn itself waits for): `waitpid(pid, WNOHANG)` on each child listed in `/proc/self/task/<tid>/children`.
- *  Where that file is absent nothing is reaped and the zombies wait for the program's exit. Throttled: at most once per 500 ms. */
+ *  Where that file is absent (a kernel built without CONFIG_PROC_CHILDREN) nothing is reaped: the adopted zombies stay until the command ends and the shim exits (a few table entries, never a wrong status). Throttled: at most once per 500 ms. */
 let lastReapAt = 0;
 export function reapAdopted(lib: SupervisorLib, mainPid: number): void {
+  // The command's pid is stored by the worker only AFTER its spawn returns; until then it reads 0, and reaping then could collect the COMMAND itself (it may already have exited) and
+  // leave the worker's wait with no status. Nothing is reaped until the pid is known.
+  if (!(mainPid > 0)) return;
   const now = Date.now();
   if (now - lastReapAt < 500) return;
   lastReapAt = now;
@@ -367,8 +370,23 @@ export function selfIds(): { ruid: number; euid: number; fsuid: number } | null 
 /** Whether this process may supervise: never as root and never with effective capabilities (a performed
  *  call runs with our credentials, so a privileged supervisor would hand its privilege to the target).
  *  Returns the refusal reason, or null when running unprivileged. Unreadable credentials refuse too. */
+/** What Yama's `ptrace_scope` (the text of `/proc/sys/kernel/yama/ptrace_scope`, null when unreadable) means for the supervisor, which reads a trapped call's arguments with `process_vm_readv` (a ptrace-attach check):
+ *  0 and 1 work (1 only for our own descendants, which the shim keeps by being their subreaper); 2 (admin only) and 3 (no attach at all) refuse EVERY read, so every trapped call would fail "Permission denied"
+ *  with the person told nothing. Unreadable (no Yama in the kernel, or /proc/sys hidden) goes ahead: with no Yama nothing is refused, and where the file is merely hidden a refused read still fails closed
+ *  (EACCES), never lets a call through. */
+export function yamaRefusal(scope: string | null): string | null {
+  if (scope === null) return null;
+  const n = Number(scope.trim());
+  if (!Number.isFinite(n) || n < 2) return null;
+  return `can't run: this machine's kernel.yama.ptrace_scope is ${n} (2 or 3 forbid the sandbox from reading the commands it supervises); set it to 1 (sudo sysctl kernel.yama.ptrace_scope=1) and start again`;
+}
+
 export function supervisorSelfRefusal(): string | null {
   try {
+    let scope: string | null = null;
+    try { scope = readFileSync("/proc/sys/kernel/yama/ptrace_scope", "utf8"); } catch { scope = null; }
+    const yama = yamaRefusal(scope);
+    if (yama !== null) return yama;
     if (typeof process.geteuid === "function" && process.geteuid() === 0) return "refuses to run as root (euid 0)";
     const self = selfIds();
     if (self === null) return "refuses to run where its own credentials can't be read";

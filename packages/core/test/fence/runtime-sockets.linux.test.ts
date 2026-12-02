@@ -85,6 +85,18 @@ describe.skipIf(!usable)("a coding session's command and its own temp folder as 
     "os.wait(); print(os.read(r, 100).decode().strip())",
   ].join("\n");
 
+  test("a command that exits at once keeps its exit code, 200 times (the subreaper's reaper never collects the command itself)", () => {
+    const temp = session();
+    const codes: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      const want = i % 2 === 0 ? 0 : 7;
+      const r = Bun.spawnSync([bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", temp, temp, "--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--unshare-pid", "--unshare-net", "--new-session", "--die-with-parent", "--",
+        process.execPath, join(import.meta.dir, "../../src/fence/linux-sandbox-shim.ts"), "--inner", "--roots", JSON.stringify([temp]), "--", i % 4 < 2 ? "/bin/true" : "/bin/sh", ...(i % 4 < 2 ? [] : ["-c", `exit ${want}`])], { env: { PATH: "/usr/bin:/bin", HOME: temp, TMPDIR: temp }, stdout: "pipe", stderr: "pipe" });
+      codes.push(i % 4 < 2 ? (r.exitCode === 0 ? 0 : -1) : (r.exitCode === want ? want : -1));
+    }
+    expect(codes.filter((c) => c === -1).length).toBe(0);
+  }, 600_000);
+
   test("a bind after a fork, after a double fork with the parents gone, and with the full-size address length all work", () => {
     const temp = session();
     const script = join(temp, "shapes.py");
