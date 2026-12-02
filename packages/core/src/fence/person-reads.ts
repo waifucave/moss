@@ -1,6 +1,6 @@
 // The read rules a person wrote (`Read(...)` deny rules in their permission settings), as a bot meets them: ONE source
 // for every runner that has to hold them (a bot's file tools and its shell on macOS and Linux; the Windows fence takes
-// the same list).
+// the same list, for a bot's own commands, its children's, a routine's and a command another computer runs here).
 //
 // WHAT COUNTS. The person's own rules: their user-level `permissions.deny` (`<MOSS home>/sdk/settings.json`, the file the
 // coding agent's user tier reads) and the managed policy's (an input here; MOSS has no managed policy file of its own
@@ -39,7 +39,7 @@ import { askedForms } from "./secret-reads";
 type RuleUnmappedWhy = RuleSandboxPaths["unmapped"][number]["why"];
 
 /** Why a rule is not held: the runtime's reasons, and this module's own (`up`: a relative pattern that climbs out). */
-export type PersonReadWhy = RuleUnmappedWhy | "up" | "too-many" | "too-long" | "linux-pattern" | "odd-name" | "user-form" | "windows-commands" | "plugins-unfenced";
+export type PersonReadWhy = RuleUnmappedWhy | "up" | "too-many" | "too-long" | "linux-pattern" | "odd-name" | "user-form" | "windows-pattern" | "plugins-unfenced";
 
 export interface PersonReadHeld {
   /** `path` was spelled by MOSS from the home and the rest of the rule (no escapes to undo): a literal place is the plain path. */
@@ -160,7 +160,7 @@ const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   "too-long": (r) => `${r} is longer than a rule can be (${PERSON_READ_RULE_MAX_CHARS} characters), so a bot is not held to it.`,
   "odd-name": (r) => `${r} names a folder whose name (a backslash, a trailing space, or characters the sandbox reads as a pattern) the agent runtime does not map to the real folder: a bot's file tools are held to it, but its commands are not.`,
   "user-form": (r) => `${r} uses a form (~name or $HOME) that MOSS can't turn into a place, so a bot is not held to it. Write the place as ~/… or as an absolute path starting with //.`,
-  "windows-commands": () => "On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one).",
+  "windows-pattern": (r) => `${r} is a pattern with no drive: a bot's file tools are held to it everywhere on this computer, and its commands, and a command another of your computers runs here, only inside the folders they can write (a file the command can only read is not held back by it). A rule that names a drive (//C:/...) or ~/... is held wherever it points.`,
   "plugins-unfenced": () => "Your read rules don't hold for the programs plugins start on this system: they aren't sandboxed here (only on macOS). A plugin you allowed can read a file you ruled out.",
   "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this computer, and its commands only inside the folders they can write; a command another of your computers runs here is held to exact paths only, never to a pattern.`,
 };
@@ -233,9 +233,10 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
     ...odd.map((h) => ({ rule: h.rule, why: "odd-name" as const, say: SAY["odd-name"](h.rule) })),
     ...(os === "linux" ? withPath.filter((h) => h.pattern && !odd.includes(h)).map((h) => ({ rule: h.rule, why: "linux-pattern" as const, say: SAY["linux-pattern"](h.rule) })) : []),
   ];
-  // Windows: nothing gives a bot's PowerShell or Bash this list yet (the Windows shell is another lane's): said once.
+  // Windows: the shell holds the list through the fence (win-fenced.ts `personDenies`: a literal place, a drive-anchored or fixed-prefix pattern wherever it points,
+  // a pattern with no drive inside the folders the command can write), for a bot's own commands, its children's, a routine's and a command another computer runs here.
   if (os !== "macos" && held.length > 0) partial.push({ rule: "Read rules for plugins", why: "plugins-unfenced", say: SAY["plugins-unfenced"]("Read rules") });
-  if (os === "windows" && held.length > 0) partial.push({ rule: "Read rules", why: "windows-commands", say: SAY["windows-commands"]("Read rules") });
+  if (os === "windows") for (const h of withPath) if (h.pattern && !/^(?:[A-Za-z]:|\/\/)/.test(h.path)) partial.push({ rule: h.rule, why: "windows-pattern", say: SAY["windows-pattern"](h.rule) });
   const deny = held.map((h) => h.held);
   return {
     held, denyRead, literal: denyRead.filter((p) => !patterns.includes(p)), patterns, unmapped, partial, userHome: input.userHome,

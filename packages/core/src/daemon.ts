@@ -179,7 +179,7 @@ import { livePersonReads, watchPersonReads } from "./fence/person-reads-live";
 import { personReadDeniedForGrant, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
-import { onUndeniedCredential, windowsSessionEnded } from "./fence/win-fenced";
+import { onUndeniedCredential, setSharedPersonReads, windowsSessionEnded } from "./fence/win-fenced";
 import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
@@ -3798,6 +3798,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // the tree holder and the fenced processes all take it. What can't be held is told to the person once (the notices).
   const personReads = livePersonReads({ mossHome, userHome: opts.parts?.userHome ?? homedir(), tell: (notice) => void engineNotices.add(notice) });
   personReadsLate = personReads;
+  // Windows: every command but a coding session's is held to the same rules (the fence reads them at each command).
+  if (process.platform === "win32") setSharedPersonReads(() => { try { return personReads(); } catch { return undefined; } });
   // The user's look at what this computer's app draws (`moss-core app screenshot`): the app's own capture of its windows.
   const appDoors = {
     connections: () => mossServer?.connections() ?? [],

@@ -298,7 +298,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, i.description);
       const r = await o.spawner.run({
         command: i.command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
-        who: { caller: o.caller }, shell, sandbox, ...(person.length > 0 ? { personReadDenies: person } : {}),
+        who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}),
         // Rule E: the approved escape runs as the escape account, with the network (the controller's ruling).
         ...(escape ? { network: true } : {}),
         // The runtime's abort of this call (a stop, a pause): it ends the command and everything it started at once
@@ -346,7 +346,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     const abort = new AbortController();
     const run = o.spawner.run({
       command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: WIN_SHELL_BACKGROUND_MAX_MS,
-      who: { caller: o.caller }, shell, sandbox, ...(person.length > 0 ? { personReadDenies: person } : {}), signal: abort.signal, onOutput: (t) => onOutput(t),
+      who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}), signal: abort.signal, onOutput: (t) => onOutput(t),
       // Rule 8c: what the fence protects grew while it ran; it ends, and the bot is told to run it again.
       onFenceGrew: () => {
         const t = background.get(id);

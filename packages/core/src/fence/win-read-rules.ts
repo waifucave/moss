@@ -15,6 +15,7 @@
 // the deny it inherits from its parent).
 import { win32 } from "node:path";
 import { ruleSandboxPathsFor, type RuleSandboxPaths } from "@waifucave/clover-agent-runtime/sandbox";
+import type { PersonReadRules as BotReadRules } from "./person-reads";
 
 /** Why a rule is not a deny in this shell: the runtime's reasons (`RuleUnmappedWhy`) and one of ours. */
 export type PersonRuleWhy = "no-path" | "unresolvable-anchor" | "tool-not-mapped" | "ask" | "not-a-windows-path" | "too-many";
@@ -83,6 +84,29 @@ export function mergePersonReadRules(...sets: readonly PersonReadRules[]): Perso
     return { paths: paths.filter((d) => keep.includes(d)), patterns: patterns.filter((d) => keep.includes(d)), unmapped };
   }
   return { paths, patterns, unmapped };
+}
+
+/** The shared source's rules (`person-reads.ts`, the ones a bot is held to on every system) as this fence's denies: each place and pattern in the Windows
+ *  spelling (backslashes). A pattern with no drive (the person's `**` rules, spelled for any folder) comes out as written, driveless: `expandDriveless` gives it
+ *  the folders it is held in for one command. */
+export function denyListOfSharedRules(r: BotReadRules | undefined): string[] {
+  if (r === undefined) return [];
+  const out: string[] = [];
+  for (const d of [...r.literal, ...r.patterns]) { if (d === "") continue; const n = win32.normalize(d); if (!out.some((x) => x.toLowerCase() === n.toLowerCase())) out.push(n); }
+  return out.slice(0, MAX_PERSON_READ_DENIES);
+}
+
+/** A pattern with no drive and no UNC root names no one folder: a command is held to it inside the folders it can write (`roots`), as on Linux, so it
+ *  becomes one pattern under each (the root, then the pattern); anything anchored stays as it is. Each once. */
+export function expandDriveless(denies: readonly string[], roots: readonly string[]): string[] {
+  const out: string[] = [];
+  const add = (x: string) => { if (!out.some((y) => y.toLowerCase() === x.toLowerCase())) out.push(x); };
+  for (const d of denies) {
+    if (/^(?:[A-Za-z]:|\\\\)/.test(d)) { add(d); continue; }
+    const rel = d.replace(/^[\\/]+/, "");
+    for (const root of roots) add(win32.join(root, rel));
+  }
+  return out;
 }
 
 /** Every deny of the rules, as the run's one list. */

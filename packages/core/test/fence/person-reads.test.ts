@@ -122,12 +122,17 @@ describe("the forms that name nothing, and the Windows commands", () => {
     expect(r.unmapped[0]!.say).toContain("~/");
   });
 
-  test("on Windows the engine says once that the rules hold for the file tools and not yet for commands; nowhere else", () => {
+  test("on Windows the shell holds the rules, so nothing says it does not; a pattern with no drive is said to hold inside the folders a command can write, and plugins are said not fenced", () => {
     const w = rules(["Read(~/a/**)", "Read(~/b/**)"], { os: "windows" });
-    expect(w.partial.filter((p) => p.why === "windows-commands")).toHaveLength(1);
-    expect(w.partial.find((p) => p.why === "windows-commands")!.say).toBe("On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one).");
-    expect(w.partial.map((p) => p.why).sort()).toEqual(["plugins-unfenced", "windows-commands"]);
-    expect(rules(["Read(~/a/**)"], { os: "macos" }).partial.some((p) => p.why === "windows-commands")).toBe(false);
+    // ~/ rules name their place: held wherever it points, so only the plugins' sentence is partial.
+    expect(w.partial.map((p) => p.why)).toEqual(["plugins-unfenced"]);
+    expect(w.partial.some((p) => /not held to them for bots yet|shell on Windows is not held/.test(p.say))).toBe(false);
+    const d = rules(["Read(**/.env)", "Read(~/a/**)", "Read(//C:/x/**/*.pem)"], { os: "windows" });
+    const pat = d.partial.filter((p) => p.why === "windows-pattern");
+    expect(pat.map((p) => p.rule)).toEqual(["Read(**/.env)"]);
+    expect(pat[0]!.say).toContain("only inside the folders they can write");
+    expect(pat[0]!.say).toContain("a command another of your computers runs here");
+    expect(rules(["Read(~/a/**)"], { os: "macos" }).partial.some((p) => p.why === "windows-pattern")).toBe(false);
     expect(rules([], { os: "windows" }).partial).toEqual([]);
   });
 

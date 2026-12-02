@@ -76,7 +76,8 @@ import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
 import { canChangePermissions, childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, stampableStoreSecrets, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
-import { foldersAboveHeld, MAX_PROTECTED_FOLDERS } from "./win-read-rules";
+import { denyListOfSharedRules, expandDriveless, foldersAboveHeld, MAX_PROTECTED_FOLDERS } from "./win-read-rules";
+import type { PersonReadRules as SharedReadRules } from "./person-reads";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
 import { ffiLib, ffiPtr } from "../platform/ffi";
@@ -98,6 +99,12 @@ function personCanWrite(p: string): boolean {
     }, { sleep: (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } });
   } catch { return true; }
 }
+/** The person's read rules as the daemon holds them for everyone but a coding session (`livePersonReads`, person-reads-live.ts): set once by the daemon; every command
+ *  of a bot, of a bot's child agent, of a routine, and of another computer on this one is held to them, as on macOS and Linux. A command whose caller names its own
+ *  list (`FencedRun.personReadDenies`: a coding session's, which also has its project's) is held to that one. Unset, none. */
+let sharedPersonReads: (() => SharedReadRules | undefined) | undefined;
+export function setSharedPersonReads(source: (() => SharedReadRules | undefined) | undefined): void { sharedPersonReads = source; }
+const sharedDeniesNow = (): string[] => { try { return denyListOfSharedRules(sharedPersonReads?.()); } catch { return []; } };
 const saidOnce = new Set<string>();
 function sayOnce(line: string, path?: string): void {
   if (saidOnce.has(line)) return;
@@ -1111,11 +1118,21 @@ const callerKey = (c: Caller): string => c.kind === "session" ? `session:${c.ses
  *  the other started), is still refused to it; only a deeper grant beneath a farther deny (a folder made since) would
  *  open to it. */
 export function grantsConflict(x: PlanInFlight, y: PlanInFlight): boolean {
-  if (x.caller === y.caller) return false;
+  return grantsConflictPair(x, y) !== undefined;
+}
+/** `grantsConflict`, naming the pair that collided: the folder one command opens (`opens`) and the read deny of the other it lies under (`deny`). */
+export function grantsConflictPair(x: PlanInFlight, y: PlanInFlight): { opens: string; deny: string } | undefined {
+  if (x.caller === y.caller) return undefined;
   const same = (a: string, b: string) => win32.normalize(a).toUpperCase() === win32.normalize(b).toUpperCase();
-  const opens = (a: PlanInFlight, b: PlanInFlight) => a.opens.some((g) =>
-    !b.denyRead.some((d) => same(d, g)) && b.denyRead.some((d) => winUnder(g, d)));
-  return opens(x, y) || opens(y, x);
+  const pair = (a: PlanInFlight, b: PlanInFlight): { opens: string; deny: string } | undefined => {
+    for (const g of a.opens) {
+      if (b.denyRead.some((d) => same(d, g))) continue;
+      const d = b.denyRead.find((e) => winUnder(g, e));
+      if (d !== undefined) return { opens: g, deny: d };
+    }
+    return undefined;
+  };
+  return pair(x, y) ?? pair(y, x);
 }
 
 /** Rules 4 and 7 around a root its caller checks by identity (`identityChecked`, a Windows peer folder): the write deny
@@ -2025,7 +2042,7 @@ export function winFencedSpawner(o: {
         // The person's Read deny rules (`win-read-rules.ts`) join the command's read denies: stamped for what exists now, watched while the
         // command runs for a literal place or a fixed-depth pattern's new match (a `**` pattern's later match is held from the next command,
         // `watchedReadDenies`), their folders above protected against a rename, and (below) never re-opened by a grant.
-        const personDenies = uniq(r.personReadDenies ?? []);
+        const personDenies = uniq(expandDriveless(r.personReadDenies ?? sharedDeniesNow(), mapped));
         const plan: WinPlan = { ...drawn, writeRoots: mapped, denyRead: personDenies.length === 0 ? drawn.denyRead : uniq([...drawn.denyRead, ...personDenies]), denyReadExcept: uniq([...mapped, ...drawn.readGrants]) };
         // The caller's own folders exist before they are granted: a root must be on the disk to carry its ACE.
         for (const root of plan.writeRoots) {
@@ -2094,8 +2111,9 @@ export function winFencedSpawner(o: {
         // Only what is granted opens anything: the roots that exist (a missing one isn't granted) and the read grants.
         flight = { caller: callerKey(r.who.caller), opens: uniq([...roots, ...plan.readGrants]), denyRead: [...literalDenies, ...stray], roots };
         const waitUntil = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
-        while ([...plansInFlight].some((y) => grantsConflict(flight!, y))) {
-          if (Date.now() >= waitUntil) return refuse("another session's command holds read grants this one may not share; try again when it ends");
+        let collided: { opens: string; deny: string } | undefined;
+        while ([...plansInFlight].some((y) => (collided = grantsConflictPair(flight!, y)) !== undefined)) {
+          if (Date.now() >= waitUntil) return refuse(`another session's command holds read grants this one may not share (${collided!.opens} lies under ${collided!.deny}); try again when it ends`);
           await Bun.sleep(deps.leasePollMs ?? 250);
         }
         plansInFlight.add(flight);

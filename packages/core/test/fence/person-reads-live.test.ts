@@ -171,13 +171,15 @@ test("a file of five thousand rules the system can't hold is at most eleven noti
   expect(told.at(-1)!.text).toContain("991 more of your read rules");
 });
 
-test("on Windows the person is told once, in the engine's notices, that the rules hold for file tools and not yet commands, and that plugins are not fenced", () => {
+test("on Windows the person is told once, in the engine's notices, that plugins are not fenced and which pattern holds only inside a command's folders; nothing says the shell is not held", () => {
   const { userHome, mossHome, write } = homes();
-  write(JSON.stringify({ permissions: { deny: ["Read(~/a/**)", "Read(~/b/**)"] } }));
+  write(JSON.stringify({ permissions: { deny: ["Read(~/a/**)", "Read(**/.env)"] } }));
   const told: { kind: string; text: string }[] = [];
   const read = livePersonReads({ mossHome, userHome, os: "windows", tell: (n) => told.push(n), log: () => {} });
   read(); read();
-  expect(told.map((n) => n.text)).toContain("On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one).");
+  expect(told.some((n) => /shell on Windows is not held|not held to them for bots yet/.test(n.text))).toBe(false);
+  expect(told.map((n) => n.text).some((t) => t.includes("only inside the folders they can write"))).toBe(true);
+  expect(told.some((n) => n.text.startsWith("Your read rules don't hold for the programs plugins start"))).toBe(true);
   expect(told).toHaveLength(2);
   expect(told.every((n) => /^read-rule\.held-in-part\./.test(n.kind))).toBe(true);
 });
