@@ -68,6 +68,18 @@ describe("the switch", () => {
   });
 });
 
+describe("a scratch folder a bot made", () => {
+  test("a new bot's id is never one whose scratch folder is already there: the next id is taken", async () => {
+    const { mkdirSync } = await import("node:fs");
+    const home = tempDir();
+    mkdirSync(join(home, "scratch", "nova"), { recursive: true }); // made by a bot, in no record
+    const b = await recordsBoot(home);
+    const call = methods(b);
+    expect(((await call("bot.create", { name: "Nova" })).bot as { id: string }).id).toBe("nova-2");
+    await b.shutdown();
+  });
+});
+
 describe("a bot as engine data", () => {
   test("bot.create makes a record and its instructions file; its one conversation opens and answers; its line and unread state follow", async () => {
     const home = tempDir();
