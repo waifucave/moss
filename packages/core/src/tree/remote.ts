@@ -219,10 +219,10 @@ export class RemoteHolder implements Holder {
     return (await this.#call<{ stat: FileStat }>("tree.writeAt", { ...viaPeer(call), path, offset, data }, "files")).stat;
   }
 
-  /** A mount's write grant for one command (`tree.grant`): settled BEFORE the command, so this is where the holder's
-   *  card may be shown and answered (an ask context), never during a kernel request. */
-  async grant(folder: string, command: string, call: HolderCall & { ttlMs?: number }): Promise<{ grant: string; folder: string; expiresAt: number }> {
-    return this.#call("tree.grant", { ...viaPeer(call), folder, command, ...(call.ttlMs === undefined ? {} : { ttlMs: call.ttlMs }) }, "control", askContextOf(call));
+  /** A mount's write grants for one command's folders here (`tree.grant`, tree 1.3): settled BEFORE the command, so this
+   *  is where the holder's one card for them may be shown and answered (an ask context), never during a kernel request. */
+  async grant(folders: readonly string[], command: string, call: HolderCall & { ttlMs?: number }): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }> {
+    return this.#call("tree.grant", { ...viaPeer(call), folders: [...folders], command, ...(call.ttlMs === undefined ? {} : { ttlMs: call.ttlMs }) }, "control", askContextOf(call));
   }
 
   async ungrant(grant: string): Promise<void> {

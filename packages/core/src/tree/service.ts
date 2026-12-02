@@ -368,20 +368,26 @@ export class TreeService {
     });
   }
 
-  /** A mount's write grant (`mount-grants.ts`): judged once, as this command running in `folder` here would be
-   *  (`tool.run` at the stricter level, then `peerFolderFor` on the folder), bound to the caller's device and session. */
-  async #grant(p: z.infer<(typeof TREE_PEER_PARAMS)["tree.grant"]>, call: HolderCall, from: string): Promise<{ grant: string; folder: string; expiresAt: number }> {
+  /** A mount's write grants (`mount-grants.ts`, tree 1.3): one command's folders on this computer judged ONCE together
+   *  (one card naming them all, one answer), as this command running in each folder here would be (`tool.run` at the
+   *  stricter level, then `peerFolderFor` on each folder), each grant bound to the caller's device and session. A folder
+   *  the command wouldn't be let write gets no grant; with none let, the call is refused. */
+  async #grant(p: z.infer<(typeof TREE_PEER_PARAMS)["tree.grant"]>, call: HolderCall, from: string): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }> {
     if (call.as.kind !== "peer" || call.as.sessionId === undefined || p.session === undefined) throw new ContractError("invalid", "a write grant is for one session's command");
     if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
     if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
+    if (new Set(p.folders).size !== p.folders.length || p.folders.some((a) => p.folders.some((b) => a !== b && a.startsWith(`${b}/`)))) {
+      throw new ContractError("invalid", "a grant's folders repeat or one is inside another");
+    }
     const tools = this.#o.tools;
     if (tools?.peerFolder === undefined) throw new ContractError("refused", "this computer gives no write grants to other computers' commands");
     const holder = this.#o.holder.name;
-    const real = await this.#o.holder.realFolder(p.folder, call);
+    const reals: string[] = [];
+    for (const folder of p.folders) reals.push(await this.#o.holder.realFolder(folder, call));
     if (fencedReadOnlyCommand("Bash", { command: p.command })) {
       throw new ContractError("refused", "a read-only command needs no write grant", { reason: "read_only" });
     }
-    const params = { folder: p.folder, command: p.command };
+    const params = { folders: p.folders, command: p.command };
     const pass = await judgePeer({
       computer: holder, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
       method: "tree.grant", params, as: call.as, now: this.#o.clock.now(),
@@ -394,11 +400,19 @@ export class TreeService {
         verdict = this.#o.reviewer ? await this.#o.reviewer({ computer: holder, method: "tree.grant", params, as: call.as, effect: "execute" }) : "unavailable";
       } catch { verdict = "unavailable"; }
     }
-    const d = tools.peerFolder({ holder, folder: real, by: pass.by, level: pass.level, readOnly: false, ...(verdict === undefined ? {} : { verdict }) });
-    if ("ask" in d) throw needsAnswer(holder, "tree.grant", params, this.#o.answers?.render, d.ask);
-    if (!("folder" in d)) throw new ContractError("refused", d.why ?? `${holder} gives this command no write grant`, { reason: "not_granted" });
-    const g = this.#o.holder.mountGrants.add({ device: from, session: p.session, real: d.folder, folder: p.folder, level: pass.level }, p.ttlMs);
-    return { grant: g.id, folder: p.folder, expiresAt: g.expiresAt };
+    const ds = reals.map((real) => tools.peerFolder!({ holder, folder: real, by: pass.by, level: pass.level, readOnly: false, ...(verdict === undefined ? {} : { verdict }) }));
+    // One folder that needs the person: the one card, naming every folder, and their one answer for them all.
+    const ask = ds.find((d) => "ask" in d);
+    if (ask !== undefined && "ask" in ask) throw needsAnswer(holder, "tree.grant", params, this.#o.answers?.render, ask.ask);
+    const grants: { grant: string; folder: string; expiresAt: number }[] = [];
+    let why: string | undefined;
+    ds.forEach((d, i) => {
+      if (!("folder" in d)) { if ("why" in d) why ??= d.why; return; }
+      const g = this.#o.holder.mountGrants.add({ device: from, session: p.session!, real: d.folder, folder: p.folders[i]!, level: pass.level }, p.ttlMs);
+      grants.push({ grant: g.id, folder: p.folders[i]!, expiresAt: g.expiresAt });
+    });
+    if (grants.length === 0) throw new ContractError("refused", why ?? `${holder} gives this command no write grant`, { reason: "not_granted" });
+    return { grants };
   }
 
   /** What the folder a peer's command runs in gets (step 3b): the executor's rule (`peerFolderFor`) on how the call

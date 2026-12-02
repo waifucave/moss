@@ -141,16 +141,18 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
         computer: text(named(str(p.name), plainOf(computer))),
       } };
     }
-    case "tree.grant":
-      // A mount's write grant (lane XC's slice b): the command runs on the other computer, and through the live folder
-      // it may change files here under the folder below (create, change, rename, delete), until it ends. The folder is
-      // opened WHOLE for that command (a path it names opens its containing folder), so the text names it and where it is,
-      // not only the command (the security review's should-fix); a command with more folders asks one card for each.
+    case "tree.grant": {
+      // A mount's write grants (lane XC's slice b; tree 1.3): the command runs on the other computer, and through the live
+      // folder it may change files here (create, change, rename, delete) until it ends, in each folder below, WHOLE (a
+      // path it names opens its containing folder). ONE card per command and computer (the coordinator's ruling: never a
+      // card per folder), small: the command, then "may change files in:" and the folders, with this computer's name.
+      const folders = Array.isArray(p.folders) ? p.folders.map((f) => str(f)) : [undefined];
       return { kind: "tool", fields: {
         title: text("Let a command from another computer change files here"),
-        what: text(`While this command runs on the other computer, let it create, change, rename and delete anything in ${named(str(p.folder), "(no folder)")} on ${named(computer, "this computer")}, the whole folder? Never in the folders around it, never its .git or settings that run later.`),
-        computer: on, ...codeOr(str(p.command) ?? "", "Command"), paths: pathsField([str(p.folder)]),
+        what: text(`While it runs on the other computer, this command may change files in ${folders.length === 1 ? "this folder" : `these ${folders.length} folders`} on ${named(computer, "this computer")}, each whole; never the folders around them, a .git or settings that run later. Allow it?`),
+        computer: on, ...codeOr(str(p.command) ?? "", "Command"), paths: pathsField(folders),
       } };
+    }
     case "tool.run": {
       const tool = named(str(p.tool), "(no tool)");
       const input = (typeof p.input === "object" && p.input !== null ? p.input : {}) as { command?: unknown; cwd?: unknown };

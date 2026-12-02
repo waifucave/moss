@@ -5,7 +5,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Level } from "@waifucave/moss-protocol";
+import { createHash } from "node:crypto";
+import { callBindingInput, type Level } from "@waifucave/moss-protocol";
 import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floor";
 import type { PeerReviewer } from "../../src/tree/judge";
 import { MountGrants, MOUNT_GRANT_MAX_MS } from "../../src/tree/mount-grants";
@@ -55,7 +56,7 @@ describe("a mount's write grant, settled once on the holder", () => {
     const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
     if (!w) return;
     const { holder, call } = w.remote();
-    const g = await holder.grant("home/Beta/Projects/app", "npm install", call);
+    const g = (await holder.grant(["home/Beta/Projects/app"], "npm install", call)).grants[0]!;
     expect(w.phone.shown.map((s) => [s.computer, s.method])).toEqual([["Beta", "tree.grant"]]);
     expect(w.reviewed).toEqual(["tree.grant"]);
     const mount = { ...call, grant: g.grant, noCard: true };
@@ -75,11 +76,30 @@ describe("a mount's write grant, settled once on the holder", () => {
     expect(w.phone.shown.length).toBe(1);
   });
 
+  test("one command's folders on one computer: ONE card naming them all, one answer, a grant per folder; a list that repeats or nests is refused", async () => {
+    const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
+    if (!w) return;
+    const { holder, call } = w.remote();
+    const r = await holder.grant(["home/Beta/Projects/app", "home/Beta/Projects/other"], "make all", call);
+    expect(r.grants.map((g) => g.folder)).toEqual(["home/Beta/Projects/app", "home/Beta/Projects/other"]);
+    expect(w.phone.shown.length).toBe(1);
+    // The one card is bound to both folders and the command together (its text: call-cards.test.ts).
+    const bound = createHash("sha256").update(callBindingInput("tree.grant", { folders: ["home/Beta/Projects/app", "home/Beta/Projects/other"], command: "make all" })).digest("hex");
+    expect(w.phone.shown[0]!.card!.binds).toEqual({ computer: "Beta", method: "tree.grant", params: bound });
+    for (const [i, rel] of [[0, "app/a.txt"], [1, "other/b.txt"]] as const) {
+      await holder.writeAt(`home/Beta/Projects/${rel}`, 0, { encoding: "utf8", text: "Z" }, { ...call, grant: r.grants[i]!.grant, noCard: true });
+    }
+    expect(readFileSync(join(w.beta.home, "Projects", "other", "b.txt"), "utf8")).toBe("Z");
+    expect(w.phone.shown.length).toBe(1);
+    expect(await code(holder.grant(["home/Beta/Projects/app", "home/Beta/Projects/app"], "make", call))).toBe("invalid:");
+    expect(await code(holder.grant(["home/Beta/Projects", "home/Beta/Projects/app"], "make", call))).toBe("invalid:");
+  });
+
   test("the grant is the caller's own: another session's request, and one after tree.ungrant, are refused", async () => {
     const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
     if (!w) return;
     const { holder, call } = w.remote();
-    const g = await holder.grant("home/Beta/Projects/app", "make", call);
+    const g = (await holder.grant(["home/Beta/Projects/app"], "make", call)).grants[0]!;
     const other = w.remote("s_other");
     expect(await code(other.holder.writeAt("home/Beta/Projects/app/a.txt", 0, { encoding: "utf8", text: "x" }, { ...other.call, grant: g.grant, noCard: true }))).toBe("refused:EACCES");
     await holder.ungrant(g.grant);
@@ -111,13 +131,13 @@ describe("a mount's write grant, settled once on the holder", () => {
     const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
     if (!w) return;
     const { holder, call } = w.remote();
-    const g = await holder.grant("home/Beta/Projects/app", "make", call);
+    const g = (await holder.grant(["home/Beta/Projects/app"], "make", call)).grants[0]!;
     await cluster!.get("Beta").node.registry.setLevel("Beta", "read-only", { via: "terminal" });
     expect(await code(holder.writeAt("home/Beta/Projects/app/a.txt", 0, { encoding: "utf8", text: "x" }, { ...call, grant: g.grant, noCard: true }))).toBe("refused:EACCES");
-    expect(await code(holder.grant("home/Beta/Projects/app", "ls -la", call))).toBe("refused:read_only");
+    expect(await code(holder.grant(["home/Beta/Projects/app"], "ls -la", call))).toBe("refused:read_only");
     const n = await pair({ level: "ask-risky", reviewer: async () => "risky", deny: true });
     const r = n!.remote();
-    expect((await code(r.holder.grant("home/Beta/Projects/app", "make", r.call))).startsWith("refused")).toBe(true);
+    expect((await code(r.holder.grant(["home/Beta/Projects/app"], "make", r.call))).startsWith("refused")).toBe(true);
   });
 
   test("never a sensitive place: a grant for a folder the command running there wouldn't get is refused", async () => {
@@ -126,10 +146,10 @@ describe("a mount's write grant, settled once on the holder", () => {
     mkdirSync(join(w.beta.home, "Projects", "app", ".git"), { recursive: true });
     mkdirSync(join(w.beta.home, ".ssh"), { recursive: true });
     const { holder, call } = w.remote();
-    expect((await code(holder.grant("home/Beta/Projects/app/.git", "make", call))).startsWith("refused") || (await code(holder.grant("home/Beta/Projects/app/.git", "make", call))).startsWith("fenced")).toBe(true);
-    expect((await code(holder.grant("home/Beta/.ssh", "make", call))).match(/^(refused|fenced)/)).not.toBeNull();
+    expect((await code(holder.grant(["home/Beta/Projects/app/.git"], "make", call))).startsWith("refused") || (await code(holder.grant(["home/Beta/Projects/app/.git"], "make", call))).startsWith("fenced")).toBe(true);
+    expect((await code(holder.grant(["home/Beta/.ssh"], "make", call))).match(/^(refused|fenced)/)).not.toBeNull();
     // Automatic with the reviewer's safe on an ordinary folder: granted, no card.
-    await holder.grant("home/Beta/Projects/app", "make", call);
+    await holder.grant(["home/Beta/Projects/app"], "make", call);
     expect(w.phone.shown).toEqual([]);
   });
 
@@ -138,7 +158,7 @@ describe("a mount's write grant, settled once on the holder", () => {
     if (!w) return;
     symlinkSync(join(w.beta.home, "Projects", "app"), join(w.beta.home, "Projects", "via"));
     const { holder, call } = w.remote();
-    const g = await holder.grant("home/Beta/Projects/via", "make", call);
+    const g = (await holder.grant(["home/Beta/Projects/via"], "make", call)).grants[0]!;
     await holder.writeAt("home/Beta/Projects/app/a.txt", 0, { encoding: "utf8", text: "Z" }, { ...call, grant: g.grant, noCard: true });
     expect(readFileSync(join(realpathSync(w.beta.home), "Projects", "app", "a.txt"), "utf8")).toBe("Z");
   });
@@ -149,7 +169,7 @@ describe("a mixed-case request against a grant (macOS, a case-insensitive volume
     const w = await pair({ level: "ask-risky", reviewer: async () => "risky" });
     if (!w) return;
     const { holder, call } = w.remote();
-    const g = await holder.grant("home/Beta/Projects/app", "make", call);
+    const g = (await holder.grant(["home/Beta/Projects/app"], "make", call)).grants[0]!;
     const mount = { ...call, grant: g.grant, noCard: true };
     await holder.writeAt("home/Beta/Projects/App/a.txt", 0, { encoding: "utf8", text: "1" }, mount);
     await holder.writeAt("home/Beta/projects/APP/A.TXT", 1, { encoding: "utf8", text: "2" }, mount);
@@ -171,7 +191,7 @@ describe("THE RULE: under a mount nothing is pattern-held locally, so the HOLDER
     writeFileSync(join(F, ".vscode", "tasks.json"), "ORIGINAL");
     writeFileSync(join(F, ".bashrc"), "ORIGINAL");
     const { holder, call } = w.remote();
-    const g = await holder.grant("home/Beta/Projects/app", "make", call);
+    const g = (await holder.grant(["home/Beta/Projects/app"], "make", call)).grants[0]!;
     const mount = { ...call, grant: g.grant, noCard: true };
     const t = (rel: string) => `home/Beta/Projects/app/${rel}`;
     const data = { encoding: "utf8" as const, text: "PLANTED" };

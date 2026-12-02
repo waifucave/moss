@@ -66,16 +66,18 @@ describe("the call cards", () => {
     expect(bash.fields.command).toEqual({ type: "code", code: "make test" });
   });
 
-  test("a mount's write grant names the folder it opens whole, and on which computer, beside the command", () => {
-    const card = render({ computer: "Studio", method: "tree.grant", params: { folder: "home/Studio/proj", command: "touch home/Studio/proj/a" } })!;
+  test("a mount's write grant: ONE card for a command's folders on a computer, the command, then the folders with the computer's name", () => {
+    const card = render({ computer: "Studio", method: "tree.grant", params: { folders: ["home/Studio/proj", "home/Studio/docs"], command: "make all" } })!;
     expect(card.kind).toBe("tool");
     const what = (card.fields.what as { text: string }).text;
-    expect(what).toContain("anything in home/Studio/proj on Studio, the whole folder?");
-    expect(card.fields.paths).toEqual({ type: "list", items: ["home/Studio/proj"] });
-    expect(card.fields.command).toEqual({ type: "code", code: "touch home/Studio/proj/a" });
-    // A folder name that hides characters: plain in the text too.
-    const hidden = render({ computer: "Studio", method: "tree.grant", params: { folder: "home/Studio/a‮b", command: "make" } })!;
-    expect((hidden.fields.what as { text: string }).text).toContain("anything in home/Studio/ab on Studio");
+    expect(what).toContain("this command may change files in these 2 folders on Studio, each whole");
+    expect(card.fields.paths).toEqual({ type: "list", items: ["home/Studio/proj", "home/Studio/docs"] });
+    expect(card.fields.command).toEqual({ type: "code", code: "make all" });
+    const one = render({ computer: "Studio", method: "tree.grant", params: { folders: ["home/Studio/proj"], command: "make" } })!;
+    expect((one.fields.what as { text: string }).text).toContain("may change files in this folder on Studio");
+    // A folder name that hides characters: shown plain.
+    const hidden = render({ computer: "Studio", method: "tree.grant", params: { folders: ["home/Studio/a‮b"], command: "make" } })!;
+    expect(hidden.fields.paths).toEqual({ type: "list", items: ["home/Studio/ab"] });
   });
 
   test("the same call renders the same card on any computer with these tables; another call never matches it", () => {
