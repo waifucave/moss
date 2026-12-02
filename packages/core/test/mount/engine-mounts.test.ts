@@ -10,6 +10,7 @@ import { deniesOutlivedEverything, deniesSinceFile, engineMounts, mountProfileDe
 import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
 import { hostOs } from "../../src/tree/names";
+import { darwinTest } from "../helpers/darwin-only";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -168,8 +169,9 @@ describe("the engine's mounts", () => {
     expect(ownRecordThere("/u/.moss", { thisBoot: () => [{ home: "/u/.moss", boot: "B", denies: [] }] })).toBe(true);
   });
 
-  test("the guard at work: the person told once while a live folder waits; mounts once the boot changed", async () => {
-    if (process.platform === "win32") return;
+  // macOS only: the restart wait is macOS's (Linux's commands die with the engine), and the profile the guard reads is
+  // the one this computer draws (a Linux runner draws no macOS read denies, so the guard refuses there before the wait).
+  darwinTest("the guard at work: the person told once while a live folder waits; mounts once the boot changed", async () => {
     const scratch = join(realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-"))), "scratch");
     dirs.push(join(scratch, ".."));
     mkdirSync(scratch);
