@@ -66,7 +66,9 @@ export type TreeRoute =
 type Place = { here: string } | { other: string; online: boolean } | { refused: string };
 
 const LOCAL: TreeRoute = { kind: "local" };
-const LEADING_CD = /^\s*cd\s+("([^"]+)"|'([^']+)'|([^\s;&|]+))\s*(?:(&&|;)\s*([\s\S]*))?$/;
+// A leading `cd`, alone or followed by `&&`, `;` or a NEW LINE and the rest. The bot's prompt promises these three forms
+// (`otherComputersLine`: "start the command with `cd home/<Computer>/…`: it runs on that computer"); route.test.ts pins them.
+const LEADING_CD = /^\s*cd\s+("([^"]+)"|'([^']+)'|([^\s;&|]+))[ \t]*(?:(&&|;|\n)\s*([\s\S]*))?\s*$/;
 /** A command that may move the shell's folder: after it, Bash's relative paths aren't the start folder's. */
 const MOVES_FOLDER = /(^|[^A-Za-z0-9_-])(cd|pushd|popd)([^A-Za-z0-9_-]|$)/;
 const GLOB_CHARS = /[*?[\]{}!]/;
