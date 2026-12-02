@@ -5,8 +5,9 @@
 //     spawn; foreground, background and every retry make their own), and `launcher.bwrap`, the runtime's own
 //     bubblewrap path, which must be one `moss-mount --bwrap-paths` accepts (otherwise there is no live folder on this
 //     computer at all: the manager's support says so before any command).
-//   * macOS: the session's settings as they are: its mounts are READ-ONLY in its profile and every other scratch's
-//     `home/` denied (the coordinator's ruling until the grant's per-command allow lands, slice 4).
+//   * Linux, a command holding a write grant on a point, runtime 0.0.102+: that point re-opened for writes
+//     (`withWritesThrough`, condition 25); below 0.0.102 read-only and the bot told.
+//   * macOS: the session's settings as they are (no hook is installed there yet: its other gates, 26 and 30).
 // EVERYTHING THE CALLBACK RECEIVES IS UNTRUSTED (the command text, the cwd the model moves with `cd`, `background`,
 // `attempt`; `toolUseId` comes from the provider): no authority is keyed on any of it. Which points get a stage is the
 // session's own state (`MountManager`), never the call's.
@@ -174,9 +175,8 @@ export interface CommandSandboxDeps {
 
 const isFolder = (path: string): boolean => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
 
-/** The engine's side of the runtime's per-command callback for one bot session. NOT YET: on macOS the per-command
- *  profile exception that lets the granting command alone write under F (every profile denies the scratch's `home/`);
- *  until it exists writes through a live folder stay off (the coordinator's ruling). */
+/** The engine's side of the runtime's per-command callback for one bot session (Linux today; on macOS no hook is
+ *  installed until its gates, conditions 26 and 30). */
 export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) {
   const links = new Set<FormALink>();
   /** Each answer's own links, by the very answer object (the runtime's `sandboxForEnded` hands it back once its spawn
@@ -293,8 +293,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
 /**
  * Whether a bot session's shell gets the per-command sandbox at all (`BotDriverDeps.commandSandbox`), read when its
  * runtime opens. NONE, so the runtime keeps the session's own settings for every command, unless ALL of these hold:
- *   * not macOS: an answer there could add nothing (writes through a live folder need the runtime to re-open a write
- *     inside a plain deny, `allowWriteWithin`, condition 25), and
+ *   * not macOS (its gates, conditions 26 and 30, come first), and
  *   * this computer's mount support is per command (Linux's launcher), and the launcher's deps are given, and
  *   * the pinned agent runtime keeps the person's own denies under an answer (`PER_COMMAND_RUNTIME_MIN`, 0.0.101): 0.0.98
  *     to 0.0.100 take an answer WHOLE, so it would drop the person's settings-file denies, their permission-rule denies

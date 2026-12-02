@@ -5,8 +5,9 @@
 //     (the session, the tool-use id and the very command text): the runtime's per-command callback takes them.
 //   * AFTER (its PostToolUse): the command's grants let go (`tree.ungrant`), and the note on refused changes.
 //   * The session's level changing, or the session ending: every grant of it let go.
-// OFF until the runtime's per-command callback exists (the coordinator's ruling): `on()` false, nothing is asked and
-// nothing granted; the note still reports refused changes (EROFS through a read-only mount).
+// ON only with the mount switch AND the pinned runtime at 0.0.101+ (`mount/engine-wiring.ts`); off: `on()` false,
+// nothing is asked and nothing granted. A grant reaches the point's writes only at 0.0.102+ (`MOUNT_WRITES_RUNTIME_MIN`,
+// `command-sandbox.ts`; below it read-only and the bot told). The note still reports refused changes.
 import type { Os, TurnOrigin } from "@waifucave/moss-protocol";
 
 /** For the holder's card on a grant: what started the turn, and the gate asked again after the person's answer. */
