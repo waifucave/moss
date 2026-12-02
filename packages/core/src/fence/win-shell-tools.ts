@@ -46,7 +46,6 @@ export const WIN_SHELL_MAX_TIMEOUT_MS = 600_000;
 /** Rule B's bounds: running background commands per session, how long one may run, and how much of its output the
  *  log keeps (past it, one line says the rest was dropped). */
 export const WIN_SHELL_BACKGROUND_PER_SESSION = 2;
-/** Running background commands in the whole engine: the pool less the two accounts kept for ordinary commands. */
 /** At most this many background commands in the whole engine: each holds an account for its life, and the rest of the pool (SANDBOX_POOL_SIZE
  *  less this) stays for foreground commands and the accounts kept for sessions (win-fenced.ts affinity). */
 export const WIN_SHELL_BACKGROUND_ENGINE = 2;

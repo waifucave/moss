@@ -14,7 +14,7 @@ import {
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
-import { askReset, callerKey, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { askReset, callerKey, endAllBindings, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -1786,9 +1786,10 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     await new Promise((res) => setTimeout(res, 300));
     expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
     expect(new Set(accountsOf(h.dir)).size).toBe(1);
-    expect(lastAcl(h.m), "the second command re-stamped (its own restore-first is not a lift): the stamps stand").toBe("stamp");
+    expect(aclCalls(h.m, "restore"), "nothing is lifted between two commands of a binding (a late stamp of the first stays too)").toBe(0);
+    expect(lastAcl(h.m)).toBe("stamp");
     await new Promise((res) => setTimeout(res, 1500)); // the binding goes idle: its end asks the reset, and the generation is already remade
-    expect(lastAcl(h.m), "the binding's end and the remade generation took them off").toBe("restore");
+    expect(aclCalls(h.m, "restore"), "the binding's end and the remade generation took them off, once").toBe(1);
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   test.skipIf(process.platform === "win32")("affinity: a bound session's background command survives the session's next foreground command, and the stamps of both accounts still stand after both", async () => {
@@ -1808,6 +1809,30 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(aclCalls(h.m, "restore"), "the stamps of both accounts still stand").toBe(0);
     stop.abort();
     await background;
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: a `cd` into a subfolder of an allowed root does not end the binding", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["ok", "ok", "ok"]));
+    const deeper = join(h.m.home, ".moss", "outputs", "sub");
+    mkdirSync(deeper, { recursive: true });
+    expect(await s.run(as("A", join(h.m.home, ".moss", "outputs")))).toMatchObject({ kind: "exited", code: 0 });
+    expect(await s.run(as("A", deeper))).toMatchObject({ kind: "exited", code: 0 });
+    expect(new Set(accountsOf(h.dir)).size, "the same account").toBe(1);
+    expect(resetsAsked(h.m), "no reset between").toBe(0);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 60_000);
+  test.skipIf(process.platform === "win32")("affinity: a graceful stop ends every binding (the reset is asked) so the stamps it kept come off once the generation is remade", async () => {
+    const h = healing();
+    const s = affine(h, scriptedLauncher(h.dir, ["ok"]), { resetPollMs: 10 });
+    expect(await s.run(as("A", h.m.home))).toMatchObject({ kind: "exited", code: 0 });
+    expect(resetsAsked(h.m)).toBe(0);
+    expect(aclCalls(h.m, "restore")).toBe(0);
+    expect(endAllBindings()).toBeGreaterThan(0); // another spawner or the engine's stop, not the spawner that made the binding
+    expect(resetsAsked(h.m), "the stop asked for the reset").toBe(1);
+    h.remake();
+    await new Promise((res) => setTimeout(res, 300));
+    expect(aclCalls(h.m, "restore"), "the stamps came off after the remade generation").toBeGreaterThan(0);
     rmSync(h.dir, { recursive: true, force: true });
   }, 60_000);
   test.skipIf(process.platform === "win32")("affinity: a peer, the user, core and an escape command are never bound: each ends with its reset and the next one needs a new generation", async () => {

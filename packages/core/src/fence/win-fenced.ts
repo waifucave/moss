@@ -1274,7 +1274,10 @@ export function winFencedSpawner(o: {
   // of another home never reuses an account stamped for the first.
   const bindings = poolBindings(fold(deps.leasesDir));
   const bindingKey = (session: string): string => `${session}\0${fence.mossHome}`;
-  const endBinding = (b: Binding): void => {
+  const endBinding = (b: Binding): void => b.end();
+  const endBindingHere = (b: Binding): void => {
+    if (b.ended) return;
+    b.ended = true;
     if (b.timer !== null) clearTimeout(b.timer);
     b.timer = null;
     if (b.poll !== null) clearInterval(b.poll);
@@ -1435,7 +1438,7 @@ export function winFencedSpawner(o: {
     try { process.kill(h.pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
   };
   /** Accounts this process holds a lease on now (the standing stamps of one are never taken off under its command). */
-  const heldNow = new Set<string>();
+  const heldNow = poolHeld(fold(deps.leasesDir));
   const standKey = (principal: string): string => `${fold(deps.leasesDir)}\0${principal}`;
   /** Records that this process is about to stamp these paths for the account (before the stamp, so a stamp that half-happened is known). */
   const noteStanding = (principal: string, sid: string, read: readonly string[], write: readonly string[] = []): boolean => {
@@ -1607,7 +1610,10 @@ export function winFencedSpawner(o: {
           const mapped = windowsRoots(d.writeRoots, { home: fence.home, temp: fence.temp, sessionTemp: tempOf, homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: [] }) });
           // What the command is given: the plan as the grant sees it (mapped write roots, read grants, every read deny). Not which roots exist yet:
           // the first command makes the session's own folders, which would read as a change.
-          return String(Bun.hash(JSON.stringify({ ...d, writeRoots: mapped })));
+          // A folder inside another root of the list adds no access (a `cd` into a subfolder of an allowed root puts the cwd in the list as a root of its own): left
+          // out, so the usual `cd` of a bot does not read as a change of level and end its binding.
+          const outermost = (list: readonly string[]): string[] => list.filter((x, i) => !list.some((y, j) => j !== i && winUnder(x, y) && !(winUnder(y, x) && j > i)));
+          return String(Bun.hash(JSON.stringify({ ...d, writeRoots: outermost(mapped), denyReadExcept: outermost(d.denyReadExcept) })));
         } catch { return `?${Date.now()}`; }
       })();
       let kept = affinityKey === null ? undefined : bindings.get(bindingKey(affinityKey));
@@ -1633,7 +1639,9 @@ export function winFencedSpawner(o: {
       } else {
         lease = await leaseFresh(leases, { ...got.marker, members }, deps.ownerSid!, evictIdleBinding);
         if (lease.ok && affinityKey !== null && !bindings.has(bindingKey(affinityKey))) {
-          bound = { session: bindingKey(affinityKey), print, principal: lease.principal, release: lease.release, proof: lease.proof, busy: true, idleSince: Date.now(), timer: null, poll: null };
+          bound = { session: bindingKey(affinityKey), print, principal: lease.principal, release: lease.release, proof: lease.proof, busy: true, idleSince: Date.now(), timer: null, poll: null, ended: false, end: () => {} };
+          const made = bound;
+          made.end = () => endBindingHere(made);
           bindings.set(bound.session, bound);
         }
       }
@@ -1854,7 +1862,11 @@ export function winFencedSpawner(o: {
           // The stamps an earlier command of this process left on this account (kept until its reset): taken off first, by holder. The heal
           // below is for a journal with NO such record (an engine that was killed, a launcher cut off): never a command's ordinary path.
           const hadStanding = standingStamps.has(standKey(lease.principal));
-          if (hadStanding) { await restoreStanding(lease.principal); clearJournal(lease.principal); }
+          // A session's own bound account (a kept binding): nothing is lifted between its commands. Its stamps stand for the whole binding (no reset has run since
+          // the last command, so what that one left running is still alive and must keep every deny); this command stamps its own paths ON TOP of the standing
+          // ones (`noteStanding` unions them, a late stamp of the last command stays) and `endBinding`'s reset is what lets them go.
+          const reusedBinding = bound !== null && bound === kept;
+          if (hadStanding && !reusedBinding) { await restoreStanding(lease.principal); clearJournal(lease.principal); }
           const leftover = hadStanding ? null : readJournal(lease.principal);
           if (leftover !== null) {
             const why = await healHere(leftover, "journal");
@@ -2143,7 +2155,9 @@ export function askReset(deps: Pick<WinFencedDeps, "exec" | "ownerSid">): void {
   void deps.exec(runResetTaskArgs(deps.ownerSid!), { timeoutMs: 30_000 }).then(noteReset, () => noteReset({ code: -1, stderr: "the call failed" }));
 }
 
-interface Binding { session: string; print: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null; poll: ReturnType<typeof setInterval> | null }
+interface Binding { session: string; print: string; principal: string; release: () => void; proof: LeaseProof; busy: boolean; idleSince: number; timer: ReturnType<typeof setTimeout> | null; poll: ReturnType<typeof setInterval> | null;
+  /** Ends the binding as the spawner that made it does (lock let go, reset asked, stamps lifted after it): idempotent, and callable by any spawner of the pool or the engine's stop. */
+  end: () => void; ended: boolean }
 /** `tryLock` with the reason: a store that can't say reads a refusal as another holder. */
 const lockWhy = (leases: LeaseStore, path: string): { guard: PoolLockGuard | null; why?: "held" | "unavailable" } =>
   leases.tryLockEx !== undefined ? leases.tryLockEx(path) : (() => { const g = leases.tryLock(path); return g === null ? { guard: null, why: "held" as const } : { guard: g }; })();
@@ -2152,6 +2166,20 @@ const lockWhy = (leases: LeaseStore, path: string): { guard: PoolLockGuard | nul
  *  made for) nobody can signal a wait, and an idle binding is left alone: "can't open" is never read as "someone waits". */
 const waitingLockPath = (leasesDir: string): string => win32.join(leasesDir, "waiting.lock");
 const bindingsByPool = new Map<string, Map<string, Binding>>();
+/** The accounts held now, by pool folder: every spawner of a pool sees the same set (a binding one spawner made and another ended must leave it clean). */
+const heldByPool = new Map<string, Set<string>>();
+function poolHeld(leasesDir: string): Set<string> {
+  let m = heldByPool.get(leasesDir);
+  if (m === undefined) { m = new Set(); heldByPool.set(leasesDir, m); }
+  return m;
+}
+/** The engine's graceful stop: every session binding of this process ends (its lock is let go and its reset asked), idle or busy, so the stamps it kept can come off once the
+ *  reset has remade the generation. Said by account, never thrown. */
+export function endAllBindings(): number {
+  let n = 0;
+  for (const m of bindingsByPool.values()) for (const b of [...m.values()]) { try { b.end(); n++; } catch { /* the stop goes on */ } }
+  return n;
+}
 function poolBindings(leasesDir: string): Map<string, Binding> {
   let m = bindingsByPool.get(leasesDir);
   if (m === undefined) { m = new Map(); bindingsByPool.set(leasesDir, m); }

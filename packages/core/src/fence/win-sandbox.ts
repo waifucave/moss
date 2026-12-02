@@ -145,7 +145,8 @@ export const SRT_WIN_COMMIT = "c40cf14a65d025e3cd27f071f13a73c12b3b1f92";
 /** `sandbox setup|remove|status` exit codes (sent to lane M): 0 done (`setup` idempotent, `remove` exits 0
  *  when nothing is left), 2 not elevated, 3 launcher missing or its digest isn't the pinned one. Anything
  *  else is 1. */
-export const SANDBOX_EXIT = { OK: 0, FAILED: 1, NOT_ELEVATED: 2, HASH_MISMATCH: 3 } as const;
+/** PARTIAL: `sandbox setup` finished with some of the pool's accounts, and some failed (the pool works with the others; run setup again). */
+export const SANDBOX_EXIT = { OK: 0, FAILED: 1, NOT_ELEVATED: 2, HASH_MISMATCH: 3, PARTIAL: 4 } as const;
 
 /** `srt-win install`: one elevated step provisioning the principal and its WFP filters (the launcher
  *  self-elevates via UAC; idempotent — re-running rotates the password and refreshes the filters).
@@ -275,6 +276,24 @@ export async function retryWhileBusy<T extends { code: number }>(
     tries++;
   }
   return { result, tries };
+}
+
+/** The members the install marker carries after a setup run: the accounts that succeeded, and an account that failed ONLY for being busy keeps the place it had in the earlier marker
+ *  (a marker written without it would leave it out of the pool and of the reset for good). `failures` names every account that failed, busy or not. */
+export function membersAfterSetup(
+  existing: InstallMarker | null,
+  pool: readonly { readonly principal: string }[],
+  outcomes: readonly ({ ok: true; member: PoolMemberRecord } | { ok: false; why: string; busy?: true })[],
+): { members: PoolMemberRecord[]; failures: string[] } {
+  const members: PoolMemberRecord[] = [];
+  const failures: string[] = [];
+  outcomes.forEach((o, i) => {
+    if (o.ok) { members.push(o.member); return; }
+    failures.push(pool[i]!.principal);
+    const before = o.busy === true ? existing?.members.find((x) => x.principal === pool[i]!.principal) : undefined;
+    if (before !== undefined && before.principalSid !== null) members.push(before);
+  });
+  return { members, failures };
 }
 
 /** What `net user <name>` says of an account: `gone` only for Windows' "user name could not be found" (NERR_UserNotFound,

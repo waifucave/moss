@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  membersAfterSetup,
   MOSS_WFP_SUBLAYER,
   SANDBOX_EXIT,
   SANDBOX_PRINCIPAL_PREFIX,
@@ -146,7 +147,7 @@ describe("the sandbox command's args", () => {
     expect(setupExitMessage(13)).toContain("remove");
     expect(setupExitMessage(14)).toContain("principal");
     expect(setupExitMessage(1)).toContain("exit 1");
-    expect(SANDBOX_EXIT).toEqual({ OK: 0, FAILED: 1, NOT_ELEVATED: 2, HASH_MISMATCH: 3 });
+    expect(SANDBOX_EXIT).toEqual({ OK: 0, FAILED: 1, NOT_ELEVATED: 2, HASH_MISMATCH: 3, PARTIAL: 4 });
   });
 });
 
@@ -1024,5 +1025,21 @@ describe("retryWhileBusy", () => {
     const b = await retryWhileBusy(async () => { n++; return { code: 24 }; }, { budgetMs: 30, pollMs: 10 });
     expect(b.result.code).toBe(24);
     expect(n).toBeGreaterThan(1);
+  });
+});
+
+describe("membersAfterSetup (a setup run again while an engine holds a binding)", () => {
+  const rec = (n: number) => ({ principal: `moss-sb-aaaaaa-${n}`, principalSid: `S-1-5-21-1-100${n}`, sublayer: `s${n}` });
+  const marker = { version: 2 as const, ownerSid: "S-1-5-21-1", members: [rec(1), rec(2), rec(3)] };
+  const pool = [{ principal: rec(1).principal }, { principal: rec(2).principal }, { principal: rec(3).principal }];
+  test("an account that failed only for being busy keeps its place; any other failure drops it; every failure is named", () => {
+    const r = membersAfterSetup(marker, pool, [{ ok: true, member: rec(1) }, { ok: false, why: "busy", busy: true }, { ok: false, why: "broken" }]);
+    expect(r.members.map((m) => m.principal)).toEqual([rec(1).principal, rec(2).principal]);
+    expect(r.failures).toEqual([rec(2).principal, rec(3).principal]);
+  });
+  test("a busy account the earlier marker never had is not invented", () => {
+    const r = membersAfterSetup(null, pool, [{ ok: true, member: rec(1) }, { ok: false, why: "busy", busy: true }, { ok: true, member: rec(3) }]);
+    expect(r.members.map((m) => m.principal)).toEqual([rec(1).principal, rec(3).principal]);
+    expect(r.failures).toEqual([rec(2).principal]);
   });
 });

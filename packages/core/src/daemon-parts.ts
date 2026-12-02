@@ -33,7 +33,7 @@ import { putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
 import { peerFolderSpawnerLinux } from "./fence/peer-folder-linux";
 import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
-import { forgetWindowsRoots, expectStartDuties, forgetWindowsRootsAtStart, stopStandingStamps, windowsDeps } from "./fence/win-fenced";
+import { endAllBindings, forgetWindowsRoots, expectStartDuties, forgetWindowsRootsAtStart, stopStandingStamps, windowsDeps } from "./fence/win-fenced";
 import { currentUserSid } from "./platform/win-pipe";
 import { hostShellHeldFolders } from "./agents/bot-child";
 import { sweepPeerFolders } from "./computers/fenced-executor";
@@ -372,6 +372,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       void forgetWindowsRootsAtStart(windowsDeps(input.mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), input.mossHome, (line) => log(line));
       closers.push(async () => {
         // The pool accounts' standing stamps come off first (bounded: a stop never hangs on them; what is left is said and the next start lifts it), then the roots are forgotten.
+        // A session's bound account is held between its commands (its lock, its stamps): the bindings end first, so the reset is asked and the stamps can come off.
+        endAllBindings();
         await stopStandingStamps(20_000);
         await forgetWindowsRoots("stop", { log: (line) => log(line) });
       });

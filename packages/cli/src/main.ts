@@ -1713,6 +1713,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     endAccountUntilGone,
     netUserState,
     SRT_SESSIONS_RUNNING_EXIT,
+    SRT_GRANT_BUSY_EXIT,
+    membersAfterSetup,
     retryWhileBusy,
     PROFILE_IN_USE_EXIT,
     remakeProfileArgs,
@@ -1889,7 +1891,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       const SETUP_PARALLEL = 3;
       let setupTurn: Promise<unknown> = Promise.resolve();
       const alone = <T,>(f: () => Promise<T>): Promise<T> => { const p = setupTurn.then(f, f); setupTurn = p.catch(() => undefined); return p; };
-      const installOne = async (slot: (typeof pool)[number]): Promise<{ ok: true; member: Member } | { ok: false; why: string }> => {
+      const installOne = async (slot: (typeof pool)[number]): Promise<{ ok: true; member: Member } | { ok: false; why: string; busy?: true }> => {
         const { principal, sublayer } = slot;
         const bad = (msg: string) => ({ ok: false as const, why: msg });
         // The escape account gets the network but the cloud metadata address (srt-win patch 0003, `escapeMember`).
@@ -1899,6 +1901,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           () => run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true }), ...(force ? ["--force"] : [])]),
           { say: (line) => console.error(`sandbox setup: ${principal}: ${line}`) }));
         const message = setupExitMessage(code);
+        // Busy after the wait: a session of this machine still holds the account (an engine's bound session keeps its stamps for the whole binding). The account is
+        // not touched; an earlier member of it stays in the marker below (setup never drops a member it could not reach).
+        if (code === SRT_GRANT_BUSY_EXIT || code === SRT_SESSIONS_RUNNING_EXIT) return { ok: false, busy: true, why: `${message ?? "busy"}${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}; an engine still holds it (a session's binding), left as it was` };
         if (message !== null) return bad(`${message}${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}`);
         // Finish the profile work in the same call (brief item 5): stamp the owner SID, warm up
         // (first logon creates the profile), resolve by SID, lock down Startup.
@@ -1935,7 +1940,16 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         if (startupWork !== null) return bad(startupWork);
         return { ok: true, member: { principal, principalSid, sublayer, ...(slot.network === true ? { network: true } : {}) } };
       };
-      const outcomes: ({ ok: true; member: Member } | { ok: false; why: string })[] = new Array(pool.length);
+      // While the accounts are installed, setup takes `waiting.lock` (the lock a caller waiting for the pool holds): a running engine with an idle session binding lets it go
+      // early (its stamps stood for the whole binding and srt-win answers busy until the reset has remade the account). Where the pool folder or the file isn't there yet
+      // (a first install) nothing can hold a binding, and nothing is taken.
+      let waiting: { release(): void } | null = null;
+      try {
+        const store0 = createWindowsLockStore(poolStateDir(programData, ownerSid), { poolState: true });
+        const t = store0.tryLockEx?.(poolStateFiles(poolStateDir(programData, ownerSid), "waiting").lock);
+        waiting = t?.guard ?? null;
+      } catch { /* no pool state yet */ }
+      const outcomes: ({ ok: true; member: Member } | { ok: false; why: string; busy?: true })[] = new Array(pool.length);
       const t0 = Date.now();
       let next = 0;
       let finished = 0;
@@ -1944,21 +1958,23 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           const i = next++;
           if (i >= pool.length) return;
           const slot = pool[i]!;
-          let r: { ok: true; member: Member } | { ok: false; why: string };
+          let r: { ok: true; member: Member } | { ok: false; why: string; busy?: true };
           try { r = await installOne(slot); } catch (e) { r = { ok: false, why: e instanceof Error ? e.message : String(e) }; }
           outcomes[i] = r;
           finished++;
           console.log(`sandbox setup: ${slot.principal} ${r.ok ? "ready" : "FAILED"} (${finished} of ${pool.length} done, ${Math.round((Date.now() - t0) / 1000)} s)`);
         }
       }));
+      try { waiting?.release(); } catch { /* best effort */ }
       phase("accounts");
       console.log(`sandbox setup: ${pool.length} accounts in ${Math.round((Date.now() - t0) / 1000)} s`);
-      const members: Member[] = [];
-      const failures: string[] = [];
-      outcomes.forEach((o, i) => { if (o.ok) members.push(o.member); else { failures.push(pool[i]!.principal); console.error(`sandbox setup: ${pool[i]!.principal}: ${o.why}`); } });
+      const { members: kept, failures } = membersAfterSetup(existing, pool, outcomes);
+      const members: Member[] = kept.map((m) => ({ principal: m.principal, principalSid: m.principalSid!, sublayer: m.sublayer, ...(m.network === true ? { network: true } : {}) }));
+      for (let i = 0; i < pool.length; i++) { const o = outcomes[i]!; if (!o.ok) console.error(`sandbox setup: ${pool[i]!.principal}: ${o.why}`); }
       // Ready with the accounts that succeeded: at least one ordinary account (not the escape account) is needed for any command.
       if (!members.some((m) => m.network !== true)) { process.exitCode = 1; return; }
-      if (failures.length > 0) console.error(`sandbox setup: ${failures.length} of ${pool.length} accounts failed (${failures.join(", ")}); the pool is installed with the others. Run setup again to add them.`);
+      if (failures.length > 0) console.error(`sandbox setup: ${failures.length} of ${pool.length} accounts failed (${failures.join(", ")}); the pool is installed with the others (a busy account keeps its earlier place). Run setup again to add them; this run exits 4 (partial).`);
+      const partial = failures.length > 0;
       // The pool's state (`poolStateDir`): administrators' folder, the owner may only read it and read or write the
       // files made here (no file of its own, no link). Each principal starts remade and unused: its profile is the
       // warm-up's, fresh, under a new generation.
@@ -2086,6 +2102,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         process.exitCode = 1;
         return;
       }
+      if (partial) { console.error("Bash is set up with part of the pool: run `moss-core sandbox setup` again for the rest"); process.exitCode = SANDBOX_EXIT.PARTIAL; return; }
       console.log("Bash is set up under MOSS's fence");
       return;
     }
