@@ -69,6 +69,8 @@ const READ_BY_CORE_LINUX: readonly Pattern[] = [
   "plugins/", "scripts/", "examples/", "packages/", "!packages/core/", "!packages/protocol/", "!packages/plugin-sdk/", "!packages/update-feed/", "assets/brand/moss-code/", "services/shared/", "services/forwarder/",
   "docs/claude/release.md", "docs/claude/settings-and-migrations.md", "docs/claude/usage.md",
   "apps/desktop/package.json", "apps/desktop/src/main/browser/network.ts", "apps/desktop/src/main/ui/", "VERSION", "VERSIONS.json", ".github/workflows/",
+  // the real mount launcher the Linux live-folder rows run (core · linux installs it with this script)
+  "native/mount/ci/install-for-tests.sh",
 ];
 const READ_BY_SCRIPTS: readonly Pattern[] = [
   // brand-icons.test.ts reads the theme and the sidebar's, the conversation's and the plugin index's marks; packaging.test.ts checks every bundled plugin's moss.json;
