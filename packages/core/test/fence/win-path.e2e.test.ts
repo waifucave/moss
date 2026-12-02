@@ -447,31 +447,43 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     const uvDefault = join(home, "AppData", "Roaming", "uv", "data", "credentials", "credentials.toml");
     const made: string[] = [];
     const plant = (f: string) => { if (existsSync(f)) return false; mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, "PROBE_SECRET=dummy321\n"); made.push(f); return true; };
-    const vars = ["GOPROXY", "GRADLE_USER_HOME", "CARGO_HOME"];
+    // The default places, planted with dummies (only where nothing is there), and npm's and pip's files where the person moved them.
+    const defaults = [join(home, ".cargo", "credentials.toml"), join(home, ".npmrc"), join(home, ".gradle", "gradle.properties")];
+    const movedNpm = join(home, "moss-moved-npm"), movedNpmGlobal = join(home, "moss-moved-npmglobal", "npmrc"), movedNpmUser = join(home, "moss-moved-npmuser", ".npmrc"), movedPip = join(home, "moss-moved-pip", "pip.ini");
+    const vars = ["GOPROXY", "GRADLE_USER_HOME", "CARGO_HOME", "NPM_CONFIG_PREFIX", "NPM_CONFIG_GLOBALCONFIG", "NPM_CONFIG_USERCONFIG", "PIP_CONFIG_FILE"];
     const had = new Map(vars.map((v) => [v, spawnSync(reg, ["query", "HKCU\\Environment", "/v", v], { encoding: "utf8" }).status === 0] as const));
     try {
       if (!had.get("GOPROXY")) set("GOPROXY", "https://nfuser:dummytoken9@proxy.example.invalid,direct");
       if (!had.get("GRADLE_USER_HOME")) set("GRADLE_USER_HOME", movedGradle);
       if (!had.get("CARGO_HOME")) set("CARGO_HOME", movedCargo);
+      const movedHere: string[] = [];
+      for (const [v, value, file] of [["NPM_CONFIG_PREFIX", movedNpm, join(movedNpm, "etc", "npmrc")], ["NPM_CONFIG_GLOBALCONFIG", movedNpmGlobal, movedNpmGlobal], ["NPM_CONFIG_USERCONFIG", movedNpmUser, movedNpmUser], ["PIP_CONFIG_FILE", movedPip, movedPip]] as const) {
+        if (!had.get(v)) { set(v, value); if (plant(file)) movedHere.push(file); }
+      }
       plant(join(movedGradle, "gradle.properties")); plant(join(movedCargo, "credentials.toml")); plant(npmrc);
+      for (const f of defaults) plant(f);
       // uv's own word on where its credentials are, where uv is there; its default place planted either way.
       const uv = spawnSync("uv", ["auth", "dir"], { encoding: "utf8" });
       say("uv's credential folder on Windows (uv auth dir)", uv.status === 0 ? uv.stdout.trim() : "uv not here, or no `auth dir`", uv.status === 0 ? "" : oneLine(uv.stderr ?? "", 200));
       plant(uvDefault);
       await Bun.sleep(2_500); // the person's environment is read again past its 2 s cache
-      const files = [join(movedGradle, "gradle.properties"), join(movedCargo, "credentials.toml"), npmrc, uvDefault];
+      // Each file is asserted unreadable only where this row planted it (a dummy of its own); the control reads them as the person.
+      const files = [...new Set([join(movedGradle, "gradle.properties"), join(movedCargo, "credentials.toml"), npmrc, uvDefault, ...movedHere, ...defaults].filter((f) => made.includes(f)))];
+      for (const f of files) expect(readFileSync(f, "utf8"), `control: the person reads ${f}`).toContain("dummy321");
+      say("planted dummies, each read by the person (the control) and asserted unreadable to the command", files.map((f) => f.replace(home, "~")).join(" | "));
       const r = await pb.run({ command: `echo "GOPROXY=$GOPROXY"; echo "R_LIBS_USER=$R_LIBS_USER"; echo "R_LIBS=$R_LIBS"; for f in ${files.map((f) => `'${fw(f)}'`).join(" ")}; do cat "$f" 2>/dev/null | grep -q dummy321 && echo "READ $f"; done; echo done` });
       const read = r.text.split(/\r?\n/).filter((l) => l.startsWith("READ "));
       say("GOPROXY in a command", oneLine(/GOPROXY=([^\r\n]*)/.exec(r.text)?.[1] ?? "", 200), r.text.includes("dummytoken9") ? "the person's token IN" : "no token");
       say("R in a command", oneLine(`${/R_LIBS_USER=([^\r\n]*)/.exec(r.text)?.[1] ?? ""} | ${/R_LIBS=([^\r\n]*)/.exec(r.text)?.[1] ?? ""}`, 300));
-      say("the moved Gradle and Cargo credentials, npm's global config, uv's store, read by a command", read.length === 0 ? "refused, all four" : read.join(", "));
+      say("the moved Gradle, Cargo, npm and pip credentials, the default ~\\.cargo, ~\\.npmrc and ~\\.gradle files, uv's store, read by a command", read.length === 0 ? `refused, all ${files.length}` : read.join(", "));
+      expect(files.length).toBeGreaterThan(0);
       expect(r.text).not.toContain("dummytoken9");
       expect(read).toEqual([]);
       expect(/R_LIBS_USER=[^\r\n]*\.moss-home-/.test(r.text)).toBe(true);
     } finally {
       for (const v of vars) if (!had.get(v)) unset(v);
       for (const f of made) rmSync(f, { force: true });
-      for (const d of [movedGradle, movedCargo]) rmSync(d, { recursive: true, force: true });
+      for (const d of [movedGradle, movedCargo, movedNpm, join(movedNpmGlobal, ".."), join(movedNpmUser, ".."), join(movedPip, "..")]) rmSync(d, { recursive: true, force: true });
     }
   }, 1_800_000);
 

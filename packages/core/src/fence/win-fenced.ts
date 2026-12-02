@@ -74,27 +74,39 @@ import {
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
-import { childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, stampableStoreSecrets, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
+import { canChangePermissions, childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, stampableStoreSecrets, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
  *  deny can be stamped on. `fs.access(W_OK)` on Windows reads only the read-only attribute, never the ACL, so the file is opened
- *  for WRITE_DAC itself. Where that can't be asked (no FFI) the answer is yes: the stamp is tried, as before. */
+ *  for WRITE_DAC itself; only "access denied" is a no (`canChangePermissions`: a lock is tried again, then the stamp decides and a failed
+ *  stamp refuses the command). Where that can't be asked (no FFI) the answer is yes: the stamp is tried, as before. */
 function personCanWrite(p: string): boolean {
   if (process.platform !== "win32") return true;
-  const k = ffiLib("wf-write-dac", "kernel32.dll", { CreateFileW: { args: ["ptr", "u32", "u32", "ptr", "u32", "u32", "ptr"], returns: "i64" }, CloseHandle: { args: ["i64"], returns: "i32" } });
+  const k = ffiLib("wf-write-dac", "kernel32.dll", { CreateFileW: { args: ["ptr", "u32", "u32", "ptr", "u32", "u32", "ptr"], returns: "i64" }, CloseHandle: { args: ["i64"], returns: "i32" }, GetLastError: { args: [], returns: "u32" } });
   if (k === null) return true;
+  const wide = Buffer.from(`${p}\0`, "utf16le");
   try {
-    const h = BigInt(k.CreateFileW!(ffiPtr(Buffer.from(`${p}\0`, "utf16le")), 0x00040000, 7, null, 3, 0x02000000, null) as number | bigint);
-    if (h === 0n || h === -1n || h === 0xffffffffffffffffn) return false;
-    k.CloseHandle!(h);
-    return true;
+    return canChangePermissions(() => {
+      const h = BigInt(k.CreateFileW!(ffiPtr(wide), 0x00040000, 7, null, 3, 0x02000000, null) as number | bigint);
+      if (h === 0n || h === -1n || h === 0xffffffffffffffffn) return { opened: false, error: Number(k.GetLastError!()) };
+      k.CloseHandle!(h);
+      return { opened: true, error: 0 };
+    }, { sleep: (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } });
   } catch { return true; }
 }
 const saidOnce = new Set<string>();
-function sayOnce(line: string): void { if (saidOnce.has(line)) return; saidOnce.add(line); console.error(`[win-fence] ${line}`); }
+function sayOnce(line: string, path?: string): void {
+  if (saidOnce.has(line)) return;
+  saidOnce.add(line);
+  console.error(`[win-fence] ${line}`);
+  if (path !== undefined) { try { undeniedCredentialSink?.(path); } catch { /* telling the person never stops a command */ } }
+}
+/** Told to the person once per file: a moved store's credential file they can't change, which MOSS can't deny to a command (the daemon's engine notice). */
+let undeniedCredentialSink: ((path: string) => void) | undefined;
+export function onUndeniedCredential(sink: ((path: string) => void) | undefined): void { undeniedCredentialSink = sink; }
 
 
 

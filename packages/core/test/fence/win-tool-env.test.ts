@@ -1,7 +1,7 @@
 // The person's tools for a fenced command on Windows (lane PW): the PATH and tool homes read from the registry, never
 // the rest of the environment; the PATH folders under the home never write roots.
 import { describe, expect, test } from "bun:test";
-import { childStoreEnv, childToolEnv, enginePathFolders, expandEnv, goFileProxy, homePathFolders, movedStoreSecrets, stampableStoreSecrets, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, storeCandidates, STORE_VARS, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
+import { canChangePermissions, childStoreEnv, childToolEnv, enginePathFolders, expandEnv, goFileProxy, homePathFolders, movedStoreSecrets, stampableStoreSecrets, parseRegQuery, personPathFolders, readPersonEnv, readPersonEnvNow, storeCandidates, STORE_VARS, TOOL_HOME_VARS, toolHomeFolders } from "../../src/fence/win-tool-env";
 import { standingDenies } from "../../src/fence/win-credential-roots";
 import { onPathNote, planFromSettings, winChildEnv, windowsRoots } from "../../src/fence/win-fenced";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
@@ -239,6 +239,12 @@ describe("the person's dependency stores for a fenced command", () => {
     expect(JSON.stringify(out)).not.toContain("dummytoken");
     expect(movedStoreSecrets(own, PROC)).toEqual(["D:\\gradle\\gradle.properties", `${HOME}\\tools\\cargo\\credentials`, `${HOME}\\tools\\cargo\\credentials.toml`, "D:\\npm\\etc\\npmrc"]);
     expect(movedStoreSecrets(null)).toEqual([]);
+    // npm's per-user config and pip's, where the person moved them (absolute paths only).
+    const moved = readPersonEnv("C:\\Windows", { query: (k) => (k.startsWith("HKLM") ? MACHINE : [
+      "HKEY_CURRENT_USER\\Environment",
+      "    NPM_CONFIG_USERCONFIG    REG_SZ    D:\\cfg\\.npmrc", "    PIP_CONFIG_FILE    REG_SZ    D:\\cfg\\pip.ini", "    NPM_CONFIG_GLOBALCONFIG    REG_SZ    relative\\npmrc", "",
+    ].join("\r\n")) })!;
+    expect(movedStoreSecrets(moved, PROC)).toEqual(["D:\\cfg\\.npmrc", "D:\\cfg\\pip.ini"]);
   });
 
   test("MAVEN_ARGS is left out for a path it can't carry; GOPROXY's file URL escapes and refuses its separators", () => {
@@ -261,5 +267,26 @@ describe("the person's dependency stores for a fenced command", () => {
     expect(e.GOPROXY).toBe("file:///C:/x,off");
     expect(e.PATH).not.toContain("evil");
     expect(e.OPENAI_API_KEY).toBeUndefined();
+  });
+});
+
+describe("whether the person can change a credential file's permissions", () => {
+  const run = (answers: { opened: boolean; error: number }[]) => {
+    let i = 0, slept = 0;
+    const r = canChangePermissions(() => answers[Math.min(i++, answers.length - 1)]!, { sleep: () => { slept++; } });
+    return { r, tries: i, slept };
+  };
+  test("only access denied is a no; a lock is tried again and, still busy, counts as changeable so the stamp decides (and a failed stamp refuses the command)", () => {
+    expect(run([{ opened: true, error: 0 }])).toEqual({ r: true, tries: 1, slept: 0 });
+    expect(run([{ opened: false, error: 5 }])).toEqual({ r: false, tries: 1, slept: 0 });
+    // A sharing violation that clears: changeable after a retry.
+    expect(run([{ opened: false, error: 32 }, { opened: true, error: 0 }])).toEqual({ r: true, tries: 2, slept: 1 });
+    // One that clears into access denied: a no.
+    expect(run([{ opened: false, error: 33 }, { opened: false, error: 5 }])).toEqual({ r: false, tries: 2, slept: 1 });
+    // Still busy after the retries: changeable (never "can't change", which would leave the file undenied).
+    expect(run([{ opened: false, error: 32 }])).toEqual({ r: true, tries: 4, slept: 3 });
+    // Any other error (gone, a name Windows can't open) is no answer about the permissions.
+    expect(run([{ opened: false, error: 2 }]).r).toBe(true);
+    expect(run([{ opened: false, error: 123 }]).r).toBe(true);
   });
 });
