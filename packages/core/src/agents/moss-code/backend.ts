@@ -556,7 +556,8 @@ export class MossCodeBackend implements AgentBackend {
       };
       // The session's own temp folder is a socket root too (tools keep their sockets under TMPDIR): the runtime always grants it to the command as a write root, and its path is
       // the runtime's own `sessionTempDir` of this session's id (the ACP layer's `sessionId`, or the `resume` id) and START folder, so the host names exactly that folder.
-      const own = ownSocketSandbox(o, spec.root, deps.socketRoots?.({ shellSession: spec.shellSession, ...(spec.bot !== undefined ? { bot: spec.bot } : {}) }) ?? []);
+      // Where the core serves the shell itself (`windowsShell`: the runtime's own Bash is not offered) the session's sandbox stays as drawn: that shell has its own fence.
+      const own = shellTools !== undefined ? undefined : ownSocketSandbox(o, spec.root, deps.socketRoots?.({ shellSession: spec.shellSession, ...(spec.bot !== undefined ? { bot: spec.bot } : {}) }) ?? []);
       const q = run({ prompt: args.prompt, options: { ...o, ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
