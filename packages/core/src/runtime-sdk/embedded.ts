@@ -210,6 +210,8 @@ export interface EmbeddedSessionHostDeps {
   processStartedAt?: (pid: number) => string | null;
   /** Test seam over how often the ledger follows the live Workers' groups. Default `LEDGER_REFRESH_MS`. */
   ledgerRefreshMs?: number;
+  /** Tests: the waits before each new try of a Worker's path-policy update (default `PROTECTED_PATH_RETRY_MS`). */
+  protectedPathRetryMs?: readonly number[];
   /** The plugins bots built, every bot's (`provenance {by: "bot", bot}` in the registry's records), read at each Worker's
    *  start: a session whose own sandbox names one as a write root gets it opened in its host protection
    *  (`withWorkshopOpen`). Default none. */
@@ -223,6 +225,8 @@ export interface EmbeddedSessionHostDeps {
 
 /** How often, while any Worker is live, the process-group ledger follows the Workers' reports (A-M1 review S2). */
 export const LEDGER_REFRESH_MS = 1000;
+/** The waits before each new try of a Worker's path-policy update; after the last, its session is ended. */
+export const PROTECTED_PATH_RETRY_MS: readonly number[] = [100, 300, 900];
 
 // --- WS-24: process groups a Worker leaves behind ------------------------------------------------------
 //
@@ -385,14 +389,33 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   const newest = new Map<string, EmbeddedWorkerProcess>();
   let spawned = 0;
   let shuttingDown: Promise<void> | undefined;
+  /** Sends each live Worker its current policy. A Worker that does not take it (its acknowledgment late, refused or mismatched) is asked again a
+   *  few times with a short back-off, each time with the policy as it is THEN; one that still does not is ENDED (`kill()`, the session resumes on its
+   *  next turn with the policy as it is): a Worker never goes on under a policy the engine no longer intends. Each Worker takes an update whole or
+   *  keeps its old one whole. */
   const refreshProtectedPaths = async (): Promise<boolean> => {
     if (!currentPolicy()) return false;
+    const backoff = deps.protectedPathRetryMs ?? PROTECTED_PATH_RETRY_MS;
     await Promise.all([...live.keys()].map(async proc => {
-      const policy = currentPolicy(live.get(proc), rootsOf.get(proc))!;
       const update = (proc as ProtectedWorker).updateHostCodeProtection;
       if (typeof update !== "function") throw new EmbeddedRuntimeUnavailable("embedded host path-policy channel unavailable");
-      const applied = await update.call(proc, policy);
-      if (applied !== policy.revision) throw new EmbeddedRuntimeUnavailable("embedded host path-policy acknowledgment mismatched");
+      for (let attempt = 0; ; attempt++) {
+        if (!live.has(proc)) return; // it ended meanwhile
+        try {
+          const policy = currentPolicy(live.get(proc), rootsOf.get(proc))!;
+          const applied = await update.call(proc, policy);
+          if (applied !== policy.revision) throw new EmbeddedRuntimeUnavailable("embedded host path-policy acknowledgment mismatched");
+          return;
+        } catch (err) {
+          const wait = backoff[attempt];
+          if (wait === undefined) {
+            log(`a Worker didn't take its path policy after ${attempt + 1} tries (${err instanceof Error ? err.message : String(err)}): its session is ended rather than left on an old one`);
+            proc.kill();
+            return;
+          }
+          await sleep(wait);
+        }
+      }
     }));
     return contextProtection;
   };

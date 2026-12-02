@@ -7,7 +7,7 @@
 // through a link); a stop the runtime would refuse is never named (the runtime refuses the whole policy, and a session's start,
 // over one), and a bot filling the scratch folder can neither push the live points out nor past the runtime's bounds.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EmbeddedWorkerProcess } from "@waifucave/clover-agent-runtime/embedded-host";
@@ -192,4 +192,17 @@ test("the daemon names the live mount points as the walk stops and no other sour
     const t = readFileSync(join(import.meta.dir, "..", "..", f), "utf8");
     expect((t.match(/walkStops\??\.\(/g) ?? []).length).toBe(1); // the one caller of the host's function
   }
+});
+
+test("only an embedded Worker is ever given a walk stop; a child session SpawnSession makes is a code session in its own process and is given none, wherever its folder is", () => {
+  const root = join(import.meta.dir, "..", "..", "src");
+  const files: string[] = [];
+  const walk = (dir: string) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith(".ts")) files.push(p); } };
+  walk(root);
+  const naming = files.filter((f) => /\b(hostCodeProtection|walkStops)\b/.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length + 1)).sort();
+  // The daemon names the points; the embedded host hands them to its Workers (and nothing else reads or sends them).
+  expect(naming).toEqual(["daemon.ts", "fence/live-mounts.ts", "mount/manager.ts", "runtime-sdk/embedded-path-protection.ts", "runtime-sdk/embedded.ts", "runtime-sdk/versions.ts"]);
+  const children = readFileSync(join(root, "agent", "dispatch-children.ts"), "utf8");
+  expect(children).toContain('origin: "dispatch-child", mode: "code"');
+  expect(children).not.toMatch(/walkStops|hostCodeProtection/);
 });

@@ -2762,7 +2762,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // approvals/questions and status onto the coordinator's log, and wakes the coordinator with a
   // `<child_update>` when one finishes. Started here, before any turn can run.
   dispatchChildren = new DispatchChildren({
-    store, hub,
+    store, hub, mossHome,
     createSession: () => sessionCreator,
     // A spawn whose first message could not be delivered is rolled back like a refused creation:
     // the row and the runtime rows (and any driver) go, the same two steps `session.create` takes.
