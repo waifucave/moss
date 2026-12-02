@@ -1171,7 +1171,7 @@ export class AgentManager {
       effect: "other",
       fields: {
         title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Start ${n}?`, "Start an agent with code downloaded from npm?") },
-        what: { type: "text", text: `The agent below needs an adapter that MOSS doesn't have yet. If you say yes, MOSS downloads the package named below from npm (code from npm that MOSS will run, not MOSS's own) and starts the agent${facts.sandboxed ? "" : " without a sandbox"}. ${risk}While it runs, it could read MOSS's logins and approve its own cards.${facts.sandboxed || !this.#readRulesHeld() ? "" : " It is not held to your read rules either: it can read a file you ruled out."} Nothing is downloaded unless you say yes, and nothing is started.` },
+        what: { type: "text", text: `The agent below needs an adapter that MOSS doesn't have yet. If you say yes, MOSS downloads the package named below from npm (code from npm that MOSS will run, not MOSS's own) and starts the agent${facts.sandboxed ? "" : " without a sandbox"}. ${risk}While it runs, it could read MOSS's logins and approve its own cards.${facts.sandboxed || !this.#readRulesHeld() ? "" : " It is not held to your read rules either: it can read a file you ruled out. Once started, the bot can keep sending it requests while it runs."} Nothing is downloaded unless you say yes, and nothing is started.` },
         computer: { type: "text", text: e.computer },
         source: { type: "rows", rows: [
           { label: "Agent's name", value: label, name: true },
@@ -1346,7 +1346,7 @@ export class AgentManager {
         title: { type: "text", text: sandboxed ? "Start an agent MOSS hasn't tested?" : "Start an agent without a sandbox?" },
         what: { type: "text", text: `${sandboxed
           ? "This version of the agent is outside the ones MOSS was tested with, so its sandbox may not hold. While it runs, it could read MOSS's logins and approve its own cards."
-          : "This agent has no sandbox MOSS can count on here. While it runs, it could read MOSS's logins and approve its own cards."}${this.#readRulesHeld() ? " It is not held to your read rules either: it can read a file you ruled out, so a bot's start of it asks every time." : ""}` },
+          : "This agent has no sandbox MOSS can count on here. While it runs, it could read MOSS's logins and approve its own cards."}${this.#readRulesHeld() ? " It is not held to your read rules either: it can read a file you ruled out, so a bot's start of it asks every time. Once started, the bot can keep sending it requests while it runs." : ""}` },
         computer: { type: "text", text: e.computer },
         source: { type: "rows", rows: [
           { label: "Agent", value: sealedText(e.backend.id, 4000) },
