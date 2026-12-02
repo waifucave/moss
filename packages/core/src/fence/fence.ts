@@ -564,7 +564,7 @@ export class MossFence implements Fence {
         // The other installs' `*` entries, as globs the runtime renders (the bots' own list above is written so too).
         ...(this.#layout["browser-profiles"] === undefined ? otherInstallReadPatterns(this.os, this.#home).map(({ home, rel }) => joinHome(home, this.os, ...rel)) : []),
         // macOS: a live folder is a mount the whole account sees, so every scratch's `home/` is read-denied too; the
-        // session's own comes back for its own commands (`withOwnMountReads`, the fenced profile's own scratch).
+        // session's own is left out when its settings are drawn (`botSandboxSettings`, condition 24; the fenced profile's own scratch).
         ...(this.os === "macos" ? mountHomeDenies(this.#mossHome, this.os) : [])],
       ...(() => { const h = [...new Set(set.flatMap((i) => i.links ?? []))]; return h.length > 0 ? { holdLinks: h } : {}; })(),
       closedDoors: [...CLOSED_DOORS[this.os]],

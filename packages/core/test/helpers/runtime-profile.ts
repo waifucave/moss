@@ -5,9 +5,9 @@
 //   bun packages/core/test/helpers/runtime-profile.ts <scratch> <home> <mossHome> <out>     (prints the path)
 //
 // What it draws: the bot's settings exactly as the engine draws them (the fence's policy for that bot,
-// `botSandboxSettings` at "ask for risky actions", its scratch folder and bot folder as its own folders, then
-// `withOwnMountReads`), turned into the runtime's run inputs by the RUNTIME's own step (`buildHostSandboxRunInputs`: the
-// glob denies to its regex form, their fixed folders, the read-deny entries) and rendered by the runtime's renderer
+// `botSandboxSettings` at "ask for risky actions", its scratch folder and bot folder as its own folders, its own
+// scratch's `home/` left out of the read denies: condition 24), turned into the runtime's run inputs by the RUNTIME's
+// own step (`buildHostSandboxRunInputs`: the glob denies to its regex form, their fixed folders, the read-deny entries) and rendered by the runtime's renderer
 // (`@waifucave/clover-agent-runtime/testing`'s `buildSeatbeltProfile`, agent runtime 0.0.99), the network denied as a
 // bot's always is. Two steps of the runtime's spawn are mirrored here, not imported (not exported): its read allows
 // (`readAllowInput`: the plain `allowRead` entries, re-opening only inside the plain `allowReadWithin` ones) and the
@@ -19,14 +19,16 @@ import { buildHostSandboxRunInputs } from "@waifucave/clover-agent-runtime";
 import { buildSeatbeltProfile } from "@waifucave/clover-agent-runtime/testing";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
-import { botSandboxSettings, withOwnMountReads } from "../../src/fence/sandbox-settings";
+import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { darwinUserTempDir } from "../../src/mount/engine-records";
 
 /** The runtime's `plainReadAllows`: plain entries only (no glob), relative ones under `cwd`. */
 const plainAllows = (xs: readonly string[] | undefined, cwd: string) =>
   (xs ?? []).filter((p) => p.length > 0 && !/[*?[\]{}]/.test(p)).map((p) => (isAbsolute(p) ? p : join(cwd, p)));
 
-export function writeRuntimeBotProfile(o: { mossHome: string; scratch: string; home: string; out: string; bot?: string }): string {
+/** The bot's settings as the engine draws them for its runtime (the fence's policy, `botSandboxSettings`, then
+ *  its own `home/` read statically: condition 24): what the driver hands the runtime as its `sandbox`. */
+export function runtimeBotSettings(o: { mossHome: string; scratch: string; home: string; bot?: string }) {
   const bot = o.bot ?? (o.scratch.split("/").filter((s) => s !== "").pop() ?? "luna");
   const caller: Caller = { kind: "session", sessionId: `b_${bot}`, sessionKind: "bot", bot };
   const fence = new MossFence({ os: "macos", home: o.home, mossHome: o.mossHome });
@@ -34,14 +36,19 @@ export function writeRuntimeBotProfile(o: { mossHome: string; scratch: string; h
     mossHome: fence.mossHome, userHome: fence.home, level: "ask-risky", os: "macos",
     ownFolders: [o.scratch, join(o.mossHome, "bots", bot)],
   });
-  const fs = drawn.filesystem ?? {};
-  const reads = withOwnMountReads(fs.denyRead ?? [], fs.allowRead ?? [], o.mossHome, o.scratch, "macos");
-  const settings = { ...drawn, filesystem: { ...fs, denyRead: reads.denyRead, allowRead: reads.allowRead } };
+  return { ...drawn, filesystem: { ...(drawn.filesystem ?? {}) } };
+}
+
+export function writeRuntimeBotProfile(o: { mossHome: string; scratch: string; home: string; out: string; bot?: string }): string {
+  const settings = runtimeBotSettings(o);
+  const fs = settings.filesystem;
   const inputs = buildHostSandboxRunInputs({ cwd: o.scratch, env: {}, settings: settings as never, writableRoots: fs.allowWrite ?? [], home: o.home });
   const allows = plainAllows(settings.filesystem.allowRead, o.scratch);
   const temp = darwinUserTempDir();
   const profile = buildSeatbeltProfile({
-    ...(allows.length > 0 ? { allowReadPaths: allows, firmDenyReadPaths: [], allowReadWithin: plainAllows((settings.filesystem as { allowReadWithin?: string[] }).allowReadWithin, o.scratch) } : {}),
+    // As a session's runtime computes them (`production-wiring.ts`, `sandboxFromHost`): every plain read deny of the
+    // host's own inline sandbox is one an allow may sit in.
+    ...(allows.length > 0 ? { allowReadPaths: allows, firmDenyReadPaths: [], allowReadWithin: plainAllows(settings.filesystem.denyRead, o.scratch) } : {}),
     cwd: inputs.cwd,
     writableRoots: inputs.writableRoots,
     ...(inputs.denyWritePaths ? { denyWritePaths: inputs.denyWritePaths } : {}),

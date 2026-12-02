@@ -201,7 +201,7 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
   // it are made by the engine alone. No command or file tool of ANY caller writes there, the session's own included,
   // so none can swap or rename them (a renamed `home/` would carry a live mount with it); and on macOS, where a live
   // folder is a mount the whole person's account sees, every caller is denied READS of each scratch's `home/` too, a
-  // session's own commands then allowed theirs (`withOwnMountReads`, the driver). Windows' boundary is the volume's DACL.
+  // session's own then left out of its read denies (condition 24, below). Windows' boundary is the volume's DACL.
   const mountHomes = mountHomeDenies(home, keyOs);
   // And each scratch's `home/` there now by its literal path too (a plain path's deny is the folder itself and all
   // under it in every renderer: renaming `home/` away is a write to it), the session's own whether made yet or not; the
@@ -214,29 +214,44 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
     ...(policy.ownScratch === undefined ? [] : [p.join(policy.ownScratch, "home")]),
   ])];
 
+  // CONDITION 24 (reads on macOS; the coordinator's ruling): the session's OWN scratch `home/` is readable STATICALLY,
+  // live or not (no lag for the shell or the file tools). Safe because it stays WRITE-denied to every caller at all
+  // times: nothing a bot made can be in it, only the folders the engine made and what the bot's own mounts show (which
+  // the HOLDER decides, by the grant). Shared: one mount per scratch folder, so every session of the bot reads it.
+  // How: the own `home/` is simply not read-denied. The runtime's `allowRead` can't re-open it (an allow counts only
+  // STRICTLY inside a plain deny, and every pattern deny is rendered after the allows, so the pattern matching the own
+  // `home/` would close it again whatever was allowed). So the one pattern of this MOSS home that would match the own
+  // `home/` (`scratch/*/home` for a bot's scratch, `scratch/_/*/home` for a botless session's) is left out of the READ
+  // list, and every OTHER scratch's `home/` there is denied by its literal path instead; the other pattern, and every
+  // other home's, stay whole. Writes keep every pattern and every literal, the own one included.
+  // THE WINDOW (accepted for engine-7, a runtime item is listed): a scratch of the same kind made AFTER this draw (a bot
+  // made, or a botless session started) is not read-denied to this session until its next draw (its next turn); its
+  // writes stay denied.
+  const ownHome = policy.ownScratch === undefined ? undefined : p.join(policy.ownScratch, "home");
+  const ownPattern = keyOs !== "macos" || ownHome === undefined || mountHomes.length === 0 ? undefined : ownScratchPattern(home, policy.ownScratch!, keyOs);
   return {
     enabled: true,
     filesystem: {
       allowWrite: [...new Set(allowWrite)],
       denyWrite: [...new Set([...denies(policy.denyWrite, writeKeep, false), ...pins, ...hooks, ...dropDenies, ...(o.windows ? [] : (policy.holdLinks ?? []).map(linkHoldGlob)), ...mountHomes, ...mountHomeLiterals])],
-      // Reads (macOS): every other scratch's `home/` by literal path too; the session's own only by the patterns, which
-      // its runtime's `allowRead` takes back (`withOwnMountReads`).
-      denyRead: [...new Set([...denies(policy.denyRead, readKeep, true), ...(keyOs === "macos" ? [...mountHomes, ...mountHomeLiterals.filter((h) => policy.ownScratch === undefined || h !== p.join(policy.ownScratch, "home"))] : [])])],
+      // Reads (macOS): every other scratch's `home/` by literal path, and the patterns but the one that would match the
+      // own `home/`.
+      denyRead: [...new Set([...denies(policy.denyRead, readKeep, true).filter((d) => d !== ownPattern), ...(keyOs === "macos" ? [...mountHomes.filter((g) => g !== ownPattern), ...mountHomeLiterals.filter((h) => h !== ownHome)] : [])])],
     },
   };
 }
 
+/** The pattern of `mossHome`'s that matches the scratch folder `ownScratch`'s `home/`: `scratch/_/*\/home` for a
+ *  botless session's (`scratch/_/<id>`), `scratch/*\/home` for a bot's (`scratch/<bot>`). */
+export function ownScratchPattern(mossHome: string, ownScratch: string, os: Os): string | undefined {
+  const [bots, botless] = mountHomePatterns(mossHome, os);
+  const rel = posix.relative(posix.join(mossHome, "scratch"), ownScratch);
+  if (rel === "" || rel.startsWith("..")) return undefined;
+  return rel.startsWith("_/") ? botless : bots;
+}
+
 export { mountHomePatterns };
 
-/** A session's own `<scratch>/home` allowed for reads inside the macOS deny of every scratch's `home/` (agent runtime
- *  0.0.94's `allowRead`, honoured by its file tools and its shell): its commands read their own live folders, never
- *  another session's. Elsewhere, or with no such deny, the lists as they were. Writes stay denied there. */
-export function withOwnMountReads(denyRead: readonly string[], allowRead: readonly string[], mossHome: string, scratch: string, os: Os): { denyRead: string[]; allowRead: string[] } {
-  const as = { denyRead: [...denyRead], allowRead: [...allowRead] };
-  if (os !== "macos") return as;
-  if (!mountHomePatterns(mossHome, os).every((p) => denyRead.includes(p))) return as;
-  return { denyRead: as.denyRead, allowRead: [...new Set([...as.allowRead, posix.join(scratch, "home")])] };
-}
 
 /** A bot's Bash sandbox at its level (§9.1, the owner's ruling of November 10): at ask for risky actions (and below)
  *  its commands write only to its own folders and the temp folder, so one runs without asking; the user's home is a

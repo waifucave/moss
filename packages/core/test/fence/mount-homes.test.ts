@@ -8,10 +8,11 @@ import { join } from "node:path";
 import { MossFence } from "../../src/fence/fence";
 import { macFenceProfile } from "../../src/fence/macos-profile";
 import { callerPlaces } from "../../src/fence/per-caller";
-import { botSandboxSettings, mountHomePatterns, sandboxSettingsOf, withOwnMountReads } from "../../src/fence/sandbox-settings";
+import { botSandboxSettings, mountHomePatterns, ownScratchPattern, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { hostOs } from "../../src/tree/names";
 import { deniedMossHomes, setOtherMossHomes } from "../../src/fence/mount-homes";
 import { defaultMossHomes, engineRecordsDir } from "../../src/mount/engine-records";
+import { darwinTest } from "../helpers/darwin-only";
 
 describe("the other MOSS homes on this account (the security review's question)", () => {
   test("every caller's policy denies the default homes' and every recorded home's live folders too, and the engine records' folder", () => {
@@ -95,12 +96,29 @@ describe("each scratch's home/ in every profile", () => {
     for (const p of mountHomePatterns(HOME, hostOs())) expect(s.filesystem!.denyWrite).toContain(p);
   });
 
-  test("a session's own home/ read back on macOS, never another's; writes untouched; elsewhere nothing changes", () => {
-    const deny = [...mountHomePatterns(HOME, "macos"), "/x"];
-    const r = withOwnMountReads(deny, [], HOME, `${HOME}/scratch/luna`, "macos");
-    expect(r.denyRead).toEqual(deny);
-    expect(r.allowRead).toEqual([`${HOME}/scratch/luna/home`]);
-    expect(withOwnMountReads(["/x"], [], HOME, `${HOME}/scratch/luna`, "macos").allowRead).toEqual([]);
-    expect(withOwnMountReads(deny, [], HOME, `${HOME}/scratch/luna`, "linux").allowRead).toEqual([]);
+  test("condition 24: the pattern left out for reads is the one that matches the own scratch: a bot's, or a botless session's", () => {
+    const [bots, botless] = mountHomePatterns(HOME, "macos");
+    expect(ownScratchPattern(HOME, `${HOME}/scratch/luna`, "macos")).toBe(bots);
+    expect(ownScratchPattern(HOME, `${HOME}/scratch/_/c1`, "macos")).toBe(botless);
+    expect(ownScratchPattern(HOME, "/elsewhere/scratch/luna", "macos")).toBeUndefined();
+  });
+
+  darwinTest("condition 24: a bot's settings leave its own home/ out of the read denies (static, live or not), deny every other scratch's home/ by literal path and the other kind's pattern; writes keep every pattern and literal", () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-homes-own-")));
+    try {
+      const moss = join(home, ".moss");
+      for (const d of ["luna", "sol", "_/c1"]) mkdirSync(join(moss, "scratch", d), { recursive: true });
+      const fence = new MossFence({ os: "macos", home, mossHome: moss, temp: join(home, "tmp") });
+      const [bots, botless] = mountHomePatterns(moss, "macos");
+      const own = join(moss, "scratch", "luna", "home");
+      const bot = sandboxSettingsOf(fence.policy({ sessionId: "s1", memoryOf: "luna" } as never), moss).filesystem!;
+      expect(bot.denyRead).not.toContain(own);
+      expect(bot.denyRead).not.toContain(bots);
+      expect(bot.denyRead).toContain(join(moss, "scratch", "sol", "home"));
+      expect(bot.denyRead).toContain(join(moss, "scratch", "_", "c1", "home"));
+      expect(bot.denyRead).toContain(botless);
+      expect(bot.allowRead ?? []).not.toContain(own);
+      for (const w of [own, bots, botless, join(moss, "scratch", "sol", "home")]) expect(bot.denyWrite).toContain(w);
+    } finally { rmSync(home, { recursive: true, force: true }); }
   });
 });

@@ -57,6 +57,24 @@
 //     no mount (Linux's launcher: exit 125 before its ready byte). It never creates or removes anything at the point.
 //   * Every caller's profile denies writes to each scratch's `home/` and its points, the bot's own commands included,
 //     so no command can swap or rename them while a mount is live (`fence/sandbox-settings.ts`, `mountHomePatterns`).
+//   * Reads (macOS, condition 24): every caller is read-denied every scratch's `home/`, but a session reads ITS OWN
+//     scratch's `home/` STATICALLY, live or not, its shell and its file tools alike, with no wait for a mount that
+//     comes up during a turn. Safe because that `home/` is write-denied to every caller at all times: nothing a bot made
+//     can be in it, only the folders the engine made and what the bot's own mounts show, which the HOLDER decides by the
+//     grant. SHARED BY DESIGN: there is one mount per scratch folder, so every session of the same bot (its conversation
+//     and its side threads) reads the same points. Drawn by leaving the own `home/` out of the read denies: the agent
+//     runtime's `allowRead` can't re-open it (an allow counts only strictly inside a plain deny, and every pattern deny
+//     is rendered after the allows). So the one pattern matching it (`scratch/*/home` for a bot, `scratch/_/*/home` for a
+//     botless session) is left out of that session's READ list, and every other scratch's `home/` is denied there by its
+//     literal path; writes keep every pattern and literal. THE WINDOW (accepted; a runtime item would let the pattern
+//     stay whole): a scratch of the same kind made after the draw isn't read-denied to that session until its next draw
+//     (its next turn); its writes stay denied. MOSS's own fenced profile reads the own `home/` too (its read allow,
+//     rendered after the pattern denies), with no window.
+//   * Writes through a live folder (condition 25): per command only, never in a session's drawn settings, through the
+//     runtime's per-command `sandboxFor` answer taken after the mount came up for that command. Linux: the command's
+//     launcher stage per live point, writes as the grant says. macOS: OFF until the agent runtime can re-open a write
+//     inside a plain deny the host set (`allowWriteWithin`); until then a bot changes another computer's files with the
+//     tree's own write and transfer tools.
 //   * macOS: the engine reads the mount back itself from the mount table without waiting: `f_fstypename` `nfs`,
 //     `f_mntfromname` naming the mount id, and `f_mntonname` exactly the point's path as the engine made it; any other
 //     recorded path is no mount. Linux: the launcher's `mount.mounted` (below). The engine keeps answering "no live
@@ -122,6 +140,15 @@
 //        invalidated as before, whether or not the holder's watch also reports them.
 //   A holder that can't watch a whole folder at one cost (Linux, inotify) is never "mount". Until a holder accepts a
 //   mount's whole-root watch (the holder refuses whole homes today), the engine says "none".
+//   WHAT THE HOLDER NEEDS FOR A MOUNT-SCOPED WATCH (next branch, a speed item): `tree/holder.ts`'s `watch` refuses a
+//   whole area (`r.real === r.root`) and `tree/watch.ts` counts each watch against a per-watcher budget. A mount needs
+//   (a) a watch request scoped to ONE mount, keyed by its mount id and rooted at exactly the folder the mount shows (the
+//   grant's root, never the area above it), allowed when that root is a whole home only on a holder whose watcher costs
+//   one recursive stream (FSEvents, ReadDirectoryChangesW); (b) the reporting of 2-4 above rather than the Files panel's
+//   coalesced `changed` paths: every kind of change with its folder, both names of a rename, the 2 s bound, and loss
+//   (MustScanSubDirs, UserDropped, KernelDropped, an overflow, the root replaced) said as `resync` before anything else;
+//   (c) a budget of its own (one per live mount), and the watch ended with the mount; (d) the catch-up rule as it is.
+//   Until then `watch` stays "none".
 //   A watch that fails or overflows (Windows' buffer, FSEvents' MustScanSubDirs, inotify's queue or watch limit) is
 //   `mount.unwatched` for its path (`""`: the whole mount) BEFORE anything else is answered, and what was kept under it is
 //   dropped: never stale data served silently. The engine arms a whole-mount watch again with backoff and says so by

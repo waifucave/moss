@@ -41,7 +41,7 @@ import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
-import { remoteReadsFolder, withOwnMountReads, withOwnRemoteReads } from "../../fence/sandbox-settings";
+import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
 import type { MountWrites } from "../../mount/writes";
 import { namedPaths } from "../../mount/grant-folders";
@@ -1931,10 +1931,9 @@ export class BotSessionDriver implements SessionDriver {
     const denyRead = settings.filesystem?.denyRead;
     if (denyRead === undefined) return settings;
     const copies = withOwnRemoteReads(denyRead, this.#d.home, this.#remoteReadsDir(), this.#hostOs(), settings.filesystem?.allowRead ?? []);
-    // And its own live folders (lane XC, macOS): every scratch's `home/` is read-denied to every caller; this session's
-    // own scratch's is allowed back for its runtime alone. Writes there stay denied for everyone.
-    const read = withOwnMountReads(copies.denyRead, copies.allowRead, this.#d.home, this.#ctx.paths.scratch, this.#hostOs());
-    return { ...settings, filesystem: { ...settings.filesystem, denyRead: read.denyRead, ...(read.allowRead.length > 0 ? { allowRead: read.allowRead } : {}) } };
+    // Its own live folders (lane XC, macOS; condition 24) need nothing here: its own scratch's `home/` is left out of the
+    // read denies when they are drawn (`botSandboxSettings`), statically, live or not; writes there stay denied.
+    return { ...settings, filesystem: { ...settings.filesystem, denyRead: copies.denyRead, ...(copies.allowRead.length > 0 ? { allowRead: copies.allowRead } : {}) } };
   }
 
   /** The bot's new effort, on the open runtime: true when it took it; false (logged) when it has no `setEffort` or
