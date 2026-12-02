@@ -82,7 +82,7 @@ describe("the card for an edit outside the shell's folders offers the folder fir
     expect(card.options[1]!.label).toEqual(`Let its file tools change files in ${shortFolder(w.places.elsewhere)}`);
     const reason = card.fields.reason;
     expect(reason?.type === "text" ? reason.text : "").toContain("on Studio");
-    expect(reason?.type === "text" ? reason.text : "").toContain(`change files in ${w.places.elsewhere} for this conversation`);
+    expect(reason?.type === "text" ? reason.text : "").toContain(`change files in ${w.places.elsewhere} until this conversation ends or MOSS restarts`);
     expect(card.fields.detail).toBeUndefined();
     expect(w.reviews.n).toBe(0);
   });
@@ -132,6 +132,18 @@ describe("the label's folder keeps its end", () => {
   });
 });
 
+describe("the grant's life", () => {
+  test("it ends with its conversation (a resumed one asks again), and is never another session's: a side thread has its own session id", () => {
+    const g = new EditFolderGrants();
+    g.grant("main-1", "luna", "/srv/proj");
+    expect(g.has("main-1", "luna", "/srv/proj/a.ts", "linux")).toBe(true);
+    expect(g.has("side-thread-7", "luna", "/srv/proj/a.ts", "linux")).toBe(false);
+    expect(g.has("main-1", "other-bot", "/srv/proj/a.ts", "linux")).toBe(false);
+    g.end("main-1");
+    expect(g.has("main-1", "luna", "/srv/proj/a.ts", "linux")).toBe(false);
+  });
+});
+
 describe("the folder a card offers", () => {
   const deps = (over: Record<string, unknown> = {}) => ({ home: "/home/u", mossHome: "/home/u/.moss", pathFolders: () => ["/home/u/.local/bin"], os: "linux" as const, hasGit: () => false, ...over });
   test("the repository's top when the file is inside one, else the file's folder", () => {
@@ -149,6 +161,26 @@ describe("the folder a card offers", () => {
   });
   test("a repository top that is the home is never taken: the file's own folder is offered when it qualifies", () => {
     expect(editFolderOffer("/home/u/.config/tool/c.toml", deps({ hasGit: (f: string) => f === "/home/u" }))).toBe("/home/u/.config/tool");
+  });
+  test("a direct child of the home is no project unless it is a repository's top; a dot-folder directly under the home never; one level further is fine", () => {
+    expect(editFolderOffer("/home/u/Developer/a.ts", deps())).toBeUndefined();
+    expect(editFolderOffer("/home/u/Developer/a.ts", deps({ hasGit: (f: string) => f === "/home/u/Developer" }))).toBe("/home/u/Developer");
+    expect(editFolderOffer("/home/u/.config/a.toml", deps({ hasGit: (f: string) => f === "/home/u/.config" }))).toBeUndefined();
+    expect(editFolderOffer("/home/u/.config/myapp/a.toml", deps())).toBe("/home/u/.config/myapp");
+    expect(editFolderOffer("/home/u/Developer/proj/a.ts", deps())).toBe("/home/u/Developer/proj");
+  });
+  test("Windows system folders are never offered", () => {
+    const w = { os: "windows" as const, home: "C:\\Users\\u", mossHome: "C:\\Users\\u\\.moss", pathFolders: () => [], hasGit: () => false };
+    expect(editFolderOffer("C:\\Windows\\System32\\drivers\\x.sys", w)).toBeUndefined();
+    expect(editFolderOffer("D:\\Program Files\\App\\x.cfg", w)).toBeUndefined();
+    expect(editFolderOffer("D:\\work\\proj\\x.cfg", w)).toBe("D:\\work\\proj");
+  });
+  test("a long folder's label is cut at its start, with an ellipsis", () => {
+    const long = `/srv/${"a".repeat(150)}/proj`;
+    const short = shortFolder(long);
+    expect(short.startsWith("…")).toBe(true);
+    expect(short.endsWith("/proj")).toBe(true);
+    expect(short.length).toBeLessThanOrEqual(101);
   });
   test("a name with a control character is never offered", () => {
     expect(editFolderOffer("/srv/we\u0007ird/a.txt", deps())).toBeUndefined();

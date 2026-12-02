@@ -2,7 +2,7 @@
 // memory, and read by the bot check beside the shell's write roots. It gives the file tools nothing the card didn't say: the secret places, the run-later places, the MOSS home's
 // fence and the held folders are refused per path before the level is asked, grant or no grant; and a shell command is not given the folder (the shell's roots are its sandbox's alone).
 import { existsSync } from "node:fs";
-import { dirname, join, parse, sep } from "node:path";
+import { posix, win32 } from "node:path";
 import { pathWithin } from "../fence/fold";
 
 type Os = "macos" | "linux" | "windows";
@@ -43,11 +43,14 @@ export class EditFolderGrants {
 /** A folder for a button's label: its last two parts with the beginning elided ("…/work/proj"), so the END, the part that tells folders apart, stays visible; the card's reason line names it in full. */
 export function shortFolder(folder: string): string {
   const parts = folder.split(/[\\/]+/).filter((x) => x !== "");
-  return parts.length <= 2 ? folder : `…/${parts.slice(-2).join("/")}`;
+  const short = parts.length <= 2 ? folder : `…/${parts.slice(-2).join("/")}`;
+  return short.length > 100 ? `…${short.slice(-99)}` : short; // cut at the start, never at the end: the end tells folders apart
 }
 
 /** System folders no card offers, nor any folder above one (a file in /etc is changed once, never a grant of /etc). */
 const SYSTEM = ["/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/var", "/System", "/Library", "/Applications", "/private/etc", "/private/var/db", "/private/var/root", "/private/var/log", "/private/var/run", "/dev", "/proc", "/sys", "/boot", "/run", "/cores"];
+/** Windows system folders (first part of the path, any drive), never offered. */
+const WINDOWS_SYSTEM = ["windows", "programdata", "program files", "program files (x86)", "$recycle.bin", "system volume information"];
 /** A folder under one of these must lie at least a level below the volume's own folder: `/Volumes/Disk` is the disk, `/Volumes/Disk/project` a project. */
 const VOLUMES = ["/Volumes", "/mnt", "/media"];
 
@@ -68,6 +71,8 @@ export interface OfferDeps {
 export function editFolderOffer(real: string, deps: OfferDeps): string | undefined {
   const win = deps.os === "windows";
   const norm = (p: string): string => (win ? p.replace(/\//g, "\\") : p);
+  const P = win ? win32 : posix;
+  const { dirname, join, parse, sep } = P;
   const p = norm(real);
   const root = parse(p).root;
   const hasGit = deps.hasGit ?? ((f: string) => existsSync(join(f, ".git")));
@@ -82,6 +87,12 @@ export function editFolderOffer(real: string, deps: OfferDeps): string | undefin
     if (folder === root || pathWithin(deps.home, folder, deps.os)) return false; // the root, the home, a folder above the home
     const parts = folder.slice(root.length).split(sep).filter((x) => x !== "");
     if (parts.length < (!win && VOLUMES.some((v) => pathWithin(folder, v, deps.os)) ? 3 : 2)) return false; // a top-level folder, or a whole volume, is never offered
+    if (win && WINDOWS_SYSTEM.includes((parts[0] ?? "").toLowerCase())) return false;
+    // A direct child of the home (a folder of many projects, a dot-folder) is no project: only a repository's own top there. A dot-folder directly under the home never.
+    if (pathWithin(folder, deps.home, deps.os)) {
+      const rel = folder.slice(deps.home.length).split(sep).filter((x) => x !== "");
+      if (rel.length === 1 && (rel[0]!.startsWith(".") || !hasGit(folder))) return false;
+    }
     if (!win && SYSTEM.some((s) => pathWithin(folder, s, deps.os) || pathWithin(s, folder, deps.os))) return false;
     if (deps.mossHome !== undefined && (pathWithin(deps.mossHome, folder, deps.os) || pathWithin(folder, deps.mossHome, deps.os))) return false;
     for (const f of deps.pathFolders?.() ?? []) if (pathWithin(f, folder, deps.os) || pathWithin(folder, f, deps.os)) return false;
