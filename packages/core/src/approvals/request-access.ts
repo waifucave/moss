@@ -26,7 +26,7 @@ import { resolveSessionPath } from "./bot-check";
 import type { MossApprovalRequest } from "./broker";
 import type { PathClass } from "./ordinary-paths";
 import type { SandboxGrants } from "./sandbox-grants";
-import { plainOf, shownCode } from "./strings";
+import { plainOf, ruleKeyHash, shownCode } from "./strings";
 import { CONTROL } from "../fence/sandbox-settings";
 import { autoRunEntries } from "../contracts/fence";
 import { missingFolderKind, missingFolderSentence, runLaterExtras } from "../fence/run-later";
@@ -146,6 +146,14 @@ export interface RequestAccessDeps {
 function realOrSelf(p: string): string {
   try { return realpathSync(p); } catch { return p; }
 }
+
+/** Takes a shell folder back from one bot (the person's, from wherever a person sees a bot's grants): the grant now
+ *  and the saved "always" rule of the broker that would give it again. Returns how many grants and rules went. */
+export function revokeShellFolder(deps: { grants: SandboxGrants; broker: { forgetSaved(keyHash: string, bot: string): number } }, bot: string, folder: string): { grants: number; rules: number } {
+  const real = (() => { try { return realpathSync(folder); } catch { return folder; } })();
+  return { grants: deps.grants.revoke(bot, real), rules: deps.broker.forgetSaved(ruleKeyHash(`access:write(${real})`), bot) };
+}
+
 
 /** A name with hidden or control characters can't be shown on a card as it is: never given, whatever the level. */
 export function hiddenNameRefusal(real: string): string | undefined {

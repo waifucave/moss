@@ -12,7 +12,9 @@ import { MossApprovalBroker } from "../../src/approvals/broker";
 import { editFolderOffer } from "../../src/approvals/edit-folders";
 import { outsideFolderVerdict, type OutsideDeps, type OutsideRule } from "../../src/approvals/outside-folders";
 import { pathsClassOnDisk } from "../../src/approvals/ordinary-paths";
-import { requestAccessTool, type RequestAccessDeps } from "../../src/approvals/request-access";
+import { ruleKeyHash } from "../../src/approvals/strings";
+import { darwinTest } from "../helpers/darwin-only";
+import { requestAccessTool, revokeShellFolder, type RequestAccessDeps } from "../../src/approvals/request-access";
 import { SandboxGrants, sandboxGrantsFile } from "../../src/approvals/sandbox-grants";
 import type { BotSessionContext } from "../../src/bots/service";
 import { FakeClock } from "../../src/contracts/fakes/clock";
@@ -25,7 +27,6 @@ const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const hostOs: Os = process.platform === "darwin" ? "macos" : "linux";
 const posixOnly = process.platform === "win32" ? test.skip : test;
-const darwinOnly = process.platform === "darwin" ? test : test.skip;
 
 /** A user's home, a disk elsewhere (a sibling folder: `/Volumes/Work`'s stand-in) and the MOSS home inside the home. */
 function world(os: "macos" | "linux" = hostOs as "macos" | "linux") {
@@ -132,7 +133,7 @@ describe("the never-list, on real paths", () => {
     expect(ruleOf(`${join(w.disk, "work", "proj")}/../../../home`, w.deps)).toBe("not-real");
   });
 
-  darwinOnly("macOS: another letter case of a never-listed place is that place (the disk takes both)", () => {
+  darwinTest("macOS: another letter case of a never-listed place is that place (the disk takes both)", () => {
     const w = world("macos");
     const upper = w.user.replace("/home", "/HOME");
     expect(ruleOf(upper, w.deps)).toBe("home-or-above");
@@ -367,5 +368,22 @@ describe("a grant is looked at again at every draw", () => {
     }
     rmSync(a, { recursive: true, force: true });
     expect(grants.folders("s1", "luna")).toEqual([c]);
+  });
+});
+
+describe("taking a shell folder back", () => {
+  test("revokeShellFolder drops the grant and asks the broker to forget the saved rule of that folder for that bot only", () => {
+    const w = world();
+    const folder = join(w.base, "srv", "site");
+    const grants = new SandboxGrants({ home: w.moss, isOrdinary: () => false, isOutside: (f) => outsideFolderVerdict(f, w.deps).ok });
+    grants.grantFolder("s1", "luna", folder, true);
+    const forgot: [string, string][] = [];
+    const broker = { forgetSaved: (hash: string, bot: string) => { forgot.push([hash, bot]); return 1; } };
+    expect(revokeShellFolder({ grants, broker }, "nova", folder)).toEqual({ grants: 0, rules: 1 });
+    expect(grants.folders("s1", "luna")).toEqual([folder]);
+    expect(revokeShellFolder({ grants, broker }, "luna", folder)).toEqual({ grants: 2, rules: 1 });
+    expect(grants.folders("s1", "luna")).toEqual([]);
+    expect(forgot.map(([, b]) => b)).toEqual(["nova", "luna"]);
+    expect(forgot[1]![0]).toBe(ruleKeyHash(`access:write(${folder})`));
   });
 });
