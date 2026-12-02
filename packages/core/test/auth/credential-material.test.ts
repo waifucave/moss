@@ -255,7 +255,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // allows): `git diff v0.0.93 v0.0.95 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.95 → 0.0.97 (path-recheck leaves out an allow with any writable ancestor; macOS nests allows by depth):
     // `git diff v0.0.95 v0.0.97 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.97");
+    // 0.0.97 → 0.0.98 (the launcher stages, sandboxFor, walkStops where a mount is): `git diff v0.0.97 v0.0.98 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.98");
   });
 
 

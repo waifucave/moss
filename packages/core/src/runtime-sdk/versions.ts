@@ -2,7 +2,7 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.97";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.98";
 /**
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that
@@ -11,7 +11,12 @@ export const REQUIRED_WINTER_AGENT_SDK = "0.0.97";
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.97 (2026-12-01; 0.0.96 skipped): on a bubblewrap that binds by path (`path-recheck`) the runtime leaves
+/** Bumped to 0.0.98 (2026-12-02): `SandboxSettings.launcher` (outer and inner stages, `launcher.bwrap` equal to
+ *  `launcherBwrapPath()`, a ready byte, stages run at their checked real path), `EngineOptions.sandboxFor` (the whole
+ *  settings for one spawn, with `sandboxForTimeoutMs`; refused on a throw, a timeout or an unsandboxed result, and when a
+ *  host Code broker is bound), and `HostCodeProtection.walkStops` honoured only where the mount table shows a mount
+ *  (clover-sdk PRs 106, 107, 109). Nothing of MOSS's uses them in this bump.
+ *  Earlier: bumped to 0.0.97 (2026-12-01; 0.0.96 skipped): on a bubblewrap that binds by path (`path-recheck`) the runtime leaves
  *  an allowed folder out of the shell when ANY folder above it is writable by the command (0.0.96: its parent), so
  *  MOSS's own rule for that (`allowsSafeForBindMode`) is gone; macOS nests allows and denies by depth (a session's own
  *  store entry inside `sdk/projects` reads).
