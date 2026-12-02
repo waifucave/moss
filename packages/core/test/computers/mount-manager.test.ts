@@ -41,14 +41,14 @@ class FakeHandle implements MountHandle {
 }
 
 /** A starter as the tests write it: `start` alone (it mounts by handle unless the row says otherwise). */
-type TestStarter = { byHandle?: boolean; start: (o: { computer: string; point: string; expect: string; sessions: readonly string[] }) => Promise<MountHandle> };
+type TestStarter = { byHandle?: boolean; start: (o: { computer: string; point: string; expect: string; sessions: readonly string[] }) => Promise<MountHandle>; clearLeftover?: (o: { point: string; expect: string }) => Promise<true | string> };
 
 function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: TestStarter; verify?: MountManagerOptions["verify"]; os?: Os; fs?: PointFs; profileGuard?: () => true | string } = {}) {
   const live = new LiveMounts();
   const others = o.others ?? [{ name: "Studio", online: true }];
   const m = new MountManager({
     os: o.os ?? os, live, support: () => o.support ?? { scope: "command" }, others: () => others,
-    ...(o.starter ? { starter: { byHandle: o.starter.byHandle ?? true, start: o.starter.start } } : {}), profileGuard: o.profileGuard ?? (() => true),
+    ...(o.starter ? { starter: { byHandle: o.starter.byHandle ?? true, start: o.starter.start, ...(o.starter.clearLeftover ? { clearLeftover: o.starter.clearLeftover } : {}) } } : {}), profileGuard: o.profileGuard ?? (() => true),
     ...(o.verify ? { verify: o.verify } : {}), ...(o.fs ? { fs: o.fs } : {}),
     ...(POSIX ? { uid: process.getuid!() } : {}),
   });
@@ -486,5 +486,42 @@ describe("the mount manager: a session-scoped mount's life", () => {
     await p;
     expect(h.ended).toEqual(["ended while it started"]);
     expect(live.points()).toEqual([]);
+  });
+});
+
+describe("the mount manager: condition 13 (a session mount is live only while its helper is)", () => {
+  test("before a command, a helper that is no longer alive (stopped, or its link closed) means no live folder: ended (by force, in the starter) and the bot told", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const h = new FakeHandle();
+    let alive = true;
+    (h as MountHandle).alive = () => alive;
+    const { m, live } = make({ support: { scope: "session" }, starter: { start: async () => h }, verify: () => true });
+    m.attach("s1", scratch);
+    expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+    alive = false; // the mount table still reads right (verify: true), the helper is gone
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(h.ended).toEqual(["the live folder for Studio is gone (its helper stopped)"]);
+    expect(live.points()).toEqual([]);
+    expect(m.notes("s1").join("\n")).toContain("the live folder for Studio is gone (its helper stopped)");
+  });
+
+  test("a start first clears what an earlier engine left on the point (never adopting it); one it can't clear keeps the point unused, with the reason", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const asked: { point: string; expect: string }[] = [];
+    let starts = 0;
+    const ok = make({ support: { scope: "session" }, starter: { start: async () => { starts++; return new FakeHandle(); }, clearLeftover: async (o) => { asked.push(o); return true; } } });
+    ok.m.attach("s1", scratch);
+    expect((await ok.m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+    expect(asked.map((a) => a.point)).toEqual([join(scratch, "home", "Studio")]);
+    expect(asked[0]!.expect).toMatch(/^\d+:\d+,\d+:\d+$/); // the scratch folder's and home's identities only
+    expect(starts).toBe(1);
+    const other = scratchDir();
+    const no = make({ support: { scope: "session" }, starter: { start: async () => { starts++; return new FakeHandle(); }, clearLeftover: async () => "an earlier live folder at home/Studio in your scratch folder couldn't be taken down (moss-mount: busy)" } });
+    no.m.attach("s2", other);
+    expect(await no.m.prepare("s2")).toEqual([]);
+    expect(starts).toBe(1);
+    expect(no.m.notes("s2").join("\n")).toContain("couldn't be taken down (moss-mount: busy)");
   });
 });
