@@ -20,6 +20,7 @@ import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floo
 import { setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { mountWiring, type MountWiringOptions } from "../../src/mount/engine-wiring";
 import { MountError } from "../../src/mount/link";
+import { hostOs } from "../../src/tree/names";
 import type { ToolExecutor } from "../../src/tree/service";
 import { answersFor, makePhone } from "../tree/answer-support";
 import { Cluster } from "../tree/cluster-support";
@@ -47,7 +48,7 @@ async function setup() {
     answers: () => answersFor(phone), askUser: () => phone.ask, reviewer: () => async () => "safe",
     fence: (_n, home, mossHome) => new MossFence({ home, mossHome, temp: join(home, "..", "tmp"), bots: ["luna"] }),
     executor: (_name, home) => {
-      const floor: PeerFolderOptions = { userHome: home, mossHome: join(home, ".moss"), os: process.platform === "darwin" ? "macos" : "linux", pathFolders: [] };
+      const floor: PeerFolderOptions = { userHome: home, mossHome: join(home, ".moss"), os: hostOs() === "macos" ? "macos" : "linux", pathFolders: [] };
       const e: ToolExecutor = { async run() { return { output: {}, isError: false }; }, peerFolder: (x) => peerFolderFor(x, floor) };
       return e;
     },
@@ -106,7 +107,7 @@ describe.skipIf(process.platform === "win32")("the holder refuses a mounted writ
     await s.w.writes.before({ session: "b_luna", scratch: "/s", toolUseId: "t2", command: cmd, signal });
     const granted = s.w.writes.take("b_luna", "t2", cmd)[0]!;
     // The login items and autostart places are the OS's own (the fence's `autoRunPaths`): LaunchAgents on macOS, the autostart and systemd user folders on Linux.
-    const loginItems = process.platform === "darwin" ? ["Library/LaunchAgents/com.example.plist"] : [".config/autostart/x.desktop", ".config/systemd/user/x.service"];
+    const loginItems = hostOs() === "macos" ? ["Library/LaunchAgents/com.example.plist"] : [".config/autostart/x.desktop", ".config/systemd/user/x.service"];
     const targets = [".moss/settings.json", ".moss/scratch/x", ".bashrc", ".zshrc", ".profile", ...loginItems, ".git/hooks/pre-commit"];
     const lines: string[] = [];
     for (const [label, grant] of [["no grant", undefined], ["a grant for proj/", granted.id]] as const) {
