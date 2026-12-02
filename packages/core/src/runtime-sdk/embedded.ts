@@ -214,6 +214,9 @@ export interface EmbeddedSessionHostDeps {
    *  start: a session whose own sandbox names one as a write root gets it opened in its host protection
    *  (`withWorkshopOpen`). Default none. */
   workshopFolders?: () => readonly string[];
+  /** The engine's live mount points, read at each policy (lane XC): each Worker's host protection names them as walk stops,
+   *  and a change is pushed to every live Worker (`refreshProtectedPaths`, called on `LiveMounts`' change). Default none. */
+  walkStops?: () => readonly string[];
 }
 
 /** How often, while any Worker is live, the process-group ledger follows the Workers' reports (A-M1 review S2). */
@@ -324,8 +327,11 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     if (!deps.home || !fileProtection) return undefined;
     let workshop: readonly string[] = [];
     try { workshop = deps.workshopFolders?.() ?? []; } catch { workshop = []; } // the records can't be read: none opened
-    const paths = withWorkshopOpen(embeddedHostPathProtection(deps.home, 0), deps.home, roots, workshop);
-    const key = JSON.stringify([paths.denyReadPaths, paths.denyWritePaths]);
+    const base = withWorkshopOpen(embeddedHostPathProtection(deps.home, 0), deps.home, roots, workshop);
+    let stops: string[] = [];
+    try { stops = [...new Set(deps.walkStops?.() ?? [])].sort(); } catch { stops = []; } // a stop spares the walks, it never denies
+    const paths = stops.length === 0 ? base : { ...base, walkStops: Object.freeze(stops) };
+    const key = JSON.stringify([paths.denyReadPaths, paths.denyWritePaths, stops]);
     const last = policyKeys.get(sessionId);
     let revision = last?.revision ?? 0;
     if (last?.key !== key) {

@@ -25,15 +25,27 @@ export interface LiveMount {
 
 export class LiveMounts {
   readonly #by = new Map<string, LiveMount>();
+  readonly #watchers = new Set<() => void>();
   #revision = 0;
 
   add(m: LiveMount): void {
     this.#by.set(m.point, m);
-    this.#revision++;
+    this.#changed();
   }
 
   remove(point: string): void {
-    if (this.#by.delete(point)) this.#revision++;
+    if (this.#by.delete(point)) this.#changed();
+  }
+
+  /** Called after every add and remove (the runtime's walk stops pushed to the live Workers). */
+  watch(fn: () => void): () => void {
+    this.#watchers.add(fn);
+    return () => { this.#watchers.delete(fn); };
+  }
+
+  #changed(): void {
+    this.#revision++;
+    for (const fn of this.#watchers) { try { fn(); } catch { /* a watcher never fails a mount's add or remove */ } }
   }
 
   /** Changes with every add and remove (the runtime's walk stops are pushed again on a change). */
