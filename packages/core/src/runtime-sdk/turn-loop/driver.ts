@@ -369,8 +369,14 @@ interface RunningTurn {
   ended: boolean;
 }
 
+/** One runtime's lifetime as its hooks see it: `closing` from the moment its close begins, never cleared. */
+export interface IncarnationLife {
+  closing: boolean;
+}
+
 interface Incarnation {
   query: Query;
+  life: IncarnationLife;
   /** What this incarnation's plugin tool results showed, waiting for their `tool_result` (`ToolDisplays`). */
   displays: ToolDisplays;
   /** The pages their calls named, waiting for the same (`ToolApps`). */
@@ -914,9 +920,10 @@ export class BotSessionDriver implements SessionDriver {
     };
   }
 
-  /** Runtimes being closed now (`#closeIncarnation`): a turn's start the runtime reaches meanwhile (it was still
-   *  starting when the close began) is not held, so the close never waits out its grace for it. */
-  #closing = 0;
+  /** Tests: the pause at a turn's start for a runtime whose `life` the test sets (`#promptHold`). */
+  promptHoldForTest(life: IncarnationLife): HookCallbackMatcher {
+    return this.#promptHold(life);
+  }
 
   #releasePromptHolds(why: "interrupt" | "closing"): void {
     for (const h of this.#promptHolds) {
@@ -929,8 +936,11 @@ export class BotSessionDriver implements SessionDriver {
    *  before every turn's first request, its own included (a background task's notification starts one when the task
    *  finishes or is stopped, with no host turn asking), and before an input folds in. While the pause holds the
    *  session it waits; resumed, the turn goes on. The user's interrupt, the session's end and a lease that went
-   *  elsewhere let it go blocked instead, so no request goes out; an interrupted turn's text leads the next turn. */
-  #promptHold(): HookCallbackMatcher {
+   *  elsewhere let it go blocked instead, so no request goes out; an interrupted turn's text leads the next turn.
+   *  `life` is the runtime's own: once its close has begun, a turn's start it reaches (it was still starting when the
+   *  close began, or a late one) is blocked at once, never held, so the model is never asked and the close never waits
+   *  out its grace for a hold made after it released them all. */
+  #promptHold(life: IncarnationLife): HookCallbackMatcher {
     return {
       timeout: PROMPT_HOLD_TIMEOUT_S,
       hooks: [async (raw, _id, { signal }) => {
@@ -957,7 +967,7 @@ export class BotSessionDriver implements SessionDriver {
         if (may.now()) return {};
         const hold: { release: AbortController; why?: "interrupt" | "closing" } = { release: new AbortController() };
         // A close already under way let go of every hold it found: one made after it is let go at once too.
-        if (this.#closing > 0) hold.why = "closing";
+        if (life.closing) hold.why = "closing";
         this.#promptHolds.add(hold);
         try {
           if (hold.why === undefined) await may.when(AbortSignal.any([signal, hold.release.signal]));
@@ -1391,7 +1401,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** The tool hooks: the pause and the lease first, then the plugins' `tool.before`; `tool.after` after the call. */
-  #toolHooks(): Partial<Record<"PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit", HookCallbackMatcher[]>> {
+  #toolHooks(life: IncarnationLife): Partial<Record<"PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit", HookCallbackMatcher[]>> {
     const pre: HookCallbackMatcher = {
       // A hook that breaks must never wave the call through.
       failClosed: true,
@@ -1439,7 +1449,7 @@ export class BotSessionDriver implements SessionDriver {
         return {};
       }],
     };
-    return { PreToolUse: [pre], PostToolUse: [post, after], PostToolUseFailure: [failed, after], UserPromptSubmit: [this.#promptHold()] };
+    return { PreToolUse: [pre], PostToolUse: [post, after], PostToolUseFailure: [failed, after], UserPromptSubmit: [this.#promptHold(life)] };
   }
 
   /** The plugins folder's names before each of this bot session's shell calls (the drop), by call. */
@@ -1538,6 +1548,8 @@ export class BotSessionDriver implements SessionDriver {
     this.#builtInstructions = bot.instructions;
     this.#instructionsHeldSaid = undefined;
     const base = embeddedSessionOptions(this.#d, { model: bot.model, ...(bot.effort === undefined ? {} : { effort: bot.effort }), cwd });
+    // This runtime's life as its hooks see it (`#promptHold`): marked closing when its close begins.
+    const life: IncarnationLife = { closing: false };
     const options: Options = {
       ...base,
       systemPrompt,
@@ -1551,7 +1563,7 @@ export class BotSessionDriver implements SessionDriver {
       canUseTool: this.#gatedCanUseTool(this.#d.canUseTool(ctx, origin)),
       // The driver's hooks first, the base's kept but never allowing, and the pause and the lease again last, behind any
       // hook the runtime ranks first (hook-merge.ts).
-      hooks: mergedHooks(base.hooks, this.#toolHooks(), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
+      hooks: mergedHooks(base.hooks, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
       permissionMode: "default",
       abortController: abort,
       includePartialMessages: true,
@@ -1593,7 +1605,7 @@ export class BotSessionDriver implements SessionDriver {
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
-    const inc: Incarnation = { query: q, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), ended: [], wakes: [] };
+    const inc: Incarnation = { query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     return inc;
@@ -1924,15 +1936,8 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   async #closeIncarnation(inc: Incarnation): Promise<void> {
-    this.#closing++;
-    try {
-      await this.#closeIncarnationNow(inc);
-    } finally {
-      this.#closing--;
-    }
-  }
-
-  async #closeIncarnationNow(inc: Incarnation): Promise<void> {
+    // First: from now on this runtime's turn starts are blocked at once (`#promptHold`), then every hold is let go.
+    inc.life.closing = true;
     this.#releasePromptHolds("closing");
     if (inc.taskWatch !== undefined) clearInterval(inc.taskWatch);
     inc.taskWatch = undefined;
