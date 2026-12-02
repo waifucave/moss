@@ -117,7 +117,10 @@ describe("sandboxSettingsOf", () => {
     // 16 KB before mq-17's audit; the run-later list grew by ~75 names (about 1.6 KB of denies), a fixed part like the others, never per session.
     // 20.2 KB once the person-env stack's names (the version managers' start files, NuGet's and Maven's secret places) met mq-18's and mq-20's:
     // still a fixed part, the same at any number of sessions (the three lines above and the profile comparison below are what hold that).
-    expect(JSON.stringify(fs).length).toBeLessThan(22_000);
+    // 25.1 KB on a Linux runner once lane XC's home/ denies cover every MOSS home on the account (its own, the two
+    // profiles' defaults, those recorded since boot): again a fixed part, as the next line shows.
+    expect(JSON.stringify(fs).length).toBe(JSON.stringify(sandboxSettingsOf(policyFor(BOT), MOSS, { list, plain }).filesystem!).length);
+    expect(JSON.stringify(fs).length).toBeLessThan(27_000);
     // And as a Seatbelt profile (what goes through sandbox-exec's argv, 1 MB at most): the same size as with 3 sessions.
     const small = buildMandatoryFloorProfile(floorOf(sandboxSettingsOf(policyFor(BOT), MOSS, { list, plain }).filesystem!)).length;
     const big = buildMandatoryFloorProfile(floorOf(fs)).length;

@@ -1,7 +1,8 @@
 // Lane XC: a bot's own file tools on `home/memory/` (the path its prompt names) and `home/<this computer>/`, through a
 // real turn on the embedded runtime with its scripted test model. Without the tree (the build before lane XC) the
-// runtime resolves `home/memory/…` against the bot's scratch folder: the Read finds nothing, and a Write lands in
-// `<scratch>/home/memory/`, never in the memory. With the tree the same calls reach the bot's memory folder.
+// runtime resolves `home/memory/…` against the bot's scratch folder: the Read finds nothing, and a Write is refused
+// (every profile denies writes to a scratch folder's `home/`, where live folders appear), never reaching the memory.
+// With the tree the same calls reach the bot's memory folder.
 import { afterAll, expect } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,13 +99,15 @@ describeWithEmbeddedRuntime("a bot's file tools on home/memory/ (lane XC)", (spa
     `CALL Write ${JSON.stringify({ file_path: "home/memory/people.md", content: "Ada runs the lab." })}`,
   ].join("\n");
 
-  darwinTest("before lane XC (no tree): the Read misses the memory and the Write lands in scratch", async () => {
+  darwinTest("before lane XC (no tree): the Read misses the memory and the Write is refused (scratch's home/ is never writable)", async () => {
     const { ctx, driver } = setup(false);
     try {
       const r = results(await driver.turn(user(calls), control()));
       expect(r.find((x) => x.name === "Read")?.content ?? "").not.toContain("who is who");
+      const write = r.find((x) => x.name === "Write");
+      expect(write?.isError, JSON.stringify(write)).toBe(true);
       expect(existsSync(join(ctx.paths.memory, "people.md"))).toBe(false);
-      expect(readFileSync(join(ctx.paths.scratch, "home", "memory", "people.md"), "utf8")).toBe("Ada runs the lab.");
+      expect(existsSync(join(ctx.paths.scratch, "home", "memory", "people.md"))).toBe(false);
     } finally {
       await driver.stop();
     }
