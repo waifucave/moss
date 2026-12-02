@@ -11,6 +11,9 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; mkdir -p "$work/home/Mini"
 token="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 say whoami "$(id -un) uid=$(id -u) selinux=$(getenforce 2>&1) context=$(id -Z 2>&1)"
 say launcherContext "$(ls -Z "$MM" 2>&1)"
+# Whether this image reaches the home through a link (Atomic images: /home -> var/home), for the runtime's pattern
+# denies and the launcher's link-free scratch path; read only.
+say homeLink "home=$(stat -c %F /home 2>&1) real=$(readlink -f /home 2>&1) mine=$HOME real=$(readlink -f "$HOME" 2>&1) tmp=$(readlink -f "$work" 2>&1)"
 printf '%s\n' "$token" | python3 "$HOLDER" "$work/s.sock" > "$work/holder.log" 2>&1 &
 h=$!
 for _ in $(seq 1 100); do [ -S "$work/s.sock" ] && break; sleep 0.05; done
