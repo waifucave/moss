@@ -2,12 +2,17 @@ name: local-ports-apparmor
 
 # Local ports on a person's STOCK Ubuntu 24.04 (packages/core/test/fence/local-ports.apparmor.test.ts): AppArmor's restriction on unprivileged user
 # namespaces left ON (its sysctl at the runner's default, asserted to read 1), and only what MOSS's deb installs for AppArmor loaded: the profile for
-# /usr/bin/bwrap, put there by the package's own script (packaging/linux/after-install.sh, the section between its markers, run as root). Runs only on a
-# push to the lane's own branch; in no gate, called by no other workflow. Every mount, namespace and profile is made on GitHub's disposable runner.
+# /usr/bin/bwrap, put there by the package's own script (packaging/linux/after-install.sh, the section between its markers, run as root). Runs on a
+# Runs on a push to an integration or lane branch that touches its paths, weekly, and by hand; in no gate, called by no other workflow. Every mount, namespace and profile is made on GitHub's disposable runner.
 on:
+  schedule:
+    - cron: "23 5 * * 1"   # weekly: Ubuntu's own AppArmor changes
+  workflow_dispatch:
   push:
-    branches: ["lane/lp-apparmor-row"]
-    paths: ["packages/core/test/fence/local-ports.apparmor.test.ts", "packages/core/src/fence/session-network.ts", "packaging/linux/**", ".github/workflows/local-ports-apparmor.yml"]
+    # The integration branches and any lane's branch: a push that touches the feature's code, its packaging, its runtime pin or a lockfile (a runtime pin moves in the
+    # lockfiles) runs it, as `deb mount` does for the launcher.
+    branches: ["main", "lane-int/**", "lane/**"]
+    paths: ["packages/core/test/fence/local-ports.apparmor.test.ts", "packages/core/src/fence/session-network.ts", "packages/core/src/runtime-sdk/versions.ts", "packaging/linux/**", "bun.lock", "pnpm-lock.yaml", ".github/workflows/local-ports-apparmor.yml"]
 
 permissions:
   contents: read

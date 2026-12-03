@@ -261,29 +261,32 @@ describe("a session's network namespace", () => {
     expect(killed).toEqual(["x"]);
     expect(f.log[0]).toContain("could not be read");
   });
-  test("a computer that can't give a session its namespace TELLS the person once per session, in one plain sentence with the reason: no bubblewrap, no nsenter, a holder that can't start; never where nothing was tried", async () => {
+  test("a computer that can't give a session its namespace TELLS the person ONCE PER ENGINE RUN per reason, in one plain sentence with the reason: 50 sessions, one notice; another reason, another notice; never one per session", async () => {
     const told: string[] = [];
     const tell = (s: string, text: string) => told.push(`${s}: ${text}`);
     const none = new SessionNetworks({ bwrap: undefined, nsenter: "/usr/bin/nsenter", tell });
-    await none.open("a"); await none.open("a"); await none.open("b");
-    expect(told.length).toBe(2);                         // once per session
-    expect(told[0]).toContain("a: Local ports are unavailable on this computer");
+    for (let i = 0; i < 50; i++) await none.open(`session-${i}`);
+    expect(told.length).toBe(1);                         // 50 sessions, one notice
+    expect(told[0]).toContain("session-0: Local ports are unavailable on this computer");
     expect(told[0]).toContain("bubblewrap isn't installed");
     const noNsenter = new SessionNetworks({ bwrap: "/usr/bin/bwrap", nsenter: undefined, tell });
     await noNsenter.open("c");
-    expect(told[2]).toContain("`nsenter` isn't installed");
+    expect(told.length).toBe(2);                         // a second, different reason: a second notice
+    expect(told[1]).toContain("`nsenter` isn't installed");
+    // A refused holder: the same refusal with other pids is the same reason, whichever the session.
     const f = fake({ fail: () => true });
+    let n = 0;
     const refusing = new SessionNetworks({ bwrap: "/usr/bin/bwrap", quarantine: () => true, nsenter: "/usr/bin/nsenter", readlink: "/usr/bin/readlink", sh: "/bin/sh", self: { pid: 100, netIno: 7 }, parentOf: (p) => f.parents.get(p), tell,
-      startHolder: (): HolderProcess => ({ pid: 4999, ready: async () => { throw new Error("the holder ended before it was ready: bwrap: setting up uid map: Permission denied"); }, kill: () => {} }) });
-    await refusing.open("d"); await refusing.open("d");
-    console.log(`[local-ports] the sentence a person is told when the holder can't be made: ${told[3]}`);
-    expect(told.length).toBe(4);
-    expect(told[3]).toContain("would not let MOSS make a private network space");
-    expect(told[3]).toContain("setting up uid map: Permission denied");
-    expect(told[3]).toContain("Every command still runs, in its own isolated network, as before.");
+      startHolder: (): HolderProcess => ({ pid: 4999, ready: async () => { throw new Error(`the holder ended before it was ready: bwrap: setting up uid map for pid ${++n}: Permission denied`); }, kill: () => {} }) });
+    for (let i = 0; i < 50; i++) await refusing.open(`other-${i}`);
+    console.log(`[local-ports] the sentence a person is told when the holder can't be made (50 sessions, once): ${told[2]}`);
+    expect(told.length).toBe(3);
+    expect(told[2]).toContain("would not let MOSS make a private network space");
+    expect(told[2]).toContain("setting up uid map for pid 1: Permission denied");
+    expect(told[2]).toContain("Every command still runs, in its own isolated network, as before.");
     const fine = fake();
     expect(await fine.nets.open("e")).toBeDefined();
-    expect(told.length).toBe(4);                         // a namespace that was made says nothing
+    expect(told.length).toBe(3);                         // a namespace that was made says nothing
   });
   test("descendantOf: the parent chain must reach the ancestor within four steps", () => {
     const parents = new Map([[10, 9], [9, 8], [8, 7], [7, 6], [6, 5], [5, 1]]);

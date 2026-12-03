@@ -13,8 +13,8 @@ on:
     - cron: "41 5 * * 2"
   workflow_dispatch:
   push:
-    branches: ["main", "lane-int/moss", "lane/fs2-mount-distros", "lane/lp-headless-keyring"]
-    paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/deb-mount.yml", "scripts/release/headless-keyring-check.sh", "packages/core/src/secrets/**", "packages/core/src/contracts/secret-store.ts"]
+    branches: ["main", "lane-int/moss", "lane/fs2-mount-distros"]
+    paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/deb-mount.yml", "scripts/release/headless-keyring-check.sh", "packages/core/src/secrets/**", "packages/core/src/contracts/secret-store.ts", "scripts/release/local-ports-label.sh", "packages/core/test/fence/local-ports.apparmor.test.ts", "packages/core/src/fence/session-network.ts", "packages/core/src/runtime-sdk/versions.ts", "bun.lock", "pnpm-lock.yaml"]
 
 permissions:
   contents: read
@@ -105,6 +105,26 @@ jobs:
         run: |
           sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus-user-session >/dev/null 2>&1 || true
           bash scripts/release/headless-keyring-check.sh /opt/moss/resources/daemon/moss-core
+      # Local ports on this stock Ubuntu with the deb installed: the engine's label is the one a `systemd --user` unit's process has (the app starts the engine through the OS,
+      # never as its child), and the local-ports row runs as such a process (scripts/release/local-ports-label.sh). Ubuntu 24.04 only: 26.04 has Ubuntu's own profile for bwrap.
+      - name: Local ports under the label the app's engine has
+        if: matrix.runner == 'ubuntu-24.04'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Dependencies for the local-ports row
+        if: matrix.runner == 'ubuntu-24.04'
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: The row, as the engine's unit would run it
+        if: matrix.runner == 'ubuntu-24.04'
+        run: bash scripts/release/local-ports-label.sh "$GITHUB_WORKSPACE"
+      - name: AppArmor's and the kernel's denial lines, if any
+        if: always() && matrix.runner == 'ubuntu-24.04'
+        run: |
+          echo "---- dmesg ----"; sudo dmesg 2>&1 | grep -iE 'apparmor="DENIED"' | tail -60 || true
+          echo "---- journal (kernel) ----"; sudo journalctl -k --no-pager 2>&1 | grep -iE 'apparmor="DENIED"' | tail -60 || true
 
   vm:
     name: linux · ${{ matrix.name }} VM · the deb installed, the launcher mounts

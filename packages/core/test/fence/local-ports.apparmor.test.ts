@@ -10,7 +10,7 @@
 // `.github/workflows/local-ports-apparmor.yml` sets after installing the profile; in the ordinary jobs it skips (platform-ci.json says so).
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launcherBwrapPath, runCommand, type RunCommandOptions } from "@waifucave/clover-agent-runtime/sandbox";
@@ -36,7 +36,7 @@ describe.skipIf(!on)("local ports on a stock Ubuntu 24.04 with only MOSS's own A
     note(`sysctl kernel.apparmor_restrict_unprivileged_userns = ${sysctl}; the engine's own label: ${label}; loaded profiles that name moss or bwrap: ${status.replace(/\n/g, " | ")}; agent runtime ${RUNTIME_VERSION}`);
     expect(sysctl).toBe("1");
     expect(status).toContain("moss-bwrap");
-    expect(label).toContain("unconfined");
+    expect(label).toContain("unconfined");   // the engine is started through the OS (a `systemd --user` unit), never as the app's child: it has no profile of the app's
   });
 
   test("2. which binary the entry covers: the unconfined engine's own unshare gets a user namespace WITHOUT capabilities (AppArmor moves it to `unprivileged_userns`); bubblewrap, under MOSS's entry, gets a full one", () => {
@@ -62,6 +62,11 @@ describe.skipIf(!on)("local ports on a stock Ubuntu 24.04 with only MOSS's own A
       note(`the stage joined: ${joined.exitCode === 0 && joinedOut.split("\n")[0] === net!.namespace ? "yes" : "NO"} (exit ${String(joined.exitCode)}: ${joinedOut.replace(/\n/g, " | ")})`);
       expect(joined.exitCode).toBe(0);
       expect(joinedOut.split("\n")[0]).toBe(net!.namespace);
+      // The labels AppArmor gave each piece (`/proc/<pid>/attr/current`): the engine (this process), the holder's shell (bubblewrap's child, under MOSS's entry), a shell the stage's
+      // `nsenter` ran (it keeps the label of the process that exec'd it), and, below, the command inside the runtime's bubblewrap.
+      const holderLabel = sh(`${launcherBwrapPath()} --die-with-parent --unshare-user --unshare-net --ro-bind / / --dev /dev --proc /proc -- /bin/sh -c 'cat /proc/self/attr/current'`).out;
+      const stageLabel = `${viaStage(["/bin/sh", "-c", "cat /proc/self/attr/current"]).stdout.toString().trim()}`;
+      note(`labels: the engine ${text("/proc/self/attr/current")} | the holder's shell ${holderLabel} | a shell run by the stage's nsenter ${stageLabel}`);
       // The runtime's own bubblewrap, as the engine runs a bot's command: the session's settings and its launcher.
       const work = join(base, "work"); mkdirSync(work, { recursive: true });
       const policy = { allowWrite: [work], denyWrite: [], denyRead: [], closedDoors: [], blockedAddresses: [], network: "none" } as never;
@@ -75,6 +80,18 @@ describe.skipIf(!on)("local ports on a stock Ubuntu 24.04 with only MOSS's own A
       // From agent runtime 0.0.105 the runtime itself tells bubblewrap the person's ids in a joined run: the command is the person's own, as it is in the nested shape below.
       if (runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN)) expect(out).toContain(`uid=${process.getuid!()} gid=${process.getgid!()}`);
       else note(`the person's own ids from the runtime itself need runtime ${LOCAL_PORTS_RUNTIME_MIN} (this one is ${RUNTIME_VERSION}): to re-run at the pin`);
+      // The pair a person's bot runs: a listener in one command, a client in the next, in the one session, under the settings the runtime received.
+      writeFileSync(join(work, "srv.py"), 'import socket\ns = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 38940)); s.listen(4)\nopen("up", "w").write("1")\nwhile True:\n    c, _ = s.accept(); c.sendall(b"pong\\n"); c.close()\n');
+      writeFileSync(join(work, "cli.py"), 'import socket, errno\ntry:\n    c = socket.create_connection(("127.0.0.1", 38940), timeout=3); print(c.makefile().readline().strip())\nexcept OSError as e:\n    print("ERR", str(errno.errorcode.get(e.errno, e.errno)))\n');
+      const ac = new AbortController();
+      const server = runCommand({ command: "python3 srv.py", cwd: work, env: { PATH: "/usr/bin:/bin", HOME: work, TMPDIR: work }, timeoutMs: 60_000, settings, writableRoots: [work], signal: ac.signal, onStdout: () => {}, onStderr: () => {} }).catch(() => undefined);
+      try {
+        const t0 = Date.now(); while (!existsSync(join(work, "up")) && Date.now() - t0 < 20_000) await Bun.sleep(50);
+        let reached = "";
+        await runCommand({ command: "python3 cli.py", cwd: work, env: { PATH: "/usr/bin:/bin", HOME: work, TMPDIR: work }, timeoutMs: 60_000, settings, writableRoots: [work], onStdout: (c) => { reached += c.toString("utf8"); }, onStderr: (c) => { reached += c.toString("utf8"); } });
+        note(`the pair (a listener in one command, a client in the next, one session): reached: ${reached.trim() === "pong" ? "yes" : "NO"} (${reached.trim()})`);
+        expect(reached.trim()).toBe("pong");
+      } finally { ac.abort(); await server; }
       // The 0.0.105 shape by hand: bubblewrap told the person's own ids, nested in the namespace the stage joined (the runtime does this itself from 0.0.105).
       const nested = viaStage([launcherBwrapPath()!, "--die-with-parent", "--unshare-user", "--uid", String(process.getuid!()), "--gid", String(process.getgid!()), "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", "/bin/sh", "-c", "echo uid=$(id -u) gid=$(id -g); grep '^CapEff' /proc/self/status | tr '\\t' ' '"]);
       const nestedOut = `${nested.stdout.toString()}${nested.stderr.toString()}`.trim();

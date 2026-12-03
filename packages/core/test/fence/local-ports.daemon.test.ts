@@ -1,6 +1,6 @@
 // The PRODUCTION wiring of local ports, end to end on Linux (the pin lane's finding: no row drove the daemon's own construction of the session's network namespace).
 //   1. The daemon boots (`startDaemon`, on a temp home, as `daemon-bot-turn-layout-boot` does) with the local-ports gate OPEN (agent runtime 0.0.105 or later; until the pin
-//      is that high, the version seam `setRuntimeVersionForTests` stands for it) and builds the sessions' namespaces (`localPorts`); with the gate CLOSED (below 0.0.105) it builds none.
+//      is that high, the version seam `setRuntimeVersionForTestsOnly` stands for it) and builds the sessions' namespaces (`localPorts`); with the gate CLOSED (below 0.0.105) it builds none.
 //   2. The namespaces the daemon builds come from `sessionNetworksFor`, the function it calls; given to the bot driver (the class the daemon's `botDriverFactory` makes) with the
 //      real embedded runtime and the settings `botSandboxSettings` draws, the runtime receives the launcher (or, gate closed, none). Two commands of one session (a listener,
 //      then a client) and one of another session run under the settings the runtime received, through the runtime's own sandbox:
@@ -23,7 +23,7 @@ import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { sessionNetworksFor } from "../../src/fence/session-network";
 import { BotSessionDriver, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
-import { LOCAL_PORTS_RUNTIME_MIN, NETWORK_NAMESPACE_RUNTIME_MIN, runtimeAtLeast, setRuntimeVersionForTests } from "../../src/runtime-sdk/versions";
+import { LOCAL_PORTS_RUNTIME_MIN, NETWORK_NAMESPACE_RUNTIME_MIN, runtimeAtLeast, setRuntimeVersionForTestsOnly } from "../../src/runtime-sdk/versions";
 import { setRunHomeSupportForTests } from "../../src/runtime-sdk/run-home-support";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 
@@ -32,7 +32,7 @@ const note = (line: string): void => console.log(`[local-ports] ${line}`);
 
 const temps: string[] = [];
 let daemon: RunningDaemon | undefined;
-afterEach(async () => { await daemon?.stop(); daemon = undefined; setRuntimeVersionForTests(undefined); setRunHomeSupportForTests(undefined); });
+afterEach(async () => { await daemon?.stop(); daemon = undefined; setRuntimeVersionForTestsOnly(undefined); setRunHomeSupportForTests(undefined); });
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
 const control = (): TurnControl => ({ origin: "user", signal: new AbortController().signal, onFold: () => () => {}, record: () => {} } as unknown as TurnControl);
@@ -64,11 +64,11 @@ describeWithEmbeddedRuntime("local ports through the daemon's own construction",
     setRunHomeSupportForTests(true);
     const parent = realpathSync(mkdtempSync(join(tmpdir(), "moss-lp-daemon-"))); temps.push(parent);
     const boot = (n: number) => startDaemon({ home: join(parent, `home-${n}`), secrets: new FileSecretStore(join(parent, `secrets-${n}`)), migration: { legacyHome: join(parent, "no-legacy-home"), homedirOverride: () => join(parent, "elsewhere") }, agentProvider: null });
-    setRuntimeVersionForTests(LOCAL_PORTS_RUNTIME_MIN);
+    setRuntimeVersionForTestsOnly(LOCAL_PORTS_RUNTIME_MIN);
     daemon = await boot(1);
     const open = daemon.localPorts;
     await daemon.stop(); daemon = undefined;
-    setRuntimeVersionForTests("0.0.104");
+    setRuntimeVersionForTestsOnly("0.0.104");
     daemon = await boot(2);
     const closed = daemon.localPorts;
     note(`the daemon booted with the gate OPEN (runtime ${LOCAL_PORTS_RUNTIME_MIN}) builds the sessions' namespaces: ${open}; with the gate CLOSED (runtime 0.0.104): ${closed}`);

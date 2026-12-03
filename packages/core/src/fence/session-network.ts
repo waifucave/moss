@@ -98,8 +98,9 @@ export interface SessionNetworksOptions {
   quarantine?: (fds: readonly number[]) => boolean;
   /** Tests: how many stopped namespaces' descriptor pairs stay reserved (default `QUARANTINE_PAIRS`). */
   quarantinePairs?: number;
-  /** Told once per session, in one plain sentence, when this computer can't give the session a shared namespace (the daemon puts it among the person's notices). Not told
-   *  where the feature is simply off (another system, an older runtime): that is no failure of this computer. */
+  /** Told ONCE PER ENGINE RUN per distinct reason (not per session: on a computer that can never make the holder every new conversation would re-raise it), in one plain sentence,
+   *  when this computer can't give a session a shared namespace (the daemon puts it among the person's notices). `session` is the first one that met the reason. Not told where the
+   *  feature is simply off (another system, an older runtime): that is no failure of this computer. */
   tell?: (session: string, sentence: string) => void;
   readyTimeoutMs?: number;
 }
@@ -218,6 +219,9 @@ async function realProbe(stage: string[], ns: { user: number; net: number }): Pr
  *  limit is 1024 or more); the oldest pair beyond it is really closed. An engine that ends frees them all. */
 export const QUARANTINE_PAIRS = 256;
 
+/** How many distinct reasons the person is told per engine run (a bound, so what is remembered never grows with sessions). */
+const MAX_TOLD = 16;
+
 /** The calls that take a number over, loaded ONCE and kept (the library handle is never closed: it is a handful of functions for the engine's life). Linux:
  *  `dup3(nul, fd, O_CLOEXEC)` (one call: the new descriptor is close-on-exec from the first instant). macOS has no `dup3`: `dup2`, then `fcntl(fd, F_SETFD,
  *  FD_CLOEXEC)`. A plain `dup2` would clear close-on-exec, and every child the engine starts (plugin hosts, MCP servers, holders, the runtime's commands) would
@@ -271,6 +275,7 @@ export class SessionNetworks {
   /** The network namespace inodes live sessions hold: a second session is never given one of them. */
   readonly #inodes = new Map<number, string>();
   #said = false;
+  /** The reasons the person was already told this engine run (normalized, at most `MAX_TOLD`): one notice per reason per run, never one per session. */
   readonly #told = new Set<string>();
   /** Descriptor numbers of namespaces that are gone, reserved (`/dev/null` on them) so nothing else is ever given a number a stale runtime may still name. */
   readonly #parked: (readonly number[])[] = [];
@@ -353,8 +358,10 @@ export class SessionNetworks {
     /** Local ports are unavailable for this session: said once in the log (`say`) and once to the person, with the reason in plain words. */
     const fail = (why: string, line: string): undefined => {
       say(line);
-      if (!this.#told.has(session)) {
-        this.#told.add(session);
+      // One notice per reason per run: the key is the reason with its numbers (pids, inodes) taken out, so the same refusal is the same reason; the set is bounded.
+      const key = why.replace(/\d+/g, "#").slice(0, 160);
+      if (!this.#told.has(key) && this.#told.size < MAX_TOLD) {
+        this.#told.add(key);
         try { this.#o.tell?.(session, `Local ports are unavailable on this computer: a server or helper that a bot or a coding session starts in one command can't be reached by its next command here (${why}). Every command still runs, in its own isolated network, as before.`); } catch { /* telling never fails the open */ }
       }
       return undefined;

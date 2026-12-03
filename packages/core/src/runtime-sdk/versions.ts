@@ -1,5 +1,8 @@
 import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
+/** The test-build define (scripts/build-daemon.ts): `false` in a release build, a label in a test build, undeclared from source. */
+declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
+
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
 export const REQUIRED_WINTER_AGENT_SDK = "0.0.107";
@@ -20,8 +23,12 @@ export function localPortsGate(os: string, runtimeVersion: string): boolean {
 }
 
 let runtimeVersionSeam: string | undefined;
-/** Tests: the agent runtime version the gate reads (undefined: the linked runtime's own). */
-export function setRuntimeVersionForTests(version: string | undefined): void { runtimeVersionSeam = version; }
+/** TEST ONLY: the agent runtime version the gate reads (undefined: the linked runtime's own). A release build has no such door: it throws there (the same guard as the driver's
+ *  `treeHooksForTest`, `__MOSS_TEST_BUILD__` defined false by `scripts/build-daemon.ts`). */
+export function setRuntimeVersionForTestsOnly(version: string | undefined): void {
+  if (typeof __MOSS_TEST_BUILD__ !== "undefined" && __MOSS_TEST_BUILD__ === false) throw new Error("setRuntimeVersionForTestsOnly isn't in a release build");
+  runtimeVersionSeam = version;
+}
 /** The agent runtime version the local-ports gate reads: the test seam, or the linked runtime's. */
 export function runtimeVersionForGate(linked: string): string { return runtimeVersionSeam ?? linked; }
 /** Whether `version` (`x.y.z`) is `min` or later; an unreadable version is not. */
