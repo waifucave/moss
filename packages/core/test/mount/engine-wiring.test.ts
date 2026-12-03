@@ -11,7 +11,7 @@ import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floo
 import { setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { mountSupportHere, mountWiring, type MountWiringOptions } from "../../src/mount/engine-wiring";
 import { setEntryRecords } from "../../src/mount/entry-records";
-import { ensureEntryHome } from "../../src/mount/scratch-entry";
+import { makeEntryHome } from "../helpers/entry-home";
 import { MountError } from "../../src/mount/link";
 import type { ToolExecutor } from "../../src/tree/service";
 import { answersFor, makePhone } from "../tree/answer-support";
@@ -156,7 +156,7 @@ describe("the engine's mount pieces, wired", () => {
     const moss = realpathSync(mkdtempSync(join(tmpdir(), "wiring-entries-")));
     try {
       const made: string[] = [];
-      const makeEntry = (id: string) => { const d = join(moss, "scratch", "_", id); mkdirSync(d, { recursive: true }); ensureEntryHome(d); made.push(id); };
+      const makeEntry = (id: string) => { const d = join(moss, "scratch", "_", id); mkdirSync(d, { recursive: true }); makeEntryHome(d); made.push(id); };
       const sessions = ["s_aaaaaaaaaaaa"];
       makeEntry("s_aaaaaaaaaaaa");
       setEntryRecords({ bots: () => [], sessions: () => sessions }, { draw: true });

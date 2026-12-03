@@ -13,6 +13,7 @@ import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
 import { botPaths } from "../../src/bots/paths";
 import { ensureEntryHome } from "../../src/mount/scratch-entry";
+import { makeEntryHome } from "../helpers/entry-home";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { createEmbeddedSessionHost, embeddedVersionCheck, EMBEDDED_SHUTDOWN_BUDGET_MS } from "../../src/runtime-sdk/embedded";
@@ -40,12 +41,14 @@ test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw
   // makes entries, with their `home/` (`ensureEntryHome`), so the deny on it always has the folder it names.
   const early = join(mossHome, "scratch", "_", "s_early");
   mkdirSync(early, { recursive: true });
-  expect(ensureEntryHome(early)).toBe("made");
+  expect(ensureEntryHome(early)).toBe(process.platform === "linux" ? "made" : "skipped");
+  makeEntryHome(early); // the engine makes it on Linux alone; the row needs the folder on every system
   writeFileSync(join(early, "theirs.txt"), "theirs\n");
   const other = join(mossHome, "scratch", "zed");
   mkdirSync(other, { recursive: true });
-  expect(ensureEntryHome(other)).toBe("made");
-  expect(ensureEntryHome(other)).toBe("present");
+  expect(ensureEntryHome(other)).toBe(process.platform === "linux" ? "made" : "skipped");
+  makeEntryHome(other);
+  expect(ensureEntryHome(other)).toBe(process.platform === "linux" ? "present" : "skipped");
   const paths = botPaths(mossHome, "luna");
   mkdirSync(paths.scratch, { recursive: true });
   const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["luna", "zed"] });

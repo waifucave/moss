@@ -5,7 +5,7 @@ import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
-import { backfillEntryHomes, setEntryRecords } from "./mount/entry-records";
+import { backfillEntryHomes, RECORDED_ENTRIES_MAX, setEntryRecords } from "./mount/entry-records";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
 import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
@@ -2091,7 +2091,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // from it; everywhere it also serves the start's backfill of the `home/` a recorded entry lacks.
   setEntryRecords({
     bots: () => daemonParts?.bots?.bots?.list().map((b) => b.id) ?? [],
-    sessions: () => daemonParts?.bots?.host?.list().filter((v) => v.bot === undefined).map((v) => v.id) ?? [],
+    sessions: () => daemonParts?.bots?.host?.botlessIds(RECORDED_ENTRIES_MAX) ?? [],
   }, { draw: mountSwitchOn(hostOs()) });
   onEmbeddedHost(embeddedSessions);
   // The version lock, said ONCE at boot: every embedded session re-checks it at `spawnHookFor` and

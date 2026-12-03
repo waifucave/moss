@@ -701,6 +701,15 @@ export class DurableSessionHost implements SessionHost {
     return this.#viewOf(s);
   }
 
+  /** The ids of the sessions with no bot, the newest started first, at most `max`: what the engine's records of scratch entries read
+   *  (`mount/entry-records.ts`). No views are built (a restored host holds every session ever made, tens of thousands of side threads). */
+  botlessIds(max: number): string[] {
+    const all: { id: string; at: number }[] = [];
+    for (const s of this.#sessions.values()) if (s.meta.bot === undefined) all.push({ id: s.meta.id, at: s.meta.startedAt });
+    if (all.length > max) all.sort((a, b) => b.at - a.at).length = max;
+    return all.map((x) => x.id);
+  }
+
   list(filter: { bot?: string; kind?: SessionKind; parent?: string } = {}): SessionView[] {
     return [...this.#sessions.values()]
       .filter((s) => (filter.bot === undefined || s.meta.bot === filter.bot) && (filter.kind === undefined || s.meta.kind === filter.kind) && (filter.parent === undefined || s.meta.parent === filter.parent))

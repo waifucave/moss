@@ -9,8 +9,8 @@ import { mountHomeDenies, mountHomePatterns, setOtherMossHomes } from "../../src
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botPaths } from "../../src/bots/paths";
 import { commandSandboxFor, withEntryHomes, type CommandSandboxDeps } from "../../src/mount/command-sandbox";
-import { backfillEntryHomes, recordedHomeLiterals, recordedMemoryFolders, setEntryRecords } from "../../src/mount/entry-records";
-import { ensureEntryHome } from "../../src/mount/scratch-entry";
+import { RECORDED_ENTRIES_MAX, recordedNames, backfillEntryHomes, recordedHomeLiterals, recordedMemoryFolders, setEntryRecords } from "../../src/mount/entry-records";
+import { makeEntryHome } from "../helpers/entry-home";
 
 const temps: string[] = [];
 afterEach(() => { setEntryRecords(undefined); setOtherMossHomes([]); for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -22,10 +22,10 @@ function world() {
   const root = tmp();
   const userHome = join(root, "person"), mossHome = join(root, "moss");
   mkdirSync(userHome, { recursive: true });
-  for (const b of ["luna", "zed"]) { const p = botPaths(mossHome, b); mkdirSync(p.scratch, { recursive: true }); mkdirSync(p.memory, { recursive: true }); ensureEntryHome(p.scratch); }
+  for (const b of ["luna", "zed"]) { const p = botPaths(mossHome, b); mkdirSync(p.scratch, { recursive: true }); mkdirSync(p.memory, { recursive: true }); makeEntryHome(p.scratch); }
   const s1 = join(mossHome, "scratch", "_", "s_one");
   mkdirSync(s1, { recursive: true });
-  ensureEntryHome(s1);
+  makeEntryHome(s1);
   const bots = ["luna", "zed"], sessions = ["s_one"];
   setEntryRecords({ bots: () => bots, sessions: () => sessions }, { draw: true });
   return { root, userHome, mossHome, bots, sessions };
@@ -58,12 +58,27 @@ describe.skipIf(!POSIX)("the engine's records of scratch entries", () => {
     const real = join(w.root, "elsewhere"); mkdirSync(real);
     symlinkSync(real, join(w.mossHome, "scratch", "_", "s_link")); w.sessions.push("s_link");
     writeFileSync(join(w.mossHome, "scratch", "luna", "home", "keep"), "x");
-    expect(backfillEntryHomes(w.mossHome)).toBe(1);
-    expect(lstatSync(join(old, "home")).mode & 0o777).toBe(0o700);
+    // Made on Linux alone (the engine's maker is handle-based there and makes nothing elsewhere).
+    expect(backfillEntryHomes(w.mossHome)).toBe(process.platform === "linux" ? 1 : 0);
+    if (process.platform === "linux") expect(lstatSync(join(old, "home")).mode & 0o777).toBe(0o700);
+    else expect(existsSync(join(old, "home"))).toBe(false);
     expect(existsSync(join(squat, "home"))).toBe(false);
     expect(existsSync(join(real, "home"))).toBe(false);
     expect(existsSync(join(w.mossHome, "scratch", "luna", "home", "keep"))).toBe(true);
     expect(backfillEntryHomes(w.mossHome)).toBe(0);
+  });
+  test("the records are bounded: past the most the engine holds, the newest (the provider's first) are kept, and the cost of a draw stays small", () => {
+    const w = world();
+    const many = Array.from({ length: RECORDED_ENTRIES_MAX + 300 }, (_, i) => `s_${String(i).padStart(6, "0")}`);
+    setEntryRecords({ bots: () => w.bots, sessions: () => many }, { draw: true });
+    expect(recordedNames().sessions.length).toBe(RECORDED_ENTRIES_MAX);
+    expect(recordedNames().sessions[0]).toBe("s_000000");
+    expect(recordedNames().sessions).not.toContain(many[RECORDED_ENTRIES_MAX]!);
+    for (const id of many.slice(0, 5)) makeEntryHome(join(w.mossHome, "scratch", "_", id));
+    const t0 = performance.now();
+    const literals = recordedHomeLiterals(w.mossHome);
+    console.log(`entry-records: ${many.length} sessions recorded, ${recordedNames().sessions.length} read; ${literals.length} literal(s) drawn in ${(performance.now() - t0).toFixed(1)} ms`);
+    expect(literals.length).toBeLessThanOrEqual(RECORDED_ENTRIES_MAX + 2 + 1);
   });
   test("Linux with the records drawn: this home's denies are the literals (the other homes keep their patterns); not drawn, the patterns as before", () => {
     const w = world();
@@ -130,7 +145,7 @@ describe.skipIf(!POSIX)("the engine's records of scratch entries", () => {
     const first = await c.sandboxFor({ command: "true", cwd: w.mossHome, background: false, attempt: 0, toolUseId: "t1" });
     expect(((first.filesystem as { denyWrite?: string[] }).denyWrite ?? []).includes(join(late, "home"))).toBe(false);
     // The engine makes a new bot's entry (with its home/) and records it; the draw above is not redone.
-    mkdirSync(late, { recursive: true }); ensureEntryHome(late); w.bots.push("late");
+    mkdirSync(late, { recursive: true }); makeEntryHome(late); w.bots.push("late");
     const second = await c.sandboxFor({ command: "true", cwd: w.mossHome, background: false, attempt: 0, toolUseId: "t2" });
     expect((second.filesystem as { denyWrite?: string[] }).denyWrite).toContain(join(late, "home"));
     expect((second as { allowUnsandboxedCommands?: boolean }).allowUnsandboxedCommands).toBe(false);

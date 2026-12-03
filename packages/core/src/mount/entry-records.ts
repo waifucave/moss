@@ -40,12 +40,18 @@ function safe<T>(make: () => T): T | undefined {
   try { return make(); } catch { return undefined; }
 }
 
-/** Every recorded bot's scratch segment, and every recorded botless session's `_` entry name. */
+/** The most entries of each kind whose `home/` is held by a literal in every command's answer: the records' first this many (the
+ *  providers give the newest sessions first). A session older than that has no literal drawn: its entry is no live work, and its
+ *  `home/` is looked at again when it is newest again (a session resumed is the newest). The cost of a command's answer is bounded by it:
+ *  at most two `lstat` per entry (about 1.6 ms for 512 entries) and at most this many denies per kind. */
+export const RECORDED_ENTRIES_MAX = 512;
+
+/** Every recorded bot's scratch segment, and every recorded botless session's `_` entry name, each kind at most `RECORDED_ENTRIES_MAX`. */
 export function recordedNames(): { bots: string[]; sessions: string[] } {
   if (records === undefined) return { bots: [], sessions: [] };
   const bots = new Set<string>(), sessions = new Set<string>();
-  for (const b of safe(() => records!.bots()) ?? []) { const s = safe(() => botSegment(b)); if (s !== undefined) bots.add(s); }
-  for (const x of safe(() => records!.sessions()) ?? []) { const s = safe(() => sessionFileStem(x)); if (s !== undefined) sessions.add(s); }
+  for (const b of safe(() => records!.bots()) ?? []) { if (bots.size >= RECORDED_ENTRIES_MAX) break; const s = safe(() => botSegment(b)); if (s !== undefined) bots.add(s); }
+  for (const x of safe(() => records!.sessions()) ?? []) { if (sessions.size >= RECORDED_ENTRIES_MAX) break; const s = safe(() => sessionFileStem(x)); if (s !== undefined) sessions.add(s); }
   return { bots: [...bots], sessions: [...sessions] };
 }
 
@@ -60,9 +66,10 @@ export function recordedEntries(mossHome: string): string[] {
   return [...n.bots.map((b) => posix.join(mossHome, "scratch", b)), ...n.sessions.map((s) => posix.join(mossHome, "scratch", "_", s))];
 }
 
-/** Each recorded entry's `home/` that is there as a plain folder, as a literal path. */
+/** Each recorded entry's `home/` that is there as a plain folder, as a literal path: only where the entry itself is a plain folder too (an
+ *  entry that is a link is drawn as nothing, whatever lies behind it). */
 export function recordedHomeLiterals(mossHome: string, folder: (p: string) => boolean = isPlainFolder): string[] {
-  return recordedEntries(mossHome).map((e) => posix.join(e, "home")).filter(folder);
+  return recordedEntries(mossHome).filter(folder).map((e) => posix.join(e, "home")).filter(folder);
 }
 
 /** Each recorded bot's `bots/<bot>/memory` that is there as a plain folder. */
