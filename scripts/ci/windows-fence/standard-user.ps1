@@ -149,7 +149,7 @@ $e2eRowsA = @(
   "echo automatic-level=%ERRORLEVEL%",
   # Lane PW: the folder of the sessions without a bot (`scratch\_`) is written only by its own session; a bot's commands read there and write nowhere in it (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-store-scratch.e2e.test.ts",
-  "echo store-scratch=%ERRORLEVEL%"
+  "echo store-scratch=%ERRORLEVEL%",
   # Lane PW3: the person's Read deny rules in the shells of bots, their children, a routine and another computer (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-bots-read-rules.e2e.test.ts",
   "echo bots-read-rules=%ERRORLEVEL%"
