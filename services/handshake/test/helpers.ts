@@ -176,8 +176,8 @@ interface SigningKeys {
 
 const signingKeys = JSON.parse(env.TEST_SIGNING_KEYS ?? "{}") as SigningKeys;
 
-export async function accountToken(options: { account: string; device: string; key?: keyof SigningKeys; aud?: string; exp?: number; erase?: boolean }): Promise<string> {
-  const now = Math.floor(Date.now() / 1000);
+export async function accountToken(options: { account: string; device: string; key?: keyof SigningKeys; aud?: string; exp?: number; iat?: number; erase?: boolean }): Promise<string> {
+  const now = options.iat ?? Math.floor(Date.now() / 1000);
   const which = options.key ?? "es256";
   const jwk = signingKeys[which];
   const alg = which === "es256" ? "ES256" : "EdDSA";

@@ -180,9 +180,10 @@ describe("the account service's keys by URL", () => {
   });
 
   test("refuse a token that lives longer than the account service mints, plus skew", async () => {
+    // The token's own issue time is this `now` (a second that turns between this line and the token being made would otherwise make a 361 s lifetime read as 360).
     const now = Math.floor(Date.now() / 1000);
     const config = { ACCOUNT_ISSUER: env.ACCOUNT_ISSUER, ACCOUNT_JWKS: env.ACCOUNT_JWKS };
-    expect(await verifyAccountTokenFrom(await accountToken({ account: "a", device: "d", exp: now + 360 }), config, "handshake.waifucave.com")).not.toBeNull();
-    expect(await verifyAccountTokenFrom(await accountToken({ account: "a", device: "d", exp: now + 361 }), config, "handshake.waifucave.com")).toBeNull();
+    expect(await verifyAccountTokenFrom(await accountToken({ account: "a", device: "d", iat: now, exp: now + 360 }), config, "handshake.waifucave.com")).not.toBeNull();
+    expect(await verifyAccountTokenFrom(await accountToken({ account: "a", device: "d", iat: now, exp: now + 361 }), config, "handshake.waifucave.com")).toBeNull();
   });
 });
