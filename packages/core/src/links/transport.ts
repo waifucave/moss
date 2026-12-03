@@ -305,6 +305,11 @@ export class MossLinkTransport implements LinkTransport {
     return this.#streamHandlers.get(label);
   }
 
+  /** @internal When this device's record of `peer` was made (a new pairing makes a new record), undefined when there is none. */
+  pairingOf(peer: string): number | undefined {
+    return this.#o.registry.get(peer)?.addedAt;
+  }
+
   /** @internal */
   link(peer: string): PeerLink {
     return this.#link(peer);
@@ -395,8 +400,15 @@ class PeerLink implements Link {
   #lastView = "";
   wanted = false;
   revoked = false;
-  /** The peer told this device it was revoked there: nothing is dialled again, and calls answer so. */
-  revokedByPeer = false;
+  /** The pairing the peer's "revoked" was about: the `addedAt` of its record here when it said so. */
+  #revokedMark: number | undefined;
+  /** The peer told this device it was revoked there: nothing is dialled again, and calls answer so. It holds for THAT pairing only: a record of the peer made later (this device was paired with it again, by the
+   *  local registry's own add, which needs the pairing's proof) is a new pairing, and the old "revoked" says nothing about it. Nothing the peer sends can change this: only the local registry's record does. */
+  get revokedByPeer(): boolean {
+    if (this.#revokedMark === undefined) return false;
+    if ((this.#t.pairingOf(this.peer) ?? -1) !== this.#revokedMark) { this.#revokedMark = undefined; return false; }
+    return true;
+  }
   /** The highest connection sequence number seen or proposed with this peer. */
   lastSeq = 0;
 
@@ -571,7 +583,7 @@ class PeerLink implements Link {
 
   /** The peer said this device is revoked there (its door, or its close): stop wanting the link. */
   peerRevoked(): void {
-    this.revokedByPeer = true;
+    this.#revokedMark = this.#t.pairingOf(this.peer) ?? -1;
     this.wanted = false;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);

@@ -22,6 +22,27 @@ async function told() {
   return { a, b, link };
 }
 
+describe("a pairing made again clears what the peer's revocation of the old one said", () => {
+  test("revoked there, paired again here (a newer record of the peer): a connection from it makes the link wanted and b dials it again", async () => {
+    const { a, b, link } = await told();
+    // The old pairing: still marked, whatever the peer sends.
+    await a.transport.connect(b.id).catch(() => undefined);
+    await Bun.sleep(100);
+    expect(link.wanted).toBe(false);
+    // A new pairing: this device's record of the peer is a later one (the local registry's own add made it).
+    const get = b.registry.get.bind(b.registry);
+    b.registry.get = (id: string) => { const d = get(id); return d !== undefined && id === a.id ? { ...d, addedAt: d.addedAt + 1 } : d; };
+    await a.transport.connect(b.id).catch(() => undefined);
+    a.transport.networkChanged();
+    for (let i = 0; i < 50 && !link.wanted; i++) await Bun.sleep(20);
+    expect(link.wanted).toBe(true);
+    // And b itself dials it again (the old mark made `connect` refuse; the new pairing does not).
+    const again = await b.transport.connect(a.id);
+    expect(again.peer).toBe(a.id);
+    expect(link.wanted).toBe(true);
+  });
+});
+
 describe("a link the peer revoked stays not wanted", () => {
   test("a connection from the peer that was already on its way in does not make it wanted again", async () => {
     const { a, b, link } = await told();
