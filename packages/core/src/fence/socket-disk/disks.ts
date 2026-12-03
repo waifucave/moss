@@ -175,7 +175,7 @@ export class SocketDisks {
       attempts++;
       try {
         const attaching = this.#d.ops.attach(paths.image, paths.mountPoint);
-        await this.#within(attaching, left(), "attaching the disk", { bot, after: async () => { await this.#d.ops.detach(paths.mountPoint, true).catch(() => undefined); this.#log(`${bot}: a disk attached after the time limit was detached`); } });
+        await this.#within(attaching, left(), "attaching the disk", { bot, after: async () => { await this.#detach(paths.mountPoint, true); this.#log(`${bot}: a disk attached after the time limit was detached`); } });
         break;
       } catch (err) {
         const transient = err instanceof DiskError ? err.transient : false;
@@ -186,10 +186,10 @@ export class SocketDisks {
     }
     const attachMs = this.#now() - t1;
     // After the attach: the mount point is a volume of its own, and the disk table says it is OUR image there (a swapped mount point would show another).
-    if (!this.#isRoot(paths.mountPoint)) { await this.#d.ops.detach(paths.mountPoint, true).catch(() => undefined); return refuse("the attached disk is not a volume of its own at the mount point"); }
+    if (!this.#isRoot(paths.mountPoint)) { await this.#detach(paths.mountPoint, true); return refuse("the attached disk is not a volume of its own at the mount point"); }
     // The check after an attach is given at least a third of the budget even when the attach used it up (a disk attached must be checked, and a table that does not answer detaches it again).
     const table = await this.#within(this.#d.ops.attached(), Math.max(left(), this.#budget / 3), "the disk table").catch(() => undefined);
-    if (table === undefined || !table.some((e) => same(e.image, paths.image) && same(e.mountPoint, paths.mountPoint))) { await this.#d.ops.detach(paths.mountPoint, true).catch(() => undefined); return refuse("the disk table does not show the bot's image at its mount point"); }
+    if (table === undefined || !table.some((e) => same(e.image, paths.image) && same(e.mountPoint, paths.mountPoint))) { await this.#detach(paths.mountPoint, true); return refuse("the disk table does not show the bot's image at its mount point"); }
     try { chmodSync(paths.mountPoint, 0o700); } catch { /* owners are enforced by the attach */ }
     this.#state.set(bot, { alias: paths.alias, root: paths.mountPoint, uses: stale?.uses ?? new Set(), told: false });
     const m: Measure = { bot, created: !had, createMs, attachMs, attempts, totalMs: this.#now() - start };
@@ -301,10 +301,16 @@ export class SocketDisks {
     if (![...this.#state.values()].some((s) => s.uses.size > 0)) this.#stopWatchTimer();
   }
 
-  /** Detaches the disk at `mountPoint`; whether it is gone (no longer a volume of its own) after the call. */
+  /** Detaches the disk at `mountPoint` and takes the empty mount point away; whether that is done. Seatbelt grants by PATH: a process that was given the root keeps its rights on the path, and once the disk is
+   *  gone the path is a plain folder on the home's own disk, where a socket of the person's could be moved in and connected to (measured on a runner). With the folder removed the process can neither make
+   *  it again nor use it. When the disk will not detach, or the folder will not go, the answer is false and the reason is logged: nothing treats the disk as gone. */
   async #detach(mountPoint: string, force: boolean): Promise<boolean> {
     await this.#d.ops.detach(mountPoint, force).catch(() => undefined);
-    return !this.#isRoot(mountPoint);
+    if (this.#isRoot(mountPoint)) return false;
+    try { rmdirSync(mountPoint); } catch (err) {
+      if (existsSync(mountPoint)) { this.#log(`the folder ${mountPoint} could not be removed after the detach (${err instanceof Error ? err.message : String(err)}): it is left, and refused for use`); return false; }
+    }
+    return true;
   }
 
   /** The bot is gone: its commands end, its disk is detached and its image, mount point and record deleted. When the disk will not detach (even forced) NOTHING is deleted, the image and the record
@@ -319,7 +325,6 @@ export class SocketDisks {
     const image = rec?.image ?? join(disksFolder(this.#d.home), `${alias}.sparseimage`);
     const mountPoint = rec?.mountPoint ?? join(socketsFolder(this.#d.home), alias);
     if (!(await this.#detach(mountPoint, true))) { this.#log(`${bot}: the disk is still attached at ${mountPoint} after a forced detach, so its image and record were kept (the next start's clean-up detaches it)`); return false; }
-    try { rmdirSync(mountPoint); } catch { /* not there */ }
     try { rmSync(image, { force: true }); } catch { /* not there */ }
     if (rec !== undefined) { delete records[alias]; this.#write(records); }
     this.#log(`${bot}: removed`);
@@ -379,7 +384,7 @@ export class SocketDisks {
   /** The engine stops: every disk detached (the images stay for the next start). */
   async shutdown(): Promise<void> {
     this.#stopWatchTimer();
-    for (const [bot, st] of [...this.#state]) { for (const u of [...st.uses]) { try { u.stop(); } catch { /* best effort */ } } await this.#d.ops.detach(st.root, false).catch(() => this.#d.ops.detach(st.root, true).catch(() => undefined)); this.#state.delete(bot); }
+    for (const [bot, st] of [...this.#state]) { for (const u of [...st.uses]) { try { u.stop(); } catch { /* best effort */ } } if (!(await this.#detach(st.root, false))) await this.#detach(st.root, true); this.#state.delete(bot); }
   }
 
   /** The disks held now (tests, the log). */

@@ -27,6 +27,8 @@ class FakeOps implements DiskOps {
   attachHangs = false;
   attachDelayMs = 0;
   detachFails = false;
+  /** A file a detach leaves in the folder (the folder then cannot be removed). */
+  leaveFile = false;
   attachedHangs = false;
   async guiSession() { return this.gui; }
   async create(image: string) { this.calls.push("create"); writeFileSync(image, "img"); }
@@ -38,7 +40,7 @@ class FakeOps implements DiskOps {
     if (f !== undefined) throw f;
     this.mounts.set(mountPoint, image);
   }
-  async detach(mountPoint: string) { this.calls.push("detach"); if (this.detachFails) throw new DiskError("hdiutil: Resource busy", false); this.mounts.delete(mountPoint); }
+  async detach(mountPoint: string) { this.calls.push("detach"); if (this.detachFails) throw new DiskError("hdiutil: Resource busy", false); this.mounts.delete(mountPoint); if (this.leaveFile) writeFileSync(join(mountPoint, "left"), "x"); }
   async attached() { if (this.attachedHangs) return new Promise<{ image: string; mountPoint: string }[]>(() => undefined); return [...this.mounts].map(([mountPoint, image]) => ({ image, mountPoint })); }
 }
 const make = (home: string, ops: FakeOps, extra: Partial<ConstructorParameters<typeof SocketDisks>[0]> = {}) => new SocketDisks({ home, ops, isVolumeRoot: (p) => ops.mounts.has(p), sleep: async () => undefined, mountPointMax: 400, uid: process.getuid?.(), ...extra });
@@ -474,5 +476,40 @@ describe("one disk is one bot's: the image is the recorded file, a late call lea
     expect(await reaping).toEqual(["luna"]);
     expect(opened.ok).toBe(true);
     expect(order).toEqual(["detach", "attach"]);
+  });
+});
+
+describe("the mount point goes with the disk: a process that kept the path cannot use it", () => {
+  test("every way a disk is detached (a bot's removal, the engine's stop, the reap at start, the reset) leaves no folder at the mount point", async () => {
+    const home = tmpHome(); const ops = new FakeOps();
+    const mp = (b: string) => join(home, "sockets", b);
+    const d = make(home, ops);
+    for (const b of ["a1", "a2", "a3", "a4"]) await d.ensure(b);
+    expect(existsSync(mp("a1"))).toBe(true);
+    await d.remove("a1");
+    expect(existsSync(mp("a1"))).toBe(false);
+    await d.shutdown();
+    expect(existsSync(mp("a2"))).toBe(false);
+    // a crash: the disks of a new engine's predecessor are still attached
+    const e = make(home, ops);
+    for (const b of ["b1", "b2"]) await e.ensure(b);
+    const next = make(home, ops);
+    expect((await next.reapOrphans()).sort()).toEqual(["b1", "b2"]);
+    expect(existsSync(mp("b1"))).toBe(false);
+    expect(existsSync(mp("b2"))).toBe(false);
+    await next.ensure("b1"); // the path is made again by the engine itself for the next attach
+    expect(existsSync(mp("b1"))).toBe(true);
+    await next.removeAll();
+    expect(existsSync(join(home, "sockets"))).toBe(false);
+  });
+  test("a folder that cannot be removed after the detach is left and said so: nothing treats the disk as gone, and its image and record stay", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const lines: string[] = [];
+    const d = make(home, ops, { log: (l) => lines.push(l) });
+    await d.ensure("luna");
+    ops.leaveFile = true; // the detach leaves something in the folder
+    expect(await d.remove("luna")).toBe(false);
+    expect(lines.join("\n")).toContain("could not be removed");
+    expect(existsSync(join(home, "socket-disks", "luna.sparseimage"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(home, "socket-disks", "records.json"), "utf8")).disks.luna).toBeDefined();
   });
 });

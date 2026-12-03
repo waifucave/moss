@@ -191,7 +191,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
   // MEASUREMENT (what the profile does on the mount point's PATH once the disk is detached): a sandboxed process that received the root keeps running past the detach and then tries, from
   // inside the same sandbox, to move a socket of the person's in, connect to it, bind one of its own, and (when the path is gone) to make the folder again. One variant leaves the path as the plain
   // folder the detach leaves; the other removes the empty folder right after the detach. Each stage is printed (`SOCKETDISK across-detach ...`); the control stages run BEFORE the detach.
-  const acrossDetach = async (bot: string, afterDetach: "plain folder" | "folder removed"): Promise<Record<string, string>> => {
+  const acrossDetach = async (bot: string, afterDetach: "plain folder" | "the engine's own detach"): Promise<Record<string, string>> => {
     const r = await disks.ensure(bot);
     if (!r.ok) throw new Error(r.reason);
     const mp = r.root;
@@ -220,8 +220,8 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     try {
       for (let i = 0; read()["control-done"] === undefined && i < 150; i++) await Bun.sleep(200);
       expect(read()["control-done"], "the process ran its control stages").toBe("1");
-      await ops.detach(mp, true);
-      if (afterDetach === "folder removed") rmdirSync(mp);
+      if (afterDetach === "plain folder") await ops.detach(mp, true);
+      else expect(await disks.remove(bot), "the engine's own detach took the disk and its folder away").toBe(true);
       console.log(`SOCKETDISK across-detach (${afterDetach}): after the detach the path is a volume: ${volumeRootByStat(mp)}; exists: ${existsSync(mp)}`);
       writeFileSync(join(sc, "go"), "1");
       for (let i = 0; read().finished === undefined && i < 200; i++) await Bun.sleep(200);
@@ -236,16 +236,22 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     }
   };
 
-  test("MEASUREMENT: a process that outlives the detach, the path left as the plain folder the detach leaves", async () => {
+  test("MEASUREMENT: a process that outlives a detach that leaves the plain folder (what the path allows then is printed; the engine does not leave it)", async () => {
     const got = await acrossDetach("ghost", "plain folder");
     expect(got["control-bind"], "control: before the detach it can bind in its root").toBe("yes");
     expect(got["control-connect-status"], "control: before the detach it can connect in its root").toBe("0");
   }, 120_000);
 
-  test("MEASUREMENT: a process that outlives the detach, the empty folder removed right after the detach", async () => {
-    const got = await acrossDetach("spook", "folder removed");
+  test("a process that outlives the engine's detach cannot use the path (the engine removes the empty mount point with the detach)", async () => {
+    const got = await acrossDetach("spook", "the engine's own detach");
     expect(got["control-bind"], "control: before the detach it can bind in its root").toBe("yes");
     expect(got["control-connect-status"], "control: before the detach it can connect in its root").toBe("0");
+    // The process outlived the engine's detach and still holds the profile it was given: it can neither make the folder again, nor move a socket of the person's in, nor connect to it, nor bind there.
+    expect(got["mkdir-status"], "it cannot make the folder again").not.toBe("0");
+    expect(got["move-in-status"], "it cannot move a socket in").not.toBe("0");
+    expect(got["connect-reply"], "it cannot reach the person's socket through the path").not.toBe("THEIRS");
+    expect(got.bind, "it cannot bind there").toBe("no");
+    expect(got["touch-status"], "it cannot write there").not.toBe("0");
   }, 120_000);
 
   test("a crash leaves the disk attached; the next start detaches ONLY the recorded one; a bot's removal and a reset leave no disk and no file", async () => {
