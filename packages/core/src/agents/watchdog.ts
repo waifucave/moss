@@ -91,7 +91,10 @@ export class StallWatchdog {
     const live = commands.filter((c) => wall - c.startedAtWall < this.#commandMax);
     if (live.length === 0) return true;
     const since = Math.min(...live.map((c) => c.startedAtWall));
-    const rows = await this.#table().catch(() => []);
+    // A table that could not be read (`ps` refused to start on a loaded machine) says nothing about the command: the session is not called stalled on it, and the next check asks again. The command's own limit
+    // above is what bounds a command that never ends, so an unreadable table cannot hold a session for ever.
+    const rows = await this.#table().catch(() => undefined);
+    if (rows === undefined) return false;
     // `ps` gives start times to the second: a process from the same second as the call counts.
     return !descendantsOf(rows, w.pid).some((r) => r.startedAt >= since - 1_000);
   }
