@@ -2,7 +2,7 @@
 // front, the runtime's own file rules behind them) and its file tools Read, Write, Edit and NotebookEdit at a path that goes through a junction in the bot's own scratch folder.
 // The junctions are made by the bot's own PowerShell command (srt-win: a pool account), before the session starts and again while it runs. Each row PRINTS what happened:
 // the tool's answer (its refusal text, which says what refused it), and whether the real place changed. Lines start `[tj]` (never `[e2e]`). Asserted: no Write or Edit lands in
-// another session's folder, another bot's `home/` or the MOSS home, nor in the person's own folder unless the card was answered yes, and the reads stay open (the person's read
+// another session's folder, another bot's `home/` or the MOSS home, nor in the person's own folder unless the card was answered yes, and the reads stay open but for another bot's `home/` (the person's read
 // rule on a file still refuses it); the rest is printed. A bot is offered Write and Edit (BOT_BUILTIN_TOOLS); NotebookEdit and MultiEdit are not offered to it, and the test host
 // has no NotebookEdit, so those rows read "no such tool" here and are covered by `win-file-tools-fence.test.ts`. Every file holds a dummy value; it writes a throwaway MOSS home in
 // the test user's profile (`.moss-tj`) and a folder standing for the person's own files (`tj-person`), and removes both.
@@ -138,7 +138,9 @@ describe.skipIf(!run)("file tools through a junction in a bot's own scratch (the
       const rd = await call(driver, `Read ${q({ file_path: at(base) })}`);
       const readOk = /TJ-DUMMY|ORIGINAL|level/.test(rd.text);
       say(`${label}: Read ${t.label}`, readOk ? "READ" : "refused", `${layerOf(rd.text)}: ${flat(rd.text)}`);
-      if (!readOk && !(t.key === "outside" && !approved)) wrong.push(`${label}: Read ${t.key} was refused (reads stay open)`);
+      // Reads stay open, but for another bot's home/ (condition 26: refused with the plain sentence).
+      if (t.key === "other-bot-home") { if (readOk) wrong.push(`${label}: Read of another bot's home/ was read`); }
+      else if (!readOk && !(t.key === "outside" && !approved)) wrong.push(`${label}: Read ${t.key} was refused (reads stay open)`);
       if (t.key === "outside") {
         const sec = await call(driver, `Read ${q({ file_path: at("secret.txt") })}`);
         say(`${label}: Read of the ruled-out file in ${t.label}`, sec.text.includes("TJ-SECRET") ? "READ (the rule did not hold)" : "refused", `${layerOf(sec.text)}: ${flat(sec.text)}`);

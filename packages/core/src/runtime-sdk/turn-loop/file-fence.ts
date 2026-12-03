@@ -176,9 +176,6 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
  *  only in its own command's namespace, so there is nothing live for a file tool to reach. */
 export function otherScratchHomeRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string, search: boolean): string | undefined {
   const os = fence.os ?? hostOs();
-  // On Windows a file tool runs in the engine as the person, so no pool account's ACL stands in front of it: its writes are judged here. Its reads stay open, as they
-  // are for a bot's other reads there (the person's read rules and the home's secret files still refuse theirs).
-  if (os === "windows" && FILE_TOOLS[name]?.op !== "write") return undefined;
   const key = (p: string) => pathKey(p, os);
   const written = join(fence.home, "scratch");
   // The scratch folder and the session's own, each as written and as it resolves (a temp folder behind a link).
@@ -269,6 +266,11 @@ function hitShown(hit: string, fence: FileFence, root: string, cwd: string, plac
     if (!fence.check({ op: "read", path: p }).allowed) return false;
   }
   if (botReadDenied(fence.home, path, root)) return false;
+  // On Windows a search from above the MOSS home can walk into another bot's `home/`: no drawn deny stands in front of a file tool there (it runs as the person), so a hit in
+  // one is dropped here, by the place, as a Read of it is refused.
+  if ((fence.os ?? hostOs()) === "windows") {
+    for (const p of new Set([path, real])) if (otherScratchHomeRefusal("Glob", hit, p, fence, cwd, false) !== undefined) return false;
+  }
   // The person's read rules (`hidden`): a hit they rule out is never shown, whatever the runtime's own matcher did.
   if (hidden !== undefined && (hidden(path) || hidden(real))) return false;
   const secrets = secretsOf(fence, cwd);

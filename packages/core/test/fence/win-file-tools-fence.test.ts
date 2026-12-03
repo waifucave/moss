@@ -1,7 +1,7 @@
 // A bot's FILE tools on Windows (Write, Edit, and MultiEdit and NotebookEdit if one is ever offered) run in the engine as the person, so no pool account's ACL stands in front of them:
 // `fileToolFenceRefusal` is the check. It judges a path as written and as it really is (the final path of what exists: a junction in the bot's own scratch is followed; a file not
-// made yet is judged by its folder), and it keeps the scratch rules: a write into another bot's `home/`, into a session's `scratch\_\<id>`, or that would make a new top-level
-// folder in `scratch\`, is refused, whichever spelling the path comes in; the bot's own scratch is written in every spelling; reads stay open. Windows only, real folders and real
+// made yet is judged by its folder), and it keeps the scratch rules: a write or a read of another bot's `home/`, a write into a session's `scratch\_\<id>`, or that would make a new top-level
+// folder in `scratch\`, is refused, whichever spelling the path comes in; the bot's own scratch is written in every spelling; reads stay open except another bot's home/. Windows only, real folders and real
 // junctions (`mklink /J` needs no privilege; a `subst` drive is made and removed by the row that uses it).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execSync } from "node:child_process";
@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
-import { fileToolFenceRefusal } from "../../src/runtime-sdk/turn-loop/file-fence";
+import { fenceSearchOutput, fileToolFenceRefusal } from "../../src/runtime-sdk/turn-loop/file-fence";
 
 const windows = process.platform === "win32";
 const bot: Caller = { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" };
@@ -96,10 +96,25 @@ describe.skipIf(!windows)("a bot's file tools on Windows: where they may write",
     for (const [tool, input] of writes(join(dangling, "x.txt"))) expect(refusal(tool, input), `${tool} through a junction to a folder not made yet`).toBeDefined();
     // Reads are open by policy (the person's read rules and the home's secret files still refuse theirs).
     expect(refusal("Read", { file_path: join(toBotless, "f.txt") })).toBeUndefined();
-    expect(refusal("Read", { file_path: join(toBotHome, "f.txt") })).toBeUndefined();
+    // The one read that is closed: another bot's home/ (condition 26: where its computers are reached under its grants), the same sentence as everywhere.
+    expect(refusal("Read", { file_path: join(toBotHome, "f.txt") }), "a read through a junction to another bot's home/").toContain(PLAIN.home);
+    expect(refusal("Read", { file_path: join(places().botHome, "f.txt") }), "a direct read of another bot's home/").toContain(PLAIN.home);
+    expect(refusal("Read", { file_path: join(own, "home", "f.txt") }), "its own home/ stays open").toBeUndefined();
+    expect(refusal("Read", { file_path: join(mossHome, "scratch", "sol", "a.txt") }), "another bot's folder outside home/ stays open").toBeUndefined();
+    expect(refusal("Glob", { pattern: "**/*.txt", path: join(mossHome, "scratch") }), "a search from the scratch folder would walk into other homes").toBeDefined();
     expect(refusal("Read", { file_path: join(mossHome, "run", "x.txt") }), "a read of the home's run folder is refused").toBeDefined();
     expect(refusal("Read", { file_path: join(toHome, "run", "x.txt") }), "the same through a junction").toBeDefined();
     for (const j of [toBotless, toBotHome, toHome, toOwn, dangling]) unlink(j);
+  });
+
+  test("a search from above the MOSS home: a hit in another bot's home/ is dropped, the others are shown", () => {
+    const p = places();
+    const hits = [join(own, "a.txt"), join(p.botHome, "secret-of-sol.txt"), join(mossHome, "scratch", "sol", "b.txt")];
+    const shown = fenceSearchOutput("Glob", hits.join("\n"), f(), own, { pattern: "**/*.txt", path: home });
+    expect(shown).toBeDefined();
+    expect(shown).not.toContain("secret-of-sol");
+    expect(shown).toContain("a.txt");
+    expect(shown).toContain(join(mossHome, "scratch", "sol", "b.txt"));
   });
 
   test("the junction swapped between two writes of one session: each call is judged on what it points at then", () => {
