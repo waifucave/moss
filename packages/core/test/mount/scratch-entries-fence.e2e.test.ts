@@ -29,7 +29,7 @@ const user = (text: string): TurnInput => ({ from: "user", text, device: "d_1", 
 const bashOut = (end: { text?: string }) => (JSON.parse(end.text ?? "[]") as { name: string | null; content: string }[]).filter((r) => r.name === "Bash").map((r) => r.content).join("\n");
 
 // Every OS with a sandbox the runtime draws from these settings (Windows' boundary is the volume's DACL).
-test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw can't be moved into the bot's own scratch; a write to a file inside it still works, a new name there and one at the top of another bot\'s scratch are made (the engine makes each entry\'s home/) (real sandbox)", async () => {
+test.if(process.platform !== "win32")("a botless session's scratch entry is written only by that session: a bot's command can't create, change, rename or delete in it (it reads it, and writes another bot's scratch), and can't move it into its own scratch (the engine makes each entry's home/)", async () => {
   const unavailable = embeddedVersionCheck();
   if (unavailable !== undefined) throw new Error(`the embedded runtime is unavailable: ${unavailable.message}`);
   const os = process.platform === "linux" ? "linux" as const : "macos" as const;
@@ -61,8 +61,11 @@ test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw
     current: () => b, memoryBlock: () => "<memory>\nnothing yet\n</memory>", mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
   };
   const settings = botSandboxSettings(fence.forCaller(ctx.caller).policy(), { mossHome, userHome, level: "accept-edits", ownFolders: [paths.scratch, paths.root], os });
-  // What the row stands on: `scratch/_` is among the bot's write roots, and the early entry's home/ is a literal deny.
-  expect(settings.filesystem?.allowWrite ?? []).toContain(join(mossHome, "scratch", "_"));
+  // What the row stands on: `scratch/_` is no write root of a bot (a session without a bot's scratch is written only by that session), another bot's
+  // scratch is, and the early entry's home/ is a literal deny.
+  const under = join(mossHome, "scratch", "_");
+  expect((settings.filesystem?.allowWrite ?? []).filter((r) => r === under || r.startsWith(`${under}/`))).toEqual([]);
+  expect(settings.filesystem?.allowWrite ?? []).toContain(other);
   expect(settings.filesystem?.denyWrite ?? []).toContain(join(early, "home"));
   const driver = new BotSessionDriver(ctx, {
     home: mossHome, spawn: (o, perCommand) => host.spawn(o, perCommand),
@@ -71,16 +74,17 @@ test.if(process.platform !== "win32")("a scratch/_ entry there at the bot's draw
   });
   stops.push(() => driver.stop());
   const moved = join(paths.scratch, "x");
-  // A new name AND an existing file inside the early entry, and a new file at the top of another bot's scratch (the owner's rule:
-  // bots write each other's scratch), on both OSes: the entry holds its `home/`, so nothing about it is read-only.
-  const writes = `echo mine > "${early}/mine.txt"; echo "w=$?"; echo more >> "${early}/theirs.txt"; echo "a=$?"; echo hi > "${other}/new.txt"; echo "o=$?"`;
+  // Into the botless session's scratch (create, append, rename, delete, a new folder) every change is refused; reads are not; another bot's scratch is written.
+  const writes = `echo mine > "${early}/mine.txt" 2>&1; echo "w=$?"; echo more >> "${early}/theirs.txt" 2>&1; echo "a=$?"; mv "${early}/theirs.txt" "${early}/renamed.txt" 2>&1; echo "m=$?"; rm "${early}/theirs.txt" 2>&1; echo "d=$?"; mkdir "${early}/sub" 2>&1; echo "k=$?"; cat "${early}/theirs.txt"; echo "r=$?"; echo hi > "${other}/new.txt"; echo "o=$?"`;
   const wrote = bashOut(await driver.turn(user(`CALL Bash ${JSON.stringify({ command: writes })}`), control()));
   console.log(`scratch-entries (${os}) writes: ${JSON.stringify(wrote)}`);
-  expect(wrote).toContain("w=0");
-  expect(wrote).toContain("a=0");
+  for (const k of ["w", "a", "m", "d", "k"]) expect(wrote).toMatch(new RegExp(`${k}=[1-9]`));
+  expect(wrote).toContain("r=0");
   expect(wrote).toContain("o=0");
-  expect(readFileSync(join(early, "mine.txt"), "utf8")).toBe("mine\n");
-  expect(readFileSync(join(early, "theirs.txt"), "utf8")).toBe("theirs\nmore\n");
+  expect(existsSync(join(early, "mine.txt"))).toBe(false);
+  expect(existsSync(join(early, "renamed.txt"))).toBe(false);
+  expect(existsSync(join(early, "sub"))).toBe(false);
+  expect(readFileSync(join(early, "theirs.txt"), "utf8")).toBe("theirs\n");
   expect(readFileSync(join(other, "new.txt"), "utf8")).toBe("hi\n");
   // The move: the entry stays where it is, with its `home/` (macOS refuses the rename outright; on Linux the folder holds a mount
   // point, so the rename is refused and `mv` falls back to copying what the bot may write in its own scratch). Nothing lies at the

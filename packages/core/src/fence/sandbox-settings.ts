@@ -153,7 +153,9 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
     // Each one plain: a link (an old one, or one a run made) would be real-pathed to its target by the runtime. And a
     // folder: a file among them (a Finder `.DS_Store` in `scratch/`) is no bot's scratch, and a pin under it would
     // never resolve.
-    for (const x of list(open.scratch)) { const k = p.join(open.scratch, x); if (plain(k) && !file(k)) writeKeep.push(k); }
+    // Every BOT's scratch folder, and never `_`: `scratch/_/<id>` is a session without a bot's (MOSS Code's sockets and working files), written
+    // only by that session.
+    for (const x of list(open.scratch)) { if (x === "_") continue; const k = p.join(open.scratch, x); if (plain(k) && !file(k)) writeKeep.push(k); }
     for (const x of list(open.bots)) { const k = p.join(open.bots, x, "memory"); if (plain(k) && !file(k)) writeKeep.push(k); }
   }
   const readKeep = open !== undefined ? [home] : [...ownRw, ...(policy.ownBot === undefined ? [] : [policy.ownBot])];
