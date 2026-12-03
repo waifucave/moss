@@ -168,7 +168,9 @@ describe("messages", () => {
     for (let i = 0; i < 18; i++) ids.push((await pa.sendMessage("signal", { box: box(16) })).id);
     const inbox = await c.pair(pair, b).inbox();
     expect(inbox.map((m) => m.id)).toEqual(ids.slice(2));
-  });
+    // Eighteen sends one after the other (the order is what the row checks, so they cannot go together), each a signed request and the worker's answer: on a slow runner that is more than the file's 20 s
+    // (windows-x64, 20 s passed with the rest of the suite taking 155 s). The row's time is bound to its work; what it asserts is unchanged.
+  }, 90_000);
 
   test("an expired message is never handed out", async () => {
     const { pair, a, b, c } = await registeredPair();
