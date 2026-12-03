@@ -32,10 +32,17 @@ password_file="$(mktemp)"; od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$passw
 keyring_unlocked() { keyring_stop; gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1; }
 # The person signing in at the desktop: PAM hands the login password to the RUNNING keyring, which unlocks in place (it is not restarted).
 keyring_locked() { busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>&1 | head -1; }
+# A session's keyring as a login starts it: running, its login keyring locked, a control socket the login's password can later be handed to (`--unlock`).
+keyring_start_locked() {
+  keyring_stop
+  local env; env="$(gnome-keyring-daemon --start --components=secrets 2>/dev/null | grep '^GNOME_KEYRING_CONTROL=' | head -1)"
+  [ -n "$env" ] && export "$env"
+  echo "[hk] a keyring started the way a login starts it: control socket ${GNOME_KEYRING_CONTROL:-none}; Locked = $(keyring_locked)"
+}
+# The person signing in at the desktop: PAM hands the login password to the RUNNING keyring, which unlocks in place (it is not restarted).
 keyring_unlock_in_place() {
-  GNOME_KEYRING_CONTROL="$XDG_RUNTIME_DIR/keyring" gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1
+  gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1
   echo "[hk] the keyring after the in-place unlock: Locked = $(keyring_locked)"
-  if keyring_locked | grep -q 'b true'; then echo "[hk] (the running keyring did not unlock in place: restarting it unlocked instead; the engine's connection is then to a NEW keyring)"; keyring_unlocked; echo "[hk] the keyring after the restart: Locked = $(keyring_locked)"; fi
 }
 reset() {
   systemctl --user stop "$unit" >/dev/null 2>&1 || true
@@ -73,7 +80,7 @@ secret_set two >/dev/null
 # ---- existing: the file above is sealed under the keyring's key; the keyring is now locked again (a new login-less session)
 systemctl --user stop "$unit"; sleep 1
 before="$(sha256sum "$secrets" | cut -d' ' -f1)"
-keyring_stop    # the next bus activation starts a keyring that is locked (its login keyring needs the password)
+keyring_start_locked    # a keyring running, its login keyring locked (it needs the password)
 t0="$(date '+%Y-%m-%d %H:%M:%S')"; systemctl --user start "$unit"
 t="$(wait_answer 25)" && row ok "existing: the engine is up in wait mode, answering its socket in $t s" || row FAIL "existing: no answer ($t s)" "$(journalctl --user -u "$unit" -n 8 --no-pager 2>&1 | tail -8)"
 echo "[hk] existing: the keyring before the unlock: Locked = $(keyring_locked)"
