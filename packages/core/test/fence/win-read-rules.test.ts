@@ -2,7 +2,7 @@
 // replaced by a Windows-shaped stand-in: the real one spells paths for the machine it runs on, and the real-machine
 // rows are `win-read-rules.e2e.test.ts`), what is told, and which of a command's own folders a rule keeps denied.
 import { describe, expect, test } from "bun:test";
-import { denyListOfSharedRules, expandDriveless, foldersAboveHeld, isReadRule, MAX_PERSON_READ_DENIES, mergePersonReadRules, NO_PERSON_READ_RULES, personReadDenies, personReadRulesFromRules, personReadRulesNotice } from "../../src/fence/win-read-rules";
+import { denyListOfSharedRules, expandDriveless, linkAbove, windowsRulePlace, foldersAboveHeld, isReadRule, MAX_PERSON_READ_DENIES, mergePersonReadRules, NO_PERSON_READ_RULES, personReadDenies, personReadRulesFromRules, personReadRulesNotice } from "../../src/fence/win-read-rules";
 import { projectDenyRules } from "../../src/fence/win-project-rules";
 import { personReadRules } from "../../src/fence/person-reads";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -209,5 +209,38 @@ describe("the shared source's rules for a Windows command", () => {
     expect(out.some((d) => /^\\/.test(d))).toBe(false);
     expect(expandDriveless(["**\\.env"], [])).toEqual([]); // no write folder, nothing to hold it in
     expect(denyListOfSharedRules(undefined)).toEqual([]);
+  });
+});
+
+describe("the place a coding session's rule names, from the rule's own text", () => {
+  const o = { cwd: "C:\\w\\proj (a)", home: "C:\\Users\\bob (x)", sourceHome: "C:\\Users\\bob (x)\\.moss\\sdk" };
+  test("a home or a project with parentheses stays as it is; relative means under the session's folder; what names no place says undefined", () => {
+    expect(windowsRulePlace("Read(~/keys)", o)).toBe("C:/Users/bob (x)/keys");
+    expect(windowsRulePlace("Read(~\\keys\\**)", o)).toBe("C:/Users/bob (x)/keys/**");
+    expect(windowsRulePlace("Read(./config/credentials.json)", o)).toBe("C:/w/proj (a)/config/credentials.json");
+    expect(windowsRulePlace("Read(**/.env)", o)).toBe("C:/w/proj (a)/**/.env");
+    expect(windowsRulePlace("Read(//C:/abs (y)/x)", o)).toBe("C:/abs (y)/x");
+    expect(windowsRulePlace("Read(D:\\data\\k)", o)).toBe("D:/data/k");
+    expect(windowsRulePlace("Read(/x/y)", o)).toBe("C:/Users/bob (x)/.moss/sdk/x/y");
+    expect(windowsRulePlace("Read(/x/y)", { cwd: o.cwd, home: o.home })).toBeUndefined();
+    expect(windowsRulePlace("Read(../up)", o)).toBeUndefined();
+    expect(windowsRulePlace("Edit(./a)", o)).toBeUndefined();
+  });
+  test("through the whole mapping with a placeOf: the runtime's verdict on what a rule is stays, the path is the rule's own text", () => {
+    const r = personReadRulesFromRules(["Read(~/keys)", "Read(./c/**/*.pem)", "Read"], { cwd: "C:\\w\\proj (a)", home: "C:\\Users\\bob (x)" },
+      () => ({ denyRead: ["C:\\Users\\bob \\(x\\)\\keys", "C:\\w\\proj \\(a\\)\\c\\**\\*.pem"], unmapped: [{ rule: "Read", why: "no-path" as const }] }), windowsRulePlace);
+    expect(r.paths).toEqual(["C:\\Users\\bob (x)\\keys"]);
+    expect(r.patterns).toEqual(["C:\\w\\proj (a)\\c\\**\\*.pem"]);
+    expect(r.unmapped).toEqual([{ rule: "Read", why: "no-path" }]);
+  });
+});
+
+describe("a link above a held place", () => {
+  test("the first folder that is a link is named; none, or a probe that throws, is none", () => {
+    const above = ["C:\\p", "C:\\p\\shared", "C:\\p\\shared\\deep"];
+    expect(linkAbove(above, (d) => d === "C:\\p\\shared")).toBe("C:\\p\\shared");
+    expect(linkAbove(above, () => false)).toBeUndefined();
+    expect(linkAbove(above, () => { throw new Error("gone"); })).toBeUndefined();
+    expect(linkAbove([], () => true)).toBeUndefined();
   });
 });

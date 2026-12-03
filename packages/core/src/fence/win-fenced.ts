@@ -76,7 +76,7 @@ import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
 import { canChangePermissions, childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, stampableStoreSecrets, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
-import { denyListOfSharedRules, expandDriveless, foldersAboveHeld, MAX_PROTECTED_FOLDERS } from "./win-read-rules";
+import { denyListOfSharedRules, expandDriveless, foldersAboveHeld, linkAbove, MAX_PROTECTED_FOLDERS } from "./win-read-rules";
 import type { PersonReadRules as SharedReadRules } from "./person-reads";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
@@ -2063,6 +2063,11 @@ export function winFencedSpawner(o: {
         // deny (srt-win `acl stamp` `denyDelete`). Past the cap the command is refused, never left with a folder it could rename away.
         const personAbove = foldersAboveHeld(personHeld, roots);
         if (personAbove.length > MAX_PROTECTED_FOLDERS) return refuse(`your Read deny rules hold places under ${personAbove.length} folders of this session's folders, more than the ${MAX_PROTECTED_FOLDERS} a command protects against a rename; narrow a rule (a \`**\` pattern over a large tree is the usual cause)`);
+        // A link on the way from a root to a held place (a junction `proj\\shared` onto the folder the rule's file is in): the command could rename the link and the
+        // next account would reach the file by the new name, with nothing to deny there. The link itself can't carry the guard (srt-win follows it), so the command
+        // does not run, and says which link and which rule's place.
+        const linkedAt = linkAbove(personAbove, (d) => lstatSync(d).isSymbolicLink());
+        if (linkedAt !== undefined) return refuse(`a place your Read rules hold lies behind a link in a folder this command can change (${linkedAt}): the command could rename the link and reach the place by another name, so MOSS did not run it. Write the rule for the place itself (where the link leads), or remove the link`);
         if (personDenies.length > 0) phases.push(`the person's read rules ${personDenies.length} (held now: ${personHeld.length}; a root or grant under one: ${personStray.length}; folders above them: ${personAbove.length})`);
         const grantPlan = { ...plan, writeRoots: roots, denyReadExcept: personStray.length === 0 ? plan.denyReadExcept : plan.denyReadExcept.filter((e) => !personStray.some((x) => fold(x) === fold(e))) };
         // The standing denies (should-fix a, and the reviewer's should-fix 2): the run-later folders, the person's PATH
@@ -2112,7 +2117,10 @@ export function winFencedSpawner(o: {
         flight = { caller: callerKey(r.who.caller), opens: uniq([...roots, ...plan.readGrants]), denyRead: [...literalDenies, ...stray], roots };
         const waitUntil = Date.now() + (deps.leaseTimeoutMs ?? 120_000);
         let collided: { opens: string; deny: string } | undefined;
+        let saidConflict = false;
         while ([...plansInFlight].some((y) => (collided = grantsConflictPair(flight!, y)) !== undefined)) {
+          // Said once in the log, by name, so a wait behind another caller's command can be told apart from a slow one.
+          if (!saidConflict) { saidConflict = true; console.error(`[win-fence] ${callerKey(r.who.caller)} waits for another caller's command: its folder ${collided!.opens} lies under ${collided!.deny}`); }
           if (Date.now() >= waitUntil) return refuse(`another session's command holds read grants this one may not share (${collided!.opens} lies under ${collided!.deny}); try again when it ends`);
           await Bun.sleep(deps.leasePollMs ?? 250);
         }

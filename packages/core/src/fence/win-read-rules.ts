@@ -49,6 +49,10 @@ export function personReadRulesFromRules(
   rules: readonly string[],
   o: { cwd: string; home: string; sourceHome?: string },
   map: (rules: readonly { rule: string; behavior: "deny" }[], opts: { cwd: string; home: string; sourceHome?: string }) => Pick<RuleSandboxPaths, "denyRead" | "unmapped"> = ruleSandboxPathsFor,
+  /** The place a rule names, spelled for Windows from the rule's own text (`windowsRulePlace`; on Windows by default). The runtime's mapping stays the judge of what
+   *  a rule is (what it can't map is said), but its PATH has a parenthesis or a bracket in a folder name escaped with the same backslash that separates folders,
+   *  so a home called `bob (x)` named nothing. Off Windows (a test) the mapping's own paths are used. */
+  placeOf: ((rule: string, opts: { cwd: string; home: string; sourceHome?: string }) => string | undefined) | undefined = process.platform === "win32" ? windowsRulePlace : undefined,
 ): PersonReadRules {
   const read = [...new Set(rules.filter(isReadRule))];
   if (read.length === 0) return NO_PERSON_READ_RULES;
@@ -56,7 +60,18 @@ export function personReadRulesFromRules(
   const unmapped: { rule: string; why: PersonRuleWhy }[] = mapped.unmapped.map((u) => ({ rule: u.rule, why: u.why as PersonRuleWhy }));
   const paths: string[] = [], patterns: string[] = [];
   const seen = new Set<string>();
-  for (const d of mapped.denyRead) {
+  let denies: string[] = [...mapped.denyRead];
+  if (placeOf !== undefined) {
+    const said = new Set(mapped.unmapped.map((u) => u.rule));
+    denies = [];
+    for (const rule of read) {
+      if (said.has(rule)) continue;
+      const place = placeOf(rule, o);
+      if (place === undefined) { unmapped.push({ rule, why: "unresolvable-anchor" }); continue; }
+      denies.push(place);
+    }
+  }
+  for (const d of denies) {
     // A deny that isn't a Windows path (`/opt/x` of a rule spelled for another system) denies nothing here: said.
     if (!/^(?:[A-Za-z]:[\\/]|\\\\)/.test(d)) { unmapped.push({ rule: d, why: "not-a-windows-path" }); continue; }
     const k = win32.normalize(d).toLowerCase();
@@ -66,6 +81,25 @@ export function personReadRulesFromRules(
     (GLOB.test(d) ? patterns : paths).push(win32.normalize(d));
   }
   return { paths, patterns, unmapped };
+}
+
+/** The place a `Read(...)` rule names, in a coding session, spelled for Windows (forward slashes) from the rule's own text: `~` is the home as it is (a name with
+ *  parentheses stays as it is), `//x` and a drive path are as written, `/x` is under the settings source's own root, a relative pattern is under the session's
+ *  folder (`cwd`). Undefined when the rule names no place (no source root for a `/x`, a path that climbs). */
+export function windowsRulePlace(rule: string, o: { cwd: string; home: string; sourceHome?: string }): string | undefined {
+  const m = /^Read\((.*)\)$/s.exec(rule.trim());
+  if (m === null) return undefined;
+  let t = m[1]!.trim();
+  if (/^~\\/.test(t) || /^[A-Za-z]:[\\/]/.test(t)) t = t.replace(/\\/g, "/");
+  const fwd = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (/^[A-Za-z]:\//.test(t)) return t;
+  if (t.startsWith("//")) return t.slice(2);
+  if (t === "~") return fwd(o.home);
+  if (t.startsWith("~/")) return `${fwd(o.home)}/${t.slice(2)}`;
+  if (t.startsWith("/")) return o.sourceHome === undefined ? undefined : `${fwd(o.sourceHome)}${t}`;
+  const rel = t.replace(/^(\.\/)+/, "");
+  if (rel === "" || rel.split("/").includes("..")) return undefined;
+  return `${fwd(o.cwd)}/${rel}`;
 }
 
 /** Two sources' rules as one set (the user's settings and a trusted project's): each place or pattern once, every unmapped rule kept. */
@@ -138,6 +172,12 @@ export function foldersAboveHeld(held: readonly string[], roots: readonly string
     }
   }
   return [...out.values()];
+}
+
+/** The first folder of `above` (`foldersAboveHeld`) that is a link (a junction or a symbolic link): a command that can change that folder can rename the link and reach
+ *  the ruled place by another name, and srt-win's deny on a path follows the link to its target, so the link itself can't carry the rename guard. */
+export function linkAbove(above: readonly string[], isLink: (path: string) => boolean): string | undefined {
+  return above.find((d) => { try { return isLink(d); } catch { return false; } });
 }
 
 /** What the person is told of their rules in this shell, or null when there is nothing to say: said once per distinct

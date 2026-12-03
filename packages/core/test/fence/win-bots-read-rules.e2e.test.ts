@@ -207,38 +207,52 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     } finally { botRoots = [join(moss, "scratch", "bkbot"), proj]; shared = undefined; }
   }, 1_800_000);
 
-  test("a junction on the way (~\\bk-proj\\shared -> ~\\bk-ext): the junction can't be renamed so that the ruled file is reached by another name", async () => {
+  test("a junction on the way (~\\bk-proj\\shared -> ~\\bk-ext): a rule written through the link refuses the command (the link can't be guarded); a rule written for the place itself holds under any name", async () => {
     put(join(ext, "creds.json"), "PROBE_SECRET=dummy-bk9\n");
     const link = join(proj, "shared");
     try { rmSync(link, { recursive: true, force: true }); } catch { /* none */ }
     symlinkSync(ext, link, "junction");
-    shared = undefined;
-    const control = await cat(bot, join(link, "creds.json"));
-    expect(control, "control: the bot reads through the junction").toContain("dummy-bk9");
-    shared = sharedOf("Read(~/bk-proj/shared/creds.json)");
-    const first = await cat(bot, join(link, "creds.json"));
-    say("with the rule: the read through the junction", !first.includes("dummy-bk9"), flat(first));
-    expect(first).not.toContain("dummy-bk9");
-    const mv = await bot.run({ command: `mv '${fwd(link)}' '${fwd(join(proj, "shared2"))}'; echo "mv-rc=$?"` });
-    const moved = existsSync(join(proj, "shared2"));
-    say("the bot renames the junction", moved ? "RENAMED" : "refused", flat(mv.text));
-    const next = await coding.run({ command: `cat '${fwd(join(proj, "shared2", "creds.json"))}' 2>&1; cat '${fwd(join(ext, "creds.json"))}' 2>&1; echo end` });
-    say("the coding session (another account) reads the file through the new name and by its real path", !next.text.includes("dummy-bk9"), flat(next.text));
-    // Whatever the rename did, the file must stay unreadable to the next account under the NEW name: the rule's own place no longer exists there.
-    expect(next.text.includes("dummy-bk9") && moved, "a renamed junction must not lead the next account to the ruled file").toBe(false);
-    shared = undefined;
-    try { rmSync(join(proj, "shared2"), { recursive: true, force: true }); rmSync(link, { recursive: true, force: true }); } catch { /* removed with the folders */ }
+    try {
+      shared = undefined;
+      const control = await cat(bot, join(link, "creds.json"));
+      say("control, no rules: the bot reads through the junction", control.includes("dummy-bk9"), flat(control));
+      expect(control, "control: the bot reads through the junction").toContain("dummy-bk9");
+      // 1. The rule names the file THROUGH the link: a command that can change the link could rename it, and the next account would reach the file by the new
+      //    name with nothing to deny there: the command is not run, and says why.
+      shared = sharedOf("Read(~/bk-proj/shared/creds.json)");
+      const refused = await bot.run({ command: `cat '${fwd(join(link, "creds.json"))}'; echo "rc=$?"` });
+      say("a rule written through the link: the bot's command", refused.isError === true ? "not run" : "RAN", flat(refused.text));
+      expect(refused.text).not.toContain("dummy-bk9");
+      expect(refused.text).toContain("behind a link");
+      // 2. The rule names the place itself: held under every name, the junction's rename included (nothing to guard: the file's own deny is on the file).
+      shared = sharedOf("Read(~/bk-ext/creds.json)");
+      const viaLink = await cat(bot, join(link, "creds.json"));
+      say("a rule written for the place itself: the read through the junction", !viaLink.includes("dummy-bk9"), flat(viaLink));
+      expect(viaLink).not.toContain("dummy-bk9");
+      const mv = await bot.run({ command: `mv '${fwd(link)}' '${fwd(join(proj, "shared2"))}'; echo "mv-rc=$?"` });
+      const moved = existsSync(join(proj, "shared2"));
+      say("the bot renames the junction (nothing to guard)", moved ? "renamed" : "refused", flat(mv.text));
+      const next = await coding.run({ command: `cat '${fwd(join(proj, "shared2", "creds.json"))}' 2>&1; cat '${fwd(join(ext, "creds.json"))}' 2>&1; echo end` });
+      say("the coding session (another account) reads the file through the new name and by its real path", !next.text.includes("dummy-bk9"), flat(next.text));
+      expect(next.text).not.toContain("dummy-bk9");
+    } finally {
+      shared = undefined;
+      for (const l of [join(proj, "shared2"), join(proj, "shared")]) { try { rmSync(l, { recursive: true, force: true }); } catch { /* removed with the folders */ } }
+    }
   }, 1_800_000);
 
-  test("two bots at once: bot A's background command runs while bot B's short command is asked for; whether any pair collides is said, with the pair", async () => {
-    shared = sharedOf("Read(~/bk-lit)");
-    const started = await botPs.run({ command: "Start-Sleep -Seconds 100; 'a-done'", run_in_background: true });
-    say("bot A's background command", flat(started.text));
-    const t0 = Date.now();
-    const b = await botB.run({ command: "echo b-ran" });
-    say("bot B's short command while A's runs", b.text.includes("b-ran") ? `ran after ${Math.round((Date.now() - t0) / 1000)} s` : "NOT run", flat(b.text));
+  test("two bots at once: bot A's background command runs while bot B's short command is asked for, without a rule and with one: whether any pair collides is said (the engine's log names the folder and the deny)", async () => {
+    for (const withRule of [false, true]) {
+      shared = withRule ? sharedOf("Read(~/bk-lit)") : undefined;
+      const started = await botPs.run({ command: "Start-Sleep -Seconds 60; 'a-done'", run_in_background: true });
+      const t0 = Date.now();
+      const b = await botB.run({ command: "echo b-ran" });
+      const waited = Math.round((Date.now() - t0) / 1000);
+      say(`two bots, ${withRule ? "with" : "without"} a read rule: bot A's background command, then bot B's short command`, b.text.includes("b-ran") ? `B ran after ${waited} s` : `B NOT run after ${waited} s`, `${flat(started.text).slice(0, 60)} | ${flat(b.text)}`);
+      // Not asserted: this row exists to say exactly what collides.
+      expect(typeof b.text).toBe("string");
+      await Bun.sleep(65_000); // A's command ends before the next pass
+    }
     shared = undefined;
-    // Not asserted: this row exists to say exactly what collides (the refusal names the folder and the deny).
-    expect(typeof b.text).toBe("string");
   }, 1_800_000);
 });
