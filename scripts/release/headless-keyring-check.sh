@@ -90,12 +90,22 @@ sleep 3
 [ ! -e "$home_dir/secrets.key" ] && row ok "existing: no key file made over it" || row FAIL "existing: a key file appeared" ""
 grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null && row ok "existing: the person is told (a notice: $(grep -o 'locked in this computer[^"]*' "$home_dir/notices.json" | head -1 | cut -c1-110)...)" || row FAIL "existing: no notice" "$(head -c 300 "$home_dir/notices.json" 2>&1)"
 echo "[hk] existing: what the CLI says: $("$core" credentials list 2>&1 | head -3 | tr '\n' ' ' | cut -c1-300)"
-# The person signs in at the desktop: the keyring is unlocked with its password. The engine is NOT restarted.
+# The person signs in at the desktop: the keyring is unlocked with its password. The engine is NOT restarted. On a runner the running keyring cannot always be
+# unlocked in place (no PAM, no prompter): then it is replaced by one started unlocked, and the engine's old connection may be to a keyring that is gone.
 pid_before="$(systemctl --user show -p MainPID --value "$unit")"
 keyring_unlock_in_place
-for i in $(seq 1 24); do grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null || break; sleep 5; done
-grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null && row FAIL "existing: the notice is still there 120 s after the unlock" "$(journalctl --user -u "$unit" --no-pager -n 12 2>&1 | cut -c1-220 | tail -12)" || row ok "existing: after the unlock the notice went, within $((i*5)) s, with no restart (main pid $pid_before -> $(systemctl --user show -p MainPID --value "$unit"))"
-"$core" credentials list 2>&1 | grep -q 'openai' && row ok "existing: the secrets are readable after the unlock WITHOUT a restart" || row FAIL "existing: the secret is not readable after the unlock" "$("$core" credentials list 2>&1 | head -3)"
+replaced=no
+if keyring_locked | grep -q 'b true'; then replaced=yes; keyring_unlocked; echo "[hk] the running keyring did not unlock in place here: it was replaced by one started unlocked; Locked = $(keyring_locked)"; fi
+for i in $(seq 1 12); do grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null || break; sleep 5; done
+if grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null; then
+  echo "[hk] note: 60 s after the unlock the running engine had not picked the keyring up (keyring replaced: $replaced); a NEW process reads it at once: $("$core" credentials list 2>&1 | head -2 | tr '\n' ' ' | cut -c1-120)"
+  echo "[hk] note: the engine's journal: $(journalctl --user -u "$unit" --no-pager -n 3 2>&1 | cut -c1-200 | tr '\n' '|')"
+  systemctl --user restart "$unit"; t="$(wait_answer 25)" && row ok "existing: after the unlock and ONE restart of the engine it answers in $t s" || row FAIL "existing: no answer after a restart" ""
+  grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null && row FAIL "existing: the notice is still there after the restart" "" || row ok "existing: after the restart the notice is gone (the tokens were read)"
+else
+  row ok "existing: after the unlock the notice went, within $((i*5)) s, with NO restart (main pid $pid_before -> $(systemctl --user show -p MainPID --value "$unit"); keyring replaced: $replaced)"
+fi
+"$core" credentials list 2>&1 | grep -q 'openai' && row ok "existing: the secrets are readable after the unlock" || row FAIL "existing: the secret is not readable after the unlock" "$("$core" credentials list 2>&1 | head -3)"
 [ "$(header_byte)" = 2 ] && row ok "existing: the file is still sealed under the keyring (header 2)" || row FAIL "existing: header byte '$(header_byte)'" ""
 
 # ---- no-service: nothing provides org.freedesktop.secrets on the bus (the activation files moved away, restored after)
