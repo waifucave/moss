@@ -81,8 +81,8 @@
 //     `mount.writable` opened while that command runs (`macCommandSandboxFor`), in one answer with the bot's socket disk.
 //   * STATUS: macOS is ON in production (THE SWITCH, `mountSwitchOn`): `moss-mount` beside the engine's executable
 //     (`macosHelperPath`) is started by the engine at a bot's first command, the place made and read back, the hard guard
-//     (the profiles' denies, the home's volume, the engine records, no older MOSS running) said yes. Linux and Windows are
-//     OFF; Linux's pieces are wired behind the switch (the launcher pair, the runtime's deny union at 0.0.101). A mount's
+//     (the profiles' denies, the home's volume, the engine records, no older MOSS running) said yes. Linux is ON too, with
+//     the launcher a deb or rpm installs (the launcher pair, the runtime's deny union at 0.0.101). Windows is OFF. A mount's
 //     requests and a grant reach the other computer as the session's own tree call (`CoreTree.mountReach`).
 //   * The walk that makes the scratch folder's `home/` and the point is by HANDLE on Linux (`MountManager.#pointByHandle`) and by path
 //     elsewhere; the helper then mounts by handle on every OS, refusing any folder that isn't the one `--expect` names.
