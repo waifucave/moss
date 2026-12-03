@@ -95,6 +95,16 @@ The topic files under `docs/claude/` describe **Winter's** code as it stood at t
 
 Other references: `moss-vs-cc-tools.md` (repo root, the tool comparison with Claude Code), `apple/ComputerUse/PROTOCOL.md` (the helper's wire contract), `apple/ComputerUse/WinterBrowserHost/PROTOCOL.md` (Winter for Chrome's).
 
+## Scope of security work
+
+Applies to every agent and every model working in this repository.
+
+- The one boundary that must hold: devices that are not the person's cannot get in through the link between their devices (pairing, keys, the direct connection). Security work there is in scope.
+- Inside the person's own devices (their sessions, their bots, the sandbox's accounts, a mounted folder of their other computer) keep the protections that exist and add none. Do not chase timing gaps, leftover processes, swapped links or what another session of the same person could do. A finding of that kind is closed in one line, not turned into work.
+- Bots and agents are kept reasonably safe: the sandbox on, cards below fully automatic, key files and a person's read rules respected. Where a protection and function conflict, function wins.
+- Never write, or brief an agent to write, a test, probe or measurement whose purpose is to get around, outrun or break one of the product's own protections, and never disguise what a test prints. Tests are ordinary rows: "X is refused", "Y works". No adversarial review rounds.
+- If a model safeguard stops an agent or a reply: do not reword and resend, and do not do the stopped piece yourself. Drop it, say so in one line, carry on with the rest.
+
 ## Hard rules
 
 ### The installed Clover app and MOSS Code
