@@ -10,7 +10,7 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { query, SDK_VERSION, type Options } from "@waifucave/clover-agent-sdk";
 import { versionSatisfies } from "../../src/agents/version";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
@@ -30,8 +30,10 @@ afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true
 
 /** The first runtime release whose own matcher holds the managed rules on a Windows home. */
 const WINDOWS_RUNTIME_RULES_FROM = "0.0.104";
+/** The version of the runtime package this run actually used. */
+const RUNTIME_VERSION: string = (() => { try { return (JSON.parse(readFileSync(join(dirname(require.resolve("@waifucave/clover-agent-runtime/package.json")), "package.json"), "utf8")) as { version?: string }).version ?? "unknown"; } catch { return "unknown"; } })();
 const win = process.platform === "win32";
-const matcherHolds = !win || versionSatisfies(SDK_VERSION, `>=${WINDOWS_RUNTIME_RULES_FROM}`);
+const matcherHolds = !win || versionSatisfies(RUNTIME_VERSION !== "unknown" ? RUNTIME_VERSION : SDK_VERSION, `>=${WINDOWS_RUNTIME_RULES_FROM}`);
 
 const SECRET = "RUNTIME-RULEDOUT-5512";
 const OPEN = "RUNTIME-OPEN-7740";
@@ -169,7 +171,7 @@ describeWithEmbeddedRuntime("the person's read rules on a real turn", (spawn) =>
       if (!open.includes(OPEN)) failures.push(`${s.shape}: the open file did not read`);
     }
     if (!matcherHolds) {
-      evidence("KNOWN LIMIT: the runtime's own matcher on a Windows home needs runtime " + WINDOWS_RUNTIME_RULES_FROM, `${SDK_VERSION}: ${failures.length === 0 ? "held anyway" : failures.join("; ")}`);
+      evidence("KNOWN LIMIT: the runtime's own matcher on a Windows home needs runtime " + WINDOWS_RUNTIME_RULES_FROM, `ran on runtime ${RUNTIME_VERSION} (sdk ${SDK_VERSION}): ${failures.length === 0 ? "held anyway" : failures.join("; ")}`);
       return;
     }
     expect(failures).toEqual([]);
