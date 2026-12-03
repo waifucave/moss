@@ -233,6 +233,14 @@ export function writeRootsLeftOut(response: unknown): { path: string; reason: "m
   return out;
 }
 
+/** The write roots Bash's note says `allowWriteWithin` did not re-open (`[sandbox: allowWriteWithin did not re-open: <path> (<why>), …; they stay read-only]`): a root
+ *  under a write deny of the runtime's own (its home floor) that stays read-only to the command, which still ran. The list as the note gives it, cleaned and capped; empty when the result has no such note. */
+export function writeRootsNotReopened(response: unknown): string {
+  const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? [(response as Record<string, unknown>).stdout, (response as Record<string, unknown>).stderr].map((x) => (typeof x === "string" ? x : "")).join("\n") : "";
+  const m = /\[sandbox: allowWriteWithin did not re-open: ([^\n]+?); they stay read-only\]/.exec(text);
+  return m === null ? "" : m[1]!.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 600);
+}
+
 export function treeResultText(tool: string, output: unknown): string {
   if (typeof output === "string") return output;
   if (output === null || typeof output !== "object") return String(output ?? "");
@@ -1492,6 +1500,8 @@ export class BotSessionDriver implements SessionDriver {
     if (!remote && name === "Bash") {
       const leftOut = writeRootsLeftOut(input.tool_response);
       if (leftOut.length > 0) this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots left out of its sandbox: ${leftOut.map((r) => `${r.path} (${r.reason})`).join(", ")}`);
+      const notReopened = writeRootsNotReopened(input.tool_response);
+      if (notReopened !== "") this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots not re-opened, read-only to it: ${notReopened}`);
     }
     const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }, noted ?? fenced ?? response, signal);
     try { this.#d.observe?.toolResult?.(this.#ctx, name, response, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }); } catch { /* an observer never fails the call */ }

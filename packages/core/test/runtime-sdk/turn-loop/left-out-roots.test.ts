@@ -26,3 +26,11 @@ test("a control character in a path is shown as ?, and no more than 20 roots are
   const many = Array.from({ length: 30 }, (_, i) => `/h/r${i} (not a folder)`).join(", ");
   expect(writeRootsLeftOut(note(many))).toHaveLength(20);
 });
+
+test("the not-re-opened note (a root under a write deny of the runtime's own, read-only to the command) is read as its list", async () => {
+  const { writeRootsNotReopened } = await import("../../../src/runtime-sdk/turn-loop/driver");
+  const note = "[sandbox: allowWriteWithin did not re-open: /h/.moss/plugins/a (a deny holds it), /h/x (not a folder); they stay read-only]";
+  expect(writeRootsNotReopened(`ok\n${note}`)).toBe("/h/.moss/plugins/a (a deny holds it), /h/x (not a folder)");
+  expect(writeRootsNotReopened("ok\n[exit 0]")).toBe("");
+  expect(writeRootsNotReopened(undefined)).toBe("");
+});

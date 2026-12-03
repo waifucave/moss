@@ -13,13 +13,14 @@ import { join } from "node:path";
 import type { TurnControl, TurnInput } from "../../../src/contracts/session-host";
 import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service";
 import { botPaths } from "../../../src/bots/paths";
+import { storeHomeFor } from "../../../src/agent/paths";
 import { BotSessionDriver, withSecretReads, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 import { MossFence } from "../../../src/fence/fence";
 import { botSandboxSettings } from "../../../src/fence/sandbox-settings";
 import { CORE_BRAND } from "../../../src/runtime-sdk/brand";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 
-// The runtime's own option for the product home, spelled in pieces so the rename residue scan (an allowlist by file) needs no entry for this file.
+// The runtime's own option for the product home (the engine gives it `storeHomeFor(home)`, `<home>/sdk`: `MOSS_HOME` in `embeddedSessionOptions`; its home floor write-denies `<that>/plugins`, which must not be MOSS's own plugins folder), spelled in pieces so the rename residue scan (an allowlist by file) needs no entry for this file.
 const SDK_HOME_OPTION = `${"win"}terHome`;
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -91,26 +92,28 @@ describeWithEmbeddedRuntime("a fresh bot's first command: no write root left out
       expect(all).toContain("[exit 0]");
       expect(LANDED(f.places)).toEqual({ outputs: "O\n", routines: "R\n", memory: "M\n", plugin: "P\n" });
       expect(all).not.toContain("left out of this command's writable folders");
-      expect(logs.filter((l) => l.includes("write roots left out"))).toEqual([]);
+      expect(all).not.toContain("did not re-open");
+      expect(logs.filter((l) => l.includes("write roots left out") || l.includes("write roots not re-opened"))).toEqual([]);
     } finally {
       await driver.stop();
     }
   }, 300_000);
 
-  linuxTest("the runtime's own result: writeRootsLeftOut is absent, and the four writes land", async () => {
+  linuxTest("the runtime's own result: writeRootsLeftOut and writeNotReopened are absent, and the four writes land", async () => {
     const e = await import("@waifucave/clover-agent-runtime/sandbox");
     if (!e.linuxSandboxReady()) throw new Error(`the runtime's sandbox can't start on this runner: ${e.sandboxUnavailableMessage()}`);
     const f = freshBot();
     const settings = withSecretReads(f.settings(), { userHome: f.userDir, os: "linux" });
     const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: f.userDir, TMPDIR: f.temp, LANG: "C.UTF-8" };
     const writable = [...new Set([...(settings.filesystem?.allowWrite ?? []), f.paths.scratch, f.temp])];
-    const inputs = e.buildHostSandboxRunInputs({ cwd: f.paths.scratch, env, settings, writableRoots: writable, home: f.userDir, [SDK_HOME_OPTION]: f.mossHome, brand: CORE_BRAND } as never);
+    const inputs = e.buildHostSandboxRunInputs({ cwd: f.paths.scratch, env, settings, writableRoots: writable, home: f.userDir, [SDK_HOME_OPTION]: storeHomeFor(f.mossHome), brand: CORE_BRAND } as never);
     let out = "";
     const res = await e.runCommand({ ...inputs, command: write(f.places), timeoutMs: 120_000,
-      onStdout: (c: Buffer) => { out += c.toString(); }, onStderr: (c: Buffer) => { out += c.toString(); } } as never) as { spawnError?: string; exitCode?: number | null; writeRootsLeftOut?: unknown[] };
+      onStdout: (c: Buffer) => { out += c.toString(); }, onStderr: (c: Buffer) => { out += c.toString(); } } as never) as { spawnError?: string; exitCode?: number | null; writeRootsLeftOut?: unknown[]; writeNotReopened?: unknown[] };
     console.log(`fresh roots (runCommand): exit ${String(res.exitCode)}, writeRootsLeftOut ${JSON.stringify(res.writeRootsLeftOut)}, out ${out.trim().slice(0, 400)}`);
     expect(res.spawnError).toBeUndefined();
     expect(res.writeRootsLeftOut ?? []).toEqual([]);
+    expect(res.writeNotReopened ?? []).toEqual([]);
     expect(res.exitCode).toBe(0);
     expect(LANDED(f.places)).toEqual({ outputs: "O\n", routines: "R\n", memory: "M\n", plugin: "P\n" });
   }, 300_000);
