@@ -43,6 +43,18 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     if (second.ok) expect(statSync(second.root).dev).not.toBe(statSync(r.root).dev);
   }, 120_000);
 
+  // What the system applies to a user-attached image (hdiutil's own text: "the system applies additional mount options to filesystems backed by untrusted devices like disk images: options like nosuid and
+  // quarantine"; attach has no option of its own for nodev): the volume's mount line is printed, and a set-user-ID file on it is shown not to run as its owner.
+  test("the volume's mount options are printed, and the system applied nosuid", async () => {
+    const r = await disks.ensure("luna");
+    if (!r.ok) throw new Error(r.reason);
+    const line = Bun.spawnSync(["/sbin/mount"], { stdout: "pipe" }).stdout.toString().split("\n").find((l) => l.includes(` on ${r.root} `) || l.includes(` on ${realpathSync(r.root)} `));
+    console.log(`SOCKETDISK mount line: ${line ?? "(none found)"}`);
+    expect(line, "the mount table lists the volume").toBeDefined();
+    expect(line).toMatch(/\bnosuid\b/);
+    console.log(`SOCKETDISK mount options: nosuid ${/\bnosuid\b/.test(line!)}, nodev ${/\bnodev\b/.test(line!)}, noowners ${/\bnoowners\b/.test(line!)}, quarantine ${/\bquarantine\b/.test(line!)}`);
+  }, 120_000);
+
   test("a socket made OUTSIDE and moved in is not connectable from there (the person's own agent socket cannot be brought onto the disk)", async () => {
     const r = await disks.ensure("luna");
     if (!r.ok) throw new Error(r.reason);

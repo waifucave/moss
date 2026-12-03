@@ -9,6 +9,9 @@ import { parseInfo } from "../../src/fence/socket-disk/hdiutil";
 import { socketDiskCommandSandbox } from "../../src/fence/socket-disk/hook";
 import { darwinDescribe } from "../helpers/darwin-only";
 import { writeRuntimeBotProfile } from "../helpers/runtime-profile";
+import { MossFence } from "../../src/fence/fence";
+import { botSandboxSettings, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
+import type { Caller } from "@waifucave/moss-protocol";
 import { sandboxedBatch } from "./seatbelt-batch";
 
 const made: string[] = [];
@@ -330,6 +333,41 @@ darwinDescribe("the engine's folders made after a session's profile was drawn", 
       rmSync(join(M, "sockets"), { recursive: true, force: true }); rmSync(join(M, "socket-disks"), { recursive: true, force: true });
     }
   });
+});
+
+// What every kind of caller may write, drawn the way the engine draws it for a macOS command: neither the image folder nor the sockets folder (nor anything in them) is a write root of anyone's, and no
+// write root that holds them lets them through (they are denied by name once they exist, and a folder made later is shut by the engine's own folder rule, shown for a bot's profile just above).
+darwinDescribe("the folders the socket disk uses are no caller's write root", () => {
+  const callers: [string, Caller][] = [
+    ["a coding session", { kind: "session", sessionId: "s_code" as never, sessionKind: "code" as never }],
+    ["a bot's session", { kind: "session", sessionId: "s_bot" as never, sessionKind: "bot" as never, bot: "luna" as never }],
+    ["a plugin", { kind: "plugin", pluginId: "pack/tool" as never }],
+    ["the user's own client", { kind: "user", client: "app" as never }],
+    ["another computer's call", { kind: "peer", device: "dev_other" as never }],
+  ];
+  for (const existing of [true, false]) {
+    test(`${existing ? "with" : "without"} the two folders on disk, no write root of ${callers.map(([n]) => n).join(", ")} is inside them or holds them undenied`, () => {
+      const home = tmpHome(); const M = join(home, ".moss");
+      mkdirSync(join(M, "scratch", "luna"), { recursive: true }); mkdirSync(join(home, "Documents"), { recursive: true });
+      if (existing) { mkdirSync(join(M, "sockets"), { recursive: true }); mkdirSync(join(M, "socket-disks"), { recursive: true }); }
+      const fence = new MossFence({ os: "macos", home, mossHome: M });
+      const guarded = [join(M, "sockets"), join(M, "socket-disks")];
+      for (const [name, caller] of callers) {
+        const policy = fence.forCaller(caller).policy();
+        const drawn = [sandboxSettingsOf(policy, M)];
+        if (caller.kind === "session" && caller.bot !== undefined) drawn.push(botSandboxSettings(policy, { mossHome: fence.mossHome, userHome: fence.home, level: "automatic", os: "macos", ownFolders: [join(M, "scratch", "luna")] }));
+        for (const s of drawn) {
+          const roots = s.filesystem?.allowWrite ?? [], denied = s.filesystem?.denyWrite ?? [];
+          for (const g of guarded) {
+            const inside = roots.filter((r) => r === g || r.startsWith(`${g}/`));
+            expect(inside, `${name}: write roots inside ${g}`).toEqual([]);
+            const holders = roots.filter((r) => g.startsWith(`${r}/`));
+            for (const h of holders) expect(denied.includes(g) || existing === false, `${name}: ${h} holds ${g}, which must be denied by name`).toBe(true);
+          }
+        }
+      }
+    });
+  }
 });
 
 describe("one disk is one bot's: the image is the recorded file, a late call leaves nothing behind, and a disk that will not detach keeps its files", () => {
