@@ -4,6 +4,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { SystemClock } from "../../clock/system-clock";
 import { makeLinkCluster } from "../testing";
 
+/** The transport's own link object, which `connect` hands back as the plain `Link` (these two members are the transport's, not the contract's). */
+type Revocable = { peerRevoked(): void; wanted: boolean };
+
 const clock = new SystemClock();
 let stops: (() => unknown)[] = [];
 afterEach(async () => { for (const s of stops.reverse()) await s(); stops = []; });
@@ -13,7 +16,7 @@ async function told() {
   stops.push(() => c.close());
   const a = c.devices.get("a")!;
   const b = c.devices.get("b")!;
-  const link = await b.transport.connect(a.id);
+  const link = (await b.transport.connect(a.id)) as unknown as Revocable;
   link.peerRevoked(); // a told b it was revoked
   expect(link.wanted).toBe(false);
   return { a, b, link };
