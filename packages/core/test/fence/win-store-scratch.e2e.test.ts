@@ -14,7 +14,8 @@ import { MossFence } from "../../src/fence/fence";
 import { fencedSpawner } from "../../src/fence/fenced-process";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { forgetWindowsRootsAtStart, windowsDeps, windowsGrantsSettled } from "../../src/fence/win-fenced";
-import { botSandbox } from "../../src/runtime-sdk/turn-loop/driver";
+import { botSandboxSettings } from "../../src/fence/sandbox-settings";
+import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { currentUserSid } from "../../src/platform/win-pipe";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 
@@ -37,10 +38,15 @@ const writeAcl = (p: string): string => (spawnSync("icacls", [p], { encoding: "u
 
 let fence: MossFence;
 let bash: CoreToolDef, pwsh: CoreToolDef, store: CoreToolDef, stale: CoreToolDef;
+/** A session's settings as the caller's own roots give them (a coding session's: its own folder). */
 const settingsOf = (caller: Caller, roots: () => string[]) => () => {
   const pol = fence.forCaller(caller).policy();
   return botSandbox({ filesystem: { allowWrite: roots(), denyWrite: [...pol.denyWrite], denyRead: [...pol.denyRead] } }, { userHome: home, os: "windows" });
 };
+/** A bot's settings as its sessions get them: the fence's policy for it, the home's folders it may write named from the disk at each command. */
+const botSettings = () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fence.forCaller(BOT).policy(), {
+  mossHome: moss, userHome: home, level: undefined, windows: true, ownFolders: [join(scratch, "ssa"), join(moss, "bots", "ssa")], pathFolders: [],
+}), { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
 
 describe.skipIf(!run)("a bot's commands and the folder of the sessions without a bot (the standard user's own task)", () => {
   beforeAll(() => {
@@ -52,7 +58,7 @@ describe.skipIf(!run)("a bot's commands and the folder of the sessions without a
     const mk = (caller: Extract<Caller, { kind: "session" }>, kind: "bot" | "side-thread", cwd: string, roots: () => string[]) => windowsShellTools({
       spawner: fencedSpawner({ fence }), caller, kind, cwd: () => cwd, sandbox: settingsOf(caller, roots), userHome: home, temp: fence.temp, mossHome: moss, wake: async () => {},
     });
-    const botTools = mk(BOT, "bot", join(scratch, "ssa"), () => [join(scratch, "ssa")]);
+    const botTools = windowsShellTools({ spawner: fencedSpawner({ fence }), caller: BOT, kind: "bot", cwd: () => join(scratch, "ssa"), sandbox: botSettings, userHome: home, temp: fence.temp, mossHome: moss, wake: async () => {} });
     bash = botTools.find((t) => t.name === "Bash")!; pwsh = botTools.find((t) => t.name === "PowerShell")!;
     store = mk(STORE, "side-thread", mine, () => [mine]).find((t) => t.name === "Bash")!;
     stale = mk(STALE, "side-thread", storeDir, () => [storeDir]).find((t) => t.name === "Bash")!;
@@ -76,7 +82,9 @@ describe.skipIf(!run)("a bot's commands and the folder of the sessions without a
     await windowsGrantsSettled();
     const after = writeAcl(storeDir);
     say("scratch\\_'s write entries after the next start", `[${after}]`, `forgotten from the record: ${out.forgotten.length}, left: ${out.left.length}`);
-    expect(after, "the grant is gone").toBe(before);
+    // The same trustees as before, now marked inherited (the list is re-derived from the parent): no entry of the sandbox group or a capability SID is left.
+    expect(after, "the grant is gone").not.toMatch(/sandbox-runtime-users|S-1-0-/);
+    expect(after.replace(/\(I\)/g, ""), "nothing but the folder's own inherited entries is left").toBe(before);
   }, 1_800_000);
 
   test("a bot's Bash and PowerShell read under scratch\\_\\<id> and cannot create, change, rename or delete there; another bot's scratch is written; the session's own commands write their folder", async () => {
