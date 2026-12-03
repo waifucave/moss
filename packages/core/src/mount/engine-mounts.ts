@@ -238,6 +238,9 @@ export interface EngineMountsOptions {
   recordsShared?: boolean;
   /** Tests: the type of the volume the MOSS home is on (macOS: the mount table's `f_fstypename`). */
   homeVolume?: () => string | undefined;
+  /** Linux: whether this install has no mount launcher a package put in place (`linuxLauncherPair`'s `noPackage`): then,
+   *  once another computer is paired, the person is told `NO_PACKAGE_LINE` once (`tellPerson`). */
+  noPackage?: () => boolean;
 }
 
 /** Why this computer has no live folder now, until each OS's way lands (the line is for the log, never the bot). */
@@ -247,10 +250,15 @@ export function supportHere(os: Os, o: { linuxLauncher?: { mossMount: string; bw
   return { none: "no mount helper for Windows yet" };
 }
 
-/** THE SWITCH: whether this engine may have live folders at all, per OS. OFF in production until the coordinator turns
- *  an OS on (Linux: the agent runtime with the deny union pinned, the production pieces in; macOS: also the per-command
- *  write path and condition 26's pattern form). Tests turn it on for themselves only (`setMountSwitchForTest`). */
-const MOUNT_SWITCH: Readonly<Record<"linux" | "macos", boolean>> = { linux: false, macos: false };
+/** THE SWITCH: whether this engine may have live folders at all, per OS.
+ *  Linux: ON. A bot's command gets each paired, online computer's folder at `home/<Computer>` in its scratch folder, mounted
+ *  in that command's own namespace by the launcher a deb or rpm installs root-owned (`PACKAGE_LAUNCHERS`); an AppImage or a
+ *  server install has none, and the person is told so once another computer is paired (`NO_PACKAGE_LINE`).
+ *  macOS: OFF until its own lane turns it on. Tests set it for themselves only (`setMountSwitchForTest`). */
+const MOUNT_SWITCH: Readonly<Record<"linux" | "macos", boolean>> = {
+  linux: true,
+  macos: false,
+};
 let switchForTest: Partial<Record<"linux" | "macos", boolean>> | undefined;
 
 /** Tests: the switch for this process (undefined: back to the production one). */
@@ -277,9 +285,9 @@ export interface LauncherPairDeps {
 /** Linux: the launcher pair both the launcher and the runtime accept, or why there is none (for the log). The bubblewrap
  *  is the one the agent runtime's own per-command launcher picks (its `launcherBwrapPath`, the first of its system paths
  *  there: `launcher.bwrap` must equal it), asked of the runtime itself, never a copy of its list. */
-export function linuxLauncherPair(d: LauncherPairDeps): { mossMount: string; bwrap: string } | { why: string } {
-  if (!d.exists(d.mossMount)) return { why: "no mount launcher is installed beside the engine" };
-  if (!d.rootOwned(d.mossMount)) return { why: "the mount launcher isn't root-owned (an AppImage or a copy), so it isn't used" };
+export function linuxLauncherPair(d: LauncherPairDeps): { mossMount: string; bwrap: string } | { why: string; noPackage?: true } {
+  if (!d.exists(d.mossMount)) return { why: "no mount launcher is installed (MOSS's deb or rpm installs one)", noPackage: true };
+  if (!d.rootOwned(d.mossMount)) return { why: "the mount launcher isn't root-owned (an AppImage or a copy), so it isn't used", noPackage: true };
   const bwrap = launcherBwrapPath(d.exists);
   if (bwrap === undefined) return { why: "bubblewrap isn't installed" };
   const ok = d.accepted(d.mossMount);
@@ -402,16 +410,34 @@ export function bwrapPathsCache(o: {
 /** The engine's one cache (`realLauncherPairDeps`). */
 let engineBwrapPaths: ReturnType<typeof bwrapPathsCache> | undefined;
 
-/** The launcher pair's real deps on this computer: `moss-mount` beside the engine's own executable (a deb or rpm
- *  installs it root-owned there), its `--bwrap-paths` through the engine's one cache. */
+/** Where the deb and the rpm install the launcher, root-owned (scripts/build-packages.ts; each package's AppArmor entry
+ *  names exactly its own path): MOSS Code's, then MOSS's. The app starts the engine from its copy under the home
+ *  (`<home>/bin/daemon/moss-core`), where no launcher is beside it, so these are looked at too. */
+export const PACKAGE_LAUNCHERS: readonly string[] = ["/opt/moss-code/resources/daemon/moss-mount", "/opt/moss/resources/daemon/moss-mount"];
+
+/** The launcher the engine uses: `moss-mount` beside its own executable when that one is root's alone (an engine run
+ *  from a package's own folder), else the first package path that is; else the one beside the engine (then refused, with
+ *  why). Every check on it is `linuxLauncherPair`'s, unchanged: this only says where to look. */
+export function launcherPlace(execPath: string, o: { exists?: (p: string) => boolean; rootOwned?: (p: string) => boolean; packages?: readonly string[] } = {}): string {
+  const exists = o.exists ?? existsSync, rootOwned = o.rootOwned ?? ((p: string) => rootOwnedAlone(p));
+  const beside = posix.join(posix.dirname(execPath), "moss-mount");
+  return [beside, ...(o.packages ?? PACKAGE_LAUNCHERS)].find((p) => exists(p) && rootOwned(p)) ?? beside;
+}
+
+/** The launcher pair's real deps on this computer: `moss-mount` where `launcherPlace` finds it (beside the engine's own
+ *  executable, or where a deb or rpm installs it), its `--bwrap-paths` through the engine's one cache. */
 export function realLauncherPairDeps(o: { log?: (line: string) => void; execPath?: string } = {}): LauncherPairDeps {
   return {
-    mossMount: posix.join(posix.dirname(o.execPath ?? process.execPath), "moss-mount"),
+    mossMount: launcherPlace(o.execPath ?? process.execPath),
     exists: (p) => existsSync(p),
     rootOwned: (p) => rootOwnedAlone(p),
     accepted: (m) => (engineBwrapPaths ??= bwrapPathsCache())(m, o.log),
   };
 }
+
+/** What the person is told, once, where they see it, when another computer is paired and this install has no launcher
+ *  (an AppImage, a server install, a copy). */
+export const NO_PACKAGE_LINE = "Folders from your other computers appear on this Linux computer only when MOSS is installed from its deb or rpm package.";
 
 /** This computer's support now: the one place both the manager and the bots' prompt read it. None unless the switch is
  *  on for this OS AND what the OS's way needs is here (`linux`: the launcher pair). */
@@ -486,8 +512,21 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     ...(o.verify ? { verify: o.verify } : o.os === "macos" ? { verify: (point: string, handle: MountHandle) => macosMountIsAt(point, handle) } : {}),
     ...(o.starter ? { starter: o.starter } : {}), ...(o.uid === undefined ? {} : { uid: o.uid }), ...(o.invalidators ? { invalidators: o.invalidators } : {}), ...(o.log ? { log: o.log } : {}),
   });
+  // A person with one computer is told nothing; with another paired and no launcher a package put in place, once.
+  let toldNoPackage = false;
+  const tellNoPackage = () => {
+    if (toldNoPackage || o.os !== "linux" || o.noPackage === undefined || !mountSwitchOn(o.os) || others().length === 0) return;
+    let none = false;
+    try { none = o.noPackage(); } catch { none = false; }
+    if (!none) return;
+    toldNoPackage = true;
+    try { o.tellPerson?.(NO_PACKAGE_LINE); } catch { /* told in the log */ }
+    o.log?.(`mount: ${NO_PACKAGE_LINE}`);
+  };
+  tellNoPackage();
   let wasMain: boolean | undefined;
   const changed = () => {
+    tellNoPackage();
     let main = false;
     try { main = o.registry.self().isMain; } catch { main = false; }
     const lost = wasMain === true && !main;

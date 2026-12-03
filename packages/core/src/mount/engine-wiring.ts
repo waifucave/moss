@@ -125,14 +125,18 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
   const commandSandbox: MountWiring["commandSandbox"] = (session, base, network) => {
     // The switch and the OS first: with either off, nothing is looked at or run.
     if (o.os !== "linux" || !mountSwitchOn(o.os)) return undefined;
+    // An install with no launcher a package put in place (an AppImage, a server install): its commands keep the session's
+    // own settings, as before. Any other "not now" (bubblewrap's answer not in yet, the launcher's checks) is read again
+    // at each command (`perCommand`), so the session gets its live folders at its next command once they can be had.
     const p = pair();
-    if ("why" in p) return undefined;
+    if ("why" in p && p.noPackage === true) return undefined;
     const fds = (o.fds ?? realFdOps)();
     if (fds === undefined) return undefined;
+    const now = (): { mossMount: string; bwrap: string } | undefined => { const q = pair(); return "why" in q ? undefined : q; };
     return commandSandboxHook({
       os: o.os, support, runtime,
       deps: {
-        os: o.os, mounts: o.manager, linux: p, requests, writable, fds,
+        os: o.os, mounts: o.manager, perCommand: { pair: now, support }, requests, writable, fds,
         writes: { take: (s, id, c) => writes.take(s, id, c) },
         entryHomes: () => recordedHomeLiterals(o.mossHome),
         ...(o.link === undefined ? {} : { link: o.link }),

@@ -62,6 +62,7 @@ describe("the engine's mount pieces, wired", () => {
   test("support: the switch first; off, the launcher pair is never looked at (nothing is run)", () => {
     let asked = 0;
     const pair = () => { asked++; return { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" }; };
+    setMountSwitchForTest({ linux: false });
     expect(mountSupportHere("linux", { pair })()).toEqual({ none: "live folders are off on this computer for now" });
     expect(asked).toBe(0);
     setMountSwitchForTest({ linux: true });
@@ -138,17 +139,40 @@ describe("the engine's mount pieces, wired", () => {
       pair: () => { pairs++; return { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" }; }, runtime: "0.0.101",
       fds: () => ({ socketpair: () => [0, 0], pipeHolding: () => 0, close: () => {} }), ...x,
     });
+    setMountSwitchForTest({ linux: false, macos: false });
     expect(mountWiring(o()).commandSandbox(session, base)).toBeUndefined(); // switch off
     expect(pairs).toBe(0);
     setMountSwitchForTest({ linux: true, macos: true });
     expect(mountWiring(o({ os: "macos" })).commandSandbox(session, base)).toBeUndefined();
     expect(pairs).toBe(0);
-    expect(mountWiring(o({ pair: () => ({ why: "no mount launcher is installed beside the engine" }) })).commandSandbox(session, base)).toBeUndefined();
+    // No launcher a package put in place (an AppImage): no hook, the session's own settings as before.
+    expect(mountWiring(o({ pair: () => ({ why: "no mount launcher is installed (MOSS's deb or rpm installs one)", noPackage: true }) })).commandSandbox(session, base)).toBeUndefined();
     expect(mountWiring(o({ fds: () => undefined })).commandSandbox(session, base)).toBeUndefined();
     for (const old of ["0.0.99", "0.0.100"]) expect(mountWiring(o({ runtime: old })).commandSandbox(session, base)).toBeUndefined();
     const c = mountWiring(o()).commandSandbox(session, base);
     expect(c?.sandboxFor).toBeFunction();
     expect(c?.ended).toBeFunction();
+  });
+
+  test("support read at each command: a session whose runtime opened before the launcher could be had gets its live folders at its next command, no reopen", async () => {
+    setMountSwitchForTest({ linux: true });
+    let ready = false, prepared = 0;
+    const w = mountWiring({
+      os: "linux", mossHome: "/moss-home-unused",
+      manager: { folders: () => [], sessionsOf: () => [], prepare: async () => { prepared++; return []; }, attach: () => {}, commandFailed: () => {}, tell: () => {} },
+      tree: { mountReach: () => { throw new Error("unused"); } }, callerOf: () => undefined,
+      pair: () => (ready ? { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" } : { why: "the mount launcher couldn't say which bubblewrap it runs" }), runtime: "0.0.106",
+      fds: () => ({ socketpair: () => [0, 0], pipeHolding: () => 0, close: () => {} }),
+    });
+    const hook = w.commandSandbox({ id: "b_luna", scratch: "/s" }, () => ({ enabled: true }));
+    expect(hook).toBeDefined(); // installed at the open although no launcher answered yet
+    const call = { command: "ls", cwd: "/s", background: false, attempt: 0 };
+    const first = await hook!.sandboxFor(call);
+    expect(prepared).toBe(0); // no support yet: nothing made, the session's own settings
+    expect((first as { launcher?: unknown }).launcher).toBeUndefined();
+    ready = true;
+    await hook!.sandboxFor(call);
+    expect(prepared).toBe(1); // the next command: the live folders are prepared
   });
 
   test("the wiring itself holds every recorded entry's home/ in each command's answer: a botless session made after the turn's draw is denied in another bot's very next command, and a folder in no record is not", async () => {

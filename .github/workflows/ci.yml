@@ -1809,7 +1809,9 @@ jobs:
   # request, a merge group or a push: a manual run only. Each unit's rows are PASS, or say "not on Linux: <reason>"
   # (scripts/acceptance/not-on-linux.ts), or the unit is red, which is the list of what a person on Linux would meet.
   acceptance-linux:
-    name: acceptance-linux · ${{ matrix.unit }}
+    # The `computers` unit's name says what its live folder rows (scripts/acceptance/mount-step.ts) run: both engines from source, the mount
+    # launcher where MOSS Code's deb installs it.
+    name: acceptance-linux · ${{ matrix.unit }}${{ matrix.unit == 'computers' && ' (engines from source, the launcher installed as the deb installs it)' || '' }}
     needs: changes
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true'
     runs-on: ubuntu-24.04
@@ -1836,7 +1838,9 @@ jobs:
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
 
       # Chromium's sandbox needs unprivileged user namespaces, which Ubuntu 24.04's AppArmor turns off by default (as the machine job does).
+      # Not for `computers`: it starts no Chromium, and its live folder rows run under the restriction as stock Ubuntu has it.
       - name: Chromium's sandbox
+        if: matrix.unit != 'computers'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -1865,6 +1869,15 @@ jobs:
       - name: Build moss-link
         if: matrix.unit == 'computers'
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      # The live folder rows: MOSS Code's mount launcher where its deb puts it (/opt/moss-code/resources/daemon, root's), with the deb's
+      # own AppArmor entry and bubblewrap's profile as its install script sets it (native/mount/ci/install-as-package.sh). The engines
+      # find it there as an installed engine does; nothing turns the mount on or names a launcher for them.
+      - name: The mount launcher, as the deb installs it
+        if: matrix.unit == 'computers'
+        run: |
+          bash native/mount/ci/install-as-package.sh
+          echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
 
       - name: Acceptance on Linux · ${{ matrix.unit }}
         # No window manager on purpose: the window rows are written for a window that is not focused or shown (offscreen), and a manager

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { MountInvalidators } from "../../src/mount/invalidators";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { MountManager, unsafeSegment, type MountHandle, type MountManagerOptions, type MountSupport, type OtherComputer, type PointFs } from "../../src/mount/manager";
+import { MountManager, offlineLine, unsafeSegment, type MountHandle, type MountManagerOptions, type MountSupport, type OtherComputer, type PointFs } from "../../src/mount/manager";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -401,6 +401,21 @@ describe("the mount manager: a session-scoped mount's life", () => {
     others[0]!.online = true; await m.computersChanged();
     await m.prepare("s1");
     expect(n).toBe(2);
+  });
+
+  test("a computer that goes offline while its live folder is had: the bot is told once, in a plain line; back online, it is made again", async () => {
+    const scratch = scratchDir();
+    const { m, others } = make({ support: { scope: "command" }, others: [{ name: "Studio", online: true }] });
+    m.attach("s1", scratch);
+    expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+    others[0]!.online = false;
+    await m.computersChanged();
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(m.notes("s1")).toEqual([offlineLine("Studio")]);
+    expect(m.notes("s1")).toEqual([]);
+    others[0]!.online = true;
+    await m.computersChanged();
+    expect((await m.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
   });
 
   test("a computer that goes off or is unpaired, and main moving: the mount ends", async () => {

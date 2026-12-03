@@ -56,6 +56,11 @@ export function writeClosedLine(computer: string, code: WriteClosedCode): string
   }
 }
 
+/** The bot's one line (said once per session) when a command with a live folder couldn't be given the session's own
+ *  network: it ran with a network of its own, so a server another command of this session started on 127.0.0.1 isn't
+ *  reachable from it. */
+export const NETWORK_KEPT_APART_LINE = "A command with another computer's live folder ran in a network of its own this time, not this session's: a server your earlier commands started on 127.0.0.1 or localhost wasn't reachable from it. Run what needs that server in a command that doesn't use home/<Computer>/, or copy the files you need here first.";
+
 /** The bot's one line when a command's live folder dropped while it ran (its link died). */
 export function liveFolderDroppedLine(computer: string, why: string): string {
   return `The live folder for ${computer} dropped while that command ran (${why.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 200)}), so the command was stopped; the next command gets it anew.`;
@@ -170,6 +175,10 @@ export interface CommandSandboxDeps {
   exists?: (path: string) => boolean;
   /** Linux: `moss-mount` and the bubblewrap path both the launcher and the runtime accept; undefined: no Form A. */
   linux?: { mossMount: string; bwrap: string };
+  /** Linux: the launcher pair and this computer's support, read again at EACH command (so a session whose runtime opened
+   *  before support was there gets its live folders at its next command, with no reopen). Given, they replace `linux`
+   *  and the hook's one reading at the open; a command with no pair or no per-command support runs as without a mount. */
+  perCommand?: { pair: () => { mossMount: string; bwrap: string } | undefined; support: () => MountSupport };
   /** The holder's answers for `computer`'s mount, for `session` (slice 3). */
   requests: (computer: string, session: string) => MountRequests;
   writable: (computer: string, session: string) => boolean;
@@ -277,12 +286,20 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
   const writesOn = versionAtLeast(deps.runtime ?? REQUIRED_WINTER_AGENT_SDK, MOUNT_WRITES_RUNTIME_MIN);
   // Why a command could not be given the session's network stage: said once per session (every command meets the same reason).
   let said = false;
-  const networkSaid = (line: string): void => { if (!said) { said = true; deps.log?.(`[local-ports] ${line}`); } };
+  const networkSaid = (line: string): void => {
+    if (said) return;
+    said = true;
+    deps.log?.(`[local-ports] ${line}`);
+    // The bot is told too, once, in plain words: its command kept the live folder and lost the session's network.
+    deps.mounts.tell(session.id, NETWORK_KEPT_APART_LINE);
+  };
   const sandboxFor = async (call: CommandCall): Promise<CommandSandbox> => {
     const settings = withEntryHomes(sandboxedOnly(base()), deps.entryHomes?.() ?? []);
     // The computers this very call holds a write grant on (settled in its PreToolUse): only those points are re-opened.
     const granted = new Set((deps.writes?.take(session.id, call.toolUseId, call.command) ?? []).map((g) => g.computer));
-    if (deps.os !== "linux" || deps.linux === undefined || deps.fds === undefined) return settings;
+    // The launcher pair as it is NOW (read at each command when the wiring gives it so), else the one read at the open.
+    const linux = deps.perCommand === undefined ? deps.linux : (() => { const s = deps.perCommand.support(); return "scope" in s && s.scope === "command" ? deps.perCommand.pair() : undefined; })();
+    if (deps.os !== "linux" || linux === undefined || deps.fds === undefined) return settings;
     deps.mounts.attach(session.id, session.scratch);
     const points = await deps.mounts.prepare(session.id);
     if (points.length === 0) return settings;
@@ -297,7 +314,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       let l: FormALink;
       try {
         l = await (deps.link ?? formALink)({
-          mossMount: deps.linux.mossMount, computer, point, expect, fds: deps.fds,
+          mossMount: linux.mossMount, computer, point, expect, fds: deps.fds,
           requests: deps.requests(computer, session.id), writable: () => deps.writable(computer, session.id),
         });
       } catch (err) {
@@ -348,8 +365,8 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     // The session's own launcher (a network stage and `joined`, when it has local ports) is NOT dropped by this answer: its stage comes first
     // (a mount stage creates its own user namespace, which only works from inside the one the network stage joined, and a user namespace
     // that is a sibling of the session's cannot be joined afterwards), with descriptors of its own for this command.
-    const net = networkStageFor(settings.launcher as CommandSandbox["launcher"], deps.linux.bwrap, deps.dupFd ?? dupDescriptor, network, networkSaid);
-    const answer: CommandSandbox = { ...settings, ...(fs === undefined ? {} : { filesystem: fs }), launcher: net === undefined ? { outer, bwrap: deps.linux.bwrap, fdsOwned: true } : { outer: [...net, ...outer], bwrap: deps.linux.bwrap, fdsOwned: true, networkNamespace: "joined" } };
+    const net = networkStageFor(settings.launcher as CommandSandbox["launcher"], linux.bwrap, deps.dupFd ?? dupDescriptor, network, networkSaid);
+    const answer: CommandSandbox = { ...settings, ...(fs === undefined ? {} : { filesystem: fs }), launcher: net === undefined ? { outer, bwrap: linux.bwrap, fdsOwned: true } : { outer: [...net, ...outer], bwrap: linux.bwrap, fdsOwned: true, networkNamespace: "joined" } };
     byAnswer.set(answer, mine);
     if (reopened.size > 0) reopenedBy.set(answer, reopened);
     return answer;
@@ -391,7 +408,10 @@ export function commandSandboxHook(o: { os: Os; support: () => MountSupport; dep
   const runtime = o.runtime ?? REQUIRED_WINTER_AGENT_SDK;
   return (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts): ReturnType<typeof commandSandboxFor> | undefined => {
     if (!versionAtLeast(runtime, PER_COMMAND_RUNTIME_MIN)) return undefined;
-    if (o.os === "macos" || o.deps === undefined || o.deps.linux === undefined) return undefined;
+    if (o.os === "macos" || o.deps === undefined) return undefined;
+    // Read at each command instead (`perCommand`): installed now, whatever the support at the open.
+    if (o.deps.perCommand !== undefined) return commandSandboxFor({ ...o.deps, runtime }, session, base, network);
+    if (o.deps.linux === undefined) return undefined;
     const s = o.support();
     if (!("scope" in s) || s.scope !== "command") return undefined;
     return commandSandboxFor({ ...o.deps, runtime }, session, base, network);

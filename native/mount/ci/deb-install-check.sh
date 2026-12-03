@@ -90,6 +90,18 @@ fi
 # The engine of the same package, as a throwaway user in a throwaway home (only that it starts on this system).
 mh="$(mktemp -d)"; chmod 777 "$mh"
 say engine "$(sudo -u probe env HOME="$mh" MOSS_HOME="$mh/h" /opt/moss-code/resources/daemon/moss-core --version 2>&1 | head -2)"
+# The engine as the app runs it: placed under the home (`moss-core engine install`, what the app runs at each start), then
+# started from that copy, it says this computer can give a bot the folders of the person's other computers (the launcher
+# the package installed, found from there). GitHub's runner leaves /opt writable by everyone, which no packaged system
+# has: put right first, as the packages job does, and said.
+if [ "$(stat -c %a /opt)" = 777 ]; then say optMode "777 on this runner, set to 755 as a packaged system has it"; chmod 755 /opt; fi
+placed="$(sudo -u probe env HOME="$mh" MOSS_HOME="$mh/h" /opt/moss-code/resources/daemon/moss-core engine install --app /opt/moss-code 2>&1 | tail -1)"
+say homeEngine "$placed"
+bin="$(printf '%s' "$placed" | sed -n 's/.*"binary":"\([^"]*\)".*/\1/p')"
+[ "$bin" = "$mh/h/bin/daemon/moss-core" ] || fail "the engine wasn't placed under the home: $placed"
+st="$(sudo -u probe env HOME="$mh" MOSS_HOME="$mh/h" "$bin" sandbox status 2>&1)"
+say homeEngineLiveFolders "$(printf '%s\n' "$st" | grep '^sandbox: liveFolders:' | head -1)"
+printf '%s\n' "$st" | grep -qx 'sandbox: liveFolders: available' || fail "the engine started from its copy under the home can't give live folders: $(printf '%s\n' "$st" | tail -3)"
 rm -rf "$t" "$mh" "$out"
 say result "$([ "$bad" = 0 ] && echo ok || echo FAILED)"
 exit "$bad"
