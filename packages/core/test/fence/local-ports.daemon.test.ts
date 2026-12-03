@@ -125,11 +125,10 @@ describeWithEmbeddedRuntime("local ports through the daemon's own construction",
         const other = await run(iris, "python3 cli.py 38930");
         const ids = await run(luna, "echo uid=$(id -u) gid=$(id -g)");
         const own = `uid=${process.getuid!()} gid=${process.getgid!()}`;
-        const live = runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN);
-        note(`the gate OPEN: session luna's second command says "${same}"; session iris says "${other}"; luna's command is ${ids} (the engine is ${own})${live ? "" : `; the person's own ids need runtime ${LOCAL_PORTS_RUNTIME_MIN} (this one is ${RUNTIME_VERSION}): measured, not asserted`}`);
+        note(`the gate OPEN: session luna's second command says "${same}"; session iris says "${other}"; luna's command is ${ids} (the engine is ${own})`);
         expect(same).toBe("pong luna");
         expect(other).toBe("ERR ECONNREFUSED");
-        if (live) expect(ids).toBe(own);
+        expect(ids).toBe(own);
       } finally { await server.stop(); }
     } finally { await w.done(); }
   }, 180_000);

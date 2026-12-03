@@ -78,8 +78,7 @@ describe.skipIf(!on)("local ports on a stock Ubuntu 24.04 with only MOSS's own A
       expect(r.exitCode).toBe(0);
       expect(out.split("\n")[0]).toBe(net!.namespace);
       // From agent runtime 0.0.105 the runtime itself tells bubblewrap the person's ids in a joined run: the command is the person's own, as it is in the nested shape below.
-      if (runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN)) expect(out).toContain(`uid=${process.getuid!()} gid=${process.getgid!()}`);
-      else note(`the person's own ids from the runtime itself need runtime ${LOCAL_PORTS_RUNTIME_MIN} (this one is ${RUNTIME_VERSION}): to re-run at the pin`);
+      expect(out).toContain(`uid=${process.getuid!()} gid=${process.getgid!()}`);
       // The pair a person's bot runs: a listener in one command, a client in the next, in the one session, under the settings the runtime received.
       writeFileSync(join(work, "srv.py"), 'import socket\ns = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 38940)); s.listen(4)\nopen("up", "w").write("1")\nwhile True:\n    c, _ = s.accept(); c.sendall(b"pong\\n"); c.close()\n');
       writeFileSync(join(work, "cli.py"), 'import socket, errno\ntry:\n    c = socket.create_connection(("127.0.0.1", 38940), timeout=3); print(c.makefile().readline().strip())\nexcept OSError as e:\n    print("ERR", str(errno.errorcode.get(e.errno, e.errno)))\n');
