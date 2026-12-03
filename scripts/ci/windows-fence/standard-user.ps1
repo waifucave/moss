@@ -245,3 +245,6 @@ if ($Pass -ne "interactive") {
 if ($removeCode -ne 0) { throw "remove for the standard user exited $removeCode" }
 if ($left.Count -gt 0) { throw "forget and remove left $($left.Count) thing(s)" }
 Write-Output "a standard user: setup refused unelevated, set up by the administrator, the suite passed in Session 0, every launch failed closed in another user's session, forget and remove left nothing"
+# Every failure above is a `throw` (it ends the script before this line); the step's exit code must not be a stale native one: the interactive pass runs tools that
+# end non-zero on purpose (its fenced suite fails closed), and a pwsh `-command` whose last statement is not a native call exits with the last native exit code it saw.
+exit 0
