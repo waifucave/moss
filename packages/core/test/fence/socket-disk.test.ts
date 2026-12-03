@@ -1,6 +1,6 @@
 // A bot's own socket disk on a Mac (fence/socket-disk), over a FAKE disk layer: no `hdiutil` is ever called here (the real calls run only on a GitHub-hosted runner, socket-disk.darwin.test.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DiskError, SocketDisks, type DiskOps, type Measure } from "../../src/fence/socket-disk/disks";
@@ -200,7 +200,7 @@ describe("taking the disk away", () => {
     const next = make(home, ops);
     // another program's disk, and a disk of the same name at the recorded mount point but a swapped image file
     ops.mounts.set(join(tmpHome(), "elsewhere"), join(tmpHome(), "theirs.dmg"));
-    rmSync(join(home, "socket-disks", "nova.sparseimage")); writeFileSync(join(home, "socket-disks", "nova.sparseimage"), "another file now");
+    writeFileSync(join(home, "socket-disks", "nova.new"), "another file now"); renameSync(join(home, "socket-disks", "nova.new"), join(home, "socket-disks", "nova.sparseimage")); // a different file under the recorded name
     const reaped = await next.reapOrphans();
     expect(reaped).toEqual(["luna"]);
     expect(ops.mounts.has(join(home, "sockets", "luna"))).toBe(false);
@@ -259,6 +259,31 @@ describe("what the command's sandbox gets", () => {
     expect(told).toHaveLength(1);
     expect(told[0]).toContain("outside the sandbox");
     expect(ops.calls).toEqual([]); // no second try for every command
+  });
+  test("the answer is the session's settings whole: every field it had stays, only the write roots, the sockets-within list and the socket roots change", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    const rich = () => ({ enabled: true, autoAllowBashIfSandboxed: false, denyLaunchServices: true, network: { allowedDomains: ["a.example"], deniedDomains: ["b.example"] }, launcher: { kind: "x", stages: [1, 2] }, excludedCommands: ["docker"],
+      filesystem: { allowWrite: ["/work"], denyWrite: ["/no"], denyRead: ["/secret"], allowRead: ["/r"], allowReadWithin: ["/rw"], allowGitConfig: false, enforceWriteRootsInFileTools: true } }) as never;
+    const hook = socketDiskCommandSandbox({ disks: d, home })({ id: "s", scratch: "/s", bot: "luna" }, rich)!;
+    await settled(d, "luna");
+    const answer = (await (hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>)()) as Record<string, unknown> & { filesystem: Record<string, unknown> };
+    const root = join(home, "sockets", "luna");
+    const expected = JSON.parse(JSON.stringify(rich())) as Record<string, unknown> & { filesystem: Record<string, unknown> };
+    (expected.filesystem as { allowWrite: string[] }).allowWrite.push(root);
+    expected.unixSocketRoots = [root];
+    expect(answer).toEqual(expected);
+  });
+  test("an answer's own end lets go of that command's watch (once), and the session's end of the rest", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    const stopped: string[] = [];
+    const hook = socketDiskCommandSandbox({ disks: d, home })({ id: "s", scratch: "/s", bot: "luna", stop: () => stopped.push("stop") }, base)!;
+    await settled(d, "luna");
+    const f = hook.sandboxFor as unknown as () => Promise<object>;
+    const a = await f(); await f();
+    const ended = (hook as unknown as { ended(x: object): void }).ended;
+    ended(a); ended(a); // the second does nothing
+    ops.mounts.clear(); d.check(); // the disk goes away: only the command still running is stopped
+    expect(stopped).toEqual(["stop"]);
   });
   test("a session with no bot (a coding session) gets none", () => {
     const home = tmpHome();
