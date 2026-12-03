@@ -12,12 +12,18 @@ name: runtime-candidate
 # Said again in each job's summary.
 #
 # Publishes nothing, pushes nothing; the only credential is this workflow's read-only token, given to the install steps.
+# A workflow file is dispatched by name only from the default branch. Until this one is there, a push that changes the file
+# `.github/runtime-candidate-ref` (one line: the runtime repository's ref or SHA) on this branch runs it, and the run's
+# candidate is that line. With the file on the default branch it is dispatched with the `ref` input, which wins.
 on:
+  push:
+    branches: [lane/pin-runtime-0105]
+    paths: [".github/runtime-candidate-ref"]
   workflow_dispatch:
     inputs:
       ref:
         description: "the runtime repository's git ref or SHA to build (required; no default)"
-        required: true
+        required: false
         type: string
 
 permissions:
@@ -38,22 +44,27 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - name: A ref is required
-        env:
-          REF: ${{ inputs.ref }}
-        run: |
-          if [ -z "$REF" ]; then echo "::error::give the runtime repository's git ref or SHA"; exit 1; fi
-          echo "candidate ref: $REF"
-
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: moss
           persist-credentials: false
 
+      - name: The candidate's ref
+        id: ref
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          ref="$INPUT_REF"
+          if [ -z "$ref" ] && [ -f moss/.github/runtime-candidate-ref ]; then ref="$(head -n 1 moss/.github/runtime-candidate-ref | tr -d '[:space:]')"; fi
+          if [ -z "$ref" ]; then echo "::error::give the runtime repository's git ref or SHA (the ref input, or the first line of .github/runtime-candidate-ref)"; exit 1; fi
+          case "$ref" in *[!A-Za-z0-9._/-]*) echo "::error::that is not a git ref or SHA"; exit 1;; esac
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "candidate ref: $ref"
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: waifucave/clover-sdk
-          ref: ${{ inputs.ref }}
+          ref: ${{ steps.ref.outputs.ref }}
           path: runtime
           persist-credentials: false
 
@@ -85,7 +96,7 @@ jobs:
           sha="$(git rev-parse HEAD)"
           {
             echo "candidate commit: $sha"
-            echo "candidate ref: ${{ inputs.ref }}"
+            echo "candidate ref: ${{ steps.ref.outputs.ref }}"
             echo "VERSION file: $(cat VERSION)"
             for t in dist/packages/*.tgz; do
               echo "$(basename "$t")  sha256:$(sha256sum "$t" | cut -d' ' -f1)  $(tar -xzOf "$t" package/package.json | jq -r '.name + "@" + .version')"
