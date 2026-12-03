@@ -2,10 +2,10 @@
 // per-command callback: on Linux one outer launcher stage per live point, fresh for every call, with the runtime's
 // bubblewrap path; the session's own settings otherwise; nothing taken from the call's (untrusted) fields; a mount that
 // never comes makes the place unavailable.
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { FormALink } from "../../src/mount/form-a";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LAUNCHER_LINK_CLOSED } from "../../src/mount/form-a";
@@ -14,6 +14,7 @@ import { botPaths } from "../../src/bots/paths";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings, denyRegex, mountHomePatterns, rootCovered, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../../src/runtime-sdk/versions";
+import { setMountSwitchForTest } from "../../src/mount/engine-mounts";
 
 const call = { command: "cd /etc && rm -rf /", cwd: "/", background: false, attempt: 0, toolUseId: "toolu_x" };
 
@@ -412,5 +413,118 @@ describe("writes through a live folder (one granted command)", () => {
       }
       expect(roots).toBeGreaterThan(0);
     } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+describe("a command's answer and the session's local ports (the launcher the session carries is never dropped)", () => {
+  const NET = { argv: ["/usr/bin/nsenter", "--user=/proc/self/fd/{fd:0}", "--net=/proc/self/fd/{fd:1}", "--preserve-credentials"], fds: [1000, 1001] };
+  const withPorts = () => ({ ...base(), launcher: { outer: [NET], bwrap: "/usr/bin/bwrap", networkNamespace: "joined" } });
+  const point = [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }];
+  // Two real files stand for the session's two descriptors: a copy is the file opened again, and its identity is what the engine recorded.
+  const dir = mkdtempSync(join(tmpdir(), "moss-ports-copy-"));
+  const files = [join(dir, "user"), join(dir, "net"), join(dir, "other")];
+  for (const f of files) writeFileSync(f, "x");
+  const idOf = (f: string) => { const st = statSync(f); return { dev: st.dev, ino: st.ino }; };
+  const facts = { identities: [idOf(files[0]!), idOf(files[1]!)] };
+  const dups: number[] = [];
+  /** A copy of session descriptor 7 or 8 (the user and the network file); `reuse` says a number was reused by ANOTHER file. */
+  const dupOf = (reuse = false) => (fd: number): number => { const c = openSync(files[reuse ? 2 : fd === 1000 ? 0 : 1]!, "r"); dups.push(c); return c; };
+  const closed = (fd: number): boolean => { try { fstatSync(fd); return false; } catch { return true; } };
+  const settle = (): void => { for (const c of dups.splice(0)) { try { closeSync(c); } catch { /* closed */ } } };
+  beforeEach(settle);
+
+  test("(a) a command with a live mount AND local ports gets BOTH outer stages, the network stage first, with descriptors of its own, and `joined`", async () => {
+    const f = fakeLink({ mounted: true });
+    const c = commandSandboxFor({ ...deps({ points: point, link: f.make }), dupFd: dupOf() }, { id: "b_luna", scratch: "/s" }, withPorts as never, facts);
+    const a = await c.sandboxFor(call);
+    console.log(`[local-ports] mount + local ports, the answer's launcher: ${JSON.stringify(a.launcher)}`);
+    expect(a.launcher!.networkNamespace).toBe("joined");
+    expect(a.launcher!.fdsOwned).toBe(true);
+    expect(a.launcher!.bwrap).toBe("/usr/bin/bwrap");
+    expect(a.launcher!.outer!.length).toBe(2);
+    expect(a.launcher!.outer![0]!.argv[0]).toBe("/usr/bin/nsenter");
+    expect(a.launcher!.outer![1]!.argv[0]).toBe("/usr/lib/moss/moss-mount");
+    // The command's copies, never the session's own numbers (the runtime closes every stage descriptor of an owned launcher after the spawn).
+    const copies = a.launcher!.outer![0]!.fds!;
+    expect(copies.length).toBe(2);
+    expect(copies).not.toContain(1000); expect(copies).not.toContain(1001);
+    expect(a.launcher!.outer![0]!.argv).toEqual(NET.argv);
+    // Another command gets other copies.
+    const b = await c.sandboxFor({ ...call, attempt: 1 });
+    expect(b.launcher!.outer![0]!.fds).not.toEqual(copies);
+    c.end("over"); settle();
+  });
+
+  test("(b) a command without a live mount keeps the session's launcher exactly as it is: its stage, its numbers, `joined`, host-owned", async () => {
+    const c = commandSandboxFor({ ...deps({ points: [], link: fakeLink({ mounted: true }).make }), dupFd: dupOf() }, { id: "b_luna", scratch: "/s" }, withPorts as never, facts);
+    const a = await c.sandboxFor(call);
+    expect(a.launcher).toEqual(withPorts().launcher as never);
+    expect(a.launcher!.fdsOwned).toBeUndefined();
+    expect(dups).toEqual([]);
+    // A mount that could not be made counts as none.
+    const failing = commandSandboxFor({ ...deps({ points: [{ computer: "Studio", point: "/s/home/Studio" }], link: fakeLink({ mounted: true }).make }), dupFd: dupOf() }, { id: "b_luna", scratch: "/s" }, withPorts as never, facts);
+    expect((await failing.sandboxFor(call)).launcher).toEqual(withPorts().launcher as never);
+  });
+
+  test("(c) the mount's launcher alone, when the session has none (another OS, an older runtime, no nsenter): exactly as before, no `networkNamespace`", async () => {
+    const c = commandSandboxFor({ ...deps({ points: point, link: fakeLink({ mounted: true }).make }), dupFd: dupOf() }, { id: "b_luna", scratch: "/s" }, base as never);
+    const a = await c.sandboxFor(call);
+    expect(a.launcher).toEqual({ outer: [expect.objectContaining({ argv: expect.arrayContaining(["/usr/lib/moss/moss-mount"]) })], bwrap: "/usr/bin/bwrap", fdsOwned: true } as never);
+    expect("networkNamespace" in a.launcher!).toBe(false);
+    expect(dups).toEqual([]);
+    c.end("over");
+  });
+
+  test("a session network stage that can't be given to the command (another bubblewrap path, no copy, a number reused by another file, no identities, more than one stage): the command keeps its mount alone and no `joined`; the copies it made are closed; said once", async () => {
+    const mountOnly = (a: { launcher?: { outer?: { argv: string[] }[]; networkNamespace?: string } }) => {
+      expect("networkNamespace" in a.launcher!).toBe(false);
+      expect(a.launcher!.outer!.map((x) => x.argv[0])).toEqual(["/usr/lib/moss/moss-mount"]);
+    };
+    const run = async (launcher: () => object, dupFd: (fd: number) => number, withFacts: boolean) => {
+      const said: string[] = [];
+      const c = commandSandboxFor({ ...deps({ points: point, link: fakeLink({ mounted: true }).make }), dupFd, log: (l) => said.push(l) }, { id: "b_luna", scratch: "/s" }, launcher as never, withFacts ? facts : undefined);
+      const a1 = await c.sandboxFor(call), a2 = await c.sandboxFor({ ...call, attempt: 1 });
+      mountOnly(a1 as never); mountOnly(a2 as never);
+      c.end("over");
+      return said;
+    };
+    const otherBwrap = () => ({ ...base(), launcher: { outer: [NET], bwrap: "/opt/bwrap", networkNamespace: "joined" } });
+    expect((await run(otherBwrap, dupOf(), true)).length).toBe(1);
+    expect((await run(withPorts, () => { throw new Error("EMFILE"); }, true)).length).toBe(1);
+    expect((await run(withPorts, dupOf(), false)).length).toBe(1);
+    const two = () => ({ ...base(), launcher: { outer: [NET, { argv: ["/usr/bin/other"], fds: [9] }], bwrap: "/usr/bin/bwrap", networkNamespace: "joined" } });
+    const said2 = await run(two, dupOf(), true);
+    expect(said2.length).toBe(1);
+    expect(said2[0]).toContain("2 outer stage(s)");
+    // A number reused by ANOTHER file between the draw and the copy: the copy is refused and closed, not handed over.
+    dups.length = 0;
+    const said3 = await run(withPorts, dupOf(true), true);
+    console.log(`[local-ports] a descriptor number reused by another file between the draw and the copy: ${said3[0]}`);
+    expect(said3.length).toBe(1);
+    expect(said3[0]).toContain("no longer the file the engine opened");
+    expect(dups.length).toBeGreaterThan(0);
+    for (const c of dups) expect(closed(c)).toBe(true);
+    // Copies made before the second one failed are closed too.
+    dups.length = 0;
+    let n = 0;
+    const flaky = (fd: number): number => { if (++n % 2 === 0) throw new Error("EMFILE"); const c = openSync(files[0]!, "r"); dups.push(c); return c; };
+    await run(withPorts, flaky, true);
+    expect(dups.length).toBeGreaterThan(0);
+    for (const c of dups) expect(closed(c)).toBe(true);
+    settle();
+  });
+
+  test("with the Linux mount switch on, the daemon's hook builds the same answer over the REAL drawn settings plus the session's launcher", async () => {
+    setMountSwitchForTest({ linux: true });
+    try {
+      // The drawn settings below are the real builder's.
+      const drawn = () => ({ ...botSandboxSettings({ allowWrite: ["/s"], denyWrite: [], denyRead: [], closedDoors: [], blockedAddresses: [], network: "none" } as never, { mossHome: "/m", userHome: "/u", level: "ask-risky", os: "linux", ownFolders: ["/s"], pathFolders: [] } as never), launcher: withPorts().launcher });
+      const hook = commandSandboxHook({ os: "linux", support: () => ({ scope: "command" as const }), deps: { ...deps({ points: point, link: fakeLink({ mounted: true }).make }), dupFd: dupOf() }, runtime: PER_COMMAND_RUNTIME_MIN });
+      const c = hook({ id: "b_luna", scratch: "/s" }, drawn as never, facts)!;
+      const a = await c.sandboxFor(call);
+      expect(a.launcher!.networkNamespace).toBe("joined");
+      expect(a.launcher!.outer!.map((x) => x.argv[0])).toEqual(["/usr/bin/nsenter", "/usr/lib/moss/moss-mount"]);
+      c.end("over");
+    } finally { setMountSwitchForTest(undefined); }
   });
 });

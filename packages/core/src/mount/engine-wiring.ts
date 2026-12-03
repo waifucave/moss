@@ -68,7 +68,7 @@ export interface MountWiring {
   support: () => MountSupport;
   writes: MountWrites;
   /** `BotDriverDeps.commandSandbox`. */
-  commandSandbox: (session: { id: string; scratch: string }, base: Parameters<ReturnType<typeof commandSandboxHook>>[1]) => ReturnType<ReturnType<typeof commandSandboxHook>>;
+  commandSandbox: (session: { id: string; scratch: string }, base: Parameters<ReturnType<typeof commandSandboxHook>>[1], network?: Parameters<ReturnType<typeof commandSandboxHook>>[2]) => ReturnType<ReturnType<typeof commandSandboxHook>>;
   /** The answers for `computer`'s mount, for a command of `session` (tests; the per-command sandbox uses it). */
   requests: (computer: string, session: string) => MountRequests;
   /** Whether a change through `computer`'s mount may succeed for `session`'s bot now (hello's `writable`). */
@@ -118,7 +118,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
     reach: (treePath, s, signal) => o.tree.mountReach(treePath, callOf(s, signal)),
   });
   const writable = (computer: string, session: string) => writes.grants.anyLive(o.manager.sessionsOf(session), computer);
-  const commandSandbox: MountWiring["commandSandbox"] = (session, base) => {
+  const commandSandbox: MountWiring["commandSandbox"] = (session, base, network) => {
     // The switch and the OS first: with either off, nothing is looked at or run.
     if (o.os !== "linux" || !mountSwitchOn(o.os)) return undefined;
     const p = pair();
@@ -134,7 +134,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
         ...(o.invalidators === undefined ? {} : { invalidators: o.invalidators }),
         ...(log === undefined ? {} : { log }),
       },
-    })(session, base);
+    })(session, base, network);
   };
   return { support, writes, commandSandbox, requests, writable };
 }

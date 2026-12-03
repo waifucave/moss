@@ -241,6 +241,10 @@ import { pickerModels } from "./ipc/picker-models";
 import { ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME, credentialPresenceFrom } from "./runtime-sdk/keychain";
 import { refreshOauthMaterial } from "@waifucave/clover-provider-runtime";
 import { createMemoryMcpOAuthStore, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
+import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
+import { LOCAL_PORTS_RUNTIME_MIN, runtimeAtLeast } from "./runtime-sdk/versions";
+import { SessionNetworks } from "./fence/session-network";
 import { CREDENTIAL_MATERIAL_NAMES } from "./auth/credential-material";
 import { credentialStoreOverSecretStore } from "./providers/credential-store";
 import { CODEX } from "./providers/codex-config";
@@ -2631,7 +2635,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     log: (line) => console.error(`mcp-apps: ${line}`),
   });
+  // Linux: a session's one private network namespace for its shell commands' loopback (`fence/session-network.ts`): a bot's own sessions
+  // and a coding session's, from the first agent runtime that can join one. A computer without bubblewrap or `nsenter` gets none, and
+  // each command keeps its own. Other systems get none: a tool there that needs a localhost port asks to run outside the sandbox, on
+  // the existing card.
+  const sessionNetworks = hostOs() === "linux" && runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN)
+    ? new SessionNetworks({ bwrap: launcherBwrapPath(), log: (line) => console.error(line) })
+    : undefined;
+  const localNetwork = sessionNetworks === undefined || !sessionNetworks.available ? undefined : sessionNetworks;
   const mossDrivers: MossSessionDrivers = createMossSessionDrivers({
+    ...(localNetwork === undefined ? {} : { localNetwork }),
     // What the person is told outside a chat (a session's own folders the shell can't use on this computer).
     notice: (n) => engineNotices.add(n),
     // M-M2: no new turn while the update gate closes for a restart (`updateGate` is set further down, before any turn).
@@ -5166,6 +5179,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const makeDriver = botDriverFactory({
         home: mossHome,
         readRules: personReads,
+        ...(localNetwork === undefined ? {} : { localNetwork }),
         ...(sessionMounts === undefined ? {} : { mounts: sessionMounts }),
         spawn: (options, perCommand) => embeddedSessions.spawn(options, perCommand),
         // Lane XC: a bot shell's per-command sandbox and its writes through live folders (`mount/engine-wiring.ts`):
