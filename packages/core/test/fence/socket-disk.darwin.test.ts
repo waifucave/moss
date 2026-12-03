@@ -2,9 +2,9 @@
 // nothing. It prints what each step cost (`SOCKETDISK ...` lines), so the first-command budget is set from measurements, and it proves, with the real `sandbox-exec` and MOSS's own
 // rendered profile, that a sandboxed command cannot detach, attach, rename or write what the disk stands on.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ATTACH_BUDGET_MS, SocketDisks, type Measure } from "../../src/fence/socket-disk/disks";
+import { ATTACH_BUDGET_MS, SocketDisks, volumeRootByStat, type Measure } from "../../src/fence/socket-disk/disks";
 import { hdiutilOps } from "../../src/fence/socket-disk/hdiutil";
 import { socketsFolder } from "../../src/fence/socket-disk/paths";
 import { writeRuntimeBotProfile } from "../helpers/runtime-profile";
@@ -95,6 +95,66 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       expect((await ops.attached()).some((e) => e.mountPoint === r.root || realpathSync(e.mountPoint) === realpathSync(r.root))).toBe(true);
     }, 180_000);
   }
+
+  // MEASUREMENT (what the profile does on the mount point's PATH once the disk is detached): a sandboxed process that received the root keeps running past the detach and then tries, from
+  // inside the same sandbox, to move a socket of the person's in, connect to it, bind one of its own, and (when the path is gone) to make the folder again. One variant leaves the path as the plain
+  // folder the detach leaves; the other removes the empty folder right after the detach. Each stage is printed (`SOCKETDISK across-detach ...`); the control stages run BEFORE the detach.
+  const acrossDetach = async (bot: string, afterDetach: "plain folder" | "folder removed"): Promise<Record<string, string>> => {
+    const r = await disks.ensure(bot);
+    if (!r.ok) throw new Error(r.reason);
+    const mp = r.root;
+    const sc = join(M, "scratch", bot);
+    mkdirSync(sc, { recursive: true });
+    const sb = readFileSync(writeRuntimeBotProfile({ mossHome: M, scratch: sc, home: H, out: join(base, `p-${bot}.sb`), bot, level: "automatic", extraWrite: [mp], unixSocketRoots: [mp], allowWriteWithin: [socketsFolder(M)] }), "utf8");
+    const theirs = join(sc, "k.sock");
+    const server = Bun.listen({ unix: theirs, socket: { open(s) { s.end("THEIRS"); }, data() {} } });
+    const script = [
+      'MP=$1; D=$2; o() { printf "%s=%s\\n" "$1" "$2" >> "$D/out"; }',
+      'nc -l -U "$MP/c.sock" </dev/null >/dev/null 2>&1 & p=$!; sleep 1',
+      'if [ -S "$MP/c.sock" ]; then o control-bind yes; else o control-bind no; fi',
+      'nc -U -w 2 "$MP/c.sock" </dev/null >/dev/null 2>&1; o control-connect-status $?',
+      'kill $p 2>/dev/null; rm -f "$MP/c.sock"; o control-done 1',
+      'while [ ! -e "$D/go" ]; do sleep 0.2; done',
+      'o dev-mount "$(stat -f %d "$MP" 2>&1)"; o dev-parent "$(stat -f %d "$MP/.." 2>&1)"',
+      'if [ ! -d "$MP" ]; then mkdir "$MP" 2>/dev/null; o mkdir-status $?; fi',
+      'mv "$D/k.sock" "$MP/k.sock" 2>/dev/null; o move-in-status $?',
+      'got=$(nc -U -w 2 "$MP/k.sock" </dev/null 2>/dev/null | head -c 10); o connect-reply "$got"',
+      'nc -l -U "$MP/b.sock" </dev/null >/dev/null 2>&1 & q=$!; sleep 1; if [ -S "$MP/b.sock" ]; then o bind yes; else o bind no; fi; kill $q 2>/dev/null',
+      'touch "$MP/t" 2>/dev/null; o touch-status $?',
+      'o finished 1',
+    ].join("\n");
+    const child = Bun.spawn(["/usr/bin/sandbox-exec", "-p", sb, "/bin/sh", "-c", script, "sh", mp, sc], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    const read = (): Record<string, string> => { try { return Object.fromEntries(readFileSync(join(sc, "out"), "utf8").split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)])); } catch { return {}; } };
+    try {
+      for (let i = 0; read()["control-done"] === undefined && i < 150; i++) await Bun.sleep(200);
+      expect(read()["control-done"], "the process ran its control stages").toBe("1");
+      await ops.detach(mp, true);
+      if (afterDetach === "folder removed") rmdirSync(mp);
+      console.log(`SOCKETDISK across-detach (${afterDetach}): after the detach the path is a volume: ${volumeRootByStat(mp)}; exists: ${existsSync(mp)}`);
+      writeFileSync(join(sc, "go"), "1");
+      for (let i = 0; read().finished === undefined && i < 200; i++) await Bun.sleep(200);
+      const got = read();
+      expect(got.finished, "the process finished its stages").toBe("1");
+      for (const [k, v] of Object.entries(got)) console.log(`SOCKETDISK across-detach (${afterDetach}): ${k} = ${v}`);
+      return got;
+    } finally {
+      child.kill();
+      server.stop(true);
+      await disks.remove(bot);
+    }
+  };
+
+  test("MEASUREMENT: a process that outlives the detach, the path left as the plain folder the detach leaves", async () => {
+    const got = await acrossDetach("ghost", "plain folder");
+    expect(got["control-bind"], "control: before the detach it can bind in its root").toBe("yes");
+    expect(got["control-connect-status"], "control: before the detach it can connect in its root").toBe("0");
+  }, 120_000);
+
+  test("MEASUREMENT: a process that outlives the detach, the empty folder removed right after the detach", async () => {
+    const got = await acrossDetach("spook", "folder removed");
+    expect(got["control-bind"], "control: before the detach it can bind in its root").toBe("yes");
+    expect(got["control-connect-status"], "control: before the detach it can connect in its root").toBe("0");
+  }, 120_000);
 
   test("a crash leaves the disk attached; the next start detaches ONLY the recorded one; a bot's removal and a reset leave no disk and no file", async () => {
     // A stranger's disk image on the same machine stays attached through all of it.
