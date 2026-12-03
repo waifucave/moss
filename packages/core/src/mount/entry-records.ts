@@ -40,18 +40,20 @@ function safe<T>(make: () => T): T | undefined {
   try { return make(); } catch { return undefined; }
 }
 
-/** The most entries of each kind whose `home/` is held by a literal in every command's answer: the records' first this many (the
- *  providers give the newest sessions first). A session older than that has no literal drawn: its entry is no live work, and its
- *  `home/` is looked at again when it is newest again (a session resumed is the newest). The cost of a command's answer is bounded by it:
- *  at most two `lstat` per entry (about 1.6 ms for 512 entries) and at most this many denies per kind. */
+/** The records cover LIVE WORK first and recent work after it. The botless sessions the provider gives are in this order: every session
+ *  with a live Worker (at most `RECORDED_LIVE_MAX`), then the rest by last activity, the most recent `RECORDED_ENTRIES_MAX` of them; a bot
+ *  kind is read to the same `RECORDED_ENTRIES_MAX`. A session no longer live and not among the most recently active has no literal drawn:
+ *  its `home/` is drawn again the moment it works again (it has a Worker, so it is live). The cost of a command's answer is bounded by it:
+ *  at most two `lstat` per entry (about 1.6 ms for 512 entries) and at most this many denies. */
 export const RECORDED_ENTRIES_MAX = 512;
+export const RECORDED_LIVE_MAX = 2048;
 
-/** Every recorded bot's scratch segment, and every recorded botless session's `_` entry name, each kind at most `RECORDED_ENTRIES_MAX`. */
+/** Every recorded bot's scratch segment, and every recorded botless session's `_` entry name, bots at most `RECORDED_ENTRIES_MAX`, sessions at most `RECORDED_ENTRIES_MAX + RECORDED_LIVE_MAX`. */
 export function recordedNames(): { bots: string[]; sessions: string[] } {
   if (records === undefined) return { bots: [], sessions: [] };
   const bots = new Set<string>(), sessions = new Set<string>();
   for (const b of safe(() => records!.bots()) ?? []) { if (bots.size >= RECORDED_ENTRIES_MAX) break; const s = safe(() => botSegment(b)); if (s !== undefined) bots.add(s); }
-  for (const x of safe(() => records!.sessions()) ?? []) { if (sessions.size >= RECORDED_ENTRIES_MAX) break; const s = safe(() => sessionFileStem(x)); if (s !== undefined) sessions.add(s); }
+  for (const x of safe(() => records!.sessions()) ?? []) { if (sessions.size >= RECORDED_ENTRIES_MAX + RECORDED_LIVE_MAX) break; const s = safe(() => sessionFileStem(x)); if (s !== undefined) sessions.add(s); }
   return { bots: [...bots], sessions: [...sessions] };
 }
 

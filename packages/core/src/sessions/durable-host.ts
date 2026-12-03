@@ -701,13 +701,19 @@ export class DurableSessionHost implements SessionHost {
     return this.#viewOf(s);
   }
 
-  /** The ids of the sessions with no bot, the newest started first, at most `max`: what the engine's records of scratch entries read
-   *  (`mount/entry-records.ts`). No views are built (a restored host holds every session ever made, tens of thousands of side threads). */
-  botlessIds(max: number): string[] {
-    const all: { id: string; at: number }[] = [];
-    for (const s of this.#sessions.values()) if (s.meta.bot === undefined) all.push({ id: s.meta.id, at: s.meta.startedAt });
-    if (all.length > max) all.sort((a, b) => b.at - a.at).length = max;
-    return all.map((x) => x.id);
+  /** The ids of the sessions with no bot that the engine's records of scratch entries read (`mount/entry-records.ts`): EVERY session with a
+   *  driver attached (a live Worker, so one a command can run in and a mount can be made for; at most `liveMax`, the newest by last
+   *  activity if more), then the rest by LAST ACTIVITY (`updatedAt`, which a resumed or working session moves), the most recent
+   *  filling up to `max` more. No views are built (a restored host holds every session ever made, tens of thousands of side threads). */
+  botlessIds(max: number, liveMax = 2048): string[] {
+    const live: { id: string; at: number }[] = [], rest: { id: string; at: number }[] = [];
+    for (const s of this.#sessions.values()) {
+      if (s.meta.bot !== undefined) continue;
+      (s.driver === undefined ? rest : live).push({ id: s.meta.id, at: s.view.updatedAt });
+    }
+    if (live.length > liveMax) live.sort((a, b) => b.at - a.at).length = liveMax;
+    if (rest.length > max) rest.sort((a, b) => b.at - a.at).length = max;
+    return [...live, ...rest].map((x) => x.id);
   }
 
   list(filter: { bot?: string; kind?: SessionKind; parent?: string } = {}): SessionView[] {
