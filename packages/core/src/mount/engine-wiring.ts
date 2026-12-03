@@ -10,6 +10,7 @@
 // A request through a mount, a grant and a stat for a grant's folders all reach the other computer as ANY tree call of
 // that session does (`CoreTree.mountReach`): its caller, at the stricter of its level and the computers' levels, the
 // computer online or `computer_offline` at once.
+import type { MountInvalidators } from "./invalidators";
 import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { TreeCallOptions } from "../contracts/tree";
@@ -58,6 +59,8 @@ export interface MountWiringOptions {
   /** Tests: the Form A link maker (otherwise `formALink`; a test wraps it to end a link mid-command). */
   link?: typeof formALink;
   now?: () => number;
+  /** Each command's live mount, told to drop what its helper kept (a read rule changed on the other computer). */
+  invalidators?: MountInvalidators;
   log?: (line: string) => void;
 }
 
@@ -128,6 +131,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
         os: o.os, mounts: o.manager, linux: p, requests, writable, fds,
         writes: { take: (s, id, c) => writes.take(s, id, c) },
         ...(o.link === undefined ? {} : { link: o.link }),
+        ...(o.invalidators === undefined ? {} : { invalidators: o.invalidators }),
         ...(log === undefined ? {} : { log }),
       },
     })(session, base);

@@ -19,6 +19,7 @@ import { posix } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Os } from "@waifucave/moss-protocol";
 import { formALink, LAUNCHER_LINK_CLOSED, type FdOps, type FormALink, type LauncherStage } from "./form-a";
+import type { MountInvalidators } from "./invalidators";
 import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../runtime-sdk/versions";
@@ -183,6 +184,8 @@ export interface CommandSandboxDeps {
    *  a listing), added to EVERY answer's `denyWrite` so an entry made after the turn's draw is held in the next command. The
    *  answer merges with the person's floor and denies only grow. */
   entryHomes?: () => readonly string[];
+  /** Each command's live mount, told to drop what its helper kept when a read rule changes on the other computer. */
+  invalidators?: MountInvalidators;
 }
 
 /** `settings` with `homes` added to its `denyWrite` (none: as it is). */
@@ -259,6 +262,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       }
       links.add(l);
       mine.push(l);
+      if (deps.invalidators !== undefined) { const off = deps.invalidators.add(computer, () => l.invalidate?.()); void l.closed.then(off); }
       let up = false;
       void l.mounted.then((ok) => {
         up = ok;

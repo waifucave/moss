@@ -423,7 +423,12 @@ const dataMax = 64 << 20
 type cdata struct {
 	stamp string
 	b     []byte
+	at    time.Time
 }
+
+// dataMaxAge: kept data is asked for again after this long (the contract's watchedMaxMs, the longest lifetime anything here
+// has). A rule or permission that changed on the other computer changes no file's stamp.
+const dataMaxAge = 300 * time.Second
 
 func stampOf(a mattr) string {
 	return a.ID + ":" + strconv.FormatInt(a.Size, 10) + ":" + strconv.FormatFloat(a.MtimeMs, 'f', -1, 64)
@@ -439,14 +444,14 @@ func (f *linkFS) putData(p string, a mattr, b []byte) {
 		f.data = map[string]cdata{}
 		f.dataBytes = 0
 	}
-	f.data[p] = cdata{stampOf(a), b}
+	f.data[p] = cdata{stampOf(a), b, time.Now()}
 	f.dataBytes += len(b)
 }
 
 func (f *linkFS) dataOf(p string, a mattr) []byte {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if d, ok := f.data[p]; ok && d.stamp == stampOf(a) {
+	if d, ok := f.data[p]; ok && d.stamp == stampOf(a) && time.Since(d.at) < dataMaxAge {
 		return d.b
 	}
 	return nil

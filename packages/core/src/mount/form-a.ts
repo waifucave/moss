@@ -88,6 +88,8 @@ export interface FormALink {
   failure(): string | undefined;
   /** Ends the link (`mount.end`), e.g. the session stopped mid-command. */
   end(reason: string): void;
+  /** Tells the helper to drop everything it kept of the other computer's files (`mount.invalidate`, all); nothing before the mount is up. */
+  invalidate?(): void;
 }
 
 export interface FormAOptions {
@@ -181,5 +183,6 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
     stage: { argv: [o.mossMount, "--link-fd", "{fd:0}", "--token-fd", "{fd:1}", "--ready-fd", "{ready}", "--mount", o.point, "--expect", o.expect], fds: [theirs, tokenFd], ready: true },
     failure: () => failure,
     end: (reason) => link.end(reason),
+    invalidate: () => link.notify("mount.invalidate", { paths: [], all: true }),
   };
 }

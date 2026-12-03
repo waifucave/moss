@@ -229,6 +229,10 @@ writeRow("the first command that brings a mount up reads through it and writes p
   expect(first).toContain(`${MARK} from Beta`);
   expect(first).toContain("w=0");
   expect(readFileSync(join(w.beta.home, "proj", "made.txt"), "utf8")).toBe("made\n");
+  // The runtime SERVED the point (0.0.103): it made nothing in the plain host folder under it (a root it did not serve would hold a project folder there).
+  const underPoint = readdirSync(join(x.ctx.paths.scratch, "home", "Beta"));
+  console.log(`linux-launcher row 1: the plain host folder under the point holds ${JSON.stringify(underPoint)} (served: nothing made there)`);
+  expect(underPoint).toEqual([]);
   expect(first).toMatch(/z=[1-9]/);
   expect(existsSync(join(zHome, "probe"))).toBe(false);
   // The next command names no folder on Beta (the computer's name built in a variable, which `namedPaths` never reads):
@@ -259,6 +263,7 @@ writeRow("a MOSS home reached through a link: the launcher is given the canonica
   expect(out).toContain(`${MARK} from Beta`);
   expect(out).toContain("w=0");
   expect(readFileSync(join(w.beta.home, "proj", "made.txt"), "utf8")).toBe("made\n");
+  expect(readdirSync(mountArgs[0]!)).toEqual([]); // served: nothing made in the plain host folder under the point
 }, 180_000);
 
 row("bot X's command, running from before bot Z's mount comes up until after it, sees nothing under Z's home/Beta (a mount lives only in its own command's namespace)", async () => {

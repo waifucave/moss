@@ -2,6 +2,8 @@
 // this computer's holder and the service that serves it to the others, the tree that routes every call to the
 // computer holding its files, and the tool layer the runtime calls. The daemon builds one of these once it has a
 // link (lane H's `LinkTransport`); tests build several on the fake link, each on its own temp home.
+import { READ_RULES_NOTICE } from "../mount/invalidators";
+import type { Unsubscribe } from "../contracts/common";
 import type { Level } from "@waifucave/moss-protocol";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -165,6 +167,11 @@ export interface ComputerNode {
   mirror(server: string, config: unknown, computers: readonly string[], session?: string): ReturnType<typeof mirror>;
   /** Settles once the tree folder is made (at once without `treeRoot`). */
   treeRootReady(): Promise<void>;
+  /** The person's read rules changed HERE: every paired computer that runs the core is told (`tree.readRules`), so each drops what its
+   *  mounts of this computer kept (`mount/invalidators.ts`). Settles once the notices are sent (not acknowledged). */
+  readRulesChanged(): Promise<void>;
+  /** Called with the name of a computer whose read rules changed (it sent `tree.readRules`). */
+  onReadRules(fn: (computer: string) => void): Unsubscribe;
   /** Cloud computers (with `cloud` and a lease): kept in line with their folders while this computer holds the lease;
    *  `cloud.door()` is what lane H's pairing door calls with a VM's token. */
   cloud: CloudPoint | undefined;
@@ -491,6 +498,20 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       ...(session ? { session } : {}), ...(o.askUser ? { ask: o.askUser } : {}), ...(fence ? { fence } : {}),
     }),
     treeRootReady: () => rootReady,
+    readRulesChanged: async () => {
+      const self = registry.self().device;
+      const sent: Promise<unknown>[] = [];
+      for (const d of o.devices.list()) {
+        if (d.id === self || d.revokedAt !== undefined || !d.runsCore) continue;
+        sent.push(o.transport.connect(d.id).then((link) => link.notify(READ_RULES_NOTICE, { at: o.clock.now() }, { priority: "control" }), () => {}));
+      }
+      await Promise.all(sent);
+    },
+    onReadRules: (fn) => o.transport.onNotify(READ_RULES_NOTICE, (_params, from) => {
+      const d = o.devices.get(from);
+      if (d === undefined || d.revokedAt !== undefined || !d.runsCore || d.computer === undefined) return;
+      fn(d.computer);
+    }),
     close: () => {
       fence?.close();
       offMain();

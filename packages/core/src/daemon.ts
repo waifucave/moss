@@ -4,6 +4,8 @@ import { engineMounts, mountSwitchOn } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
+import { MountInvalidators } from "./mount/invalidators";
+import { watchReadRuleChanges } from "./mount/read-rules-watch";
 import { backfillEntryHomes, setEntryRecords } from "./mount/entry-records";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
@@ -5128,18 +5130,26 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // (Linux) the launcher pair (`moss-mount` beside the engine, root's alone, asked `--bwrap-paths`).
         const mountLog = (line: string) => console.error(`[mounts] ${line}`);
         const mountSupport = mountSupportHere(hostOs(), { log: mountLog });
+        // Each live mount, told to drop what its helper kept of a computer whose read rules changed (mount/invalidators.ts).
+        const mountInvalidators = new MountInvalidators();
         const mounts = node === undefined ? undefined : engineMounts({
           os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: mountSupport,
           fresh: mountHomeFresh, records: engineRecords, recordsShared: recordsPlace.shared,
           // Told to the person where they see it (the engine notices), once: why their other computers' folders wait.
           tellPerson: (text) => void engineNotices.add({ kind: "mount-restart", text }),
+          invalidators: mountInvalidators,
           ...(process.getuid ? { uid: process.getuid() } : {}), log: mountLog,
         }).manager;
+        if (node !== undefined) {
+          // Another computer's read rules changed: every live mount of it drops what its helper kept. This computer's own: every other computer is told.
+          node.onReadRules((computer) => { const n = mountInvalidators.invalidate(computer); if (n > 0) mountLog(`${computer}'s read rules changed: ${n} live folder(s) told to drop what they kept`); });
+          watchReadRuleChanges(personReads, () => void node.readRulesChanged().catch((err: unknown) => mountLog(`the read-rule notice wasn't sent: ${err instanceof Error ? err.message : String(err)}`)), { mossHome });
+        }
         // The sessions the factory made, for a mount's requests and grants (each reaches the other computer as that
         // session's own tree call: its caller, its level now); let go with the session's live folders.
         const mountSessions = new Map<string, BotSessionContext>();
         const mountWired = mounts === undefined || node === undefined ? undefined : mountWiring({
-          os: hostOs(), manager: mounts, tree: node.tree, log: mountLog,
+          os: hostOs(), manager: mounts, tree: node.tree, log: mountLog, invalidators: mountInvalidators,
           callerOf: (s) => {
             const ctx = mountSessions.get(s);
             if (ctx === undefined) return undefined;
