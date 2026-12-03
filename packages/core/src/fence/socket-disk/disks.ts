@@ -59,7 +59,7 @@ export interface SocketDiskDeps {
 
 export type Ensured = { ok: true; root: string } | { ok: false; reason: string };
 
-interface Rec { bot: string; alias: string; image: string; mountPoint: string; imageDev: string; imageIno: string }
+interface Rec { bot: string; alias: string; image: string; mountPoint: string; imageDev: string; imageIno: string; imageBirth: string }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const defaultEvery = (fn: () => void, ms: number): (() => void) => { const t = setInterval(fn, ms); (t as { unref?: () => void }).unref?.(); return () => clearInterval(t); };
@@ -218,10 +218,11 @@ export class SocketDisks {
     writeFileSync(tmp, JSON.stringify({ version: 1, disks }), { mode: 0o600 });
     renameSync(tmp, this.#recordsFile);
   }
-  #record(r: Omit<Rec, "imageDev" | "imageIno">): void {
+  #record(r: Omit<Rec, "imageDev" | "imageIno" | "imageBirth">): void {
     const s = stat(r.image);
     const disks = this.#records();
-    disks[r.alias] = { ...r, imageDev: String(s?.dev ?? ""), imageIno: String(s?.ino ?? "") };
+    // Device and inode, and the file's birth time: a file system reuses an inode number for a file made right after another was removed (ext4 does), so the number alone does not say it is the same file.
+    disks[r.alias] = { ...r, imageDev: String(s?.dev ?? ""), imageIno: String(s?.ino ?? ""), imageBirth: String(s?.birthtimeNs ?? "") };
     this.#write(disks);
   }
 
@@ -300,7 +301,7 @@ export class SocketDisks {
       const r = records.find((x) => same(x.image, e.image) && same(x.mountPoint, e.mountPoint));
       if (r === undefined) continue;
       const s = stat(r.image);
-      if (s === undefined || String(s.dev) !== r.imageDev || String(s.ino) !== r.imageIno) continue;
+      if (s === undefined || String(s.dev) !== r.imageDev || String(s.ino) !== r.imageIno || String(s.birthtimeNs) !== r.imageBirth) continue;
       if (this.#state.has(r.bot)) continue;
       await this.#d.ops.detach(e.mountPoint, true).catch(() => undefined);
       reaped.push(r.bot);

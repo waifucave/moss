@@ -17,6 +17,8 @@ export function socketDiskCommandSandbox(o: { disks: SocketDisks; home: string; 
     if (bot === undefined) return undefined;
     o.disks.begin(bot);
     const ends = new Set<() => void>();
+    // Each answer's watch ends with its own spawn (the runtime's `sandboxForEnded` hands back that very answer), so a long session's list never grows; `end()` ends what is left.
+    const byAnswer = new Map<object, () => void>();
     const sandboxFor = async (): Promise<SandboxSettingsConfig & { unixSocketRoots?: string[] }> => {
       const settings = base();
       let root = o.disks.rootOf(bot);
@@ -28,14 +30,22 @@ export function socketDiskCommandSandbox(o: { disks: SocketDisks; home: string; 
         return settings;
       }
       told.delete(bot);
-      ends.add(o.disks.use(bot, session.stop ?? (() => undefined)));
+      const endUse = o.disks.use(bot, session.stop ?? (() => undefined));
+      ends.add(endUse);
       const write = settings.filesystem?.allowWrite ?? [];
       // The folder the disks' mount points sit in is one of the MOSS home's entries the fence denies by name once it exists, and a write root inside a denied folder is closed unless the host names that
       // folder in `allowWriteWithin`; the runtime refuses the command if it names one its own `denyWrite` does not hold, so it is named only when the settings deny it.
       const denied = (settings.filesystem?.denyWrite ?? []).includes(sockets);
       const within = settings.filesystem?.allowWriteWithin ?? [];
-      return { ...settings, filesystem: { ...(settings.filesystem ?? {}), allowWrite: [...write, root], ...(denied ? { allowWriteWithin: [...new Set([...within, sockets])] } : {}) }, unixSocketRoots: [root] };
+      // Everything the session has stays (the answer is the session's settings whole: the runtime takes an answer's launcher and socket roots as the answer's own, and merges the person's denies over it); only these three change.
+      const answer = { ...settings, filesystem: { ...(settings.filesystem ?? {}), allowWrite: [...write, root], ...(denied ? { allowWriteWithin: [...new Set([...within, sockets])] } : {}) }, unixSocketRoots: [root] };
+      byAnswer.set(answer, () => { endUse(); ends.delete(endUse); });
+      return answer;
     };
-    return { sandboxFor: sandboxFor as never, end(): void { for (const e of ends) e(); ends.clear(); } };
+    return {
+      sandboxFor: sandboxFor as never,
+      ended(answer: object): void { const e = byAnswer.get(answer); if (e !== undefined) { byAnswer.delete(answer); e(); } },
+      end(): void { for (const e of ends) e(); ends.clear(); byAnswer.clear(); },
+    };
   };
 }
