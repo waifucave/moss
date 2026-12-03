@@ -169,11 +169,11 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
  *  written and as it resolves (a link in the session's own folder pointing there counts as there). A search is refused
  *  too when its base HOLDS another scratch's `home/` inside the MOSS home (the MOSS home, its scratch folder, the
  *  botless folder, a scratch folder not the session's own), since it would walk in: search a narrower folder. A search
- *  from above the MOSS home runs (the person's own searches; see below). The session's own `home/` stays open.
- *  BEST EFFORT, a backstop only: this check runs in the engine, while the tool's open and walk run in the runtime's
- *  Worker, which resolves the path again, so a background command could swap a link between the two. What holds on
- *  macOS is the drawn denies plus the runtime's pattern form for scratch folders made later; on Linux a mount lives
- *  only in its own command's namespace, so there is nothing live for a file tool to reach. */
+ *  from above the MOSS home runs (the person's own searches) and its result shows no hit inside another scratch's
+ *  `home/` (`fenceSearchOutput`). The session's own `home/` stays open.
+ *  A backstop beside the drawn denies: this check runs in the engine, while the tool's open and walk run in the runtime's
+ *  Worker, which resolves the path again. On macOS the drawn denies and the runtime's pattern form for scratch folders
+ *  made later hold too; on Linux a mount lives only in its own command's namespace. */
 export function otherScratchHomeRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string, search: boolean): string | undefined {
   const os = fence.os ?? hostOs();
   const key = (p: string) => pathKey(p, os);
@@ -185,8 +185,7 @@ export function otherScratchHomeRefusal(name: string, raw: string, path: string,
   for (const p of new Set([key(path), key(realPathOf(path, ownScratch))])) {
     for (const root of roots) {
       // A search from the MOSS home or its scratch folder walks into every scratch. One from above the MOSS home (the
-      // person's home) runs: its walk meets the drawn denies, and the MOSS home is a hidden folder a search skips by
-      // default; a scratch made after the draw is the named window there.
+      // person's home) runs, and `fenceSearchOutput` drops any hit inside another scratch's `home/`.
       if (search && (root === p || p === root.slice(0, -"/scratch".length))) return `${name} was not run: searching ${raw} would walk into other scratch folders' home/ (other bots' live folders); search a narrower folder.`;
       if (!p.startsWith(`${root}/`)) continue;
       const s = p.slice(root.length + 1).split("/");
@@ -266,16 +265,17 @@ function hitShown(hit: string, fence: FileFence, root: string, cwd: string, plac
     if (!fence.check({ op: "read", path: p }).allowed) return false;
   }
   if (botReadDenied(fence.home, path, root)) return false;
-  // On Windows a search from above the MOSS home can walk into another bot's `home/`: no drawn deny stands in front of a file tool there (it runs as the person), so a hit in
-  // one is dropped here, by the place, as a Read of it is refused.
-  if ((fence.os ?? hostOs()) === "windows") {
-    for (const p of new Set([path, real])) if (otherScratchHomeRefusal("Glob", hit, p, fence, cwd, false) !== undefined) return false;
-  }
+  // A search from above the MOSS home can walk into another bot's `home/`: the search runs in the Worker as the person, so a hit in one is dropped here, by the place, as a Read
+  // of it is refused (on macOS the drawn denies hold it back too; on Windows there are none).
+  for (const p of new Set([path, real])) if (otherScratchHomeRefusal("Glob", hit, p, fence, cwd, false) !== undefined) return false;
   // The person's read rules (`hidden`): a hit they rule out is never shown, whatever the runtime's own matcher did.
   if (hidden !== undefined && (hidden(path) || hidden(real))) return false;
   const secrets = secretsOf(fence, cwd);
   return secrets === undefined || secretPlaceOf(path, secrets, places) === undefined;
 }
+
+/** The runtime's "[Truncated to N of M total matches …]" line, once a hit has been dropped from the list: no count that would give the dropped ones away. */
+const TRUNCATED_NOTE = "[Truncated: there are more matches than are shown. Narrow the pattern or path for a smaller result.]";
 
 /** What a search's result is replaced with when it isn't in the runtime's own form, so it can't be checked. */
 export const UNCHECKED_SEARCH = "The search's result wasn't in the form MOSS checks, so it isn't shown. Search again with a narrower path.";
@@ -305,9 +305,13 @@ export function fenceSearchOutput(name: string, output: unknown, fence: FileFenc
   const shownHere = (f: string) => hitShown(f, fence, base, cwd, places, hidden);
   if (name === "Glob") {
     const lines = output.split("\n");
-    const kept = lines.filter((l) => l === "" || /^\[Truncated to \d+ of \d+ total matches/.test(l) || shownHere(l));
-    if (skipped) kept.push(SKIPPED_NOTE);
-    return kept.length === lines.length && !skipped ? undefined : kept.join("\n");
+    const note = (l: string) => /^\[Truncated to \d+ of \d+ total matches/.test(l);
+    const kept = lines.filter((l) => l === "" || note(l) || shownHere(l));
+    // The runtime's note counts every match, the ones dropped here too: once a hit is dropped it says only that there are more.
+    const dropped = kept.length < lines.length;
+    const shownLines = dropped ? kept.map((l) => (note(l) ? TRUNCATED_NOTE : l)) : kept;
+    if (skipped) shownLines.push(SKIPPED_NOTE);
+    return !dropped && !skipped ? undefined : shownLines.join("\n");
   }
   let r: { files?: unknown; counts?: unknown; content?: unknown; skippedOversized?: unknown };
   try {
@@ -326,12 +330,13 @@ export function fenceSearchOutput(name: string, output: unknown, fence: FileFenc
     return ok;
   };
   if (Array.isArray(r.files)) r.files = r.files.filter(shown);
-  // The files Grep skipped as too large: a list of names is filtered as `files` is. (The runtime of agent SDK 0.0.75
-  // reports a COUNT here, which names nothing and so is left as it is; that count is taken before the runtime's own
-  // path check, which is the SDK's to fix.)
+  // The files Grep skipped as too large: a list of names is filtered as `files` is. The runtime of agent SDK 0.0.75 reports a COUNT
+  // here, taken before any path check: it may count a file in a place dropped from the result, so once a hit is dropped it is left
+  // out, as the total of a Glob is (the result still says it was truncated).
   if (Array.isArray(r.skippedOversized)) r.skippedOversized = r.skippedOversized.filter(shown);
   if (r.counts !== null && typeof r.counts === "object" && !Array.isArray(r.counts)) r.counts = Object.fromEntries(Object.entries(r.counts).filter(([f]) => shown(f)));
   if (Array.isArray(r.content)) r.content = r.content.filter((row: unknown) => shown((row as { file?: unknown } | null)?.file));
+  if (dropped && typeof r.skippedOversized === "number") delete (r as Record<string, unknown>)["skippedOversized"];
   if (skipped) (r as Record<string, unknown>)["note"] = SKIPPED_NOTE;
   return dropped || skipped ? JSON.stringify(r) : undefined;
 }

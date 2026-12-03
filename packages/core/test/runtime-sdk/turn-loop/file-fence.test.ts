@@ -128,7 +128,10 @@ describe("a search's hits through a link out of the bot's folders are dropped (f
   test("Glob: a link to a file in run/ and a path through a link to run/ are dropped; the bot's own file stays", () => {
     const { scratch, fence } = linked();
     const out = [join(scratch, "notes.txt"), join(scratch, "tok"), join(scratch, "rundir", "app.token"), "", "[Truncated to 100 of 103 total matches]"].join("\n");
-    expect(fenceSearchOutput("Glob", out, fence, scratch)).toBe([join(scratch, "notes.txt"), "", "[Truncated to 100 of 103 total matches]"].join("\n"));
+    // The runtime's total counts the dropped hits too: once one is dropped the note says only that there are more.
+    expect(fenceSearchOutput("Glob", out, fence, scratch)).toBe([join(scratch, "notes.txt"), "", "[Truncated: there are more matches than are shown. Narrow the pattern or path for a smaller result.]"].join("\n"));
+    // With nothing dropped the result is the runtime's own.
+    expect(fenceSearchOutput("Glob", [join(scratch, "notes.txt"), "", "[Truncated to 100 of 103 total matches]"].join("\n"), fence, scratch)).toBeUndefined();
     expect(fenceSearchOutput("Glob", join(scratch, "notes.txt"), fence, scratch)).toBeUndefined();
   });
 
@@ -156,11 +159,13 @@ describe("a search's hits through a link out of the bot's folders are dropped (f
     expect(JSON.parse(content).content).toEqual([{ file: own, text: "mine" }]);
     const files = JSON.parse(fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [own, 3, null] }), fence, scratch)!);
     expect(files.files).toEqual([own]);
-    // A list of skipped names (a later runtime's shape) is filtered; the 0.0.75 runtime's count names nothing.
+    // A list of skipped names (a later runtime's shape) is filtered; the 0.0.75 runtime's count is left out once a hit is dropped (it may count a file in a dropped place), and kept when none is.
     const listed = JSON.parse(fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [own], skippedOversized: [tok, own] }), fence, scratch)!);
     expect(listed.skippedOversized).toEqual([own]);
     const counted = fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [own, tok], skippedOversized: 2 }), fence, scratch)!;
-    expect(JSON.parse(counted)).toMatchObject({ files: [own], skippedOversized: 2 });
+    expect(JSON.parse(counted)).toMatchObject({ files: [own] });
+    expect(JSON.parse(counted)).not.toHaveProperty("skippedOversized");
+    expect(fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [own], skippedOversized: 2 }), fence, scratch)).toBeUndefined();
   });
 
   test("a hit the fence refuses is dropped too, and other tools' output is left alone", () => {

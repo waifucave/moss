@@ -7,7 +7,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileToolFenceRefusal, otherScratchHomeRefusal, type FileFence } from "../../src/runtime-sdk/turn-loop/file-fence";
+import { fenceSearchOutput, fileToolFenceRefusal, otherScratchHomeRefusal, type FileFence } from "../../src/runtime-sdk/turn-loop/file-fence";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -45,11 +45,37 @@ describe("another scratch's home/, judged live", () => {
     if (fence.os === "macos") expect(otherScratchHomeRefusal("Read", "x", join(moss, "SCRATCH", "Sol", "HOME", "a"), fence, own, false)).toBeDefined();
   });
 
+  test("a search from above the MOSS home: a hit in another bot's or a session's home/ is dropped with its line, its count and the total it would add; the rest is shown; nothing is said of it", () => {
+    const { root, moss, own, fence } = world();
+    const mine = join(own, "home", "Studio", "mine.txt");
+    const sols = join(moss, "scratch", "sol", "home", "Studio", "sol-secret.txt");
+    const sessions = join(moss, "scratch", "_", "c1", "home", "c1-secret.txt");
+    const solsOther = join(moss, "scratch", "sol", "notes.txt");
+    const input = { pattern: "x", path: root };
+    const glob = fenceSearchOutput("Glob", [mine, sols, sessions, solsOther, "", "[Truncated to 100 of 130 total matches, sorted by modification time (newest first). Narrow the pattern or path for a smaller result.]"].join("\n"), fence, own, input)!;
+    expect(glob).toContain("mine.txt");
+    expect(glob).toContain("notes.txt");
+    expect(glob).not.toContain("secret");
+    expect(glob, "no total that gives the dropped away").not.toMatch(/\d+ total|130|100 of/);
+    expect(glob).toContain("[Truncated:");
+    const files = fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [mine, sols, sessions, solsOther], truncated: true, limit: 250, offset: 0, skippedOversized: 3 }), fence, own, input)!;
+    expect(JSON.parse(files).files).toEqual([mine, solsOther]);
+    expect(JSON.parse(files), "no count of skipped files that may include one of the dropped").not.toHaveProperty("skippedOversized");
+    const counts = fenceSearchOutput("Grep", JSON.stringify({ mode: "count", counts: { [mine]: 1, [sols]: 7, [sessions]: 2, [solsOther]: 3 }, truncated: false }), fence, own, input)!;
+    expect(JSON.parse(counts).counts).toEqual({ [mine]: 1, [solsOther]: 3 });
+    expect(counts).not.toContain("secret");
+    const content = fenceSearchOutput("Grep", JSON.stringify({ mode: "content", content: [{ file: mine, line: 1, text: "mine x" }, { file: sols, line: 4, text: "SOL-LINE x" }, { file: sessions, line: 2, text: "C1-LINE x" }, { file: solsOther, line: 9, text: "notes x" }], truncated: false }), fence, own, input)!;
+    expect(content).not.toMatch(/SOL-LINE|C1-LINE|secret/);
+    expect(JSON.parse(content).content.map((r: { file: string }) => r.file)).toEqual([mine, solsOther]);
+    // Nothing dropped: the runtime's own result, untouched.
+    expect(fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [mine, solsOther], truncated: false }), fence, own, input)).toBeUndefined();
+  });
+
   test("a search whose base holds another scratch's home/ inside the MOSS home is refused (the MOSS home, the scratch folder, another scratch, the botless folder); its own scratch, and a search from above the MOSS home, run", () => {
     const { root, moss, own, fence } = world();
     const search = (p: string) => fileToolFenceRefusal("Grep", { path: p, pattern: "x" }, fence, own);
     for (const p of [join(moss, "scratch"), moss, join(moss, "scratch", "sol"), join(moss, "scratch", "_")]) expect(search(p)).toBeDefined();
-    expect(search(root)).toBeUndefined(); // the person's home: its walk meets the drawn denies (the named window)
+    expect(search(root)).toBeUndefined(); // the person's home: the search runs, and its result drops what is in another scratch's home/ (the next test)
     expect(search(own)).toBeUndefined();
     expect(search(join(own, "home"))).toBeUndefined();
     expect(search(join(moss, "bots"))).toBeUndefined();
