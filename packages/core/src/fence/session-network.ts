@@ -36,6 +36,7 @@
 import { dlopen, FFIType } from "bun:ffi";
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readlinkSync } from "node:fs";
+import { localPortsGate } from "../runtime-sdk/versions";
 
 /** A hold on a session's namespace, taken at the open and given back by whoever claimed it: `claimed` says a runtime process now owns it. */
 export interface NetworkLease { claimed: boolean }
@@ -408,4 +409,10 @@ export class SessionNetworks {
       return fail(`this computer would not let MOSS make a private network space for it: ${reason.split("\n")[0]!.slice(0, 200)}`, `a private network namespace could not be made (${reason}): each command keeps a network namespace of its own`);
     }
   }
+}
+
+/** What the daemon builds at its start: the sessions' namespaces where local ports are ON (Linux, agent runtime at or above `LOCAL_PORTS_RUNTIME_MIN`), else none (each command keeps a
+ *  namespace of its own). The daemon calls exactly this, so a test that calls it drives the production decision. */
+export function sessionNetworksFor(o: { os: string; runtimeVersion: string; bwrap: string | undefined; log: (line: string) => void; tell: NonNullable<SessionNetworksOptions["tell"]> }): SessionNetworks | undefined {
+  return localPortsGate(o.os, o.runtimeVersion) ? new SessionNetworks({ bwrap: o.bwrap, log: o.log, tell: o.tell }) : undefined;
 }

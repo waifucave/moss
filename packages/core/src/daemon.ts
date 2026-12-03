@@ -250,8 +250,8 @@ import { refreshOauthMaterial } from "@waifucave/clover-provider-runtime";
 import { createMemoryMcpOAuthStore, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
-import { LOCAL_PORTS_RUNTIME_MIN, runtimeAtLeast } from "./runtime-sdk/versions";
-import { SessionNetworks } from "./fence/session-network";
+import { runtimeVersionForGate } from "./runtime-sdk/versions";
+import { sessionNetworksFor } from "./fence/session-network";
 import { CREDENTIAL_MATERIAL_NAMES } from "./auth/credential-material";
 import { credentialStoreOverSecretStore } from "./providers/credential-store";
 import { CODEX } from "./providers/codex-config";
@@ -416,6 +416,8 @@ const LATE_DOORS_MAX_MS = 60_000;
 
 export interface RunningDaemon {
   socketPath: string;
+  /** Whether local ports are ON in this daemon (the sessions' namespaces were built: Linux, agent runtime at or above the gate). */
+  localPorts: boolean;
   /** What usage tracking reads (its roots, and the executables it would run): none outside the home for a daemon that
    *  isn't on its default home (J's audit). Undefined when usage tracking didn't start. */
   usageSources?: UsageSources;
@@ -2661,11 +2663,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // each command keeps its own. Other systems get none: a tool there that needs a localhost port asks to run outside the sandbox, on
   // the existing card.
   // ON from agent runtime 0.0.105 (`LOCAL_PORTS_RUNTIME_MIN`): before it a joined run shows a command user id 0, and the person's own ids are the rule.
-  const sessionNetworks = hostOs() === "linux" && runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN)
+  const sessionNetworks = sessionNetworksFor({
+    os: hostOs(), runtimeVersion: runtimeVersionForGate(RUNTIME_VERSION), bwrap: launcherBwrapPath(), log: (line) => console.error(line),
     // A computer that can't give a session its namespace (no bubblewrap or `nsenter`, AppArmor refusing the holder) tells the person once per session, among the person's
     // notices (`notices.*`: the app window's list), that local ports are unavailable here and why; each command then keeps its own namespace.
-    ? new SessionNetworks({ bwrap: launcherBwrapPath(), log: (line) => console.error(line), tell: (_session, text) => void engineNotices.add({ kind: "local-ports-unavailable", text }) })
-    : undefined;
+    tell: (_session, text) => void engineNotices.add({ kind: "local-ports-unavailable", text }),
+  });
   const localNetwork = sessionNetworks;
   const mossDrivers: MossSessionDrivers = createMossSessionDrivers({
     ...(localNetwork === undefined ? {} : { localNetwork }),
@@ -5713,6 +5716,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   return {
     socketPath: dirs.socketPath,
+    localPorts: sessionNetworks !== undefined,
     ...(usage === undefined ? {} : { usageSources: usage.sources }),
     ...(pairSide ? { pair: pairSide } : {}),
     pairStopped,

@@ -14,6 +14,16 @@ export const LOCAL_PORTS_RUNTIME_MIN = "0.0.105";
 /** The first agent runtime that takes the shell its command hooks run in (`hookShellPath`): before it the invoker starts `/bin/sh`, which a Windows computer doesn't have, so a
  *  hook in a coding session's settings cannot start there. MOSS names Git for Windows' bash (`runtime-sdk/hook-shell.ts`) from this runtime on. */
 export const HOOK_SHELL_RUNTIME_MIN = "0.0.105";
+/** Whether local ports are ON for this host and agent runtime (`LOCAL_PORTS_RUNTIME_MIN`, Linux only): the ONE decision the daemon makes (`sessionNetworksFor`). */
+export function localPortsGate(os: string, runtimeVersion: string): boolean {
+  return os === "linux" && runtimeAtLeast(runtimeVersion, LOCAL_PORTS_RUNTIME_MIN);
+}
+
+let runtimeVersionSeam: string | undefined;
+/** Tests: the agent runtime version the gate reads (undefined: the linked runtime's own). */
+export function setRuntimeVersionForTests(version: string | undefined): void { runtimeVersionSeam = version; }
+/** The agent runtime version the local-ports gate reads: the test seam, or the linked runtime's. */
+export function runtimeVersionForGate(linked: string): string { return runtimeVersionSeam ?? linked; }
 /** Whether `version` (`x.y.z`) is `min` or later; an unreadable version is not. */
 export function runtimeAtLeast(version: string, min: string): boolean {
   const parse = (v: string): number[] | undefined => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v); return m === null ? undefined : [Number(m[1]), Number(m[2]), Number(m[3])]; };
