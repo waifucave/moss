@@ -7,7 +7,10 @@
 //     computer at all: the manager's support says so before any command).
 //   * Linux, a command holding a write grant on a point, runtime 0.0.102+: that point re-opened for writes
 //     (`withWritesThrough`, condition 25); below 0.0.102 read-only and the bot told.
-//   * macOS: the session's settings as they are (no hook is installed there yet: its other gates, 26 and 30).
+//   * macOS (`macCommandSandboxFor`): the mount is the session's (the helper, started before the command), so the answer
+//     carries no launcher: the session's settings, and for a command holding a write grant on a live point that point
+//     re-opened for writes (`withWritesThrough`) and the helper's write lock opened while the command runs
+//     (`mount.writable`). Combined with the bot's socket disk into one answer (`combineCommandSandboxes`).
 // EVERYTHING THE CALLBACK RECEIVES IS UNTRUSTED (the command text, the cwd the model moves with `cd`, `background`,
 // `attempt`; `toolUseId` comes from the provider): no authority is keyed on any of it. Which points get a stage is the
 // session's own state (`MountManager`), never the call's.
@@ -261,8 +264,7 @@ const canonicalFolder = (path: string): string => { try { return realpathSync.na
 
 const isFolder = (path: string): boolean => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
 
-/** The engine's side of the runtime's per-command callback for one bot session (Linux today; on macOS no hook is
- *  installed until its gates, conditions 26 and 30). */
+/** The engine's side of the runtime's per-command callback for one bot session on Linux (Form A's launcher stages). */
 export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts) {
   const links = new Set<FormALink>();
   /** Each answer's own links, by the very answer object (the runtime's `sandboxForEnded` hands it back once its spawn
@@ -394,20 +396,123 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
   };
 }
 
+/** What the macOS per-command answer needs: the session's live mounts and their write locks, and the grants this very
+ *  call settled in its PreToolUse. */
+export interface MacCommandDeps {
+  mounts: Pick<MountManager, "state" | "holdWritable" | "tell">;
+  writes: { take(session: string, toolUseId: string | undefined, command: string): readonly { computer: string }[] };
+  /** Tests: whether a point is there now (otherwise an lstat, no link followed: a folder). */
+  exists?: (path: string) => boolean;
+}
+
+/** Settings with neither `allowUnsandboxedCommands` nor `excludedCommands` (nor `hostFenced`): the runtime refuses a
+ *  per-command answer that carries them, and a bot's conversation carries its outside-the-sandbox card on (a command
+ *  that runs outside the sandbox never asks for an answer). The same object when it has none of them. */
+export function withoutOutside(s: SandboxSettingsConfig): SandboxSettingsConfig {
+  if (!("allowUnsandboxedCommands" in s) && !("excludedCommands" in s) && !("hostFenced" in s)) return s;
+  const { allowUnsandboxedCommands: _a, excludedCommands: _e, hostFenced: _h, ...rest } = s as SandboxSettingsConfig & { hostFenced?: boolean };
+  return rest as SandboxSettingsConfig;
+}
+
+/** The macOS per-command answer for one session. `answerOver` takes the settings the command would otherwise get (the
+ *  session's, or the socket disk's answer) and returns them as they are unless the call holds a write grant on a live
+ *  point: then that point is re-opened (`withWritesThrough`) and the helper's write lock opened until the spawn ends. */
+export function macCommandSandboxFor(deps: MacCommandDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) {
+  const holdsBy = new WeakMap<object, (() => void)[]>();
+  const open = new Set<() => void>();
+  const told = new Set<string>();
+  const tell = (computer: string, code: WriteClosedCode) => {
+    const k = `${computer}\0${code}`;
+    if (told.has(k)) return;
+    told.add(k);
+    deps.mounts.tell(session.id, writeClosedLine(computer, code));
+  };
+  const answerOver = (given: SandboxSettingsConfig, call: CommandCall): SandboxSettingsConfig => {
+    const settings = withoutOutside(given);
+    const granted = new Set((deps.writes.take(session.id, call.toolUseId, call.command) ?? []).map((g) => g.computer));
+    if (granted.size === 0) return settings;
+    const points: { computer: string; point: string }[] = [];
+    for (const [computer, st] of deps.mounts.state(session.id)) if (st.kind === "live" && granted.has(computer)) points.push({ computer, point: st.point });
+    if (points.length === 0) return settings;
+    const w = withWritesThrough((settings.filesystem ?? {}) as Fs, { scratch: canonicalFolder(session.scratch), literalScratch: session.scratch, points, exists: deps.exists ?? isFolder });
+    for (const c of w.closed) tell(c.computer, c.code);
+    const holds: (() => void)[] = [];
+    for (const p of points) {
+      if (w.closed.some((c) => c.computer === p.computer)) continue;
+      const release = deps.mounts.holdWritable(session.id, p.computer);
+      if (release !== undefined) { holds.push(release); open.add(release); }
+    }
+    if (holds.length === 0) return settings;
+    const answer = { ...settings, filesystem: w.fs } as SandboxSettingsConfig;
+    holdsBy.set(answer, holds);
+    return answer;
+  };
+  const release = (answer: object) => {
+    const hs = holdsBy.get(answer);
+    if (hs === undefined) return;
+    holdsBy.delete(answer);
+    for (const h of hs) { open.delete(h); h(); }
+  };
+  return {
+    sandboxFor: async (call: CommandCall): Promise<SandboxSettingsConfig> => answerOver(base(), call),
+    answerOver,
+    ended(settings: object): void { release(settings); },
+    end(_reason?: string): void { for (const h of open) h(); open.clear(); },
+  };
+}
+
+/** One per-command hook, as the bot driver takes it. */
+export type CommandSandboxHook = (session: { id: string; scratch: string; bot?: string; stop?: () => void }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts) => {
+  sandboxFor: (call: CommandCall) => Promise<SandboxSettingsConfig>;
+  ended?: (settings: object) => void;
+  end(reason: string): void;
+} | undefined;
+
+/** macOS: ONE per-command answer that carries both the bot's socket disk (`disk`, its answer first) and the live folders'
+ *  writes (`mount`, applied over the disk's answer). Either may be absent for a session; with neither, no hook. Each
+ *  answer's end reaches both (the disk's by the answer it gave). */
+export function combineCommandSandboxes(disk: CommandSandboxHook | undefined, mount: ((session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) => ReturnType<typeof macCommandSandboxFor> | undefined) | undefined): CommandSandboxHook | undefined {
+  if (disk === undefined) return mount;
+  if (mount === undefined) return disk;
+  return (session, base, network) => {
+    const d = disk(session, base, network);
+    const m = mount(session, base);
+    if (d === undefined) return m;
+    if (m === undefined) return d;
+    const diskAnswerOf = new WeakMap<object, object>();
+    return {
+      sandboxFor: async (call: CommandCall) => {
+        const first = await d.sandboxFor(call);
+        const answer = m.answerOver(first, call);
+        diskAnswerOf.set(answer, first);
+        return answer;
+      },
+      ended: (settings: object) => {
+        const first = diskAnswerOf.get(settings) ?? settings;
+        diskAnswerOf.delete(settings);
+        m.ended(settings);
+        d.ended?.(first);
+      },
+      end: (reason: string) => { m.end(reason); d.end(reason); },
+    };
+  };
+}
+
 /**
  * Whether a bot session's shell gets the per-command sandbox at all (`BotDriverDeps.commandSandbox`), read when its
  * runtime opens. NONE, so the runtime keeps the session's own settings for every command, unless ALL of these hold:
- *   * not macOS (its gates, conditions 26 and 30, come first), and
+ *   * not macOS (its answer is `macCommandSandboxFor`'s, combined with the socket disk), and
  *   * this computer's mount support is per command (Linux's launcher), and the launcher's deps are given, and
  *   * the pinned agent runtime keeps the person's own denies under an answer (`PER_COMMAND_RUNTIME_MIN`, 0.0.101): 0.0.98
  *     to 0.0.100 take an answer WHOLE, so it would drop the person's settings-file denies, their permission-rule denies
  *     and the managed policy for that command. Checked HERE, so wiring the deps can't turn it on early.
- * The daemon gives no deps on any OS yet: DORMANT. Nothing here mounts anything on any OS yet.
+ * The daemon wires it behind the mount switch (`mount/engine-wiring.ts`).
  */
 export function commandSandboxHook(o: { os: Os; support: () => MountSupport; deps?: CommandSandboxDeps; runtime?: string }) {
   const runtime = o.runtime ?? REQUIRED_WINTER_AGENT_SDK;
   return (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts): ReturnType<typeof commandSandboxFor> | undefined => {
     if (!versionAtLeast(runtime, PER_COMMAND_RUNTIME_MIN)) return undefined;
+    // macOS: `macCommandSandboxFor`, combined with the socket disk (`combineCommandSandboxes`); never this hook.
     if (o.os === "macos" || o.deps === undefined) return undefined;
     // Read at each command instead (`perCommand`): installed now, whatever the support at the open.
     if (o.deps.perCommand !== undefined) return commandSandboxFor({ ...o.deps, runtime }, session, base, network);

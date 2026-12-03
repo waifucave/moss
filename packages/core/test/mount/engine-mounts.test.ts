@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { BWRAP_PATHS_KEEP_MS, BWRAP_PATHS_TIMEOUT_MS, BWRAP_PATHS_UNDECIDED_MS, bwrapPathsCache, pathIdentity, deniesOutlivedEverything, deniesSinceFile, engineMounts, launcherBwrapPaths, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, realLauncherPairDeps, RESTART_LINE, launcherPlace, NO_PACKAGE_LINE, PACKAGE_LAUNCHERS, linuxLauncherPair, mountSwitchOn, rootOwnedAlone, setMountSwitchForTest, supportHere, thisComputerMountSupport, type LauncherPairDeps, type OutlivedDeps } from "../../src/mount/engine-mounts";
+import { BWRAP_PATHS_KEEP_MS, BWRAP_PATHS_TIMEOUT_MS, BWRAP_PATHS_UNDECIDED_MS, bwrapPathsCache, pathIdentity, engineMounts, launcherBwrapPaths, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, realLauncherPairDeps, launcherPlace, NO_PACKAGE_LINE, PACKAGE_LAUNCHERS, linuxLauncherPair, mountSwitchOn, rootOwnedAlone, setMountSwitchForTest, supportHere, macosHelperPath, thisComputerMountSupport, type LauncherPairDeps } from "../../src/mount/engine-mounts";
 import { renamedFromHomes } from "../../src/other-installs";
 import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
@@ -22,30 +22,22 @@ afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, f
 
 const view = (name: string, o: Partial<ComputerView> = {}) => ({ name, state: "online", isMain: false, ...o }) as unknown as ComputerView;
 
-/** The record of the denies, made at an earlier boot than this one. */
-const restartedSince: OutlivedDeps = { bootId: () => "BOOT-2", read: () => `${JSON.stringify({ since: "BOOT-1", fresh: false })}\n`, write: () => {} };
-
-/** A marker store and a boot id the row moves. */
-function markers() {
-  const files = new Map<string, string>();
-  const s = { boot: "BOOT-1" as string | undefined, writable: true };
-  const d: OutlivedDeps = { bootId: () => s.boot, read: (p) => files.get(p), write: (p, t) => { if (!s.writable) throw new Error("read-only"); files.set(p, t); } };
-  return { files, s, d };
-}
-
 describe("the engine's mounts", () => {
-  test("what each OS can have now: none until its way lands; Linux with the launcher, macOS with its helper", () => {
+  test("what each OS can have now: none until its way lands; Linux with the launcher, macOS with its helper beside the engine", () => {
     expect("none" in thisComputerMountSupport("linux")).toBe(true);
-    expect("none" in thisComputerMountSupport("macos")).toBe(true);
+    expect(thisComputerMountSupport("macos", { macos: () => undefined })).toEqual({ none: "no mount helper for macOS yet" });
+    expect(thisComputerMountSupport("macos", { macos: () => "/x/daemon/moss-mount" })).toEqual({ scope: "session" });
+    expect(macosHelperPath("/A/MOSS.app/Contents/Resources/daemon/moss-core", (p) => p === "/A/MOSS.app/Contents/Resources/daemon/moss-mount")).toBe("/A/MOSS.app/Contents/Resources/daemon/moss-mount");
+    expect(macosHelperPath("/h/.moss/bin/daemon/moss-core", () => false)).toBeUndefined();
     expect("none" in thisComputerMountSupport("windows")).toBe(true);
     expect(supportHere("linux", { linuxLauncher: { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" } })).toEqual({ scope: "command" });
     expect(supportHere("macos", { macosHelper: "/Applications/MOSS.app/Contents/Helpers/moss-mount" })).toEqual({ scope: "session" });
   });
 
-  test("THE SWITCH: on in production for Linux, off for macOS; off, nothing is had whatever the pair; on, Linux has live folders only with the pair", () => {
+  test("THE SWITCH: on in production for Linux and macOS, off for Windows; off, nothing is had whatever the pair; on, Linux has live folders only with the pair", () => {
     const pair = () => ({ mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" });
     expect(mountSwitchOn("linux")).toBe(true);
-    expect(mountSwitchOn("macos")).toBe(false);
+    expect(mountSwitchOn("macos")).toBe(true);
     expect(mountSwitchOn("windows")).toBe(false);
     setMountSwitchForTest({ linux: false });
     expect(thisComputerMountSupport("linux", { linux: pair })).toEqual({ none: "live folders are off on this computer for now" });
@@ -54,7 +46,7 @@ describe("the engine's mounts", () => {
       expect(thisComputerMountSupport("linux", { linux: pair })).toEqual({ scope: "command" });
       expect(thisComputerMountSupport("linux", { linux: () => ({ why: "bubblewrap isn't installed" }) })).toEqual({ none: "bubblewrap isn't installed" });
       expect("none" in thisComputerMountSupport("linux")).toBe(true);
-      expect("none" in thisComputerMountSupport("macos")).toBe(true);
+      expect("none" in thisComputerMountSupport("macos", { macos: () => undefined })).toBe(true);
     } finally { setMountSwitchForTest(undefined); }
     expect(mountSwitchOn("linux")).toBe(true);
   });
@@ -347,52 +339,8 @@ describe("the engine's mounts", () => {
     expect(mountProfileDeniesInPlace(join(home, "a[b]"), hostOs())).toContain("isn't yet proven to spell exactly");
   });
 
-  test("an upgraded home waits for a restart, told by the BOOT ID (a clock set forward is no restart); after a new boot id, it mounts", () => {
-    const { files, s, d } = markers();
-    const wait = deniesOutlivedEverything("/m", "macos", { fresh: false }, d);
-    expect(wait).toEqual({ why: expect.stringContaining("comes after this Mac restarts once"), person: RESTART_LINE });
-    expect(RESTART_LINE).toBe("Folders from your other computers will appear after this Mac restarts once.");
-    expect(JSON.parse(files.get(deniesSinceFile("/m"))!)).toEqual({ since: "BOOT-1", fresh: false });
-    // Another start in the same boot (whatever the clock says): still waits; the marker as it was.
-    expect(deniesOutlivedEverything("/m", "macos", { fresh: false }, d)).not.toBe(true);
-    expect(JSON.parse(files.get(deniesSinceFile("/m"))!)).toEqual({ since: "BOOT-1", fresh: false });
-    // A new boot id: every process running began under the denies.
-    s.boot = "BOOT-2";
-    expect(deniesOutlivedEverything("/m", "macos", { fresh: false }, d)).toBe(true);
-    expect(deniesSinceFile("/m")).toBe("/m/run/mount-homes-since");
-  });
 
-  test("a fresh home mounts at once, in this start and every later one; an erased and recreated home in the same boot isn't fresh and waits", () => {
-    const { files, d } = markers();
-    expect(deniesOutlivedEverything("/f", "macos", { fresh: true }, d)).toBe(true);
-    expect(JSON.parse(files.get(deniesSinceFile("/f"))!)).toEqual({ since: "BOOT-1", fresh: true });
-    expect(deniesOutlivedEverything("/f", "macos", { fresh: false }, d)).toBe(true); // a later start, same boot
-    // Erased (its run/ and marker gone) and made again in the same boot: the daemon passes fresh false (an engine ran on
-    // its path since boot, EngineRecords), so it waits.
-    files.delete(deniesSinceFile("/f"));
-    expect(deniesOutlivedEverything("/f", "macos", { fresh: false }, d)).toEqual({ why: expect.any(String), person: RESTART_LINE });
-  });
 
-  test("a marker holding garbage: refused (fails closed), written again as not fresh, the person told the restart line; unwritable: told MOSS can't record it", () => {
-    const { files, s, d } = markers();
-    for (const junk of ["garbage", "{}", JSON.stringify({ since: 5, fresh: true }), JSON.stringify({ since: "BOOT-0" })]) {
-      files.set(deniesSinceFile("/g"), junk);
-      // Garbage is never fresh, even when this start says it is.
-      expect(deniesOutlivedEverything("/g", "macos", { fresh: true }, d)).toEqual({ why: expect.any(String), person: RESTART_LINE });
-      expect(JSON.parse(files.get(deniesSinceFile("/g"))!)).toEqual({ since: "BOOT-1", fresh: false });
-    }
-    files.set(deniesSinceFile("/g"), "garbage");
-    s.writable = false;
-    const stuck = deniesOutlivedEverything("/g", "macos", { fresh: false }, d);
-    expect(stuck).not.toBe(true);
-    expect((stuck as { person: string }).person).toBe("Folders from your other computers can't appear on this Mac until MOSS can write /g/run/mount-homes-since.");
-    // No boot id: never "since a restart".
-    s.boot = undefined;
-    expect((deniesOutlivedEverything("/g", "macos", { fresh: true }, d) as { person: string }).person).toContain("can't read when it last started");
-    // Linux (bubblewrap ends a command with the engine) and Windows: nothing to wait for here.
-    expect(deniesOutlivedEverything("/g", "linux", { fresh: false }, d)).toBe(true);
-    expect(deniesOutlivedEverything("/g", "windows", { fresh: false }, d)).toBe(true);
-  });
 
   test("another MOSS home's engine since boot must deny this home's live folders; unreadable records say no", () => {
     const rec = (home: string, denies: string[]) => ({ home, boot: "BOOT-1", denies });
@@ -450,7 +398,7 @@ describe("the engine's mounts", () => {
     const registry = { list: () => [view("Alpha", { isMain: true }), view("Studio")], self: () => view("Alpha", { isMain: true }), watch: () => () => {} };
     const { manager } = engineMounts({
       os: "macos", mossHome: ours, registry, live: new LiveMounts(), support: () => ({ scope: "session" }),
-      verify: () => true, outlived: restartedSince, otherHomes: () => [other],
+      verify: () => true, otherHomes: () => [other],
       records: { thisBoot: () => [{ home: ours, boot: "BOOT-2", denies: [ours] }], everyHome: () => [] },
       starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async () => {} }) satisfies MountHandle },
     });
@@ -469,25 +417,21 @@ describe("the engine's mounts", () => {
     expect(ownRecordThere("/u/.moss", { thisBoot: () => [{ home: "/u/.moss", boot: "B", denies: [] }] })).toBe(true);
   });
 
-  // macOS only: the restart wait is macOS's (Linux's commands die with the engine), and the profile the guard reads is
-  // the one this computer draws (a Linux runner draws no macOS read denies, so the guard refuses there before the wait).
-  darwinTest("the guard at work: the person told once while a live folder waits; mounts once the boot changed", async () => {
+  darwinTest("no restart wait: an upgraded home's guard says yes at once (restarting MOSS is enough), nothing told", async () => {
     const scratch = join(realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-"))), "scratch");
     dirs.push(join(scratch, ".."));
     mkdirSync(scratch);
+    const home = join(scratch, "..");
     const registry = { list: () => [view("Alpha", { isMain: true }), view("Studio")], self: () => view("Alpha", { isMain: true }), watch: () => () => {} };
     const told: string[] = [];
-    const { d } = markers();
     const { manager } = engineMounts({
-      os: "macos", mossHome: join(scratch, ".."), registry, live: new LiveMounts(), support: () => ({ scope: "session" }),
-      verify: () => true, outlived: d, records: { thisBoot: () => [], everyHome: () => [] }, otherHomes: () => [], tellPerson: (l) => told.push(l),
+      os: "macos", mossHome: home, registry, live: new LiveMounts(), support: () => ({ scope: "session" }),
+      verify: () => true, records: { thisBoot: () => [{ home: realpathSync(home), boot: "B", denies: [realpathSync(home)] }], everyHome: () => [] }, otherHomes: () => [], probe: async () => false, tellPerson: (l) => told.push(l),
       starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async () => {} }) satisfies MountHandle },
     });
     manager.attach("s1", scratch);
-    expect(await manager.prepare("s1")).toEqual([]);
-    expect(manager.canMount()).toBe(false);
-    expect(told).toEqual([RESTART_LINE]);
-    expect(manager.notes("s1")[0]).toContain("comes after this Mac restarts once");
+    expect((await manager.prepare("s1")).map((p) => p.computer)).toEqual(["Studio"]);
+    expect(told).toEqual([]);
   });
 
   darwinTest("a MOSS home on a volume that reuses file numbers and has no owner (exFAT, FAT) gets no session mount; APFS and Mac OS Extended do; the real home's volume is read", async () => {
@@ -499,7 +443,7 @@ describe("the engine's mounts", () => {
     const run = async (volume: string | undefined) => {
       const { manager } = engineMounts({
         os: "macos", mossHome: root, registry, live: new LiveMounts(), support: () => ({ scope: "session" }), homeVolume: () => volume,
-        verify: () => true, outlived: restartedSince, otherHomes: () => [], probe: async () => false,
+        verify: () => true, otherHomes: () => [], probe: async () => false,
         records: { thisBoot: () => [{ home: root, boot: "BOOT-2", denies: [root] }], everyHome: () => [] },
         starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async () => {} }) satisfies MountHandle },
       });
@@ -541,7 +485,7 @@ describe("the engine's mounts", () => {
       const told: string[] = [];
       const { manager } = engineMounts({
         os: "macos", mossHome: root, registry, live: new LiveMounts(), support: () => ({ scope: "session" }),
-        verify: () => true, outlived: restartedSince, otherHomes: () => [], probe: async () => false,
+        verify: () => true, otherHomes: () => [], probe: async () => false,
         records: { thisBoot: () => [{ home: root, boot: "BOOT-2", denies: [root] }], everyHome: () => [] },
         ...(o.shared === undefined ? {} : { recordsShared: o.shared }), tellPerson: (l) => told.push(l),
         starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async () => {} }) satisfies MountHandle },
@@ -577,7 +521,7 @@ describe("the engine's mounts", () => {
     const live = new LiveMounts();
     const { manager } = engineMounts({
       os: hostOs(), mossHome: join(scratch, ".."), registry, live, support: () => ({ scope: "session" }),
-      verify: () => true, outlived: restartedSince, otherHomes: () => [], probe: async () => false,
+      verify: () => true, otherHomes: () => [], probe: async () => false,
       records: { thisBoot: () => [{ home: realpathSync(join(scratch, "..")), boot: "BOOT-2", denies: [] }], everyHome: () => [] },
       starter: { byHandle: true, start: async () => ({ mountId: "m_00000001", gone: new Promise<string>(() => {}), end: async (r: string) => { ended.push(r); } }) satisfies MountHandle },
     });

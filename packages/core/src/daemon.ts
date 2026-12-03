@@ -1,16 +1,19 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
 import { liveFolderTreeTools } from "./mount/live-folder-input";
-import { engineMounts, linuxLauncherPair, mountSwitchOn, NO_PACKAGE_LINE, realLauncherPairDeps } from "./mount/engine-mounts";
-import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
+import { engineMounts, linuxLauncherPair, macosHelperPath, mountSwitchOn, NO_PACKAGE_LINE, realLauncherPairDeps } from "./mount/engine-mounts";
+import { mountSupportHere, mountWiring, type MountWiring } from "./mount/engine-wiring";
+import { combineCommandSandboxes, type CommandSandboxHook } from "./mount/command-sandbox";
+import { HelperStarter } from "./mount/helper-starter";
+import { MountError, type MountRequests } from "./mount/link";
 import { strictestLevel } from "./contracts/approval-broker";
-import type { SessionMounts } from "./mount/manager";
+import type { MountManager, SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
 import { backfillEntryHomes, RECORDED_ENTRIES_MAX, RECORDED_LIVE_MAX, setEntryRecords } from "./mount/entry-records";
 import { SocketDisks, socketDiskWanted } from "./fence/socket-disk/disks";
 import { hdiutilOps } from "./fence/socket-disk/hdiutil";
 import { socketDiskCommandSandbox } from "./fence/socket-disk/hook";
-import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
+import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir, testRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
 import { deniedMossHomes, setOtherMossHomes } from "./fence/mount-homes";
 import { homeEraseMethods } from "./deletion/erase-rpc";
@@ -836,9 +839,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const profile = resolveMossProfile();
   // Lane XC (condition 20): the engine records folder, set before any policy names it. A unit-test process already set
   // its own (the preload); an engine started by a test (the test keychain variables, which a release refuses to start
-  // under) keeps its records inside its own throwaway home, NOT shared, so the hard guard has no session mount there;
-  // any other engine uses the system's per-user folder (`engine-records.ts`).
-  if (!isUnitTestProcess() && underTest()) setEngineRecordsDir(join(home, "run", "engine-records"), false);
+  // under) records in the test engines' own shared folder beside the system's (`testRecordsDir`: the test engines of a
+  // run see each other, as two installs do, and the person's engines never read it), or inside its own throwaway home,
+  // not shared, where there is no system folder; any other engine uses the system's per-user folder (`engine-records.ts`).
+  if (!isUnitTestProcess() && underTest()) {
+    const t = testRecordsDir(hostOs());
+    setEngineRecordsDir(t ?? join(home, "run", "engine-records"), t !== undefined);
+  }
   else if (!isUnitTestProcess()) { const p = engineRecordsPlace(hostOs(), home); setEngineRecordsDir(p.dir, p.shared); }
 
   // Before anything reads or writes `home`: never another install's home (`other-installs.ts` names them), by real
@@ -1001,10 +1008,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // whole staged copy is swapped in (a swap a start cut short is finished), one cut short is removed (the offer comes
   // again). The offer itself is raised once the broker is up (below, after the parts).
   if (homeWasNew) markFresh(home, Date.now());
-  let swappedIn = false;
   try {
     if (applyStagedCopy(home, { log: (line) => console.error(line) }).kind === "swapped") {
-      swappedIn = true;
       dirs = bootstrapMossDir(home);
       ensureHomeMarker(home);
     }
@@ -1013,13 +1018,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     throw err;
   }
   // Lane XC: the MOSS engines that ran on this account since this computer started, read BEFORE this start is recorded
-  // (written at every start): a home this start's own `mkdir` made, with no engine on its path since boot, is fresh (no
-  // restart wait for its live folders); the other homes' engines are denied this one's live folders and must deny ours
+  // (written at every start): the other homes' engines are denied this one's live folders and must deny ours
   // (mount/engine-mounts.ts's hard guard, mount/engine-records.ts).
   const recordsPlace = engineRecordsPlace(hostOs(), home);
   const engineRecords = new EngineRecords({ dir: recordsPlace.dir, boot: currentBootId(hostOs()), ...(process.getuid ? { uid: process.getuid() } : {}) });
   const realMossHome = realPathOf(home);
-  const mountHomeFresh = dirs.createdHome === true && !swappedIn && !engineRecords.ranSinceBoot(realMossHome);
   setOtherMossHomes((engineRecords.thisBoot() ?? []).map((r) => r.home).filter((h) => h !== realMossHome));
   try { engineRecords.note(realMossHome, deniedMossHomes(realMossHome).map((h) => realPathOf(h))); } catch (err) { console.error(`[mounts] this start isn't recorded: ${err instanceof Error ? err.message : String(err)}`); }
 
@@ -5157,18 +5160,29 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           observeResult: (ctx, tool, response, toolInput) => observeToolResult(ctx, tool, response, toolInput),
           log: (line) => console.error(`[agents] ${line}`),
         };
-        // Lane XC: the other computers' live folders in a bot's shell (mount/engine-mounts.ts). None can be had on this
-        // computer yet (each OS's way lands with lane FS's helper and the runtime's per-command callback), so nothing is
-        // made or told and the prompt keeps the cp/mv form; the manager already follows the registry.
-        // Support is read before every command: THE SWITCH first (off in production on every OS), and only with it on
-        // (Linux) the launcher pair (`moss-mount` beside the engine, root's alone, asked `--bwrap-paths`).
+        // Lane XC: the other computers' live folders in a bot's shell (mount/engine-mounts.ts); the manager follows the registry.
+        // Support is read before every command: THE SWITCH first (on for macOS), then the OS's way: macOS the helper beside
+        // the engine (`moss-mount`), Linux the launcher pair (`moss-mount` beside the engine, root's alone, asked `--bwrap-paths`).
         const mountLog = (line: string) => console.error(`[mounts] ${line}`);
         const mountSupport = mountSupportHere(hostOs(), { log: mountLog });
         // Each live mount, told to drop what its helper kept of a computer whose read rules changed (mount/invalidators.ts).
         const mountInvalidators = new MountInvalidators();
-        const mounts = node === undefined ? undefined : engineMounts({
+        const mounts: MountManager | undefined = node === undefined ? undefined : engineMounts({
           os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: mountSupport,
-          fresh: mountHomeFresh, records: engineRecords, recordsShared: recordsPlace.shared,
+          records: engineRecords, recordsShared: recordsPlace.shared,
+          // macOS: the helper beside the engine (`moss-mount`), started for each place at a bot's first command.
+          ...(hostOs() === "macos" ? { starter: new HelperStarter({
+            runDir: join(mossHome, "run"), helperPath: () => macosHelperPath(),
+            requests: (computer, sessions): MountRequests => {
+              const first = sessions[0];
+              if (mountWired === undefined || first === undefined) return async () => { throw new MountError("EIO", "no session uses this mount now"); };
+              return mountWired.requests(computer, first);
+            },
+            // The write lock opens only while a command holding a grant there runs (`MountHandle.holdWritable`).
+            writable: () => false,
+            ...(process.getuid ? { uid: process.getuid() } : {}), log: mountLog,
+            tellPerson: (text) => void engineNotices.add({ kind: "mount-stuck", text }),
+          }) } : {}),
           // Told to the person where they see it (the engine notices), once: why their other computers' folders wait.
           tellPerson: (text) => void engineNotices.add({ kind: text === NO_PACKAGE_LINE ? "mount-no-package" : "mount-restart", text }),
           // Linux: no launcher a deb or rpm put in place (an AppImage, a server install): the person is told once, when another computer is paired.
@@ -5184,7 +5198,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The sessions the factory made, for a mount's requests and grants (each reaches the other computer as that
         // session's own tree call: its caller, its level now); let go with the session's live folders.
         const mountSessions = new Map<string, BotSessionContext>();
-        const mountWired = mounts === undefined || node === undefined ? undefined : mountWiring({
+        const mountWired: MountWiring | undefined = mounts === undefined || node === undefined ? undefined : mountWiring({
           os: hostOs(), mossHome, manager: mounts, tree: node.tree, log: mountLog, invalidators: mountInvalidators,
           callerOf: (s) => {
             const ctx = mountSessions.get(s);
@@ -5206,12 +5220,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(localNetwork === undefined ? {} : { localNetwork }),
         ...(sessionMounts === undefined ? {} : { mounts: sessionMounts }),
         spawn: (options, perCommand) => embeddedSessions.spawn(options, perCommand),
-        // Lane XC: a bot shell's per-command sandbox and its writes through live folders (`mount/engine-wiring.ts`): nothing acts while the switch is off; with it on, Linux only.
-        // The bot's private socket disk (a Mac only, its own switch, off) is the per-command sandbox there: the two are never both on one computer (the mount's is undefined on a Mac, the disk's is built only on a Mac),
-        // and the disk's answer starts from the session's settings whole (`fence/socket-disk/hook.ts`), so nothing the session set is dropped.
-        ...(socketDisks !== undefined
-          ? { commandSandbox: socketDiskCommandSandbox({ disks: socketDisks, home: mossHome, log: (l) => console.error(`[${l}]`), tell: (bot, sentence) => console.error(`[socket-disk] ${bot}: ${sentence}`) }) }
-          : mountWired === undefined ? {} : { commandSandbox: mountWired.commandSandbox }),
+        // Lane XC: a bot shell's per-command sandbox and its writes through live folders (`mount/engine-wiring.ts`), behind the mount switch.
+        // On a Mac ONE answer carries both the bot's private socket disk (its answer first, the session's settings whole: `fence/socket-disk/hook.ts`)
+        // and the live folders' writes over it (`combineCommandSandboxes`); on Linux the mount's own launcher answer.
+        ...(() => {
+          const disk = socketDisks === undefined ? undefined : socketDiskCommandSandbox({ disks: socketDisks, home: mossHome, log: (l) => console.error(`[${l}]`), tell: (bot, sentence) => console.error(`[socket-disk] ${bot}: ${sentence}`) }) as unknown as CommandSandboxHook;
+          const combined = hostOs() === "macos"
+            ? combineCommandSandboxes(disk, mountWired === undefined ? undefined : (session, base) => mountWired.macCommandSandbox(session, base))
+            : disk ?? (mountWired === undefined ? undefined : mountWired.commandSandbox as unknown as CommandSandboxHook);
+          return combined === undefined ? {} : { commandSandbox: combined as never };
+        })(),
         ...(mountWired === undefined ? {} : { mountWrites: mountWired.writes }),
         canUseTool: (ctx, origin) => {
           const own = check ? check(ctx, origin) : refuseUntilApprovals;

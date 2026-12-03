@@ -80,6 +80,21 @@ describe("the session-scoped starter", () => {
     expect(seen.got.map((l) => JSON.parse(l).method)).toContain("mount.end");
   });
 
+  test("the write lock: mount.writable true while a granted command holds it, false once the last hold ends (each hold ends once)", async () => {
+    if (!POSIX) return;
+    const seen = { got: [] as string[], killed: false } as { argv?: readonly string[]; got: string[]; killed: boolean; client?: { end(): void } };
+    const h = await starter(runDir(), {}, seen).start({ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4", sessions: ["b_luna"] });
+    const writable = async () => { await Bun.sleep(50); return seen.got.map((l) => JSON.parse(l)).filter((m) => m.method === "mount.writable").map((m) => m.params.writable); };
+    const a = h.holdWritable!();
+    const b = h.holdWritable!();
+    expect(await writable()).toEqual([true]);
+    a(); a();
+    expect(await writable()).toEqual([true]);
+    b();
+    expect(await writable()).toEqual([true, false]);
+    await h.end("the session ended");
+  });
+
   test("a helper that exits at once: the start fails with its stderr's first line", async () => {
     if (!POSIX) return;
     const seen = { got: [] as string[], killed: false };

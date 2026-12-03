@@ -5,14 +5,14 @@
 // What this computer can have (`supportHere`): read before every command, so a helper installed later counts.
 //   * Linux: Form A needs the runtime's per-command callback (clover-sdk PR 107) and `moss-mount` with a bubblewrap
 //     path the runtime and the launcher both accept; until that runtime is pinned, none.
-//   * macOS: the session-scoped NFS helper (lane FS), none until it is built and shipped.
+//   * macOS: the session-scoped NFS helper (lane FS), `moss-mount` beside the engine's own executable (`macosHelperPath`).
 //   * Windows: WinFsp in the pool account's session (lane FS's later slice), none for now.
 import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { MountInvalidators } from "./invalidators";
 import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { homedir } from "node:os";
@@ -24,7 +24,8 @@ import { macFenceProfile } from "../fence/macos-profile";
 import { callerPlaces } from "../fence/per-caller";
 import { homeDeniesDrawn, homesDrawnFromRecords, mountHomePatterns, mountHomeUndrawable, TOO_MANY_HOMES_LINE, tooManyMossHomes } from "../fence/mount-homes";
 import { recordedHomeLiterals } from "./entry-records";
-import { currentBootId, defaultMossHomes, type EngineRecords } from "./engine-records";
+import { defaultMossHomes, type EngineRecords } from "./engine-records";
+import { MOUNT_FILE } from "../bundled-identities";
 import { macosMountIsAt, volumeOf } from "./macos-mounts";
 import { MountManager, type MountHandle, type MountStarter, type MountSupport } from "./manager";
 
@@ -74,76 +75,6 @@ export function mountProfileDeniesInPlace(mossHome: string, os: Os): true | stri
     }
   }
   return true;
-}
-
-/** Where the engine records when this MOSS home's scratch folders' `home/` were first denied to every command, and
- *  whether the home was fresh then (the engine's own `run/`: no command or tool of a bot writes there). */
-export function deniesSinceFile(mossHome: string): string {
-  return posix.join(mossHome, "run", "mount-homes-since");
-}
-
-/** What the person is told, once, where they see it (the coordinator's words), while a live folder waits for a restart. */
-export const RESTART_LINE = "Folders from your other computers will appear after this Mac restarts once.";
-
-export interface OutlivedDeps {
-  /** This boot's id (`currentBootId`), undefined when it can't be read. */
-  bootId: () => string | undefined;
-  read: (path: string) => string | undefined;
-  /** Replaces the file (written whole, then renamed into place). */
-  write: (path: string, text: string) => void;
-}
-
-const realOutlived = (os: Os): OutlivedDeps => ({
-  bootId: () => currentBootId(os),
-  read: (p) => { try { return readFileSync(p, "utf8"); } catch { return undefined; } },
-  write: (p, t) => {
-    mkdirSync(posix.dirname(p), { recursive: true, mode: 0o700 });
-    const tmp = `${p}.${process.pid}.tmp`;
-    writeFileSync(tmp, t, { mode: 0o600 });
-    renameSync(tmp, p);
-  },
-});
-
-/** THE UPGRADE WINDOW (the security review): a command an older engine started, before every profile denied the
- *  scratch folders' `home/`, keeps its profile; what outlives the engine that started it:
- *    - macOS: anything a command left running (`nohup`, a `&` it disowned, a launched app): a Seatbelt profile is the
- *      process's for life, and nothing ends it with the engine. So a session-scoped live folder (macOS's form) waits
- *      for one restart of this computer after the first engine start that drew the denies, told by the BOOT ID
- *      (`kern.bootsessionuuid`, fresh at every boot; never the wall clock, which a forward correction would pass off as
- *      a restart). A FRESH home needs no wait (the coordinator's ruling): this engine's own `mkdir` made it AND no
- *      engine ran on its path since boot (`EngineRecords`: an erase, or a delete and reinstall, then a new start at the
- *      same path in the same boot, is no fresh home), so no process of an older engine ever ran on it.
- *    - Linux: nothing a command started there: bubblewrap runs it with `--die-with-parent` and `--unshare-pid` (MOSS's
- *      own fence, `linux-bwrap.ts`, and the agent runtime 0.0.97's, as read), so it ends with the engine; and Linux's
- *      live folder is per command, in the command's own namespace, never in a folder an older command sees.
- *    - Windows: no live folder yet (the guard says none).
- *  Called once at each engine start. The marker holds `{since: <boot id>, fresh}`; one that isn't that (garbage) is
- *  written again as not fresh (so the wait ends at the next restart) and refused now. Returns true, or why not (for the
- *  bot) and the line for the person. */
-export function deniesOutlivedEverything(mossHome: string, os: Os, o: { fresh: boolean }, d: OutlivedDeps = realOutlived(os)): true | { why: string; person: string } {
-  if (os !== "macos") return true;
-  const wait = { why: "commands started before MOSS kept other computers' folders apart may still be running; the live folder comes after this Mac restarts once", person: RESTART_LINE };
-  const boot = d.bootId();
-  if (boot === undefined) return { why: "this Mac's start can't be told from the last one (its boot id can't be read)", person: "Folders from your other computers can't appear on this Mac: MOSS can't read when it last started." };
-  const at = deniesSinceFile(mossHome);
-  const raw = d.read(at);
-  let marker: { since: string; fresh: boolean } | undefined;
-  if (raw !== undefined) {
-    try {
-      const m = JSON.parse(raw) as { since?: unknown; fresh?: unknown };
-      if (typeof m.since === "string" && /^[0-9A-Za-z-]{1,64}$/.test(m.since) && typeof m.fresh === "boolean") marker = { since: m.since, fresh: m.fresh };
-    } catch { marker = undefined; }
-  }
-  if (marker !== undefined) return marker.fresh || marker.since !== boot ? true : wait;
-  // Absent (the first start drawing the denies) or garbage (read as not fresh): recorded now.
-  const fresh = raw === undefined && o.fresh;
-  try {
-    d.write(at, `${JSON.stringify({ since: boot, fresh })}\n`);
-  } catch {
-    if (fresh) return true; // this start's own fresh home; the next start, unrecorded, waits
-    return { why: `MOSS can't record its start in ${at}`, person: `Folders from your other computers can't appear on this Mac until MOSS can write ${at}.` };
-  }
-  return fresh ? true : wait;
 }
 
 /** THE OTHER MOSS HOMES (the security review's question, answered in `fence/mount-homes.ts`): another install's bots on
@@ -222,10 +153,6 @@ export interface EngineMountsOptions {
   /** Each live session mount, told to drop what its helper kept (a read rule changed on the other computer). */
   invalidators?: MountInvalidators;
   log?: (line: string) => void;
-  /** Tests: the boot id and marker behind `deniesOutlivedEverything`. */
-  outlived?: OutlivedDeps;
-  /** This MOSS home was made by this engine's own `mkdir` and no engine ran on its path since boot (the daemon's start). */
-  fresh?: boolean;
   /** The engines that ran since boot (the daemon's, made at its start); absent: none can be read, so no session mount. */
   records?: Pick<EngineRecords, "thisBoot" | "everyHome">;
   /** The other MOSS homes to look for a running older engine at (`defaultMossHomes()` unless a test gives its own). */
@@ -254,10 +181,14 @@ export function supportHere(os: Os, o: { linuxLauncher?: { mossMount: string; bw
  *  Linux: ON. A bot's command gets each paired, online computer's folder at `home/<Computer>` in its scratch folder, mounted
  *  in that command's own namespace by the launcher a deb or rpm installs root-owned (`PACKAGE_LAUNCHERS`); an AppImage or a
  *  server install has none, and the person is told so once another computer is paired (`NO_PACKAGE_LINE`).
- *  macOS: OFF until its own lane turns it on. Tests set it for themselves only (`setMountSwitchForTest`). */
+ *  macOS: ON. A bot's shell has every other computer's files at `home/<Computer>` through the NFS helper beside the engine
+ *  (`macosHelperPath`), mounted at the bot's first command and ended with its session; writes go through for a command
+ *  holding a write grant there (its per-command answer re-opens the point, `macCommandSandboxFor`, and the helper is told
+ *  `mount.writable` while it runs); the other computer judges every change. Tests set it for themselves only
+ *  (`setMountSwitchForTest`). */
 const MOUNT_SWITCH: Readonly<Record<"linux" | "macos", boolean>> = {
   linux: true,
-  macos: false,
+  macos: true,
 };
 let switchForTest: Partial<Record<"linux" | "macos", boolean>> | undefined;
 
@@ -441,13 +372,25 @@ export const NO_PACKAGE_LINE = "Folders from your other computers appear on this
 
 /** This computer's support now: the one place both the manager and the bots' prompt read it. None unless the switch is
  *  on for this OS AND what the OS's way needs is here (`linux`: the launcher pair). */
-export function thisComputerMountSupport(os: Os, o: { linux?: () => ReturnType<typeof linuxLauncherPair> } = {}): MountSupport {
+export function thisComputerMountSupport(os: Os, o: { linux?: () => ReturnType<typeof linuxLauncherPair>; macos?: () => string | undefined } = {}): MountSupport {
   if (!mountSwitchOn(os)) return { none: "live folders are off on this computer for now" };
   if (os === "linux") {
     const pair = o.linux?.();
     return pair === undefined || "why" in pair ? { none: pair?.why ?? "no mount launcher here" } : supportHere(os, { linuxLauncher: pair });
   }
+  if (os === "macos") {
+    const helper = (o.macos ?? macosHelperPath)();
+    return supportHere(os, helper === undefined ? {} : { macosHelper: helper });
+  }
   return supportHere(os, {});
+}
+
+/** macOS: the mount helper beside the engine's own executable (`<app>/Contents/Resources/daemon/moss-mount`, and the copy
+ *  `engine install` places beside the engine in `<home>/bin/daemon/`), when it is there as a regular file; undefined
+ *  otherwise (a dev build or a quick install carries none: no live folder on that Mac). */
+export function macosHelperPath(execPath: string = process.execPath, isFile: (p: string) => boolean = (p) => { try { return statSync(p).isFile(); } catch { return false; } }): string | undefined {
+  const at = posix.join(posix.dirname(execPath), MOUNT_FILE);
+  return isFile(at) ? at : undefined;
 }
 
 export function engineMounts(o: EngineMountsOptions): { manager: MountManager; stop(): Promise<void> } {
@@ -456,23 +399,14 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     try { self = o.registry.self().name; } catch { return []; }
     return o.registry.list().filter((c) => c.name !== self).map((c) => ({ name: c.name, online: c.state === "online" }));
   };
-  // Read once, at this engine's start (the first start that draws the denies records it).
-  const outlived = homeDeniesDrawn(o.mossHome, o.os)
-    ? deniesOutlivedEverything(o.mossHome, o.os, { fresh: o.fresh === true }, o.outlived)
-    : { why: "not every sandbox denies writes to the live folders' place yet", person: undefined };
   let realHome = o.mossHome;
   try { realHome = realpathSync(o.mossHome); } catch { /* as given */ }
-  let told = false;
   let toldTooMany = false;
   // The type of the volume the home is on (macOS), read once: `f_fstypename` from the table, without waiting.
   const homeVolume = o.os === "macos" ? (o.homeVolume ?? (() => volumeOf(realHome)?.fstype))() : undefined;
   const guard = (): true | string => {
     const drawn = mountProfileDeniesInPlace(o.mossHome, o.os);
     if (drawn !== true) return drawn;
-    if (outlived !== true) {
-      if (!told && outlived.person !== undefined) { told = true; try { o.tellPerson?.(outlived.person); } catch { /* told in the log */ } }
-      return outlived.why;
-    }
     // macOS's session mounts sit at a path every install's bots could reach: every other one must deny it too, this
     // engine's own record must be there, and no older MOSS (no record) may be running.
     if (o.os === "macos") {

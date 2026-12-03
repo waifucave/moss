@@ -17,8 +17,6 @@ export interface MossDirs {
   settingsPath: string;
   runtimesDir: string;
   runtimeStatePath: string;
-  /** This call's own `mkdir` made the home folder (it wasn't there): lane XC's fresh-home rule (`mount/engine-mounts.ts`). */
-  createdHome?: boolean;
 }
 
 /**
@@ -81,8 +79,7 @@ export function bootstrapMossDir(home: string = resolveMossHome()): MossDirs {
   // Windows (rule 8d's guard, fence/win-home-registry.ts): the home is named in this user's list of MOSS homes BEFORE its folder
   // is made, so another engine's refresh never grants it whole; then its `run` folder and secrets files keep lists of their own.
   if (process.platform === "win32") bootstrapHomeWin(home, "before");
-  // `mkdirSync`'s recursive form names the first folder it made: the home, or one above it, when it wasn't there.
-  const createdHome = mkdirSync(home, { recursive: true }) !== undefined;
+  mkdirSync(home, { recursive: true });
   for (const d of SUBDIRS) mkdirSync(join(home, d), { recursive: true });
   chmodSync(join(home, "run"), 0o700);
   if (process.platform === "win32") bootstrapHomeWin(home, "after");
@@ -106,6 +103,5 @@ export function bootstrapMossDir(home: string = resolveMossHome()): MossDirs {
     settingsPath,
     runtimesDir: join(home, "runtimes"),
     runtimeStatePath: join(home, "runtimes", "runtime-state.db"),
-    createdHome,
   };
 }

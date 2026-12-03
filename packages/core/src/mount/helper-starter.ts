@@ -277,10 +277,21 @@ export class HelperStarter implements MountStarter {
       return why;
     });
     const endMs = this.o.endMs ?? 5_000;
+    // The second lock (protocol `mount.ts`, WRITES): open only while a command holding a write grant here runs.
+    let holds = 0;
     return {
       mountId, gone,
       alive: () => c.running() && linkOpen,
       invalidate: () => { link?.notify("mount.invalidate", { paths: [], all: true }); },
+      holdWritable: () => {
+        if (holds++ === 0) link?.notify("mount.writable", { writable: true });
+        let done = false;
+        return () => {
+          if (done) return;
+          done = true;
+          if (--holds === 0) link?.notify("mount.writable", { writable: false });
+        };
+      },
       end: async (reason: string) => {
         ending = true;
         // `mount.end`, the link kept open while the helper unmounts (it may still ask), then closed.

@@ -5,8 +5,9 @@
 //     root's alone, then asked `--bwrap-paths`);
 //   * writes (`MountWrites`): `on` = the switch AND the pinned agent runtime keeping the person's denies under a
 //     per-command answer (`PER_COMMAND_RUNTIME_MIN`); off: nothing is asked or granted;
-//   * the per-command sandbox (`commandSandboxHook`): Linux only, with the switch on, a launcher pair, the descriptor
-//     calls, and (inside the hook) per-command support and the runtime at the deny union.
+//   * the per-command sandbox (`commandSandboxHook`): with the switch on; Linux with a launcher pair, the descriptor
+//     calls, and (inside the hook) per-command support and the runtime at the deny union; macOS with the helper's
+//     session mounts (the answer re-opens a granted point and opens the helper's write lock, `macCommandSandboxFor`).
 // A request through a mount, a grant and a stat for a grant's folders all reach the other computer as ANY tree call of
 // that session does (`CoreTree.mountReach`): its caller, at the stricter of its level and the computers' levels, the
 // computer online or `computer_offline` at once.
@@ -17,8 +18,8 @@ import { ContractError } from "../contracts/common";
 import type { TreeCallOptions } from "../contracts/tree";
 import type { Holder, HolderCall } from "../tree/holder";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../runtime-sdk/versions";
-import { commandSandboxHook, PER_COMMAND_RUNTIME_MIN } from "./command-sandbox";
-import { linuxLauncherPair, mountSwitchOn, realLauncherPairDeps, thisComputerMountSupport } from "./engine-mounts";
+import { commandSandboxHook, macCommandSandboxFor, MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN } from "./command-sandbox";
+import { linuxLauncherPair, macosHelperPath, mountSwitchOn, realLauncherPairDeps, thisComputerMountSupport } from "./engine-mounts";
 import { realFdOps, type FdOps, type formALink } from "./form-a";
 import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
@@ -39,9 +40,10 @@ interface Grantable {
 }
 
 /** This computer's mount support, read before every command: the switch first, then (Linux) the launcher pair. */
-export function mountSupportHere(os: Os, o: { pair?: () => ReturnType<typeof linuxLauncherPair>; log?: (line: string) => void } = {}): () => MountSupport {
+export function mountSupportHere(os: Os, o: { pair?: () => ReturnType<typeof linuxLauncherPair>; log?: (line: string) => void; macosHelper?: () => string | undefined } = {}): () => MountSupport {
   const pair = o.pair ?? (() => linuxLauncherPair(realLauncherPairDeps(o.log === undefined ? {} : { log: o.log })));
-  return () => thisComputerMountSupport(os, { linux: pair });
+  const macos = o.macosHelper ?? (() => macosHelperPath());
+  return () => thisComputerMountSupport(os, { linux: pair, macos });
 }
 
 export interface MountWiringOptions {
@@ -49,7 +51,7 @@ export interface MountWiringOptions {
   /** The MOSS home: every recorded entry's `home/` there (the engine's own records, `mount/entry-records.ts`) is write-denied in each command's
    *  answer, so an entry made after the turn's draw is held in the very next command. Required: it is the wiring's, never an injected hook. */
   mossHome: string;
-  manager: Pick<MountManager, "folders" | "sessionsOf" | "prepare" | "attach" | "commandFailed" | "tell">;
+  manager: Pick<MountManager, "folders" | "sessionsOf" | "prepare" | "attach" | "commandFailed" | "tell"> & Partial<Pick<MountManager, "state" | "holdWritable">>;
   /** The node's folder tree (`CoreTree`). */
   tree: { mountReach(path: string, opts: TreeCallOptions): { holder: Holder; call: HolderCall } };
   /** A session running here: its caller and level now (the bot driver factory's sessions); undefined: none. */
@@ -71,8 +73,11 @@ export interface MountWiringOptions {
 export interface MountWiring {
   support: () => MountSupport;
   writes: MountWrites;
-  /** `BotDriverDeps.commandSandbox`. */
+  /** `BotDriverDeps.commandSandbox` (Linux). */
   commandSandbox: (session: { id: string; scratch: string }, base: Parameters<ReturnType<typeof commandSandboxHook>>[1], network?: Parameters<ReturnType<typeof commandSandboxHook>>[2]) => ReturnType<ReturnType<typeof commandSandboxHook>>;
+  /** macOS: the live folders' part of a command's answer, for `combineCommandSandboxes` (undefined: none for this
+   *  session now, or not macOS, or the switch off). */
+  macCommandSandbox: (session: { id: string; scratch: string }, base: Parameters<ReturnType<typeof commandSandboxHook>>[1]) => ReturnType<typeof macCommandSandboxFor> | undefined;
   /** The answers for `computer`'s mount, for a command of `session` (tests; the per-command sandbox uses it). */
   requests: (computer: string, session: string) => MountRequests;
   /** Whether a change through `computer`'s mount may succeed for `session`'s bot now (hello's `writable`). */
@@ -145,5 +150,15 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
       },
     })(session, base, network);
   };
-  return { support, writes, commandSandbox, requests, writable };
+  const macCommandSandbox: MountWiring["macCommandSandbox"] = (session, base) => {
+    // The switch, the OS and a runtime that re-opens a write inside a plain deny (0.0.102) first; then a session-scoped
+    // mount support (the helper beside the engine).
+    if (o.os !== "macos" || !mountSwitchOn(o.os) || !versionAtLeast(runtime, MOUNT_WRITES_RUNTIME_MIN)) return undefined;
+    const m = o.manager;
+    if (m.state === undefined || m.holdWritable === undefined) return undefined;
+    const s = support();
+    if (!("scope" in s) || s.scope !== "session") return undefined;
+    return macCommandSandboxFor({ mounts: { state: (x) => m.state!(x), holdWritable: (x, c) => m.holdWritable!(x, c), tell: (x, l) => m.tell(x, l) }, writes: { take: (x, id, c) => writes.take(x, id, c) } }, session, base);
+  };
+  return { support, writes, commandSandbox, macCommandSandbox, requests, writable };
 }
