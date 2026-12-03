@@ -97,6 +97,9 @@ export interface SessionNetworksOptions {
   quarantine?: (fds: readonly number[]) => boolean;
   /** Tests: how many stopped namespaces' descriptor pairs stay reserved (default `QUARANTINE_PAIRS`). */
   quarantinePairs?: number;
+  /** Told once per session, in one plain sentence, when this computer can't give the session a shared namespace (the daemon puts it among the person's notices). Not told
+   *  where the feature is simply off (another system, an older runtime): that is no failure of this computer. */
+  tell?: (session: string, sentence: string) => void;
   readyTimeoutMs?: number;
 }
 
@@ -267,6 +270,7 @@ export class SessionNetworks {
   /** The network namespace inodes live sessions hold: a second session is never given one of them. */
   readonly #inodes = new Map<number, string>();
   #said = false;
+  readonly #told = new Set<string>();
   /** Descriptor numbers of namespaces that are gone, reserved (`/dev/null` on them) so nothing else is ever given a number a stale runtime may still name. */
   readonly #parked: (readonly number[])[] = [];
 
@@ -345,15 +349,24 @@ export class SessionNetworks {
   async #make(session: string): Promise<SessionNetwork | undefined> {
     const bwrap = this.#o.bwrap, nsenter = this.#nsenter();
     const say = (line: string): void => { if (!this.#said) { this.#said = true; this.#o.log?.(`[local-ports] ${line}`); } };
-    if (bwrap === undefined) { say("no bubblewrap here: each command keeps a network namespace of its own"); return undefined; }
-    if (nsenter === undefined) { say("no nsenter here: each command keeps a network namespace of its own"); return undefined; }
+    /** Local ports are unavailable for this session: said once in the log (`say`) and once to the person, with the reason in plain words. */
+    const fail = (why: string, line: string): undefined => {
+      say(line);
+      if (!this.#told.has(session)) {
+        this.#told.add(session);
+        try { this.#o.tell?.(session, `Local ports are unavailable on this computer: a server or helper that a bot or a coding session starts in one command can't be reached by its next command here (${why}). Every command still runs, in its own isolated network, as before.`); } catch { /* telling never fails the open */ }
+      }
+      return undefined;
+    };
+    if (bwrap === undefined) return fail("bubblewrap isn't installed", "no bubblewrap here: each command keeps a network namespace of its own");
+    if (nsenter === undefined) return fail("the tool `nsenter` isn't installed", "no nsenter here: each command keeps a network namespace of its own");
     const readlink = this.#readlink(), sh = this.#sh();
-    if (readlink === undefined || sh === undefined) { say("no readlink or /bin/sh here to check a namespace with: each command keeps a network namespace of its own"); return undefined; }
+    if (readlink === undefined || sh === undefined) return fail("a basic system tool (`readlink` or `/bin/sh`) is missing", "no readlink or /bin/sh here to check a namespace with: each command keeps a network namespace of its own");
     const holder = (this.#o.startHolder ?? ((b) => realHolder(b, this.#o.readyTimeoutMs ?? 15_000)))(bwrap);
     const parentOf = this.#o.parentOf ?? procParent;
     const self = this.#o.self ?? { pid: process.pid, netIno: Number(/\[(\d+)\]/.exec(readlinkSync("/proc/self/ns/net"))?.[1]) };
     // The engine's own namespace must be known to be told from the holder's: a name that does not parse fails closed (a NaN would match nothing).
-    if (!Number.isInteger(self.netIno)) { holder.kill(); say("this process's own network namespace could not be read: each command keeps a network namespace of its own"); return undefined; }
+    if (!Number.isInteger(self.netIno)) { holder.kill(); return fail("this computer's network namespace could not be read", "this process's own network namespace could not be read: each command keeps a network namespace of its own"); }
     let ns: { user: number; net: number; name: string; ino: number; userIdentity?: { dev: number; ino: number }; netIdentity?: { dev: number; ino: number } } | undefined;
     let claimed: number | undefined;
     try {
@@ -391,8 +404,8 @@ export class SessionNetworks {
       if (ns !== undefined) for (const fd of [ns.user, ns.net]) { try { closeSync(fd); } catch { /* closed */ } }
       holder.kill();
       if (claimed !== undefined && this.#inodes.get(claimed) === session) this.#inodes.delete(claimed);
-      say(`a private network namespace could not be made (${e instanceof Error ? e.message : String(e)}): each command keeps a network namespace of its own`);
-      return undefined;
+      const reason = e instanceof Error ? e.message : String(e);
+      return fail(`this computer would not let MOSS make a private network space for it: ${reason.split("\n")[0]!.slice(0, 200)}`, `a private network namespace could not be made (${reason}): each command keeps a network namespace of its own`);
     }
   }
 }

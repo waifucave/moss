@@ -2662,9 +2662,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // the existing card.
   // ON from agent runtime 0.0.105 (`LOCAL_PORTS_RUNTIME_MIN`): before it a joined run shows a command user id 0, and the person's own ids are the rule.
   const sessionNetworks = hostOs() === "linux" && runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN)
-    ? new SessionNetworks({ bwrap: launcherBwrapPath(), log: (line) => console.error(line) })
+    // A computer that can't give a session its namespace (no bubblewrap or `nsenter`, AppArmor refusing the holder) tells the person once per session, among the person's
+    // notices (`notices.*`: the app window's list), that local ports are unavailable here and why; each command then keeps its own namespace.
+    ? new SessionNetworks({ bwrap: launcherBwrapPath(), log: (line) => console.error(line), tell: (_session, text) => void engineNotices.add({ kind: "local-ports-unavailable", text }) })
     : undefined;
-  const localNetwork = sessionNetworks === undefined || !sessionNetworks.available ? undefined : sessionNetworks;
+  const localNetwork = sessionNetworks;
   const mossDrivers: MossSessionDrivers = createMossSessionDrivers({
     ...(localNetwork === undefined ? {} : { localNetwork }),
     // What the person is told outside a chat (a session's own folders the shell can't use on this computer).

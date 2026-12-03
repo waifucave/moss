@@ -11,6 +11,7 @@
     }
   },
   "linuxSkips": {
+    "test/fence/local-ports.apparmor.test.ts": "the stock-Ubuntu-24.04 AppArmor rows run only with MOSS_APPARMOR_ROW=1, in .github/workflows/local-ports-apparmor.yml (the restriction on, only MOSS's own entry loaded); in the ordinary jobs every row skips",
     "test/mount/linux-launcher.e2e.test.ts": "the real-bubblewrap live-folder rows need lane FS's mount launcher installed (MOSS_TEST_MOUNT_LAUNCHER, core · linux's install step) and agent runtime 0.0.101 or later (the write rows 0.0.102 or later, the read-only row below it); the file prints one line naming which is missing and which half runs",
     "test/fence/fold-paths.test.ts": "one case needs a real 8.3 short name on the way (the runner's TEMP, `diskSpelling`): Windows only (the windows-fence unit jobs run it there)",
     "test/fence/long-path.test.ts": "one case makes a real directory junction (mklink /J) and a short 8.3 temp name: Windows only (the windows-fence unit jobs run it there)",

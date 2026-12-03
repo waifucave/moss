@@ -261,6 +261,30 @@ describe("a session's network namespace", () => {
     expect(killed).toEqual(["x"]);
     expect(f.log[0]).toContain("could not be read");
   });
+  test("a computer that can't give a session its namespace TELLS the person once per session, in one plain sentence with the reason: no bubblewrap, no nsenter, a holder that can't start; never where nothing was tried", async () => {
+    const told: string[] = [];
+    const tell = (s: string, text: string) => told.push(`${s}: ${text}`);
+    const none = new SessionNetworks({ bwrap: undefined, nsenter: "/usr/bin/nsenter", tell });
+    await none.open("a"); await none.open("a"); await none.open("b");
+    expect(told.length).toBe(2);                         // once per session
+    expect(told[0]).toContain("a: Local ports are unavailable on this computer");
+    expect(told[0]).toContain("bubblewrap isn't installed");
+    const noNsenter = new SessionNetworks({ bwrap: "/usr/bin/bwrap", nsenter: undefined, tell });
+    await noNsenter.open("c");
+    expect(told[2]).toContain("`nsenter` isn't installed");
+    const f = fake({ fail: () => true });
+    const refusing = new SessionNetworks({ bwrap: "/usr/bin/bwrap", quarantine: () => true, nsenter: "/usr/bin/nsenter", readlink: "/usr/bin/readlink", sh: "/bin/sh", self: { pid: 100, netIno: 7 }, parentOf: (p) => f.parents.get(p), tell,
+      startHolder: (): HolderProcess => ({ pid: 4999, ready: async () => { throw new Error("the holder ended before it was ready: bwrap: setting up uid map: Permission denied"); }, kill: () => {} }) });
+    await refusing.open("d"); await refusing.open("d");
+    console.log(`[local-ports] the sentence a person is told when the holder can't be made: ${told[3]}`);
+    expect(told.length).toBe(4);
+    expect(told[3]).toContain("would not let MOSS make a private network space");
+    expect(told[3]).toContain("setting up uid map: Permission denied");
+    expect(told[3]).toContain("Every command still runs, in its own isolated network, as before.");
+    const fine = fake();
+    expect(await fine.nets.open("e")).toBeDefined();
+    expect(told.length).toBe(4);                         // a namespace that was made says nothing
+  });
   test("descendantOf: the parent chain must reach the ancestor within four steps", () => {
     const parents = new Map([[10, 9], [9, 8], [8, 7], [7, 6], [6, 5], [5, 1]]);
     expect(descendantOf(10, 8, (p) => parents.get(p))).toBe(true);
