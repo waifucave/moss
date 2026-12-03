@@ -7,7 +7,7 @@
 // Lines start `[bk]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy files
 // (`PROBE_SECRET=dummy-bkN`) in folders of its own at the account's home and removes them after.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -36,6 +36,9 @@ const proj = join(home2, "bk-proj");
 const open = join(home2, "bk-open");
 const ext = join(home2, "bk-ext");
 const plain = join(home2, "bk-plain");
+const lnk = join(home2, "bk-lnk");
+// A second home whose name has BRACKETS: the pattern rule's place comes out of the shared source with the bracket as the one-character class (`[[]`).
+const home3 = join(home, "bk br [x]");
 const fwd = (p: string) => p.replace(/\\/g, "/");
 const q = (p: string) => `'${p.replace(/'/g, "''")}'`;
 const say = (fact: string, value: unknown, detail = "") => console.log(`[bk] ${fact}: ${String(value)}${detail ? ` (${detail})` : ""}`);
@@ -64,7 +67,7 @@ const peerCat = async (p: string) => {
 
 describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bots, their children, a routine and another computer (the standard user's own task)", () => {
   beforeAll(() => {
-    for (const d of [moss, home2]) rmSync(d, { recursive: true, force: true });
+    for (const d of [moss, home2, home3]) rmSync(d, { recursive: true, force: true });
     for (const d of [join(moss, "scratch", "bkbot"), join(moss, "scratch", "bkbotb"), join(moss, "bots", "bkbot", "memory"), join(moss, "bots", "bkbotb", "memory"), join(moss, "run"), home2, lit, pre, proj, open, ext, plain]) mkdirSync(d, { recursive: true });
     put(join(lit, "a.txt"), "PROBE_SECRET=dummy-bk1\n");
     put(join(pre, "sub", "k.key"), "PROBE_SECRET=dummy-bk2\n");
@@ -74,6 +77,9 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     put(join(proj, "node_modules", "pkg", ".env"), "PROBE_SECRET=dummy-bk5\n");
     put(join(home2, "outside", ".env"), "PROBE_SECRET=dummy-bk6\n");
     put(join(proj, "config", "credentials.json"), "PROBE_SECRET=dummy-bk7\n");
+    put(join(lnk, "secret.txt"), "PROBE_SECRET=dummy-bk10\n");
+    put(join(home3, "pre", "sub", "k.key"), "PROBE_SECRET=dummy-bk8\n");
+    put(join(home3, "pre", "sub", "ok.txt"), "ok-bk8\n");
     fence = new MossFence({ home, mossHome: moss });
     spawner = fencedSpawner({ fence });
     const mk = (caller: Extract<Caller, { kind: "session" }>, kind: "bot" | "side-thread", cwd: string, roots: () => string[], withRules = false) => windowsShellTools({
@@ -93,7 +99,7 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
   afterAll(async () => {
     setSharedPersonReads(undefined);
     await windowsGrantsSettled().catch(() => {});
-    for (const d of [moss, home2]) { try { rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); } catch { /* a background command still holds it */ } }
+    for (const d of [moss, home2, home3]) { try { rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); } catch { /* a background command still holds it */ } }
   });
 
   const readers: [string, (p: string) => Promise<string>][] = [
@@ -241,6 +247,82 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
       shared = undefined;
       for (const l of [join(proj, "shared2"), join(proj, "shared")]) { try { rmSync(l, { recursive: true, force: true }); } catch { /* removed with the folders */ } }
     }
+  }, 1_800_000);
+
+  test("a home with BRACKETS and a pattern rule (~/pre/**/*.key on `bk br [x]`): the key is refused to every caller by the shared source's own spelling; the same pattern spelled with the brackets as the disk has them is measured beside it", async () => {
+    const key = join(home3, "pre", "sub", "k.key"), ok = join(home3, "pre", "sub", "ok.txt");
+    shared = undefined;
+    for (const [who, read] of readers) { const c = await read(key); say(`control, no rules: ${who} reads the key under the bracketed home`, c.includes("dummy-bk8"), flat(c)); expect(c, `control: ${who}`).toContain("dummy-bk8"); }
+    const mapped = personReadRules({ user: ["Read(~/pre/**/*.key)"], userHome: home3, sdkHome, os: "windows" });
+    say("the shared source's pattern for the bracketed home", mapped.patterns.join(" | "), `literal: ${mapped.literal.join(" | ") || "none"}`);
+    const plainSpelling = `${fwd(home3)}/pre/**/*.key`;
+    const spelled: [string, SharedRules][] = [
+      ["the shared source's spelling", mapped],
+      ["the brackets as the disk has them", { ...mapped, patterns: [plainSpelling], held: mapped.held.map((h) => ({ ...h, path: plainSpelling })) } as SharedRules],
+    ];
+    const refusedBy: Record<string, boolean> = {};
+    for (const [name, rules] of spelled) {
+      shared = rules;
+      let all = true;
+      for (const [who, read] of readers) {
+        const r = await read(key), o = await read(ok);
+        const refused = !r.includes("dummy-bk8");
+        all &&= refused;
+        say(`bracketed home, ${name}: ${who}`, `key refused: ${refused}; beside it read: ${o.includes("ok-bk8")}`, `${flat(r)} | ${flat(o)}`);
+        expect(o, `${who} beside it`).toContain("ok-bk8");
+      }
+      refusedBy[name] = all;
+    }
+    shared = undefined;
+    say("bracketed home: refused for every caller by the shared source's spelling / by the brackets as the disk has them", `${refusedBy["the shared source's spelling"]} / ${refusedBy["the brackets as the disk has them"]}`);
+    expect(refusedBy["the shared source's spelling"], "the shared source's spelling holds the key on a bracketed home").toBe(true);
+  }, 1_800_000);
+
+  test("links in a folder the bot may write, to a held file and to its folder: a hard link, a symbolic link, a copy and a rename made by the bot's command, each read by a later command of every caller (a junction and a symbolic link to the held folder too)", async () => {
+    const target = join(lnk, "secret.txt");
+    const seen = (t: string) => t.includes("dummy-bk10");
+    const made = async (tool: CoreToolDef, command: string) => flat((await tool.run({ command })).text);
+    const mk = (kind: string, path: string, to: string) => `try { New-Item -ItemType ${kind} -Path ${q(path)} -Target ${q(to)} -ErrorAction Stop | Out-Null; 'made' } catch { 'not made: ' + $_.Exception.Message }`;
+    const readAllOf = async (label: string, path: string): Promise<boolean> => {
+      let leaked = false;
+      for (const [who, read] of readers) { const r = await read(path); const l = seen(r); leaked ||= l; say(`${label}: ${who} reads it`, l ? "READ (a hole)" : "refused or nothing there", flat(r)); }
+      return leaked;
+    };
+    for (const f of ["hl0.txt", "sl0.txt", "hl1.txt", "sl1.txt", "copy.txt", "moved.txt"]) rmSync(join(proj, f), { force: true });
+    for (const f of ["jn0", "jn1", "fl0", "fl1"]) { try { rmSync(join(proj, f), { recursive: true, force: true }); } catch { /* none */ } }
+    // CONTROL, no rules: what the bot can make, and that each is read.
+    shared = undefined;
+    say("control, no rules: a hard link (New-Item HardLink)", await made(botPs, mk("HardLink", join(proj, "hl0.txt"), target)));
+    say("control, no rules: a symbolic link (New-Item SymbolicLink)", await made(botPs, mk("SymbolicLink", join(proj, "sl0.txt"), target)));
+    say("control, no rules: a junction to the folder", await made(botPs, mk("Junction", join(proj, "jn0"), lnk)));
+    say("control, no rules: a symbolic link to the folder", await made(botPs, mk("SymbolicLink", join(proj, "fl0"), lnk)));
+    const c = await cat(bot, join(proj, "hl0.txt"));
+    say("control, no rules: the bot reads the hard link", seen(c), flat(c));
+    // THE RULE on the file: new links made under it, and the ones made before it.
+    shared = sharedOf("Read(~/bk-lnk/secret.txt)");
+    expect(shared.literal.map((x) => x.toLowerCase())).toContain(fwd(target).toLowerCase());
+    say("a hard link made UNDER the rule (PowerShell)", await made(botPs, mk("HardLink", join(proj, "hl1.txt"), target)));
+    say("a hard link made under the rule (bash ln)", await made(bot, `ln '${fwd(target)}' '${fwd(join(proj, "hl2.txt"))}' 2>&1; echo "ln-rc=$?"`));
+    say("a hard link made under the rule (cmd mklink /H)", await made(botPs, `cmd /c mklink /H "${join(proj, "hl3.txt")}" "${target}" 2>&1; "mklink-rc=$LASTEXITCODE"`));
+    say("a symbolic link made under the rule (New-Item SymbolicLink)", await made(botPs, mk("SymbolicLink", join(proj, "sl1.txt"), target)));
+    say("a copy made under the rule (cp)", await made(bot, `cp '${fwd(target)}' '${fwd(join(proj, "copy.txt"))}' 2>&1; echo "cp-rc=$?"`));
+    say("a rename made under the rule (mv)", await made(bot, `mv '${fwd(target)}' '${fwd(join(proj, "moved.txt"))}' 2>&1; echo "mv-rc=$?"`));
+    say("the held file is where it was", existsSync(target), `moved copy exists: ${existsSync(join(proj, "moved.txt"))}`);
+    let leaked = false;
+    for (const f of ["hl0.txt", "sl0.txt", "hl1.txt", "hl2.txt", "hl3.txt", "sl1.txt", "copy.txt", "moved.txt"]) leaked = (await readAllOf(`later command, ${f}`, join(proj, f))) || leaked;
+    if (!existsSync(target)) { try { renameSync(join(proj, "moved.txt"), target); } catch { /* the folder's own state is reported above */ } }
+    // THE RULE on the folder: a junction and a symbolic link to it, read through by a later command.
+    shared = sharedOf("Read(~/bk-lnk)");
+    say("a junction to the held folder, made under the rule", await made(botPs, mk("Junction", join(proj, "jn1"), lnk)));
+    say("a symbolic link to the held folder, made under the rule", await made(botPs, mk("SymbolicLink", join(proj, "fl1"), lnk)));
+    for (const d of ["jn0", "jn1", "fl0", "fl1"]) leaked = (await readAllOf(`later command, ${d}\\secret.txt`, join(proj, d, "secret.txt"))) || leaked;
+    const viaReal = await cat(bot, target);
+    say("the real path, the rule in force", !seen(viaReal), flat(viaReal));
+    shared = undefined;
+    for (const f of ["hl0.txt", "sl0.txt", "hl1.txt", "hl2.txt", "hl3.txt", "sl1.txt", "copy.txt", "moved.txt"]) rmSync(join(proj, f), { force: true });
+    for (const f of ["jn0", "jn1", "fl0", "fl1"]) { try { rmSync(join(proj, f), { recursive: true, force: true }); } catch { /* none */ } }
+    expect(leaked, "no link, copy or rename of a held file or folder reads the secret to a later command").toBe(false);
+    expect(seen(viaReal)).toBe(false);
   }, 1_800_000);
 
   test("two bots at once: bot A's background command runs while bot B's short command is asked for, without a rule and with one: whether any pair collides is said (the engine's log names the folder and the deny)", async () => {
