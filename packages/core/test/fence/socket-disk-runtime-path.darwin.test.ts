@@ -11,7 +11,8 @@ const made: string[] = [];
 afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const temp = (): string => { const d = realpathSync(mkdtempSync(join(tmpdir(), "rp-"))); made.push(d); return d; };
 
-describe.if(process.platform === "darwin")("the runtime's real spawn path, with a per-command answer", () => {
+// Runs only in CI (a GitHub-hosted job): it starts the runtime, which is not run on the owner's own Mac by a test. The helper gives it a throwaway HOME and TMPDIR, but a row that starts the runtime stays out of local runs.
+describe.if(process.platform === "darwin" && process.env.CI === "true")("the runtime's real spawn path, with a per-command answer", () => {
   test("a command runs under the session's sandbox (it can write in its folder and not elsewhere), and the host's answer is the one applied", async () => {
     const cwd = temp(), outside = temp();
     const asked: string[] = [];
