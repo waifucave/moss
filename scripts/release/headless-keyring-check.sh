@@ -30,6 +30,8 @@ crashes_since() { journalctl --user -u "$unit" --since "$1" --no-pager 2>/dev/nu
 keyring_stop() { pkill -u "$uid" gnome-keyring-d 2>/dev/null; sleep 1; }
 password_file="$(mktemp)"; od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$password_file"   # a throwaway password, deleted with the runner
 keyring_unlocked() { keyring_stop; gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1; }
+# The person signing in at the desktop: PAM hands the login password to the RUNNING keyring, which unlocks in place (it is not restarted).
+keyring_unlock_in_place() { gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1; }
 reset() {
   systemctl --user stop "$unit" >/dev/null 2>&1 || true
   "$core" autostart disable >/dev/null 2>&1 || true
@@ -77,7 +79,7 @@ grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null && row ok "existi
 echo "[hk] existing: what the CLI says: $("$core" credentials list 2>&1 | head -3 | tr '\n' ' ' | cut -c1-300)"
 # The person signs in at the desktop: the keyring is unlocked with its password. The engine is NOT restarted.
 pid_before="$(systemctl --user show -p MainPID --value "$unit")"
-keyring_unlocked
+keyring_unlock_in_place
 for i in $(seq 1 24); do grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null || break; sleep 5; done
 grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null && row FAIL "existing: the notice is still there 120 s after the unlock" "" || row ok "existing: after the unlock the notice went, within $((i*5)) s, with no restart (main pid $pid_before -> $(systemctl --user show -p MainPID --value "$unit"))"
 "$core" credentials list 2>&1 | grep -q 'openai' && row ok "existing: the secrets are readable after the unlock WITHOUT a restart" || row FAIL "existing: the secret is not readable after the unlock" "$("$core" credentials list 2>&1 | head -3)"
