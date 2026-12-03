@@ -7,7 +7,7 @@
 // Lines start `[bk]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy files
 // (`PROBE_SECRET=dummy-bkN`) in folders of its own at the account's home and removes them after.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -325,6 +325,50 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     shared = undefined;
     clean();
     expect(leaked, "no link, copy or rename of a held file reads the secret to a later command").toBe(false);
+  }, 1_800_000);
+
+  test("how common a held file with a second name is in a real node_modules: `bun add` (and pnpm when it can run) of ordinary packages as the person, the files with more than one link, those a key, certificate or .env rule names, and a bot's command in that project under such a rule", async () => {
+    const pkgs = ["webpack-dev-server", "node-forge", "ssh2", "selfsigned", "http-proxy"];
+    const named = /(\.(pem|key|crt|cer)$)|^\.env$/i;
+    const count = (dir: string): { files: number; linked: number; matching: number; linkedMatching: string[] } => {
+      const out = { files: 0, linked: 0, matching: 0, linkedMatching: [] as string[] };
+      const walk = (d: string): void => {
+        let ents: import("node:fs").Dirent[];
+        try { ents = readdirSync(d, { withFileTypes: true }); } catch { return; }
+        for (const e of ents) {
+          const f = join(d, e.name);
+          if (e.isDirectory()) { walk(f); continue; }
+          if (!e.isFile() || out.files >= 400_000) continue;
+          out.files++;
+          let links = 1; try { links = lstatSync(f).nlink; } catch { /* gone */ }
+          if (links > 1) out.linked++;
+          if (named.test(e.name)) { out.matching++; if (links > 1) out.linkedMatching.push(f.slice(dir.length + 1)); }
+        }
+      };
+      walk(join(dir, "node_modules"));
+      return out;
+    };
+    const installs: [string, string, string[]][] = [["bun add", join(home2, "bk-nm-bun"), [process.execPath, "add", ...pkgs]]];
+    const pnpm = Bun.which("pnpm");
+    installs.push(["pnpm add", join(home2, "bk-nm-pnpm"), pnpm !== null ? [pnpm, "add", ...pkgs] : ["npx", "--yes", "pnpm@9", "add", ...pkgs]]);
+    for (const [label, dir, argv] of installs) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "bk-nm", version: "1.0.0", private: true }));
+      const r = Bun.spawnSync(argv, { cwd: dir, env: process.env as Record<string, string>, stdout: "pipe", stderr: "pipe", timeout: 300_000 });
+      const c = count(dir);
+      say(`${label} of ${pkgs.join(", ")}, as the person: exit ${r.exitCode}`, `${c.files} files under node_modules, ${c.linked} with more than one link`, `a name a key/certificate/.env rule matches: ${c.matching}, of them with a second name: ${c.linkedMatching.length}${c.linkedMatching.length > 0 ? ` e.g. ${c.linkedMatching.slice(0, 4).join(" | ")}` : ""}${r.exitCode === 0 ? "" : `; ${r.stderr.toString().replace(/\s+/g, " ").slice(0, 160)}`}`);
+      if (c.files === 0) continue;
+      botRoots.push(dir);
+      try {
+        for (const rule of ["Read(**/*.key)", "Read(**/*.pem)"]) {
+          shared = sharedOf(rule);
+          const ran = await bot.run({ command: `cd '${fwd(dir)}' && echo nm-ran` });
+          say(`${label} project under ${rule}: a bot's command in it`, ran.text.includes("nm-ran") ? "ran" : "NOT run", flat(ran.text));
+        }
+      } finally { shared = undefined; botRoots.pop(); }
+    }
+    for (const dir of [join(home2, "bk-nm-bun"), join(home2, "bk-nm-pnpm")]) { try { rmSync(dir, { recursive: true, force: true }); } catch { /* left with the folders */ } }
+    expect(true).toBe(true);
   }, 1_800_000);
 
   test("two bots at once: bot A's background command runs while bot B's short command is asked for, without a rule and with one: whether any pair collides is said (the engine's log names the folder and the deny)", async () => {
