@@ -17,6 +17,7 @@ import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, botSandbox, withSecretReads, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 import { MossFence } from "../../../src/fence/fence";
 import { botSandboxSettings } from "../../../src/fence/sandbox-settings";
+import { storeHomeFor } from "../../../src/agent/paths";
 import { CORE_BRAND } from "../../../src/runtime-sdk/brand";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 
@@ -76,12 +77,10 @@ describeWithEmbeddedRuntime("DIAG fresh roots", (spawn) => {
   linuxTest("runCommand variants and the driver's mount table", async () => {
     const e = await import("@waifucave/clover-agent-runtime/sandbox");
     if (!e.linuxSandboxReady()) throw new Error("no sandbox");
-    const variants: Record<string, (f: ReturnType<typeof freshBot>) => { settings: any; roots: string[]; pre?: string[] }> = {
+    const variants: Record<string, (f: ReturnType<typeof freshBot>) => { settings: any; roots: string[]; pre?: string[]; home?: string; store?: string }> = {
       A_as_row: (f) => { const s = withSecretReads(f.settings(), { userHome: f.userDir, os: "linux" }); return { settings: s, roots: [...new Set([...(s.filesystem?.allowWrite ?? []), f.paths.scratch, f.temp])] }; },
-      F_no_kept_marker: (f) => { const s = withSecretReads(f.settings(), { userHome: f.userDir, os: "linux" }); const dw = (s.filesystem?.denyWrite ?? []).filter((d: string) => !d.endsWith("/.moss-kept-folder")); return { settings: { ...s, filesystem: { ...s.filesystem, denyWrite: dw } }, roots: [...new Set([...(s.filesystem?.allowWrite ?? []), f.paths.scratch, f.temp])] }; },
-      G_no_globs: (f) => { const s = withSecretReads(f.settings(), { userHome: f.userDir, os: "linux" }); const dw = (s.filesystem?.denyWrite ?? []).filter((d: string) => !d.includes("*")); return { settings: { ...s, filesystem: { ...s.filesystem, denyWrite: dw } }, roots: [...new Set([...(s.filesystem?.allowWrite ?? []), f.paths.scratch, f.temp])] }; },
-      H_no_node_modules: (f) => { const s = withSecretReads(f.settings(), { userHome: f.userDir, os: "linux" }); const dw = (s.filesystem?.denyWrite ?? []).filter((d: string) => !d.includes("/plugins/node_modules")); return { settings: { ...s, filesystem: { ...s.filesystem, denyWrite: dw } }, roots: [...new Set([...(s.filesystem?.allowWrite ?? []), f.paths.scratch, f.temp])] }; },
-      I_with_bot_root: (f) => { const s = withSecretReads(f.settings(), { userHome: f.userDir, os: "linux" }); return { settings: s, roots: [...new Set([...(s.filesystem?.allowWrite ?? []), f.paths.scratch, f.paths.root, f.temp])] }; },
+      J_engine_home: (f) => { const s = withSecretReads(f.settings(), { userHome: f.userDir, os: "linux" }); return { settings: s, roots: [...new Set([...(s.filesystem?.allowWrite ?? []), f.paths.scratch, f.temp])], home: storeHomeFor(f.mossHome) }; },
+      K_engine_home_and_store: (f) => { const s = withSecretReads(f.settings(), { userHome: f.userDir, os: "linux" }); return { settings: s, roots: [...new Set([...(s.filesystem?.allowWrite ?? []), f.paths.scratch, f.temp])], home: storeHomeFor(f.mossHome), store: storeHomeFor(f.mossHome) }; },
       E_child_only: (f) => { const s = withSecretReads(f.settings(), { userHome: f.userDir, os: "linux" }); const aw = (s.filesystem?.allowWrite ?? []).filter((r: string) => r !== join(f.mossHome, "plugins")); return { settings: { ...s, filesystem: { ...s.filesystem, allowWrite: aw } }, roots: [...new Set([f.temp, f.paths.scratch, ...aw])] }; },
     };
     for (const [name, make] of Object.entries(variants)) {
@@ -89,10 +88,10 @@ describeWithEmbeddedRuntime("DIAG fresh roots", (spawn) => {
       const v = make(f);
       for (const p of v.pre ?? []) mkdirSync(p, { recursive: true });
       const env: Record<string, string> = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: f.userDir, TMPDIR: f.temp, LANG: "C.UTF-8" };
-      const inputs = e.buildHostSandboxRunInputs({ cwd: f.paths.scratch, env, settings: v.settings, writableRoots: v.roots, home: f.userDir, [SDK_HOME_OPTION]: f.mossHome, brand: CORE_BRAND } as never);
+      const inputs = e.buildHostSandboxRunInputs({ cwd: f.paths.scratch, env, settings: v.settings, writableRoots: v.roots, home: f.userDir, [SDK_HOME_OPTION]: v.home ?? f.mossHome, ...(v.store === undefined ? {} : { storeHome: v.store }), brand: CORE_BRAND } as never);
       let out = "";
       const res = await e.runCommand({ ...inputs, command: probe(f.places), timeoutMs: 120_000, onStdout: (c: Buffer) => { out += c.toString(); }, onStderr: (c: Buffer) => { out += c.toString(); } } as never) as Record<string, unknown>;
-      const { stdout: _o, stderr: _e, ...fields } = res;
+      const { stdout: _o, stderr: _e, profile: _p, ...fields } = res;
       console.log(`DIAG ${name}: roots ${JSON.stringify(v.roots.map((r) => r.replace(f.userDir, "<u>")))}\nDIAG ${name}: result ${JSON.stringify(fields).replaceAll(f.userDir, "<u>").slice(0, 1500)}\nDIAG ${name}: out\n${out.replaceAll(f.userDir, "<u>")}`);
     }
     const f = freshBot();
