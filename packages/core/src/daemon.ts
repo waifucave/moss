@@ -5,7 +5,6 @@ import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
-import { watchReadRuleChanges } from "./mount/read-rules-watch";
 import { backfillEntryHomes, setEntryRecords } from "./mount/entry-records";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
 import { isUnitTestProcess } from "./fence/real-home-guard";
@@ -173,7 +172,7 @@ import { PluginWorkshop } from "./registry/workshop";
 import { plainText } from "./bots/service";
 import { ClientBuilds } from "./registry/client-builds";
 import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
-import { livePersonReads } from "./fence/person-reads-live";
+import { livePersonReads, watchPersonReads } from "./fence/person-reads-live";
 import { personReadDeniedForGrant, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
@@ -5143,7 +5142,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         if (node !== undefined) {
           // Another computer's read rules changed: every live mount of it drops what its helper kept. This computer's own: every other computer is told.
           node.onReadRules((computer) => { const n = mountInvalidators.invalidate(computer); if (n > 0) mountLog(`${computer}'s read rules changed: ${n} live folder(s) told to drop what they kept`); });
-          watchReadRuleChanges(personReads, () => void node.readRulesChanged().catch((err: unknown) => mountLog(`the read-rule notice wasn't sent: ${err instanceof Error ? err.message : String(err)}`)), { mossHome });
+          watchPersonReads(personReads, () => void node.readRulesChanged().catch((err: unknown) => mountLog(`the read-rule notice wasn't sent: ${err instanceof Error ? err.message : String(err)}`)), { mossHome });
         }
         // The sessions the factory made, for a mount's requests and grants (each reaches the other computer as that
         // session's own tree call: its caller, its level now); let go with the session's live folders.
