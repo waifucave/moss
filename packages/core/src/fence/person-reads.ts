@@ -271,30 +271,38 @@ export const PATH_FIELDS: readonly string[] = ["file_path", "filePath", "noteboo
  *  a search query, a Skill's arguments). */
 const looksLikePlace = (v: string): boolean => v.length > 0 && v.length <= 4096 && !/\s/.test(v) && (/^~(\/|\\|$)/.test(v) || /^file:/i.test(v) || /^[A-Za-z]:[\\/]/.test(v) || isAbsolute(v));
 
-/** How deep a tool's input is searched for the places it names (an object inside an array inside an object…). */
+/** How deep a tool's input is searched for the places it names (an object inside an array inside an object…). An input that goes
+ *  deeper than this with anything in it is refused, never skipped. */
 const PLACES_DEPTH = 6;
-/** How many values are looked at in all: a tool's input is not a place to spend the engine's time. */
-const PLACES_BUDGET = 2_000;
+/** How many values are walked in all (a very large list is no cost to look through, but a bound keeps a crafted input from tying the
+ *  engine up): past it the input is refused. */
+const PLACES_WALK_MAX = 200_000;
+/** How many places one input may name before it is refused as too much to judge (each place is looked at on disk). */
+const PLACES_NAMED_MAX = 256;
 
 /** The places a built-in tool's input names, for a tool judged by what it names: every value of a known path field (a string, a
- *  list, or the same inside nested objects and lists, to a bounded depth), and any bare place in any other string. */
+ *  list, or the same inside nested objects and lists, to a bounded depth), and any bare place in any other string. `tooBig` when the
+ *  input goes deeper than the search, holds more values than the walk, or names more places than can be judged. */
 function placesNamed(args: Record<string, unknown>): { places: string[]; tooBig: boolean } {
   const out: string[] = [];
-  let budget = PLACES_BUDGET;
+  let walked = 0;
+  let tooBig = false;
   const visit = (v: unknown, force: boolean, depth: number): void => {
-    if (--budget < 0) return;
+    if (tooBig) return;
+    if (++walked > PLACES_WALK_MAX) { tooBig = true; return; }
     if (typeof v === "string") {
       const t = v.trim();
-      if (t !== "" && (force || looksLikePlace(t))) out.push(t);
-    } else if (Array.isArray(v)) {
-      if (depth < PLACES_DEPTH) for (const x of v) visit(x, force, depth + 1);
-    } else if (v !== null && typeof v === "object") {
-      if (depth < PLACES_DEPTH) for (const [k, x] of Object.entries(v as Record<string, unknown>)) visit(x, PATH_FIELDS.includes(k) && k !== "url" && k !== "uri", depth + 1);
+      if (t !== "" && (force || looksLikePlace(t))) { out.push(t); if (out.length > PLACES_NAMED_MAX) tooBig = true; }
+    } else if (Array.isArray(v) || (v !== null && typeof v === "object")) {
+      const entries = Array.isArray(v) ? v.map((x) => [undefined, x] as const) : Object.entries(v as Record<string, unknown>);
+      if (entries.length === 0) return;
+      // Deeper than the search goes, with something inside: refused, never skipped.
+      if (depth >= PLACES_DEPTH) { tooBig = true; return; }
+      for (const [k, x] of entries) visit(x, k !== undefined && PATH_FIELDS.includes(k) && k !== "url" && k !== "uri" ? true : Array.isArray(v) ? force : false, depth + 1);
     }
   };
   for (const [k, v] of Object.entries(args)) visit(v, PATH_FIELDS.includes(k) && k !== "url" && k !== "uri", 0);
-  // Deeper than the search goes, or more values than it looks at: the input is too big to check, so it is refused (never passed).
-  return { places: out, tooBig: budget < 0 };
+  return { places: out, tooBig };
 }
 
 /** The path a `file:` URL names, or undefined when it can't be turned into one. */
