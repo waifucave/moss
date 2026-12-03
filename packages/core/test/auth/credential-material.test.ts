@@ -269,7 +269,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.105 → 0.0.106 (Linux: a write root not there yet is made, or left out and named on the result): `git diff v0.0.105
     // v0.0.106 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.106");
+    // 0.0.106 → 0.0.107 (Linux: folders made for protection kept at a command's end; writeRootsReadOnly; shallowest-first binds): the
+    // keychain store file is unchanged in that release; the mirror stands.
+    expect(pkg.version).toBe("0.0.107");
   });
 
 

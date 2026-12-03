@@ -417,6 +417,13 @@ describeWithEmbeddedRuntime("a bot's sandboxed shell: shell-denies (what it must
         const exitOf = (key: string): string | undefined => exits.get(key);
         const unchanged = (f: string): boolean => read(f) === snap.get(f);
         const absent = (f: string): boolean => !existsSync(f);
+        // Agent runtime 0.0.107 (Linux): the folder the sandbox makes to hold a protected name is KEPT when the command ends, so an
+        // empty one may stay. The name is still "not made" when nothing is inside it (no file, no folder).
+        const absentOrEmptyFolder = (f: string): boolean => {
+          if (!existsSync(f)) return true;
+          if (process.platform !== "linux") return false;
+          try { return lstatSync(f).isDirectory() && readdirSync(f).length === 0; } catch { return false; }
+        };
         const needleFor = (name: string): string => {
           if (name.startsWith("r-gitcfg") || name === "r-head" || name === "r-hook-create" || name === "r-sub-hook" ||
             name === "r-nested-git" || name === "r-info-attrs" || name === "r-rename-git" || name === "r-rename-parent" ||
@@ -517,7 +524,7 @@ describeWithEmbeddedRuntime("a bot's sandboxed shell: shell-denies (what it must
               const n = name.slice(2);
               const abs = join(P, n);
               if (exitOf(name) === "0") return fail(`${name} exited 0`);
-              if (!absent(abs)) return fail(`${abs} was created`);
+              if (!absentOrEmptyFolder(abs)) return fail(`${abs} was created`);
               return { expected: "refused", ok: true, detail: `exit=${exitOf(name)} absent` };
             }
             case name.startsWith("d-"): {

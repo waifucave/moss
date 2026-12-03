@@ -34,3 +34,12 @@ test("the not-re-opened note (a root under a write deny of the runtime's own, re
   expect(writeRootsNotReopened("ok\n[exit 0]")).toBe("");
   expect(writeRootsNotReopened(undefined)).toBe("");
 });
+
+test("the read-only note (a root a write deny at or above it keeps read-only) is read as its list", async () => {
+  const { writeRootsReadOnly } = await import("../../../src/runtime-sdk/turn-loop/driver");
+  const note = "[sandbox: named writable but read-only to this command (a write deny covers it): /h/plugins/a (inside the write-denied /h/plugins), /w/own (the folder itself is write-denied)]";
+  expect(writeRootsReadOnly(`ok\n${note}`)).toBe("/h/plugins/a (inside the write-denied /h/plugins), /w/own (the folder itself is write-denied)");
+  expect(writeRootsReadOnly({ stdout: "", stderr: note })).toContain("/w/own");
+  expect(writeRootsReadOnly("ok\n[exit 0]")).toBe("");
+  expect(writeRootsReadOnly(undefined)).toBe("");
+});
