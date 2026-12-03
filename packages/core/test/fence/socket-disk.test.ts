@@ -429,7 +429,7 @@ describe("one disk is one bot's: the image is the recorded file, a late call lea
     const order: string[] = [];
     const attached = ops.attached.bind(ops);
     ops.attached = async () => { await new Promise((r) => setTimeout(r, 30)); return attached(); };
-    const origDetach = ops.detach.bind(ops); ops.detach = async (m, f) => { order.push("detach"); return origDetach(m); };
+    const origDetach = ops.detach.bind(ops); ops.detach = async (m: string) => { order.push("detach"); return origDetach(m); };
     const origAttach = ops.attach.bind(ops); ops.attach = async (i, m) => { order.push("attach"); return origAttach(i, m); };
     const reaping = next.reapOrphans();
     const opened = await next.ensure("luna");

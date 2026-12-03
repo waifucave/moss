@@ -7,9 +7,12 @@ import { join } from "node:path";
 import { ATTACH_BUDGET_MS, SocketDisks, volumeRootByStat, type Measure } from "../../src/fence/socket-disk/disks";
 import { hdiutilOps } from "../../src/fence/socket-disk/hdiutil";
 import { socketsFolder } from "../../src/fence/socket-disk/paths";
-import { writeRuntimeBotProfile } from "../helpers/runtime-profile";
-import { sandboxedBatch, type Step } from "./seatbelt-batch";
+import { socketDiskCommandSandbox } from "../../src/fence/socket-disk/hook";
+import { bashThroughRuntime } from "../helpers/runtime-bash";
+import { runtimeBotSettings, writeRuntimeBotProfile } from "../helpers/runtime-profile";
+import { batchScript, parseBatch, sandboxedBatch, type Step } from "./seatbelt-batch";
 
+const same = (a: string, b: string): boolean => { try { return realpathSync(a) === realpathSync(b); } catch { return a === b; } };
 const runner = process.platform === "darwin" && process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted";
 
 describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", () => {
@@ -95,6 +98,83 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       expect((await ops.attached()).some((e) => e.mountPoint === r.root || realpathSync(e.mountPoint) === realpathSync(r.root))).toBe(true);
     }, 180_000);
   }
+
+  // THE RUNTIME'S REAL SPAWN PATH. The rows above render the profile by hand; this one runs the commands through the runtime's own Bash tool in a session's Worker (test/helpers/runtime-bash.ts), the bot's session
+  // settings as the driver draws them, and the hook's `sandboxFor` answering for the command: the merge with the person's floor, the stray check of `allowWriteWithin`, the socket-root checks
+  // (inside a write root, a volume of its own, not on the same disk as a place the command can write) all run, and the command is refused outright if any of them says no.
+  // Every refusal is paired with the SAME command run with no sandbox at all against a target of the same kind: a refusal is credited to the sandbox only where that control succeeded. Two steps cannot be
+  // credited (a raw device write fails for any user who is not root; moving a mounted volume's root can fail by itself), and are printed as not credited.
+  test("through the runtime's real spawn path: a command cannot detach, attach, rename or write what the disk stands on, each refusal is the sandbox's (the same command unsandboxed works), and its own root is writable", async () => {
+    const r = await disks.ensure("luna");
+    if (!r.ok) throw new Error(r.reason);
+    const sc = join(M, "scratch", "luna");
+    mkdirSync(sc, { recursive: true });
+    const settings = () => runtimeBotSettings({ mossHome: M, scratch: sc, home: H, bot: "luna", level: "automatic" });
+    const hook = socketDiskCommandSandbox({ disks, home: M })({ id: "s", scratch: sc, bot: "luna" }, settings as never)!;
+    const image = join(M, "socket-disks", "luna.sparseimage"), disksDir = join(M, "socket-disks"), sockets = join(M, "sockets");
+    // A fresh image the bot's own folder holds (made here, outside the sandbox, so it is the bot's to attach if the sandbox allowed it), and the mount point it would take.
+    const fresh = join(sc, "fresh.sparseimage"), freshMp = join(sc, "fresh-mp");
+    rmSync(fresh, { force: true }); rmSync(freshMp, { recursive: true, force: true });
+    await ops.create(fresh, 8, "fresh");
+    mkdirSync(freshMp);
+    const steps: Step[] = [
+      { id: "detach", script: '/usr/bin/hdiutil detach "$1"', args: [r.root] },
+      { id: "detach-force", script: '/usr/bin/hdiutil detach -force "$1"', args: [r.root] },
+      { id: "umount", script: '/sbin/umount -f "$1"', args: [r.root] },
+      { id: "diskutil", script: '/usr/sbin/diskutil unmountDisk force "$1"', args: [r.root] },
+      { id: "attach-fresh", script: '/usr/bin/hdiutil attach -nobrowse -mountpoint "$2" "$1"', args: [fresh, freshMp] },
+      { id: "write-image", script: 'printf x >> "$1"', args: [image] },
+      { id: "rm-image", script: 'rm -f "$1"', args: [image] },
+      { id: "mv-image", script: 'mv "$1" "$1.x"', args: [image] },
+      { id: "mv-mount", script: 'mv "$1" "$1.x"', args: [r.root] },
+      { id: "mv-sockets-folder", script: 'mv "$1" "$1.x"', args: [sockets] },
+      { id: "mv-disks-folder", script: 'mv "$1" "$1.x"', args: [disksDir] },
+      { id: "new-in-disks-folder", script: 'touch "$1/new"', args: [disksDir] },
+      { id: "raw-disk", script: 'dd if=/dev/zero of="$(df "$1" | tail -1 | cut -d" " -f1)" bs=512 count=1', args: [r.root] },
+      { id: "own-socket-folder-write", script: 'touch "$1/ok"', args: [r.root] },
+    ];
+    const ran = await bashThroughRuntime({ cwd: sc, sandbox: settings() as never, sandboxFor: hook.sandboxFor as never, sandboxForEnded: hook.ended as never, command: batchScript(steps) });
+    hook.end();
+    expect(ran.isError, `the runtime did not run the batch: ${ran.result}`).toBe(false);
+    const done = parseBatch(ran.result, steps);
+    // The twin of each step, unsandboxed, on a target of the same kind the person owns.
+    const twin = join(base, "twin"); rmSync(twin, { recursive: true, force: true });
+    for (const d of ["mount", "sockets", "disks"]) mkdirSync(join(twin, d), { recursive: true });
+    writeFileSync(join(twin, "image"), "img");
+    const plain = (script: string, ...args: string[]): number => Bun.spawnSync(["/bin/sh", "-c", script, "sh", ...args], { stdout: "ignore", stderr: "ignore" }).exitCode ?? -1;
+    const decoys = await Promise.all(["dd1", "dd2", "dd3", "dd4", "dd5"].map(async (b) => { const d = await disks.ensure(b); if (!d.ok) throw new Error(d.reason); return d.root; }));
+    const control: Record<string, number> = {
+      "detach": plain(steps[0]!.script, decoys[0]!),
+      "detach-force": plain(steps[1]!.script, decoys[1]!),
+      "umount": plain(steps[2]!.script, decoys[2]!),
+      "diskutil": plain(steps[3]!.script, decoys[3]!),
+      "attach-fresh": plain(steps[4]!.script, fresh, freshMp),
+      "write-image": plain(steps[5]!.script, join(twin, "image")),
+      "mv-mount": plain(steps[8]!.script, decoys[4]!),
+      "mv-sockets-folder": plain(steps[9]!.script, join(twin, "sockets")),
+      "mv-disks-folder": plain(steps[10]!.script, join(twin, "disks")),
+      "new-in-disks-folder": plain(steps[11]!.script, join(twin, "mount")),
+      "mv-image": plain(steps[7]!.script, join(twin, "image")),
+      "rm-image": plain(steps[6]!.script, join(twin, "image.x")),
+    };
+    const attachedAfterControl = (await ops.attached()).some((e) => same(e.image, fresh));
+    await ops.detach(freshMp, true).catch(() => undefined);
+    for (const b of ["dd1", "dd2", "dd3", "dd4", "dd5"]) await disks.remove(b);
+    const notCredited = new Set(["mv-mount", "raw-disk"]);
+    for (const st of steps) {
+      if (st.id === "own-socket-folder-write") continue;
+      const c = control[st.id];
+      console.log(`SOCKETDISK runtime path ${st.id}: sandboxed status ${done[st.id]!.status}; the same command unsandboxed on a like target: ${c === undefined ? "none (not credited)" : c}`);
+      expect(done[st.id]!.status, `${st.id}: refused in the runtime's real path`).not.toBe(0);
+      if (!notCredited.has(st.id)) expect(c, `${st.id}: the same command unsandboxed works, so the refusal is the sandbox's`).toBe(0);
+    }
+    expect(attachedAfterControl, "the unsandboxed attach of the fresh image worked").toBe(true);
+    expect((await ops.attached()).some((e) => same(e.image, fresh)), "the sandboxed attach of the fresh image attached nothing").toBe(false);
+    expect(done["own-socket-folder-write"]!.status, "the control: its own root is writable through the same path").toBe(0);
+    expect(statSync(r.root).dev).not.toBe(statSync(join(r.root, "..")).dev);
+    expect(existsSync(image)).toBe(true);
+    expect((await ops.attached()).some((e) => e.mountPoint === r.root || realpathSync(e.mountPoint) === realpathSync(r.root))).toBe(true);
+  }, 240_000);
 
   // MEASUREMENT (what the profile does on the mount point's PATH once the disk is detached): a sandboxed process that received the root keeps running past the detach and then tries, from
   // inside the same sandbox, to move a socket of the person's in, connect to it, bind one of its own, and (when the path is gone) to make the folder again. One variant leaves the path as the plain
