@@ -2,7 +2,7 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.104";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.105";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -27,7 +27,13 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.104 (2026-12-03): Windows file rules: a `//` rule with a drive holds, the runtime's own floors under a
+/** Bumped to 0.0.105 (2026-12-03): in a joined network namespace the command sees the person's own user and group ids and
+ *  a host's stages see only `HOME`, `LANG`, `TERM` and a fixed `PATH` (`LOCAL_PORTS_RUNTIME_MIN` opens with this pin); on
+ *  Windows a stdio MCP server is looked up on `PATH` x `PATHEXT` and a `.cmd`/`.bat` runs through `cmd.exe` with literal
+ *  arguments, command hooks need the host to name a shell (`hookShellPath`), a drive mapped to a share of this computer's
+ *  own disk is refused however it is named; on Linux the bubblewrap probe is kept per binary file and a write root with
+ *  no recorded identity refuses the command; the MCP client is 2.4 (a cross-origin redirect now fails to connect).
+ *  Earlier: bumped to 0.0.104 (2026-12-03): Windows file rules: a `//` rule with a drive holds, the runtime's own floors under a
  *  non-default home apply, a drive-less deny or ask matches on every drive, a path through a drive mapped back onto this
  *  computer is refused, a stream is judged as its file, and a rule that cannot be placed is named once as a `system`
  *  warning at the session's start; Linux: every ordinary write root is bound as probed (`writeRootBind`, a changed root

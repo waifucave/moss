@@ -267,7 +267,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.103 → 0.0.104 (Windows `//` rules; Linux write roots bound as probed; networkNamespace): `git diff v0.0.103 v0.0.104 --
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.104");
+    // 0.0.104 → 0.0.105 (joined namespace ids and environment; Windows MCP batch shims; hookShellPath): `git diff v0.0.104
+    // v0.0.105 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.105");
   });
 
 
