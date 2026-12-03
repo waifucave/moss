@@ -49,7 +49,7 @@ test("lane XC: a per-command sandbox the deps give reaches the runtime's spawn (
   const { d, ctx } = driver(fakeMounts().m, undefined, { query, spawn, commandSandbox, sandbox: () => ({ enabled: true, filesystem: { allowWrite: [], denyWrite: [], denyRead: ["/x"] } }) });
   await d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, turnControl()).catch(() => {});
   expect(hooks).toHaveLength(1);
-  expect(hooks[0]!.session).toEqual({ id: "b_luna", scratch: ctx.paths.scratch });
+  expect(hooks[0]!.session).toEqual({ id: "b_luna", scratch: ctx.paths.scratch, bot: "luna", stop: expect.any(Function) }); // the socket disk reads the bot and stops its commands through these
   const a = hooks[0]!.base(), b = hooks[0]!.base();
   expect(a).toEqual(opened[0]!.sandbox);
   expect(a).not.toBe(b); // each command's answer its own object
