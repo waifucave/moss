@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DiskError, SocketDisks, type DiskOps, type Measure } from "../../src/fence/socket-disk/disks";
+import { DiskError, SocketDisks, socketDiskWanted, type DiskOps, type Measure } from "../../src/fence/socket-disk/disks";
 import { MOUNT_POINT_MAX, SOCKET_PATH_MAX, diskPaths, shortAlias } from "../../src/fence/socket-disk/paths";
 import { parseInfo } from "../../src/fence/socket-disk/hdiutil";
 import { socketDiskCommandSandbox } from "../../src/fence/socket-disk/hook";
@@ -511,5 +511,80 @@ describe("the mount point goes with the disk: a process that kept the path canno
     expect(lines.join("\n")).toContain("could not be removed");
     expect(existsSync(join(home, "socket-disks", "luna.sparseimage"))).toBe(true);
     expect(JSON.parse(readFileSync(join(home, "socket-disks", "records.json"), "utf8")).disks.luna).toBeDefined();
+  });
+});
+
+describe("a mounted folder the person renamed", () => {
+  test("remove finds the disk by its image and detaches it where it is; the image is never deleted while it is attached", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops); const lines: string[] = [];
+    const e = make(home, ops, { log: (l) => lines.push(l) });
+    await d.ensure("luna");
+    const old = join(home, "sockets", "luna"), moved = join(home, "moved-by-the-person");
+    const image = ops.mounts.get(old)!;
+    ops.mounts.delete(old); ops.mounts.set(moved, image); // renamed while mounted: the old path is gone, the disk is attached at the new one
+    rmSync(old, { recursive: true, force: true });
+    expect(await e.remove("luna")).toBe(true);
+    expect(ops.mounts.has(moved)).toBe(false); // detached where it was
+    expect(existsSync(join(home, "socket-disks", "luna.sparseimage"))).toBe(false);
+  });
+  test("when it cannot be detached there, the image and the record stay, and it is said", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const lines: string[] = []; const d = make(home, ops, { log: (l) => lines.push(l) });
+    await d.ensure("luna");
+    const old = join(home, "sockets", "luna"), moved = join(home, "moved-by-the-person");
+    const image = ops.mounts.get(old)!;
+    ops.mounts.delete(old); ops.mounts.set(moved, image); rmSync(old, { recursive: true, force: true });
+    ops.detachFails = true;
+    expect(await d.remove("luna")).toBe(false);
+    expect(existsSync(join(home, "socket-disks", "luna.sparseimage"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(home, "socket-disks", "records.json"), "utf8")).disks.luna).toBeDefined();
+    expect(lines.join("\n")).toContain("still attached at");
+  });
+  test("a disk table that does not answer keeps the image too", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops, { budgetMs: 40 });
+    await d.ensure("luna");
+    ops.attachedHangs = true;
+    expect(await d.remove("luna")).toBe(false);
+    expect(existsSync(join(home, "socket-disks", "luna.sparseimage"))).toBe(true);
+  });
+});
+
+describe("the disk never costs a bot its command", () => {
+  const base = () => ({ enabled: true, filesystem: { allowWrite: ["/work"] } }) as never;
+  test("a disk that cannot be made (a failing create, an attach that never answers, a refused attach) leaves every command with the session's own settings, one log line each way", async () => {
+    for (const how of ["create fails", "attach hangs", "attach refused"]) {
+      const home = tmpHome(); const ops = new FakeOps(); const logs: string[] = []; const told: string[] = [];
+      if (how === "create fails") ops.create = async () => { throw new DiskError("hdiutil: No space left on device", false); };
+      if (how === "attach hangs") ops.attachHangs = true;
+      if (how === "attach refused") ops.attachFailures = [new DiskError("a policy blocks it", false)];
+      const d = make(home, ops, { budgetMs: 60 });
+      const hook = socketDiskCommandSandbox({ disks: d, home, log: (l) => logs.push(l), tell: (_b, x) => told.push(x) })({ id: "s", scratch: "/s", bot: "luna" }, base)!;
+      const f = hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>;
+      for (let i = 0; i < 80 && d.refusal("luna") === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+      const t0 = Date.now();
+      expect(await f(), how).toEqual({ enabled: true, filesystem: { allowWrite: ["/work"] } });
+      expect(await f(), how).toEqual({ enabled: true, filesystem: { allowWrite: ["/work"] } });
+      expect(Date.now() - t0).toBeLessThan(500);
+      expect(logs.filter((l) => l.includes("run without the disk")), how).toHaveLength(1);
+      expect(told, how).toHaveLength(1);
+    }
+  });
+  test("anything in the disk's own part that throws still gives the command its settings", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops); const logs: string[] = [];
+    await d.ensure("luna");
+    (d as unknown as { use: () => never }).use = () => { throw new Error("boom"); };
+    const hook = socketDiskCommandSandbox({ disks: d, home, log: (l) => logs.push(l) })({ id: "s", scratch: "/s", bot: "luna" }, base)!;
+    expect(await (hook.sandboxFor as unknown as () => Promise<unknown>)()).toEqual({ enabled: true, filesystem: { allowWrite: ["/work"] } });
+    expect(logs.join("\n")).toContain("without the disk");
+  });
+});
+
+describe("when the engine keeps socket disks", () => {
+  test("on a Mac by default, off with MOSS_SOCKET_DISK=0, on with =1, never off a Mac, and none from a unit-test process unless it says =1", () => {
+    expect(socketDiskWanted({ os: "macos", env: undefined, unitTest: false })).toBe(true);
+    expect(socketDiskWanted({ os: "macos", env: "1", unitTest: false })).toBe(true);
+    expect(socketDiskWanted({ os: "macos", env: "0", unitTest: false })).toBe(false);
+    expect(socketDiskWanted({ os: "macos", env: undefined, unitTest: true })).toBe(false);
+    expect(socketDiskWanted({ os: "macos", env: "1", unitTest: true })).toBe(true);
+    for (const os of ["linux", "windows"]) for (const env of [undefined, "1"]) expect(socketDiskWanted({ os, env, unitTest: false })).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ import type { SocketDisks } from "./disks";
 
 export interface SocketDiskSession { id: string; scratch: string; bot?: string; /** Stops the bot's running commands (the turn's own interrupt). */ stop?: () => void }
 
-export function socketDiskCommandSandbox(o: { disks: SocketDisks; home: string; tell?: (bot: string, sentence: string) => void }) {
+export function socketDiskCommandSandbox(o: { disks: SocketDisks; home: string; tell?: (bot: string, sentence: string) => void; log?: (line: string) => void }) {
   const told = new Set<string>();
   const sockets = socketsFolder(o.home);
   return (session: SocketDiskSession, base: () => SandboxSettingsConfig) => {
@@ -19,13 +19,19 @@ export function socketDiskCommandSandbox(o: { disks: SocketDisks; home: string; 
     const ends = new Set<() => void>();
     // Each answer's watch ends with its own spawn (the runtime's `sandboxForEnded` hands back that very answer), so a long session's list never grows; `end()` ends what is left.
     const byAnswer = new Map<object, () => void>();
+    // THE FALLBACK (the disk never costs a bot its command): `settings` is the session's own settings, exactly what a command gets with the feature off. Every path below that has no usable disk returns it
+    // as it is: no disk yet (still being made or attached, nothing waits for it), a refused one (no space, a slow or failing `hdiutil`, past the time limit: one plain line to the log and one to the bot), a disk
+    // that went away, or anything in this function that throws.
     const sandboxFor = async (): Promise<SandboxSettingsConfig & { unixSocketRoots?: string[] }> => {
       const settings = base();
+      try { return answerWithDisk(settings); } catch (err) { o.log?.(`socket-disk: ${bot}: the command runs without the disk (${err instanceof Error ? err.message : String(err)})`); return settings; }
+    };
+    const answerWithDisk = (settings: SandboxSettingsConfig): SandboxSettingsConfig & { unixSocketRoots?: string[] } => {
       let root = o.disks.rootOf(bot);
       if (root === undefined) {
         const why = o.disks.refusal(bot);
         if (why !== undefined) {
-          if (!told.has(bot)) { told.add(bot); o.tell?.(bot, `You have no private socket disk right now (${why}); a command that needs socket files will fail inside the sandbox until it has one.`); }
+          if (!told.has(bot)) { told.add(bot); o.log?.(`socket-disk: ${bot}: the commands run without the disk (${why})`); o.tell?.(bot, `You have no private socket disk right now (${why}); a command that needs socket files will fail inside the sandbox until it has one.`); }
         } else if (!o.disks.pending(bot)) { o.disks.begin(bot); } // it went away under a command: made again, for the next one
         return settings;
       }

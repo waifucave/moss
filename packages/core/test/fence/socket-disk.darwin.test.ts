@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ATTACH_BUDGET_MS, SocketDisks, volumeRootByStat, type Measure } from "../../src/fence/socket-disk/disks";
+import { ATTACH_BUDGET_MS, DiskError, SocketDisks, volumeRootByStat, type Measure } from "../../src/fence/socket-disk/disks";
 import { hdiutilOps } from "../../src/fence/socket-disk/hdiutil";
 import { socketsFolder } from "../../src/fence/socket-disk/paths";
 import { socketDiskCommandSandbox } from "../../src/fence/socket-disk/hook";
@@ -253,6 +253,63 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     expect(got["connect-reply"], "it cannot reach the person's socket through the path").not.toBe("THEIRS");
     expect(got.bind, "it cannot bind there").toBe("no");
     expect(got["touch-status"], "it cannot write there").not.toBe("0");
+  }, 120_000);
+
+  // THE FUNCTION ROWS (a bot's own Unix sockets work, with no card): through the runtime's own Bash tool (test/helpers/runtime-bash.ts: a throwaway HOME and TMPDIR, the scripted model, nothing of the person's), the
+  // session's settings as the driver draws them, the hook answering for each command. A small real server and client, over a socket made in the bot's socket folder.
+  const talk = (root: string): string => `R="${root}"; (echo pong | nc -l -U "$R/s.sock" >"$R/seen" 2>/dev/null) & sleep 1; echo ping | nc -U -w 3 "$R/s.sock" 2>/dev/null; wait; echo "server saw: $(cat "$R/seen" 2>/dev/null)"`;
+  const botSession = (name: string, d: SocketDisks) => {
+    const sc = join(M, "scratch", name);
+    mkdirSync(sc, { recursive: true });
+    const settings = () => runtimeBotSettings({ mossHome: M, scratch: sc, home: H, bot: name, level: "ask-risky" });
+    const hook = socketDiskCommandSandbox({ disks: d, home: M, log: (l) => console.log(`SOCKETDISK ${l}`) })({ id: `s-${name}`, scratch: sc, bot: name }, settings as never)!;
+    return { sc, settings, hook };
+  };
+  const settledRoot = async (d: SocketDisks, bot: string): Promise<string> => { for (let i = 0; i < 150 && d.rootOf(bot) === undefined; i++) await Bun.sleep(100); const r = d.rootOf(bot); if (r === undefined) throw new Error(`no disk for ${bot}: ${d.refusal(bot) ?? "not made"}`); return r; };
+
+  test("a bot's command makes a Unix socket in its socket folder and talks over it, with no card (a small real server and client); two bots at once each have their own", async () => {
+    const d = mk();
+    const a = botSession("sa", d), b = botSession("sb", d);
+    const [ra, rb] = [await settledRoot(d, "sa"), await settledRoot(d, "sb")];
+    const run = (s: ReturnType<typeof botSession>, root: string) => bashThroughRuntime({ cwd: s.sc, sandbox: s.settings() as never, sandboxFor: s.hook.sandboxFor as never, sandboxForEnded: s.hook.ended as never, command: talk(root) });
+    const t0 = Date.now();
+    const [x, y] = await Promise.all([run(a, ra), run(b, rb)]);
+    console.log(`SOCKETDISK sockets: two bots at once took ${Date.now() - t0} ms; first bot: ${JSON.stringify(x.result.slice(0, 80))}; second: ${JSON.stringify(y.result.slice(0, 80))}`);
+    for (const r of [x, y]) { expect(r.isError, r.result).toBe(false); expect(r.result).toContain("pong"); expect(r.result).toContain("server saw: ping"); }
+    expect(statSync(ra).dev).not.toBe(statSync(rb).dev);
+    a.hook.end(); b.hook.end();
+    await d.remove("sa"); await d.remove("sb");
+  }, 180_000);
+
+  test("a bot's FIRST command: the disk is made in the background, the command is not held for it (the extra time is printed), and a command that comes before the disk runs as it does with the feature off", async () => {
+    const d = mk();
+    const s = botSession("sfirst", d); // the hook's creation starts the disk
+    const t0 = Date.now();
+    const first = await bashThroughRuntime({ cwd: s.sc, sandbox: s.settings() as never, sandboxFor: s.hook.sandboxFor as never, sandboxForEnded: s.hook.ended as never, command: "echo first-command-ran" });
+    const firstMs = Date.now() - t0;
+    expect(first.isError, first.result).toBe(false);
+    expect(first.result).toContain("first-command-ran");
+    const root = await settledRoot(d, "sfirst");
+    const t1 = Date.now();
+    const second = await bashThroughRuntime({ cwd: s.sc, sandbox: s.settings() as never, sandboxFor: s.hook.sandboxFor as never, sandboxForEnded: s.hook.ended as never, command: "echo second-command-ran" });
+    const secondMs = Date.now() - t1;
+    expect(second.result).toContain("second-command-ran");
+    console.log(`SOCKETDISK first-command time: the command at once (no disk yet) ${firstMs} ms; the same kind of command with the disk attached ${secondMs} ms; extra ${firstMs - secondMs} ms (the disk is at ${root})`);
+    s.hook.end();
+    await d.remove("sfirst");
+  }, 180_000);
+
+  test("when the disk cannot be attached (a seam that fails the attach), the bot's command still runs, with the session's own settings, and the reason is logged once", async () => {
+    const failing = new SocketDisks({ home: M, ops: { ...ops, attach: async () => { throw new DiskError("a disk images policy blocks it (a seam)", false); } }, log: (l) => console.log(`SOCKETDISK ${l}`) });
+    const s = botSession("sfail", failing);
+    for (let i = 0; i < 100 && failing.refusal("sfail") === undefined; i++) await Bun.sleep(50);
+    expect(failing.refusal("sfail")).toBeDefined();
+    const r = await bashThroughRuntime({ cwd: s.sc, sandbox: s.settings() as never, sandboxFor: s.hook.sandboxFor as never, sandboxForEnded: s.hook.ended as never, command: "echo ran-without-a-disk" });
+    expect(r.isError, r.result).toBe(false);
+    expect(r.result).toContain("ran-without-a-disk");
+    console.log(`SOCKETDISK fallback: refused (${failing.refusal("sfail")}); the command ran: ${JSON.stringify(r.result.slice(0, 60))}`);
+    s.hook.end();
+    await failing.remove("sfail").catch(() => undefined);
   }, 120_000);
 
   test("a crash leaves the disk attached; the next start detaches ONLY the recorded one; a bot's removal and a reset leave no disk and no file", async () => {

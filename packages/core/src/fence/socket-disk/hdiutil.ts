@@ -1,4 +1,4 @@
-// The real disk calls (macOS `hdiutil`), the only place that makes them. Nothing constructs this unless the switch is on (`MOSS_SOCKET_DISK=1`, daemon wiring), and the
+// The real disk calls (macOS `hdiutil`), the only place that makes them. Nothing constructs this when the switch is off (`MOSS_SOCKET_DISK=0`, or a unit-test process; daemon wiring), and the
 // rows that use it run only on a GitHub-hosted runner (test/fence/socket-disk.darwin.test.ts refuses anywhere else). Every call runs with a clean environment, a time
 // limit and no terminal, and an attach is never given a way to ask the person anything (`-nobrowse`, no `-autoopen`, stdin closed).
 import { DiskError, type DiskOps } from "./disks";

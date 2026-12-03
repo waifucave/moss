@@ -6,7 +6,7 @@ import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
 import { backfillEntryHomes, RECORDED_ENTRIES_MAX, RECORDED_LIVE_MAX, setEntryRecords } from "./mount/entry-records";
-import { SocketDisks } from "./fence/socket-disk/disks";
+import { SocketDisks, socketDiskWanted } from "./fence/socket-disk/disks";
 import { hdiutilOps } from "./fence/socket-disk/hdiutil";
 import { socketDiskCommandSandbox } from "./fence/socket-disk/hook";
 import { currentBootId, EngineRecords, engineRecordsPlace, setEngineRecordsDir } from "./mount/engine-records";
@@ -1128,8 +1128,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let sessionMessaging: SessionMessaging | undefined;
 
   const mossHome = dirs.home;
-  // A bot's own private disk for its socket files on a Mac (fence/socket-disk): behind a switch that is OFF. A security reviewer reads it before it is ever turned on; nothing else sets it.
-  const socketDisks = process.env.MOSS_SOCKET_DISK === "1" && hostOs() === "macos"
+  // A bot's own private disk for its socket files on a Mac (fence/socket-disk): ON by default on a Mac, so a bot's own Unix sockets work with no card. `MOSS_SOCKET_DISK=0` turns it off (`=1` keeps meaning on).
+  // A unit-test process never has it (nothing attaches a disk from a test on a developer's Mac; the rows that attach one run only on a GitHub-hosted runner). It never costs function: a bot with no disk (it cannot be made
+  // or attached in time) runs its commands as they run with the feature off (fence/socket-disk/hook.ts).
+  const socketDisks = socketDiskWanted({ os: hostOs(), env: process.env.MOSS_SOCKET_DISK, unitTest: isUnitTestProcess() })
     ? new SocketDisks({ home: mossHome, ops: hdiutilOps(), log: (l) => console.error(`[${l}]`), measure: (m) => console.error(`[socket-disk: first command cost ${JSON.stringify(m)}]`) })
     : undefined;
   if (socketDisks !== undefined) void socketDisks.reapOrphans();
@@ -5198,7 +5200,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The bot's private socket disk (a Mac only, its own switch, off) is the per-command sandbox there: the two are never both on one computer (the mount's is undefined on a Mac, the disk's is built only on a Mac),
         // and the disk's answer starts from the session's settings whole (`fence/socket-disk/hook.ts`), so nothing the session set is dropped.
         ...(socketDisks !== undefined
-          ? { commandSandbox: socketDiskCommandSandbox({ disks: socketDisks, home: mossHome, tell: (bot, sentence) => console.error(`[socket-disk] ${bot}: ${sentence}`) }) }
+          ? { commandSandbox: socketDiskCommandSandbox({ disks: socketDisks, home: mossHome, log: (l) => console.error(`[${l}]`), tell: (bot, sentence) => console.error(`[socket-disk] ${bot}: ${sentence}`) }) }
           : mountWired === undefined ? {} : { commandSandbox: mountWired.commandSandbox }),
         ...(mountWired === undefined ? {} : { mountWrites: mountWired.writes }),
         canUseTool: (ctx, origin) => {

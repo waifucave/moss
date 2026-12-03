@@ -3,7 +3,7 @@
 // command may move a socket into is its own volume's root, and nothing of the person's (Docker's, a key agent's, 1Password's) can get onto that volume.
 // What this file does: make and attach the image lazily with a stated budget, keep the engine's records, watch the mount while commands use it, stop them when
 // it goes, and take it away with the bot. All the disk calls go through `DiskOps` (hdiutil.ts is the real one, and runs only on a GitHub-hosted runner or behind
-// the switch; the rows here use a fake). The switch is OFF: nothing in the product constructs this unless `MOSS_SOCKET_DISK=1` (daemon wiring).
+// the switch; the rows here use a fake). The switch is ON by default on a Mac (`MOSS_SOCKET_DISK=0` turns it off).
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { diskPaths, disksFolder, socketsFolder } from "./paths";
@@ -76,6 +76,12 @@ export function volumeRootByStat(path: string): boolean {
 
 interface Use { stop: () => void }
 interface State { alias: string; root: string; uses: Set<Use>; told: boolean }
+
+/** Whether the engine keeps socket disks: on a Mac by default; `MOSS_SOCKET_DISK=0` turns it off and `=1` is on; a unit-test process has none unless it says `=1` (nothing is attached from a test on a developer's Mac). */
+export function socketDiskWanted(o: { os: string; env: string | undefined; unitTest: boolean }): boolean {
+  if (o.os !== "macos" || o.env === "0") return false;
+  return o.env === "1" || !o.unitTest;
+}
 
 export class SocketDisks {
   readonly #d: SocketDiskDeps;
@@ -313,6 +319,13 @@ export class SocketDisks {
     return true;
   }
 
+  /** The disk-table entries of `image` that are not at `mountPoint` (the engine's own path): the disk is attached somewhere else. A table that does not answer in time says none, and the image is then kept by the checks after it. */
+  async #attachedElsewhere(image: string, mountPoint: string): Promise<{ image: string; mountPoint: string }[]> {
+    const table = await this.#within(this.#d.ops.attached(), this.#budget, "the disk table").catch(() => undefined);
+    if (table === undefined) return [{ image, mountPoint: "(the disk table did not answer)" }];
+    return table.filter((e) => same(e.image, image) && !same(e.mountPoint, mountPoint));
+  }
+
   /** The bot is gone: its commands end, its disk is detached and its image, mount point and record deleted. When the disk will not detach (even forced) NOTHING is deleted, the image and the record
    *  stay, so the next start's clean-up still knows the device; false then. */
   async remove(bot: string): Promise<boolean> {
@@ -324,6 +337,12 @@ export class SocketDisks {
     const rec = records[alias];
     const image = rec?.image ?? join(disksFolder(this.#d.home), `${alias}.sparseimage`);
     const mountPoint = rec?.mountPoint ?? join(socketsFolder(this.#d.home), alias);
+    // The person may have renamed the mounted folder: the path above then holds nothing, and the disk is attached elsewhere. It is found by its image (the recorded file) in the disk table and detached where it is;
+    // an image that is still attached is never deleted, and neither is its record.
+    const stray = await this.#attachedElsewhere(image, mountPoint);
+    if (stray.length > 0) { for (const e of stray) if (!e.mountPoint.startsWith("(")) await this.#d.ops.detach(e.mountPoint, true).catch(() => undefined); }
+    const left = await this.#attachedElsewhere(image, mountPoint);
+    if (left.length > 0) { this.#log(`${bot}: the disk is still attached at ${left[0]!.mountPoint} (not where the engine put it), so its image and record were kept`); return false; }
     if (!(await this.#detach(mountPoint, true))) { this.#log(`${bot}: the disk at ${mountPoint} is still attached after a forced detach, or its folder could not be removed, so its image and record were kept (the next start's clean-up detaches it)`); return false; }
     try { rmSync(image, { force: true }); } catch { /* not there */ }
     if (rec !== undefined) { delete records[alias]; this.#write(records); }
