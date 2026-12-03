@@ -72,7 +72,7 @@ const STDERR_CAP = 1024;
  * that spike predates collection; this helper bounds the collected string (no second full-size copy)
  * and is the only thing that saves an UNBOUNDED producer or a grandchild-held pipe.
  */
-async function readCapped(stream: ReadableStream<Uint8Array> | null, cap: number, deadlineMs: number): Promise<string> {
+export async function readCapped(stream: ReadableStream<Uint8Array> | null, cap: number, deadlineMs: number): Promise<string> {
   if (!stream) return "";
   const reader = stream.getReader();
   let out = "";
