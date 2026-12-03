@@ -5,7 +5,7 @@ description: One folder tree across your paired computers, where each file tool 
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-Once your computers are [paired](/docs/pairing/), a bot works on all of them as one folder tree. Nothing is copied to every computer and nothing is mounted: each file stays on the computer that holds it, and MOSS asks that computer for it when a bot needs it.
+Once your computers are [paired](/docs/pairing/), a bot works on all of them as one folder tree. Nothing is copied to every computer: each file stays on the computer that holds it, and MOSS asks that computer for it when a bot needs it.
 
 ## One folder tree
 
@@ -15,6 +15,10 @@ A bot sees `home/<Computer>/` for each of your computers that runs MOSS: `home/S
 - **A command runs on the computer that holds its folder.** `cd home/Studio/web-app && git status` runs git on Studio, at Studio's own speed. A command sees only its own computer's files, so to use a file from another computer, the bot copies it over first, or runs the command where the file is.
 - **Moving or copying a folder between computers**, with a plain `mv` or `cp -r`, sends the files straight from one computer to the other. The copy is made in full before anything is removed, so a move cut off half-way leaves the original where it was.
 - **A computer that is off** answers *computer offline* at once, so nothing waits on it.
+
+## Other computers' folders in a bot's commands (Linux)
+
+When the computer that runs your bots is a Linux computer, `home/<Computer>/` is also a real folder in each of a bot's commands there: `ls home/Studio/web-app`, a script, or a build tool reading or writing under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this computer. Each change is judged by Studio as any other: a command that writes there names the folder it writes (`echo hi > home/Studio/notes/today.md`), and Studio asks you on a card, or not, by its approval level. When Studio is off, the folder is empty and the bot is told Studio is offline; it fills again when Studio is back. This needs MOSS installed from its deb or rpm package: an AppImage can't have it, and MOSS tells you so once you pair another computer. On macOS and Windows, a bot's commands reach other computers by `cd home/<Computer>/…` and by copying, as above.
 
 A computer's name is unique whatever its case, and uses only letters, digits and hyphens.
 

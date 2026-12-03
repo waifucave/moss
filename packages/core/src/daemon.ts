@@ -1,6 +1,6 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
-import { engineMounts, mountSwitchOn } from "./mount/engine-mounts";
+import { engineMounts, linuxLauncherPair, mountSwitchOn, NO_PACKAGE_LINE, realLauncherPairDeps } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { SessionMounts } from "./mount/manager";
@@ -5185,7 +5185,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: mountSupport,
           fresh: mountHomeFresh, records: engineRecords, recordsShared: recordsPlace.shared,
           // Told to the person where they see it (the engine notices), once: why their other computers' folders wait.
-          tellPerson: (text) => void engineNotices.add({ kind: "mount-restart", text }),
+          tellPerson: (text) => void engineNotices.add({ kind: text === NO_PACKAGE_LINE ? "mount-no-package" : "mount-restart", text }),
+          // Linux: no launcher a deb or rpm put in place (an AppImage, a server install): the person is told once, when another computer is paired.
+          noPackage: () => { const p = linuxLauncherPair(realLauncherPairDeps({ log: mountLog })); return "why" in p && p.noPackage === true; },
           invalidators: mountInvalidators,
           ...(process.getuid ? { uid: process.getuid() } : {}), log: mountLog,
         }).manager;

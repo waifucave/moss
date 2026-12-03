@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { BWRAP_PATHS_KEEP_MS, BWRAP_PATHS_TIMEOUT_MS, BWRAP_PATHS_UNDECIDED_MS, bwrapPathsCache, pathIdentity, deniesOutlivedEverything, deniesSinceFile, engineMounts, launcherBwrapPaths, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, realLauncherPairDeps, RESTART_LINE, linuxLauncherPair, mountSwitchOn, rootOwnedAlone, setMountSwitchForTest, supportHere, thisComputerMountSupport, type LauncherPairDeps, type OutlivedDeps } from "../../src/mount/engine-mounts";
+import { BWRAP_PATHS_KEEP_MS, BWRAP_PATHS_TIMEOUT_MS, BWRAP_PATHS_UNDECIDED_MS, bwrapPathsCache, pathIdentity, deniesOutlivedEverything, deniesSinceFile, engineMounts, launcherBwrapPaths, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, realLauncherPairDeps, RESTART_LINE, launcherPlace, NO_PACKAGE_LINE, PACKAGE_LAUNCHERS, linuxLauncherPair, mountSwitchOn, rootOwnedAlone, setMountSwitchForTest, supportHere, thisComputerMountSupport, type LauncherPairDeps, type OutlivedDeps } from "../../src/mount/engine-mounts";
 import { renamedFromHomes } from "../../src/other-installs";
 import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
@@ -42,10 +42,12 @@ describe("the engine's mounts", () => {
     expect(supportHere("macos", { macosHelper: "/Applications/MOSS.app/Contents/Helpers/moss-mount" })).toEqual({ scope: "session" });
   });
 
-  test("THE SWITCH: off in production on every OS, a launcher pair or not; a test turns it on for itself; on, Linux has live folders only with the pair", () => {
+  test("THE SWITCH: on in production for Linux, off for macOS; off, nothing is had whatever the pair; on, Linux has live folders only with the pair", () => {
     const pair = () => ({ mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" });
-    expect(mountSwitchOn("linux")).toBe(false);
+    expect(mountSwitchOn("linux")).toBe(true);
     expect(mountSwitchOn("macos")).toBe(false);
+    expect(mountSwitchOn("windows")).toBe(false);
+    setMountSwitchForTest({ linux: false });
     expect(thisComputerMountSupport("linux", { linux: pair })).toEqual({ none: "live folders are off on this computer for now" });
     setMountSwitchForTest({ linux: true });
     try {
@@ -54,7 +56,36 @@ describe("the engine's mounts", () => {
       expect("none" in thisComputerMountSupport("linux")).toBe(true);
       expect("none" in thisComputerMountSupport("macos")).toBe(true);
     } finally { setMountSwitchForTest(undefined); }
-    expect(mountSwitchOn("linux")).toBe(false);
+    expect(mountSwitchOn("linux")).toBe(true);
+  });
+
+  test("where the launcher is looked for: beside the engine when root's alone, else where the deb or rpm installs it (the app's engine runs from its copy under the home)", () => {
+    const home = "/home/p/.moss/bin/daemon/moss-core";
+    const at = (there: string[], root: string[] = there) => launcherPlace(home, { exists: (p) => there.includes(p), rootOwned: (p) => root.includes(p) });
+    expect(PACKAGE_LAUNCHERS).toEqual(["/opt/moss-code/resources/daemon/moss-mount", "/opt/moss/resources/daemon/moss-mount"]);
+    expect(at([])).toBe("/home/p/.moss/bin/daemon/moss-mount");
+    expect(at(["/opt/moss-code/resources/daemon/moss-mount"])).toBe("/opt/moss-code/resources/daemon/moss-mount");
+    expect(at(["/opt/moss/resources/daemon/moss-mount"])).toBe("/opt/moss/resources/daemon/moss-mount");
+    // A copy beside the home's engine that isn't root's is passed over for the package's own.
+    expect(at(["/home/p/.moss/bin/daemon/moss-mount", "/opt/moss/resources/daemon/moss-mount"], ["/opt/moss/resources/daemon/moss-mount"])).toBe("/opt/moss/resources/daemon/moss-mount");
+    // An engine run from the package's own folder takes the one beside it.
+    expect(launcherPlace("/opt/moss/resources/daemon/moss-core", { exists: () => true, rootOwned: () => true })).toBe("/opt/moss/resources/daemon/moss-mount");
+  });
+
+  test("no launcher a package put in place: the person told once, only with another computer paired", () => {
+    setMountSwitchForTest({ linux: true });
+    const run = (list: ComputerView[]) => {
+      const told: string[] = [];
+      let watcher: () => void = () => {};
+      const registry = { list: () => list, self: () => view("Alpha", { isMain: true }), watch: (fn: () => void) => { watcher = fn; return () => {}; } };
+      engineMounts({ os: "linux", mossHome: "/moss-unused", registry, live: new LiveMounts(), support: () => ({ none: "x" }), noPackage: () => true, tellPerson: (l) => told.push(l) });
+      return { told, again: () => watcher() };
+    };
+    expect(run([view("Alpha", { isMain: true })]).told).toEqual([]);
+    const two = run([view("Alpha", { isMain: true }), view("Studio")]);
+    two.again();
+    expect(two.told).toEqual([NO_PACKAGE_LINE]);
+    setMountSwitchForTest(undefined);
   });
 
   test("Linux's launcher pair: installed, root-owned, bubblewrap there, and the bubblewrap the runtime uses is one the launcher runs", () => {
@@ -65,7 +96,7 @@ describe("the engine's mounts", () => {
       accepted: () => ("accepted" in o ? o.accepted : ["/usr/bin/bwrap"]),
     });
     expect(linuxLauncherPair(deps({}))).toEqual({ mossMount: "/opt/moss/resources/daemon/moss-mount", bwrap: "/usr/bin/bwrap" });
-    expect(linuxLauncherPair(deps({ exists: ["/usr/bin/bwrap"] }))).toEqual({ why: "no mount launcher is installed beside the engine" });
+    expect(linuxLauncherPair(deps({ exists: ["/usr/bin/bwrap"] }))).toEqual({ why: "no mount launcher is installed (MOSS's deb or rpm installs one)", noPackage: true });
     expect("why" in linuxLauncherPair(deps({ root: false }))).toBe(true);
     expect(linuxLauncherPair(deps({ exists: ["/opt/moss/resources/daemon/moss-mount"] }))).toEqual({ why: "bubblewrap isn't installed" });
     expect("why" in linuxLauncherPair(deps({ accepted: undefined }))).toBe(true);

@@ -211,6 +211,11 @@ export function unavailableLine(computer: string, why: string): string {
   return `The live folder for ${computer} could not be made here (${why}); \`cd home/${computer}/…\` to run a command there, and the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths) still work.`;
 }
 
+/** The line a bot is told once when a computer whose live folder it had went offline. */
+export function offlineLine(computer: string): string {
+  return `${computer} is offline, so home/${computer} is an empty folder here until ${computer} is back; its files come back on their own then.`;
+}
+
 /** What a bot session's driver uses (`BotDriverDeps.mounts`). */
 export interface SessionMounts {
   /** Whether a live folder can be had on this computer at all (the prompt is keyed on it). */
@@ -414,7 +419,11 @@ export class MountManager implements SessionMounts {
         const online = now.get(computer);
         if (online === undefined || !online) {
           if (e.state.kind === "unavailable") place.computers.delete(computer);
-          else ends.push(this.#end(place, computer, online === undefined ? `${computer} was unpaired` : `${computer} is off`));
+          else {
+            // Gone offline while its live folder was had: each session using it told once, at its next command.
+            if (online === false) for (const s of place.sessions) { const lines = this.#pending.get(s) ?? []; if (lines.length < 16) lines.push(offlineLine(computer)); this.#pending.set(s, lines); }
+            ends.push(this.#end(place, computer, online === undefined ? `${computer} was unpaired` : `${computer} is off`));
+          }
         } else if (e.state.kind === "unavailable") e.retry = true;
       }
     }

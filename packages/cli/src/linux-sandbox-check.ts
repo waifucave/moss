@@ -48,6 +48,21 @@ export async function runLinuxSandboxStatus(rest: readonly string[]): Promise<nu
     return 0;
   } finally {
     rmSync(root, { recursive: true, force: true });
+    // Last, after the command's own line (callers read that one first): whether this engine, run from where it is, can give a bot
+    // the folders of the person's other computers (the launcher a deb or rpm installs, found and accepted). The field's name is the
+    // same on every OS.
+    await sayLiveFolders();
+  }
+}
+
+/** `sandbox: liveFolders: available`, or `unavailable: <why>`: this computer's mount support as the engine reads it before each command. */
+async function sayLiveFolders(): Promise<void> {
+  try {
+    const { linuxLauncherPair, realLauncherPairDeps, thisComputerMountSupport } = await import("../../core/src/mount/engine-mounts");
+    const s = thisComputerMountSupport("linux", { linux: () => linuxLauncherPair(realLauncherPairDeps()) });
+    console.log(`sandbox: liveFolders: ${"scope" in s ? "available" : `unavailable: ${s.none}`}`);
+  } catch (err) {
+    console.log(`sandbox: liveFolders: unavailable: it couldn't be read (${err instanceof Error ? err.message : String(err)})`);
   }
 }
 
