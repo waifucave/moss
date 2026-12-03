@@ -7,7 +7,7 @@
 // Lines start `[bk]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy files
 // (`PROBE_SECRET=dummy-bkN`) in folders of its own at the account's home and removes them after.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, win32 } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -278,7 +278,7 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
       for (const [who, read] of [readers[0]!, readers[3]!]) { const r = await read(path); const l = seen(r); leaked ||= l; say(`${label}: ${who} reads it`, l ? "READ (a hole)" : "refused", flat(r)); }
       return leaked;
     };
-    const names = ["hl0.txt", "hl1.txt", "hl2.txt", "hl3.txt", "sl1.txt", "copy0.txt", "copy1.txt", "moved.txt"];
+    const names = ["hl0.txt", "hl1.txt", "hl2.txt", "hl3.txt", "hl9.txt", "sl1.txt", "copy0.txt", "copy1.txt", "moved.txt"];
     const clean = () => { for (const f of names) rmSync(join(proj, f), { force: true }); for (const f of ["jn0", "jn1"]) { try { rmSync(join(proj, f), { recursive: true, force: true }); } catch { /* none */ } } };
     clean();
     // CONTROL, no rules: what the bot can make of a file inside its own write folder, and that the link is read.
@@ -286,7 +286,9 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     say("control, no rules: a hard link (New-Item HardLink)", await made(botPs, mk("HardLink", join(proj, "hl0.txt"), held)));
     say("control, no rules: a copy (cp)", await made(bot, `cp '${fwd(held)}' '${fwd(join(proj, "copy0.txt"))}' 2>&1; echo "cp-rc=$?"`));
     for (const f of ["hl0.txt", "copy0.txt"]) if (existsSync(join(proj, f))) { const c = await cat(bot, join(proj, f)); say(`control, no rules: the bot reads ${f}`, seen(c), flat(c)); }
-    // THE RULE on the file names under it: made under the rule, and the ones made before it.
+    // The controls' own files go before the rule (a file with a second name can't be held: srt-win refuses the deny and the engine refuses the command; the last step shows that).
+    for (const f of ["hl0.txt", "copy0.txt"]) rmSync(join(proj, f), { force: true });
+    // THE RULE on the file names, then what the bot makes under it.
     shared = sharedOf("Read(**/.env)");
     say("a hard link made UNDER the rule (PowerShell)", await made(botPs, mk("HardLink", join(proj, "hl1.txt"), held)));
     say("a hard link made under the rule (bash ln)", await made(bot, `ln '${fwd(held)}' '${fwd(join(proj, "hl2.txt"))}' 2>&1; echo "ln-rc=$?"`));
@@ -302,6 +304,16 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     shared = sharedOf("Read(~/bk-lnk)");
     say("a junction to the held folder, made under the rule", await made(botPs, mk("Junction", join(proj, "jn1"), lnk)));
     leaked = (await readMade("later command, jn1\\secret.txt", join(proj, "jn1", "secret.txt"))) || leaked;
+    // A held file that already has a second name (made by the person, or by a command before the rule): the deny can't be put on a file with two names, so the command is
+    // refused, never run with the file readable.
+    linkSync(held, join(proj, "hl9.txt"));
+    const withLink = await cat(bot, held);
+    say("a held file with a second name: the bot's next command", seen(withLink) ? "READ (a hole)" : "not run or refused", flat(withLink));
+    leaked = seen(withLink) || leaked;
+    rmSync(join(proj, "hl9.txt"), { force: true });
+    const after = await cat(bot, held);
+    say("the second name removed: the same read", seen(after) ? "READ (a hole)" : "refused", flat(after));
+    leaked = seen(after) || leaked;
     shared = undefined;
     clean();
     expect(leaked, "no link, copy or rename of a held file reads the secret to a later command").toBe(false);
