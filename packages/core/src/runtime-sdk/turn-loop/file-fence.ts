@@ -144,6 +144,11 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
       const fresh = newScratchEntryRefusal(name, raw, path, fence, cwd);
       if (fresh !== undefined) return fresh;
     }
+    // A session without a bot keeps its work in `scratch/_/<id>`, and only that session writes it.
+    if (tool.op === "write") {
+      const botless = botlessScratchWriteRefusal(name, raw, path, fence, cwd);
+      if (botless !== undefined) return botless;
+    }
     const verdict = fence.check({ op: tool.op, path });
     if (verdict.allowed && tool.op === "read" && botReadDenied(fence.home, path, cwd)) return `${name} was not run: ${raw} holds secrets or keys, which bots never read.`;
     const cls = secrets === undefined ? undefined : secretPlaceOf(raw, secrets, places);
@@ -187,6 +192,25 @@ export function otherScratchHomeRefusal(name: string, raw: string, path: string,
       if (owns.has(folder)) continue;
       const rest = s.slice(botless ? 2 : 1);
       if (rest.length === 0 ? search : rest[0] === "home") return refusal;
+    }
+  }
+  return undefined;
+}
+
+/** A write through a file tool into `scratch/_/…` (a session without a bot's scratch folder: MOSS Code's sockets and working files) that is
+ *  not the session's own: refused with a plain sentence. Only that session writes there; reads are not touched. Judged as written and as it
+ *  resolves (a link in the session's own folder pointing there counts as there). Windows' boundary is the volume's DACL. */
+export function botlessScratchWriteRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string): string | undefined {
+  const os = fence.os ?? hostOs();
+  if (os === "windows") return undefined;
+  const key = (p: string) => pathKey(p, os);
+  const roots = [...new Set([key(join(fence.home, "scratch", "_")), key(realPathOf(join(fence.home, "scratch", "_"), ownScratch))])];
+  const owns = [key(ownScratch), key(realPathOf(ownScratch, ownScratch))];
+  for (const p of new Set([key(path), key(realPathOf(path, ownScratch))])) {
+    for (const root of roots) {
+      if (p !== root && !p.startsWith(`${root}/`)) continue;
+      if (owns.some((o) => p === o || p.startsWith(`${o}/`))) continue;
+      return `${name} was not run: ${raw} is in a session's scratch folder (scratch/_/…), which only that session writes; write in your own scratch folder instead.`;
     }
   }
   return undefined;

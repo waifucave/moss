@@ -174,7 +174,8 @@ export function macFenceProfile(input: MacProfileInput): string {
     // read and write (the folders themselves never written over); the denies inside come again below.
     if (c.botAccess !== null) {
       lines.push(`(allow file-read* (subpath ${q(c.botAccess.home)}))`);
-      lines.push(`(allow file-read* file-write* (regex #"^${rx(c.botAccess.scratch)}/[^/]+/"))`);
+      // Every BOT's scratch folder, never `_` (a session without a bot's, written only by that session).
+      lines.push(`(allow file-read* file-write* (regex #"^${rx(c.botAccess.scratch)}/([^/_][^/]*|_[^/]+)/"))`);
       lines.push(`(deny file-write* (regex #"^${rx(c.botAccess.scratch)}/[^/]+$"))`);
       // …and inside every bot's memory (the owner's amendment), the memory folder itself never written over.
       lines.push(`(allow file-read* file-write* (regex #"^${rx(c.botAccess.bots)}/[^/]+/memory/"))`);

@@ -502,10 +502,11 @@ export function homeAllows(path: string, writes: boolean, ctx: FenceContext | un
   if (same(area, "plugin-data")) return ownsPluginData(x, ctx, os) && (inside || !writes);
   const bot = ctx?.memoryOf !== undefined && isAnyPluginId(ctx.memoryOf) ? ctx.memoryOf.replace("/", "--") : undefined;
   // A bot's open access (the owner's ruling of November 9): it reads everything in the home but `BOT_READ_DENIED`
-  // (the read-denied kinds are judged before this), and writes inside any bot's scratch folder.
+  // (the read-denied kinds are judged before this), and writes inside any bot's scratch folder (`scratch/_` is no bot's).
   if (bot !== undefined) {
     if (!writes) return !BOT_READ_DENIED.some((rel) => rel.every((n, i) => [area, x, sub, ...deeper][i] !== undefined && segmentMatches([area, x, sub, ...deeper][i]!, n, os)));
-    if (same(area, "scratch") && inside) return true;
+    // Inside any BOT's scratch folder; never inside `_` (a session without a bot's: written only by that session).
+    if (same(area, "scratch") && inside && !same(x, "_")) return true;
     // Any bot's memory, written inside (the owner's amendment); never the memory folder itself.
     if (same(area, "bots") && sub !== undefined && same(sub, "memory") && deeper.length > 0) return true;
     // The instructions rule (lane BT): its own and its made bots' `bots/<x>/instructions/`, written inside (never the
