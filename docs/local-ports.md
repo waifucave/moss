@@ -30,7 +30,7 @@ Keeping such a helper alive between commands would need the session to hold a pr
 
 ## Which agent runtime
 
-The runtime must support the joined namespace (`LOCAL_PORTS_RUNTIME_MIN`, 0.0.104). On an older one, or without bubblewrap or `nsenter`, or where joining is refused, a session keeps a namespace for each command and says so once in the engine's log.
+Local ports are ON in production from agent runtime 0.0.105 (`LOCAL_PORTS_RUNTIME_MIN`) and not before. The runtime can run a joined namespace from 0.0.104 (`NETWORK_NAMESPACE_RUNTIME_MIN`, which the real-sandbox rows build on, so they run on the 0.0.104 pin), but a command in a joined run on 0.0.104 sees itself as user id 0 (it is bubblewrap's child inside the holder's user namespace, where the caller is root; it has no capabilities, but `tar`, `cp -a`, Postgres, MySQL and package managers behave differently as root). The rule is that the user id and group id a command sees are the person's own, with and without local ports; the runtime tells bubblewrap the ids to show in a joined run from 0.0.105, and its rows are the proof. Until then each command keeps a network namespace of its own, as before. Also on an older runtime, without bubblewrap or `nsenter`, or where joining is refused, a session keeps a namespace for each command and says so once in the engine's log.
 
 ## In the shipped engine
 

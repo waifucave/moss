@@ -3,10 +3,14 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
 export const REQUIRED_WINTER_AGENT_SDK = "0.0.104";
-/** The first agent runtime whose Linux sandbox can run a session's commands in one network namespace the host holds
- *  (`launcher.networkNamespace: "joined"`). MOSS gives a session its namespace only from this one: an older runtime makes a namespace of
- *  its own for each command anyway, so a stage joined for it would be a hop with nothing gained. */
-export const LOCAL_PORTS_RUNTIME_MIN = "0.0.104";
+/** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
+ *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
+export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
+/** The first agent runtime from which local ports are ON in production. A command in a joined run is bubblewrap's child inside the holder's user namespace, where
+ *  the caller is uid 0: on 0.0.104 it would see itself as uid 0 (no capabilities, but `tar`, `cp -a`, Postgres and package managers behave differently as root). The
+ *  person's own user and group ids with and without local ports is the rule; the runtime tells bubblewrap the ids to show in a joined run from 0.0.105. Until then
+ *  each command keeps a network namespace of its own, as before. */
+export const LOCAL_PORTS_RUNTIME_MIN = "0.0.105";
 /** Whether `version` (`x.y.z`) is `min` or later; an unreadable version is not. */
 export function runtimeAtLeast(version: string, min: string): boolean {
   const parse = (v: string): number[] | undefined => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v); return m === null ? undefined : [Number(m[1]), Number(m[2]), Number(m[3])]; };

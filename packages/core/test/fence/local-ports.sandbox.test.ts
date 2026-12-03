@@ -3,7 +3,7 @@
 // session, two sessions don't collide on a port, and nothing beyond loopback opens. No approval card is involved: there is none to draw,
 // the launcher is what a session's runtime is given at its start.
 //
-// THESE ROWS NEED AN AGENT RUNTIME WITH `launcher.networkNamespace` (`LOCAL_PORTS_RUNTIME_MIN`); on an older one (the pinned 0.0.102 or 0.0.103) they
+// THESE ROWS NEED AN AGENT RUNTIME WITH `launcher.networkNamespace` (`NETWORK_NAMESPACE_RUNTIME_MIN`: the rows build the session's namespace themselves, so they run on the 0.0.104 pin although local ports are OFF in production until `LOCAL_PORTS_RUNTIME_MIN`); on an older one (the pinned 0.0.102 or 0.0.103) they
 // SKIP and prove nothing, and the log says so. `MOSS_FORCE_LOCAL_PORTS_ROWS=1` runs them against a runtime linked in by hand (a build of
 // the runtime's branch).
 import { afterAll, describe, expect, test } from "bun:test";
@@ -16,15 +16,15 @@ import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { SessionNetworks } from "../../src/fence/session-network";
 import { commandSandboxFor } from "../../src/mount/command-sandbox";
-import { LOCAL_PORTS_RUNTIME_MIN, runtimeAtLeast } from "../../src/runtime-sdk/versions";
+import { LOCAL_PORTS_RUNTIME_MIN, NETWORK_NAMESPACE_RUNTIME_MIN, runtimeAtLeast } from "../../src/runtime-sdk/versions";
 
-const supported = runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN) || process.env.MOSS_FORCE_LOCAL_PORTS_ROWS === "1";
+const supported = runtimeAtLeast(RUNTIME_VERSION, NETWORK_NAMESPACE_RUNTIME_MIN) || process.env.MOSS_FORCE_LOCAL_PORTS_ROWS === "1";
 const python = existsSync("/usr/bin/python3");
 const onLinux = process.platform === "linux";
 const here = onLinux && linuxSandboxReady() && python && supported;
 const nsenter = ["/usr/bin/nsenter", "/bin/nsenter"].find((p) => existsSync(p));
 const note = (line: string): void => console.log(`[local-ports] ${line}`);
-if (!supported) note(`SKIPPED: the pinned agent runtime is ${RUNTIME_VERSION}; the rows need ${LOCAL_PORTS_RUNTIME_MIN} or later`);
+if (!supported) note(`SKIPPED: the pinned agent runtime is ${RUNTIME_VERSION}; the rows need ${NETWORK_NAMESPACE_RUNTIME_MIN} or later`);
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "moss-ports-")));
 chmodSync(base, 0o755);
@@ -119,23 +119,28 @@ describe.skipIf(!here || nsenter === undefined)("a bot's shell commands and loca
     } finally { await server.stop(); }
   }, 120_000);
 
-  test("the command joined the session's namespaces without keeping what the stage had: its capabilities are none, and its user id is the same as an ordinary sandboxed command's", async () => {
+  test("MEASURED, side by side: a command's user id, group id and capabilities with the session's launcher and with none; no capabilities in both; the ids are the person's own from the runtime that sets them (0.0.105); no namespace descriptor is open inside a command", async () => {
     const s = await session("caps");
-    const cmd = "id -u; grep -E '^Cap(Eff|Prm|Bnd)' /proc/self/status | tr '\\t' ' '";
-    const out = await s.run(cmd);
-    // The control: the same command under the same drawn settings with NO launcher (an ordinary sandboxed command): bubblewrap's own user namespace maps
-    // the user to whatever it maps it to, joined or not; what the stage adds must be nothing.
+    const cmd = "echo uid=$(id -u) gid=$(id -g) groups=$(id -G); grep -E '^Cap(Eff|Prm|Bnd)' /proc/self/status | tr '\\t' ' '";
+    const joined = (await s.run(cmd)).split("\n");
+    // The control: the same command under the same drawn settings with NO launcher (an ordinary sandboxed command).
     let plain = "";
     await runCommand({ ...s.opts(cmd), settings: s.drawn as never, onStdout: (c) => { plain += c.toString("utf8"); }, onStderr: (c) => { plain += c.toString("utf8"); } });
-    note(`linux: from inside a joined command: ${out.replace(/\n/g, " | ")}; the same command with no launcher: ${plain.trim().replace(/\n/g, " | ")}`);
-    const lines = out.split("\n"), plainLines = plain.trim().split("\n");
-    expect(Number(lines[0])).toBe(Number(plainLines[0]));
-    expect(lines).toContain("CapEff: 0000000000000000");
-    expect(lines).toContain("CapPrm: 0000000000000000");
-    expect(lines).toContain("CapBnd: 0000000000000000");
-    expect(lines.slice(1)).toEqual(plainLines.slice(1));   // the same capabilities, joined or not
+    const control = plain.trim().split("\n");
+    const own = `uid=${process.getuid!()} gid=${process.getgid!()}`;
+    const live = runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN);
+    note(`linux: the engine is ${own}; with the launcher: ${joined.join(" | ")}; with none: ${control.join(" | ")}${live ? "" : `; the person's own ids in a joined run need runtime ${LOCAL_PORTS_RUNTIME_MIN} (this one is ${RUNTIME_VERSION}): measured, not asserted`}`);
+    for (const lines of [joined, control]) {
+      expect(lines).toContain("CapEff: 0000000000000000");
+      expect(lines).toContain("CapPrm: 0000000000000000");
+      expect(lines).toContain("CapBnd: 0000000000000000");
+    }
+    if (live) {
+      expect(joined[0]!.startsWith(own)).toBe(true);     // the person's own user and group id, with local ports ...
+      expect(control[0]!.startsWith(own)).toBe(true);    // ... and without
+    }
     // The launcher's descriptors (the two namespaces, the ready pipes) are closed by the runtime's shell before the command's first word: from inside the command,
-    // `/proc/self/fd` holds no namespace descriptor (and no descriptor beyond the ordinary few).
+    // `/proc/self/fd` holds no namespace descriptor.
     const open = (await s.run("for f in /proc/self/fd/*; do echo \"$(basename $f) $(readlink $f)\"; done")).split("\n");
     note(`linux: descriptors open inside a command: ${open.join(" | ")}`);
     expect(open.filter((l) => /\s(net|user|mnt|pid|ipc|uts|cgroup):\[/.test(l))).toEqual([]);

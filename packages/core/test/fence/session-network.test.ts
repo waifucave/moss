@@ -5,7 +5,7 @@ import { chmodSync, fstatSync, mkdtempSync, openSync, rmSync, statSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { descendantOf, networkStageArgv, QUARANTINE_PAIRS, SessionNetworks, type HolderProcess } from "../../src/fence/session-network";
-import { LOCAL_PORTS_RUNTIME_MIN, runtimeAtLeast } from "../../src/runtime-sdk/versions";
+import { LOCAL_PORTS_RUNTIME_MIN, NETWORK_NAMESPACE_RUNTIME_MIN, runtimeAtLeast } from "../../src/runtime-sdk/versions";
 
 /** A fake computer: each holder is engine child 4000+n whose shell is a grandchild; `parents` is its process table; every namespace has its own inode unless told. */
 function fake(over: { fail?: () => boolean; probe?: () => string | undefined; printed?: (n: number) => number; inode?: (n: number) => number } = {}) {
@@ -269,14 +269,12 @@ describe("a session's network namespace", () => {
     expect(descendantOf(10, 99, (p) => parents.get(p))).toBe(false);
     expect(descendantOf(11, 8, (p) => parents.get(p))).toBe(false); // no such process
   });
-  test("the runtime version gate: this feature needs 0.0.104 or later; an unreadable version is not enough", () => {
-    expect(LOCAL_PORTS_RUNTIME_MIN).toBe("0.0.104");
-    expect(runtimeAtLeast("0.0.102", "0.0.104")).toBe(false);
-    expect(runtimeAtLeast("0.0.103", "0.0.104")).toBe(false);
-    expect(runtimeAtLeast("0.0.104", "0.0.104")).toBe(true);
-    expect(runtimeAtLeast("0.1.0", "0.0.104")).toBe(true);
-    expect(runtimeAtLeast("1.0.0", "0.9.99")).toBe(true);
-    expect(runtimeAtLeast("0.0.99", "0.0.104")).toBe(false);
-    expect(runtimeAtLeast("dev", "0.0.104")).toBe(false);
+  test("the version gates: the runtime CAN run a joined namespace from 0.0.104; local ports are ON in production from 0.0.105 (a command's user id is the person's own); an unreadable version is neither", () => {
+    expect(NETWORK_NAMESPACE_RUNTIME_MIN).toBe("0.0.104");
+    expect(LOCAL_PORTS_RUNTIME_MIN).toBe("0.0.105");
+    for (const [v, can, on] of [["0.0.102", false, false], ["0.0.103", false, false], ["0.0.104", true, false], ["0.0.105", true, true], ["0.1.0", true, true], ["0.0.99", false, false], ["dev", false, false]] as const) {
+      expect([v, runtimeAtLeast(v, NETWORK_NAMESPACE_RUNTIME_MIN), runtimeAtLeast(v, LOCAL_PORTS_RUNTIME_MIN)]).toEqual([v, can, on]);
+    }
   });
+
 });
