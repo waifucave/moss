@@ -145,6 +145,7 @@ import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP,
 import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
+import { hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -4142,7 +4143,7 @@ async function computersRun(): Promise<void> {
   const row = (name: string) => stepNumber(FULL_STEPS, name);
   const bin = process.env.MOSS_ACCEPTANCE_LINK_BIN;
   if (bin === undefined || bin === "" || !existsSync(bin)) {
-    for (const s of COMPUTERS_STEPS) record(row(s), "BLOCKED", `no built link sidecar (MOSS_ACCEPTANCE_LINK_BIN ${bin === undefined || bin === "" ? "unset" : `${bin} isn't there`}): the unit's job builds native/link first`);
+    for (const s of [...COMPUTERS_STEPS, ...MOUNT_STEPS]) record(row(s), "BLOCKED", `no built link sidecar (MOSS_ACCEPTANCE_LINK_BIN ${bin === undefined || bin === "" ? "unset" : `${bin} isn't there`}): the unit's job builds native/link first`);
     return;
   }
   const linkEnv = { MOSS_ACCEPTANCE_LINK_BIN: bin };
@@ -4210,6 +4211,36 @@ async function computersRun(): Promise<void> {
     };
     let ta = await terminal(home);
     let tb = await terminal(betaHome);
+
+    // ── the live folder rows' helpers (mount-step.ts): the same rows on every OS; the job's setup alone puts the launcher
+    // (Linux) or the helper (macOS) where a person's install has it, and says so with MOSS_ACCEPTANCE_LIVE_FOLDERS=1. ──
+    const liveExpected = liveFoldersExpected();
+    /** A live-folder row: run where the job set live folders up; elsewhere recorded with the mark (listed apart, never a pass). */
+    const mstep = async (name: string, body: () => Promise<string>) => {
+      if (!liveExpected) { put(name, "PASS", `${LIVE_FOLDERS_NOT_SET_UP}: this job put no mount launcher or helper where a person's install has it`); return; }
+      try { put(name, "PASS", await body()); } catch (err) { put(name, statusOf(err), why(err)); }
+    };
+    /** One tool call of the bot on Alpha, as the unit's `callOn` below (the fake model asks for exactly it). */
+    const botCall = async (tool: string, input: Record<string, unknown>, timeoutMs = 150_000, answer?: (card: Card) => Promise<string>): Promise<Seen | undefined> => {
+      const seen = fake!.requests.length;
+      await turn(c, bot, `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`, timeoutMs, answer === undefined ? {} : { answer });
+      return fake!.requests.slice(seen).map((r) => r.toolResult).find((r): r is Seen => r !== undefined);
+    };
+    /** The bot's scratch folders on Alpha (each entry under the MOSS home's scratch/). */
+    const scratchEntries = (): string[] => { try { return readdirSync(join(home, "scratch")).map((e) => join(home, "scratch", e)); } catch { return []; } };
+    /** The scratch folder holding Beta's live folder (`<scratch>/home/Beta`), once one was made. */
+    const livePoint = (): string | undefined => scratchEntries().map((e) => join(e, "home", "Beta")).find((p) => existsSync(p));
+    await mstep(MOUNT_NONE_STEP, async () => {
+      // No other computer is paired yet: the command runs exactly as it did before live folders.
+      const r = await botCall("Bash", { command: "echo before-pairing > own-file.txt && cat own-file.txt", description: "before pairing" });
+      if (r === undefined || r.isError || !r.text.includes("before-pairing")) fail(`the command didn't run as before (${r?.text.slice(0, 300) ?? "no result"})`);
+      const wrote = scratchEntries().some((e) => existsSync(join(e, "own-file.txt")) && readFileSync(join(e, "own-file.txt"), "utf8") === "before-pairing\n");
+      if (!wrote) fail("the command's write in its own folder isn't there");
+      if (livePoint() !== undefined) fail("a home/Beta folder was made before Beta was paired");
+      const mounted = hostLiveMounts();
+      if (mounted !== 0) fail(`${mounted} live folder(s) mounted on this computer`);
+      return "the command's own output and its write in its own folder; no home/<Computer> made; nothing mounted on this computer";
+    });
 
     // ── MOSS on Alpha, as the app is (apps/moss): the `app` role with `surface: "moss"`, its own answer key registered with
     // `device.programKey.set` before any pairing (the app registers on every connection), so Beta learns it over the link
@@ -4391,6 +4422,79 @@ async function computersRun(): Promise<void> {
       };
       return { shown, answer, beta: () => shown.filter(namesBeta) };
     };
+    // ── live folders: a bot's own commands on Alpha in Beta's folder through home/Beta (mount-step.ts) ──
+    /** A command on Alpha that writes through home/Beta: at the default levels, its one write grant's card naming Beta
+     *  answered yes as MOSS signs it (at fully automatic a grant needs Beta's reviewer, which this run has no model for). */
+    const throughMount = async (command: string, description: string) => {
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      const a = carded("approve");
+      const r = await callOn("Bash", { command, description }, 180_000, a.answer);
+      return { r, cards: a.beta().length };
+    };
+    const onBeta = (name: string) => join(betaUser, "project", name);
+    await mstep(MOUNT_FILES_STEP, async () => {
+      await bothAt("automatic");
+      // Not a leading `cd` and not a plain cp or mv: the router leaves it to this computer's shell, so the paths are the live folder's.
+      const listed = await callOn("Bash", { command: "ls home/Beta/project && cat home/Beta/project/notes.md", description: "list and read Beta's folder" });
+      if (listed === undefined || listed.isError || !listed.text.includes("notes.md") || !listed.text.includes(BETA_NOTE)) fail(`the command didn't list and read Beta's folder through home/Beta (${listed?.text.slice(0, 600) ?? "no result"})`);
+      if (/^(now|back) on /.test(listed!.text)) fail(`the command was run through the tree, not in the live folder (${listed!.text.split("\n")[0]})`);
+      const changed = await throughMount("true && echo m1 > home/Beta/project/mnt-a.txt && mv home/Beta/project/mnt-a.txt home/Beta/project/mnt-b.txt && echo m2 > home/Beta/project/mnt-c.txt && rm home/Beta/project/mnt-c.txt && ls home/Beta/project", "change files in Beta's folder");
+      const text = changed.r?.text.slice(-800) ?? "no result";
+      if (changed.r === undefined || changed.r.isError) fail(`the changing command failed (${text})`);
+      if (/^(now|back) on /.test(changed.r!.text)) fail(`the changing command was run through the tree (${changed.r!.text.split("\n")[0]})`);
+      if (!existsSync(onBeta("mnt-b.txt")) || readFileSync(onBeta("mnt-b.txt"), "utf8") !== "m1\n") fail(`the written and renamed file isn't on Beta's disk (${text})`);
+      if (existsSync(onBeta("mnt-a.txt"))) fail(`the rename left the old name on Beta (${text})`);
+      if (existsSync(onBeta("mnt-c.txt"))) fail(`the deleted file is still on Beta (${text})`);
+      if (changed.cards !== 1) fail(`not one card naming Beta for the command's write grant (${changed.cards})`);
+      return `ls and cat through home/Beta at fully automatic (Beta's note in the output, run on Alpha); at ${DEFAULT_LEVEL}, one card naming Beta for the write grant, answered yes: written, renamed and deleted, each on Beta's disk`;
+    });
+    await mstep(MOUNT_TOOLS_STEP, async () => {
+      await bothAt("automatic");
+      const point = livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      const w = await callOn("Write", { file_path: "home/Beta/project/tools.md", content: "alpha one\n" });
+      const e = await callOn("Edit", { file_path: "home/Beta/project/tools.md", old_string: "alpha one", new_string: "alpha two" });
+      const rd = await callOn("Read", { file_path: join(point!, "project", "tools.md") });
+      const g = await callOn("Glob", { pattern: "*.md", path: "home/Beta/project" });
+      const gr = await callOn("Grep", { pattern: "alpha two", path: "home/Beta/project" });
+      const disk = existsSync(onBeta("tools.md")) ? readFileSync(onBeta("tools.md"), "utf8") : "absent";
+      const bad = [
+        w?.isError !== false ? `Write: ${w?.text.slice(0, 200) ?? "no result"}` : undefined,
+        e?.isError !== false ? `Edit: ${e?.text.slice(0, 200) ?? "no result"}` : undefined,
+        disk !== "alpha two\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
+        rd === undefined || rd.isError || !rd.text.includes("alpha two") ? `Read of the live folder's own path: ${rd?.text.slice(0, 200) ?? "no result"}` : undefined,
+        g === undefined || g.isError || !g.text.includes("tools.md") || !g.text.includes("notes.md") ? `Glob: ${g?.text.slice(0, 200) ?? "no result"}` : undefined,
+        gr === undefined || gr.isError || !gr.text.includes("tools.md") ? `Grep: ${gr?.text.slice(0, 200) ?? "no result"}` : undefined,
+      ].filter((x): x is string => x !== undefined);
+      if (bad.length > 0) fail(bad.join("; "));
+      return "Write and Edit on home/Beta/… landed on Beta's disk; Read of the live folder's own path, Glob and Grep on home/Beta/… answered with Beta's files (each through the tree)";
+    });
+    await mstep(MOUNT_PORTS_STEP, async () => {
+      await bothAt("automatic");
+      const port = await freePort();
+      // A server started by one command, in the background (it keeps running after its call returns).
+      const bg = await callOn("Bash", { command: `timeout 300 python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
+      if (bg === undefined || bg.isError) fail(`the background server didn't start (${bg?.text.slice(0, 300) ?? "no result"})`);
+      const probe = `for i in $(seq 1 60); do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null && echo SERVED && break; sleep 0.25; done`;
+      const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
+      if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the command didn't read through home/Beta (${r?.text.slice(-600) ?? "no result"})`);
+      if (!r!.text.includes("SERVED")) fail(`the server the session started wasn't reachable from the command with the live folder (${r!.text.slice(-600)})`);
+      if (r!.text.includes("ran in a network of its own")) fail("the bot was told its command had a network of its own");
+      return `one command started a server on 127.0.0.1:${port} in the background; a later command read Beta's note through home/Beta and reached that server`;
+    });
+    await mstep(MOUNT_CD_STEP, async () => {
+      await bothAt("automatic");
+      const r = await callOn("Bash", { command: "cd home/Beta/project && pwd && ls", description: "run a command on Beta" });
+      const real = realpathSync.native(join(betaUser, "project"));
+      if (r === undefined || r.isError || !r.text.startsWith("now on Beta: home/Beta/project") || !r.text.includes(real) || !r.text.includes("notes.md")) fail(`the command didn't run on Beta through the tree (${r?.text.slice(0, 600) ?? "no result"})`);
+      // Back to the bot's own folder on Alpha, for the rows after this one.
+      const point = livePoint();
+      const own = point === undefined ? undefined : join(point, "..", "..");
+      const back = own === undefined ? undefined : await callOn("Bash", { command: `cd '${own}' && pwd`, description: "back to my folder" });
+      if (back === undefined || back.isError) fail(`the shell didn't come back to its own folder on Alpha (${back?.text.slice(0, 300) ?? "no point"})`);
+      return `\`cd home/Beta/project && pwd\` ran on Beta through the tree: "${r!.text.split("\n")[0]}", Beta's real folder ${real} in its output (not the live folder on Alpha); the shell back on Alpha after a cd to its own folder`;
+    });
     await step(COMPUTERS_ROUTE_STEP, async () => {
       // Lane XC's C: a command whose folder is on this computer runs in the bot's own shell under the sandbox and its
       // level, whatever the shell did before; never on the tree's own executor (home and temp writable, no card). The
@@ -4569,6 +4673,15 @@ async function computersRun(): Promise<void> {
       if (!after.landed) fail(`the write answered with the accepted key didn't land (${after.r?.text.slice(0, 160) ?? "no result"})`);
       return "Alpha's MOSS key replaced with no hand-over (its table gone): Beta refused it and showed its card in Beta's app with the key's four words; after the yes there, a write answered with the new key landed";
     });
+    await mstep(MOUNT_RESTART_STEP, async () => {
+      // The reinstall row above stopped Alpha's engine and started it again on the same home (one an engine already ran in).
+      await bothAt("automatic");
+      const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
+      if (r === undefined || r.isError || !r.text.includes(BETA_NOTE) || /^(now|back) on /.test(r.text)) fail(`not read through home/Beta after the restart (${r?.text.slice(0, 400) ?? "no result"})`);
+      const w = await throughMount("true && echo after-restart > home/Beta/project/mnt-restart.txt", "write Beta's folder again");
+      if (!existsSync(onBeta("mnt-restart.txt")) || readFileSync(onBeta("mnt-restart.txt"), "utf8") !== "after-restart\n") fail(`not written on Beta after the restart (${w.r?.text.slice(-400) ?? "no result"})`);
+      return `after Alpha's engine restarted on its home: Beta's note read through home/Beta, and a write (one card naming Beta: ${w.cards}) landed on Beta's disk`;
+    });
     // ── a command from Alpha writing its folder on Beta (step 3b): the one rule on the three OSes; on Windows checked by
     // identity before and after the run (lane PW, docs/windows-peer-folder.md) ──
     const project = realpathSync.native(join(betaUser, "project"));
@@ -4745,6 +4858,33 @@ async function computersRun(): Promise<void> {
       await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
       return `${crash}${healedText}. Stop: not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: the folder's access entries as at the start`;
     });
+    await mstep(MOUNT_LIFE_STEP, async () => {
+      await bothAt("automatic");
+      const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
+      if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
+      betaProc.kill("SIGTERM");
+      await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+      await until("Beta offline on Alpha", 60_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
+      });
+      const off = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder" });
+      if (off === undefined || !off.text.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(-500) ?? "no result"})`);
+      const said = off!.text.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
+      const mountedOff = hostLiveMounts();
+      if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
+      betaProc = await startBeta();
+      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION)).client;
+      opened.push(betaApp);
+      tb = await terminal(betaHome);
+      await until("Beta online on Alpha again", 120_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      });
+      const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
+      if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
+      return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again`;
+    });
     await step(COMPUTERS_OFFLINE_STEP, async () => {
       betaProc.kill("SIGTERM");
       await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
@@ -4759,7 +4899,7 @@ async function computersRun(): Promise<void> {
       return `"computer offline" in ${Date.now() - t0} ms`;
     });
   } catch (err) {
-    for (const s of COMPUTERS_STEPS) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
+    for (const s of [...COMPUTERS_STEPS, ...MOUNT_STEPS]) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
   } finally {
     appless = wasAppless;
     clearInterval(mossInFrontTimer);

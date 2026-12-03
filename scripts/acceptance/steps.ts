@@ -5,6 +5,7 @@ import { CANVAS_STEPS } from "./canvas-step";
 import { MCP_APPS_STEPS } from "./mcp-apps-step";
 import { CANVAS_APP_STEPS } from "./canvas-app-step";
 import { COMPUTERS_STEPS } from "./computers-step";
+import { MOUNT_STEPS } from "./mount-step";
 import { UI_STEPS } from "./ui-steps";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP } from "./example-steps";
 import { BUNDLED_TOOLS_STEP } from "./bundled-tools-step";
@@ -155,6 +156,8 @@ export const FULL_STEPS = [
   ...CANVAS_APP_STEPS,
   // Lane XC's rows: two engines over the real link, a bot on one working on the other's files (the `computers` unit, computers-step.ts).
   ...COMPUTERS_STEPS,
+  // Lanes MNL and MNM: the other computer's folder mounted in the bot's environment (the same unit, mount-step.ts).
+  ...MOUNT_STEPS,
   COLD_START_STEP,
   IDLE_STEP,
 ] as const;
