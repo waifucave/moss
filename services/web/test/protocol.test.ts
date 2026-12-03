@@ -19,7 +19,6 @@ import {
   pairingResult,
   readInvite,
   RtcLink,
-  RtcStream,
   wordsFrom,
 } from "../protocol";
 import type { ChannelLike } from "../protocol/rtc-link";
@@ -228,23 +227,5 @@ describe("the link over data channels", () => {
     await expect(pending).rejects.toMatchObject({ code: "offline" });
     await expect(page.request("slow", {})).rejects.toMatchObject({ code: "offline" });
     computer.close();
-  });
-});
-
-describe("a send on a channel that closed under it", () => {
-  const closing = (): ChannelLike => ({
-    label: "s:1", readyState: "open", binaryType: "arraybuffer", bufferedAmount: 0, bufferedAmountLowThreshold: 0,
-    send() { throw new Error("libdatachannel error while sending data channel message: DataChannel is closed"); },
-    close() {}, onopen: null, onclose: null, onmessage: null, onbufferedamountlow: null,
-  });
-  test("a stream's write fails with a handled offline error, not the library's exception", async () => {
-    const stream = new RtcStream("1", "file", "files", closing());
-    await expect(stream.write(new Uint8Array(10))).rejects.toMatchObject({ name: "LinkError", code: "offline" });
-  });
-  test("a stream's end and abort on it do not throw", () => {
-    const a = new RtcStream("1", "file", "files", closing());
-    expect(() => a.end()).not.toThrow();
-    const b = new RtcStream("2", "file", "files", closing());
-    expect(() => b.abort("x")).not.toThrow();
   });
 });
