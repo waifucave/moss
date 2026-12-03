@@ -2639,6 +2639,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // and a coding session's, from the first agent runtime that can join one. A computer without bubblewrap or `nsenter` gets none, and
   // each command keeps its own. Other systems get none: a tool there that needs a localhost port asks to run outside the sandbox, on
   // the existing card.
+  // ON from agent runtime 0.0.105 (`LOCAL_PORTS_RUNTIME_MIN`): before it a joined run shows a command user id 0, and the person's own ids are the rule.
   const sessionNetworks = hostOs() === "linux" && runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN)
     ? new SessionNetworks({ bwrap: launcherBwrapPath(), log: (line) => console.error(line) })
     : undefined;
