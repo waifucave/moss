@@ -611,10 +611,11 @@ if (process.platform === "linux") describe("the mount manager: the point is walk
     });
     m.attach("s1", scratch);
     expect(await m.prepare("s1")).toEqual([]);
-    console.log(`mount-manager handle walk: swapped ${swapped}x; in the opened home ${JSON.stringify(readdirSync(join(scratch, "home.moved")))}; at the link's target ${JSON.stringify(readdirSync(elsewhere))}; told ${JSON.stringify(m.notes("s1"))}`);
+    const told = m.notes("s1").join("\n"); // said once
+    console.log(`mount-manager handle walk: swapped ${swapped}x; in the opened home ${JSON.stringify(readdirSync(join(scratch, "home.moved")))}; at the link's target ${JSON.stringify(readdirSync(elsewhere))}; told ${JSON.stringify(told.slice(0, 120))}`);
     expect(swapped).toBe(1);
     expect(readdirSync(elsewhere)).toEqual([]);
-    expect(m.notes("s1").join("\n")).toContain("isn't where it was made");
+    expect(told).toContain("isn't where it was made");
   });
   test("an ordinary walk: the point is made 0700 through the handles and its identities are the opened folders' own", async () => {
     const scratch = scratchDir();
