@@ -597,8 +597,9 @@ describe("the mount manager: an entry swapped for a link", () => {
   });
 });
 
-describe("the mount manager: the point is walked through handles (Linux)", () => {
-  test.if(process.platform === "linux")("home/ swapped for a link after it was opened: the point is made in the folder that was opened, nothing is made where the link leads, and the point is refused", async () => {
+// Linux alone (`/proc`): the block is not registered elsewhere.
+if (process.platform === "linux") describe("the mount manager: the point is walked through handles (Linux)", () => {
+  test("home/ swapped for a link after it was opened: the point is made in the folder that was opened, nothing is made where the link leads, and the point is refused", async () => {
     const scratch = scratchDir();
     const elsewhere = scratchDir();
     mkdirSync(join(scratch, "home"));
@@ -615,7 +616,7 @@ describe("the mount manager: the point is walked through handles (Linux)", () =>
     expect(readdirSync(elsewhere)).toEqual([]);
     expect(m.notes("s1").join("\n")).toContain("isn't where it was made");
   });
-  test.if(process.platform === "linux")("an ordinary walk: the point is made 0700 through the handles and its identities are the opened folders' own", async () => {
+  test("an ordinary walk: the point is made 0700 through the handles and its identities are the opened folders' own", async () => {
     const scratch = scratchDir();
     const m = new MountManager({ os: "linux", live: new LiveMounts(), support: () => ({ scope: "command" }), others: () => [{ name: "Studio", online: true }], profileGuard: () => true, uid: process.getuid!() });
     m.attach("s1", scratch);
