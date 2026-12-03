@@ -392,10 +392,11 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   /** Sends each live Worker its current policy. A Worker that does not take it (its acknowledgment late, refused or mismatched) is asked again a
    *  few times with a short back-off, each time with the policy as it is THEN; one that still does not is ENDED (`kill()`, the session resumes on its
    *  next turn with the policy as it is): a Worker never goes on under a policy the engine no longer intends. Each Worker takes an update whole or
-   *  keeps its old one whole. */
+   *  keeps its old one whole. The call rejects when any Worker had to be ended. */
   const refreshProtectedPaths = async (): Promise<boolean> => {
     if (!currentPolicy()) return false;
     const backoff = deps.protectedPathRetryMs ?? PROTECTED_PATH_RETRY_MS;
+    const failed: unknown[] = [];
     await Promise.all([...live.keys()].map(async proc => {
       const update = (proc as ProtectedWorker).updateHostCodeProtection;
       if (typeof update !== "function") throw new EmbeddedRuntimeUnavailable("embedded host path-policy channel unavailable");
@@ -411,12 +412,15 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
           if (wait === undefined) {
             log(`a Worker didn't take its path policy after ${attempt + 1} tries (${err instanceof Error ? err.message : String(err)}): its session is ended rather than left on an old one`);
             proc.kill();
+            failed.push(err);
             return;
           }
           await sleep(wait);
         }
       }
     }));
+    // The Workers that took it are updated and the one that did not is ended; the refresh still says it failed (never "installed").
+    if (failed.length > 0) throw failed[0];
     return contextProtection;
   };
   const unregisterStoragePolicyConsumer = deps.home ? registerHostStoragePolicyConsumer(async () => {
