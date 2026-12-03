@@ -76,36 +76,16 @@
 //     re-open it (`filesystem.allowWriteWithin`, 0.0.102, `MOUNT_WRITES_RUNTIME_MIN`): the answer for a command holding
 //     a grant there drops the one pattern matching the session's own `home/`, keeps that `home/`'s literal deny and
 //     names it alone in `allowWriteWithin`, and adds the point to `allowWrite` (`withWritesThrough`); a command without a
-//     grant gets none of it; below 0.0.102 the point stays read-only and the bot is told. Linux now (the launcher stage
-//     per live point); macOS with the rest of its gates. Until then a bot changes another computer's files with the
-//     tree's own write and transfer tools.
-//     macOS note beside 26 and 30: dropping that write pattern is safe only while a bot's write roots are drawn per
-//     runtime open and never recomputed per command to take in scratch folders made later (a later scratch is then
-//     under none of its roots); a change to that draw reopens this.
-//   * STATUS (engine-8): ON NO OS DOES A PRODUCTION ENGINE MOUNT ANYTHING YET. THE SWITCH (`mountSwitchOn`, per OS) is
-//     OFF in production everywhere, so this computer's mount support is "none" (`thisComputerMountSupport`) and nothing
-//     below the switch is looked at or run. The daemon's pieces are WIRED behind it (`mount/engine-wiring.ts`): a mount's
-//     requests and a grant reach the other computer as the session's own tree call (`CoreTree.mountReach`), `MountWrites`
-//     grants through the holder (on = the switch AND the pinned runtime at 0.0.101 or later; a grant's writes reach the
-//     point only at 0.0.102 or later, `MOUNT_WRITES_RUNTIME_MIN`, below it read-only and told), and the bot driver gets the
-//     per-command sandbox with the runtime's `sandboxForEnded`. With the switch on, Linux only, and only with (i) the
-//     agent runtime keeping the person's own denies under an answer (0.0.101; 0.0.98 to 0.0.100 take an answer WHOLE,
-//     so the hook installs nothing on them) and (ii) the launcher pair (`moss-mount` beside the engine, root's alone,
-//     whose `--bwrap-paths` lists the bubblewrap the runtime itself picks). macOS stays off until condition 26's
-//     runtime form (0.0.102) and the per-command write path (condition 25), and condition 30.
-//   * BEFORE THE macOS AND WINDOWS SWITCHES: the engine makes and checks the scratch folder's `home/` and the point by HANDLE on Linux alone
-//     (`mount/scratch-entry.ts`, `MountManager.#pointByHandle`: each folder opened with `O_DIRECTORY|O_NOFOLLOW`, the next made and
-//     opened through that handle's `/proc/self/fd/<fd>/<name>`, the point's path read back from its handle). Elsewhere the walk is by
-//     path (a folder can be made where a swapped link leads, and the engine never removes what it made on a path a bot can steer), and
-//     the scratch folder's `home/` is not made at all. Each of those systems needs its own handle-relative form (`mkdirat` through the
-//     FFI the engine already uses, or its helper) BEFORE its switch is turned on.
-//   * Condition 30 (a named macOS gate beside 26): an open-access bot writes inside `scratch/_` (a write root), so it
-//     could MOVE a botless session's scratch folder made after its draw (only the pattern `scratch/_/*/home` covers it,
-//     whose ancestor fence is `scratch/_` alone) into its own scratch, its `home/` with it. One there at the draw can't
-//     be moved (its `home/` literal's ancestor fence; `test/mount/scratch-entries-fence.e2e.test.ts`). WAITS FOR a
-//     runtime field denying create and unlink of the ENTRIES a pattern matches, their contents left writable (Seatbelt:
-//     a regex on the entry's own path); `scratch/_` stays a bots' write root (the owner's rule). Linux: not needed (a
-//     mount lives only in its own command's namespace, so nothing live can be moved).
+//     grant gets none of it; below 0.0.102 the point stays read-only and the bot is told. Linux: the launcher stage per
+//     live point. macOS: no launcher (the mount is the session's): the same filesystem answer, and the helper's
+//     `mount.writable` opened while that command runs (`macCommandSandboxFor`), in one answer with the bot's socket disk.
+//   * STATUS: macOS is ON in production (THE SWITCH, `mountSwitchOn`): `moss-mount` beside the engine's executable
+//     (`macosHelperPath`) is started by the engine at a bot's first command, the place made and read back, the hard guard
+//     (the profiles' denies, the home's volume, the engine records, no older MOSS running) said yes. Linux and Windows are
+//     OFF; Linux's pieces are wired behind the switch (the launcher pair, the runtime's deny union at 0.0.101). A mount's
+//     requests and a grant reach the other computer as the session's own tree call (`CoreTree.mountReach`).
+//   * The walk that makes the scratch folder's `home/` and the point is by HANDLE on Linux (`MountManager.#pointByHandle`) and by path
+//     elsewhere; the helper then mounts by handle on every OS, refusing any folder that isn't the one `--expect` names.
 //   * macOS: the engine reads the mount back itself from the mount table without waiting: `f_fstypename` `nfs`,
 //     `f_mntfromname` naming the mount id, and `f_mntonname` exactly the point's path as the engine made it; any other
 //     recorded path is no mount. Linux: the launcher's `mount.mounted` (below). The engine keeps answering "no live
