@@ -261,7 +261,8 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
   const botSession = (name: string, d: SocketDisks) => {
     const sc = join(M, "scratch", name);
     mkdirSync(sc, { recursive: true });
-    const settings = () => runtimeBotSettings({ mossHome: M, scratch: sc, home: H, bot: name, level: "ask-risky" });
+    // A bot's own conversation: its outside-the-sandbox card is on, as the driver sets it (`BOT_CONVERSATION_SANDBOX`).
+    const settings = () => ({ ...runtimeBotSettings({ mossHome: M, scratch: sc, home: H, bot: name, level: "ask-risky" }), allowUnsandboxedCommands: true });
     const hook = socketDiskCommandSandbox({ disks: d, home: M, log: (l) => console.log(`SOCKETDISK ${l}`) })({ id: `s-${name}`, scratch: sc, bot: name }, settings as never)!;
     return { sc, settings, hook };
   };

@@ -22,8 +22,10 @@ export function socketDiskCommandSandbox(o: { disks: SocketDisks; home: string; 
     // THE FALLBACK (the disk never costs a bot its command): `settings` is the session's own settings, exactly what a command gets with the feature off. Every path below that has no usable disk returns it
     // as it is: no disk yet (still being made or attached, nothing waits for it), a refused one (no space, a slow or failing `hdiutil`, past the time limit: one plain line to the log and one to the bot), a disk
     // that went away, or anything in this function that throws.
+    // A bot's own conversation carries `allowUnsandboxedCommands: true` (its outside-the-sandbox card) and may name excluded commands: a command that uses either runs outside the sandbox and never asks this hook,
+    // and the runtime REFUSES a per-command answer that carries them. So the answer is the session's settings without those two, for the commands that do run in the sandbox.
     const sandboxFor = async (): Promise<SandboxSettingsConfig & { unixSocketRoots?: string[] }> => {
-      const settings = base();
+      const { allowUnsandboxedCommands: _a, excludedCommands: _e, ...settings } = base() as SandboxSettingsConfig & { allowUnsandboxedCommands?: boolean; excludedCommands?: string[] };
       try { return answerWithDisk(settings); } catch (err) { o.log?.(`socket-disk: ${bot}: the command runs without the disk (${err instanceof Error ? err.message : String(err)})`); return settings; }
     };
     const answerWithDisk = (settings: SandboxSettingsConfig): SandboxSettingsConfig & { unixSocketRoots?: string[] } => {

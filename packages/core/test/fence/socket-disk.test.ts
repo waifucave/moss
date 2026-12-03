@@ -288,6 +288,7 @@ describe("what the command's sandbox gets", () => {
     const expected = JSON.parse(JSON.stringify(rich())) as Record<string, unknown> & { filesystem: Record<string, unknown> };
     (expected.filesystem as { allowWrite: string[] }).allowWrite.push(root);
     expected.unixSocketRoots = [root];
+    delete expected.excludedCommands; // a command that is excluded runs outside the sandbox and never asks the hook; the runtime refuses an answer that names any
     expect(answer).toEqual(expected);
   });
   test("an answer's own end lets go of that command's watch (once), and the session's end of the rest", async () => {
@@ -586,5 +587,24 @@ describe("when the engine keeps socket disks", () => {
     expect(socketDiskWanted({ os: "macos", env: undefined, unitTest: true })).toBe(false);
     expect(socketDiskWanted({ os: "macos", env: "1", unitTest: true })).toBe(true);
     for (const os of ["linux", "windows"]) for (const env of [undefined, "1"]) expect(socketDiskWanted({ os, env, unitTest: false })).toBe(false);
+  });
+});
+
+describe("a bot's conversation settings (its outside-the-sandbox card is on)", () => {
+  test("the answer, with or without a disk, never carries allowUnsandboxedCommands or excludedCommands (the runtime refuses an answer that does), and keeps the rest", async () => {
+    const conv = () => ({ enabled: true, allowUnsandboxedCommands: true, excludedCommands: ["docker"], filesystem: { allowWrite: ["/work"] } }) as never;
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    const hook = socketDiskCommandSandbox({ disks: d, home })({ id: "s", scratch: "/s", bot: "luna" }, conv)!;
+    const f = hook.sandboxFor as unknown as () => Promise<Record<string, unknown>>;
+    ops.attachHangs = true;
+    expect(await f()).toEqual({ enabled: true, filesystem: { allowWrite: ["/work"] } }); // no disk yet
+    const h2 = tmpHome(); const ops2 = new FakeOps(); const d2 = make(h2, ops2);
+    const hook2 = socketDiskCommandSandbox({ disks: d2, home: h2 })({ id: "s", scratch: "/s", bot: "luna" }, conv)!;
+    for (let i = 0; i < 50 && d2.rootOf("luna") === undefined; i++) await new Promise((r) => setTimeout(r, 4));
+    const got = await (hook2.sandboxFor as unknown as () => Promise<Record<string, unknown>>)();
+    expect("allowUnsandboxedCommands" in got).toBe(false);
+    expect("excludedCommands" in got).toBe(false);
+    expect(got.unixSocketRoots).toEqual([join(h2, "sockets", "luna")]);
+    expect(got.enabled).toBe(true);
   });
 });

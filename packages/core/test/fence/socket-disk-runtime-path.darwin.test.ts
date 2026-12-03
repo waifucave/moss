@@ -42,4 +42,17 @@ describe.if(process.platform === "darwin" && process.env.CI === "true")("the run
     expect(r.result).toContain("sandbox.unixSocketRoots:");
     expect(r.result).toContain("lies on the same disk as a socket folder"); // the runtime's own device check (`checkSocketRootDevices`) ran
   }, 90_000);
+
+  test("a bot's conversation (allowUnsandboxedCommands on in its session) with the socket disk's hook and no disk yet: the command runs, sandboxed, as with the feature off", async () => {
+    const { socketDiskCommandSandbox } = await import("../../src/fence/socket-disk/hook");
+    const { SocketDisks } = await import("../../src/fence/socket-disk/disks");
+    const cwd = temp();
+    const noDisks = new SocketDisks({ home: temp(), ops: { guiSession: async () => false, create: async () => undefined, attach: async () => undefined, detach: async () => undefined, attached: async () => [] } });
+    const conv = () => ({ enabled: true, allowUnsandboxedCommands: true, filesystem: { allowWrite: [cwd] } }) as never;
+    const hook = socketDiskCommandSandbox({ disks: noDisks, home: temp() })({ id: "s", scratch: cwd, bot: "luna" }, conv)!;
+    const r = await bashThroughRuntime({ cwd, sandbox: conv(), sandboxFor: hook.sandboxFor as never, sandboxForEnded: hook.ended as never, command: "echo ran-in-the-conversation" });
+    expect(r.isError, r.result).toBe(false);
+    expect(r.result).toContain("ran-in-the-conversation");
+    expect(r.result).toContain("[sandbox: sandboxed");
+  }, 90_000);
 });
