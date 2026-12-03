@@ -311,10 +311,19 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     for (const withRule of [false, true]) {
       shared = withRule ? sharedOf("Read(~/bk-lit)") : undefined;
       const started = await botPs.run({ command: "Start-Sleep -Seconds 60; 'a-done'", run_in_background: true });
+      // What the engine logs while B's command is asked for: its own timing line (the pool lease it waited for) and, if its grants collide with A's running command, the pair.
+      const logged: string[] = [];
+      const original = console.error;
+      console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ")); original(...a); };
       const t0 = Date.now();
-      const b = await botB.run({ command: "echo b-ran" });
+      let b: Awaited<ReturnType<typeof botB.run>>;
+      try { b = await botB.run({ command: "echo b-ran" }); } finally { console.error = original; }
       const waited = Math.round((Date.now() - t0) / 1000);
-      say(`two bots, ${withRule ? "with" : "without"} a read rule: bot A's background command, then bot B's short command`, b.text.includes("b-ran") ? `B ran after ${waited} s` : `B NOT run after ${waited} s`, `${flat(started.text).slice(0, 60)} | ${flat(b.text)}`);
+      const lease = /lease (\d+) ms/.exec(logged.filter((l) => /^\[win-fence\] moss-sb-[^:]+: .*lease \d+ ms/.test(l)).pop() ?? "");
+      const pair = logged.find((l) => l.includes("waits for another caller's command"));
+      say(`two bots, ${withRule ? "with" : "without"} a read rule: bot A's background command, then bot B's short command`,
+        b.text.includes("b-ran") ? `B ran after ${waited} s: ${lease === null ? "pool lease not read" : `${Math.round(Number(lease[1]) / 1000)} s of it waiting for a pool account (the reset task)`}; grants conflict with A: ${pair === undefined ? "none" : pair.replace(/^\[win-fence\] /, "")}` : `B NOT run after ${waited} s`,
+        `${flat(started.text).slice(0, 60)} | ${flat(b.text)}`);
       // Not asserted: this row exists to say exactly what collides.
       expect(typeof b.text).toBe("string");
       await Bun.sleep(65_000); // A's command ends before the next pass
