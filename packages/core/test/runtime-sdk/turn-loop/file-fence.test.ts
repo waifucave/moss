@@ -10,6 +10,7 @@ import { MossFence } from "../../../src/fence/fence";
 import { botPaths } from "../../../src/bots/paths";
 import { botFileFence } from "../../../src/runtime-sdk/turn-loop/driver";
 import * as fenceContract from "../../../src/contracts/fence";
+import { NETWORK_DRIVE_SAID } from "../../../src/agents/memory";
 import { BOT_KEY_PATHS, fenceSearchOutput, fileToolFenceRefusal } from "../../../src/runtime-sdk/turn-loop/file-fence";
 import type { BotSessionContext } from "../../../src/bots/service";
 
@@ -173,5 +174,18 @@ describe("a search's hits through a link out of the bot's folders are dropped (f
     const fence = { check: (op: { path: string }) => ({ allowed: !op.path.includes("notes") }) as never, home };
     expect(fenceSearchOutput("Glob", join(scratch, "notes.txt"), fence, scratch)).toBe("");
     expect(fenceSearchOutput("Read", "SECRET", fence, scratch)).toBeUndefined();
+  });
+
+  test("a path on a network drive (a share, \\\\?\\UNC\\) is refused on Windows with one sentence that says so; a device path keeps its own", () => {
+    const { home, paths } = setup();
+    const fence = { check: () => ({ allowed: true }) as never, home, os: "windows" as const };
+    for (const file of ["\\\\server\\share\\x.txt", "\\\\?\\UNC\\server\\share\\x.txt"]) {
+      for (const [tool, input] of [["Write", { file_path: file, content: "x" }], ["Edit", { file_path: file, old_string: "a", new_string: "b" }], ["Read", { file_path: file }]] as const) {
+        const said = fileToolFenceRefusal(tool, input, fence, paths.scratch);
+        expect(said, `${tool} ${file}`).toContain(NETWORK_DRIVE_SAID);
+        expect(said).not.toContain("device path");
+      }
+    }
+    expect(fileToolFenceRefusal("Write", { file_path: "\\\\?\\Volume{00000000-0000-0000-0000-000000000000}\\x.txt", content: "x" }, fence, paths.scratch)).toContain("is a device path");
   });
 });
