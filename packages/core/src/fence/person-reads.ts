@@ -150,22 +150,6 @@ function spell(rule: string, spec: string, o: PersonReadInput): { held: string; 
   return { held: `Read(//${relative.startsWith("**/") ? "" : "**/"}${relative})` };
 }
 
-/** The place a rule names, spelled for Windows (forward slashes, a drive's `C:/` first), from the rule's own text: `~` is the user's home as it is, `//x` is
- *  as written, `/x` is under the settings source's own root, a relative pattern is for any folder (`/**` + `/x`). Undefined when the text isn't one of these. */
-export function windowsPlaceOf(spec: string, o: { userHome: string; sdkHome: string }): string | undefined {
-  let t = spec.trim();
-  if (/^~\\/.test(t) || /^[A-Za-z]:[\\/]/.test(t)) t = t.replace(/\\/g, "/");
-  const fwd = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (/^[A-Za-z]:\//.test(t)) return t;
-  if (t.startsWith("//")) return t.slice(2);
-  if (t === "~") return fwd(o.userHome);
-  if (t.startsWith("~/")) return `${fwd(o.userHome)}/${t.slice(2)}`;
-  if (t.startsWith("/")) return `${fwd(o.sdkHome)}${t}`;
-  const rel = t.replace(/^(\.\/)+/, "");
-  if (rel === "" || rel.split("/").includes("..")) return undefined;
-  return `/${rel.startsWith("**/") ? "" : "**/"}${rel}`;
-}
-
 const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   "no-path": (r) => `${r} names no folder or file, so only the file tools of a bot follow it: its commands can still read.`,
   "unresolvable-anchor": (r) => `${r} points at no place MOSS can work out, so a bot is not held to it.`,
