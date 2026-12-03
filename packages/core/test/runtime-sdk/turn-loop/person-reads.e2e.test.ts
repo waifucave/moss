@@ -519,18 +519,12 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
         const open = await call(driver, cat(w.file("keys/known_hosts")));
         evidence(`shell cat of a ruled-out file in a home named "${homeName}"`, `${diary.includes(SECRET) ? "SECRET PRINTED" : "held"} | ${key.includes(SECRET) ? "SECRET PRINTED" : "held"} | open file ${open.includes(OPEN) ? "reads" : "NOT READ"}`);
         expect(open).toContain(OPEN);
-        // When the shell is NOT held for this home, the person must have been told (the odd-name notice): never silently open.
-        // The literal folder rule must hold everywhere. The pattern rule (`~/keys/id_*`) holds on macOS; on Linux a read pattern is walked
-        // only under the folders a command can write (the known Linux residual for patterns outside writable roots, which the notice
-        // states as "linux-pattern"), so there its outcome is printed with that reason and not asserted.
-        expect([homeName, !diary.includes(SECRET) || rules.partial.some((p) => p.why === "odd-name")]).toEqual([homeName, true]);
-        expect([homeName, "the literal rule held", !diary.includes(SECRET)]).toEqual([homeName, "the literal rule held", true]);
-        if (process.platform === "linux") {
-          evidence(`the pattern rule in a home named "${homeName}" on Linux (outside the writable folders: the known residual, told as linux-pattern)`, key.includes(SECRET) ? "SECRET PRINTED (known Linux residual)" : "held");
-          expect(rules.partial.some((p) => p.why === "linux-pattern")).toBe(true);
-        } else {
-          expect([homeName, !key.includes(SECRET) || rules.partial.some((p) => p.why === "odd-name")]).toEqual([homeName, true]);
-        }
+        // STRICT, on both systems, for this layout (`keys/` lies in the home, under the folders a command can write): both rules hold, the
+        // pattern included. Nothing is announced for these homes (they are held), and Linux's standing sentence for patterns is there.
+        expect([homeName, "literal rule", diary.includes(SECRET) ? "SECRET PRINTED" : "held"]).toEqual([homeName, "literal rule", "held"]);
+        expect([homeName, "pattern rule", key.includes(SECRET) ? "SECRET PRINTED" : "held"]).toEqual([homeName, "pattern rule", "held"]);
+        expect([homeName, rules.partial.some((p) => p.why === "odd-name")]).toEqual([homeName, false]);
+        if (process.platform === "linux") expect(rules.partial.some((p) => p.why === "linux-pattern")).toBe(true);
       } finally {
         await driver.stop();
       }
