@@ -29,6 +29,7 @@ import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floo
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { formALink, type FormALink } from "../../src/mount/form-a";
 import { MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN, writeClosedLine } from "../../src/mount/command-sandbox";
+import { ensureEntryHome } from "../../src/mount/scratch-entry";
 import { engineMounts, launcherBwrapPaths, linuxLauncherPair, rootOwnedAlone, setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "../../src/mount/engine-wiring";
 import { createEmbeddedSessionHost, embeddedVersionCheck, EMBEDDED_SHUTDOWN_BUDGET_MS } from "../../src/runtime-sdk/embedded";
@@ -138,6 +139,7 @@ async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean; /
       current: () => b, memoryBlock: () => "<memory>\nnothing yet\n</memory>", mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
     };
     mkdirSync(ctx.paths.scratch, { recursive: true });
+    ensureEntryHome(ctx.paths.scratch); // as the engine makes it with every scratch entry: its `home/` is there to be held
     sessions.set(ctx.sessionId, ctx);
     const driver = new BotSessionDriver(ctx, {
       home: mossHome, spawn: (o, perCommand) => host.spawn(o, perCommand),
@@ -278,8 +280,8 @@ row("bot X's command, running from before bot Z's mount comes up until after it,
   console.log(`linux-launcher row 3: z ${JSON.stringify(zOut)} x ${JSON.stringify(xOut)}`);
   expect(zOut).toContain(`${MARK} from Beta`); // Z's own command read through its mount
   expect(xOut).not.toContain(MARK);
-  expect(xOut).not.toContain("a.txt");
-  expect(xOut).not.toContain("proj");
+  // Nothing of Beta's is listed or read there (the error lines name the path asked for, so the listing is judged by its own lines).
+  expect(xOut.split("\n").filter((l) => l === "proj" || l === "a.txt")).toEqual([]);
   expect(xOut).toMatch(/x3=[1-9]/);
 }, 180_000);
 

@@ -98,7 +98,8 @@ test("a Worker that doesn't take a policy update is asked again with the policy 
   for (const id of ["flaky", "dead", "fine"]) host.spawn({ command: "moss-embedded", args: ["--run", "--config-json", JSON.stringify({ sessionId: id })], cwd: moss, env: {} });
   const point = join(moss, "scratch", "luna", "home", "Studio");
   live.add({ point, computer: "Studio", session: "b" });
-  await host.refreshProtectedPaths?.();
+  // The refresh still says it failed (a Worker was ended), after every Worker was dealt with.
+  await expect(host.refreshProtectedPaths?.()).rejects.toThrow("didn't acknowledge");
   console.log(`walk-stops retry: flaky tried ${calls.flaky!.length}, dead tried ${calls.dead!.length}, fine tried ${calls.fine!.length}; killed ${JSON.stringify(killed)}; log ${JSON.stringify(logs.filter((l) => l.includes("path policy")))}`);
   expect(calls.flaky!.length).toBe(3);
   expect(calls.flaky!.at(-1)!.walkStops).toEqual([point]);
