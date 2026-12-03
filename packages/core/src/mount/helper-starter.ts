@@ -26,10 +26,11 @@
 // uses the same).
 import { spawn as nodeSpawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import { openChannel } from "./channel";
 import { MountLink, type MountRequests } from "./link";
-import { isMossNfs, mountTable, type MountEntry } from "./macos-mounts";
+import { isMossNfs, mountTable, volumeOf, type MountEntry } from "./macos-mounts";
 import type { MountHandle, MountStarter } from "./manager";
 
 /** What the helper's `--unmount` mode said: 0 gone, 3 nothing of ours there, 125 (or anything else) refused with its
@@ -114,6 +115,29 @@ export interface HelperStarterOptions {
   table?: () => MountEntry[] | undefined;
   /** Runs one forced unmount (default: the helper's `--unmount` mode, `runUnmount`). */
   unmount?: (o: UnmountOrder) => Promise<UnmountOutcome>;
+  /** Told to the PERSON (the engine's notices), once per point: a forced unmount that was refused or timed out leaves
+   *  the kernel mount there, pointing at a loopback port nobody holds now. */
+  tellPerson?: (text: string) => void;
+}
+
+/** Why `point` can't be mounted on now (macOS, the review's item 4), or undefined: the volume covering it (the longest
+ *  mount-table entry above it) must be the one covering MOSS's home (its `run/` folder, as it resolves) and APFS or Mac
+ *  OS Extended. A table that can't be read leaves it to the engine's own guard (which refuses then). */
+export function pointVolumeProblem(point: string, runDir: string, table: () => MountEntry[] | undefined): string | undefined {
+  const t = table();
+  if (t === undefined) return undefined;
+  let home = runDir;
+  try { home = realpathSync(runDir); } catch { /* as given */ }
+  const at = volumeOf(point, () => t), mine = volumeOf(home, () => t);
+  const shown = `home/${point.split("/").pop() ?? ""} in your scratch folder`;
+  if (at?.on !== mine?.on) return `${shown} is on another volume (${at?.on ?? "unknown"}) than MOSS's home folder; remove what is attached there and the live folder comes back`;
+  if (at !== undefined && at.fstype !== "apfs" && at.fstype !== "hfs") return `${shown} is on a ${at.fstype} volume, which can't keep live folders apart`;
+  return undefined;
+}
+
+/** What the person is told when a live folder couldn't be taken down (`forceDown`). */
+export function stuckMountLine(computer: string, point: string): string {
+  return `MOSS couldn't take down the live folder for ${computer} (${point}). Nothing serves it now, but it stays attached until this Mac restarts: restart this Mac to remove it.`;
 }
 
 const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find((l) => l !== "")?.slice(0, 200);
@@ -122,6 +146,8 @@ const named = (point: string) => `home/${point.split("/").pop() ?? ""} in your s
 export class HelperStarter implements MountStarter {
   /** The helper mounts by handle: `--expect` names the three folders it must find (lane FS; the review's condition 1). */
   readonly byHandle = true;
+  /** Points whose stuck mount the person was told of (`stuckMountLine`). */
+  readonly #toldStuck = new Set<string>();
   constructor(private readonly o: HelperStarterOptions) {}
 
   #table(): MountEntry[] | undefined {
@@ -154,6 +180,11 @@ export class HelperStarter implements MountStarter {
   async start(s: { computer: string; point: string; expect: string; sessions: readonly string[] }): Promise<MountHandle> {
     const helper = this.o.helperPath();
     if (helper === undefined) throw new Error("no mount helper for this computer");
+    // The point must be on the volume MOSS's home is on (checked at engine start for the home), now, for this mount: a
+    // volume attached inside a scratch folder (at the scratch folder, its `home/` or the point) would carry the point
+    // off the volume whose identities and permissions the rest of the checks rely on.
+    const vol = pointVolumeProblem(s.point, this.o.runDir, () => this.#table());
+    if (vol !== undefined) throw new Error(vol);
     const mountId = `m_${randomBytes(12).toString("base64url")}`; // 96 bits: unguessable, and short enough for a socket path
     const token = randomBytes(32).toString("hex");
     let child: SpawnedHelper | undefined;
@@ -201,6 +232,12 @@ export class HelperStarter implements MountStarter {
         if (e === undefined || e.fsid === undefined) return;
         const r = await this.#unmount({ point: s.point, expect: above, fsid: e.fsid, from: e.from }).catch((err: unknown) => ({ refused: err instanceof Error ? err.message : String(err) }));
         this.o.log?.(`mount: ${s.computer} at ${s.point} taken down (${why}): ${typeof r === "string" ? r : `refused: ${r.refused}`}`);
+        // Refused or timed out: the kernel mount stays, at a port nobody holds (any local process outside a sandbox
+        // could take it). The person is told, once for this point, with the one thing that removes it.
+        if (typeof r !== "string" && !this.#toldStuck.has(s.point)) {
+          this.#toldStuck.add(s.point);
+          try { this.o.tellPerson?.(stuckMountLine(s.computer, s.point)); } catch { /* told in the log */ }
+        }
       })();
       return forcing;
     };
@@ -243,6 +280,7 @@ export class HelperStarter implements MountStarter {
     return {
       mountId, gone,
       alive: () => c.running() && linkOpen,
+      invalidate: () => { link?.notify("mount.invalidate", { paths: [], all: true }); },
       end: async (reason: string) => {
         ending = true;
         // `mount.end`, the link kept open while the helper unmounts (it may still ask), then closed.

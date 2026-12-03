@@ -46,12 +46,14 @@ describe("spelled absolute, never against the bot's scratch folder", () => {
     expect(r.patterns).toContain("/**/*.pem");
   });
 
-  test("a user's home with a bracket or a space is escaped in the rule, and said as not held for commands", () => {
-    const r = personReadRules({ user: ["Read(~/.ssh/**)"], userHome: "/Users/pat [work]", sdkHome: "/Users/pat [work]/.moss/sdk", os: "macos" });
-    expect(r.held[0]!.held).toBe("Read(//Users/pat \\\\[work\\\\]/.ssh/**)");
-    // The runtime's mapping keeps the escape, which the shell's sandbox reads as a letter: said as held in part.
-    expect(r.held[0]!.path).toContain("\\");
-    expect(r.partial.map((p) => p.why)).toEqual(["odd-name"]);
+  test("a user's home with a bracket, a space, a paren, ^ or $: the rule handed to the runtime is escaped, and the place held is the home as it is (no odd-name notice: it is held)", () => {
+    const r = personReadRules({ user: ["Read(~/.ssh/**)", "Read(~/keys/id_*)"], userHome: "/Users/pat [work] (x)", sdkHome: "/Users/pat [work] (x)/.moss/sdk", os: "macos" });
+    expect(r.held[0]!.held).toContain("\\");
+    // The literal place is the plain path; a pattern's prefix is in the sandbox's own glob dialect.
+    expect(r.held[0]!.path).toBe("/Users/pat [work] (x)/.ssh");
+    expect(r.held[1]!.path).toBe("/Users/pat [[]work] (x)/keys/id_*");
+    expect(r.partial.map((p) => p.why)).toEqual([]);
+    expect(r.unmapped).toEqual([]);
   });
 
   test("a relative pattern that climbs names no place: said, not held", () => {
@@ -123,7 +125,7 @@ describe("the forms that name nothing, and the Windows commands", () => {
   test("on Windows the engine says once that the rules hold for the file tools and not yet for commands; nowhere else", () => {
     const w = rules(["Read(~/a/**)", "Read(~/b/**)"], { os: "windows" });
     expect(w.partial.filter((p) => p.why === "windows-commands")).toHaveLength(1);
-    expect(w.partial.find((p) => p.why === "windows-commands")!.say).toBe("On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one), and a background agent's search from above a ruled-out place is checked by the agent runtime alone.");
+    expect(w.partial.find((p) => p.why === "windows-commands")!.say).toBe("On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one).");
     expect(w.partial.map((p) => p.why).sort()).toEqual(["plugins-unfenced", "windows-commands"]);
     expect(rules(["Read(~/a/**)"], { os: "macos" }).partial.some((p) => p.why === "windows-commands")).toBe(false);
     expect(rules([], { os: "windows" }).partial).toEqual([]);
@@ -224,5 +226,18 @@ describe("Windows spellings", () => {
     expect(r.held[0]!.held.startsWith("Read(//C:")).toBe(true);
     expect(r.held[0]!.held).toContain("/notes/**");
     expect(r.held[1]!.held).toBe("Read(//C:/Users/pat/keys/id_*)");
+  });
+});
+
+describe("a home the runtime cannot map back to the real folder is SAID, never silently left open", () => {
+  test("a backslash or a trailing space in the home has no spelling the runtime maps right: the odd-name sentence is given; an ordinary odd name is held and not said", () => {
+    for (const home of ["/Users/Jo\\x", "/Users/pat "]) {
+      const r = personReadRules({ user: ["Read(~/notes/**)"], userHome: home, sdkHome: `${home}/.moss/sdk`, os: "macos" });
+      expect([home, r.partial.map((p) => p.why)]).toEqual([home, ["odd-name"]]);
+    }
+    for (const home of ["/Users/Jo (Work)", "/Users/Jo [x]", "/Users/Jo ^ $ x", "/Users/Jo + | x"]) {
+      const r = personReadRules({ user: ["Read(~/notes/**)", "Read(~/keys/id_*)"], userHome: home, sdkHome: `${home}/.moss/sdk`, os: "macos" });
+      expect([home, r.partial.map((p) => p.why)]).toEqual([home, []]);
+    }
   });
 });

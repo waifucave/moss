@@ -3,11 +3,13 @@
 // file that carries keys is refused on top (`botReadDenied`). Every path is judged as it really is: a link from a bot's
 // folder is judged where it points, and a pattern's `..` like a path's. The bot's Bash meets the same fence through its
 // sandbox (lane C's `sandboxSettingsOf`).
+import { lstatSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, type FenceOp, type FenceVerdict } from "../../contracts/fence";
 import { grantedForms, homeReach, realPathOf, uncPath, windowsPathRefused } from "../../agents/memory";
 import { SECRET_FILE_SEGMENTS } from "../../secrets/secret-files";
+import { pathKey } from "../../fence/fold";
 import { CONFIG_COPY_FILES } from "./home-deny";
 import { RESUME_STAGING_PREFIX } from "../host/vendor-paths";
 import { placesOf, secretPlaceOf, secretPlacesUnder, secretReadRefusal, SKIPPED_NOTE, type SecretReadOptions } from "../../fence/secret-reads";
@@ -133,11 +135,104 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
         : `${name} was not run: ${raw} is a device path; use the drive-letter form of the path.`;
     }
     const path = opened(raw, cwd);
+    // Condition 26: another scratch's `home/` (another bot's live folders), judged LIVE here by its place, whatever
+    // the session's drawn read denies list (a scratch made after the draw is in none of them).
+    const live = otherScratchHomeRefusal(name, raw, path, fence, cwd, tool.search);
+    if (live !== undefined) return live;
+    // The engine is the only maker of a scratch folder: a write that would make a new one is refused.
+    if (tool.op === "write") {
+      const fresh = newScratchEntryRefusal(name, raw, path, fence, cwd);
+      if (fresh !== undefined) return fresh;
+    }
+    // A session without a bot keeps its work in `scratch/_/<id>`, and only that session writes it.
+    if (tool.op === "write") {
+      const botless = botlessScratchWriteRefusal(name, raw, path, fence, cwd);
+      if (botless !== undefined) return botless;
+    }
     const verdict = fence.check({ op: tool.op, path });
     if (verdict.allowed && tool.op === "read" && botReadDenied(fence.home, path, cwd)) return `${name} was not run: ${raw} holds secrets or keys, which bots never read.`;
     const cls = secrets === undefined ? undefined : secretPlaceOf(raw, secrets, places);
     if (cls !== undefined) return secretReadRefusal(name, raw, cls);
     if (!verdict.allowed) return `${name} was not run: ${raw} is in MOSS's folder, outside what this session may ${tool.op === "read" ? "read" : "write"}.`;
+  }
+  return undefined;
+}
+
+/** CONDITION 26, the file tools' half: a call into ANOTHER scratch folder's `home/` (`<MOSS home>/scratch/<x>/home`,
+ *  `scratch/_/<x>/home`: another bot's or another session's live folders) is refused by a live check of the place, as
+ *  written and as it resolves (a link in the session's own folder pointing there counts as there). A search is refused
+ *  too when its base HOLDS another scratch's `home/` inside the MOSS home (the MOSS home, its scratch folder, the
+ *  botless folder, a scratch folder not the session's own), since it would walk in: search a narrower folder. A search
+ *  from above the MOSS home runs (the person's own searches; see below). The session's own `home/` stays open.
+ *  BEST EFFORT, a backstop only: this check runs in the engine, while the tool's open and walk run in the runtime's
+ *  Worker, which resolves the path again, so a background command could swap a link between the two. What holds on
+ *  macOS is the drawn denies plus the runtime's pattern form for scratch folders made later; on Linux a mount lives
+ *  only in its own command's namespace, so there is nothing live for a file tool to reach. */
+export function otherScratchHomeRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string, search: boolean): string | undefined {
+  const os = fence.os ?? hostOs();
+  if (os === "windows") return undefined; // Windows' boundary is the volume's DACL
+  const key = (p: string) => pathKey(p, os);
+  const written = join(fence.home, "scratch");
+  // The scratch folder and the session's own, each as written and as it resolves (a temp folder behind a link).
+  const roots = [...new Set([key(written), key(realPathOf(written, ownScratch))])];
+  const owns = new Set([key(ownScratch), key(realPathOf(ownScratch, ownScratch))]);
+  const refusal = `${name} was not run: ${raw} is in another scratch folder's home/, the live folders of another bot or session, which this session never reads.`;
+  for (const p of new Set([key(path), key(realPathOf(path, ownScratch))])) {
+    for (const root of roots) {
+      // A search from the MOSS home or its scratch folder walks into every scratch. One from above the MOSS home (the
+      // person's home) runs: its walk meets the drawn denies, and the MOSS home is a hidden folder a search skips by
+      // default; a scratch made after the draw is the named window there.
+      if (search && (root === p || p === root.slice(0, -"/scratch".length))) return `${name} was not run: searching ${raw} would walk into other scratch folders' home/ (other bots' live folders); search a narrower folder.`;
+      if (!p.startsWith(`${root}/`)) continue;
+      const s = p.slice(root.length + 1).split("/");
+      // The scratch folder this path is in (`<x>` or `_/<x>`), and what follows it.
+      const botless = s[0] === "_";
+      if (botless && s.length === 1) { if (search) return refusal; continue; }
+      const folder = botless ? `${root}/_/${s[1]}` : `${root}/${s[0]}`;
+      if (owns.has(folder)) continue;
+      const rest = s.slice(botless ? 2 : 1);
+      if (rest.length === 0 ? search : rest[0] === "home") return refusal;
+    }
+  }
+  return undefined;
+}
+
+/** A write through a file tool into `scratch/_/…` (a session without a bot's scratch folder: MOSS Code's sockets and working files) that is
+ *  not the session's own: refused with a plain sentence. Only that session writes there; reads are not touched. Judged as written and as it
+ *  resolves (a link in the session's own folder pointing there counts as there). Windows' boundary is the volume's DACL. */
+export function botlessScratchWriteRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string): string | undefined {
+  const os = fence.os ?? hostOs();
+  if (os === "windows") return undefined;
+  const key = (p: string) => pathKey(p, os);
+  const roots = [...new Set([key(join(fence.home, "scratch", "_")), key(realPathOf(join(fence.home, "scratch", "_"), ownScratch))])];
+  const owns = [key(ownScratch), key(realPathOf(ownScratch, ownScratch))];
+  for (const p of new Set([key(path), key(realPathOf(path, ownScratch))])) {
+    for (const root of roots) {
+      if (p !== root && !p.startsWith(`${root}/`)) continue;
+      if (owns.some((o) => p === o || p.startsWith(`${o}/`))) continue;
+      return `${name} was not run: ${raw} is in a session's scratch folder (scratch/_/…), which only that session writes; write in your own scratch folder instead.`;
+    }
+  }
+  return undefined;
+}
+
+/** A write through a file tool that would make a NEW top-level folder in `scratch/` or `scratch/_/` (`scratch/<x>/…` with no
+ *  `scratch/<x>`, `scratch/_/<y>/…` with no `scratch/_/<y>`): refused. Only the engine makes the entries (a bot's with its
+ *  record, a session's with the session), each with the `home/` the live folders go in; a folder a bot made there is in no
+ *  record and gets no deny and no mount, and could hold the name a later bot or session is given. The session's own folder is
+ *  never refused. Judged as written and as it resolves. */
+export function newScratchEntryRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string): string | undefined {
+  const os = fence.os ?? hostOs();
+  if (os === "windows") return undefined;
+  const root = join(fence.home, "scratch");
+  const owns = [ownScratch, realPathOf(ownScratch, ownScratch)];
+  const there = (p: string) => { try { lstatSync(p); return true; } catch { return false; } };
+  for (const p of new Set([path, realPathOf(path, ownScratch)])) {
+    if (!p.startsWith(`${root}/`)) continue;
+    if (owns.some((o) => p === o || p.startsWith(`${o}/`))) continue;
+    const s = p.slice(root.length + 1).split("/");
+    const entry = s[0] === "_" ? (s.length >= 2 ? join(root, "_", s[1]!) : undefined) : join(root, s[0]!);
+    if (entry !== undefined && !there(entry)) return `${name} was not run: ${raw} would make a new folder in scratch/. Only MOSS makes those (a bot's, or a session's); write inside one that is there.`;
   }
   return undefined;
 }

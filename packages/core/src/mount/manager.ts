@@ -32,11 +32,13 @@
 // own files makes the place unavailable, with the folder to move or empty named. The engine never deletes, empties or
 // moves anything there. What the kernel then mounts on is the helper's (lane FS: no link followed at the last
 // component, and `verify` below reads back where it landed before the place counts as live).
-import { lstatSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { pathKey } from "../fence/fold";
 import type { LiveMounts } from "../fence/live-mounts";
+import type { MountInvalidators } from "./invalidators";
+import { validWalkStop } from "../runtime-sdk/embedded-path-protection";
 
 /** How this computer can have a live folder now, or why it can't. Read at each use (a helper installed later counts). */
 export type MountSupport = { scope: "session" | "command" } | { none: string };
@@ -52,6 +54,8 @@ export interface MountHandle {
   /** The helper still runs AND its link is open (condition 13: a session mount counts as live before a command only
    *  with both, and the mount table's check). Absent: not known, so not asked. */
   alive?(): boolean;
+  /** Tells the helper to drop everything it kept of the other computer's files (`mount.invalidate`, all). */
+  invalidate?(): void;
 }
 
 /** Starts a session-scoped mount at `point` (Form B: the listening channel; slice 2). Throws with a plain reason when
@@ -100,6 +104,8 @@ export interface MountManagerOptions {
   /** The other paired computers (never this one), read at each use. */
   others: () => readonly OtherComputer[];
   live: LiveMounts;
+  /** Each live session mount's way to be told to drop what its helper kept (a read rule changed on the other computer). */
+  invalidators?: MountInvalidators;
   /** For "session" scope. Without one, a "session" scope has no live folder. */
   starter?: MountStarter;
   /** Whether every caller's profile denies writes to each scratch's `home/` now (`fence/sandbox-settings.ts`'s
@@ -120,6 +126,8 @@ export interface MountManagerOptions {
    *  `mount.mounted` on the link instead: the engine can't see into the command's namespace.) */
   verify?: (point: string, handle: MountHandle) => boolean;
   fs?: PointFs;
+  /** Tests (Linux): runs after `home` is opened and before the point is made in it (a swap of `home` in that window). */
+  afterHomeOpened?: () => void;
   /** The person's uid (POSIX), which `home` and the point must be owned by; undefined on Windows. */
   uid?: number;
   log?: (line: string) => void;
@@ -141,6 +149,8 @@ interface Entry {
   retry?: boolean;
   /** The three folders' identities as last checked (`MountStarter.start`'s `expect`; a command's launcher's). */
   expect?: string;
+  /** Takes the mount off the invalidators' list (its end). */
+  unregister?: () => void;
 }
 
 interface Place {
@@ -377,6 +387,14 @@ export class MountManager implements SessionMounts {
     return this.detach(session);
   }
 
+  /** A line for `session`'s bot after its next command (the per-command sandbox's word on a live folder's writes):
+   *  said once by `notes`, beside the place's other lines. The caller words it and says it once. */
+  tell(session: string, line: string): void {
+    const lines = this.#pending.get(session) ?? [];
+    if (lines.length < 16) lines.push(line);
+    this.#pending.set(session, lines);
+  }
+
   /** "command" scope: a command's launcher for `computer` exited before its ready byte (nothing of the command ran). */
   commandFailed(session: string, computer: string, reason: string): void {
     const place = this.#placeOf(session);
@@ -428,6 +446,12 @@ export class MountManager implements SessionMounts {
   state(session: string): Map<string, PlaceState> {
     const place = this.#placeOf(session);
     return new Map([...(place?.computers ?? new Map<string, Entry>())].map(([c, e]) => [c, e.state]));
+  }
+
+  /** The sessions sharing `session`'s scratch folder (its bot's conversation and side threads), earliest first; none
+   *  when it isn't attached. A bot's grants and its mounts are per bot: a change rides the narrowest live grant of any. */
+  sessionsOf(session: string): string[] {
+    return [...(this.#placeOf(session)?.sessions ?? [])];
   }
 
   /** The sessions using `point`'s place, earliest first (a read is stamped as the first). */
@@ -501,27 +525,36 @@ export class MountManager implements SessionMounts {
       return;
     }
     if (made.expect === undefined) { entry.state = { kind: "unavailable", why: "the live folder's place couldn't be read" }; return; }
+    // Listed BEFORE the mount is made (the agent runtime's walk stops name it from here, so no session's walk or hold can meet the mount
+    // before it is named), and taken off again on every way the start can fail; a point is listed only for the entry that made it.
+    const listed = { point, computer, session: [...place.sessions][0] ?? "" };
+    this.#o.live.add(listed);
+    const unlist = () => { if ((place.computers.get(computer) ?? entry) === entry) this.#o.live.remove(point); };
     let handle: MountHandle;
     try {
       handle = await this.#o.starter!.start({ computer, point, expect: made.expect, sessions: [...place.sessions] });
     } catch (err) {
+      unlist();
       entry.state = { kind: "unavailable", why: err instanceof Error && err.message !== "" ? err.message.slice(0, 300) : "the mount helper could not start" };
       return;
     }
     // Detached or ended while it started: the new mount goes at once.
     if (place.computers.get(computer) !== entry || !this.#places.has(pathKey(place.scratch, this.#o.os)) || entry.state.kind !== "starting") {
       await handle.end("ended while it started").catch(() => {});
+      unlist();
       return;
     }
     if (this.#o.verify !== undefined && !this.#o.verify(point, handle)) {
       await handle.end("it didn't land at its folder").catch(() => {});
+      unlist();
       entry.state = { kind: "unavailable", why: "the mount didn't land at its folder" };
       return;
     }
     entry.handle = handle;
+    if (this.#o.invalidators !== undefined && handle.invalidate !== undefined) entry.unregister = this.#o.invalidators.add(computer, () => handle.invalidate!());
     entry.state = { kind: "live", point };
-    this.#o.live.add({ point, computer, session: [...place.sessions][0] ?? "" });
     void handle.gone.then((why) => {
+      entry.unregister?.();
       if (entry.state.kind !== "live" || place.computers.get(computer) !== entry) return;
       this.#o.live.remove(point);
       entry.handle = undefined;
@@ -542,6 +575,7 @@ export class MountManager implements SessionMounts {
     if (e.state.kind !== "live") { place.computers.delete(computer); return; }
     const point = e.state.point;
     const handle = e.handle;
+    e.unregister?.();
     e.state = { kind: "ending", point };
     try {
       if (handle !== undefined) await handle.end(reason);
@@ -580,7 +614,67 @@ export class MountManager implements SessionMounts {
   /** `<scratch>/home/<computer>` made, or why it can't be. Never through a link, never over the bot's files. `make`:
    *  every part made where missing and checked, the point empty; `recheck`: the same, the point's contents not looked
    *  at; `above`: the point itself never touched (it is a live mount), only the folders above it. */
+  /** LINUX, with the real file system: the same walk as `#point`, but every folder is OPENED without following a link (`O_DIRECTORY|O_NOFOLLOW`)
+   *  and each next one is looked at and made THROUGH the handle of the one above (`/proc/self/fd/<fd>/<name>`: Node has no `mkdirat`), so a
+   *  link put in the way after an open is never followed and nothing is made at a place a bot steered the walk to. The identities are the
+   *  opened folders' own (`fstat`), and the point's path is read back from its handle (`/proc/self/fd/<fd>` names the folder opened). */
+  #pointByHandle(scratch: string, computer: string, mode: "make" | "recheck" | "above"): { point: string; expect?: string } | { why: string } {
+    const fds: number[] = [];
+    const open = (path: string): number => { const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW); fds.push(fd); return fd; };
+    const ids = (...stats: { dev: bigint; ino: bigint }[]) => stats.map((s) => `${s.dev}:${s.ino}`).join(",");
+    try {
+      let base: string;
+      try {
+        const st = lstatSync(scratch);
+        if (st.isSymbolicLink() || !st.isDirectory()) return { why: "the scratch folder isn't a plain folder" };
+        base = realpathSync.native(scratch);
+      } catch { return { why: "the scratch folder isn't there" }; }
+      const homeReal = join(base, "home"), pointReal = join(homeReal, computer);
+      if (!validWalkStop(pointReal)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the computer, or the folder it sits in, and the live folder comes back` };
+      const mine = this.#o.uid;
+      /** One folder below a handle: looked at and, if missing, made, through that handle; then opened and read back. */
+      const below = (under: number, name: string, shown: string): { fd: number } | { why: string } => {
+        const at = `/proc/self/fd/${under}/${name}`;
+        let st: ReturnType<typeof lstatSync> | undefined;
+        try { st = lstatSync(at); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") return { why: `${shown} can't be read` }; }
+        if (st === undefined) {
+          try { mkdirSync(at, { mode: 0o700 }); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") return { why: `${shown} couldn't be made` }; }
+          try { st = lstatSync(at); } catch { return { why: `${shown} couldn't be made` }; }
+        }
+        if (st.isSymbolicLink()) return { why: `${shown} is a link; remove it and the live folder comes back` };
+        if (!st.isDirectory()) return { why: `${shown} isn't a folder; move it away and the live folder comes back` };
+        if (mine !== undefined && st.uid !== mine) return { why: `${shown} isn't the person's own folder` };
+        try { return { fd: open(at) }; } catch { return { why: `${shown} can't be read` }; }
+      };
+      let scratchFd: number;
+      try { scratchFd = open(base); } catch { return { why: "the scratch folder isn't there" }; }
+      const scratchSt = fstatSync(scratchFd, { bigint: true });
+      const homeFd = below(scratchFd, "home", "home/ in your scratch folder");
+      if ("why" in homeFd) return homeFd;
+      const homeSt = fstatSync(homeFd.fd, { bigint: true });
+      if (mode === "above") return { point: pointReal, expect: ids(scratchSt, homeSt) };
+      this.#o.afterHomeOpened?.();
+      const shown = `home/${computer} in your scratch folder`;
+      const pointFd = below(homeFd.fd, computer, shown);
+      if ("why" in pointFd) return pointFd;
+      const pointSt = fstatSync(pointFd.fd, { bigint: true });
+      // The folder opened is where the walk meant it to be (a swap of an upper folder in between leaves it elsewhere): the kernel names it.
+      let where = "";
+      try { where = readlinkSync(`/proc/self/fd/${pointFd.fd}`); } catch { return { why: `${shown} can't be read` }; }
+      if (where !== pointReal) return { why: `${shown} isn't where it was made (the folders above it changed while it was looked at); the live folder comes back at the next command` };
+      if (mode === "make") {
+        let names: string[];
+        try { names = readdirSync(`/proc/self/fd/${pointFd.fd}`); } catch { return { why: `${shown} can't be read` }; }
+        if (names.length > 0) return { why: `${shown} holds files of yours from before, read-only to you now (no command or file tool of yours can change, move or remove them there); copy what you need out of it, then ask the person to move or empty that folder, and the live folder comes back. If you didn't put them there, another bot made this scratch folder before MOSS did (only MOSS makes them; one a bot made is in no record and is never mounted into until a person clears it).` };
+      }
+      return { point: pointReal, expect: ids(scratchSt, homeSt, pointSt) };
+    } finally {
+      for (const fd of fds) { try { closeSync(fd); } catch { /* already closed */ } }
+    }
+  }
+
   #point(scratch: string, computer: string, mode: "make" | "recheck" | "above" = "make"): { point: string; expect?: string } | { why: string } {
+    if (this.#fs === REAL_FS && process.platform === "linux" && this.#o.os === "linux") return this.#pointByHandle(scratch, computer, mode);
     const fs = this.#fs;
     let base: string;
     try {
@@ -592,6 +686,9 @@ export class MountManager implements SessionMounts {
     }
     const home = join(base, "home");
     const point = join(home, computer);
+    // The point is named to the agent runtime as a walk stop while it is live (`HostCodeProtection.walkStops`), and the runtime takes a
+    // stop only as a literal, canonical path: one with a pattern character in it can't be named, so nothing is mounted there.
+    if (!validWalkStop(point)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the computer, or the folder it sits in, and the live folder comes back` };
     const parts: [string, string, boolean][] = [[home, "home/ in your scratch folder", false]];
     if (mode !== "above") parts.push([point, `home/${computer} in your scratch folder`, mode === "make"]);
     for (const [path, shown, mustBeEmpty] of parts) {
@@ -612,7 +709,7 @@ export class MountManager implements SessionMounts {
       if (mustBeEmpty) {
         let names: string[];
         try { names = fs.readdir(path); } catch { return { why: `${shown} can't be read` }; }
-        if (names.length > 0) return { why: `${shown} holds files of yours from before, read-only to you now (no command or file tool of yours can change, move or remove them there); copy what you need out of it, then ask the person to move or empty that folder, and the live folder comes back` };
+        if (names.length > 0) return { why: `${shown} holds files of yours from before, read-only to you now (no command or file tool of yours can change, move or remove them there); copy what you need out of it, then ask the person to move or empty that folder, and the live folder comes back. If you didn't put them there, another bot made this scratch folder before MOSS did (only MOSS makes them; one a bot made is in no record and is never mounted into until a person clears it).` };
       }
     }
     // The three folders' identities, read right after they were made or checked (the helper and the launcher mount by

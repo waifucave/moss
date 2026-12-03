@@ -294,6 +294,8 @@ export interface MossSessionDeps {
   logFacts?: () => { unconsumed: string[]; danglingTurn: boolean };
   /** An EVICTED driver of this same session that is still ending (`session-driver.ts`'s `evict`): the first
    *  `open()` waits for it (bounded by the end budget) before reading the log. */
+  /** Called when an open settles (resolved or rejected), after its runtime process, if any, was created. */
+  openSettled?: () => void;
   predecessorDone?: Promise<void>;
   /** HOT: `mossOptionsFromSettings(settings()).idleTimeoutSec * 1000`, read when the timer is armed. */
   idleTimeoutMs: () => number;
@@ -1198,6 +1200,9 @@ class MossSessionImpl implements MossSession {
     })().finally(() => {
       this.opening = undefined;
       this.endedWhileOpening = false;
+      // An open that settled with no runtime process (a refusal, an end that landed while it was starting, a throw) gives back what it took for the
+      // runtime it did not start; one that started a runtime left that to the runtime's own exit.
+      try { this.deps.openSettled?.(); } catch (err) { this.log(`open-settled hook failed for ${this.sessionId}: ${err instanceof Error ? err.name : "unknown"}`); }
     });
     return this.opening;
   }

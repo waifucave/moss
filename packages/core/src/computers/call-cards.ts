@@ -149,7 +149,9 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
       const folders = Array.isArray(p.folders) ? p.folders.map((f) => str(f)) : [undefined];
       return { kind: "tool", fields: {
         title: text("Let a command from another computer change files here"),
-        what: text(`While it runs on the other computer, this command may change files in ${folders.length === 1 ? "this folder" : `these ${folders.length} folders`} on ${named(computer, "this computer")}, each whole; never the folders around them, a .git or settings that run later. Allow it?`),
+        // Per BOT, not per session (the coordinator's item 5): the bot's live folder is one for all its sessions, and a
+        // change through it uses the narrowest live grant of any of them (`EngineGrants.forChange`).
+        what: text(`While this command runs on the other computer, the bot that runs it (its conversation and its side threads) may change files in ${folders.length === 1 ? "this folder" : `these ${folders.length} folders`} on ${named(computer, "this computer")}, each whole; never the folders around them, a .git or settings that run later. Allow it?`),
         computer: on, ...codeOr(str(p.command) ?? "", "Command"), paths: pathsField(folders),
       } };
     }

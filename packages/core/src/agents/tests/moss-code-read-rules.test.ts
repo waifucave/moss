@@ -29,6 +29,7 @@ test("a rule added while MOSS Code runs: its next turn starts a new runtime, res
   let signature = "v1";
   const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
   const backend = new MossCodeBackend({
+    home: join(root, ".moss"),
     clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
     baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [], managedSettings: { permissions: { deny: [`Read(//rules-${signature})`] } } }) as Options,
     readRules: () => ({ signature }),

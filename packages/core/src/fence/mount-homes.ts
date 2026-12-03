@@ -6,9 +6,11 @@
 // included, so no command can swap or rename a point; on macOS, where a live folder is a mount the whole account sees,
 // reads too, a session's own `home/` read back for its own commands alone. A refusal there explains itself once
 // (`HOME_HELD_LINE`, the driver).
+import { realpathSync } from "node:fs";
 import { posix } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import { defaultMossHomes } from "../mount/engine-records";
+import { defaultMossHomeSpellings } from "../mount/engine-records";
+import { haveEntryRecords, recordedHomeLiterals } from "../mount/entry-records";
 
 /** Every scratch folder's `home/` (a bot's, `scratch/<bot>/home`, and a botless session's, `scratch/_/<id>/home`) as
  *  deny patterns, in the agent runtime's glob form (the MOSS home's own `[` escaped as `[[]`, so it stays literal).
@@ -29,7 +31,7 @@ let others: readonly string[] = [];
 
 /** The other MOSS homes on this account whose live folders this engine's profiles deny too (the security review: a
  *  development and a release install on one account, each one's bots at accept edits writing the user's home): the two
- *  profiles' default homes always (`defaultMossHomes`), and every home whose engine recorded a start since boot
+ *  profiles' default homes always (`defaultMossHomeSpellings`: as the disk resolves them, and as written), and every home whose engine recorded a start since boot
  *  (`engine-records.ts`), set at this engine's start. */
 export function setOtherMossHomes(homes: readonly string[]): void {
   others = [...new Set(homes)];
@@ -43,7 +45,7 @@ export const MOSS_HOMES_MAX = 32;
 /** The person's line when more MOSS homes started since boot than are kept apart. */
 export const TOO_MANY_HOMES_LINE = "Too many MOSS installs have started on this computer since it was last restarted. Folders from other computers come back after a restart.";
 
-const allHomes = (mossHome: string) => [...new Set([mossHome, ...defaultMossHomes(), ...others])];
+const allHomes = (mossHome: string) => [...new Set([mossHome, ...defaultMossHomeSpellings(), ...others])];
 
 /** The MOSS homes this engine's profiles deny the live folders of: its own, then the default homes and the others
  *  known (`setOtherMossHomes`), at most `MOSS_HOMES_MAX` (the rest are named by `tooManyMossHomes`). */
@@ -56,9 +58,33 @@ export function tooManyMossHomes(mossHome: string): boolean {
   return allHomes(mossHome).length > MOSS_HOMES_MAX;
 }
 
-/** The patterns as drawn: always, for this MOSS home and every other one known (`deniedMossHomes`); none for a home
- *  that can't be spelt exactly (no live folder is ever had there: the hard guard fails closed on it). */
+/** Whether two spellings are one MOSS home folder (as the disk resolves them). */
+function sameHome(a: string, b: string): boolean {
+  if (a === b) return true;
+  try { return realpathSync(a) === realpathSync(b); } catch { return false; }
+}
+
+/** Whether this home's `home/` denies are drawn from the engine's records (`mount/entry-records.ts`): on Linux, where the
+ *  runtime walks a glob's folders at every command, once the engine has set its records. Everywhere else, and for the other
+ *  installs' homes (whose entries are not this engine's), the patterns. */
+export function homesDrawnFromRecords(os: Os): boolean {
+  return os === "linux" && haveEntryRecords();
+}
+
+/** The denies as drawn: always, for this MOSS home and every other one known (`deniedMossHomes`); none for a home that
+ *  can't be spelt exactly (no live folder is ever had there: the hard guard fails closed on it). On Linux with the engine's
+ *  records set, this home's are one literal path per recorded entry whose `home/` is there (never a listing, never a glob a
+ *  bot could make walk long); the other homes keep the patterns. */
 export function mountHomeDenies(mossHome: string, os: Os): string[] {
   if (mountHomeUndrawable(mossHome) !== undefined) return [];
-  return deniedMossHomes(mossHome).filter((h) => mountHomeUndrawable(h) === undefined).flatMap((h) => mountHomePatterns(h, os));
+  const homes = deniedMossHomes(mossHome).filter((h) => mountHomeUndrawable(h) === undefined);
+  if (!homesDrawnFromRecords(os)) return homes.flatMap((h) => mountHomePatterns(h, os));
+  const own = homes.filter((h) => sameHome(h, mossHome));
+  return [...homes.filter((h) => !own.includes(h)).flatMap((h) => mountHomePatterns(h, os)), ...recordedHomeLiterals(mossHome)];
+}
+
+/** Whether the live folders' place is denied to every command by how the settings are drawn: the patterns or the literals
+ *  drawn from the records (an engine with no recorded entry yet has nothing to deny and no folder to mount in). */
+export function homeDeniesDrawn(mossHome: string, os: Os): boolean {
+  return homesDrawnFromRecords(os) ? mountHomeUndrawable(mossHome) === undefined : mountHomeDenies(mossHome, os).length > 0;
 }

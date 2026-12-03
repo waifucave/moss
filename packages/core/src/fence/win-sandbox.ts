@@ -1341,7 +1341,14 @@ export function winCallerRules(o: {
   }
   for (const name of entries(scratch)) {
     const p = win32.join(scratch, name);
-    if (open) { protect.add(p); if (ownScratch === null || fold(p) !== fold(ownScratch)) grantWrite.push(p); continue; }
+    if (open) {
+      protect.add(p);
+      // `_` is no bot's: the sessions without a bot (MOSS Code, chat, dispatch) keep their folders there (`_\\<session id>`), each written only by its own session. It is
+      // never a write root of a bot's command; the home's reads (granted above) are unchanged.
+      if (fold(name) === "_") { denyWrite.push(p); continue; }
+      if (ownScratch === null || fold(p) !== fold(ownScratch)) grantWrite.push(p);
+      continue;
+    }
     if (ownScratch === null || fold(p) !== fold(ownScratch)) { denyRead.push(p); denyWrite.push(p); }
   }
   // The caller's own ways back in (read and write), exactly `ownFoldersOf`: outputs, scratch, routines,

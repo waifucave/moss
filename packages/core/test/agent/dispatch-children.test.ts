@@ -4,7 +4,7 @@
 // table as recording fakes that behave like the real ones (a `send` appends the `user_message` and,
 // when idle, begins the turn with `turn_started`; a settle is the driver's `onTurnSettled`).
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEvent } from "@waifucave/moss-protocol";
@@ -60,7 +60,7 @@ class FakeDriver {
 
 type ChildUpdate = Extract<SessionEvent, { type: "child_update" }>;
 
-function setup(opts: { models?: string[]; attached?: boolean; policy?: SessionApprovalPolicy } = {}) {
+function setup(opts: { models?: string[]; attached?: boolean; policy?: SessionApprovalPolicy; mossHome?: boolean } = {}) {
   // Canonical (macOS's tmpdir is a symlink): the spawn stores the canonical dir.
   const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-dispatch-children-")));
   const store = new SessionStore(home);
@@ -77,8 +77,10 @@ function setup(opts: { models?: string[]; attached?: boolean; policy?: SessionAp
   driverFor(dispatchId);
   const workDir = join(home, "work");
   mkdirSync(workDir);
+  const mossHome = join(home, "moss-home");
+  if (opts.mossHome === true) mkdirSync(join(mossHome, "scratch", "xbot", "home", "Beta"), { recursive: true });
   const deps: DispatchChildrenDeps = {
-    store, hub,
+    store, hub, ...(opts.mossHome === true ? { mossHome } : {}),
     createSession: () => async (input) => {
       if (refuseNext) { const e = refuseNext; refuseNext = undefined; throw e; }
       created.push(input);
@@ -229,6 +231,24 @@ describe("session_spawn: the spawn", () => {
     expect(t.created).toEqual([]);
     expect(t.store.childrenOf(t.dispatchId)).toEqual([]);
     expect(t.childUpdates()).toEqual([]);
+  });
+
+
+  test("a child is never started with its folder at or inside MOSS's own folder (by real path); a project folder, and the folder that holds MOSS's, are as before", async () => {
+    const t = setup({ mossHome: true });
+    const home = join(t.home, "moss-home");
+    const point = join(home, "scratch", "xbot", "home", "Beta");
+    const link = join(t.workDir, "via-link");
+    symlinkSync(point, link);
+    for (const dir of [home, join(home, "scratch"), point, link]) {
+      const err = await t.dc.spawn(t.dispatchId, { dir, prompt: "p" }).then(() => undefined, (e: Error) => e);
+      expect({ dir: dir.replace(t.home, "<h>"), refused: err?.message.includes("inside MOSS's own folder") }).toEqual({ dir: dir.replace(t.home, "<h>"), refused: true });
+    }
+    expect(t.created).toEqual([]);
+    expect(readdirSync(point)).toEqual([]);
+    // The folder that holds MOSS's own (a person's home) and a project are as before.
+    for (const dir of [t.home, t.workDir]) await t.dc.spawn(t.dispatchId, { dir, prompt: "p" });
+    expect(t.created.map((c) => c["cwd"])).toEqual([t.home, t.workDir]);
   });
 
   // Cowork (session door): `cowork` is now a recognised session MODE on the wire, and `SpawnSession`'s reserved

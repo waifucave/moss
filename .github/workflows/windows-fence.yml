@@ -118,9 +118,11 @@ jobs:
   # the user's protected copy; the same end-to-end suite runs inside the user's task; the administrator removes it. The pass in the administrator's own
   # session (every launch fails closed there) is the next job, in parallel: each pass is 25-30 minutes on the shared runner,
   # and together they outgrew one 60-minute step (94f6dda49 and 216da6fce, every test passed, the removal cut off).
-  # Two parts, each on a runner of its own (matrix `part`): "rows" (the four small files) and "suite" (win-fenced). One task
-  # that ran all of them ended at its 5400 s limit with every row so far passing (run 46834363881: 5249 s of row time, 15 rows
-  # to go). Each part has its own setup, its own 5400 s task and its own removal, and prints a "[part]" line with its total.
+  # Three parts, each on a runner of its own (matrix `part`): "rows-a" (no-placeholders, new-folders, automatic-level), "rows-b" (win-path,
+  # read-rules) and "suite" (win-fenced). One task that ran all of them ended at its 5400 s limit with every row so far passing (run
+  # 46834363881: 5249 s of row time, 15 rows to go); then two parts ("rows" 3,742 to 3,987 s, "suite" 2,541 s, 5,016 s with a sixth file) left
+  # every run waiting for the slowest, an hour or more. Each part has its own setup, its own 5400 s task and its own removal, and prints a
+  # "[part]" line with its total: about 1,500, 2,200 and 2,500 s.
   standard-user:
     name: windows fence · a standard user's startup task (Session 0) · ${{ matrix.part }}
     if: ${{ inputs.only != 'e2e' }}
@@ -129,7 +131,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rows, suite]
+        part: [rows-a, rows-b, suite]
     defaults:
       run:
         shell: pwsh
@@ -232,7 +234,7 @@ jobs:
         working-directory: packages/core
         run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts
 
-      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.102)
+      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.106)
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_RUNTIME_E2E = "1"

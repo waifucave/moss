@@ -646,7 +646,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** Opens a new session, or reattaches a restored one (the same id, kind, bot and parent) with this driver. */
   open(spec: SessionSpec, driver: SessionDriver): SessionView {
-    const id = spec.id ?? mintSessionId(spec.kind);
+    const id = spec.id ?? mintSessionId(spec.kind, { home: this.#home });
     let existing = this.#sessions.get(id);
     if (!existing && existsSync(sessionLogPath(this.#home, spec.bot, id))) {
       // A log whose meta was lost or unreadable: it is this session's, so it is picked up, never written over.
@@ -699,6 +699,21 @@ export class DurableSessionHost implements SessionHost {
     this.#record(s, { type: "status", status: "ready" });
     this.#emitView(s);
     return this.#viewOf(s);
+  }
+
+  /** The ids of the sessions with no bot that the engine's records of scratch entries read (`mount/entry-records.ts`): EVERY session with a
+   *  driver attached (a live Worker, so one a command can run in and a mount can be made for; at most `liveMax`, the newest by last
+   *  activity if more), then the rest by LAST ACTIVITY (`updatedAt`, which a resumed or working session moves), the most recent
+   *  filling up to `max` more. No views are built (a restored host holds every session ever made, tens of thousands of side threads). */
+  botlessIds(max: number, liveMax = 2048): string[] {
+    const live: { id: string; at: number }[] = [], rest: { id: string; at: number }[] = [];
+    for (const s of this.#sessions.values()) {
+      if (s.meta.bot !== undefined) continue;
+      (s.driver === undefined ? rest : live).push({ id: s.meta.id, at: s.view.updatedAt });
+    }
+    if (live.length > liveMax) live.sort((a, b) => b.at - a.at).length = liveMax;
+    if (rest.length > max) rest.sort((a, b) => b.at - a.at).length = max;
+    return [...live, ...rest].map((x) => x.id);
   }
 
   list(filter: { bot?: string; kind?: SessionKind; parent?: string } = {}): SessionView[] {

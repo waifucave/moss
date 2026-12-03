@@ -1,3 +1,4 @@
+import type { NetworkLease } from "../fence/session-network";
 import { registerHostStoragePolicyConsumer } from "./host-storage-fence";
 // P8b Task 16 — THE DRIVER TABLE: `sessionId → MossSession`, and everything a MOSS session needs
 // assembled before a `winter` child can run it.
@@ -346,6 +347,11 @@ function noteStaleEffortOnce(model: string, effort: string): void {
 
 export interface MossLegDeps {
   home: string;
+  /** Linux: a coding session's ONE private network namespace for its shell commands' loopback (`fence/session-network.ts`, the
+   *  owner's decision of 2 December 2026): a server one command starts is reached by the next command of the session. Its launcher
+   *  goes into the session's sandbox at each open (the same namespace at every reopen), and the session's end closes it. Absent (no
+   *  bubblewrap or `nsenter`, another system, an older agent runtime): each command keeps a network namespace of its own. */
+  localNetwork?: { open(session: string, owner?: unknown): Promise<{ readonly launcher: unknown } | undefined>; close(session: string, owner?: unknown): void };
   /** M-M2: true while the update gate is closing for a restart (`update/gate.ts`): no new turn starts then. */
   updateClosing?: () => boolean;
   /** `MOSS_PROFILE` for the child (`""` on dist). */
@@ -910,6 +916,10 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
 
   /** The facts every incarnation of a session needs, assembled once per driver. */
   const assemble = (sessionId: string, backendSessionId: string): MossSession => {
+    /** This driver's open in flight: its hold on the session's network namespace (`MossLegDeps.localNetwork`), taken when the namespace is opened,
+     *  claimed by the runtime process the open starts (whose exit gives it back), or given back when the open settles with no process. NOTHING else
+     *  gives one back: not an eviction, an end, `endAll` or a failed open. */
+    let openLease: NetworkLease | undefined;
     const runtime = deps.runtime!;
     const records = deps.records!;
     const checkpoints = deps.checkpoints!;
@@ -1376,6 +1386,28 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
           const own = { outputsDir: deps.outDirOf(sessionId), runDir: runHome.dir, session: { id: sessionId } };
           options.sandbox = childSandboxConfigFor(home, cwd, extraDirs, own);
         }
+        // Linux: the session's one private network namespace, joined by an outer stage before each command's bubblewrap, for a
+        // coding session's shell; none made leaves the settings as they are.
+        const lease: NetworkLease | undefined = mode === "code" && options.sandbox !== undefined && deps.localNetwork !== undefined ? { claimed: false } : undefined;
+        openLease = lease;
+        const joined = lease === undefined ? undefined : await deps.localNetwork?.open(sessionId, lease);
+        if (joined !== undefined) options.sandbox = { ...options.sandbox, launcher: joined.launcher as NonNullable<NonNullable<Options["sandbox"]>["launcher"]> };
+        // The hold goes to the runtime this open starts: the SDK calls the spawn hook synchronously inside `query()` (`sdk/src/query.ts` 1239; a code
+        // session runs on the embedded Worker too, `create.ts` 13-17 and 426), and the process it returns has `exited`, which settles when the Worker has
+        // CLOSED (`runtime/src/embedded-host.ts` 190-208), never earlier (the SDK's iterator may end first: `query.ts` 1820). That exit is the only way the
+        // hold comes back, besides the open settling with no process (`MossSessionDeps.openSettled`).
+        if (joined !== undefined) {
+          const inner = options.spawnClaudeCodeProcess;
+          if (inner === undefined || lease === undefined) throw new Error("the session's runtime has no spawn hook to hold its network namespace for");
+          options.spawnClaudeCodeProcess = (o) => {
+            const proc = inner(o);
+            lease.claimed = true;
+            const give = (): void => deps.localNetwork?.close(sessionId, lease);
+            void proc.exited.then(give, give);
+            return proc;
+          };
+          deps.runtime?.codeExecution?.carryEmbeddedTrust(inner, options.spawnClaudeCodeProcess);   // the early protected-storage refusal still sees it
+        }
         // On a bubblewrap that binds by path, with the MOSS home in a write root, the runtime leaves the session's own
         // folders out of its shell (agent runtime 0.0.97, `homeAllowsLeftOut`). The write roots are its working
         // directories AND the settings tiers' `additionalDirectories` (the run folder's settings: one that holds the
@@ -1504,6 +1536,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
     const session = startMossSession({
       sessionId, backendSessionId, mode, runtime,
       options: optionsFor,
+      // An open that settled with no runtime process gives back the hold it took for one (`openLease`); one that started a runtime left it to the runtime's exit.
+      openSettled: () => { const l = openLease; openLease = undefined; if (l !== undefined && !l.claimed) deps.localNetwork?.close(sessionId, l); },
       beforeTurn,
       ...(deps.updateClosing ? { updateClosing: deps.updateClosing } : {}),
       spawnRefusal: () => (shuttingDown ? shutdownRefusal() : undefined),
@@ -1855,7 +1889,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
     },
     list: () => [...drivers.values()],
     async endAll() {
-      await Promise.all([...drivers.entries()].map(([sessionId, s]) => s.end().catch(() => {}).finally(() => clearSession(sessionId))));
+      await Promise.all([...drivers.entries()].map(([sessionId, s]) => s.end().catch(() => {}).finally(() => { clearSession(sessionId); })));
     },
     beginShutdown() {
       unregisterStoragePolicyConsumer();

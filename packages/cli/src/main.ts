@@ -2846,11 +2846,13 @@ if (import.meta.main) {
   // M1: bun:ffi in the compiled binary on every OS (./ffi-probe.ts), and the bridge's peer-pid check through it;
   // `build:daemon --smoke` runs both.
   if (process.argv[2] === "__ffi-probe") {
-    const { runFfiProbe, runPeerPidProbe } = await import("./ffi-probe");
+    const { runFfiProbe, runPeerPidProbe, runNsOwnerProbe, runNsParkProbe } = await import("./ffi-probe");
     const r = runFfiProbe();
     const peer = r.ok ? await runPeerPidProbe() : { ok: false, line: "peer-pid: not run" };
-    process.stdout.write(`${r.line}\n${peer.line}\n`);
-    process.exit(r.ok && peer.ok ? 0 : 1);
+    const owner = r.ok ? runNsOwnerProbe() : { ok: false, line: "ns-owner: not run" };
+    const park = r.ok ? runNsParkProbe() : { ok: false, line: "ns-park: not run" };
+    process.stdout.write(`${r.line}\n${peer.line}\n${owner.line}\n${park.line}\n`);
+    process.exit(r.ok && peer.ok && owner.ok && park.ok ? 0 : 1);
   }
   // #234's checks 4 and 5: a plugin host started inside the compiled core runs on `moss-plugin-bun`, guarded
   // (`scripts/verify-fd-receiver-compiled.ts`, step 3d). argv[3]: an empty scratch folder; touches nothing else. Only in a

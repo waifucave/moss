@@ -27,6 +27,7 @@
 import { ruleSandboxPathsFor, splitDenyPathsByGlobShape, type RuleSandboxPaths } from "@waifucave/clover-agent-runtime/sandbox";
 import { readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, posix, resolve, win32 } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Os } from "@waifucave/moss-protocol";
 import { reachesInside, realPathOf } from "../agents/memory";
 import { anchorRule } from "../runtime-sdk/host/run-home/settings";
@@ -41,6 +42,8 @@ type RuleUnmappedWhy = RuleSandboxPaths["unmapped"][number]["why"];
 export type PersonReadWhy = RuleUnmappedWhy | "up" | "too-many" | "too-long" | "linux-pattern" | "odd-name" | "user-form" | "windows-commands" | "plugins-unfenced";
 
 export interface PersonReadHeld {
+  /** `path` was spelled by MOSS from the home and the rest of the rule (no escapes to undo): a literal place is the plain path. */
+  plain?: boolean;
   /** The rule as the person wrote it (`Read(~/.ssh/**)`): what a refusal names. */
   rule: string;
   /** The rule as the runtime takes it, absolute (what `managedSettings` carries). */
@@ -98,12 +101,28 @@ export interface PersonReadInput {
   os?: Os;
 }
 
+/** A literal folder name as the sandbox's glob dialect reads it: only `[`, `*` and `?` are special there (`[[]`, `[*]`, `[?]` are its
+ *  one-character classes for the literal), and the runtime escapes everything else in a regex itself. */
+function escapeGlobChars(path: string): string {
+  return path.replace(/[[*?]/g, (c) => `[${c}]`);
+}
+
+/** The home as a rule's text spells it, so the runtime's own mapping gives the REAL folder back (the sandbox's deny names a folder
+ *  that exists): `[`, `*` and `?` as the one-character classes both the rule grammar and the sandbox's glob dialect read as the
+ *  literal (`[[]`, `[*]`, `[?]`), and the parentheses with the rule's own escape (the runtime takes it off, leaving the plain
+ *  parenthesis); everything else (`^ $ + | &` and a space) stays as it is. A name with a backslash or a trailing space has no such
+ *  spelling and gets the full escape (`escapeRulePath`), which a runtime may keep as a letter: the mapping check says so. */
+function ruleHomeSpelling(home: string): string {
+  if (/\\/.test(home) || /\s$/.test(home) || /^[!#]/.test(home)) return escapeRulePath(home);
+  return home.replace(/[[*?]/g, (c) => `[${c}]`).replace(/[()]/g, (c) => `\\${c}`);
+}
+
 const READ_RULE = /^Read\((.*)\)$/s;
 
 const osOf = (o: { os?: Os }): Os => o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
 /** The pattern of a `Read(...)` rule, spelled absolute for a bot, or why it can't be. */
-function spell(rule: string, spec: string, o: PersonReadInput): { held: string } | { why: "up" | "user-form" } {
+function spell(rule: string, spec: string, o: PersonReadInput): { held: string; home?: string; rest?: string } | { why: "up" | "user-form" } {
   let text = spec.trim();
   // Windows: a person writes `~\notes\**` or `C:\Users\pat\notes` as readily as `~/notes/**`; the backslashes are separators here
   // (the pattern grammar's own escape is not a thing a Windows path has), so they are slashes before the rule is read.
@@ -118,9 +137,12 @@ function spell(rule: string, spec: string, o: PersonReadInput): { held: string }
     // The filesystem-root anchor is `//` before whatever the absolute path starts with (a Windows path starts with a drive, not a
     // slash: `fsRootAnchored` of the run-home helpers would give the inert single slash there, so the mode options' spelling is used).
     const win = osOf(o) === "windows";
-    const abs = win ? `${escapeRulePath(o.userHome)}${text.length > 2 ? `/${text.slice(2)}` : ""}` : join(escapeRulePath(o.userHome), text.slice(2));
     if (!(win ? win32 : posix).isAbsolute(o.userHome)) throw new TypeError(`the user's home ${JSON.stringify(o.userHome)} is not an absolute path`);
-    return { held: `Read(${abs.startsWith("/") ? `/${abs}` : `//${abs}`})` };
+    // Windows: the home's separators are slashes before anything is escaped, so the only backslashes left are escapes.
+    const home = win ? o.userHome.replace(/\\/g, "/") : o.userHome;
+    const rest = text.slice(2);
+    const abs = win ? `${ruleHomeSpelling(home)}${rest === "" ? "" : `/${rest}`}` : join(ruleHomeSpelling(home), rest);
+    return { held: `Read(${abs.startsWith("/") ? `/${abs}` : `//${abs}`})`, home, rest };
   }
   if (text.startsWith("/")) return { held: anchorRule(rule, o.sdkHome) };
   const relative = text.replace(/^(\.\/)+/, "");
@@ -136,9 +158,9 @@ const SAY: Readonly<Record<PersonReadWhy, (rule: string) => string>> = {
   up: (r) => `${r} climbs out of a folder (..), so it names no one place, and a bot is not held to it.`,
   "too-many": (r) => `${r} came after the first ${PERSON_READ_RULES_MAX} read rules, which is as many as bots follow.`,
   "too-long": (r) => `${r} is longer than a rule can be (${PERSON_READ_RULE_MAX_CHARS} characters), so a bot is not held to it.`,
-  "odd-name": (r) => `${r} names a folder with a bracket or a backslash in its name: a bot's file tools are held to it, but its commands may not be, because the sandbox reads those characters as part of a pattern.`,
+  "odd-name": (r) => `${r} names a folder whose name (a backslash, a trailing space, or characters the sandbox reads as a pattern) the agent runtime does not map to the real folder: a bot's file tools are held to it, but its commands are not.`,
   "user-form": (r) => `${r} uses a form (~name or $HOME) that MOSS can't turn into a place, so a bot is not held to it. Write the place as ~/… or as an absolute path starting with //.`,
-  "windows-commands": () => "On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one), and a background agent's search from above a ruled-out place is checked by the agent runtime alone.",
+  "windows-commands": () => "On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one).",
   "plugins-unfenced": () => "Your read rules don't hold for the programs plugins start on this system: they aren't sandboxed here (only on macOS). A plugin you allowed can read a file you ruled out.",
   "linux-pattern": (r) => `${r} is a pattern: a bot's file tools are held to it everywhere on this computer, and its commands only inside the folders they can write; a command another of your computers runs here is held to exact paths only, never to a pattern.`,
 };
@@ -151,6 +173,7 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
   const seen = new Set<string>();
   const say = (rule: string, why: PersonReadWhy): void => { unmapped.push({ rule, why, say: SAY[why](rule) }); };
   let count = 0;
+  const unmappedPlace = new Set<string>();
   let over = 0;
   let overFirst = "";
   for (const raw of [...input.user, ...(input.managed ?? [])]) {
@@ -167,15 +190,36 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
     const spelled = spell(rule, spec, input);
     if ("why" in spelled) { say(rule, spelled.why); continue; }
     if (seen.has(spelled.held)) continue;
-    // The very mapping a session's wiring applies to these rules (the one rule parser): its path for the shell's sandbox.
-    const mapped = ruleSandboxPathsFor([{ rule: spelled.held, behavior: "deny" }], { cwd: "/", home: input.userHome, sourceHome: input.sdkHome });
-    let path = mapped.denyRead[0];
-    if (path === undefined) { say(rule, mapped.unmapped[0]?.why ?? "unresolvable-anchor"); continue; }
-    // Windows: the mapping joins the filesystem root ("/") with a path that starts with a drive, and a Windows join gives
-    // backslashes: the place as the disk spells it, forward slashes and no stray root before the drive.
-    if (os === "windows") path = path.replace(/\\/g, "/").replace(/^\/+(?=[A-Za-z]:)/, "");
+    // A `~/` rule: its place is spelled here from the home as it is and the rest as written (the home's own characters are never read
+    // as a pattern), so a home named `Jo (Work)` or `Jo [x]` names itself. Any other form goes through the very mapping a session's
+    // wiring applies to these rules (the one rule parser): its path for the shell's sandbox.
+    let path: string | undefined;
+    let plain = false;
+    if ("home" in spelled && spelled.home !== undefined && spelled.rest !== undefined) {
+      const tail = spelled.rest.replace(/\/\*\*$/, "").replace(/^\/+/, "");
+      const glob = /[*?[\]]/.test(tail);
+      const joined = tail === "" ? spelled.home : `${spelled.home.replace(/\/+$/, "")}/${tail}`;
+      path = glob ? `${escapeGlobChars(spelled.home.replace(/\/+$/, ""))}/${tail}` : joined;
+      plain = !glob;
+      // Where the sandbox's deny is drawn from the rule (macOS and Linux), the runtime's own mapping of the rule must give the place
+      // back as it is; a runtime that keeps an escape as a letter names a folder that does not exist, and the person is told.
+      if (os !== "windows") {
+        const mapped = ruleSandboxPathsFor([{ rule: spelled.held, behavior: "deny" }], { cwd: "/", home: input.userHome, sourceHome: input.sdkHome }).denyRead[0];
+        // Compared as the sandbox reads them (its own glob split), not as text: `[[]x]` and `[x]` after the runtime has taken an escape off are one place.
+        const split = mapped === undefined ? undefined : splitDenyPathsByGlobShape([mapped]);
+        const same = split !== undefined && (plain ? split.regexes.length === 0 && split.paths[0] === path : JSON.stringify(split) === JSON.stringify(splitDenyPathsByGlobShape([path])));
+        if (!same) unmappedPlace.add(rule);
+      }
+    } else {
+      const mapped = ruleSandboxPathsFor([{ rule: spelled.held, behavior: "deny" }], { cwd: "/", home: input.userHome, sourceHome: input.sdkHome });
+      path = mapped.denyRead[0];
+      if (path === undefined) { say(rule, mapped.unmapped[0]?.why ?? "unresolvable-anchor"); continue; }
+      // Windows: the mapping joins the filesystem root ("/") with a path that starts with a drive, and a Windows join gives
+      // backslashes: the place as the disk spells it, forward slashes and no stray root before the drive.
+      if (os === "windows") path = path.replace(/\\/g, "/").replace(/^\/+(?=[A-Za-z]:)/, "");
+    }
     seen.add(spelled.held);
-    held.push({ rule, held: spelled.held, path, pattern: splitDenyPathsByGlobShape([path]).regexes.length > 0 });
+    held.push({ rule, held: spelled.held, path, pattern: !plain && splitDenyPathsByGlobShape([path]).regexes.length > 0, ...(plain ? { plain: true } : {}) });
   }
   // Every rule past the cap is one sentence, never one each (a file of five thousand rules is not five thousand notices).
   if (over > 0) unmapped.push({ rule: overFirst, why: "too-many", say: `${overFirst}${over > 1 ? ` and ${over - 1} more rules` : ""} came after the first ${PERSON_READ_RULES_MAX} read rules, which is as many as bots follow, so a bot is not held to ${over > 1 ? "them" : "it"}.` });
@@ -184,7 +228,7 @@ export function personReadRules(input: PersonReadInput): PersonReadRules {
   const patterns = [...new Set(withPath.filter((h) => h.pattern).map((h) => h.path))];
   // The runtime's own rule-to-path mapping leaves an escape in a name with a bracket (`\[`), and the sandbox's grammar
   // takes that backslash as a letter: the shell's deny then names nothing. The file tools (the rule check) still hold it.
-  const odd = os === "windows" ? [] : withPath.filter((h) => h.path.includes("\\"));
+  const odd = os === "windows" ? [] : withPath.filter((h) => h.path.includes("\\") || unmappedPlace.has(h.rule));
   const partial: PersonReadUnmapped[] = [
     ...odd.map((h) => ({ rule: h.rule, why: "odd-name" as const, say: SAY["odd-name"](h.rule) })),
     ...(os === "linux" ? withPath.filter((h) => h.pattern && !odd.includes(h)).map((h) => ({ rule: h.rule, why: "linux-pattern" as const, say: SAY["linux-pattern"](h.rule) })) : []),
@@ -205,9 +249,66 @@ export function personReadRefusal(tool: string, asked: string, rule: string): st
   return `${tool} was not run: ${asked} is ruled out by a read rule the person set (${rule}), which bots follow too. Don't look for another way to it: if it matters, tell them it was refused by their rule.`;
 }
 
-/** The file tools whose path the person's rules rule on: a read of any kind, and the editing tools, which read the file they change
- *  (an edit's result shows the text around it) and which the runtime itself refuses on a ruled-out path. */
+/** The file tools judged by name, each with its own handling of what it takes: a read of any kind, and the editing tools, which
+ *  read the file they change (an edit's result shows the text around it) and which the runtime itself refuses on a ruled-out path. */
 const READING_TOOLS: ReadonlySet<string> = new Set(["Read", "Glob", "Grep", "NotebookRead", "Edit", "MultiEdit", "Write", "NotebookEdit"]);
+
+/** The built-in tools that take no file of a bot's reading: a shell runs inside the sandbox (not here), the rest hold no path. They
+ *  are the ONLY built-ins passed unjudged by name: every other built-in tool is judged by what its input names (below), so a tool a
+ *  later runtime adds, whatever its class, is held to the rules from its first call (a drift test reads the runtime's own descriptors). */
+const NOT_FILE_TOOLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor", "TaskOutput", "AskUserQuestion"]);
+
+/** Whether a tool of this name is judged against the person's read rules (every built-in tool but the few that hold no file). */
+export function personReadJudges(name: string): boolean {
+  return !name.startsWith("mcp__") && !NOT_FILE_TOOLS.has(name);
+}
+
+/** The input fields that name a file or folder, in the spellings the runtime's tools use. */
+export const PATH_FIELDS: readonly string[] = ["file_path", "filePath", "notebook_path", "notebookPath", "path", "paths", "file", "files", "directory", "dir", "folder", "root", "target", "source", "destination", "url", "uri"];
+
+/** A value that names a place on disk when it sits in a field nobody listed: a BARE path (an absolute path, `~/…` or a drive path with
+ *  no whitespace at all) or a `file:` address. A sentence that merely begins with a path is not one (an Agent's prompt, a message,
+ *  a search query, a Skill's arguments). */
+const looksLikePlace = (v: string): boolean => v.length > 0 && v.length <= 4096 && !/\s/.test(v) && (/^~(\/|\\|$)/.test(v) || /^file:/i.test(v) || /^[A-Za-z]:[\\/]/.test(v) || isAbsolute(v));
+
+/** How deep a tool's input is searched for the places it names (an object inside an array inside an object…). An input that goes
+ *  deeper than this with anything in it is refused, never skipped. */
+const PLACES_DEPTH = 6;
+/** How many values are walked in all (a very large list is no cost to look through, but a bound keeps a crafted input from tying the
+ *  engine up): past it the input is refused. */
+const PLACES_WALK_MAX = 200_000;
+/** How many places one input may name before it is refused as too much to judge (each place is looked at on disk). */
+const PLACES_NAMED_MAX = 256;
+
+/** The places a built-in tool's input names, for a tool judged by what it names: every value of a known path field (a string, a
+ *  list, or the same inside nested objects and lists, to a bounded depth), and any bare place in any other string. `tooBig` when the
+ *  input goes deeper than the search, holds more values than the walk, or names more places than can be judged. */
+function placesNamed(args: Record<string, unknown>): { places: string[]; tooBig: boolean } {
+  const out: string[] = [];
+  let walked = 0;
+  let tooBig = false;
+  const visit = (v: unknown, force: boolean, depth: number): void => {
+    if (tooBig) return;
+    if (++walked > PLACES_WALK_MAX) { tooBig = true; return; }
+    if (typeof v === "string") {
+      const t = v.trim();
+      if (t !== "" && (force || looksLikePlace(t))) { out.push(t); if (out.length > PLACES_NAMED_MAX) tooBig = true; }
+    } else if (Array.isArray(v) || (v !== null && typeof v === "object")) {
+      const entries = Array.isArray(v) ? v.map((x) => [undefined, x] as const) : Object.entries(v as Record<string, unknown>);
+      if (entries.length === 0) return;
+      // Deeper than the search goes, with something inside: refused, never skipped.
+      if (depth >= PLACES_DEPTH) { tooBig = true; return; }
+      for (const [k, x] of entries) visit(x, k !== undefined && PATH_FIELDS.includes(k) && k !== "url" && k !== "uri" ? true : Array.isArray(v) ? force : false, depth + 1);
+    }
+  };
+  for (const [k, v] of Object.entries(args)) visit(v, PATH_FIELDS.includes(k) && k !== "url" && k !== "uri", 0);
+  return { places: out, tooBig };
+}
+
+/** The path a `file:` URL names, or undefined when it can't be turned into one. */
+function fileUrlPath(url: string): string | undefined {
+  try { return fileURLToPath(url); } catch { return undefined; }
+}
 
 /** The folder a Glob pattern or Grep `glob` starts in, against `base` for a relative one. */
 function globStart(pattern: string, base: string): string {
@@ -230,7 +331,7 @@ interface Compiled {
 const COMPILED = new WeakMap<PersonReadRules, Map<string, Compiled>>();
 
 /** `\[` and `\\` written by the runtime's mapping for a name with a bracket: the place as the disk spells it. */
-const unescaped = (p: string): string => p.replace(/\\([\\\[\]])/g, "$1");
+const unescaped = (p: string): string => p.replace(/\\([\\\[\]()|+^$*])/g, "$1");
 
 /** How many times a rule's own place was looked at on disk (a row counts them: a search of many files looks once). */
 export const judgeStats = { stats: 0, walked: 0 };
@@ -288,7 +389,7 @@ function compile(rules: PersonReadRules, o: { userHome: string; os: Os }): Compi
       } catch { regex = undefined; }
       out.patterns.push({ rule: h.rule, regex });
     } else {
-      const path = unescaped(h.path);
+      const path = h.plain === true ? h.path : unescaped(h.path);
       out.places.push({ rule: h.rule, at: [...new Set([path, realPathOf(path, o.userHome)])], ident: undefined });
     }
   }
@@ -408,10 +509,30 @@ export function personReadDeniedMoving(path: string, rules: PersonReadRules | un
  *  leading `~` expanded. A search that starts ABOVE a ruled place is not refused: the runtime leaves the place out of its
  *  hits. The runtime's own refusal still stands behind this one. */
 export function personReadFileRefusal(name: string, input: unknown, rules: PersonReadRules, o: { cwd: string; userHome: string; os?: Os }): string | undefined {
-  if (!READING_TOOLS.has(name)) return undefined;
+  // Not a built-in tool (a plugin's or an MCP server's) or one with no file in it: not judged here. Every other built-in is.
+  if (name.startsWith("mcp__") || NOT_FILE_TOOLS.has(name)) return undefined;
   if (rules.held.every((h) => h.path === "")) return undefined;
   const args = (input ?? {}) as Record<string, unknown>;
   const asked: string[] = [];
+  if (!READING_TOOLS.has(name)) {
+    // A tool judged by what its input names (LSP's `filePath`, and any tool a later runtime adds): each place it names is a read.
+    const named = placesNamed(args);
+    if (named.tooBig) return `${name} was not run: its input is too large for MOSS to check against the person's read rules, so it was refused.`;
+    for (const raw of named.places) {
+      let place = raw;
+      if (/^file:/i.test(raw)) {
+        const p = fileUrlPath(raw);
+        // A file address that names no place MOSS can work out is refused, never passed unjudged.
+        if (p === undefined) return `${name} was not run: ${raw.slice(0, 120)} is a file address MOSS can't check against the person's read rules, so it was refused.`;
+        place = p;
+      }
+      for (const form of askedForms(place, { userHome: o.userHome, cwd: o.cwd })) {
+        const rule = personReadDenied(form, rules, { userHome: o.userHome, ...(o.os === undefined ? {} : { os: o.os }) });
+        if (rule !== undefined) return personReadRefusal(name, raw, rule);
+      }
+    }
+    return undefined;
+  }
   for (const key of ["file_path", "notebook_path", "path"]) if (typeof args[key] === "string" && args[key].trim() !== "") asked.push(args[key] as string);
   const base = asked[0] === undefined ? o.cwd : isAbsolute(asked[0].trim()) ? resolve(asked[0].trim()) : resolve(o.cwd, asked[0].trim());
   for (const g of [name === "Glob" ? args["pattern"] : undefined, name === "Grep" ? args["glob"] : undefined]) if (typeof g === "string" && g !== "") asked.push(globStart(g, base));

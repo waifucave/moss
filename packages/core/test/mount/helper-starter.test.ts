@@ -7,7 +7,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
-import { HelperStarter, unmountArgv, type SpawnedHelper, type UnmountOrder, type UnmountOutcome } from "../../src/mount/helper-starter";
+import { HelperStarter, pointVolumeProblem, stuckMountLine, unmountArgv, type SpawnedHelper, type UnmountOrder, type UnmountOutcome } from "../../src/mount/helper-starter";
 import type { MountEntry } from "../../src/mount/macos-mounts";
 
 const POSIX = process.platform !== "win32";
@@ -122,7 +122,7 @@ describe("the session-scoped starter", () => {
 
 /** A world with a mount table: the fake helper's mount shows there once it is ready (its source names the mount id the
  *  hello gave), and the forced unmount (`--unmount`) is recorded and takes the entry away. */
-function tableWorld(o: { outcome?: UnmountOutcome; leftover?: MountEntry } = {}) {
+function tableWorld(o: { outcome?: UnmountOutcome; leftover?: MountEntry; told?: string[] } = {}) {
   const seen = { got: [] as string[], killed: false } as { argv?: readonly string[]; got: string[]; killed: boolean; client?: { end(): void }; die?: (c: number | null) => void };
   const orders: { order: UnmountOrder; at: number }[] = [];
   let mounted = true;
@@ -136,6 +136,7 @@ function tableWorld(o: { outcome?: UnmountOutcome; leftover?: MountEntry } = {})
     runDir: runDir(), helperPath: () => "/opt/moss/moss-mount", requests: () => async () => ({ ok: true }), writable: () => false,
     readyMs: 300, endMs: 200, spawn: fakeSpawn(b, seen), ...(POSIX ? { uid: process.getuid!() } : {}),
     table, unmount: async (order) => { orders.push({ order, at: Date.now() }); if ((o.outcome ?? "gone") === "gone") { mounted = false; if (o.leftover) o.leftover = undefined; } return o.outcome ?? "gone"; },
+    ...(o.told ? { tellPerson: (t: string) => o.told!.push(t) } : {}),
   });
   return { seen, orders, point, make, unmounted: () => !mounted, mountIdSeen };
 }
@@ -155,6 +156,23 @@ describe("condition 13: a helper that is gone never leaves its mount behind", ()
     expect(h.alive!()).toBe(false);
     // The order the helper runs (lane FS's flags).
     expect(unmountArgv("/opt/moss/moss-mount", w.orders[0]!.order)).toEqual(["/opt/moss/moss-mount", "--unmount", "--mount", w.point, "--expect", "1:2,1:3", "--fsid", "5:-7", "--from", `localhost:/moss-${w.mountIdSeen()}-00ff`]);
+  });
+
+  test("a forced unmount refused (or timed out) leaves the kernel mount: the PERSON is told once for that point, to restart this Mac; a taken-down one tells no one", async () => {
+    if (!POSIX) return;
+    const told: string[] = [];
+    const w = tableWorld({ outcome: { refused: "the unmount didn't finish in time" }, told });
+    const h = await w.make({ exitAt: "never" }).start({ computer: "Studio", point: w.point, expect: "1:2,1:3,1:4", sessions: [] });
+    w.seen.die!(null);
+    await h.gone;
+    expect(told).toEqual([stuckMountLine("Studio", w.point)]);
+    expect(told[0]).toContain("restart this Mac");
+    const fine: string[] = [];
+    const ok = tableWorld({ told: fine });
+    const h2 = await ok.make({ exitAt: "never" }).start({ computer: "Studio", point: ok.point, expect: "1:2,1:3,1:4", sessions: [] });
+    ok.seen.die!(null);
+    await h2.gone;
+    expect(fine).toEqual([]);
   });
 
   test("the helper alive but its link closed: the same (the helper killed, the mount taken down, not alive)", async () => {
@@ -192,5 +210,16 @@ describe("condition 13: a helper that is gone never leaves its mount behind", ()
     const empty = tableWorld();
     expect(await empty.make({}).clearLeftover({ point: empty.point, expect: "1:2,1:3" })).toBe(true);
     expect(empty.orders).toEqual([]);
+  });
+});
+
+describe("the point's volume, checked at each mount (the review's item 4)", () => {
+  test("the point on the home's volume (APFS or Mac OS Extended): fine; a volume attached at the scratch folder, its home/ or the point: refused; another type: refused", () => {
+    const root = { fstype: "apfs", on: "/", from: "/dev/disk3s1" };
+    const point = "/Users/u/.moss/scratch/luna/home/Studio", run = "/Users/u/.moss/run";
+    expect(pointVolumeProblem(point, run, () => [root])).toBeUndefined();
+    for (const at of ["/Users/u/.moss/scratch/luna", "/Users/u/.moss/scratch/luna/home", point]) expect(pointVolumeProblem(point, run, () => [root, { fstype: "apfs", on: at, from: "/dev/disk9s1" }])).toContain("another volume");
+    expect(pointVolumeProblem(point, run, () => [{ fstype: "msdos", on: "/", from: "/dev/disk2s1" }])).toContain("msdos");
+    expect(pointVolumeProblem(point, run, () => undefined)).toBeUndefined(); // the engine's own guard refuses then
   });
 });

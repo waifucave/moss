@@ -14,7 +14,10 @@
 // the manager turns into the once-told line.
 import { randomBytes } from "node:crypto";
 import { ffiLib, ffiPtr } from "../platform/ffi";
-import { MountError, MountLink, type MountRequests } from "./link";
+import { MountError, MountLink, type MountLinkOptions, type MountRequests } from "./link";
+
+/** Why a link closed when the launcher's end simply closed: a command's normal end, or a launcher that died. */
+export const LAUNCHER_LINK_CLOSED = "the launcher's link closed";
 
 /** One launcher stage, as the runtime's `SandboxLauncherStage` (clover-sdk PR 107). */
 export interface LauncherStage {
@@ -85,6 +88,8 @@ export interface FormALink {
   failure(): string | undefined;
   /** Ends the link (`mount.end`), e.g. the session stopped mid-command. */
   end(reason: string): void;
+  /** Tells the helper to drop everything it kept of the other computer's files (`mount.invalidate`, all); nothing before the mount is up. */
+  invalidate?(): void;
 }
 
 export interface FormAOptions {
@@ -100,6 +105,8 @@ export interface FormAOptions {
   fds: FdOps;
   /** From the stage's start to its `mount.mounted` (the runtime's ready byte follows it). */
   startMs?: number;
+  /** Tests: the cache lifetimes the hello names (see `MountLinkOptions.cache`). */
+  cache?: MountLinkOptions["cache"];
   /** Wraps the engine's end in a socket (Bun's `connect({ fd })`; tests fake it). */
   connect?: (fd: number, io: { data(b: Uint8Array): void; close(): void }) => Promise<{ write(b: Uint8Array): number; flush(): void; end(): void }>;
 }
@@ -153,12 +160,13 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
   const link = new MountLink({
     token, expect: { os: "linux", mechanism: "fuse" },
     facts: () => ({ mountId, computer: o.computer, writable: o.writable(), watch: "none" }),
+    ...(o.cache === undefined ? {} : { cache: o.cache }),
     handle,
     send: (b) => { out.push(b); if (out.length === 1) flush(); },
     close: () => { sock?.end(); },
   });
   try {
-    sock = await (o.connect ?? bunConnect)(mine, { data: (b) => link.receive(b), close: () => link.lost("the launcher's link closed") });
+    sock = await (o.connect ?? bunConnect)(mine, { data: (b) => link.receive(b), close: () => link.lost(LAUNCHER_LINK_CLOSED) });
   } catch (e) {
     o.fds.close(mine); o.fds.close(theirs); o.fds.close(tokenFd);
     throw e;
@@ -178,5 +186,6 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
     stage: { argv: [o.mossMount, "--link-fd", "{fd:0}", "--token-fd", "{fd:1}", "--ready-fd", "{ready}", "--mount", o.point, "--expect", o.expect], fds: [theirs, tokenFd], ready: true },
     failure: () => failure,
     end: (reason) => link.end(reason),
+    invalidate: () => link.notify("mount.invalidate", { paths: [], all: true }),
   };
 }

@@ -58,7 +58,7 @@ import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
-import { thisComputerMountSupport } from "./mount/engine-mounts";
+import { mountSupportHere } from "./mount/engine-wiring";
 import { fileRuleStore } from "./approvals/rule-store";
 import { deviceProofVerifier, type ProgramAnswerVerifier } from "./contracts/approval-broker";
 import { ContractError, Listeners } from "./contracts/common";
@@ -668,7 +668,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents }),
         // Lane XC: the memory block speaks of the live folder only where this computer can have one (as the driver's
         // devices block, from the same reading).
-        ...(node ? { canMount: () => "scope" in thisComputerMountSupport(hostOs()) } : {}),
+        // The same reading as the manager's (the switch first; with it on, Linux's launcher pair).
+        ...(node ? { canMount: ((support) => () => "scope" in support())(mountSupportHere(hostOs(), { log: (line) => console.error(`[mounts] ${line}`) })) } : {}),
         defaultModel: b.defaultModel,
         // Lane C's broker (#267): the bot side's one SessionGrants asks through it (the browser's person's partition).
         ...(broker ? { approvals: broker } : {}),

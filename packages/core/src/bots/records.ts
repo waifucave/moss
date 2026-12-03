@@ -256,7 +256,9 @@ export class BotRecordStore implements BotRecords {
     if (isDeletedBot(this.#home, id)) return true;
     for (const r of this.#o.reserved?.() ?? []) if (r === id) return true;
     // A folder on the disk under that segment (a plugin bot's memory, a leftover) is never taken over either.
-    return existsSync(join(this.#home, "bots", botSegment(id)));
+    // Nor a scratch folder already there (one a bot made: the engine is the only maker of those, and the new bot's would be a
+    // squatted one in no record): the new bot takes the next id instead.
+    return existsSync(join(this.#home, "bots", botSegment(id))) || existsSync(join(this.#home, "scratch", botSegment(id)));
   };
 
   #view(held: Held): BotRecordView {

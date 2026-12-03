@@ -142,3 +142,14 @@ reach, because it needs something that isn't in a test run.
 - **A bot committing on another computer.** Every `.git` is denied whole to a peer's command, as to a local bot's
   sandboxed one; a commit is the outside-the-sandbox card on the bot's own computer only. A peer's form of that card
   (on the holder, run as the person there) is not built. One backlog item for both.
+
+## A known limit: a folder a bot's shell makes in `scratch/`
+
+The engine is the only maker of the entries in `scratch/` and `scratch/_/` (a bot's with its record, a session's with the
+session), each with the `home/` the live folders go in. The file tools refuse a write that would make a new top-level folder
+there. A bot's SHELL is not held the same way: it can make a folder in `scratch/_/` (a write root of its command), and the
+runtime has no deny for "no new entries here" yet (it needs an entry-changes deny in the runtime's per-command settings).
+What such a folder gets is nothing: the engine draws its denies and mounts from its own records, never from the disk, so a
+folder a bot made has no deny and no mount, and a mount is never made into it. Its only effect is holding a name: a new bot
+is given the next id when its scratch folder's name is taken, and a session whose folder is held is told so in plain words
+by the mount's refusal (a person clears the folder).

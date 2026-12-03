@@ -54,6 +54,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { seedMemory } from "./memory";
 import { sweepOwnTempFiles } from "../fence/own-files";
+import { ensureEntryHome } from "../mount/scratch-entry";
 import { botPaths, botStateFile, homeTreePath, peerFilesDir, sessionScratchDir, type BotPaths } from "./paths";
 import { ensurePeerFolder, writePeerFile } from "./peer-files";
 import { outdirPath } from "../sessions/outdir";
@@ -462,6 +463,7 @@ export class BotService {
     const tree = homeTreePath({ userHome: this.#o.userHome ?? homedir(), computer: this.#o.computer, dir });
     if (tree === undefined) throw new ContractError("invalid", `the scratch folder ${dir} isn't inside the user's home, so the folder tree can't name it`);
     mkdirSync(dir, { recursive: true });
+    if (view.kind !== "coding") ensureEntryHome(dir); // a scratch entry, not a coding session's outputs folder
     return tree;
   }
 
@@ -566,7 +568,7 @@ export class BotService {
     const live = this.#must(id);
     if (this.#o.gate.paused) throw new ContractError("refused", "the bots are paused; routines don't run until the user resumes them");
     const host = this.#o.host;
-    const session = mintSessionId("side-thread");
+    const session = mintSessionId("side-thread", { home: this.#o.home });
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
     const startedAt = this.#o.clock.now();
@@ -1106,6 +1108,7 @@ export class BotService {
     for (const dir of [paths.memory, paths.agents, paths.scratch]) {
       try {
         mkdirSync(dir, { recursive: true });
+        if (dir === paths.scratch) ensureEntryHome(dir);
       } catch (err) {
         this.#warn(`the bot ${bot.id}'s folder ${dir} wasn't made: ${err instanceof Error ? err.message : String(err)}`);
       }

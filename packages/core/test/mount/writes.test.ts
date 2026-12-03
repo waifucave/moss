@@ -66,4 +66,16 @@ describe("writes around a command", () => {
     expect(ungranted).toEqual(["mg_1"]);
     expect(w.grants.anyLive(["b_luna"], "Studio")).toBe(false);
   });
+
+  test("the holder's card on a grant gets the turn's origin and the gate to ask again after the person's answer", async () => {
+    const seen: unknown[] = [];
+    const afterAnswer = async () => {};
+    const w = new MountWrites({
+      os: "linux", on: () => true, folders: () => ["Studio"], isFolder: async (_s, p) => p === "home/Studio/proj",
+      grant: async (_s, _c, folders, _cmd, _sig, ask) => { seen.push(ask); return { grants: folders.map((folder) => ({ grant: "mg_1", folder, expiresAt: 1e15 })) }; },
+      ungrant: async () => {}, now: () => 0,
+    });
+    await w.before({ session: "b_luna", scratch: "/s", toolUseId: "t1", command: cmd, signal, origin: "user", afterAnswer });
+    expect(seen).toEqual([{ origin: "user", afterAnswer }]);
+  });
 });

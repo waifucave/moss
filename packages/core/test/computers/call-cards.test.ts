@@ -70,7 +70,8 @@ describe("the call cards", () => {
     const card = render({ computer: "Studio", method: "tree.grant", params: { folders: ["home/Studio/proj", "home/Studio/docs"], command: "make all" } })!;
     expect(card.kind).toBe("tool");
     const what = (card.fields.what as { text: string }).text;
-    expect(what).toContain("this command may change files in these 2 folders on Studio, each whole");
+    expect(what).toContain("While this command runs on the other computer, the bot that runs it (its conversation and its side threads) may change files in these 2 folders on Studio, each whole");
+    expect(what).not.toContain("session");
     expect(card.fields.paths).toEqual({ type: "list", items: ["home/Studio/proj", "home/Studio/docs"] });
     expect(card.fields.command).toEqual({ type: "code", code: "make all" });
     const one = render({ computer: "Studio", method: "tree.grant", params: { folders: ["home/Studio/proj"], command: "make" } })!;

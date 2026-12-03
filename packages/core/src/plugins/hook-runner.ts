@@ -48,8 +48,9 @@ export interface HookResult {
  *  `timeoutMs` gets 10s before it's killed and treated as "timeout" (fail-open at the call site,
  *  not here — this class just reports the outcome). */
 const DEFAULT_TIMEOUT_MS = 10_000;
-const STDOUT_CAP = 8192;
-const STDERR_CAP = 1024;
+/** What `HookRunner.run` keeps of a hook's stdout and stderr (the caps it hands `readCapped`); exported for the tests that pin them. */
+export const STDOUT_CAP = 8192;
+export const STDERR_CAP = 1024;
 
 /**
  * Bounded, deadline-guarded stream collector (4f whole-branch C1). Replaces
@@ -72,7 +73,8 @@ const STDERR_CAP = 1024;
  * that spike predates collection; this helper bounds the collected string (no second full-size copy)
  * and is the only thing that saves an UNBOUNDED producer or a grandchild-held pipe.
  */
-async function readCapped(stream: ReadableStream<Uint8Array> | null, cap: number, deadlineMs: number): Promise<string> {
+/** INTERNAL: exported only so the tests can measure the cap on a stream of their own; nothing else calls it. */
+export async function readCapped(stream: ReadableStream<Uint8Array> | null, cap: number, deadlineMs: number): Promise<string> {
   if (!stream) return "";
   const reader = stream.getReader();
   let out = "";

@@ -263,7 +263,13 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.99 v0.0.101 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.101 → 0.0.102 (allowWriteWithin; ruleSandboxPathsFor): `git diff v0.0.99 v0.0.102 --
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.102");
+    // 0.0.102 → 0.0.103 (deny patterns through links; read walks; served write roots): `git diff v0.0.102 v0.0.103 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.103 → 0.0.104 (Windows `//` rules; Linux write roots bound as probed; networkNamespace): `git diff v0.0.103 v0.0.104 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.105 → 0.0.106 (Linux: a write root not there yet is made, or left out and named on the result): `git diff v0.0.105
+    // v0.0.106 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.106");
   });
 
 

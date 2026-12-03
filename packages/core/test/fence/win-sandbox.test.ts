@@ -303,6 +303,18 @@ describe("the per-launch allow/deny plan (Addendum 3: default-deny home)", () =>
     expect(plan.grantWrite).toContain(at("routines\\luna"));
   });
 
+  test("a bot's commands write in every bot's scratch folder and never in `scratch\\_` (the folder of the sessions without a bot); it reads there as everywhere in the home", () => {
+    const entries = (dir: string) => (dir.endsWith("\\scratch") ? ["luna", "sol", "_"] : []);
+    const plan = winLaunchPlan({ policy, mossHome: home, caller: { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" }, bots: ["luna", "sol"], entries });
+    const at = (rel: string) => `C:\\Users\\me\\.moss\\${rel}`;
+    for (const rel of ["scratch\\luna", "scratch\\sol"]) expect(plan.grantWrite).toContain(at(rel));
+    expect(plan.grantWrite).not.toContain(at("scratch\\_"));
+    expect(plan.denyWrite).toContain(at("scratch\\_"));
+    expect(plan.protectDelete).toContain(at("scratch\\_"));
+    expect(plan.grantRead).toContain(home);
+    expect(plan.denyRead).not.toContain(at("scratch\\_"));
+  });
+
   test("a coding session with no bot owns no memory and no runtime grant", () => {
     const entries = (dir: string) => (dir.endsWith("\\outputs") ? ["s9"] : []);
     const plan = winLaunchPlan({

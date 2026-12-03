@@ -46,7 +46,7 @@ import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandbox
 import { botChildSandboxOf, botChildWriteRefusal, type BotChildSandbox } from "../../runtime-sdk/turn-loop/subagent-backend";
 import { fillProvider } from "../../runtime-sdk/turn-loop/embedded-session";
 import { mergedHooks } from "../../runtime-sdk/turn-loop/hook-merge";
-import { personReadHook } from "../../fence/person-hook";
+import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import type { PersonReadRules } from "../../fence/person-reads";
 import { coreToolsServer, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
 
@@ -113,6 +113,8 @@ export interface MossCodeDeps {
   /** The person's read rules as they bind a session now (`fence/person-reads.ts`): the runtime holds the rules it started
    *  with, so a session whose signature changed starts again (resuming) before its next turn. */
   readRules?(): ({ signature: string } & Partial<PersonReadRules>) | undefined;
+  /** The MOSS home (the search filter's own never-read places). */
+  home?: string;
   /** The daemon's provider fill for a real model (lane A's `fillProvider`); a test model needs none. */
   fillProvider?(model: string, options: Options): void | Promise<void>;
   /** The model when the delegation names none (the user's default). */
@@ -299,6 +301,8 @@ export class MossCodeBackend implements AgentBackend {
   readonly #selections: UserSelections;
 
   constructor(deps: MossCodeDeps) {
+    // The person's read rules need the MOSS home (the search filter's own never-read places): never an empty one.
+    if (deps.readRules !== undefined && (deps.home === undefined || deps.home === "")) throw new Error("MossCodeBackend: readRules needs the MOSS home (`home`)");
     this.#deps = deps;
     this.#selections = deps.selections ?? new UserSelections();
   }
@@ -539,7 +543,7 @@ export class MossCodeBackend implements AgentBackend {
         return answer === null ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content: answer.text, ...(answer.isError ? { isError: true } : {}) } } };
       }],
     }];
-    const hooks = mergedHooks(base.hooks, { PreToolUse: [...ownCalls, ...taskCalls], UserPromptSubmit: turnHook, PostToolUse: afterCall, PostToolUseFailure: afterCall }, { last: { PreToolUse: ownCalls } });
+    const hooks = mergedHooks(base.hooks, { PreToolUse: [...ownCalls, ...taskCalls], UserPromptSubmit: turnHook, PostToolUse: [...personSearchHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, deps.home!, spec.root), ...afterCall], PostToolUseFailure: afterCall }, { last: { PreToolUse: ownCalls } });
     // Spelled as the runtime can check them (`runtimeDenyForms`): a rule's place is also a sandbox deny inside it.
     const denyOs = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
     const denials = [...(base.permissions?.deny ?? []), ...fileToolDenials(runtimeDenyForms(fence.denyRead, { os: denyOs }), runtimeDenyForms(fence.denyWrite, { os: denyOs }))];

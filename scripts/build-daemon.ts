@@ -5,7 +5,7 @@
 //   bun run build:daemon                                  this machine's target
 //   bun run build:daemon --target linux-x64[,…] | --all   cross-compile (Bun fetches the other targets' runtimes)
 //   bun run build:daemon --smoke                          also run the host binary's `--version` on a temp home, its
-//                                                         `__ffi-probe` (bun:ffi, and the bridge's peer-pid check) and
+//                                                         `__ffi-probe` (bun:ffi, the bridge's peer-pid check and, on Linux, the session namespace's owner call) and
 //                                                         `bridge` (an MCP initialize, K-M1's dispatch), and
 //                                                         `__verify-feed` (the update feed's check refuses a bad file)
 //   bun run build:daemon --dry-run                        print the commands, build nothing
@@ -231,7 +231,7 @@ async function smoke(binary: string, version: string, testBuild = false): Promis
     // bun:ffi inside the compiled binary (the bridge's peer-pid check, the Keychain): the C library's pid is this one.
     const ffi = spawnSync(binary, ["__ffi-probe"], { env, encoding: "utf8", timeout: 60_000 });
     const ffiOut = (ffi.stdout ?? "").trim();
-    if (ffi.status !== 0 || !/^ffi: ok/m.test(ffiOut) || !/^peer-pid: (ok|none on Windows)/m.test(ffiOut)) {
+    if (ffi.status !== 0 || !/^ffi: ok/m.test(ffiOut) || !/^peer-pid: (ok|none on Windows)/m.test(ffiOut) || !/^ns-owner: (ok|none on )/m.test(ffiOut) || !/^ns-park: (ok|none on )/m.test(ffiOut)) {
       throw new Error(`${binary} __ffi-probe: exit ${ffi.status ?? ffi.signal}, printed ${JSON.stringify(ffiOut)}${ffi.stderr ? `\n${ffi.stderr.slice(0, 2000)}` : ""}`);
     }
     for (const line of ffiOut.split("\n")) console.log(`build:daemon: smoke: ${line}`);

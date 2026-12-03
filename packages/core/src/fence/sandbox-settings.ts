@@ -24,8 +24,9 @@
 // runtime's ancestor fence denies creating, removing or renaming the kept folder itself (its entry, not its insides:
 // #356's review); and no `.git/hooks` (nor `<name>.git/hooks`) anywhere under a write root, as the macOS profile has.
 import { liveMounts } from "./live-mounts";
+import { haveEntryRecords, isPlainFolder, recordedNames } from "../mount/entry-records";
 import { deniedMossHomes, mountHomeDenies, mountHomePatterns } from "./mount-homes";
-import { defaultMossHomes } from "../mount/engine-records";
+import { defaultMossHomeSpellings } from "../mount/engine-records";
 import { renamedFromHomes } from "../other-installs";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
@@ -52,6 +53,9 @@ export interface SandboxSettingsOptions {
   plain?: (path: string) => boolean;
   /** Whether a path is there and isn't a folder (tests pass a fake). */
   file?: (path: string) => boolean;
+  /** Draw the folders a bot can fill from the engine's records (`mount/entry-records.ts`) and never list them. By default
+   *  on Linux once the records are set; a test sets it to draw so anywhere. */
+  fromRecords?: boolean;
 }
 
 const realPlain = (path: string): boolean => {
@@ -96,15 +100,35 @@ export function linkHoldGlob(link: string): string {
   return posix.join(posix.dirname(link), `${fixed}${wide}`);
 }
 
+/** `dir`'s entries when it is one of the folders a bot can fill: the recorded ones that are there as folders (`scratch/<bot>`
+ *  and `_`; `scratch/_/<session>`; `bots/<bot>`); any other folder as it is listed. */
+function recordedList(home: string, real: (dir: string) => readonly string[]): (dir: string) => readonly string[] {
+  const scratch = posix.join(home, "scratch");
+  return (dir) => {
+    if (dir === scratch) {
+      const n = recordedNames();
+      return [...(isPlainFolder(posix.join(scratch, "_")) ? ["_"] : []), ...n.bots.filter((b) => isPlainFolder(posix.join(scratch, b)))];
+    }
+    if (dir === posix.join(scratch, "_")) return recordedNames().sessions.filter((x) => isPlainFolder(posix.join(scratch, "_", x)));
+    if (dir === posix.join(home, "bots")) return recordedNames().bots.filter((b) => isPlainFolder(posix.join(home, "bots", b)));
+    return real(dir);
+  };
+}
+
 /** The policy as the runtime's sandbox settings: literal paths and the policy's globs, no allow inside any deny. */
 export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: SandboxSettingsOptions = {}): SandboxSettingsConfig {
   const p = o.windows ? win32 : posix;
-  const list = o.list ?? realList;
+  // Linux, once the engine has set its records (`mount/entry-records.ts`): the folders a bot can fill (`scratch/`, `scratch/_/`,
+  // `bots/`) are never listed. The engine is the only maker of their entries and knows them, so what is kept, held or denied
+  // by entry is drawn from its records (one `lstat` per record, none per entry on the disk): a bot that makes a few hundred
+  // thousand entries changes nothing in another session's settings or the time to draw them.
+  const fromRecords = !o.windows && haveEntryRecords() && (o.fromRecords ?? (o.list === undefined && process.platform === "linux"));
+  const list = fromRecords ? recordedList(home, o.list ?? realList) : (o.list ?? realList);
   const plain = o.plain ?? realPlain;
   const file = o.file ?? realNonFolder;
   // The one comparison (fold.ts's `pathKey`, lane WS8): on Windows `/` and `\` both, a device prefix and `..` taken,
   // names as NTFS opens them; before, a `/` spelling of a path under a kept or denied folder looked outside it.
-  const keyOs: Os = o.windows ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+  const keyOs: Os = o.windows ? "windows" : o.fromRecords === true ? "linux" : process.platform === "darwin" ? "macos" : "linux";
   const same = (a: string, b: string) => pathKey(a, keyOs) === pathKey(b, keyOs);
   const inside = (a: string, root: string) => pathWithin(a, root, keyOs);
   const isPattern = (d: string) => d.includes("*");
@@ -129,7 +153,9 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
     // Each one plain: a link (an old one, or one a run made) would be real-pathed to its target by the runtime. And a
     // folder: a file among them (a Finder `.DS_Store` in `scratch/`) is no bot's scratch, and a pin under it would
     // never resolve.
-    for (const x of list(open.scratch)) { const k = p.join(open.scratch, x); if (plain(k) && !file(k)) writeKeep.push(k); }
+    // Every BOT's scratch folder, and never `_`: `scratch/_/<id>` is a session without a bot's (MOSS Code's sockets and working files), written
+    // only by that session.
+    for (const x of list(open.scratch)) { if (x === "_") continue; const k = p.join(open.scratch, x); if (plain(k) && !file(k)) writeKeep.push(k); }
     for (const x of list(open.bots)) { const k = p.join(open.bots, x, "memory"); if (plain(k) && !file(k)) writeKeep.push(k); }
   }
   const readKeep = open !== undefined ? [home] : [...ownRw, ...(policy.ownBot === undefined ? [] : [policy.ownBot])];
@@ -210,9 +236,10 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
   // patterns above take the ones made later.
   const scratchRoot = p.join(home, "scratch");
   const mountHomeLiterals = o.windows || mountHomes.length === 0 ? [] : [...new Set([
-    // Folders only (a Finder `.DS_Store` among them is no scratch folder: a name under a file never resolves).
-    ...(open === undefined ? [] : list(scratchRoot).filter((x) => x !== "_" && !file(p.join(scratchRoot, x))).map((x) => p.join(scratchRoot, x, "home"))),
-    ...(open === undefined || file(p.join(scratchRoot, "_")) ? [] : list(p.join(scratchRoot, "_")).filter((x) => !file(p.join(scratchRoot, "_", x))).map((x) => p.join(scratchRoot, "_", x, "home"))),
+    // Folders only (a Finder `.DS_Store` among them is no scratch folder: a name under a file never resolves). From the
+    // records (`fromRecords`) the entries' `home/` are in `mountHomes` already, one literal each.
+    ...(open === undefined || fromRecords ? [] : list(scratchRoot).filter((x) => x !== "_" && !file(p.join(scratchRoot, x))).map((x) => p.join(scratchRoot, x, "home"))),
+    ...(open === undefined || fromRecords || file(p.join(scratchRoot, "_")) ? [] : list(p.join(scratchRoot, "_")).filter((x) => !file(p.join(scratchRoot, "_", x))).map((x) => p.join(scratchRoot, "_", x, "home"))),
     ...(policy.ownScratch === undefined ? [] : [p.join(policy.ownScratch, "home")]),
   ])];
 
@@ -280,6 +307,8 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   list?: (dir: string) => readonly { name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[];
   /** The OS whose settings are drawn (tests draw all three on one computer); otherwise `windows`, then this one's. */
   os?: Os;
+  /** Tests: draw the folders a bot can fill from the engine's records on any OS (`SandboxSettingsOptions.fromRecords`). */
+  fromRecords?: boolean;
 }): SandboxSettingsConfig {
   const wide = o.level === "accept-edits" || o.level === "automatic";
   const os: Os = o.os ?? (o.windows ? "windows" : process.platform === "darwin" ? "macos" : "linux");
@@ -296,7 +325,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
     : policy.allowWrite.filter((a) => !homeAt(a))).filter(drawable);
   const granted = (o.grantedWrite ?? []).filter(drawable);
   const allowWrite = [...levelWrite, ...granted.filter((g) => !levelWrite.some((a) => fold(a) === fold(g)))];
-  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, o.windows ? { windows: true } : {});
+  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
   // The secret places are never changed either (a Write or an Edit there is refused the same way), nor read.
@@ -306,7 +335,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   // What's held under each root, under the folders only (a root that is a file holds nothing: `realNonFolder`).
   // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
   // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
-  const otherMossHomes = [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomes(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h));
+  const otherMossHomes = [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomeSpellings(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h));
   const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted }), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).

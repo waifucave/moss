@@ -47,6 +47,8 @@ export interface MountLinkOptions {
   /** Closes the connection (the transport's). */
   close: () => void;
   deadlineMs?: number;
+  /** Tests: the helper's cache lifetimes the hello names, in place of the contract's `MOUNT_CACHE` (a row shortens them to see an age run out). */
+  cache?: { attrTtlMs: number; entryTtlMs: number; negativeTtlMs: number; watchedMaxMs: number };
   /** Told once the hello is accepted. */
   onHello?: () => void;
 }
@@ -198,7 +200,7 @@ export class MountLink {
     this.#reply(id, {
       mountId: f.mountId, computer: f.computer, writable: f.writable, watch: f.watch,
       deadlineMs: this.#o.deadlineMs ?? MOUNT_DEADLINE.engineMs, ioMax: MOUNT_IO_MAX,
-      cache: { attrTtlMs: MOUNT_CACHE.attrTtlMs, entryTtlMs: MOUNT_CACHE.entryTtlMs, negativeTtlMs: MOUNT_CACHE.negativeTtlMs, watchedMaxMs: MOUNT_CACHE.watchedMaxMs },
+      cache: this.#o.cache ?? { attrTtlMs: MOUNT_CACHE.attrTtlMs, entryTtlMs: MOUNT_CACHE.entryTtlMs, negativeTtlMs: MOUNT_CACHE.negativeTtlMs, watchedMaxMs: MOUNT_CACHE.watchedMaxMs },
       inflight: MOUNT_INFLIGHT,
     });
     this.#o.onHello?.();

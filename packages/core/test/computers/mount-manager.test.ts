@@ -6,6 +6,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
+import { MountInvalidators } from "../../src/mount/invalidators";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { MountManager, unsafeSegment, type MountHandle, type MountManagerOptions, type MountSupport, type OtherComputer, type PointFs } from "../../src/mount/manager";
 
@@ -525,3 +526,106 @@ describe("the mount manager: condition 13 (a session mount is live only while it
     expect(no.m.notes("s2").join("\n")).toContain("couldn't be taken down (moss-mount: busy)");
   });
 });
+
+describe("the mount manager: a session-scoped point is listed before its mount is made", () => {
+  test("listed while the helper starts (so the runtime's walk stops name it before the mount exists), and off again when the start fails, is ended under it, or doesn't land", async () => {
+    for (const how of ["fails", "ended", "no-land", "ok"] as const) {
+      const scratch = scratchDir();
+      const point = join(scratch, "home", "Studio");
+      let release!: (h: FakeHandle | Error) => void;
+      const starting = new Promise<FakeHandle>((resolve, reject) => { release = (h) => (h instanceof Error ? reject(h) : resolve(h)); });
+      const seen: string[][] = [];
+      const { m, live } = make({
+        support: { scope: "session" },
+        starter: { start: () => { seen.push(live.points()); return starting; } },
+        verify: () => how !== "no-land",
+      });
+      m.attach("s1", scratch);
+      const prepared = m.prepare("s1");
+      for (let i = 0; i < 100 && seen.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+      // The helper is still starting: the point is already named, and nothing is mounted yet.
+      expect(seen).toEqual([[point]]);
+      expect(live.points()).toEqual([point]);
+      if (how === "fails") release(new Error("the helper could not start"));
+      else {
+        const h = new FakeHandle();
+        if (how === "ended") await m.detach("s1");
+        release(h);
+      }
+      await prepared;
+      expect([how, live.points()]).toEqual(how === "ok" ? [how, [point]] : [how, []]);
+    }
+  });
+});
+
+describe("the mount manager: a session mount's helper is told to drop what it kept", () => {
+  test("registered while the mount is live, told through the handle, let go when the mount ends or the helper is gone", async () => {
+    const scratch = scratchDir();
+    const inv = new MountInvalidators();
+    const handle = new FakeHandle();
+    const told: string[] = [];
+    (handle as unknown as { invalidate: () => void }).invalidate = () => { told.push("dropped"); };
+    const live = new LiveMounts();
+    const m = new MountManager({
+      os, live, support: () => ({ scope: "session" }), others: () => [{ name: "Studio", online: true }], invalidators: inv,
+      starter: { byHandle: true, start: async () => handle }, profileGuard: () => true, ...(POSIX ? { uid: process.getuid!() } : {}),
+      verify: () => true,
+    });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    expect(inv.invalidate("Studio")).toBe(1);
+    expect(inv.invalidate("Laptop")).toBe(0);
+    expect(told).toEqual(["dropped"]);
+    await m.detach("s1");
+    expect(inv.size).toBe(0);
+    expect(inv.invalidate("Studio")).toBe(0);
+    expect(told).toEqual(["dropped"]);
+  });
+});
+
+describe("the mount manager: an entry swapped for a link", () => {
+  test("a scratch folder that is a link to another folder gets no point and nothing is made where it leads", async () => {
+    const root = scratchDir();
+    mkdirSync(join(root, "elsewhere"), { recursive: true });
+    symlinkSync(join(root, "elsewhere"), join(root, "entry"));
+    const { m, live } = make();
+    m.attach("s1", join(root, "entry"));
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(live.points()).toEqual([]);
+    expect(readdirSync(join(root, "elsewhere"))).toEqual([]);
+    expect(m.notes("s1").join("\n")).toContain("scratch folder isn't a plain folder");
+  });
+});
+
+// Linux alone (`/proc`): the block is not registered elsewhere.
+if (process.platform === "linux") describe("the mount manager: the point is walked through handles (Linux)", () => {
+  test("home/ swapped for a link after it was opened: the point is made in the folder that was opened, nothing is made where the link leads, and the point is refused", async () => {
+    const scratch = scratchDir();
+    const elsewhere = scratchDir();
+    mkdirSync(join(scratch, "home"));
+    let swapped = 0;
+    const m = new MountManager({
+      os: "linux", live: new LiveMounts(), support: () => ({ scope: "command" }), others: () => [{ name: "Studio", online: true }], profileGuard: () => true,
+      uid: process.getuid!(),
+      afterHomeOpened: () => { swapped++; renameSync(join(scratch, "home"), join(scratch, "home.moved")); symlinkSync(elsewhere, join(scratch, "home")); },
+    });
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    const told = m.notes("s1").join("\n"); // said once
+    console.log(`mount-manager handle walk: swapped ${swapped}x; in the opened home ${JSON.stringify(readdirSync(join(scratch, "home.moved")))}; at the link's target ${JSON.stringify(readdirSync(elsewhere))}; told ${JSON.stringify(told.slice(0, 120))}`);
+    expect(swapped).toBe(1);
+    expect(readdirSync(elsewhere)).toEqual([]);
+    expect(told).toContain("isn't where it was made");
+  });
+  test("an ordinary walk: the point is made 0700 through the handles and its identities are the opened folders' own", async () => {
+    const scratch = scratchDir();
+    const m = new MountManager({ os: "linux", live: new LiveMounts(), support: () => ({ scope: "command" }), others: () => [{ name: "Studio", online: true }], profileGuard: () => true, uid: process.getuid!() });
+    m.attach("s1", scratch);
+    const [p] = await m.prepare("s1");
+    expect(p!.point).toBe(join(scratch, "home", "Studio"));
+    expect(p!.expect!.split(",").length).toBe(3);
+    expect(statSync(join(scratch, "home", "Studio")).mode & 0o777).toBe(0o700);
+    expect(p!.expect).toBe([scratch, join(scratch, "home"), p!.point].map((x) => { const st = statSync(x, { bigint: true }); return `${st.dev}:${st.ino}`; }).join(","));
+  });
+});
+

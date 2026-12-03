@@ -129,6 +129,8 @@ export interface ClusterOptions {
   memoryChanged?: (name: string) => ComputerNodeOptions["memoryChanged"] | undefined;
   /** The read rules the person wrote on a computer (`fence/person-reads.ts`): they protect its files from every bot, its own and another computer's. */
   personReads?: (name: string, home: string) => ComputerNodeOptions["personReads"] | undefined;
+  /** A computer's own fence in place of the fake one (the real `MossFence` over its home, for the rows that prove what the holder refuses). */
+  fence?: (name: string, home: string, mossHome: string) => Pick<Fence, "check" | "fencedSet"> | undefined;
 }
 
 export class Cluster {
@@ -173,7 +175,7 @@ export class Cluster {
     const cloud = opts.cloud?.(name);
     const memoryChanged = opts.memoryChanged?.(name);
     const personReads = opts.personReads?.(name, join(this.#root, name, "home"));
-    const fence = posixFence(new FakeFence({ os: hostOs(), home: posix(home), mossHome: posix(mossHome) }));
+    const fence = opts.fence?.(name, home, mossHome) ?? posixFence(new FakeFence({ os: hostOs(), home: posix(home), mossHome: posix(mossHome) }));
     const node = startComputerNode({
       clock,
       transport: this.net.endpoint(device),

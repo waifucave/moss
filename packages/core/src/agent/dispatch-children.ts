@@ -72,10 +72,12 @@
 // is reported here like any other. Each door says WHO stopped it first (`noteStop`), so the report does:
 // "Stopped by the user." (a coordinator must not resume or re-delegate it — the live gate) or "Stopped by
 // you (TaskStop)." (`manage_session stop` was the third door until ManageSession left Dispatch, 2026-10-02.)
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { COMPUTER_WAKE_CLIENT_NAME, DISPATCH_WAKE_CLIENT_NAME, type SessionEvent } from "@waifucave/moss-protocol";
 import { canonicalSessionCwd } from "../sessions/dirs";
+import { pathWithin } from "../fence/fold";
+import { hostOs } from "../tree/names";
 import { TurnOriginPairer } from "../sessions/turn-origins";
 
 export { DISPATCH_WAKE_CLIENT_NAME };
@@ -161,6 +163,9 @@ export interface DispatchChildrenDeps {
     get(sessionId: string): DispatchDriverHandle | undefined;
     ensure(sessionId: string): Promise<DispatchDriverHandle | undefined>;
   };
+  /** MOSS's own home: a child session is never started with its working folder at or inside it (a bot's scratch folder, its live folders'
+   *  points and the engine's records are in there). Compared by real path. Absent: not checked (tests). */
+  mossHome?: string;
   /** The LIVE picker list (`pickerModels()` over the current credentials) — the authoritative model
    *  check; the tool schema's enum is a boot snapshot and only steers. Absent or empty: not checked. */
   models?: () => Promise<readonly string[]> | readonly string[];
@@ -332,6 +337,8 @@ export class DispatchChildren {
     const dir = raw === "" ? "" : canonicalSessionCwd(raw);
     if (!isAbsolute(dir) || dir === "/") throw new SessionSpawnRefusal("dir must be an absolute directory path (not '/').");
     if (!isDirectory(dir)) throw new SessionSpawnRefusal(`dir '${raw}' does not exist or is not a directory — pass the absolute path of an existing directory.`);
+    const home = this.deps.mossHome === undefined ? undefined : realOrSelf(this.deps.mossHome);
+    if (home !== undefined && pathWithin(dir, home, hostOs())) throw new SessionSpawnRefusal(`dir '${raw}' is inside MOSS's own folder, where no child session works — pass a project folder.`);
     const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
     if (!prompt) throw new SessionSpawnRefusal("prompt is required — write the child a complete, self-contained task.");
     const model = typeof args.model === "string" && args.model.trim() !== "" ? args.model.trim() : undefined;
@@ -836,6 +843,11 @@ export class DispatchChildren {
 
 function newChild(dispatchId: string, title: string, dir: string, now: number): ChildState {
   return { dispatchId, title, dir, spawnedAt: now, status: "running", turnOpen: false, reported: false, openAsks: new Set() };
+}
+
+/** A path's real path, or itself when it can't be resolved. */
+function realOrSelf(p: string): string {
+  try { return realpathSync.native(p); } catch { return p; }
 }
 
 function isDirectory(dir: string): boolean {

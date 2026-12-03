@@ -1,0 +1,145 @@
+// THE ENGINE'S MOUNT PIECES, WIRED FOR THE DAEMON (lane XC): what the bot driver gets for the other computers' live
+// folders in a bot's shell, built from the engine's one `MountManager`, the node's folder tree and the sessions the
+// driver factory made. NOTHING HERE ACTS WHILE THE SWITCH IS OFF (`mountSwitchOn`, off in production on every OS):
+//   * support: the switch first; only with it on (Linux) is the launcher pair looked at (`moss-mount` beside the engine,
+//     root's alone, then asked `--bwrap-paths`);
+//   * writes (`MountWrites`): `on` = the switch AND the pinned agent runtime keeping the person's denies under a
+//     per-command answer (`PER_COMMAND_RUNTIME_MIN`); off: nothing is asked or granted;
+//   * the per-command sandbox (`commandSandboxHook`): Linux only, with the switch on, a launcher pair, the descriptor
+//     calls, and (inside the hook) per-command support and the runtime at the deny union.
+// A request through a mount, a grant and a stat for a grant's folders all reach the other computer as ANY tree call of
+// that session does (`CoreTree.mountReach`): its caller, at the stricter of its level and the computers' levels, the
+// computer online or `computer_offline` at once.
+import { recordedHomeLiterals } from "./entry-records";
+import type { MountInvalidators } from "./invalidators";
+import type { Caller, Level, Os } from "@waifucave/moss-protocol";
+import { ContractError } from "../contracts/common";
+import type { TreeCallOptions } from "../contracts/tree";
+import type { Holder, HolderCall } from "../tree/holder";
+import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../runtime-sdk/versions";
+import { commandSandboxHook, PER_COMMAND_RUNTIME_MIN } from "./command-sandbox";
+import { linuxLauncherPair, mountSwitchOn, realLauncherPairDeps, thisComputerMountSupport } from "./engine-mounts";
+import { realFdOps, type FdOps, type formALink } from "./form-a";
+import type { MountRequests } from "./link";
+import type { MountManager, MountSupport } from "./manager";
+import { mountRequests } from "./requests";
+import { MountWrites, type GrantAsk } from "./writes";
+
+/** A running session as a tree call carries it: its caller, and its level now (a side thread's own, else its
+ *  computer's). */
+export interface SessionCaller {
+  as: Extract<Caller, { kind: "session" }>;
+  level?: Level;
+}
+
+/** A holder that settles a mount's write grants (`RemoteHolder`, tree 1.3). */
+interface Grantable {
+  grant(folders: readonly string[], command: string, call: HolderCall): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }>;
+  ungrant(grant: string): Promise<void>;
+}
+
+/** This computer's mount support, read before every command: the switch first, then (Linux) the launcher pair. */
+export function mountSupportHere(os: Os, o: { pair?: () => ReturnType<typeof linuxLauncherPair>; log?: (line: string) => void } = {}): () => MountSupport {
+  const pair = o.pair ?? (() => linuxLauncherPair(realLauncherPairDeps(o.log === undefined ? {} : { log: o.log })));
+  return () => thisComputerMountSupport(os, { linux: pair });
+}
+
+export interface MountWiringOptions {
+  os: Os;
+  /** The MOSS home: every recorded entry's `home/` there (the engine's own records, `mount/entry-records.ts`) is write-denied in each command's
+   *  answer, so an entry made after the turn's draw is held in the very next command. Required: it is the wiring's, never an injected hook. */
+  mossHome: string;
+  manager: Pick<MountManager, "folders" | "sessionsOf" | "prepare" | "attach" | "commandFailed" | "tell">;
+  /** The node's folder tree (`CoreTree`). */
+  tree: { mountReach(path: string, opts: TreeCallOptions): { holder: Holder; call: HolderCall } };
+  /** A session running here: its caller and level now (the bot driver factory's sessions); undefined: none. */
+  callerOf: (session: string) => SessionCaller | undefined;
+  /** Tests: the launcher pair (otherwise `moss-mount` beside the engine, asked only with the switch on). */
+  pair?: () => ReturnType<typeof linuxLauncherPair>;
+  /** Tests: the pinned agent runtime's version (otherwise `REQUIRED_WINTER_AGENT_SDK`). */
+  runtime?: string;
+  /** Tests: the descriptor calls (otherwise the real ones). */
+  fds?: () => FdOps | undefined;
+  /** Tests: the Form A link maker (otherwise `formALink`; a test wraps it to end a link mid-command). */
+  link?: typeof formALink;
+  now?: () => number;
+  /** Each command's live mount, told to drop what its helper kept (a read rule changed on the other computer). */
+  invalidators?: MountInvalidators;
+  log?: (line: string) => void;
+}
+
+export interface MountWiring {
+  support: () => MountSupport;
+  writes: MountWrites;
+  /** `BotDriverDeps.commandSandbox`. */
+  commandSandbox: (session: { id: string; scratch: string }, base: Parameters<ReturnType<typeof commandSandboxHook>>[1], network?: Parameters<ReturnType<typeof commandSandboxHook>>[2]) => ReturnType<ReturnType<typeof commandSandboxHook>>;
+  /** The answers for `computer`'s mount, for a command of `session` (tests; the per-command sandbox uses it). */
+  requests: (computer: string, session: string) => MountRequests;
+  /** Whether a change through `computer`'s mount may succeed for `session`'s bot now (hello's `writable`). */
+  writable: (computer: string, session: string) => boolean;
+}
+
+export function mountWiring(o: MountWiringOptions): MountWiring {
+  const log = o.log;
+  const pair = o.pair ?? (() => linuxLauncherPair(realLauncherPairDeps(log === undefined ? {} : { log })));
+  const support = mountSupportHere(o.os, { pair, ...(log === undefined ? {} : { log }) });
+  const runtime = o.runtime ?? REQUIRED_WINTER_AGENT_SDK;
+  const callOf = (session: string, signal?: AbortSignal, ask?: GrantAsk): TreeCallOptions => {
+    const c = o.callerOf(session);
+    if (c === undefined) throw new ContractError("closed", "that session isn't running on this computer");
+    return { as: c.as, ...(c.level === undefined ? {} : { level: c.level }), ...(signal === undefined ? {} : { signal }), ...(ask?.origin === undefined ? {} : { origin: ask.origin }), ...(ask?.afterAnswer === undefined ? {} : { afterAnswer: ask.afterAnswer }) };
+  };
+  // The holder each live grant was settled on, by its id, for `tree.ungrant` (a grant always ends where it began).
+  const grantHolders = new Map<string, Grantable>();
+  const writes = new MountWrites({
+    os: o.os,
+    on: () => mountSwitchOn(o.os) && versionAtLeast(runtime, PER_COMMAND_RUNTIME_MIN),
+    folders: (s) => o.manager.folders(s),
+    isFolder: async (session, treePath) => {
+      const r = o.tree.mountReach(treePath, callOf(session));
+      const st = await r.holder.stat(treePath, { ...r.call, noCard: true });
+      return st !== null && st.type === "dir";
+    },
+    grant: async (session, computer, folders, command, signal, ask) => {
+      const r = o.tree.mountReach(`home/${computer}`, callOf(session, signal, ask));
+      const h = r.holder as Partial<Grantable>;
+      if (typeof h.grant !== "function" || typeof h.ungrant !== "function") throw new ContractError("unsupported", `${computer} can't settle write grants`);
+      const out = await h.grant.call(r.holder, folders, command, r.call);
+      for (const g of out.grants) if (folders.includes(g.folder)) grantHolders.set(g.grant, { grant: h.grant.bind(r.holder), ungrant: h.ungrant.bind(r.holder) });
+      return out;
+    },
+    ungrant: async (_computer, grant) => {
+      const h = grantHolders.get(grant);
+      grantHolders.delete(grant);
+      await h?.ungrant(grant);
+    },
+    now: o.now ?? Date.now,
+    ...(log === undefined ? {} : { log }),
+  });
+  const requests = (computer: string, session: string): MountRequests => mountRequests({
+    computer, grants: writes.grants, refused: writes.refused,
+    sessions: () => o.manager.sessionsOf(session),
+    reach: (treePath, s, signal) => o.tree.mountReach(treePath, callOf(s, signal)),
+  });
+  const writable = (computer: string, session: string) => writes.grants.anyLive(o.manager.sessionsOf(session), computer);
+  const commandSandbox: MountWiring["commandSandbox"] = (session, base, network) => {
+    // The switch and the OS first: with either off, nothing is looked at or run.
+    if (o.os !== "linux" || !mountSwitchOn(o.os)) return undefined;
+    const p = pair();
+    if ("why" in p) return undefined;
+    const fds = (o.fds ?? realFdOps)();
+    if (fds === undefined) return undefined;
+    return commandSandboxHook({
+      os: o.os, support, runtime,
+      deps: {
+        os: o.os, mounts: o.manager, linux: p, requests, writable, fds,
+        writes: { take: (s, id, c) => writes.take(s, id, c) },
+        entryHomes: () => recordedHomeLiterals(o.mossHome),
+        ...(o.link === undefined ? {} : { link: o.link }),
+        ...(o.invalidators === undefined ? {} : { invalidators: o.invalidators }),
+        ...(log === undefined ? {} : { log }),
+      },
+    })(session, base, network);
+  };
+  return { support, writes, commandSandbox, requests, writable };
+}

@@ -11,7 +11,7 @@ import { callerPlaces } from "../../src/fence/per-caller";
 import { botSandboxSettings, mountHomePatterns, ownScratchPattern, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { hostOs } from "../../src/tree/names";
 import { deniedMossHomes, setOtherMossHomes } from "../../src/fence/mount-homes";
-import { defaultMossHomes, engineRecordsDir } from "../../src/mount/engine-records";
+import { defaultMossHomeSpellings, engineRecordsDir } from "../../src/mount/engine-records";
 import { darwinTest } from "../helpers/darwin-only";
 
 describe("the other MOSS homes on this account (the security review's question)", () => {
@@ -21,10 +21,10 @@ describe("the other MOSS homes on this account (the security review's question)"
       const moss = join(home, ".moss-dev");
       const custom = join(home, "custom-moss");
       setOtherMossHomes([custom]);
-      expect(deniedMossHomes(moss)).toEqual([moss, ...defaultMossHomes(), custom]);
+      expect(deniedMossHomes(moss)).toEqual([moss, ...defaultMossHomeSpellings(), custom]);
       for (const os of ["macos", "linux"] as const) {
         const p = new MossFence({ os, home, mossHome: moss, temp: join(home, "tmp") }).policy({ sessionId: "s1", memoryOf: "luna" } as never);
-        for (const other of [...defaultMossHomes(), custom]) for (const x of mountHomePatterns(other, os)) {
+        for (const other of [...defaultMossHomeSpellings(), custom]) for (const x of mountHomePatterns(other, os)) {
           expect(p.denyWrite).toContain(x);
           expect(p.denyRead.includes(x)).toBe(os === "macos");
         }
@@ -119,6 +119,27 @@ describe("each scratch's home/ in every profile", () => {
       expect(bot.denyRead).toContain(botless);
       expect(bot.allowRead ?? []).not.toContain(own);
       for (const w of [own, bots, botless, join(moss, "scratch", "sol", "home")]) expect(bot.denyWrite).toContain(w);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
+  darwinTest("condition 26: a caller WITHOUT open access has no own scratch in its policy (only a bot caller owns one, and every bot caller has open access), so it keeps BOTH patterns for reads and a scratch made later is denied to it; the window is a bot's alone", () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-homes-nonopen-")));
+    try {
+      const moss = join(home, ".moss");
+      for (const d of ["luna", "_/c1"]) mkdirSync(join(moss, "scratch", d), { recursive: true });
+      const fence = new MossFence({ os: "macos", home, mossHome: moss, temp: join(home, "tmp") });
+      const policy = fence.policy({ sessionId: "c1" } as never);
+      expect(policy.ownScratch).toBeUndefined();
+      expect(policy.botAccess).toBeUndefined();
+      const s = sandboxSettingsOf(policy, moss).filesystem!;
+      for (const g of mountHomePatterns(moss, "macos")) {
+        expect(s.denyRead).toContain(g);
+        expect(s.denyWrite).toContain(g);
+      }
+      // A bot caller: an own scratch AND open access, always together.
+      const bot = fence.policy({ sessionId: "s1", memoryOf: "luna" } as never);
+      expect(bot.ownScratch).toBeDefined();
+      expect(bot.botAccess).toBeDefined();
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 });

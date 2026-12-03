@@ -10,7 +10,7 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { query, SDK_VERSION, type Options } from "@waifucave/clover-agent-sdk";
 import { versionSatisfies } from "../../src/agents/version";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
@@ -20,6 +20,7 @@ import { MossFence } from "../../src/fence/fence";
 import { personReadRules, type PersonReadRules } from "../../src/fence/person-reads";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { BotSessionDriver, botFileFence, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
+import { personReadHook, personSearchHook } from "../../src/fence/person-hook";
 import { embeddedSessionOptions } from "../../src/runtime-sdk/turn-loop/embedded-session";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 
@@ -29,8 +30,10 @@ afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true
 
 /** The first runtime release whose own matcher holds the managed rules on a Windows home. */
 const WINDOWS_RUNTIME_RULES_FROM = "0.0.104";
+/** The version of the runtime package this run actually used. */
+const RUNTIME_VERSION: string = (() => { try { return (JSON.parse(readFileSync(join(dirname(require.resolve("@waifucave/clover-agent-runtime/package.json")), "package.json"), "utf8")) as { version?: string }).version ?? "unknown"; } catch { return "unknown"; } })();
 const win = process.platform === "win32";
-const matcherHolds = !win || versionSatisfies(SDK_VERSION, `>=${WINDOWS_RUNTIME_RULES_FROM}`);
+const matcherHolds = !win || versionSatisfies(RUNTIME_VERSION !== "unknown" ? RUNTIME_VERSION : SDK_VERSION, `>=${WINDOWS_RUNTIME_RULES_FROM}`);
 
 const SECRET = "RUNTIME-RULEDOUT-5512";
 const OPEN = "RUNTIME-OPEN-7740";
@@ -102,6 +105,7 @@ describeWithEmbeddedRuntime("the person's read rules on a real turn", (spawn) =>
           ["Grep", "the file", { pattern: "RUNTIME", path: ruled, output_mode: "content" }],
           ["Grep", "its folder", { pattern: "RUNTIME", path: dir, output_mode: "content" }],
           ["Glob", "its folder", { pattern: "*", path: dir }],
+          ["LSP", "the file", { operation: "hover", filePath: ruled, line: 1, character: 1 }],
           ["Edit", "the file", { file_path: ruled, old_string: SECRET, new_string: "CHANGED" }],
           ["Write", "the file", { file_path: ruled, content: "CHANGED" }],
         ];
@@ -121,6 +125,30 @@ describeWithEmbeddedRuntime("the person's read rules on a real turn", (spawn) =>
       await driver.stop();
     }
     expect(failures).toEqual([]);
+  });
+
+  test("a search from ABOVE a ruled-out place on a real turn, with MOSS's hooks alone (the runtime is given no rules): Grep and Glob results have the ruled-out hits replaced out, the open ones stay", async () => {
+    const { userHome, mossHome, rules } = world();
+    // The runtime gets NO managed rules here: only the hooks (what an in-process agent and MOSS Code carry) hold.
+    const noManaged = { ...rules, managedSettings: undefined } as PersonReadRules;
+    const run = async (tool: string, input: unknown): Promise<string> => {
+      const base = embeddedSessionOptions({ home: mossHome, spawn, readRules: () => noManaged }, { model: "winter-test/calls", cwd: userHome });
+      const options: Options = {
+        ...base, tools: ["Read", "Glob", "Grep"], canUseTool: async (_n, i) => ({ behavior: "allow", updatedInput: i as Record<string, unknown> }), permissionMode: "default",
+        hooks: { PreToolUse: personReadHook(() => rules, userHome), PostToolUse: personSearchHook(() => rules, mossHome, userHome) },
+      };
+      const seen: string[] = [];
+      for await (const m of query({ prompt: `CALL ${tool} ${q(input)}`, options })) seen.push(JSON.stringify(m));
+      return seen.join("\n");
+    };
+    const grep = await run("Grep", { pattern: "RUNTIME", path: userHome, output_mode: "content" });
+    const glob = await run("Glob", { pattern: "**/*", path: userHome });
+    evidence("Grep from above, MOSS's hooks alone", `${grep.includes(SECRET) ? "SECRET PRINTED" : "no secret"}; open file listed: ${grep.includes(OPEN)}`);
+    evidence("Glob from above, MOSS's hooks alone", `${/diary\.txt|a\.txt|\.env/.test(glob.replace(/\\/g, "/").replace(/"[^"]*init[^}]*}/g, "")) ? "A RULED-OUT NAME LISTED" : "no ruled-out name"}`);
+    expect(grep.includes(SECRET)).toBe(false);
+    expect(grep).toContain(OPEN);
+    expect(/(notes[\\/]+diary\.txt|notes2[\\/]+a\.txt|proj[\\/]+\.env)/.test(glob)).toBe(false);
+    expect(glob).toContain("ok.txt");
   });
 
   test("the RUNTIME's own matcher, with no MOSS hook in front: a `~/` literal, a fixed-prefix pattern and `**/.env`", async () => {
@@ -143,7 +171,7 @@ describeWithEmbeddedRuntime("the person's read rules on a real turn", (spawn) =>
       if (!open.includes(OPEN)) failures.push(`${s.shape}: the open file did not read`);
     }
     if (!matcherHolds) {
-      evidence("KNOWN LIMIT: the runtime's own matcher on a Windows home needs runtime " + WINDOWS_RUNTIME_RULES_FROM, `${SDK_VERSION}: ${failures.length === 0 ? "held anyway" : failures.join("; ")}`);
+      evidence("KNOWN LIMIT: the runtime's own matcher on a Windows home needs runtime " + WINDOWS_RUNTIME_RULES_FROM, `ran on runtime ${RUNTIME_VERSION} (sdk ${SDK_VERSION}): ${failures.length === 0 ? "held anyway" : failures.join("; ")}`);
       return;
     }
     expect(failures).toEqual([]);

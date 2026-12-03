@@ -1055,6 +1055,17 @@ export function forgetWindowsRootsAtStart(deps: Pick<WinFencedDeps, "launcher" |
       grantedRoots.delete(fold(path));
       for (const set of currentRootsOf.values()) set.delete(fold(path));
     }
+    // A bot's command used to be granted write on `scratch\\_` (the folder of the sessions without a bot) as a persistent root, which no record names (it is
+    // in the MOSS home): one forget of that exact path at every start takes a grant an earlier engine left. `absent` (the usual answer) is done; it is never
+    // part of what this returns, and a command that opens it is not waited for.
+    const storeScratch = win32.join(mossHome, "scratch", "_");
+    if (!open.some((p) => winUnder(p, storeScratch) || winUnder(storeScratch, p))) {
+      try {
+        const r = await deps.exec([deps.launcher, "acl", "forget", "--json", storeScratch], { timeoutMs: 600_000 });
+        if (!forgetDone(r, storeScratch)) log?.(`[win-fence] a write grant on ${storeScratch} (an earlier engine's) couldn't be confirmed taken back at the start (srt-win acl forget exited ${r.code})`);
+        else { rootsHere.delete(fold(storeScratch)); grantedRoots.delete(fold(storeScratch)); }
+      } catch (e) { log?.(`[win-fence] a write grant on ${storeScratch} (an earlier engine's) couldn't be taken back at the start: ${e instanceof Error ? e.message : String(e)}`); }
+    }
     writeRootsRecord(mossHome, [], forgotten);
     if (left.length > 0) log?.(`[win-fence] ${left.length} write grant(s) an earlier engine of this MOSS home left couldn't be taken back at the start: ${left.slice(0, 5).join(", ")}`);
     return { forgotten, left };

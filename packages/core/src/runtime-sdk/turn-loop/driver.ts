@@ -40,6 +40,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
+import type { NetworkLease, SessionNetworkFacts } from "../../fence/session-network";
 import type { EmbeddedPerCommand } from "../embedded";
 import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
@@ -209,6 +210,37 @@ export function droppedRootsNote(response: unknown): unknown {
   return { ...r, stderr: `${String(r.stderr ?? "").replace(/\n+$/, "")}\n${note}` };
 }
 
+/** The write roots the runtime left out of one command's sandbox and ran the command anyway (agent runtime 0.0.106's
+ *  `RunCommandResult.writeRootsLeftOut`, in Bash's note: `[sandbox: left out of this command's writable folders (read-only
+ *  to it): <path> (<why>), ...]`). The host gets only the tool's text, so the note is what is read. */
+const RUNTIME_LEFT_OUT = /\[sandbox: left out of this command's writable folders \(read-only to it\): ([^\n]+)\]/;
+const LEFT_OUT_REASONS: Record<string, "missing" | "appeared" | "not-a-folder"> = {
+  "not there, and it could not be made": "missing",
+  "it appeared from elsewhere while the sandbox was drawn": "appeared",
+  "not a folder": "not-a-folder",
+};
+
+/** The roots a Bash result says were left out of its command's sandbox, with the runtime's reason; none when it says nothing. */
+export function writeRootsLeftOut(response: unknown): { path: string; reason: "missing" | "appeared" | "not-a-folder" }[] {
+  const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? [(response as Record<string, unknown>).stdout, (response as Record<string, unknown>).stderr].map((x) => (typeof x === "string" ? x : "")).join("\n") : "";
+  const m = RUNTIME_LEFT_OUT.exec(text);
+  if (m === null) return [];
+  const out: { path: string; reason: "missing" | "appeared" | "not-a-folder" }[] = [];
+  for (const item of m[1]!.matchAll(/(.+?) \((not there, and it could not be made|it appeared from elsewhere while the sandbox was drawn|not a folder)\)(?:, |$)/g)) {
+    out.push({ path: item[1]!.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 300), reason: LEFT_OUT_REASONS[item[2]!]! });
+    if (out.length === 20) break;
+  }
+  return out;
+}
+
+/** The write roots Bash's note says `allowWriteWithin` did not re-open (`[sandbox: allowWriteWithin did not re-open: <path> (<why>), …; they stay read-only]`): a root
+ *  under a write deny of the runtime's own (its home floor) that stays read-only to the command, which still ran. The list as the note gives it, cleaned and capped; empty when the result has no such note. */
+export function writeRootsNotReopened(response: unknown): string {
+  const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? [(response as Record<string, unknown>).stdout, (response as Record<string, unknown>).stderr].map((x) => (typeof x === "string" ? x : "")).join("\n") : "";
+  const m = /\[sandbox: allowWriteWithin did not re-open: ([^\n]+?); they stay read-only\]/.exec(text);
+  return m === null ? "" : m[1]!.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 600);
+}
+
 export function treeResultText(tool: string, output: unknown): string {
   if (typeof output === "string") return output;
   if (output === null || typeof output !== "object") return String(output ?? "");
@@ -255,7 +287,17 @@ export interface BotDriverDeps {
    *  this computer hands no command a mount (macOS until the runtime can re-open a write inside a plain deny; any OS
    *  with no per-command mount support). `base` is the session's settings as its runtime has them; the answer is drawn
    *  after this call's PreToolUse (`mounts.before`). */
-  commandSandbox?: (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) => { sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>; end(reason: string): void } | undefined;
+  commandSandbox?: (session: { id: string; scratch: string; bot?: string; stop?: () => void }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts) => {
+    sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>;
+    /** The runtime's `sandboxForEnded`: once per answer, with that very answer, when its spawn is over. */
+    ended?: (settings: object) => void;
+    end(reason: string): void;
+  } | undefined;
+  /** Linux: the session's ONE private network namespace for its commands' loopback (`fence/session-network.ts`, the owner's decision of
+   *  2 December 2026): a command's server is reached by the next command of the session. Its launcher goes into the runtime's sandbox
+   *  for every session this driver runs (a bot's conversation and its side threads). Undefined (no bubblewrap or `nsenter`, another
+   *  system, an older runtime): each command keeps a network namespace of its own, as before. */
+  localNetwork?: { open(session: string, owner?: unknown): Promise<{ readonly launcher: unknown; readonly identities?: SessionNetworkFacts["identities"] } | undefined>; close(session: string, owner?: unknown): void };
   /** macOS: the process holder (`EmbeddedSessionDeps.processHolder`); default, the one beside the daemon. */
   processHolder?: string;
   /** The read rules the person wrote (`fence/person-reads.ts`), as they bind this session now: read at each turn's
@@ -1388,7 +1430,15 @@ export class BotSessionDriver implements SessionDriver {
       // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
       // runtime's per-command callback); for exactly this call's command text.
       const command = (writtenInput as { command?: unknown } | null)?.command;
-      if (typeof command === "string" && callId !== "") await this.#d.mountWrites?.before({ session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal });
+      // The holder's card for them carries the turn's origin, and the pause and the lease are asked again after the
+      // person's answer (as any tree call's card).
+      if (typeof command === "string" && callId !== "") {
+        await this.#d.mountWrites?.before({
+          session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal,
+          ...(this.#origin === undefined ? {} : { origin: this.#origin }),
+          afterAnswer: async () => { const stop = await this.#gate(signal); if (stop !== undefined) throw new Error(stop); },
+        });
+      }
       // A command that asks to run OUTSIDE the sandbox and names a live folder's path: no mount launcher reaches it (on
       // Linux it sees the empty folder; on macOS it can't write there without a grant): its result says so.
       if (typeof command === "string" && callId !== "" && this.#d.mounts !== undefined && (writtenInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true) {
@@ -1446,6 +1496,13 @@ export class BotSessionDriver implements SessionDriver {
     const fenced = this.#fileFence === undefined || remote ? undefined : fenceSearchOutput(name, input.tool_response, this.#fileFence, this.#ctx.paths.scratch, input.tool_input, this.#personHidden());
     // Linux (0.0.90): the roots the runtime's own walk dropped this command, said in plain words too.
     const noted = remote || name !== "Bash" ? undefined : droppedRootsNote(fenced ?? input.tool_response);
+    // 0.0.106: a write root left out of the command's sandbox (the command still ran): one log line, the paths and the reasons.
+    if (!remote && name === "Bash") {
+      const leftOut = writeRootsLeftOut(input.tool_response);
+      if (leftOut.length > 0) this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots left out of its sandbox: ${leftOut.map((r) => `${r.path} (${r.reason})`).join(", ")}`);
+      const notReopened = writeRootsNotReopened(input.tool_response);
+      if (notReopened !== "") this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots not re-opened, read-only to it: ${notReopened}`);
+    }
     const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }, noted ?? fenced ?? response, signal);
     try { this.#d.observe?.toolResult?.(this.#ctx, name, response, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
@@ -1561,7 +1618,7 @@ export class BotSessionDriver implements SessionDriver {
     for (const name of now ?? []) if (!before.has(name)) this.#d.pluginDrops!.dropped(name, this.#ctx.botId);
   }
 
-  async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined; person?: PersonReadRules | undefined }): Promise<Incarnation> {
+  async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined; person?: PersonReadRules | undefined }, lease?: NetworkLease): Promise<Incarnation> {
     const ctx = this.#ctx;
     const bot = ctx.current();
     const state = this.#readState();
@@ -1653,14 +1710,24 @@ export class BotSessionDriver implements SessionDriver {
     const runtimeSandbox = this.#ctx.kind === "bot"
       ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
       : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome());
+    // Linux: THIS session's one private network namespace (keyed by its own session id: a bot's conversation, each side thread and each
+    // routine have their own ids, `sessions/ids.ts`), joined by an outer stage before each command's bubblewrap. `lease` is this open's hold on
+    // it (taken now: the numbers go into the options now): it goes to the runtime this open starts (below), whose process exit gives it back, or is
+    // given back by `#ensureOpen` when this open settles with no runtime process. None made leaves the settings as they are.
+    const joined = lease === undefined ? undefined : await this.#d.localNetwork?.open(ctx.sessionId, lease);
+    // `stop()` may have run while the namespace was being made (it finds no runtime yet): no runtime opens after the stop. This releases nothing: the
+    // lease is given back by `#ensureOpen` when this open settles.
+    if (this.#stopped) throw new Error("the session was stopped while its runtime was starting");
+    const sandboxWithPorts = joined === undefined ? runtimeSandbox : { ...runtimeSandbox, launcher: joined.launcher as NonNullable<SandboxSettingsConfig["launcher"]> };
     // Lane XC: the shell's per-command sandbox, where this computer hands a command its mounts (dormant until then: the
     // daemon gives none). Each answer starts from a fresh copy of these settings (the runtime ends each by its object).
     this.#endCommandSandbox("the runtime reopened");
-    const perCommand = this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch }, () => structuredClone(runtimeSandbox) as SandboxSettingsConfig);
+    const perCommand = this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch, bot: ctx.botId, stop: () => void this.interrupt() }, () => structuredClone(sandboxWithPorts) as SandboxSettingsConfig, joined === undefined || joined.identities === undefined ? undefined : { identities: joined.identities });
     this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,
-      ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor }) } : {}),
+      // With its end hook, so each command's links end with its spawn (`sandboxForEnded`), not only with the runtime.
+      ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor, ...(perCommand.ended === undefined ? {} : { sandboxForEnded: perCommand.ended }) }) } : {}),
       systemPrompt,
       tools: [...BOT_BUILTIN_TOOLS],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
@@ -1680,8 +1747,8 @@ export class BotSessionDriver implements SessionDriver {
       // runtime state and deleted with it, never copied into the engine log (the deletion lane, item 6).
       stderr: runtimeStderrSink({ home: this.#d.home, sessionId: ctx.sessionId, log: this.#log }),
       additionalDirectories: [ctx.paths.root],
-      // The session's sandbox (`runtimeSandbox` above).
-      sandbox: runtimeSandbox,
+      // The session's sandbox (`runtimeSandbox` above, with the session's network namespace where it has one).
+      sandbox: sandboxWithPorts,
       // Agent runtime 0.0.95: the host's own sandbox (its `allowRead`, the session's folder of copies, counts).
       sandboxFromHost: true,
       // Every notification the runtime delivers, a completion or a Monitor event folded into a running turn included,
@@ -1689,8 +1756,26 @@ export class BotSessionDriver implements SessionDriver {
       notificationPreamble: TASK_NOTIFICATION_FRAME,
       ...(resume ? { resume: state.backendSessionId } : { sessionId: state.backendSessionId }),
     };
+    // The hold goes to the runtime this open starts: the SDK calls the spawn hook synchronously inside `query()` (`sdk/src/query.ts` 1239), and the
+    // process it returns has `exited`, which settles when the Worker has CLOSED (`runtime/src/embedded-host.ts` 190-208), never earlier; the SDK's
+    // iterator may end first (it throws `AbortError` without waiting for it, `query.ts` 1820). That exit is the only way the hold comes back.
+    if (joined !== undefined) {
+      const inner = options.spawnClaudeCodeProcess;
+      if (inner === undefined || lease === undefined) throw new Error("the session's runtime has no spawn hook to hold its network namespace for");
+      const session = ctx.sessionId;
+      options.spawnClaudeCodeProcess = (o) => {
+        const proc = inner(o);
+        lease.claimed = true;
+        const give = (): void => this.#d.localNetwork?.close(session, lease);
+        void proc.exited.then(give, give);
+        return proc;
+      };
+    }
     // Through the guarded fill (`fillProvider`): the provider sets the model's own keys and nothing else.
     if (testProvider === undefined && this.#d.provider !== undefined) await fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, options);
+    // `stop()` may have run during the wait above (it finds no runtime yet): no runtime starts after it. The namespace is still held (it is let
+    // go only after this open has settled), and nothing was started on it.
+    if (this.#stopped) throw new Error("the session was stopped while its runtime was starting");
     const q = (this.#d.query ?? sdkQuery)({ prompt: queue, options });
     this.#generation += 1;
     let claimed = 0;
@@ -1984,7 +2069,15 @@ export class BotSessionDriver implements SessionDriver {
     if (instructionsChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its instructions changed`);
     // A rebuild resumes the transcript under the new prompt; the old runtime ends first (one engine per transcript).
     if (this.#inc !== undefined) await this.#closeIncarnation(this.#inc, "reopen");
-    this.#inc = await this.#open({ settings, person });
+    // The hold on the session's network namespace is taken when the namespace is opened, and given back by the runtime it was made for, when its
+    // process has exited (`#open` claims it when the spawn hook runs), or here when the open settles with no runtime process ever created. Nothing
+    // else (`stop()`, `release()`, a reopen) gives it back.
+    const lease: NetworkLease | undefined = this.#d.localNetwork === undefined ? undefined : { claimed: false };
+    try {
+      this.#inc = await this.#open({ settings, person }, lease);
+    } finally {
+      if (lease !== undefined && !lease.claimed) this.#d.localNetwork?.close(this.#ctx.sessionId, lease);
+    }
     return this.#inc;
   }
 
@@ -2122,8 +2215,11 @@ export class BotSessionDriver implements SessionDriver {
     try {
       inc = await this.#ensureOpen();
     } catch (err) {
+      if (this.#stopped) return { reason: "stopped" };
       return { reason: "failed", failure: "error", text: `the runtime could not start: ${err instanceof Error ? err.message : String(err)}` };
     }
+    // Stopped meanwhile: nothing is pushed to the runtime that just opened (it is closed below by the stop's own path, and its exit gives its hold back).
+    if (this.#stopped) return { reason: "stopped" };
     try {
       this.#d.observe?.turn?.(this.#ctx, ctl.origin);
       this.#d.observe?.input?.(this.#ctx, input);
@@ -2276,6 +2372,7 @@ export class BotSessionDriver implements SessionDriver {
     const state = this.#readState();
     if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false };
     const inc = await this.#ensureOpen();
+    if (this.#stopped) return { compacted: false };
     if (typeof inc.query.compact !== "function") return { compacted: false };
     await this.#hooks.compactBefore(this.#hookSession).catch(() => {});
     let off: (() => void) | undefined;

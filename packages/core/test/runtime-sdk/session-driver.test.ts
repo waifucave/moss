@@ -112,7 +112,7 @@ function table(overrides: Partial<MossLegDeps> = {}, runtimeExtra: Record<string
   const checkpoints = new ProjectionCheckpoints(rs);
   const queries: FakeQuery[] = [];
   const sdk = createRuntimeSdkHost({
-    sdk: { ...moss, query: (({ prompt, options }: { prompt: AsyncIterable<string>; options: Options }) => { const q = new FakeQuery(prompt, options); queries.push(q); return q as unknown as Query; }) as unknown as typeof moss.query },
+    sdk: { ...moss, query: (({ prompt, options }: { prompt: AsyncIterable<string>; options: Options }) => { const q = new FakeQuery(prompt, options); queries.push(q); options.spawnClaudeCodeProcess?.({} as never); return q as unknown as Query; }) as unknown as typeof moss.query },
     brand: CORE_BRAND,
     directoryStore: createInMemoryRuntimeDirectoryStore(),
     home,
@@ -2551,5 +2551,126 @@ describe("createMossSessionDrivers — a stored cowork row is refused, never rea
       expect(t.queries).toHaveLength(1);
       await session.end();
     } finally { t.close(); }
+  });
+});
+
+describe("Linux: a coding session's shell gets the session's one private network namespace (the runtime's sandbox, as the query sees it)", () => {
+  const LAUNCHER = { outer: [{ argv: ["/usr/bin/nsenter", "--user=/proc/self/fd/{fd:0}", "--net=/proc/self/fd/{fd:1}"], fds: [7, 8] }], bwrap: "/usr/bin/bwrap", networkNamespace: "joined" };
+  /** A fake namespace holder that tells its story; a "lease" is a hold, and the namespace stops when the last is given back. */
+  function world(makeGate?: Promise<void>) {
+    const events: string[] = [];
+    const leases = new Set<unknown>();
+    let n = 0;
+    const gates: (() => void)[] = [];
+    const localNetwork = {
+      open: async (_s: string, lease?: unknown) => { leases.add(lease); events.push("namespace:open"); if (makeGate !== undefined) await makeGate; events.push("namespace:made"); return { launcher: LAUNCHER }; },
+      close: (_s: string, lease?: unknown) => { if (!leases.delete(lease)) return; events.push(`namespace:lease-back(${leases.size} left)`); if (leases.size === 0) events.push("namespace:stopped"); },
+    };
+    /** The runtime's spawn hook (the harness calls it inside `query`, as the SDK does): its process's `exited` settles only when the test says so. */
+    const spawnProc = () => {
+      const k = ++n;
+      let open!: () => void; const gate = new Promise<void>((r) => { open = r; });
+      gates[k] = open;
+      events.push(`runtime${k}:started`);
+      return { exited: gate.then(() => { events.push(`runtime${k}:exited`); return { code: 0, signal: null }; }), kill: () => {}, terminate: () => {} };
+    };
+    return { events, leases, localNetwork, gates, runtimeExtra: { spawnHookFor: () => ({ pathToClaudeCodeExecutable: "moss-fake", spawnClaudeCodeProcess: spawnProc }) } };
+  }
+  const settle = (ms = 40) => Bun.sleep(ms);
+  const code = (t: ReturnType<typeof table>) => { const cwd = mkdtempSync(join(tmpdir(), "moss-ports-cwd-")); return t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd }); };
+
+  test("a code session's sandbox carries the launcher; the namespace goes back only when the runtime's process has exited, once", async () => {
+    const w = world(), t = table({ localNetwork: w.localNetwork }, w.runtimeExtra);
+    try {
+      const sid = code(t);
+      const session = await t.drivers.create(sid);
+      await session.send("first", "fixture"); await Bun.sleep(0);
+      expect(t.q().options.sandbox?.launcher).toEqual(LAUNCHER as never);
+      expect(t.q().options.sandbox?.network).toBeUndefined();
+      expect(t.q().options.sandbox?.filesystem?.denyRead).toBeDefined(); // the rest of the session's sandbox is still there
+      t.q().emit(result()); await session.idle();
+      await t.drivers.endAll(); await settle();
+      expect(w.leases.size).toBe(1);                 // the child's iteration ended, but its process has not exited: nothing is given back
+      w.gates[1]!(); await settle();
+      console.log(`[local-ports] a code session's sandbox: launcher=${JSON.stringify(t.q().options.sandbox?.launcher)}; ${w.events.join(" > ")}`);
+      expect(w.events.filter((e) => e === "namespace:stopped").length).toBe(1);
+      expect(w.events.indexOf("namespace:stopped")).toBeGreaterThan(w.events.indexOf("runtime1:exited"));
+    } finally { t.close(); }
+  });
+
+  test("evict, resume and evict again: each runtime holds for itself; the namespace stops only after every runtime process has exited, once", async () => {
+    const w = world(), t = table({ localNetwork: w.localNetwork }, w.runtimeExtra);
+    try {
+      const sid = code(t);
+      const first = await t.drivers.create(sid);
+      await first.send("one", "fixture"); await Bun.sleep(0);
+      t.q().emit(result()); await first.idle();
+      const evicting = t.drivers.evict(sid);                  // the first driver leaves the table
+      const second = await t.drivers.ensure(sid);            // and a resume builds the next at once
+      await evicting; await settle();
+      await second!.send("two", "fixture"); await Bun.sleep(0);
+      t.q().emit(result()); await second!.idle();
+      await t.drivers.evict(sid); await settle();
+      expect(w.leases.size).toBe(Math.max(0, [1, 2].filter((k) => w.events.includes(`runtime${k}:started`)).length));   // no runtime has exited yet
+      expect(w.events).not.toContain("namespace:stopped");
+      for (const g of w.gates) g?.();
+      await settle();
+      console.log(`[local-ports] evict, resume, evict: ${w.events.join(" > ")}`);
+      expect(w.leases.size).toBe(0);
+      expect(w.events.filter((e) => e === "namespace:stopped").length).toBe(1);
+      expect(w.events.lastIndexOf("namespace:stopped")).toBeGreaterThan(w.events.lastIndexOf("runtime2:exited"));
+    } finally { t.close(); }
+  });
+
+  test("a coding session's open that outlives end()'s budget starts no runtime: its hold goes back when that open settles (once), not when end() gives up", async () => {
+    let gate!: () => void; const wait = new Promise<void>((r) => { gate = r; });
+    const w = world(wait), t = table({ localNetwork: w.localNetwork }, w.runtimeExtra);
+    try {
+      const sid = code(t);
+      const creating = t.drivers.create(sid).catch(() => undefined);   // its first open parks in the namespace's make
+      while (!w.events.includes("namespace:open")) await Bun.sleep(1);
+      await t.drivers.evict(sid);                                       // end() gives up on the slow open after its budget and returns
+      w.events.push("evict:returned");
+      await Bun.sleep(80);                                              // well past the budget: nothing gone back yet
+      expect(w.leases.size).toBe(1);
+      gate();
+      await creating; await settle();
+      console.log(`[local-ports] a coding session's open that outlives end()'s budget: ${w.events.join(" > ")}; runtimes started ${t.queries.length}`);
+      expect(t.queries.length).toBe(0);
+      expect(w.events.filter((e) => e === "namespace:stopped").length).toBe(1);
+      expect(w.events.indexOf("namespace:stopped")).toBeGreaterThan(w.events.indexOf("namespace:made"));
+      expect(w.leases.size).toBe(0);
+    } finally { t.close(); }
+  });
+
+  test("a coding session's runtime that outlives end()'s abort: the namespace stays held until its PROCESS has exited, then goes back once", async () => {
+    const w = world(), t = table({ localNetwork: w.localNetwork }, w.runtimeExtra);
+    try {
+      const sid = code(t);
+      const session = await t.drivers.create(sid);
+      await session.send("first", "fixture"); await Bun.sleep(0);
+      await t.drivers.evict(sid);
+      w.events.push("evict:returned");
+      await Bun.sleep(120);                                           // far past the end budget and the abort
+      expect(w.leases.size).toBe(1);
+      w.gates[1]!(); await settle();
+      console.log(`[local-ports] a coding session's runtime that outlives end(): ${w.events.join(" > ")}`);
+      expect(w.events.filter((e) => e === "namespace:stopped").length).toBe(1);
+      expect(w.events.indexOf("namespace:stopped")).toBeGreaterThan(w.events.indexOf("runtime1:exited"));
+    } finally { t.close(); }
+  });
+
+  test("no namespace made, no namespaces given, and a chat session: the sandbox carries no launcher", async () => {
+    for (const [mode, over] of [["code", { open: async () => undefined, close: () => {} }], ["code", undefined], ["chat", world().localNetwork]] as const) {
+      const w = world();
+      const t = table(over === undefined ? {} : { localNetwork: over as never }, w.runtimeExtra);
+      try {
+        const cwd = mkdtempSync(join(tmpdir(), "moss-ports-cwd-"));
+        const session = await t.drivers.create(t.store.createSession("t", { mode, model: "winter-test/echo", cwd }));
+        await session.send("first", "fixture"); await Bun.sleep(0);
+        expect(t.q().options.sandbox?.launcher).toBeUndefined();
+        t.q().emit(result()); await session.idle(); await t.drivers.endAll();
+      } finally { t.close(); }
+    }
   });
 });

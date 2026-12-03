@@ -9,9 +9,12 @@
 //   * Windows: WinFsp in the pool account's session (lane FS's later slice), none for now.
 import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
+import type { MountInvalidators } from "./invalidators";
 import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
-import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { homedir } from "node:os";
 import { renamedFromHomes } from "../other-installs";
 import { createConnection } from "node:net";
@@ -19,7 +22,8 @@ import { join, posix } from "node:path";
 import { resolveEndpoint } from "../platform/transport";
 import { macFenceProfile } from "../fence/macos-profile";
 import { callerPlaces } from "../fence/per-caller";
-import { mountHomeDenies, mountHomePatterns, mountHomeUndrawable, TOO_MANY_HOMES_LINE, tooManyMossHomes } from "../fence/mount-homes";
+import { homeDeniesDrawn, homesDrawnFromRecords, mountHomePatterns, mountHomeUndrawable, TOO_MANY_HOMES_LINE, tooManyMossHomes } from "../fence/mount-homes";
+import { recordedHomeLiterals } from "./entry-records";
 import { currentBootId, defaultMossHomes, type EngineRecords } from "./engine-records";
 import { macosMountIsAt, volumeOf } from "./macos-mounts";
 import { MountManager, type MountHandle, type MountStarter, type MountSupport } from "./manager";
@@ -41,7 +45,10 @@ export function mountProfileDeniesInPlace(mossHome: string, os: Os): true | stri
   let s: ReturnType<typeof sandboxSettingsOf>;
   try { s = sandboxSettingsOf({ allowWrite: [], denyWrite: [], denyRead: [], closedDoors: [], blockedAddresses: [], network: "none" }, mossHome); } catch { return no; }
   const w = s.filesystem?.denyWrite ?? [], r = s.filesystem?.denyRead ?? [];
-  if (!(patterns.every((p) => w.includes(p)) && (os !== "macos" || patterns.every((p) => r.includes(p))))) return no;
+  // On Linux with the engine's records set the settings carry one literal per recorded entry's `home/` (and the per-command
+  // answer adds the same, fresh), not the patterns: the guard asks for those.
+  const need = homesDrawnFromRecords(os) ? recordedHomeLiterals(mossHome) : patterns;
+  if (!(need.every((p) => w.includes(p)) && (os !== "macos" || patterns.every((p) => r.includes(p))))) return no;
   // What MOSS's own Seatbelt profile ENFORCES, not only what the settings say: its rendering of the policy's patterns
   // must be exactly the scratch folders' `home/` (the home's path escaped character by character here, independently
   // of the renderer), for writes and reads.
@@ -212,6 +219,8 @@ export interface EngineMountsOptions {
   /** Tests: how a session mount is read back (otherwise macOS's table; elsewhere none yet). */
   verify?: (point: string, handle: MountHandle) => boolean;
   uid?: number;
+  /** Each live session mount, told to drop what its helper kept (a read rule changed on the other computer). */
+  invalidators?: MountInvalidators;
   log?: (line: string) => void;
   /** Tests: the boot id and marker behind `deniesOutlivedEverything`. */
   outlived?: OutlivedDeps;
@@ -238,8 +247,180 @@ export function supportHere(os: Os, o: { linuxLauncher?: { mossMount: string; bw
   return { none: "no mount helper for Windows yet" };
 }
 
-/** This computer's support now: the one place both the manager and the bots' prompt read it. */
-export function thisComputerMountSupport(os: Os): MountSupport {
+/** THE SWITCH: whether this engine may have live folders at all, per OS. OFF in production until the coordinator turns
+ *  an OS on (Linux: the agent runtime with the deny union pinned, the production pieces in; macOS: also the per-command
+ *  write path and condition 26's pattern form). Tests turn it on for themselves only (`setMountSwitchForTest`). */
+const MOUNT_SWITCH: Readonly<Record<"linux" | "macos", boolean>> = { linux: false, macos: false };
+let switchForTest: Partial<Record<"linux" | "macos", boolean>> | undefined;
+
+/** Tests: the switch for this process (undefined: back to the production one). */
+export function setMountSwitchForTest(s: Partial<Record<"linux" | "macos", boolean>> | undefined): void {
+  switchForTest = s;
+}
+
+export function mountSwitchOn(os: Os): boolean {
+  if (os !== "linux" && os !== "macos") return false;
+  return switchForTest?.[os] ?? MOUNT_SWITCH[os];
+}
+
+export interface LauncherPairDeps {
+  /** The installed launcher (`moss-mount` beside the engine's own executable, root-owned in a deb or rpm). */
+  mossMount: string;
+  exists: (path: string) => boolean;
+  /** Whether a file and every folder above it are owned by root and writable by no one else (`rootOwnedAlone`). */
+  rootOwned: (path: string) => boolean;
+  /** `moss-mount --bwrap-paths`: the bubblewrap paths it will run, [] for none (undefined: it couldn't decide;
+   *  `launcherBwrapPaths`). Asked only of a launcher `rootOwned` passed. */
+  accepted: (mossMount: string) => readonly string[] | undefined;
+}
+
+/** Linux: the launcher pair both the launcher and the runtime accept, or why there is none (for the log). The bubblewrap
+ *  is the one the agent runtime's own per-command launcher picks (its `launcherBwrapPath`, the first of its system paths
+ *  there: `launcher.bwrap` must equal it), asked of the runtime itself, never a copy of its list. */
+export function linuxLauncherPair(d: LauncherPairDeps): { mossMount: string; bwrap: string } | { why: string } {
+  if (!d.exists(d.mossMount)) return { why: "no mount launcher is installed beside the engine" };
+  if (!d.rootOwned(d.mossMount)) return { why: "the mount launcher isn't root-owned (an AppImage or a copy), so it isn't used" };
+  const bwrap = launcherBwrapPath(d.exists);
+  if (bwrap === undefined) return { why: "bubblewrap isn't installed" };
+  const ok = d.accepted(d.mossMount);
+  if (ok === undefined) return { why: "the mount launcher couldn't say which bubblewrap it runs" };
+  if (!ok.includes(bwrap)) return { why: `the mount launcher doesn't run the bubblewrap the agent runtime uses (${bwrap})` };
+  return { mossMount: d.mossMount, bwrap };
+}
+
+/** How long the engine waits for `moss-mount --bwrap-paths` (the approved rule: 2 s). */
+export const BWRAP_PATHS_TIMEOUT_MS = 2000;
+/** The most of its output read: three paths fit many times over; more is not an answer. */
+const BWRAP_PATHS_MAX_BYTES = 16 * 1024;
+
+/** `moss-mount --bwrap-paths`, lane FS's contract: one absolute path per line, in the runtime's spelling and order, exit
+ *  0 (nothing printed: no bubblewrap passes its checks, so no live folder). Exit 2 (it could not decide), any other exit,
+ *  a signal, a timeout, too much output, or a line that isn't a plain absolute path: undefined (no live folder), said
+ *  once in the log for each new reason (the support check runs before every command). Run by its absolute path, no
+ *  shell, nothing on stdin, no environment of the engine's; called only for a launcher `rootOwnedAlone` passed. */
+export function launcherBwrapPaths(mossMount: string, o: { log?: (line: string) => void; timeoutMs?: number } = {}): readonly string[] | undefined {
+  const fail = (why: string): undefined => {
+    // Marked said only when a log took it (a caller with none never swallows the line for the next one).
+    if (o.log !== undefined && lastBwrapPathsProblem !== `${mossMount}\0${why}`) { lastBwrapPathsProblem = `${mossMount}\0${why}`; o.log(`mount: ${mossMount} --bwrap-paths: ${why}; no live folder on this computer`); }
+    return undefined;
+  };
+  if (!posix.isAbsolute(mossMount)) return fail("the launcher's path isn't absolute");
+  const r = spawnSync(mossMount, ["--bwrap-paths"], {
+    stdio: ["ignore", "pipe", "ignore"], env: { PATH: "/usr/bin:/bin" }, shell: false, timeout: o.timeoutMs ?? BWRAP_PATHS_TIMEOUT_MS,
+    killSignal: "SIGKILL", maxBuffer: BWRAP_PATHS_MAX_BYTES, windowsHide: true,
+  });
+  if (r.error !== undefined) {
+    const code = (r.error as NodeJS.ErrnoException).code;
+    return fail(code === "ETIMEDOUT" ? `no answer within ${o.timeoutMs ?? BWRAP_PATHS_TIMEOUT_MS} ms` : code === "ENOBUFS" ? "too much output" : `it couldn't be run (${code ?? "error"})`);
+  }
+  if (r.signal !== null) return fail(`it ended on ${r.signal}`);
+  if (r.status === 2) return fail("it couldn't decide (exit 2)");
+  if (r.status !== 0) return fail(`exit ${String(r.status)}`);
+  const out = r.stdout ?? Buffer.alloc(0);
+  if (out.length > BWRAP_PATHS_MAX_BYTES) return fail("too much output");
+  const text = out.toString("utf8");
+  if (text === "") { lastBwrapPathsProblem = undefined; return []; }
+  const lines = (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
+  for (const l of lines) {
+    if (!posix.isAbsolute(l) || posix.normalize(l) !== l || l.endsWith("/") || /[\0\r]/.test(l)) return fail("its output isn't one absolute path per line");
+  }
+  lastBwrapPathsProblem = undefined;
+  return lines;
+}
+let lastBwrapPathsProblem: string | undefined;
+
+/** Whether `path` is root's alone: the file it resolves to is a regular file, and it and every folder above it, along
+ *  the name as given and along its real path, are owned by root (uid 0) and writable by no group or other (so no bot,
+ *  and no user, can replace what the engine then runs). Anything that can't be read: no. */
+export function rootOwnedAlone(path: string, st: (p: string) => { uid: number; mode: number; isFile(): boolean } = statSync, real: (p: string) => string = realpathSync): boolean {
+  if (!posix.isAbsolute(path)) return false;
+  let resolved: string;
+  try { resolved = real(path); } catch { return false; }
+  const above = (p: string): string[] => { const out: string[] = []; for (let d = posix.dirname(p); ; d = posix.dirname(d)) { out.push(d); if (d === "/") return out; } };
+  try {
+    const file = st(resolved);
+    if (!file.isFile() || file.uid !== 0 || (file.mode & 0o022) !== 0) return false;
+    for (const d of new Set([...above(path), ...above(resolved)])) {
+      const s = st(d);
+      if (s.uid !== 0 || (s.mode & 0o022) !== 0) return false;
+    }
+  } catch { return false; }
+  return true;
+}
+
+/** How long a list (`--bwrap-paths` answered, even with nothing) is kept while nothing it is keyed on changed: a folder's
+ *  mode on the way can change without touching the files, so never longer. */
+export const BWRAP_PATHS_KEEP_MS = 60_000;
+/** How long "could not decide" is kept (exit 2, any other exit, a timeout, output that isn't paths): a hung launcher
+ *  costs one wait per this window, never one per command. */
+export const BWRAP_PATHS_UNDECIDED_MS = 30_000;
+
+/** A path's identity for the cache: the name's own (a link re-pointed changes it) and what it resolves to, each its
+ *  device, inode, change time (ns) and size; "-" for what isn't there (a missing candidate is part of the key). */
+export function pathIdentity(p: string): string {
+  const id = (s: { dev: bigint; ino: bigint; ctimeNs: bigint; size: bigint }) => `${s.dev}:${s.ino}:${s.ctimeNs}:${s.size}`;
+  let own = "-", real = "-";
+  try { own = id(lstatSync(p, { bigint: true })); } catch { /* not there */ }
+  try { real = id(statSync(p, { bigint: true })); } catch { /* not there */ }
+  return `${own}>${real}`;
+}
+
+/** The runtime's own bubblewrap candidates, in its order (read through its `launcherBwrapPath`, never a copy). */
+function runtimeBwrapCandidates(): string[] {
+  const seen: string[] = [];
+  launcherBwrapPath((p) => { seen.push(p); return false; });
+  return seen;
+}
+
+/** `--bwrap-paths`, asked at most once per window (the coordinator's bounds): keyed by the launcher's identity and each
+ *  of the runtime's candidates' (`pathIdentity`); a list kept `BWRAP_PATHS_KEEP_MS`, "could not decide"
+ *  `BWRAP_PATHS_UNDECIDED_MS`, either asked again at once when the key changes. In memory only: nothing outlives the
+ *  engine. The cache only decides whether the engine OFFERS the outer stage: the launcher's own checks at exec stay the
+ *  boundary, so a stale yes ends in its refusal (the command refused with its reason), never in a mount it didn't allow. */
+export function bwrapPathsCache(o: {
+  ask?: (mossMount: string, log?: (line: string) => void) => readonly string[] | undefined;
+  identity?: (path: string) => string;
+  candidates?: () => readonly string[];
+  now?: () => number;
+} = {}): (mossMount: string, log?: (line: string) => void) => readonly string[] | undefined {
+  // The log is the asking caller's, per call (one cache serves the manager, the hook and the memory block).
+  const ask = o.ask ?? ((m: string, log?: (line: string) => void) => launcherBwrapPaths(m, log === undefined ? {} : { log }));
+  const identity = o.identity ?? pathIdentity;
+  const candidates = o.candidates ?? runtimeBwrapCandidates;
+  const now = o.now ?? Date.now;
+  let kept: { key: string; at: number; answer: readonly string[] | undefined } | undefined;
+  return (mossMount, log) => {
+    const key = JSON.stringify([mossMount, ...[mossMount, ...candidates()].map((p) => identity(p))]);
+    if (kept !== undefined && kept.key === key && now() - kept.at < (kept.answer === undefined ? BWRAP_PATHS_UNDECIDED_MS : BWRAP_PATHS_KEEP_MS)) return kept.answer;
+    const answer = ask(mossMount, log);
+    // From when the answer came: a launcher that took its whole timeout isn't asked again in this window.
+    kept = { key, at: now(), answer };
+    return answer;
+  };
+}
+
+/** The engine's one cache (`realLauncherPairDeps`). */
+let engineBwrapPaths: ReturnType<typeof bwrapPathsCache> | undefined;
+
+/** The launcher pair's real deps on this computer: `moss-mount` beside the engine's own executable (a deb or rpm
+ *  installs it root-owned there), its `--bwrap-paths` through the engine's one cache. */
+export function realLauncherPairDeps(o: { log?: (line: string) => void; execPath?: string } = {}): LauncherPairDeps {
+  return {
+    mossMount: posix.join(posix.dirname(o.execPath ?? process.execPath), "moss-mount"),
+    exists: (p) => existsSync(p),
+    rootOwned: (p) => rootOwnedAlone(p),
+    accepted: (m) => (engineBwrapPaths ??= bwrapPathsCache())(m, o.log),
+  };
+}
+
+/** This computer's support now: the one place both the manager and the bots' prompt read it. None unless the switch is
+ *  on for this OS AND what the OS's way needs is here (`linux`: the launcher pair). */
+export function thisComputerMountSupport(os: Os, o: { linux?: () => ReturnType<typeof linuxLauncherPair> } = {}): MountSupport {
+  if (!mountSwitchOn(os)) return { none: "live folders are off on this computer for now" };
+  if (os === "linux") {
+    const pair = o.linux?.();
+    return pair === undefined || "why" in pair ? { none: pair?.why ?? "no mount launcher here" } : supportHere(os, { linuxLauncher: pair });
+  }
   return supportHere(os, {});
 }
 
@@ -250,7 +431,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     return o.registry.list().filter((c) => c.name !== self).map((c) => ({ name: c.name, online: c.state === "online" }));
   };
   // Read once, at this engine's start (the first start that draws the denies records it).
-  const outlived = mountHomeDenies(o.mossHome, o.os).length > 0
+  const outlived = homeDeniesDrawn(o.mossHome, o.os)
     ? deniesOutlivedEverything(o.mossHome, o.os, { fresh: o.fresh === true }, o.outlived)
     : { why: "not every sandbox denies writes to the live folders' place yet", person: undefined };
   let realHome = o.mossHome;
@@ -300,10 +481,10 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     os: o.os, live: o.live, support: o.support, others, profileGuard: guard, beforePrepare: lookForOlder,
     // A refusal at each scratch's `home/` is explained where the denies are drawn: on every computer, for a home that
     // can be spelt exactly.
-    homeHeld: () => mountHomeDenies(o.mossHome, o.os).length > 0,
+    homeHeld: () => homeDeniesDrawn(o.mossHome, o.os),
     // macOS: the mount read back from the kernel's table, on exactly the point as made (the review's condition 3).
     ...(o.verify ? { verify: o.verify } : o.os === "macos" ? { verify: (point: string, handle: MountHandle) => macosMountIsAt(point, handle) } : {}),
-    ...(o.starter ? { starter: o.starter } : {}), ...(o.uid === undefined ? {} : { uid: o.uid }), ...(o.log ? { log: o.log } : {}),
+    ...(o.starter ? { starter: o.starter } : {}), ...(o.uid === undefined ? {} : { uid: o.uid }), ...(o.invalidators ? { invalidators: o.invalidators } : {}), ...(o.log ? { log: o.log } : {}),
   });
   let wasMain: boolean | undefined;
   const changed = () => {

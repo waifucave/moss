@@ -8,11 +8,12 @@
 # "session0" (only the password startup task's pass) or "both". The workflow runs the two as parallel jobs: each pass is
 # 25-30 minutes on the shared runner, and together they outgrew one step's cap as tests were added.
 # -Part (the Session 0 pass only; the interactive pass always runs everything, and fails closed at the first launch):
-# "rows" (the small files: no-placeholders, new-folders, automatic-level, win-path, read-rules), "suite" (win-fenced.e2e.test.ts,
-# the long one) or "all". The workflow runs "rows" and "suite" as two parallel jobs, each with its own runner, setup,
-# 5400 s task and removal: the one task that ran all of them ended at its limit (rows 229 + 837 + 812 + 871 s, then the
-# suite's 2661 s and more) while every row it had run passed. Each part prints its own total (the "[part]" line).
-param([ValidateSet("both", "interactive", "session0")][string]$Pass = "both", [ValidateSet("all", "rows", "suite")][string]$Part = "all")
+# "rows-a" (no-placeholders, new-folders, automatic-level), "rows-b" (win-path, read-rules), "suite" (win-fenced.e2e.test.ts, the long
+# one) or "all". The workflow runs the three as parallel jobs, each with its own runner, setup, 5400 s task and removal. They were two
+# ("rows": five files, 3,742 to 3,987 s on a 5,400 s task; "suite": win-fenced, 2,541 s, 5,016 s once a sixth file joined it), and every
+# run waited for the slowest. Three parts of about 1,500, 2,200 and 2,500 s each leave about 2,900 s of margin and the run waits for the
+# longest of them. Each part prints its own total (the "[part]" line).
+param([ValidateSet("both", "interactive", "session0")][string]$Pass = "both", [ValidateSet("all", "rows-a", "rows-b", "suite")][string]$Part = "all")
 . "$PSScriptRoot/lib.ps1"
 $name = "mossowner"
 $bytes = New-Object byte[] 24; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -136,7 +137,7 @@ $e2eHead = @(
   $(if (Test-Path (Join-Path $Root ".github\e2e-facts.txt")) { "set MOSS_WIN_FENCE_FACTS=1" } else { "rem facts off" }),
   $probe
 )
-$e2eRows = @(
+$e2eRowsA = @(
   # Lane PW: no placeholder folders in the home (srt-win patch 0006), first, on the home as setup left it.
   "`"$bun`" test --timeout 1800000 test/fence/win-no-placeholders.e2e.test.ts",
   "echo no-placeholders=%ERRORLEVEL%",
@@ -146,6 +147,11 @@ $e2eRows = @(
   # Lane PW: a bot's Bash at the fully automatic level, first, on the account as it is (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-automatic-level.e2e.test.ts",
   "echo automatic-level=%ERRORLEVEL%",
+  # Lane PW: the folder of the sessions without a bot (`scratch\_`) is written only by its own session; a bot's commands read there and write nowhere in it (its own marker, never `exit=`).
+  "`"$bun`" test --timeout 1800000 test/fence/win-store-scratch.e2e.test.ts",
+  "echo store-scratch=%ERRORLEVEL%"
+)
+$e2eRowsB = @(
   # Lane PW: a fenced command's PATH and tools, and the write roots' should-fixes (run-later folders, links, forgets): facts
   # and proof rows, before the suite (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-path.e2e.test.ts",
@@ -163,8 +169,9 @@ $e2eSuite = @(
 )
 # The interactive pass runs everything (every launch fails closed there); the Session 0 pass runs the part it is given.
 $e2e = @($e2eHead)
-if ($Pass -ne "session0" -or $Part -ne "suite") { $e2e += $e2eRows }
-if ($Pass -ne "session0" -or $Part -ne "rows") { $e2e += $e2eSuite }
+if ($Pass -ne "session0" -or $Part -in @("all", "rows-a")) { $e2e += $e2eRowsA }
+if ($Pass -ne "session0" -or $Part -in @("all", "rows-b")) { $e2e += $e2eRowsB }
+if ($Pass -ne "session0" -or $Part -in @("all", "suite")) { $e2e += $e2eSuite }
 
 # What a Session 0 part ran, in one line: its files' times, its rows, and how much of the task's limit it used.
 function Write-PartTotal([string]$Which, [string]$Log, [double]$Wall, [int]$Limit) {
@@ -235,12 +242,15 @@ function Assert-FailedClosed([string]$Text, [string]$Where, [string]$Known) {
 if ($Pass -ne "session0") { Assert-FailedClosed $here "in the administrator's interactive session" "BaseNamedObjects, READ_CONTROL|WRITE_DAC): NTSTATUS 0xC0000022" }
 if ($Pass -ne "interactive") {
   if ($text -notmatch "session: 0") { throw "the user's task didn't run in Session 0" }
-  if ($Part -ne "rows" -and $text -notmatch "exit=0") { throw "the fenced suite failed as the standard user in Session 0 (a password startup task)" }
-  if ($Part -ne "rows" -and $text -notmatch "loopback=0") { throw "a bot's loopback rows failed as the standard user in Session 0 (win-loopback.e2e.test.ts)" }
-  if ($Part -ne "suite") {
+  if ($Part -in @("all", "suite") -and $text -notmatch "exit=0") { throw "the fenced suite failed as the standard user in Session 0 (a password startup task)" }
+  if ($Part -in @("all", "suite") -and $text -notmatch "loopback=0") { throw "a bot's loopback rows failed as the standard user in Session 0 (win-loopback.e2e.test.ts)" }
+  if ($Part -in @("all", "rows-a")) {
     if ($text -notmatch "no-placeholders=0") { throw "the home's no-placeholder rows failed as the standard user in Session 0 (win-no-placeholders.e2e.test.ts)" }
     if ($text -notmatch "new-folders=0") { throw "the new-folder rows failed as the standard user in Session 0 (win-new-folders.e2e.test.ts)" }
     if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
+    if ($text -notmatch "store-scratch=0") { throw "the folder of the sessions without a bot was written by a bot's command, or its rows failed, as the standard user in Session 0 (win-store-scratch.e2e.test.ts)" }
+  }
+  if ($Part -in @("all", "rows-b")) {
     if ($text -notmatch "read-rules=0") { throw "the person's Read deny rules failed in a coding session's Bash as the standard user in Session 0 (win-read-rules.e2e.test.ts)" }
     if ($text -notmatch "win-path=0") { throw "the PATH and write-root rows failed as the standard user in Session 0 (win-path.e2e.test.ts)" }
   }
@@ -249,5 +259,6 @@ if ($Pass -ne "interactive") {
 if ($removeCode -ne 0) { throw "remove for the standard user exited $removeCode" }
 if ($left.Count -gt 0) { throw "forget and remove left $($left.Count) thing(s)" }
 Write-Output "a standard user: setup refused unelevated, set up by the administrator, the suite passed in Session 0, every launch failed closed in another user's session, forget and remove left nothing"
-# Every failure above is a `throw`; a stale native exit code (the last tool run) must not decide the step (run 46950791277's interactive pass printed this line and still exited 1).
+# Every failure above is a `throw` (it ends the script before this line); the step's exit code must not be a stale native one: the interactive pass runs tools that
+# end non-zero on purpose (its fenced suite fails closed), and a pwsh `-command` whose last statement is not a native call exits with the last native exit code it saw.
 exit 0

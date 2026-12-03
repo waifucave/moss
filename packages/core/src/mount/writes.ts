@@ -5,9 +5,16 @@
 //     (the session, the tool-use id and the very command text): the runtime's per-command callback takes them.
 //   * AFTER (its PostToolUse): the command's grants let go (`tree.ungrant`), and the note on refused changes.
 //   * The session's level changing, or the session ending: every grant of it let go.
-// OFF until the runtime's per-command callback exists (the coordinator's ruling): `on()` false, nothing is asked and
-// nothing granted; the note still reports refused changes (EROFS through a read-only mount).
-import type { Os } from "@waifucave/moss-protocol";
+// ON only with the mount switch AND the pinned runtime at 0.0.101+ (`mount/engine-wiring.ts`); off: `on()` false,
+// nothing is asked and nothing granted. A grant reaches the point's writes only at 0.0.102+ (`MOUNT_WRITES_RUNTIME_MIN`,
+// `command-sandbox.ts`; below it read-only and the bot told). The note still reports refused changes.
+import type { Os, TurnOrigin } from "@waifucave/moss-protocol";
+
+/** For the holder's card on a grant: what started the turn, and the gate asked again after the person's answer. */
+export interface GrantAsk {
+  origin?: TurnOrigin;
+  afterAnswer?: () => Promise<void>;
+}
 import { ContractError } from "../contracts/common";
 import { grantFolders, namedPaths } from "./grant-folders";
 import { EngineGrants, RefusedChanges, type HeldGrant } from "./grants";
@@ -22,7 +29,7 @@ export interface MountWritesDeps {
   isFolder: (session: string, treePath: string) => Promise<boolean>;
   /** `tree.grant` on the holder, for `session`'s `command` and its folders there (one card for them all): a grant per
    *  folder let, or the holder's refusal. */
-  grant: (session: string, computer: string, folders: readonly string[], command: string, signal: AbortSignal) => Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }>;
+  grant: (session: string, computer: string, folders: readonly string[], command: string, signal: AbortSignal, ask?: GrantAsk) => Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }>;
   ungrant: (computer: string, grant: string) => Promise<void>;
   now: () => number;
   log?: (line: string) => void;
@@ -34,7 +41,7 @@ export class MountWrites {
   constructor(private readonly d: MountWritesDeps) { this.grants = new EngineGrants(d.now); }
 
   /** Before a command that runs here (never throws: what isn't granted is simply not writable). */
-  async before(s: { session: string; scratch: string; toolUseId: string; command: string; signal: AbortSignal }): Promise<void> {
+  async before(s: { session: string; scratch: string; toolUseId: string; command: string; signal: AbortSignal } & GrantAsk): Promise<void> {
     if (!this.d.on()) return;
     const computers = this.d.folders(s.session);
     if (computers.length === 0) return;
@@ -45,7 +52,8 @@ export class MountWrites {
       if (folders.length === 0) continue;
       // One call, one card, for all of this command's folders on that computer.
       try {
-        const r = await this.d.grant(s.session, computer, folders, s.command, s.signal);
+        const ask: GrantAsk = { ...(s.origin === undefined ? {} : { origin: s.origin }), ...(s.afterAnswer === undefined ? {} : { afterAnswer: s.afterAnswer }) };
+        const r = await this.d.grant(s.session, computer, folders, s.command, s.signal, ask);
         // Only what was asked: a folder the holder names that wasn't is never kept.
         for (const g of r.grants) if (folders.includes(g.folder)) held.push({ id: g.grant, session: s.session, computer, folder: g.folder, expiresAt: g.expiresAt });
       } catch (err) {

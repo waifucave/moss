@@ -377,8 +377,9 @@ export function policyAllows(policy: SandboxPolicy, op: "read" | "write" | "unli
       const segs = segmentsOf(realPath);
       const s = segmentsOf(open.scratch);
       const b = segmentsOf(open.bots);
-      // Inside `scratch/<x>/`, and inside `bots/<x>/memory/`: never the folder itself.
-      if (under(realPath, open.scratch) && segs.length >= s.length + 2 && !innerDeny(`/${segs.slice(0, s.length + 1).join("/")}`)) return true;
+      // Inside `scratch/<x>/` of a BOT (never `_`: a session without a bot's scratch is written only by that session), and inside
+      // `bots/<x>/memory/`: never the folder itself.
+      if (under(realPath, open.scratch) && segs.length >= s.length + 2 && foldName(segs[s.length]!, os) !== foldName("_", os) && !innerDeny(`/${segs.slice(0, s.length + 1).join("/")}`)) return true;
       if (under(realPath, open.bots) && segs.length >= b.length + 3 && foldName(segs[b.length + 1]!, os) === foldName("memory", os)
         && !innerDeny(`/${segs.slice(0, b.length + 2).join("/")}`)) return true;
     }
@@ -502,10 +503,11 @@ export function homeAllows(path: string, writes: boolean, ctx: FenceContext | un
   if (same(area, "plugin-data")) return ownsPluginData(x, ctx, os) && (inside || !writes);
   const bot = ctx?.memoryOf !== undefined && isAnyPluginId(ctx.memoryOf) ? ctx.memoryOf.replace("/", "--") : undefined;
   // A bot's open access (the owner's ruling of November 9): it reads everything in the home but `BOT_READ_DENIED`
-  // (the read-denied kinds are judged before this), and writes inside any bot's scratch folder.
+  // (the read-denied kinds are judged before this), and writes inside any bot's scratch folder (`scratch/_` is no bot's).
   if (bot !== undefined) {
     if (!writes) return !BOT_READ_DENIED.some((rel) => rel.every((n, i) => [area, x, sub, ...deeper][i] !== undefined && segmentMatches([area, x, sub, ...deeper][i]!, n, os)));
-    if (same(area, "scratch") && inside) return true;
+    // Inside any BOT's scratch folder; never inside `_` (a session without a bot's: written only by that session).
+    if (same(area, "scratch") && inside && !same(x, "_")) return true;
     // Any bot's memory, written inside (the owner's amendment); never the memory folder itself.
     if (same(area, "bots") && sub !== undefined && same(sub, "memory") && deeper.length > 0) return true;
     // The instructions rule (lane BT): its own and its made bots' `bots/<x>/instructions/`, written inside (never the

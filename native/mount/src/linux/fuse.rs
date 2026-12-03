@@ -134,6 +134,10 @@ pub struct Server {
     chunks: Mutex<Chunks>,
     /// What the kernel was last told about each node, to tell at OPEN whether its pages are still the file's.
     seen: Mutex<HashMap<u64, Stamp>>,
+    /// When the kernel's pages of a node were last made to start over (an open that did not keep them): a file's pages are kept across
+    /// opens only for the mirror's longest lifetime (`Mirror::max_age`), whatever its stamp, so a rule or permission that changed on the
+    /// other computer (which changes no stamp) is met again at the next open after that.
+    pages_from: Mutex<HashMap<u64, Instant>>,
     next_fh: AtomicU64,
     /// One subtree walk at a time; the others wait and then find it done.
     tree_lock: Mutex<()>,
@@ -219,6 +223,7 @@ impl Server {
             files: Mutex::new(HashMap::new()),
             chunks: Mutex::new(Chunks { map: HashMap::new(), order: VecDeque::new() }),
             seen: Mutex::new(HashMap::new()),
+            pages_from: Mutex::new(HashMap::new()),
             next_fh: AtomicU64::new(1),
             tree_lock: Mutex::new(()),
             siblings_at: Mutex::new(HashMap::new()),
@@ -909,10 +914,19 @@ impl Server {
             return Err(libc::EISDIR);
         }
         self.siblings(&path, &a);
-        let same = self.seen.lock().unwrap().insert(nodeid, a.stamp()) == Some(a.stamp());
+        let same_stamp = self.seen.lock().unwrap().insert(nodeid, a.stamp()) == Some(a.stamp());
+        // Kept across opens only while the pages are younger than the longest lifetime; an open that doesn't keep them makes them start over.
+        let young = {
+            let mut from = self.pages_from.lock().unwrap();
+            let young = same_stamp && from.get(&nodeid).map_or(false, |t| t.elapsed() < self.mirror.max_age());
+            if !young {
+                from.insert(nodeid, Instant::now());
+            }
+            young
+        };
         let fh = self.next_fh.fetch_add(1, Ordering::SeqCst);
         self.files.lock().unwrap().insert(fh, OpenFile { stamp: a.stamp(), next: 0 });
-        Ok(Self::open_out(fh, if same { FOPEN_KEEP_CACHE } else { 0 }))
+        Ok(Self::open_out(fh, if young { FOPEN_KEEP_CACHE } else { 0 }))
     }
 
     fn read(&self, nodeid: u64, body: &[u8]) -> Res {

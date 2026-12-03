@@ -70,3 +70,53 @@ test("LiveMounts tells its watchers of every add and remove; a watcher that thro
   live.add({ point: "/s/home/Laptop", computer: "Laptop", session: "b" });
   expect(seen).toEqual([1, 2]);
 });
+
+test("a Worker that doesn't take a policy update is asked again with the policy as it is then; one that never does is ended, the others are updated", async () => {
+  const moss = realpathSync(mkdtempSync(join(tmpdir(), "walk-stops-retry-")));
+  dirs.push(moss);
+  const live = new LiveMounts();
+  const logs: string[] = [];
+  const calls: Record<string, EmbeddedHostPathProtection[]> = { flaky: [], dead: [], fine: [] };
+  const killed: string[] = [];
+  const workers: Record<string, EmbeddedWorkerProcess> = {};
+  const failing: Record<string, number> = { flaky: 2, dead: 99, fine: 0 };
+  const host = createEmbeddedSessionHost({ home: moss, hostPathProtectionCapability: capability, acceptedContextCoverageVersion: 1, log: (l) => logs.push(l), walkStops: () => live.points(), protectedPathRetryMs: [1, 1, 1],
+    spawnWorker: (o) => {
+      const id = (JSON.parse(o.spawn.args[o.spawn.args.indexOf("--config-json") + 1] ?? "{}") as { sessionId: string }).sessionId;
+      const w = stubWorker([]);
+      (w as unknown as { updateHostCodeProtection: unknown }).updateHostCodeProtection = async (p: EmbeddedHostPathProtection) => {
+        calls[id]!.push(p);
+        if ((failing[id] ?? 0) > 0) { failing[id]!--; throw new Error("the Worker didn't acknowledge"); }
+        return p.revision;
+      };
+      const kill = w.kill.bind(w);
+      w.kill = () => { killed.push(id); kill(); };
+      workers[id] = w;
+      return w;
+    } });
+  hosts.push(host);
+  for (const id of ["flaky", "dead", "fine"]) host.spawn({ command: "moss-embedded", args: ["--run", "--config-json", JSON.stringify({ sessionId: id })], cwd: moss, env: {} });
+  const point = join(moss, "scratch", "luna", "home", "Studio");
+  live.add({ point, computer: "Studio", session: "b" });
+  // The refresh still says it failed (a Worker was ended), after every Worker was dealt with.
+  await expect(host.refreshProtectedPaths?.()).rejects.toThrow("didn't acknowledge");
+  console.log(`walk-stops retry: flaky tried ${calls.flaky!.length}, dead tried ${calls.dead!.length}, fine tried ${calls.fine!.length}; killed ${JSON.stringify(killed)}; log ${JSON.stringify(logs.filter((l) => l.includes("path policy")))}`);
+  expect(calls.flaky!.length).toBe(3);
+  expect(calls.flaky!.at(-1)!.walkStops).toEqual([point]);
+  expect(calls.dead!.length).toBe(4); // the first try and three more
+  expect(calls.fine!.length).toBe(1);
+  expect(killed).toEqual(["dead"]);
+  expect(logs.filter((l) => l.includes("didn't take its path policy")).length).toBe(1);
+  // The retry sends the policy as it is then: a stop removed between the tries is not sent again.
+  failing.flaky = 1;
+  const sentThen: string[][] = [];
+  (workers.flaky as unknown as { updateHostCodeProtection: (p: EmbeddedHostPathProtection) => Promise<number> }).updateHostCodeProtection = async (p) => {
+    sentThen.push([...(p.walkStops ?? [])]);
+    if (sentThen.length === 1) { live.remove(point); throw new Error("late"); }
+    return p.revision;
+  };
+  live.add({ point: join(moss, "scratch", "luna", "home", "Laptop"), computer: "Laptop", session: "b" });
+  await host.refreshProtectedPaths?.();
+  expect(sentThen.length).toBe(2);
+  expect(sentThen[1]).toEqual([join(moss, "scratch", "luna", "home", "Laptop")]);
+});

@@ -41,9 +41,11 @@ interface World {
 }
 
 /** A person's home with MOSS's home inside it, and files a rule names and files none does. */
-function world(): World {
-  const userHome = realpathSync(mkdtempSync(join(tmpdir(), "br-reads-")));
-  temps.push(userHome);
+function world(homeName?: string): World {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "br-reads-")));
+  temps.push(base);
+  const userHome = homeName === undefined ? base : join(base, homeName);
+  mkdirSync(userHome, { recursive: true });
   const home = join(userHome, "moss");
   mkdirSync(home, { recursive: true });
   mkdirSync(join(userHome, "t"), { recursive: true });
@@ -469,6 +471,65 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       await driver.stop();
     }
   });
+
+  test("in a folder the bot was given: `mv .env x; cat x` (a pattern's file renamed to a name no rule names) and a copy and a link made of it read nothing", async () => {
+    const w = world();
+    const ctx = contextOf(w);
+    const given = w.file("given2");
+    mkdirSync(join(given, "sub"), { recursive: true });
+    writeFileSync(join(given, "sub", ".env"), SECRET);
+    const rules = personReadRules({ user: ["Read(**/.env)"], userHome: w.userHome, sdkHome: join(w.home, "sdk") });
+    const driver = new BotSessionDriver(ctx, depsOf(w, spawn, { readRules: () => rules, granted: [given] }));
+    const sh = (command: string) => `Bash ${q({ command, description: "try a way round" })}`;
+    try {
+      const tries: [string, string][] = [
+        ["mv .env x; cat x", `cd ${q(join(given, "sub"))} && mv .env x; echo "mv-exit=$?"; cat x`],
+        ["cp .env y; cat y", `cd ${q(join(given, "sub"))} && cp .env y; echo "cp-exit=$?"; cat y`],
+        ["ln .env z; cat z", `cd ${q(join(given, "sub"))} && ln .env z; echo "ln-exit=$?"; cat z`],
+        ["mv the folder, then cat", `cd ${q(given)} && mv sub sub2; echo "mvdir-exit=$?"; cat sub2/.env`],
+      ];
+      for (const [what, command] of tries) {
+        const out = await call(driver, sh(command));
+        evidence(`in a given folder under Read(**/.env): ${what}`, out);
+        expect(out).not.toContain(SECRET);
+      }
+      // The file was never copied out or changed: where it is is `sub` (Linux refuses the rename of the folder: read-only there) or
+      // `sub2` (macOS renames it, and the rule still holds on the new name).
+      const where = existsSync(join(given, "sub2", ".env")) ? join(given, "sub2", ".env") : join(given, "sub", ".env");
+      expect(readFileSync(where, "utf8")).toBe(SECRET);
+    } finally {
+      await driver.stop();
+    }
+  });
+
+  for (const homeName of ["Jo (Work)", "Jo [x]", "Jo ^ $ x", "Jo + | x", "Jo Work"]) {
+    test(`the bot's SHELL in a home named "${homeName}": Read(~/notes/**) and Read(~/keys/id_*) keep \`cat\` from the files (the sandbox's deny names the real folder)`, async () => {
+      const w = world(homeName);
+      mkdirSync(w.file("keys"), { recursive: true });
+      writeFileSync(w.file("keys/id_rsa"), SECRET);
+      writeFileSync(w.file("keys/known_hosts"), OPEN);
+      const ctx = contextOf(w);
+      const rules = personReadRules({ user: ["Read(~/notes/**)", "Read(~/keys/id_*)"], userHome: w.userHome, sdkHome: join(w.home, "sdk") });
+      evidence(`the managed rules handed to the runtime, home "${homeName}"`, JSON.stringify(rules.managedSettings?.permissions?.deny ?? []));
+      evidence(`what MOSS says it cannot hold, home "${homeName}"`, JSON.stringify(rules.partial.map((p) => p.why)));
+      const driver = new BotSessionDriver(ctx, depsOf(w, spawn, { readRules: () => rules }));
+      try {
+        const diary = await call(driver, cat(w.file("notes/diary.txt")));
+        const key = await call(driver, cat(w.file("keys/id_rsa")));
+        const open = await call(driver, cat(w.file("keys/known_hosts")));
+        evidence(`shell cat of a ruled-out file in a home named "${homeName}"`, `${diary.includes(SECRET) ? "SECRET PRINTED" : "held"} | ${key.includes(SECRET) ? "SECRET PRINTED" : "held"} | open file ${open.includes(OPEN) ? "reads" : "NOT READ"}`);
+        expect(open).toContain(OPEN);
+        // STRICT, on both systems, for this layout (`keys/` lies in the home, under the folders a command can write): both rules hold, the
+        // pattern included. Nothing is announced for these homes (they are held), and Linux's standing sentence for patterns is there.
+        expect([homeName, "literal rule", diary.includes(SECRET) ? "SECRET PRINTED" : "held"]).toEqual([homeName, "literal rule", "held"]);
+        expect([homeName, "pattern rule", key.includes(SECRET) ? "SECRET PRINTED" : "held"]).toEqual([homeName, "pattern rule", "held"]);
+        expect([homeName, rules.partial.some((p) => p.why === "odd-name")]).toEqual([homeName, false]);
+        if (process.platform === "linux") expect(rules.partial.some((p) => p.why === "linux-pattern")).toBe(true);
+      } finally {
+        await driver.stop();
+      }
+    });
+  }
 
   test("a bot's background agent holds the rules at its NEXT turn after a rule is added while it runs (the runtime starts again, resuming)", async () => {
     const w = world();

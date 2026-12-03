@@ -263,7 +263,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   const cache = new ContributedBackendCache(build);
   // Core backends: MOSS's own coding agent and lane A's in-process subagents.
   const core: AgentBackend[] = [
-    ...(o.mossCode ? [new MossCodeBackend({ ...o.mossCode, clock: o.clock, wire, selections, pause: o.pause ?? OPEN_PAUSE_GATE, botChild, socketRoots: (s) => [sessionScratchDir(o.home, { id: s.shellSession, ...(s.bot !== undefined ? { bot: s.bot } : {}) })], ...(o.log ? { log: o.log } : {}) })] : []),
+    ...(o.mossCode ? [new MossCodeBackend({ ...o.mossCode, home: o.home, clock: o.clock, wire, selections, pause: o.pause ?? OPEN_PAUSE_GATE, botChild, socketRoots: (s) => [sessionScratchDir(o.home, { id: s.shellSession, ...(s.bot !== undefined ? { bot: s.bot } : {}) })], ...(o.log ? { log: o.log } : {}) })] : []),
     ...(o.inProcess ? [inProcessBackend({ ...(o.log ? { log: o.log } : {}), ...o.inProcess, botChild }, { home: o.home, ...(o.pause ? { pause: o.pause } : {}) })] : []),
   ];
   if (o.backends) {

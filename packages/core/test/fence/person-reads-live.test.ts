@@ -5,7 +5,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { forgetToldReadRules, livePersonReads, READ_RULES_UNREADABLE_KIND } from "../../src/fence/person-reads-live";
+import { forgetToldReadRules, livePersonReads, READ_RULES_UNREADABLE_KIND, watchPersonReads } from "../../src/fence/person-reads-live";
 import { personReadFileRefusal, personReadRules } from "../../src/fence/person-reads";
 import { harnessPrompt, HARNESS_TAG_NAMES, readRulesBlock } from "../../src/runtime-sdk/turn-loop/prompt";
 import { sdkHomeFor } from "../../src/agent/paths";
@@ -177,7 +177,7 @@ test("on Windows the person is told once, in the engine's notices, that the rule
   const told: { kind: string; text: string }[] = [];
   const read = livePersonReads({ mossHome, userHome, os: "windows", tell: (n) => told.push(n), log: () => {} });
   read(); read();
-  expect(told.map((n) => n.text)).toContain("On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one), and a background agent's search from above a ruled-out place is checked by the agent runtime alone.");
+  expect(told.map((n) => n.text)).toContain("On Windows your read rules hold for a bot's file tools through MOSS's own check; the shell on Windows is not held to them for bots yet (neither a bot's commands nor a command another of your computers runs on this one).");
   expect(told).toHaveLength(2);
   expect(told.every((n) => /^read-rule\.held-in-part\./.test(n.kind))).toBe(true);
 });
@@ -202,4 +202,28 @@ test("the reader is called for every file a search looks at: the settings are re
   expect(reads).toBe(2);
   expect(read()).toBe(second);
   expect(reads).toBe(2);
+});
+
+test("watchPersonReads tells a mounting computer's cache the moment the rules change here: a rule added, one removed, the file broken; not for a write that changes nothing", async () => {
+  const { userHome, mossHome, write } = homes();
+  write(JSON.stringify({ permissions: { deny: ["Read(~/notes/**)"] } }));
+  const read = livePersonReads({ mossHome, userHome, tell: () => {}, log: () => {} });
+  const seen: string[] = [];
+  const stop = watchPersonReads(read, (r) => seen.push(r.signature), { mossHome, debounceMs: 30 });
+  const until = async (n: number) => { const end = Date.now() + 5_000; while (seen.length < n && Date.now() < end) await Bun.sleep(25); };
+  try {
+    await Bun.sleep(100);
+    write(JSON.stringify({ permissions: { deny: ["Read(~/notes/**)", "Read(~/other/**)"] } }));
+    await until(1);
+    expect(seen).toHaveLength(1);
+    write(JSON.stringify({ permissions: { deny: ["Read(~/notes/**)", "Read(~/other/**)"] } }));
+    await Bun.sleep(300);
+    expect(seen).toHaveLength(1);
+    write(JSON.stringify({ permissions: { deny: [] } }));
+    await until(2);
+    expect(seen).toHaveLength(2);
+    expect(new Set(seen).size).toBe(2);
+  } finally {
+    stop();
+  }
 });
