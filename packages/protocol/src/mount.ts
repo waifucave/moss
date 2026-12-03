@@ -194,7 +194,9 @@
 // A READ RULE THE PERSON ADDS ON THE SERVING COMPUTER changes no file's stamp, so what a helper kept would still be served: the serving
 //   engine tells every paired computer that runs the core (`tree.readRules`) and each sends `mount.invalidate {paths: [], all: true}` to
 //   every live mount of it (`mount/invalidators.ts`); and kept FILE DATA is good for at most `watchedMaxMs` whatever its stamp, so a
-//   notice that never arrives costs at most that long. Every request that does reach the serving computer is judged there as ever.
+//   notice that never arrives costs at most that long. Every request that does reach the serving computer is judged there as ever, and a
+//   reopen reaches it once the helper's attribute lifetime has run out (`attrTtlMs`: 1 s where nothing is watched). What a process already
+//   read, or holds a descriptor open on, or has mapped, is not recalled: a rule governs what is read from then on.
 // The engine also sends `mount.invalidate` for every path it knows changed outside this mount (its own file tools,
 // another mount) and after each of this mount's own changes.
 //

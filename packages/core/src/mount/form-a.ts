@@ -14,7 +14,7 @@
 // the manager turns into the once-told line.
 import { randomBytes } from "node:crypto";
 import { ffiLib, ffiPtr } from "../platform/ffi";
-import { MountError, MountLink, type MountRequests } from "./link";
+import { MountError, MountLink, type MountLinkOptions, type MountRequests } from "./link";
 
 /** Why a link closed when the launcher's end simply closed: a command's normal end, or a launcher that died. */
 export const LAUNCHER_LINK_CLOSED = "the launcher's link closed";
@@ -105,6 +105,8 @@ export interface FormAOptions {
   fds: FdOps;
   /** From the stage's start to its `mount.mounted` (the runtime's ready byte follows it). */
   startMs?: number;
+  /** Tests: the cache lifetimes the hello names (see `MountLinkOptions.cache`). */
+  cache?: MountLinkOptions["cache"];
   /** Wraps the engine's end in a socket (Bun's `connect({ fd })`; tests fake it). */
   connect?: (fd: number, io: { data(b: Uint8Array): void; close(): void }) => Promise<{ write(b: Uint8Array): number; flush(): void; end(): void }>;
 }
@@ -158,6 +160,7 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
   const link = new MountLink({
     token, expect: { os: "linux", mechanism: "fuse" },
     facts: () => ({ mountId, computer: o.computer, writable: o.writable(), watch: "none" }),
+    ...(o.cache === undefined ? {} : { cache: o.cache }),
     handle,
     send: (b) => { out.push(b); if (out.length === 1) flush(); },
     close: () => { sock?.end(); },

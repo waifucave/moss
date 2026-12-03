@@ -24,6 +24,7 @@ import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
 import { botPaths } from "../../src/bots/paths";
 import { MossFence } from "../../src/fence/fence";
+import { personReadRules } from "../../src/fence/person-reads";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floor";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
@@ -72,7 +73,7 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 const bashOut = (end: { text?: string }) => results(end).filter((r) => r.name === "Bash").map((r) => r.content).join("\n");
 
 /** Studio (this engine: the bots, their scratch folders) and Beta (the other computer, holding `proj/`). */
-async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean; /** Runs between the engine's check of a point and the launcher's start (a bot's swap in that window). */ beforeLink?: (a: { point: string }) => void } = {}) {
+async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean; /** Beta's read rules as the person writes them, read at each request. */ readRules?: { deny: string[] }; /** The helper's cache lifetimes the hello names. */ cache?: NonNullable<Parameters<typeof formALink>[0]["cache"]>; /** Runs between the engine's check of a point and the launcher's start (a bot's swap in that window). */ beforeLink?: (a: { point: string }) => void } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "linux-launcher-")));
   temps.push(root);
   const phone = await makePhone();
@@ -80,6 +81,7 @@ async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean; /
   const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask });
   const beta = await cluster.add("Beta", {
     answers: () => answersFor(phone), askUser: () => phone.ask, reviewer: () => async () => "safe",
+    ...(o.readRules === undefined ? {} : { personReads: (_n: string, home: string) => () => personReadRules({ user: o.readRules!.deny, userHome: home, sdkHome: join(home, ".moss", "sdk") }) }),
     executor: (_name, home) => {
       const floor: PeerFolderOptions = { userHome: home, mossHome: join(home, ".moss"), os: "linux", pathFolders: [] };
       const e: ToolExecutor = { async run() { return { output: {}, isError: false }; }, peerFolder: (x) => peerFolderFor(x, floor) };
@@ -124,7 +126,7 @@ async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean; /
   const level: Level = "accept-edits";
   // Every Form A link the engine makes, as made (row 4 ends one mid-command).
   const links: FormALink[] = [];
-  const link = (async (a: Parameters<typeof formALink>[0]) => { o.beforeLink?.(a); const l = await formALink(a); links.push(l); return l; }) as typeof formALink;
+  const link = (async (a: Parameters<typeof formALink>[0]) => { o.beforeLink?.(a); const l = await formALink(o.cache === undefined ? a : { ...a, cache: o.cache }); links.push(l); return l; }) as typeof formALink;
   const wiring = mountWiring({ os: "linux", mossHome, link, manager: manager.manager, tree: studio.node.tree, pair, callerOf: (s) => { const c = sessions.get(s); return c === undefined ? undefined : { as: c.caller, level }; }, log: (l) => console.log(l) });
   const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["xbot", "zbot"] });
   const host = createEmbeddedSessionHost({ home: mossHome, walkStops: () => live.points() });
@@ -334,3 +336,27 @@ writeRow("the link dies mid-command under a write grant: the command is stopped,
   expect(readdirSync(point)).toEqual([]);
   expect(readFileSync("/proc/self/mountinfo", "utf8").split("\n").filter((l) => l.includes("fuse.host-mount"))).toEqual([]);
 }, 180_000);
+
+// A READ RULE ADDED ON THE SERVING COMPUTER WHILE A MOUNT OF IT IS LIVE, THE NOTICE NEVER DELIVERED (`mount/invalidators.ts`): what the
+// helper kept is good for its lifetimes only (here shortened to 4 s through the hello). A reopen before them reads the kept bytes (the
+// stated bound); one after them asks the serving computer, whose judge refuses it; a descriptor kept open across the change is
+// printed, not asserted (bytes a process already holds, or has mapped, cannot be recalled).
+row("a read rule added on Beta with the notice never delivered: a reopen before the helper's lifetimes read the kept bytes, a reopen after them is refused", async () => {
+  const rules = { deny: [] as string[] };
+  const w = await world({ readRules: rules, cache: { attrTtlMs: 4000, entryTtlMs: 4000, negativeTtlMs: 0, watchedMaxMs: 4000 } });
+  const x = w.bot("xbot");
+  const ready = join(x.ctx.paths.scratch, "ready"), go = join(x.ctx.paths.scratch, "go");
+  const run = x.bash(`cd home/Beta/proj; cat a.txt > /dev/null; exec 3< a.txt; : > "${ready}"; for i in $(seq 1 200); do [ -e "${go}" ] && break; sleep 0.1; done; echo r2:; cat a.txt; echo "r2=$?"; sleep 5; echo r3:; cat a.txt; echo "r3=$?"; echo fd:; cat <&3; echo "fd=$?"`);
+  for (let i = 0; i < 400 && !existsSync(ready); i++) await Bun.sleep(50);
+  expect(existsSync(ready)).toBe(true);
+  rules.deny = ["Read(~/proj/a.txt)"]; // the person's rule on Beta; no `tree.readRules` notice is sent
+  writeFileSync(go, "go");
+  const out = await run;
+  const part = (from: string, to: string) => out.slice(out.indexOf(from), to === "" ? undefined : out.indexOf(to));
+  console.log(`linux-launcher read-rule row: ${JSON.stringify(out)}`);
+  expect(part("r2:", "r3:")).toContain(MARK);
+  expect(part("r2:", "r3:")).toContain("r2=0");
+  expect(part("r3:", "fd:")).not.toContain(MARK);
+  expect(part("r3:", "fd:")).toMatch(/r3=[1-9]/);
+}, 180_000);
+
