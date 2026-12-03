@@ -48,4 +48,30 @@ describe("a send on a channel that closed under it", () => {
     expect(() => new RtcStream("1", "file", "files", refusing()).end()).not.toThrow();
     expect(() => new RtcStream("2", "file", "files", refusing()).abort("x")).not.toThrow();
   });
+
+  test("a write waiting for the buffer to drain wakes when the stream ends or its channel closes, and fails; it does not wait for ever", async () => {
+    const ch = channel("s:1", () => {});
+    ch.bufferedAmount = 2 * 1024 * 1024; // over the high-water mark: the write waits for `onbufferedamountlow`
+    const stream = new RtcStream("1", "file", "files", ch);
+    const pending = stream.write(new Uint8Array(10)).catch((e: unknown) => e);
+    await Bun.sleep(20);
+    stream.finish(new LinkError("offline", "the stream's channel closed")); // what the channel's close does (openStream's onclose)
+    const err = await Promise.race([pending, Bun.sleep(1_000).then(() => "still waiting")]);
+    expect(err).toBeInstanceOf(LinkError);
+  });
+
+  test("a write issued before the channel's open event waits for it, then sends in order (the late open the page's peers can have)", async () => {
+    let opened: ChannelLike | undefined;
+    const sent: unknown[] = [];
+    const pc: PeerConnectionLike = { createDataChannel: (label) => (opened = channel(label, () => {}) ), close() {} };
+    const link = new RtcLink({ peer: "p", pc, control: channel("control", () => {}), tokens: channel("tokens", () => {}) });
+    const stream = link.openStream("file", "files");
+    opened!.send = (d) => { sent.push(typeof d === "string" ? "head" : "data"); };
+    const wrote = stream.write(new Uint8Array(3));
+    await Bun.sleep(30);
+    expect(sent).toEqual([]); // nothing goes before the open event
+    opened!.onopen!({});
+    await wrote;
+    expect(sent).toEqual(["head", "data"]); // the first frame names the stream, then the data
+  });
 });

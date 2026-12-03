@@ -101,6 +101,7 @@ export class RtcStream implements LinkStream {
   private readonly data = new Set<(chunk: Uint8Array) => void>();
   private readonly ends = new Set<(error?: Error) => void>();
   private ended = false;
+  private wake: (() => void) | undefined;
 
   constructor(
     readonly id: string,
@@ -112,18 +113,22 @@ export class RtcStream implements LinkStream {
   async write(chunk: Uint8Array): Promise<void> {
     if (this.ended) throw new LinkError("closed", "the stream has ended");
     for (let offset = 0; offset < chunk.length; offset += MAX_FRAME) {
-      while (this.channel.bufferedAmount > HIGH_WATER && this.channel.readyState === "open") {
+      while (this.channel.bufferedAmount > HIGH_WATER && this.channel.readyState === "open" && !this.ended) {
         await new Promise<void>((resolve) => {
           this.channel.bufferedAmountLowThreshold = HIGH_WATER / 4;
+          // Woken by the buffer draining, or by the stream ending (`finish`: the channel closed or the other end ended it): a write waiting on a channel that closed would otherwise wait for ever.
+          this.wake = resolve;
           this.channel.onbufferedamountlow = () => resolve();
         });
+        this.wake = undefined;
       }
+      if (this.ended) throw new LinkError("closed", "the stream has ended");
       if (this.channel.readyState !== "open") throw new LinkError("offline", "the link closed");
       // The channel can close between the check above and the send (the other end ended or aborted it): the library then throws, and that is the link being gone, a handled error, never an exception that escapes.
       try {
         this.channel.send(chunk.subarray(offset, Math.min(chunk.length, offset + MAX_FRAME)));
       } catch (err) {
-        throw new LinkError("offline", `the link closed while sending (${err instanceof Error ? err.message : String(err)})`);
+        throw new LinkError("offline", `the link closed while sending (${err instanceof Error ? err.message : String(err)}; stream ${this.label} ${this.id}, channel ${this.channel.readyState}, ${this.channel.bufferedAmount} buffered, at byte ${offset} of ${chunk.length})`);
       }
     }
   }
@@ -179,6 +184,7 @@ export class RtcStream implements LinkStream {
   finish(error?: Error): void {
     if (this.ended) return;
     this.ended = true;
+    this.wake?.();
     for (const fn of [...this.ends]) {
       try {
         fn(error);
