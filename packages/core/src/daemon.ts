@@ -5723,7 +5723,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The OS store's other items of this home's service (tokens, inherited names, the file's key), only where the
         // store is the real one (a test daemon's is in memory and its service a throwaway).
         const realStore = opts.contractSecrets === undefined && opts.secrets === undefined;
-        await socketDisks?.removeAll(); // every socket disk detached and its image deleted before the home is erased (a disk mounted inside it is never erased through)
+        await socketDisks?.removeAll(); // every socket disk detached and its image deleted before the home is erased; one that will not detach keeps its image and record and is logged (the erase after it does not tell volumes from folders)
         const out = await eraseHome({ home: mossHome, secrets: contractSecrets, ...(realStore ? { dropOsItems: dropMossOsItems(keychainService(profile, home)) } : {}), log: (l) => console.error(l) });
         process.stderr.write(`[erase] erased the home and ${out.secrets} saved key(s); ${out.secretsLeft} could not be deleted\n`);
       } catch (err) {

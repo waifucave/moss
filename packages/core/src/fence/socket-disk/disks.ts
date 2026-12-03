@@ -66,6 +66,8 @@ const defaultEvery = (fn: () => void, ms: number): (() => void) => { const t = s
 /** The same file or folder, through links (hdiutil reports resolved paths: /private/var for /var). */
 const same = (a: string, b: string): boolean => { if (a === b) return true; try { return realpathSync(a) === realpathSync(b); } catch { return false; } };
 const stat = (p: string) => { try { return statSync(p, { bigint: true }); } catch { return undefined; } };
+const realOr = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+const lstatMaybe = (p: string) => { try { return lstatSync(p); } catch { return undefined; } };
 
 export function volumeRootByStat(path: string): boolean {
   const a = stat(path), b = stat(dirname(path));
@@ -82,6 +84,10 @@ export class SocketDisks {
   readonly #sleep: (ms: number) => Promise<void>;
   readonly #state = new Map<string, State>();
   readonly #pending = new Map<string, Promise<Ensured>>();
+  /** Bots whose disk call outlived the budget and is still running: what it makes is dealt with when it ends (a late attach is detached, a late image recorded), and nothing new is started for the bot meanwhile. */
+  readonly #late = new Set<string>();
+  /** The reap at the engine's start: a first open waits for it, so it never meets a disk the reap is about to detach. */
+  #reaping: Promise<unknown> = Promise.resolve();
   #stopWatch: (() => void) | undefined;
   /** Why a bot's last background attach was refused, until its next `begin`: a command that finds no root says so once (the hook) and does not ask again. */
   readonly #refused = new Map<string, string>();
@@ -132,11 +138,16 @@ export class SocketDisks {
     const start = this.#now();
     const left = () => this.#budget - (this.#now() - start);
     const refuse = (reason: string): Ensured => { this.#log(`${bot}: not available (${reason})`); return { ok: false, reason }; };
+    await this.#within(this.#reaping, left(), "the clean-up of an earlier run's disks").catch(() => undefined);
+    if (this.#late.has(bot)) return refuse("an earlier try at its disk is still finishing");
     if (this.#state.size >= (this.#d.maxDisks ?? MAX_DISKS) && !this.#state.has(bot)) return refuse(`this computer already has ${this.#d.maxDisks ?? MAX_DISKS} socket disks attached`);
     if (!(await this.#within(this.#d.ops.guiSession(), left(), "the check for the person's session"))) return refuse("MOSS is not running in the person's own session (a disk is attached only there)");
     const paths = diskPaths(this.#d.home, bot, this.#d.mountPointMax);
     if (!paths.ok) return refuse(`the folder for the bot's socket disk is too long: ${paths.reason}`);
     if (paths.usedShortAlias) this.#log(`${bot}: ${paths.alias} used as its short name`);
+    // One alias is one bot's: a record or a held disk of another bot at it (a name that came out the same) refuses this one, and the other's disk is never touched.
+    const owner = this.#records()[paths.alias]?.bot ?? [...this.#state].find(([, st]) => st.alias === paths.alias)?.[0];
+    if (owner !== undefined && owner !== bot) return refuse("the name for its disk is already another bot's");
     const stale = this.#state.get(bot);
     if (stale !== undefined) this.#state.delete(bot); // its mount went away: made again below
     try {
@@ -144,21 +155,27 @@ export class SocketDisks {
       this.#engineFolder(disksFolder(this.#d.home));
       this.#mountDir(paths.mountPoint);
     } catch (err) { return refuse(`the engine's folders for it are not as they should be (${err instanceof Error ? err.message : String(err)})`); }
-    const had = existsSync(paths.image);
+    const had = lstatMaybe(paths.image) !== undefined;
     let createMs = 0;
     if (!had) {
       const t = this.#now();
-      try { await this.#within(this.#d.ops.create(paths.image, DISK_SIZE_MB, `moss-${paths.alias}`), left(), "making the disk image"); } catch (err) { return refuse(err instanceof Error ? err.message : String(err)); }
+      const made = this.#d.ops.create(paths.image, DISK_SIZE_MB, `moss-${paths.alias}`);
+      try { await this.#within(made, left(), "making the disk image", { bot, after: async () => { this.#sealImage(bot, paths.alias, paths.image, paths.mountPoint); } }); } catch (err) { return refuse(err instanceof Error ? err.message : String(err)); }
       createMs = this.#now() - t;
-      try { chmodSync(paths.image, 0o600); } catch { /* the folder is 0700 anyway */ }
+      // Recorded the moment it exists, before any attach: the record is what every later attach compares the file with.
+      this.#sealImage(bot, paths.alias, paths.image, paths.mountPoint);
     }
+    // Before EVERY attach: the file is a plain file of the person's and it is the very file the engine made (device, inode, birth time). Anything else is refused, and never repaired by deleting it.
+    const why = this.#imageProblem(bot, paths.alias, paths.image);
+    if (why !== undefined) return refuse(why);
     const t1 = this.#now();
     let attempts = 0;
     let wait = 250;
     for (;;) {
       attempts++;
       try {
-        await this.#within(this.#d.ops.attach(paths.image, paths.mountPoint), left(), "attaching the disk");
+        const attaching = this.#d.ops.attach(paths.image, paths.mountPoint);
+        await this.#within(attaching, left(), "attaching the disk", { bot, after: async () => { await this.#d.ops.detach(paths.mountPoint, true).catch(() => undefined); this.#log(`${bot}: a disk attached after the time limit was detached`); } });
         break;
       } catch (err) {
         const transient = err instanceof DiskError ? err.transient : false;
@@ -170,10 +187,10 @@ export class SocketDisks {
     const attachMs = this.#now() - t1;
     // After the attach: the mount point is a volume of its own, and the disk table says it is OUR image there (a swapped mount point would show another).
     if (!this.#isRoot(paths.mountPoint)) { await this.#d.ops.detach(paths.mountPoint, true).catch(() => undefined); return refuse("the attached disk is not a volume of its own at the mount point"); }
-    const table = await this.#d.ops.attached().catch(() => []);
-    if (!table.some((e) => same(e.image, paths.image) && same(e.mountPoint, paths.mountPoint))) { await this.#d.ops.detach(paths.mountPoint, true).catch(() => undefined); return refuse("the disk table does not show the bot's image at its mount point"); }
+    // The check after an attach is given at least a third of the budget even when the attach used it up (a disk attached must be checked, and a table that does not answer detaches it again).
+    const table = await this.#within(this.#d.ops.attached(), Math.max(left(), this.#budget / 3), "the disk table").catch(() => undefined);
+    if (table === undefined || !table.some((e) => same(e.image, paths.image) && same(e.mountPoint, paths.mountPoint))) { await this.#d.ops.detach(paths.mountPoint, true).catch(() => undefined); return refuse("the disk table does not show the bot's image at its mount point"); }
     try { chmodSync(paths.mountPoint, 0o700); } catch { /* owners are enforced by the attach */ }
-    this.#record({ bot, alias: paths.alias, image: paths.image, mountPoint: paths.mountPoint });
     this.#state.set(bot, { alias: paths.alias, root: paths.mountPoint, uses: stale?.uses ?? new Set(), told: false });
     const m: Measure = { bot, created: !had, createMs, attachMs, attempts, totalMs: this.#now() - start };
     this.#d.measure?.(m);
@@ -182,12 +199,41 @@ export class SocketDisks {
   }
 
   /** A promise raced against what is left of the budget: a call that does not answer in time is refused, never waited for. */
-  async #within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-    if (ms <= 0) { void p.catch(() => undefined); throw new Error(`the private socket disk took longer than ${this.#budget / 1000} s (${what})`); }
+  async #within<T>(p: Promise<T>, ms: number, what: string, late?: { bot: string; after: (v: T) => Promise<void> }): Promise<T> {
+    const gaveUp = (): void => {
+      // The call goes on; the bot starts nothing new until it ends, and what it made is dealt with then (a late attach is detached, a late image recorded), so nothing is left with no record.
+      if (late !== undefined) {
+        this.#late.add(late.bot);
+        void p.then((v) => late.after(v), () => undefined).catch(() => undefined).finally(() => { this.#late.delete(late.bot); });
+      }
+    };
+    void p.catch(() => undefined);
+    const tooLong = () => new Error(`the private socket disk took longer than ${this.#budget / 1000} s (${what})`);
+    if (ms <= 0) { gaveUp(); throw tooLong(); }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([p, new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error(`the private socket disk took longer than ${this.#budget / 1000} s (${what})`)), ms); })]);
-    } finally { if (timer !== undefined) clearTimeout(timer); void p.catch(() => undefined); }
+      return await Promise.race([p, new Promise<never>((_, rej) => { timer = setTimeout(() => { gaveUp(); rej(tooLong()); }, ms); })]);
+    } finally { if (timer !== undefined) clearTimeout(timer); }
+  }
+
+  /** The image the engine just made: the record of it (device, inode, birth time) is written and the file kept to the person only. */
+  #sealImage(bot: string, alias: string, image: string, mountPoint: string): void {
+    try { chmodSync(image, 0o600); } catch { /* the folder is 0700 anyway */ }
+    this.#record({ bot, alias, image, mountPoint });
+  }
+
+  /** Whether the image file at `image` may be attached: a plain file, not a link, the person's, and the one the record names. A reason when it may not. */
+  #imageProblem(bot: string, alias: string, image: string): string | undefined {
+    const s = lstatMaybe(image);
+    if (s === undefined) return "its disk image is not there";
+    if (s.isSymbolicLink() || !s.isFile()) return "its disk image is not a plain file";
+    if (this.#d.uid !== undefined && s.uid !== this.#d.uid) return "its disk image is not the engine's";
+    const rec = this.#records()[alias];
+    if (rec === undefined) return "its disk image has no record, so it is not known to be the one the engine made";
+    if (rec.bot !== bot) return "its disk image is recorded for another bot";
+    const b = stat(image);
+    if (b === undefined || String(b.dev) !== rec.imageDev || String(b.ino) !== rec.imageIno || String(b.birthtimeNs) !== rec.imageBirth) return "its disk image is not the file the engine made (it has been replaced); it was left as it is";
+    return undefined;
   }
 
   /** A folder only the engine writes: made 0700 if missing, and refused if it is a link or another user's or open to others. */
@@ -255,55 +301,75 @@ export class SocketDisks {
     if (![...this.#state.values()].some((s) => s.uses.size > 0)) this.#stopWatchTimer();
   }
 
-  /** The bot is gone: its commands end, its disk is detached and its image, mount point and record deleted. */
-  async remove(bot: string): Promise<void> {
+  /** Detaches the disk at `mountPoint`; whether it is gone (no longer a volume of its own) after the call. */
+  async #detach(mountPoint: string, force: boolean): Promise<boolean> {
+    await this.#d.ops.detach(mountPoint, force).catch(() => undefined);
+    return !this.#isRoot(mountPoint);
+  }
+
+  /** The bot is gone: its commands end, its disk is detached and its image, mount point and record deleted. When the disk will not detach (even forced) NOTHING is deleted, the image and the record
+   *  stay, so the next start's clean-up still knows the device; false then. */
+  async remove(bot: string): Promise<boolean> {
     const records = this.#records();
     const alias = this.#state.get(bot)?.alias ?? Object.values(records).find((r) => r.bot === bot)?.alias ?? (() => { const p = diskPaths(this.#d.home, bot, this.#d.mountPointMax); return p.ok ? p.alias : undefined; })();
     const st = this.#state.get(bot);
     if (st !== undefined) { for (const u of [...st.uses]) { try { u.stop(); } catch { /* best effort */ } } this.#state.delete(bot); }
-    if (alias === undefined) return;
+    if (alias === undefined) return true;
     const rec = records[alias];
     const image = rec?.image ?? join(disksFolder(this.#d.home), `${alias}.sparseimage`);
     const mountPoint = rec?.mountPoint ?? join(socketsFolder(this.#d.home), alias);
-    await this.#d.ops.detach(mountPoint, true).catch(() => undefined);
-    if (this.#isRoot(mountPoint)) this.#log(`${bot}: the disk is still attached at ${mountPoint} after the detach`);
-    else { try { rmdirSync(mountPoint); } catch { /* not there */ } }
+    if (!(await this.#detach(mountPoint, true))) { this.#log(`${bot}: the disk is still attached at ${mountPoint} after a forced detach, so its image and record were kept (the next start's clean-up detaches it)`); return false; }
+    try { rmdirSync(mountPoint); } catch { /* not there */ }
     try { rmSync(image, { force: true }); } catch { /* not there */ }
     if (rec !== undefined) { delete records[alias]; this.#write(records); }
     this.#log(`${bot}: removed`);
+    return true;
   }
 
-  /** MOSS is uninstalled or reset: every disk is detached and every image, mount point and record deleted, the recorded ones and any other file in the engine's two folders. */
-  async removeAll(): Promise<void> {
+  /** MOSS is uninstalled or reset: every disk is detached and every image, mount point and record deleted, the recorded ones and any other file in the engine's two folders. A disk that will not detach keeps
+   *  its image and the record (and its mount point's folder is never emptied through); the count of those is returned. */
+  async removeAll(): Promise<number> {
     for (const bot of [...this.#state.keys()]) await this.remove(bot);
     for (const r of Object.values(this.#records())) await this.remove(r.bot);
-    const attached = await this.#d.ops.attached().catch(() => []);
-    for (const e of attached) if (same(dirname(e.image), disksFolder(this.#d.home))) await this.#d.ops.detach(e.mountPoint, true).catch(() => undefined);
-    for (const folder of [socketsFolder(this.#d.home), disksFolder(this.#d.home)]) {
+    const folder = disksFolder(this.#d.home);
+    const mine = async () => (await this.#within(this.#d.ops.attached(), this.#budget, "the disk table").catch(() => [])).filter((e) => same(dirname(e.image), folder));
+    for (const e of await mine()) await this.#detach(e.mountPoint, true);
+    const still = await mine();
+    const keep = new Set(still.map((e) => realOr(e.image)));
+    for (const dir of [socketsFolder(this.#d.home), folder]) {
       let names: string[] = [];
-      try { names = readdirSync(folder); } catch { continue; }
+      try { names = readdirSync(dir); } catch { continue; }
       for (const n of names) {
-        const p = join(folder, n);
+        const p = join(dir, n);
         if (this.#isRoot(p)) continue; // still a disk of someone's: never emptied through
+        if (keep.has(realOr(p)) || (still.length > 0 && p === this.#recordsFile)) continue; // an image still attached stays, and the record that names it
         try { rmSync(p, { recursive: true, force: true }); } catch { /* best effort */ }
       }
-      try { rmdirSync(folder); } catch { /* not empty, or gone */ }
+      try { rmdirSync(dir); } catch { /* not empty, or gone */ }
     }
+    if (still.length > 0) this.#log(`${still.length} disk(s) would not detach: their images and records were kept`);
     this.#stopWatchTimer();
+    return still.length;
   }
 
   /** At the engine's start: a disk of ours that an earlier run left attached is detached. ONLY one whose image is the recorded file (device and inode) AND whose mount point is the recorded one;
    *  anything else attached, whatever it is called, is not touched. */
-  async reapOrphans(): Promise<string[]> {
+  reapOrphans(): Promise<string[]> {
+    const p = this.#reap();
+    this.#reaping = p.catch(() => undefined); // a first open waits for it
+    return p;
+  }
+
+  async #reap(): Promise<string[]> {
     const records = Object.values(this.#records());
     const reaped: string[] = [];
-    for (const e of await this.#d.ops.attached().catch(() => [])) {
+    for (const e of await this.#within(this.#d.ops.attached(), this.#budget, "the disk table").catch(() => [])) {
       const r = records.find((x) => same(x.image, e.image) && same(x.mountPoint, e.mountPoint));
       if (r === undefined) continue;
       const s = stat(r.image);
       if (s === undefined || String(s.dev) !== r.imageDev || String(s.ino) !== r.imageIno || String(s.birthtimeNs) !== r.imageBirth) continue;
       if (this.#state.has(r.bot)) continue;
-      await this.#d.ops.detach(e.mountPoint, true).catch(() => undefined);
+      if (!(await this.#detach(e.mountPoint, true))) { this.#log(`${r.bot}: an earlier run's disk would not detach`); continue; }
       reaped.push(r.bot);
       this.#log(`${r.bot}: an earlier run's disk detached`);
     }

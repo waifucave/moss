@@ -22,17 +22,21 @@ class FakeOps implements DiskOps {
   calls: string[] = [];
   attachFailures: DiskError[] = [];
   attachHangs = false;
+  attachDelayMs = 0;
+  detachFails = false;
+  attachedHangs = false;
   async guiSession() { return this.gui; }
   async create(image: string) { this.calls.push("create"); writeFileSync(image, "img"); }
   async attach(image: string, mountPoint: string) {
     this.calls.push("attach");
     if (this.attachHangs) return new Promise<void>(() => undefined);
+    if (this.attachDelayMs > 0) await new Promise((r) => setTimeout(r, this.attachDelayMs));
     const f = this.attachFailures.shift();
     if (f !== undefined) throw f;
     this.mounts.set(mountPoint, image);
   }
-  async detach(mountPoint: string) { this.calls.push("detach"); this.mounts.delete(mountPoint); }
-  async attached() { return [...this.mounts].map(([mountPoint, image]) => ({ image, mountPoint })); }
+  async detach(mountPoint: string) { this.calls.push("detach"); if (this.detachFails) throw new DiskError("hdiutil: Resource busy", false); this.mounts.delete(mountPoint); }
+  async attached() { if (this.attachedHangs) return new Promise<{ image: string; mountPoint: string }[]>(() => undefined); return [...this.mounts].map(([mountPoint, image]) => ({ image, mountPoint })); }
 }
 const make = (home: string, ops: FakeOps, extra: Partial<ConstructorParameters<typeof SocketDisks>[0]> = {}) => new SocketDisks({ home, ops, isVolumeRoot: (p) => ops.mounts.has(p), sleep: async () => undefined, mountPointMax: 400, uid: process.getuid?.(), ...extra });
 
@@ -41,6 +45,14 @@ describe("where a bot's disk lives, and how long a socket's path can be", () => 
     expect(MOUNT_POINT_MAX).toBe(SOCKET_PATH_MAX - 1 - 24);
     const p = diskPaths("/h/.moss", "luna");
     expect(p).toMatchObject({ ok: true, alias: "luna", mountPoint: "/h/.moss/sockets/luna", image: "/h/.moss/socket-disks/luna.sparseimage", usedShortAlias: false });
+  });
+  test("a short alias starts with a character no plain id can start with, so no plain id is ever another bot's alias", () => {
+    const plain = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+    for (const id of ["pack/luna", "b".repeat(60), "a name with spaces", "luna", "x/y/z"]) expect(plain.test(shortAlias(id)), shortAlias(id)).toBe(false);
+    // The alias anyone can compute for `pack/luna` is not a name a bot can be given as a plain id: the folder it would take is a different one.
+    const alias = shortAlias("pack/luna");
+    expect(diskPaths("/h/.moss", alias)).toMatchObject({ ok: true, usedShortAlias: true });
+    expect((diskPaths("/h/.moss", alias) as { alias: string }).alias).not.toBe(alias);
   });
   test("a bot id that is long or not a plain name takes its short alias, and says so", () => {
     const home = "/Users/someone/.moss-home";
@@ -257,7 +269,7 @@ describe("what the command's sandbox gets", () => {
     expect(await f()).toEqual({ enabled: true, filesystem: { allowWrite: ["/work"] } });
     await f();
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain("outside the sandbox");
+    expect(told[0]).toContain("inside the sandbox");
     expect(ops.calls).toEqual([]); // no second try for every command
   });
   test("the answer is the session's settings whole: every field it had stays, only the write roots, the sockets-within list and the socket roots change", async () => {
@@ -317,5 +329,112 @@ darwinDescribe("the engine's folders made after a session's profile was drawn", 
       expect([level, done["image-folder"]!.status !== 0, done["sockets-folder"]!.status !== 0, done.control!.status]).toEqual([level, true, true, 0]);
       rmSync(join(M, "sockets"), { recursive: true, force: true }); rmSync(join(M, "socket-disks"), { recursive: true, force: true });
     }
+  });
+});
+
+describe("one disk is one bot's: the image is the recorded file, a late call leaves nothing behind, and a disk that will not detach keeps its files", () => {
+  test("an alias that another bot's record or disk holds is refused, and the other bot's disk is not touched", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    const alias = shortAlias("pack/luna");
+    expect(await d.ensure("pack/luna")).toMatchObject({ ok: true });
+    const before = [...ops.calls];
+    // The alias is held by another bot's record (a name that hashed to the same alias): the bot that asks is refused with no call made.
+    const e = make(home, ops, { mountPointMax: 400 });
+    const records = JSON.parse(readFileSync(join(home, "socket-disks", "records.json"), "utf8")) as { disks: Record<string, { bot: string }> };
+    expect(records.disks[alias]!.bot).toBe("pack/luna");
+    records.disks[alias]!.bot = "someone-else"; writeFileSync(join(home, "socket-disks", "records.json"), JSON.stringify(records));
+    const r = await e.ensure("pack/luna");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain("another bot's");
+    expect(ops.calls).toEqual(before);
+  });
+  test("an existing image is attached only when it is the recorded file; a replaced one, a link and one with no record are refused and left where they are", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    await d.ensure("luna");
+    await d.shutdown();
+    const image = join(home, "socket-disks", "luna.sparseimage");
+    const attaches = () => ops.calls.filter((c) => c === "attach").length;
+    expect(attaches()).toBe(1);
+    // the same file again: attached
+    expect((await make(home, ops).ensure("luna")).ok).toBe(true);
+    expect(attaches()).toBe(2);
+    await d.shutdown(); ops.mounts.clear();
+    // swapped for another file under the same name (a new inode)
+    writeFileSync(`${image}.x`, "bot-made content"); renameSync(`${image}.x`, image);
+    const swapped = await make(home, ops).ensure("luna");
+    expect(swapped.ok).toBe(false);
+    if (!swapped.ok) expect(swapped.reason).toContain("not the file the engine made");
+    expect(readFileSync(image, "utf8")).toBe("bot-made content"); // never repaired by deleting
+    // a link in its place
+    rmSync(image); symlinkSync(join(home, "elsewhere.img"), image); writeFileSync(join(home, "elsewhere.img"), "x");
+    const linked = await make(home, ops).ensure("luna");
+    expect(linked.ok).toBe(false);
+    if (!linked.ok) expect(linked.reason).toContain("not a plain file");
+    // an image no record names
+    writeFileSync(join(home, "socket-disks", "nova.sparseimage"), "found");
+    const unknown = await make(home, ops).ensure("nova");
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) expect(unknown.reason).toContain("no record");
+    expect(readFileSync(join(home, "socket-disks", "nova.sparseimage"), "utf8")).toBe("found");
+    expect(attaches()).toBe(2); // none of the three refusals attached anything
+  });
+  test("an attach that ends after the budget is detached, the bot is refused until it ends, and then it gets a disk", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); ops.attachDelayMs = 80;
+    const d = make(home, ops, { budgetMs: 25 });
+    const late = await d.ensure("luna");
+    expect(late.ok).toBe(false);
+    const meanwhile = await d.ensure("luna");
+    expect(meanwhile.ok).toBe(false);
+    if (!meanwhile.ok) expect(meanwhile.reason).toContain("still finishing");
+    for (let i = 0; i < 100 && ops.mounts.size > 0 || ops.calls.at(-1) !== "detach"; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(ops.calls.at(-1)).toBe("detach");
+    expect(ops.mounts.size).toBe(0);
+    ops.attachDelayMs = 0;
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await make(home, ops).ensure("luna")).ok).toBe(true);
+  });
+  test("a disk table that does not answer is given up on at the budget (the first open, the reap, the reset), not waited for", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops, { budgetMs: 40 });
+    await d.ensure("luna");
+    ops.attachedHangs = true;
+    const t0 = Date.now();
+    expect(await d.reapOrphans()).toEqual([]);
+    await d.removeAll();
+    expect(Date.now() - t0).toBeLessThan(3_000);
+    const fresh = tmpHome(); const o2 = new FakeOps(); o2.attachedHangs = true;
+    const r = await make(fresh, o2, { budgetMs: 40 }).ensure("luna");
+    expect(r.ok).toBe(false);
+    expect(o2.mounts.size).toBe(0); // the attach that could not be checked was detached
+  });
+  test("a disk that will not detach keeps its image and its record, and says so", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const lines: string[] = []; const d = make(home, ops, { log: (l) => lines.push(l) });
+    await d.ensure("luna");
+    ops.detachFails = true;
+    expect(await d.remove("luna")).toBe(false);
+    expect(existsSync(join(home, "socket-disks", "luna.sparseimage"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(home, "socket-disks", "records.json"), "utf8")).disks.luna).toBeDefined();
+    expect(lines.join("\n")).toContain("image and record were kept");
+    // the reset keeps it too, and the folder that holds it
+    expect(await d.removeAll()).toBe(1);
+    expect(existsSync(join(home, "socket-disks", "luna.sparseimage"))).toBe(true);
+    expect(existsSync(join(home, "socket-disks", "records.json"))).toBe(true);
+    ops.detachFails = false;
+    expect(await d.remove("luna")).toBe(true);
+    expect(existsSync(join(home, "socket-disks", "luna.sparseimage"))).toBe(false);
+  });
+  test("the first open waits for the reap at the start, so it never meets a disk the reap is about to detach", async () => {
+    const home = tmpHome(); const ops = new FakeOps();
+    await make(home, ops).ensure("luna"); // an earlier run's disk, left attached
+    const next = make(home, ops);
+    const order: string[] = [];
+    const attached = ops.attached.bind(ops);
+    ops.attached = async () => { await new Promise((r) => setTimeout(r, 30)); return attached(); };
+    const origDetach = ops.detach.bind(ops); ops.detach = async (m, f) => { order.push("detach"); return origDetach(m); };
+    const origAttach = ops.attach.bind(ops); ops.attach = async (i, m) => { order.push("attach"); return origAttach(i, m); };
+    const reaping = next.reapOrphans();
+    const opened = await next.ensure("luna");
+    expect(await reaping).toEqual(["luna"]);
+    expect(opened.ok).toBe(true);
+    expect(order).toEqual(["detach", "attach"]);
   });
 });

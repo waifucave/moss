@@ -1,8 +1,8 @@
 // The bot's shell on a Mac gets its own socket disk (the per-command `sandboxFor`, merged by the runtime with the person's and the policy's floor): the settings the session has,
 // plus the disk's root as the one place its commands may keep Unix sockets (`unixSocketRoots`) and write. `unixSocketRootsAllowMovesIn` is never set.
 // The disk is made in the BACKGROUND when the bot's session opens (`SocketDisks.begin`); no command waits for it. A command that runs before it is attached, or when it can't be had (switch
-// off, a session without a GUI, too long a path, past the budget) gets the session's settings as they are: a command that then needs socket files fails inside the sandbox and goes to the
-// existing approval card, and the bot is told once, in plain words, only when the disk was REFUSED (a disk that is merely not attached yet says nothing: the next command has it).
+// off, a session without a GUI, too long a path, past the budget) gets the session's settings as they are: a command that then needs socket files fails inside the sandbox (the answer is the session's settings, in which `allowUnsandboxedCommands` is forced off, so the
+// per-command answer never leads to an approval card; the card comes only from the model's own override, which does not ask this hook), and the bot is told once, in plain words, only when the disk was REFUSED (a disk that is merely not attached yet says nothing: the next command has it).
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { socketsFolder } from "./paths";
 import type { SocketDisks } from "./disks";
@@ -25,7 +25,7 @@ export function socketDiskCommandSandbox(o: { disks: SocketDisks; home: string; 
       if (root === undefined) {
         const why = o.disks.refusal(bot);
         if (why !== undefined) {
-          if (!told.has(bot)) { told.add(bot); o.tell?.(bot, `You have no private socket disk right now (${why}); a command that needs socket files will ask the person to run it outside the sandbox.`); }
+          if (!told.has(bot)) { told.add(bot); o.tell?.(bot, `You have no private socket disk right now (${why}); a command that needs socket files will fail inside the sandbox until it has one.`); }
         } else if (!o.disks.pending(bot)) { o.disks.begin(bot); } // it went away under a command: made again, for the next one
         return settings;
       }

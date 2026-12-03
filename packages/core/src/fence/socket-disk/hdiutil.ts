@@ -6,15 +6,17 @@ import { DiskError, type DiskOps } from "./disks";
 const HDIUTIL = "/usr/bin/hdiutil";
 const LAUNCHCTL = "/bin/launchctl";
 const CALL_MS = 60_000;
+/** `hdiutil info` only reads; it gets a shorter limit. */
+const INFO_MS = 20_000;
 
 interface Ran { code: number; out: string }
 
-async function run(argv: string[], ms = CALL_MS): Promise<Ran> {
+async function run(argv: string[], ms = CALL_MS, keep = 300): Promise<Ran> {
   const p = Bun.spawn(argv, { env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LANG: "C" }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const timer = setTimeout(() => p.kill(), ms);
   try {
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    return { code: await p.exited, out: `${out}${err}`.replace(/\s+/g, " ").trim().slice(0, 300) };
+    return { code: await p.exited, out: (keep > 300 ? `${out}` : `${out}${err}`.replace(/\s+/g, " ").trim()).slice(0, keep) };
   } finally { clearTimeout(timer); }
 }
 
@@ -41,8 +43,10 @@ export function hdiutilOps(): DiskOps {
       if (r.code !== 0) throw new DiskError(`detaching the disk failed (hdiutil ${r.code}: ${r.out})`, TRANSIENT.test(r.out));
     },
     async attached() {
-      const r = await Bun.spawn([HDIUTIL, "info", "-plist"], { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
-      return parseInfo(await new Response(r.stdout).text());
+      // The same time limit and clean environment as every other call (the plist is kept as it is, up to 4 MB, and only its stdout).
+      const r = await run([HDIUTIL, "info", "-plist"], INFO_MS, 4_000_000);
+      if (r.code !== 0) throw new DiskError(`listing the attached disks failed (hdiutil ${r.code})`, TRANSIENT.test(r.out));
+      return parseInfo(r.out);
     },
   };
 }

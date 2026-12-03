@@ -2,7 +2,7 @@
 //
 // A Unix socket's path may be at most 103 bytes on macOS (`sun_path` is 104 with its terminating zero). A socket a bot's tools bind lives INSIDE the disk's mount
 // point, so what is left for its own name is whatever the mount point leaves. The mount point is `<MOSS home>/sockets/<alias>`; the alias is the bot's id when
-// that fits and a short name made of its hash when it doesn't, and a home path so long that even the short name leaves no room is refused by name, with the limit.
+// that fits and a short name made of its hash (which no plain id can equal) when it doesn't, and a home path so long that even the short name leaves no room is refused by name, with the limit.
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
@@ -17,8 +17,9 @@ export type DiskPaths =
   | { ok: true; alias: string; mountPoint: string; image: string; usedShortAlias: boolean }
   | { ok: false; reason: string };
 
-/** The short alias of a bot: `b-` and the first 8 hex of the hash of its id (the id itself may hold anything a bot's name can). */
-export const shortAlias = (bot: string): string => `b-${createHash("sha256").update(bot).digest("hex").slice(0, 8)}`;
+/** The short alias of a bot: `_b-` and the first 8 hex of the hash of its id (the id itself may hold anything a bot's name can). It starts with a character no plain id can start with, so a bot whose id is
+ *  plain can never have the same alias as another bot's short one. */
+export const shortAlias = (bot: string): string => `_b-${createHash("sha256").update(bot).digest("hex").slice(0, 8)}`;
 
 /** The folder the mount points sit in, and the one the image files sit in: both are the engine's, made 0700, never a bot's to write. */
 export const socketsFolder = (home: string): string => join(home, "sockets");
