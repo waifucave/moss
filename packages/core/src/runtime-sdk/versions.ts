@@ -2,7 +2,7 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.103";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.104";
 /**
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that
@@ -11,7 +11,14 @@ export const REQUIRED_WINTER_AGENT_SDK = "0.0.103";
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.103 (2026-12-02): a deny pattern on a folder reached through a link holds by the link's path and the real
+/** Bumped to 0.0.104 (2026-12-03): Windows file rules: a `//` rule with a drive holds, the runtime's own floors under a
+ *  non-default home apply, a drive-less deny or ask matches on every drive, a path through a drive mapped back onto this
+ *  computer is refused, a stream is judged as its file, and a rule that cannot be placed is named once as a `system`
+ *  warning at the session's start; Linux: every ordinary write root is bound as probed (`writeRootBind`, a changed root
+ *  refused with `WriteRootChangedError`), a stop at or above a home serves nothing, `deniesInServedRoots`, the partial read
+ *  mask bounded at 1,024 per command; macOS: the write-side pins inside an `allowWriteWithin` root; Linux: `launcher.networkNamespace`
+ *  (not used here yet). No gate moves with this pin.
+ *  Earlier: bumped to 0.0.103 (2026-12-02): a deny pattern on a folder reached through a link holds by the link's path and the real
  *  path (macOS and Linux; the file tools too); a READ regex that names no folder is refused (`SandboxConfigError`,
  *  `unwalkable-read-pattern`); a read walk that cannot finish hides only what it did not reach (`unfinishedReadWalks`,
  *  `denyPatternsNotWalkedEverywhere`); a write root that is a live mount point gets nothing created, held or bound inside it
