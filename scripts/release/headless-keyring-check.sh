@@ -31,7 +31,12 @@ keyring_stop() { pkill -u "$uid" gnome-keyring-d 2>/dev/null; sleep 1; }
 password_file="$(mktemp)"; od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$password_file"   # a throwaway password, deleted with the runner
 keyring_unlocked() { keyring_stop; gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1; }
 # The person signing in at the desktop: PAM hands the login password to the RUNNING keyring, which unlocks in place (it is not restarted).
-keyring_unlock_in_place() { gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1; }
+keyring_locked() { busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>&1 | head -1; }
+keyring_unlock_in_place() {
+  GNOME_KEYRING_CONTROL="$XDG_RUNTIME_DIR/keyring" gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1
+  echo "[hk] the keyring after the in-place unlock: Locked = $(keyring_locked)"
+  if keyring_locked | grep -q 'b true'; then echo "[hk] (the running keyring did not unlock in place: restarting it unlocked instead; the engine's connection is then to a NEW keyring)"; keyring_unlocked; echo "[hk] the keyring after the restart: Locked = $(keyring_locked)"; fi
+}
 reset() {
   systemctl --user stop "$unit" >/dev/null 2>&1 || true
   "$core" autostart disable >/dev/null 2>&1 || true
@@ -71,6 +76,7 @@ before="$(sha256sum "$secrets" | cut -d' ' -f1)"
 keyring_stop    # the next bus activation starts a keyring that is locked (its login keyring needs the password)
 t0="$(date '+%Y-%m-%d %H:%M:%S')"; systemctl --user start "$unit"
 t="$(wait_answer 25)" && row ok "existing: the engine is up in wait mode, answering its socket in $t s" || row FAIL "existing: no answer ($t s)" "$(journalctl --user -u "$unit" -n 8 --no-pager 2>&1 | tail -8)"
+echo "[hk] existing: the keyring before the unlock: Locked = $(keyring_locked)"
 n="$(crashes_since "$t0")"; [ "$n" = 0 ] && row ok "existing: no restart loop" || row FAIL "existing: $n restarts" ""
 sleep 3
 [ "$(sha256sum "$secrets" | cut -d' ' -f1)" = "$before" ] && row ok "existing: nothing re-keyed, replaced or deleted (the file's bytes are unchanged)" || row FAIL "existing: the secrets file changed" ""
@@ -81,7 +87,7 @@ echo "[hk] existing: what the CLI says: $("$core" credentials list 2>&1 | head -
 pid_before="$(systemctl --user show -p MainPID --value "$unit")"
 keyring_unlock_in_place
 for i in $(seq 1 24); do grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null || break; sleep 5; done
-grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null && row FAIL "existing: the notice is still there 120 s after the unlock" "" || row ok "existing: after the unlock the notice went, within $((i*5)) s, with no restart (main pid $pid_before -> $(systemctl --user show -p MainPID --value "$unit"))"
+grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null && row FAIL "existing: the notice is still there 120 s after the unlock" "$(journalctl --user -u "$unit" --no-pager -n 12 2>&1 | cut -c1-220 | tail -12)" || row ok "existing: after the unlock the notice went, within $((i*5)) s, with no restart (main pid $pid_before -> $(systemctl --user show -p MainPID --value "$unit"))"
 "$core" credentials list 2>&1 | grep -q 'openai' && row ok "existing: the secrets are readable after the unlock WITHOUT a restart" || row FAIL "existing: the secret is not readable after the unlock" "$("$core" credentials list 2>&1 | head -3)"
 [ "$(header_byte)" = 2 ] && row ok "existing: the file is still sealed under the keyring (header 2)" || row FAIL "existing: header byte '$(header_byte)'" ""
 
