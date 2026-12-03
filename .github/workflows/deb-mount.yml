@@ -13,8 +13,8 @@ on:
     - cron: "41 5 * * 2"
   workflow_dispatch:
   push:
-    branches: ["main", "lane-int/moss", "lane/fs2-mount-distros"]
-    paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/deb-mount.yml"]
+    branches: ["main", "lane-int/moss", "lane/fs2-mount-distros", "lane/lp-headless-keyring"]
+    paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/deb-mount.yml", "scripts/release/headless-keyring-check.sh", "packages/core/src/secrets/**", "packages/core/src/contracts/secret-store.ts"]
 
 permissions:
   contents: read
@@ -98,6 +98,13 @@ jobs:
           deb="$(ls "$RUNNER_TEMP"/deb/moss-code_*_amd64.deb)"
           sudo env CI=true GITHUB_ACTIONS=true bash native/mount/ci/deb-install-check.sh "$deb" "${{ matrix.runner }}" "$(ls "$RUNNER_TEMP"/deb/moss_*_amd64.deb)" | tee "$RUNNER_TEMP/deb.txt"
           grep -q 'result=ok$' "$RUNNER_TEMP/deb.txt"
+      # A computer reached without a desktop login (a Secret Service there but locked, systemd 255): the installed engine starts, answers, keeps a saved secret
+      # across a restart, and waits (never re-keys) for a keyring that holds its file's key (scripts/release/headless-keyring-check.sh). Ubuntu 24.04 only.
+      - name: The installed engine on a computer with a locked keyring and no desktop login
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus-user-session >/dev/null 2>&1 || true
+          bash scripts/release/headless-keyring-check.sh /opt/moss/resources/daemon/moss-core
 
   vm:
     name: linux · ${{ matrix.name }} VM · the deb installed, the launcher mounts

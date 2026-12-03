@@ -11,7 +11,7 @@
 //   - The OS stores are injected (`Vault`), so tests never touch the real Keychain, Credential Manager or keyring.
 // A value leaves only through `get`, wrapped in a `Secret`; nothing written to the index, a log or an error holds one.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { SecretKeySource } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
@@ -24,8 +24,8 @@ import {
   SECRETS_TMP_DIR_SEGMENTS,
 } from "./secret-files";
 import {
-  SECRET_NAME_RE, Secret, secretOwnerKey, secretRefKey,
-  type SecretChange, type SecretMeta, type SecretOwner, type SecretRef, type SecretStore, type SecretStoreStatus, type SecretValue,
+  SECRET_NAME_RE, Secret, secretKeySourceFor, secretOwnerKey, secretRefKey,
+  type HeadlessKeyFile, type SecretChange, type SecretMeta, type SecretOwner, type SecretRef, type SecretStore, type SecretStoreStatus, type SecretValue,
 } from "../contracts/secret-store";
 
 /** An OS store of named strings (`Bun.secrets` with one service): the Keychain, Credential Manager, the Secret Service. */
@@ -91,17 +91,32 @@ export class KeychainValues implements ValueBackend {
 }
 
 const SOURCE_CODES: Record<SecretKeySource, number> = { "credential-manager": 1, "secret-service": 2, "systemd-creds": 3, "key-file": 4 };
+/** A key file chosen because the keyring was there but locked and nothing in the session could unlock it (`HeadlessKeyFile`): its
+ *  own header codes, both meaning the key source `key-file`. The choice is authenticated with the body like the source. */
+const HEADLESS_CODES: Record<HeadlessKeyFile, number> = { kept: 5, fresh: 6 };
+/** The header's second byte for a key source (and, for a key file, why it was chosen). */
+const headerCode = (source: SecretKeySource, headless?: HeadlessKeyFile): number => (source === "key-file" && headless !== undefined ? HEADLESS_CODES[headless] : SOURCE_CODES[source]);
+const KNOWN_CODES: readonly number[] = [...Object.values(SOURCE_CODES), ...Object.values(HEADLESS_CODES)];
 
-/** The key source a secrets file records in its header (#205's S3): the store always uses it, never another. Null when
+/** What a secrets file records in its header: the key source and, for a key file chosen over a locked keyring, why. Null when
  *  there's no file; `unreadable` when it isn't one this store wrote. */
-export function recordedKeySource(path: string): SecretKeySource | null | "unreadable" {
+export function recordedChoice(path: string): { source: SecretKeySource; headless?: HeadlessKeyFile } | null | "unreadable" {
   if (!present(path)) return null;
   let head: Buffer;
   try { head = readFileSync(path).subarray(0, 2); } catch { return "unreadable"; }
   if (head[0] !== 2) return "unreadable";
   const code = head[1];
+  const headless = (Object.entries(HEADLESS_CODES) as [HeadlessKeyFile, number][]).find(([, c]) => c === code);
+  if (headless) return { source: "key-file", headless: headless[0] };
   const found = (Object.entries(SOURCE_CODES) as [SecretKeySource, number][]).find(([, c]) => c === code);
-  return found ? found[0] : "unreadable";
+  return found ? { source: found[0] } : "unreadable";
+}
+
+/** The key source a secrets file records in its header (#205's S3): the store always uses it, never another. Null when
+ *  there's no file; `unreadable` when it isn't one this store wrote. */
+export function recordedKeySource(path: string): SecretKeySource | null | "unreadable" {
+  const r = recordedChoice(path);
+  return r === null || r === "unreadable" ? r : r.source;
 }
 
 /** Windows and Linux: every value in one AES-256-GCM file, its 32-byte key from `key()`. The header is the format
@@ -112,12 +127,15 @@ export class EncryptedFileValues implements BatchValues {
   readonly #lockPath: string;
   readonly #disk: PrivateFileDeps;
   readonly #log: (line: string) => void;
+  readonly #code: number;
   #toldRecovery = false;
   constructor(
     private readonly path: string, private readonly key: () => Promise<Buffer>, private readonly source: SecretKeySource, lockPath?: string,
-    /** `step` is a test seam (`PrivateFileDeps.step`); `log` says when the previous file was used. */
-    seams: { step?: PrivateFileDeps["step"]; log?: (line: string) => void } = {},
+    /** `step` is a test seam (`PrivateFileDeps.step`); `log` says when the previous file was used; `headless` is why a key file was chosen
+     *  over a locked keyring (the header records it). */
+    seams: { step?: PrivateFileDeps["step"]; log?: (line: string) => void; headless?: HeadlessKeyFile } = {},
   ) {
+    this.#code = headerCode(source, seams.headless);
     this.#lockPath = lockPath ?? join(dirname(path), ...SECRETS_LOCK_SEGMENTS);
     this.#disk = { ...secretDisk(path), ...(seams.step ? { step: seams.step } : {}) };
     this.#log = seams.log ?? ((line) => console.error(line));
@@ -128,8 +146,8 @@ export class EncryptedFileValues implements BatchValues {
     if (blob.length < 2 + 12 + 16 || blob[0] !== 2) throw new ContractError("invalid", "the secrets file is not one this store wrote");
     // A code that names no key source is damage (the previous copy may be whole); a known one that is not this store's is the
     // downgrade rule (#205's S3): locked, whatever else is beside it.
-    if (!Object.values(SOURCE_CODES).includes(blob[1]!)) throw new ContractError("invalid", "the secrets file's header is damaged");
-    if (blob[1] !== SOURCE_CODES[this.source]) throw new ContractError("locked", "the secrets file's key is kept elsewhere than this store looks");
+    if (!KNOWN_CODES.includes(blob[1]!)) throw new ContractError("invalid", "the secrets file's header is damaged");
+    if (blob[1] !== this.#code) throw new ContractError("locked", "the secrets file's key is kept elsewhere than this store looks");
     const iv = blob.subarray(2, 14), tag = blob.subarray(14, 30), body = blob.subarray(30);
     const d = createDecipheriv("aes-256-gcm", await this.key(), iv);
     d.setAAD(blob.subarray(0, 2));
@@ -179,7 +197,7 @@ export class EncryptedFileValues implements BatchValues {
    *  one. A crash before the copy's rename leaves both as they were. */
   async #write(all: Record<string, string>, _from: { all: Record<string, string>; blob: Buffer | null; recovered: boolean }): Promise<void> {
     const iv = randomBytes(12);
-    const head = Buffer.from([2, SOURCE_CODES[this.source]]);
+    const head = Buffer.from([2, this.#code]);
     const c = createCipheriv("aes-256-gcm", await this.key(), iv);
     c.setAAD(head);
     const body = Buffer.concat([c.update(JSON.stringify(all), "utf8"), c.final()]);
@@ -513,6 +531,9 @@ export interface FileStoreChoice {
   readonly tpm?: boolean;
   /** What the OS store that holds MOSS's older items said when asked (Linux: the Secret Service; Windows: always there). */
   readonly osStore?: "absent" | "locked" | "unlocked";
+  /** A key file chosen over a keyring that is there but locked and that nothing in this session can unlock (the file's header
+   *  records it, so a later start does not decide again from the environment alone). */
+  readonly headless?: HeadlessKeyFile;
   /** Set when the key can't be reached now (a locked keyring, a keyring that isn't running, a file that may have been
    *  replaced): the store answers `locked` with this reason, and never opens or writes the file. */
   readonly locked?: string;
@@ -557,11 +578,13 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
   const sealedFile = join(o.home, SECRETS_SEALED_KEY_FILE_NAME);
   const keys = vault(`${o.service}.key`);
   // The previous whole file speaks for a file that is damaged or gone (`EncryptedFileValues` reads from it).
-  let recorded = recordedKeySource(file);
-  if (recorded === null || recorded === "unreadable") {
-    const previous = recordedKeySource(join(o.home, ...SECRETS_BACKUP_SEGMENTS));
-    if (previous !== null && previous !== "unreadable") recorded = previous;
+  let rec = recordedChoice(file);
+  if (rec === null || rec === "unreadable") {
+    const previous = recordedChoice(join(o.home, ...SECRETS_BACKUP_SEGMENTS));
+    if (previous !== null && previous !== "unreadable") rec = previous;
   }
+  const recorded: SecretKeySource | null | "unreadable" = rec === null || rec === "unreadable" ? rec : rec.source;
+  const recordedHeadless: HeadlessKeyFile | undefined = rec !== null && rec !== "unreadable" ? rec.headless : undefined;
   if (recorded === "unreadable") {
     return { source: os === "windows" ? "credential-manager" : "key-file", key: async () => { throw new ContractError("invalid", "the secrets file is not one this store wrote"); }, locked: "the secrets file isn't one this store wrote" };
   }
@@ -576,11 +599,14 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
   // Linux. A file already made keeps its key's source, and is locked while that source can't be reached (#205's S3).
   const service = await probeSecretService(keys);
   seen.osStore = service;
+  const interactive = o.interactive ?? Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
   // A file that claims a weaker key than this computer keeps (a planted secrets.enc saying `key-file`, with a planted
   // secrets.key) is taken as replaced: locked, never opened or written under the weaker key (#205's check 2).
   // A keyring that is there but locked (or unreadable) may hold the real key, so a file claiming the unsealed key
-  // file waits until the keyring answers (#205's check 3).
-  if (recorded === "key-file" && service === "locked") {
+  // file waits until the keyring answers (#205's check 3). The one exception is a file this engine made itself over exactly
+  // that locked keyring (its header says so: `headless`) while nothing in this session can unlock it (no display): it was never
+  // sealed under a keyring key, so there is none to wait for. With a display present the person can unlock, and it waits as before.
+  if (recorded === "key-file" && service === "locked" && !(recordedHeadless !== undefined && !interactive)) {
     return { source: "key-file", key: async () => { throw new ContractError("locked", "the keyring is locked"); }, locked: "the keyring is locked, and the secrets file claims an unsealed key: saved logins stay locked until the keyring answers" };
   }
   if (recorded !== null) {
@@ -592,7 +618,6 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
       return { source: recorded, key: async () => { throw new ContractError("locked", "the secrets file may have been replaced"); }, locked: "the secrets file claims a weaker key than this computer keeps: it may have been replaced, so saved logins stay locked" };
     }
   }
-  const interactive = o.interactive ?? Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
   const credsOf = async () => (o.systemdCreds !== undefined ? o.systemdCreds : await probeSystemdCreds(o.credsRunner));
   const sealed = (creds: SystemdCreds): FileStoreChoice => ({ source: "systemd-creds", key: systemdCredsKey(sealedFile, creds, file, o.credsRunner), tpm: creds.tpm });
   if (recorded === "secret-service") return { source: "secret-service", key: vaultKey(keys, file), ...(service === "unlocked" ? {} : { locked: service === "absent" ? "the keyring that holds the key isn't running" : "the keyring is locked: unlock it to use saved logins" }) };
@@ -600,17 +625,34 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
     const creds = await credsOf();
     return creds ? sealed(creds) : { source: "systemd-creds", key: async () => { throw missingKey("systemd-creds"); }, locked: "systemd-creds, which holds the key, isn't available here" };
   }
-  if (recorded === "key-file") return { source: "key-file", key: keyFileKey(keyFile, file) };
+  if (recorded === "key-file") return { source: "key-file", key: keyFileKey(keyFile, file), ...(recordedHeadless !== undefined ? { headless: recordedHeadless } : {}) };
   if (recorded === "credential-manager") return { source: "credential-manager", key: vaultKey(keys, file), locked: "the secrets file's key is kept in Credential Manager, which Linux doesn't have" };
 
-  // A new store: the Secret Service when it answers; a keyring that is there but locked (or that answered strangely)
-  // is never passed over for the unsealed key file (#205's S3): it's waited for, or systemd-creds seals the key.
-  if (service === "unlocked") return { source: "secret-service", key: vaultKey(keys, file) };
-  if (service !== "absent" && interactive) return { source: "secret-service", key: vaultKey(keys, file), locked: "the keyring is locked: unlock it to use saved logins" };
-  const creds = await credsOf();
-  if (creds) return sealed(creds);
-  if (service !== "absent") return { source: "secret-service", key: vaultKey(keys, file), locked: "the keyring is locked, and there's no systemd-creds to seal the key with instead" };
-  return { source: "key-file", key: keyFileKey(keyFile, file) };
+  // A new store: `secretKeySourceFor`'s one decision. A keyring that is there but locked is never passed over for the unsealed key
+  // file while someone can unlock it (#205's S3: it's waited for) or systemd-creds can seal the key; where neither, the key file
+  // is the answer, as for a computer with no keyring, and the header says why (the headless choice, fresh home or not).
+  const needCreds = service !== "unlocked" && !(service !== "absent" && interactive);
+  const creds = needCreds ? await credsOf() : null;
+  const pick = secretKeySourceFor({ os: "linux", secretService: service, interactive, systemdCreds: creds !== null, tpm: creds?.tpm ?? false, fresh: service === "locked" ? homeIsFresh(o.home) : false });
+  if ("locked" in pick) return { source: "secret-service", key: vaultKey(keys, file), locked: pick.locked };
+  if (pick.source === "secret-service") return { source: "secret-service", key: vaultKey(keys, file) };
+  if (pick.source === "systemd-creds") return sealed(creds!);
+  return { source: "key-file", key: keyFileKey(keyFile, file), ...(pick.headless !== undefined ? { headless: pick.headless } : {}) };
+}
+
+/** The home holds nothing an old token could be paired with: no secrets file was ever made here (the file, its previous copy or the
+ *  note that one was), no contract-store index (`credentials/index.json`, its second copy or the note), and no file under
+ *  `devices/` (`registry.json` the paired devices and peers, `program-keys.json`, `terminal-changes.json`). Anything unreadable
+ *  counts as not fresh. A planter can make a home look not fresh (the engine then only waits longer), and can make it look
+ *  fresh only by deleting those records, which a process with the home's write rights can do to the secrets file as well. */
+export function homeIsFresh(home: string): boolean {
+  const file = join(home, SECRETS_FILE_NAME);
+  if (secretsFileMade(file)) return false;
+  for (const segs of [SECRETS_INDEX_SEGMENTS, SECRETS_INDEX_COPY_SEGMENTS, SECRETS_INDEX_MADE_SEGMENTS]) if (present(join(home, ...segs))) return false;
+  try {
+    for (const e of readdirSync(join(home, "devices"), { withFileTypes: true })) if (!e.isDirectory() || readdirSync(join(home, "devices", e.name)).length > 0) return false;
+  } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT"; }
+  return true;
 }
 
 /** What a store's status says about a choice: its backend, where the key is, the `plaintext` label. */
@@ -641,7 +683,7 @@ export async function openMossSecretStore(o: {
   if (os === "macos") return new MossSecretStore({ home: o.home, values: new KeychainValues(vault(`${o.service}.items`)), status: { backend: "keychain", plaintext: false, state: "unlocked" }, ...clock });
   const c = await chooseFileStore({ ...o, os, vault });
   return new MossSecretStore({
-    home: o.home, values: new EncryptedFileValues(join(o.home, SECRETS_FILE_NAME), c.key, c.source), status: fileStoreStatus(c),
+    home: o.home, values: new EncryptedFileValues(join(o.home, SECRETS_FILE_NAME), c.key, c.source, undefined, c.headless !== undefined ? { headless: c.headless } : {}), status: fileStoreStatus(c),
     ...(c.locked !== undefined ? { locked: c.locked } : {}), ...clock,
   });
 }

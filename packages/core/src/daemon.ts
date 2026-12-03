@@ -53,6 +53,7 @@ import { runOldHomeOffer, type OfferDeps } from "./migration/old-home/offer";
 import { applyStagedCopy } from "./migration/old-home/swap";
 import { manifestFileState, manifestPath } from "./migration/manifest";
 import { TOKEN_NAMES, TokenAuthority } from "./auth/tokens";
+import { ensureTokensOrWait } from "./secrets/boot-tokens";
 import { appTokenAclBootTrust, migrateAppTokenAcl, prepareAppTokenAccess, recoverAppTokenShadows, type AppTokenAccess, type AppTokenKeychain, type AppTokenTrust } from "./auth/app-token-acl";
 import { applicationPathsForBundleId, keychainUnlocked, withKeychainUserInteractionDisabled } from "./auth/keychain-ffi";
 import { loginKeychain } from "./auth/login-keychain";
@@ -796,6 +797,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** TEST ONLY: how long the parts that start after the socket listens (the plugin registry, the links) wait before
    *  they start, as a loaded machine's slow start does (ms): the late doors' race, on purpose. */
   lateDoorsDelayMsForTests?: number;
+  /** TEST ONLY: how soon, and at most how long between two asks, the engine asks again for tokens that waited on a locked store (default 15 s and 5 min). */
+  tokenAskMsForTests?: { firstMs: number; maxMs: number };
   /** WS-25 §7 TEST SEAM: the MCP OAuth store sessions' `mcp-oauth:<id>` sign-ins are brokered from (a
    *  memory store). Absent: production reads `daemonMcpOAuthStore(<this home's Keychain service>)`, and a
    *  caller that injected its own `secrets` gets a per-daemon MEMORY store (WS-25 integration: shared by the
@@ -1066,8 +1069,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }
 
   const authority = new TokenAuthority(secrets);
-  const { tokens, minted } = await authority.ensureTokensReporting();
-  if (appTokens !== undefined) {
+  // A store whose key can't be reached (`locked`) does not end the boot: the engine starts without its tokens, says so (below, once the
+  // notices exist) and asks again, backed off, until it is answered (`secrets/boot-tokens.ts`).
+  const tokenWait = await ensureTokensOrWait(authority, { log: (line) => console.error(line), ...(opts.tokenAskMsForTests ?? {}) });
+  const { tokens, minted } = tokenWait;
+  if (appTokens !== undefined && !tokenWait.waiting()) {
     const { kc, trust, access } = appTokens;
     try {
       if (trust !== undefined) withKeychainUserInteractionDisabled(() => migrateAppTokenAcl(kc, access, trust, home, { [TOKEN_NAMES.harness]: tokens.harness, [TOKEN_NAMES.remote]: tokens.remote }, minted));
@@ -1076,7 +1082,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     } finally {
       access.release();
     }
-  }
+  } else appTokens?.access.release(); // waiting for the tokens: nothing to migrate yet
   keychainPass?.lock.release();
 
   // The user's login-shell PATH, merged into THIS process's environment before anything below can
@@ -3695,7 +3701,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }).catch((err: unknown) => { console.error(`[pair] not started: ${(err as Error).message}`); return undefined; });
   // A test-marked build (scripts/test-build.ts; a real build compiles this out): the harness token in run/ as well, for
   // the acceptance script, which never reads the signed test core's keychain items itself (it would be prompted).
-  if (typeof __MOSS_TEST_BUILD__ === "string" && pairSide !== undefined && process.platform !== "win32") {
+  if (typeof __MOSS_TEST_BUILD__ === "string" && pairSide !== undefined && process.platform !== "win32" && !tokenWait.waiting()) {
     await writeHarnessTokenFile(dirs.runDir, tokens.harness, { os: process.platform === "darwin" ? "darwin" : "linux", run: bunRunner })
       .then(() => console.error("[pair] a test-marked build: the harness token is in run/harness.token too"))
       .catch((err: unknown) => console.error(`[pair] a test-marked build: run/harness.token not written (${err instanceof Error ? err.message : String(err)})`));
@@ -3796,6 +3802,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
   const engineNotices = new EngineNoticeStore({ home: mossHome, emit: (change) => void mossServer?.coreEvent({ type: "notice_changed", ...change }, { to: isWindowConn }), log: (line) => console.error(line) });
   Object.assign(mossLaneHandlers, laneMethodHandlers(noticeMethods({ store: engineNotices })));
+  // Tokens that waited for the keyring: the person is told once in a plain sentence, and it is taken away when the keyring answered (a
+  // notice left by an earlier run goes at once if this run's tokens were read).
+  const dropSecretsWaiting = () => { for (const n of engineNotices.list().notices) if (n.kind === "secrets-waiting") engineNotices.dismiss(n.id); };
+  if (!tokenWait.waiting()) dropSecretsWaiting();
+  tokenWait.attach({ say: (text) => void engineNotices.add({ kind: "secrets-waiting", text }), ended: dropSecretsWaiting });
   // Windows (rule 8d's layer 1): an item of the home no bot may read that is a link (MOSS never follows it, so can't protect it), or
   // one its start couldn't make the person's alone, is told to the person.
   // A moved store's credential file the person can't change (an administrator's npm prefix): MOSS can't deny it to a command, so they are told, once per file.
@@ -5687,6 +5698,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   const closeParts = async (): Promise<void> => {
     partsStopping = true;
+    tokenWait.stop();
     stopRequested();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settled = await tracked("the parts still starting", Promise.race([

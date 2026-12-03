@@ -7,9 +7,11 @@
 // `systemd-creds --user` (systemd 256 or later), with the TPM where one exists; otherwise it sits in a key file only
 // the user can read, and the store's status says `plaintext`, which Settings shows on that computer
 // (`ComputerView.secrets`). Bash's fence hides the secrets file and the key file from bots either way (§9.1).
-// `secretKeySourceFor` makes the choice. Cloud computers run unattended, so a headless computer never waits locked;
-// `locked` is only for a desktop store someone can unlock (a keyring still locked at the login screen), and a locked
-// store answers `locked` until it is unlocked.
+// `secretKeySourceFor` makes the choice, and it is the ONE decision `chooseFileStore` takes for a new file. Cloud
+// computers run unattended, so a headless computer never waits locked: a keyring that is there but locked, with no
+// session that could unlock it and no systemd-creds, gets the key file as well (recorded in the file's header as a
+// headless choice, `HeadlessKeyFile`); `locked` is only for a desktop store someone can unlock (a keyring still locked at
+// the login screen), and a locked store answers `locked` until it is unlocked.
 //
 // What the contract promises everyone else:
 // * A value leaves the store only through `get`, wrapped in a `Secret`, which prints and serializes as `[secret]`,
@@ -65,16 +67,26 @@ export interface KeyStoreProbe {
   systemdCreds: boolean;
   /** A TPM `systemd-creds` can seal to. */
   tpm: boolean;
+  /** This home is FRESH: no secrets file was made here before and the home holds no device, pairing or peer record (`homeIsFresh`),
+   *  so no token an old version left in the keyring has anything to be paired with. */
+  fresh?: boolean;
 }
+
+/** Why a key file was chosen over a keyring that was there but locked, recorded in the secrets file's header: the home was `fresh`
+ *  (nothing an old token could be paired with: a name that may still sit in the keyring is minted anew), or `kept` (an
+ *  older home: names that may still sit in the keyring are never minted, the engine waits for them). */
+export type HeadlessKeyFile = "fresh" | "kept";
 
 /** Where the secrets file's key goes (§8.5): Windows' Credential Manager; an unlocked keyring; a locked one when
  *  someone can unlock it (the store waits `locked`); otherwise `systemd-creds` (with the TPM where there is one), and
  *  last a plaintext key file only the user can read. */
-export function secretKeySourceFor(p: KeyStoreProbe): { source: SecretKeySource; tpm: boolean } | { locked: string } {
+export function secretKeySourceFor(p: KeyStoreProbe): { source: SecretKeySource; tpm: boolean; headless?: HeadlessKeyFile } | { locked: string } {
   if (p.os === "windows") return { source: "credential-manager", tpm: false };
   if (p.secretService === "unlocked") return { source: "secret-service", tpm: false };
   if (p.secretService === "locked" && p.interactive) return { locked: "the keyring is locked: unlock it to use saved logins" };
   if (p.systemdCreds) return { source: "systemd-creds", tpm: p.tpm };
+  // A keyring that is there but locked and that nothing in this session can unlock: the same key file as no keyring at all.
+  if (p.secretService === "locked") return { source: "key-file", tpm: false, headless: p.fresh === true ? "fresh" : "kept" };
   return { source: "key-file", tpm: false };
 }
 
