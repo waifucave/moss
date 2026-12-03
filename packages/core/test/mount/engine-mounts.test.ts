@@ -29,8 +29,8 @@ describe("the engine's mounts", () => {
     expect(thisComputerMountSupport("macos", { macos: () => "/x/daemon/moss-mount" })).toEqual({ scope: "session" });
     expect(macosHelperPath("/A/MOSS.app/Contents/Resources/daemon/moss-core", (p) => p === "/A/MOSS.app/Contents/Resources/daemon/moss-mount")).toBe("/A/MOSS.app/Contents/Resources/daemon/moss-mount");
     expect(macosHelperPath("/h/.moss/bin/daemon/moss-core", () => false)).toBeUndefined();
-    expect(liveFoldersStatusLine({ scope: "session" }, "the helper /x/moss-mount")).toBe("live folders: this computer can mount other computers' folders (a session mount, the helper /x/moss-mount)");
-    expect(liveFoldersStatusLine({ none: "no mount helper for macOS yet" })).toBe("live folders: none on this computer (no mount helper for macOS yet)");
+    expect(liveFoldersStatusLine({ scope: "session" })).toBe("sandbox: liveFolders: available");
+    expect(liveFoldersStatusLine({ none: "no mount helper for macOS yet" })).toBe("sandbox: liveFolders: unavailable: no mount helper for macOS yet");
     expect("none" in thisComputerMountSupport("windows")).toBe(true);
     expect(supportHere("linux", { linuxLauncher: { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" } })).toEqual({ scope: "command" });
     expect(supportHere("macos", { macosHelper: "/Applications/MOSS.app/Contents/Helpers/moss-mount" })).toEqual({ scope: "session" });

@@ -385,12 +385,11 @@ export function thisComputerMountSupport(os: Os, o: { linux?: () => ReturnType<t
   return supportHere(os, {});
 }
 
-/** The status line for this computer's live folders (`moss-core sandbox status`): whether a bot's shell here can have
- *  other computers' folders at `home/<Computer>`, and by what, or why not. One line, `live folders: …`. */
-export function liveFoldersStatusLine(support: MountSupport, how?: string): string {
-  return "scope" in support
-    ? `live folders: this computer can mount other computers' folders (${support.scope === "session" ? "a session mount" : "a mount per command"}${how === undefined ? "" : `, ${how}`})`
-    : `live folders: none on this computer (${support.none})`;
+/** The status line for this computer's live folders (`moss-core sandbox status`, the field Linux's status ends with too):
+ *  `sandbox: liveFolders: available` when a bot's shell here can have other computers' folders at `home/<Computer>`,
+ *  `unavailable: <why>` otherwise. */
+export function liveFoldersStatusLine(support: MountSupport): string {
+  return `sandbox: liveFolders: ${"scope" in support ? "available" : `unavailable: ${support.none}`}`;
 }
 
 /** macOS: the mount helper beside the engine's own executable (`<app>/Contents/Resources/daemon/moss-mount`, and the copy

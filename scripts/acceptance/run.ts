@@ -145,7 +145,7 @@ import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP,
 import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
-import { hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -4923,6 +4923,22 @@ async function computersRun(): Promise<void> {
       const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
       if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
       return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again`;
+    });
+    // A Mac's live folder is the session's own mount, in the system's mount table (lane MNM): there at the bot's own
+    // home/Beta while the session has it, gone once the session ends. Last of the unit: it archives the bot.
+    await mstep(MOUNT_END_STEP, async () => {
+      if (process.platform !== "darwin") return notOnLinux("a Mac's live folder is the session's own mount; here it lives only in its own command's namespace");
+      const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
+      if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r?.text.slice(0, 300) ?? "no result"})`);
+      const point = livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      const real = realpathSync.native(point!);
+      const at = (lines: string[]) => lines.filter((l) => l.includes(` on ${real} (`) || l.includes(` on ${point} (`));
+      const live = hostLiveMountLines();
+      if (at(live).length !== 1) fail(`the mount table doesn't show one live folder at ${real} (${live.join(" | ").slice(0, 400) || "no live folder at all"})`);
+      await c.request("bot.remove", { id: "alpha" });
+      await until("the live folder gone from the mount table", 60_000, () => (at(hostLiveMountLines()).length === 0 && hostLiveMounts() === 0 ? true : undefined), 500);
+      return `the mount table showed "${at(live)[0]!.slice(0, 160)}" while the bot's session had it; once the bot was archived (its session ended) it was gone, and no live folder is left mounted`;
     });
     await step(COMPUTERS_OFFLINE_STEP, async () => {
       betaProc.kill("SIGTERM");

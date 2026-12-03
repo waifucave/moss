@@ -247,6 +247,8 @@ export class MountManager implements SessionMounts {
   readonly #told = new Set<string>();
   /** Lines for a session not tied to one computer (its own files in `home/`), until `notes` takes them. */
   readonly #pending = new Map<string, string[]>();
+  /** The last "none here" reason logged (once per change). */
+  #saidNone: string | undefined;
 
   constructor(o: MountManagerOptions) {
     this.#o = o;
@@ -323,6 +325,7 @@ export class MountManager implements SessionMounts {
     // told, and the next command reads the support again (a helper installed later counts). A live folder had while
     // there was support ends now (the security review: never a mount left without what kept it safe).
     if (!("scope" in support)) {
+      if (this.#saidNone !== support.none) { this.#saidNone = support.none; this.#o.log?.(`mount: no live folder on this computer: ${support.none}`); }
       await this.#endLive("this computer can't keep a live folder now");
       return [];
     }
@@ -457,6 +460,7 @@ export class MountManager implements SessionMounts {
       const k = `${session}\0${computer}`;
       if (this.#told.has(k)) continue;
       this.#told.add(k);
+      this.#o.log?.(`mount: ${computer} unavailable for ${session}: ${e.state.why}`);
       out.push(unavailableLine(computer, e.state.why));
     }
     return out;
@@ -542,6 +546,7 @@ export class MountManager implements SessionMounts {
     if (scope === "command") {
       entry.state = { kind: "live", point };
       this.#o.live.add({ point, computer, session: [...place.sessions][0] ?? "" });
+      this.#o.log?.(`mount: ${computer} live at ${point} (per command)`);
       return;
     }
     if (made.expect === undefined) { entry.state = { kind: "unavailable", why: "the live folder's place couldn't be read" }; return; }
@@ -573,6 +578,7 @@ export class MountManager implements SessionMounts {
     entry.handle = handle;
     if (this.#o.invalidators !== undefined && handle.invalidate !== undefined) entry.unregister = this.#o.invalidators.add(computer, () => handle.invalidate!());
     entry.state = { kind: "live", point };
+    this.#o.log?.(`mount: ${computer} live at ${point}`);
     void handle.gone.then((why) => {
       entry.unregister?.();
       if (entry.state.kind !== "live" || place.computers.get(computer) !== entry) return;
