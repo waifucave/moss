@@ -324,7 +324,7 @@ export class SocketDisks {
     const rec = records[alias];
     const image = rec?.image ?? join(disksFolder(this.#d.home), `${alias}.sparseimage`);
     const mountPoint = rec?.mountPoint ?? join(socketsFolder(this.#d.home), alias);
-    if (!(await this.#detach(mountPoint, true))) { this.#log(`${bot}: the disk is still attached at ${mountPoint} after a forced detach, so its image and record were kept (the next start's clean-up detaches it)`); return false; }
+    if (!(await this.#detach(mountPoint, true))) { this.#log(`${bot}: the disk at ${mountPoint} is still attached after a forced detach, or its folder could not be removed, so its image and record were kept (the next start's clean-up detaches it)`); return false; }
     try { rmSync(image, { force: true }); } catch { /* not there */ }
     if (rec !== undefined) { delete records[alias]; this.#write(records); }
     this.#log(`${bot}: removed`);

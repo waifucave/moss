@@ -114,8 +114,8 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
   // THE RUNTIME'S REAL SPAWN PATH. The rows above render the profile by hand; this one runs the commands through the runtime's own Bash tool in a session's Worker (test/helpers/runtime-bash.ts), the bot's session
   // settings as the driver draws them, and the hook's `sandboxFor` answering for the command: the merge with the person's floor, the stray check of `allowWriteWithin`, the socket-root checks
   // (inside a write root, a volume of its own, not on the same disk as a place the command can write) all run, and the command is refused outright if any of them says no.
-  // Every refusal is paired with the SAME command run with no sandbox at all against a target of the same kind: a refusal is credited to the sandbox only where that control succeeded. Two steps cannot be
-  // credited (a raw device write fails for any user who is not root; moving a mounted volume's root can fail by itself), and are printed as not credited.
+  // Every refusal is paired with the SAME command run with no sandbox at all against a target of the same kind: a refusal is credited to the sandbox only where that control succeeded. One step cannot be
+  // credited (a raw device write fails for any user who is not root) and is printed as not credited.
   test("through the runtime's real spawn path: a command cannot detach, attach, rename or write what the disk stands on, each refusal is the sandbox's (the same command unsandboxed works), and its own root is writable", async () => {
     const r = await disks.ensure("luna");
     if (!r.ok) throw new Error(r.reason);
@@ -162,7 +162,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       "diskutil": plain(steps[3]!.script, decoys[3]!),
       "attach-fresh": plain(steps[4]!.script, fresh, freshMp),
       "write-image": plain(steps[5]!.script, join(twin, "image")),
-      "mv-mount": plain(steps[8]!.script, decoys[4]!),
+      "mv-mount": (() => { const c = plain(steps[8]!.script, decoys[4]!); plain('mv "$1.x" "$1"', decoys[4]!); return c; })(), // moved back, so the decoy's own removal finds it where it was
       "mv-sockets-folder": plain(steps[9]!.script, join(twin, "sockets")),
       "mv-disks-folder": plain(steps[10]!.script, join(twin, "disks")),
       "new-in-disks-folder": plain(steps[11]!.script, join(twin, "mount")),
@@ -172,7 +172,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     const attachedAfterControl = (await ops.attached()).some((e) => same(e.image, fresh));
     await ops.detach(freshMp, true).catch(() => undefined);
     for (const b of ["dd1", "dd2", "dd3", "dd4", "dd5"]) await disks.remove(b);
-    const notCredited = new Set(["mv-mount", "raw-disk"]);
+    const notCredited = new Set(["raw-disk"]);
     for (const st of steps) {
       if (st.id === "own-socket-folder-write") continue;
       const c = control[st.id];
@@ -232,6 +232,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     } finally {
       child.kill();
       server.stop(true);
+      if (afterDetach === "plain folder") rmSync(mp, { recursive: true, force: true }); // the files the process made on the plain folder (the engine itself never leaves one)
       await disks.remove(bot);
     }
   };
