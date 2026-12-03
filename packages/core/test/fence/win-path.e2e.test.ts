@@ -66,6 +66,18 @@ const regPath = (key: string): string => {
   return m?.[1]?.trim() ?? `(none: exit ${r.status})`;
 };
 
+/** A removal in a clean-up: a command or the reset task may still hold the folder (EBUSY), so it waits for the holder, a bounded number of times, and a clean-up
+ *  that still cannot remove it is said and left: a PROOF row never fails on its own clean-up (run 47084114686: `EBUSY ... rm '.moss-tools'`). */
+const rmBounded = (p: string): void => {
+  for (let i = 0; ; i++) {
+    try { rmSync(p, { recursive: true, force: true }); return; } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= 12 || (code !== "EBUSY" && code !== "EPERM" && code !== "ENOTEMPTY")) { console.log(`[path] a clean-up could not remove ${p} (${code ?? "error"}); left`); return; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    }
+  }
+};
+
 describe.skipIf(!run)("FACTS: a fenced command's PATH on Windows, and the folders srt-win makes in the home", () => {
   let before: string[] = [];
   beforeAll(() => {
@@ -81,7 +93,7 @@ describe.skipIf(!run)("FACTS: a fenced command's PATH on Windows, and the folder
     bash = tools.find((t) => t.name === "Bash")!;
     pwsh = tools.find((t) => t.name === "PowerShell")!;
   });
-  afterAll(() => { rmSync(moss, { recursive: true, force: true }); });
+  afterAll(() => { rmBounded(moss); });
 
   test("(a) the PATH a pool command gets, where the person's tools are, and whether the pool account can run them", async () => {
     say("the home's dot-entries before any fenced command", before.join(", ") || "none", home);
@@ -196,12 +208,12 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     // Path, made before the first grant; ~\\moss-projA is a home folder, a root at the fully automatic level.
     mkdirSync(projBin, { recursive: true });
     mkdirSync(join(projA, "src"), { recursive: true });
-    rmSync(ext, { recursive: true, force: true });
+    rmBounded(ext);
     for (const d of [extBin, join(extProj, "src"), extScripts]) mkdirSync(d, { recursive: true });
     userPathBefore = regUserPath();
     spawnSync(regExe, ["add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", `${userPathBefore === null ? "" : `${userPathBefore.replace(/;+$/, "")};`}${projBin};${extBin};${extScripts}`, "/f"], { encoding: "utf8" });
     say("setup: the person's user Path now", regUserPath() ?? "(none)");
-    rmSync(pmoss, { recursive: true, force: true });
+    rmBounded(pmoss);
     for (const d of [pscratch, join(pbotRoot, "memory"), join(pmoss, "run")]) mkdirSync(d, { recursive: true });
     writeFileSync(join(pmoss, "settings.json"), "{\"level\":\"automatic\"}\n");
     // A dummy user variable, as a person keeps an API key: it must never reach a command.
@@ -234,7 +246,7 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     personBefore = new Map(personDirs().map((d) => [d, aclOf(d)]));
   });
   afterAll(() => {
-    for (const p of afterStop) rmSync(p, { recursive: true, force: true });
+    for (const p of afterStop) rmBounded(p);
     spawnSync(regExe, ["delete", "HKCU\\Environment", "/v", "MOSS_TEST_SECRET", "/f"], { encoding: "utf8" });
     // The person's user Path as it was.
     if (userPathBefore === null) spawnSync(regExe, ["delete", "HKCU\\Environment", "/v", "Path", "/f"], { encoding: "utf8" });
@@ -243,10 +255,10 @@ describe.skipIf(!run)("PROOF: a fenced command finds the person's tools by name 
     for (const d of [join(projA, "src"), projBin, join(projA, "node_modules"), projA]) { try { rmdirSync(d); } catch { /* not empty: left */ } }
     for (const [file, made] of planted) if (made.value) rmSync(file, { force: true });
     // The outside folder this file made, by its literal path.
-    rmSync(ext, { recursive: true, force: true });
-    rmSync(pmoss, { recursive: true, force: true });
+    rmBounded(ext);
+    rmBounded(pmoss);
     // Only what this file made, by its literal path; a folder it made goes only when empty (never recursively).
-    rmSync(gitSub, { recursive: true, force: true });
+    rmBounded(gitSub);
     if (madeGit) { try { rmdirSync(gitDir); } catch { /* not empty: left */ } }
     if (madeConfig) { try { rmdirSync(join(home, ".config")); } catch { /* not empty (srt-win's own folders): left */ } }
     for (const f of ["moss-direct.txt", "moss-late.txt"]) rmSync(join(docs, f), { force: true });

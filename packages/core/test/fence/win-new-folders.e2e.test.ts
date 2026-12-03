@@ -135,7 +135,10 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     // Every refreshed name lies directly in the home or in one of the watched folders.
     const watchedDirs = [home, ...WATCHED_FOLDERS.map((f) => join(home, ...f.split("/")))].map((d) => d.toLowerCase());
     for (const x of refreshed.flatMap((l) => l.split("; srt-win")[0]!.split(" | "))) expect(watchedDirs).toContain(dirname(x.trim()).toLowerCase());
-    for (const c of costs) { const m = /^(\d+)\/0 ms$/.exec(c); if (m !== null) expect(Number(m[1])).toBeLessThan(1_000); }
+    // The look has a bound of its own (srt-win's, 1 s: a look that reaches it stops and refreshes nothing); a slow runner measures that bound plus a few
+    // milliseconds (run 47059561771: "children 1001/0 ms" with "what those five refreshed: nothing"). What this row asserts is the behaviour above (nothing
+    // refreshed, no app folder's churn named) and that no look runs on past its bound: the bound and a margin, not the bound to the millisecond.
+    for (const c of costs) { const m = /^(\d+)\/0 ms$/.exec(c); if (m !== null) expect(Number(m[1])).toBeLessThan(2_500); }
   }, 1_800_000);
 
   test("one new folder at the home's top is readable to the next command", async () => {
