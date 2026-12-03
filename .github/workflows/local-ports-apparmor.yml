@@ -24,9 +24,14 @@ concurrency:
 
 jobs:
   stock-ubuntu-24-04:
-    name: stock ubuntu-24.04 · the restriction on · MOSS's own entry only
-    runs-on: ubuntu-24.04
+    name: stock ${{ matrix.runner }} · the restriction on · MOSS's own entry only
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # AppArmor's behaviour is not per architecture, but the nested user namespace and `nsenter` on the arm image are worth their own row.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -43,6 +48,12 @@ jobs:
         run: |
           set -e
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap python3
+          echo "machine: $(uname -m), kernel $(uname -r); apparmor enabled: $(cat /sys/module/apparmor/parameters/enabled 2>&1)"
+          missing=""
+          for t in bwrap nsenter readlink aa-status unshare; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
+          [ -x /bin/sh ] || missing="$missing /bin/sh"
+          if [ -n "$missing" ]; then echo "::error::this image lacks:$missing (the row stops here)"; exit 1; fi
+          echo "tools: bwrap $(bwrap --version), nsenter $(nsenter --version | head -1), $(sudo aa-status --version 2>&1 | head -1)"
           echo "kernel.apparmor_restrict_unprivileged_userns = $(sysctl -n kernel.apparmor_restrict_unprivileged_userns)"
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
           sed -n '/^APPARMOR_DIR=/,/^# --- bwrap_profile end/p' packaging/linux/after-install.sh > "$RUNNER_TEMP/bwp.sh"
