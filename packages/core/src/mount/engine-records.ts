@@ -28,6 +28,7 @@ import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { canonicalPath } from "../fence/canonical";
+import { pathWithin } from "../fence/fold";
 import { isUnitTestProcess } from "../fence/real-home-guard";
 
 /** This boot's id, or undefined where it can't be read (then nothing counts as "since a restart"). */
@@ -118,7 +119,11 @@ export function engineRecordsDir(): string {
 export function defaultMossHomes(home: string = homedir(), o: { leaf?: boolean } = {}): string[] {
   const leaf = o.leaf ?? !isUnitTestProcess();
   const resolve = (path: string): string => { try { return canonicalPath(path); } catch { return path; } };
-  return [".moss", ".moss-dev"].map((name) => leaf ? resolve(join(home, name)) : join(resolve(home), name));
+  const person = resolve(home);
+  const os: Os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
+  // A default home that is a link whose real path is the person's home or a folder above it is no MOSS home: counted as one it would
+  // take the person's whole home (every bot's write roots) with it. Its written spelling, the link itself, stays denied (`defaultMossHomeSpellings`).
+  return [".moss", ".moss-dev"].map((name) => leaf ? resolve(join(home, name)) : join(person, name)).filter((h) => !pathWithin(person, h, os));
 }
 
 /** The same homes in every spelling a caller may compare by: as the disk resolves them, then as written (denies only ever

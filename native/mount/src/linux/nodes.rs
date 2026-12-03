@@ -202,6 +202,11 @@ impl Mirror {
         }
     }
 
+    /// The longest anything kept here is good for (the contract's `watchedMaxMs`): kept file data, and the kernel's pages across opens.
+    pub fn max_age(&self) -> Duration {
+        self.long
+    }
+
     pub fn watched(&self, path: &str) -> bool {
         self.watch_all.load(Ordering::SeqCst) || self.roots.lock().unwrap().iter().any(|r| under(path, r))
     }

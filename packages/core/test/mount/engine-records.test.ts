@@ -67,6 +67,27 @@ describe("the engine records", () => {
     expect(defaultMossHomes("/Users/u")).toEqual(["/Users/u/.moss", "/Users/u/.moss-dev"]);
   });
 
+  test("a default home that is a link to the person's home, or to a folder above it, is no MOSS home; one that is a link to a folder beside it still is", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "default-homes-up-")));
+    try {
+      const person = join(root, "outer", "person");
+      mkdirSync(join(person, "sibling"), { recursive: true });
+      mkdirSync(join(root, "beside"), { recursive: true });
+      symlinkSync(person, join(person, ".moss"));            // a link to the person's own home
+      symlinkSync(join(root, "outer"), join(person, ".moss-dev")); // a link to a folder above it
+      expect(defaultMossHomes(person, { leaf: true })).toEqual([]);
+      // The link's own name stays denied (what a bot writes AT it), never what it leads to.
+      expect(defaultMossHomeSpellings(person, { leaf: true })).toEqual([join(person, ".moss"), join(person, ".moss-dev")]);
+      rmSync(join(person, ".moss"));
+      symlinkSync(join(root, "beside"), join(person, ".moss"));
+      expect(defaultMossHomes(person, { leaf: true })).toEqual([join(root, "beside")]);
+      // The filesystem root is above everything.
+      rmSync(join(person, ".moss"));
+      symlinkSync("/", join(person, ".moss"));
+      expect(defaultMossHomes(person, { leaf: true })).toEqual([]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   test("the default homes are the disk's own spelling, behind a HOME that is a link and when a home folder is one itself; the written spelling is kept beside them (denies only grow)", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "default-homes-")));
     try {
