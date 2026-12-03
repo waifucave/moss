@@ -30,7 +30,7 @@ describe("the other computers' files in the bot's prompt", () => {
   test("macOS: the live folder is written through where the command was let write, and an `Operation not permitted` there is explained (Network Volumes in Files & Folders)", () => {
     const line = otherComputersLine({ computer: "Studio", scratch: "/s/x", mount: { macPrivacy: true } });
     expect(line).toContain("only in the folder that command was let write");
-    expect(line).toContain("If a command gets `Operation not permitted` on a folder under home/<Computer>/, this Mac hasn't let MOSS read network volumes: tell the person to turn on Network Volumes for MOSS in System Settings, Privacy & Security, Files & Folders");
+    expect(line).toContain("If a command gets `Operation not permitted` on a folder under home/<Computer>/, this Mac hasn't let MOSS read network volumes: tell the person to turn on Network Volumes for MOSS (it may be listed as moss-core) in System Settings, Privacy & Security, Files & Folders");
     expect(otherComputersLine({ computer: "Studio", scratch: "/s/x", mount: {} })).not.toContain("Network Volumes");
   });
 

@@ -307,11 +307,12 @@ jobs:
           h="$(mktemp -d)"
           out="$(HOME="$h" MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status)"
           echo "[mnm] with the helper: $out"
-          printf '%s\n' "$out" | grep -qxF "live folders: this computer can mount other computers' folders (a session mount, the helper $d/moss-mount)"
+          printf '%s\n' "$out" | grep -qxF "sandbox: liveFolders: available"
+          printf '%s\n' "$out" | grep -qxF "sandbox: mountHelper: $d/moss-mount"
           rm "$d/moss-mount"
           out="$(HOME="$h" MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status)"
           echo "[mnm] without the helper: $out"
-          printf '%s\n' "$out" | grep -qxF "live folders: none on this computer (no mount helper for macOS yet)"
+          printf '%s\n' "$out" | grep -qxF "sandbox: liveFolders: unavailable: no mount helper for macOS yet"
           rm -rf "$RUNNER_TEMP/release-layout" "$h"
 
       # verify:sealed-core (the compiled core runs only its own code) runs as the `sealed-core` job, beside this one: its door loop
@@ -1827,7 +1828,7 @@ jobs:
         with:
           go-version-file: native/mount/macos/go.mod
           cache: false
-      - name: The real mount helper beside the engines' executable (the runner's Bun)
+      - name: "Live folders: the engines run from source, the real mount helper beside their executable (the runner's Bun)"
         if: matrix.unit == 'computers'
         env:
           GOTOOLCHAIN: local
@@ -1837,15 +1838,24 @@ jobs:
           ( cd native/mount/macos && go build -mod=readonly -trimpath -o "$RUNNER_TEMP/moss-mount" . )
           codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount"
           bash scripts/mount-helper-signature.sh "$RUNNER_TEMP/moss-mount"
-          at="$(dirname "$(bun -e 'console.log(require("fs").realpathSync(process.execPath))')")/moss-mount"
+          at="$(dirname "$(bun -e 'console.log(process.execPath)')")/moss-mount"
           install -m 0755 "$RUNNER_TEMP/moss-mount" "$at"
           echo "[mnm] the helper beside the engines' executable: $at"
-          bun -e 'const m = await import("./packages/core/src/mount/engine-mounts.ts"); console.log("[mnm] " + m.liveFoldersStatusLine(m.thisComputerMountSupport("macos"), "the helper " + m.macosHelperPath()))'
+          line="$(bun -e 'const m = await import("./packages/core/src/mount/engine-mounts.ts"); console.log(m.liveFoldersStatusLine(m.thisComputerMountSupport("macos")) + " " + m.macosHelperPath())')"
+          echo "[mnm] $line"
+          test "$line" = "sandbox: liveFolders: available $at" || { echo "::error::the engine's own lookup doesn't find the helper beside Bun"; exit 1; }
+          # The live-folder rows (scripts/acceptance/mount-step.ts) run only where the job put the helper in place.
+          echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
 
       - name: Acceptance · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
         env:
           MOSS_ACCEPTANCE_LINK_BIN: ${{ matrix.unit == 'computers' && format('{0}/native/link/target/release/moss-link', github.workspace) || '' }}
+
+      # The engines' own word on the live folders (lane MNM), printed in the job's log: each mount live, unavailable (why) or none here.
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() && matrix.unit == 'computers' }}
+        run: grep -rh "\[mounts\]" "$RUNNER_TEMP/acceptance-${{ matrix.unit }}" 2>/dev/null | head -200 || true
 
       - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         if: ${{ !cancelled() && steps.electron.outputs.cache-hit != 'true' }}

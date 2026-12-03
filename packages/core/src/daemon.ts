@@ -5173,10 +5173,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // macOS: the helper beside the engine (`moss-mount`), started for each place at a bot's first command.
           ...(hostOs() === "macos" ? { starter: new HelperStarter({
             runDir: join(mossHome, "run"), helperPath: () => macosHelperPath(),
-            requests: (computer, sessions): MountRequests => {
-              const first = sessions[0];
-              if (mountWired === undefined || first === undefined) return async () => { throw new MountError("EIO", "no session uses this mount now"); };
-              return mountWired.requests(computer, first);
+            // Each request as a session still using the place (the one whose read it is: `mountRequests` stamps reads as the
+            // place's first), read at each call: a mount outlives the session that started it while a side thread keeps it.
+            requests: (computer, _sessions, point): MountRequests => async (method, params, signal) => {
+              const first = mounts?.sessionsAt(point)[0];
+              if (mountWired === undefined || first === undefined) throw new MountError("EIO", "no session uses this mount now");
+              return mountWired.requests(computer, first)(method, params, signal);
             },
             // The write lock opens only while a command holding a grant there runs (`MountHandle.holdWritable`).
             writable: () => false,

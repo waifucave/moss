@@ -101,8 +101,9 @@ export interface HelperStarterOptions {
   runDir: string;
   /** The helper for this OS, or undefined while there is none (the manager's support says "none" then). */
   helperPath: () => string | undefined;
-  /** The holder's answers for `computer`'s mount, for the sessions using it (slice 3). */
-  requests: (computer: string, sessions: readonly string[]) => MountRequests;
+  /** The holder's answers for `computer`'s mount at `point`, for the sessions using it (slice 3; the sessions as they
+   *  were at its start: a caller that wants the place's sessions at each request reads them by `point`). */
+  requests: (computer: string, sessions: readonly string[], point: string) => MountRequests;
   /** Whether any write may succeed (writes stay off until the per-command sandbox exists). */
   writable: (computer: string) => boolean;
   readyMs?: number;
@@ -200,7 +201,7 @@ export class HelperStarter implements MountStarter {
         link = new MountLink({
           token, expect: { os: "macos", mechanism: "nfs3" },
           facts: () => ({ mountId, computer: s.computer, writable: this.o.writable(s.computer), watch: "none" }),
-          handle: this.o.requests(s.computer, s.sessions), onHello: helloed, ...io,
+          handle: this.o.requests(s.computer, s.sessions, s.point), onHello: helloed, ...io,
         });
         return link;
       },
