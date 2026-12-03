@@ -377,8 +377,9 @@ export function policyAllows(policy: SandboxPolicy, op: "read" | "write" | "unli
       const segs = segmentsOf(realPath);
       const s = segmentsOf(open.scratch);
       const b = segmentsOf(open.bots);
-      // Inside `scratch/<x>/`, and inside `bots/<x>/memory/`: never the folder itself.
-      if (under(realPath, open.scratch) && segs.length >= s.length + 2 && !innerDeny(`/${segs.slice(0, s.length + 1).join("/")}`)) return true;
+      // Inside `scratch/<x>/` of a BOT (never `_`: a session without a bot's scratch is written only by that session), and inside
+      // `bots/<x>/memory/`: never the folder itself.
+      if (under(realPath, open.scratch) && segs.length >= s.length + 2 && foldName(segs[s.length]!, os) !== foldName("_", os) && !innerDeny(`/${segs.slice(0, s.length + 1).join("/")}`)) return true;
       if (under(realPath, open.bots) && segs.length >= b.length + 3 && foldName(segs[b.length + 1]!, os) === foldName("memory", os)
         && !innerDeny(`/${segs.slice(0, b.length + 2).join("/")}`)) return true;
     }

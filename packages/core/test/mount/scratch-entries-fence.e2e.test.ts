@@ -14,6 +14,7 @@ import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
 import { botPaths } from "../../src/bots/paths";
 import { ensureEntryHome } from "../../src/mount/scratch-entry";
 import { makeEntryHome } from "../helpers/entry-home";
+import { onDarwin } from "../helpers/darwin-only";
 import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { createEmbeddedSessionHost, embeddedVersionCheck, EMBEDDED_SHUTDOWN_BUDGET_MS } from "../../src/runtime-sdk/embedded";
@@ -32,7 +33,7 @@ const bashOut = (end: { text?: string }) => (JSON.parse(end.text ?? "[]") as { n
 test.if(process.platform !== "win32")("a botless session's scratch entry is written only by that session: a bot's command can't create, change, rename or delete in it (it reads it, and writes another bot's scratch), and can't move it into its own scratch (the engine makes each entry's home/)", async () => {
   const unavailable = embeddedVersionCheck();
   if (unavailable !== undefined) throw new Error(`the embedded runtime is unavailable: ${unavailable.message}`);
-  const os = process.platform === "linux" ? "linux" as const : "macos" as const;
+  const os = onDarwin ? "macos" as const : "linux" as const; // runs on the Linux shards and on the macOS job (real Seatbelt)
   const root = realpathSync(mkdtempSync(join(tmpdir(), "scratch-entries-")));
   temps.push(root);
   const userHome = join(root, "person"), mossHome = join(root, "moss");
@@ -94,4 +95,13 @@ test.if(process.platform !== "win32")("a botless session's scratch entry is writ
   if (os === "macos") { expect(out).toMatch(/mv=[1-9]/); expect(existsSync(moved)).toBe(false); }
   expect(existsSync(early)).toBe(true);
   expect(existsSync(join(early, "home"))).toBe(true);
+  // A hard link made FROM the session's file to a name in the bot's own scratch, then an append through the new name: the link or the
+  // append is refused, and the session's file is as it was (Linux: two bind mounts, EXDEV; macOS: Seatbelt's own answer, printed).
+  const own = join(paths.scratch, "linked.txt");
+  const linked = bashOut(await driver.turn(user(`CALL Bash ${JSON.stringify({ command: `ln "${early}/theirs.txt" "${own}" 2>&1; echo "l=$?"; echo evil >> "${own}" 2>&1; echo "e=$?"; cat "${early}/theirs.txt"; echo "r=$?"` })}`), control()));
+  console.log(`scratch-entries (${os}) hard link: ${JSON.stringify(linked)}`);
+  const code = (k: string) => Number(new RegExp(`${k}=(\\d+)`).exec(linked)?.[1] ?? "NaN");
+  expect([code("l"), code("e")].some((c) => c !== 0)).toBe(true);
+  expect(readFileSync(join(early, "theirs.txt"), "utf8")).toBe("theirs\n");
+  expect(linked).toContain("r=0");
 }, 120_000);
