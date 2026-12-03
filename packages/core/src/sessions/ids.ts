@@ -8,6 +8,7 @@
 // not part of the folder tree (§9.1): bots reach their memory and their agents' transcripts through `bots/<bot>/`, never
 // this event log.
 import { createHash, randomBytes } from "node:crypto";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { isAnyPluginId, pluginIdToSegment, type SessionKind } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -20,8 +21,26 @@ export const SESSION_ID_PREFIX: Readonly<Record<SessionKind, string>> = {
   coding: "c_",
 };
 
-export function mintSessionId(kind: SessionKind): string {
-  return `${SESSION_ID_PREFIX[kind]}${randomBytes(6).toString("hex")}`;
+/** An id made of `prefix` and 6 random bytes (48 bits from the system's generator: no bot can guess one). With a MOSS `home`, an id whose
+ *  scratch entry (`<home>/scratch/_/<id>`, the folder a session with no bot works in) is already there is never given: the next one is
+ *  made, as a new bot's id skips a name whose scratch folder is taken (`bots/records.ts`). The engine alone makes these entries, so one
+ *  that is there was made by something else and is not adopted. `random` is a test seam. */
+export function mintFreshId(prefix: string, o: { home?: string; random?: () => string } = {}): string {
+  const random = o.random ?? (() => randomBytes(6).toString("hex"));
+  for (let i = 0; i < 32; i++) {
+    const id = `${prefix}${random()}`;
+    if (o.home === undefined || !scratchEntryTaken(o.home, id)) return id;
+  }
+  throw new ContractError("failed", "no session id could be made: too many folders in the scratch area are in the way");
+}
+
+/** Whether `<home>/scratch/_/<id>` is there (anything: a folder, a link, a file; never followed). */
+export function scratchEntryTaken(home: string, id: string): boolean {
+  try { lstatSync(join(home, "scratch", "_", sessionFileStem(id))); return true; } catch { return false; }
+}
+
+export function mintSessionId(kind: SessionKind, o: { home?: string; random?: () => string } = {}): string {
+  return mintFreshId(SESSION_ID_PREFIX[kind], o);
 }
 
 /** The one conversation of a bot (§6.3): the same id on every boot, for `alpha` `b_alpha`, for `pack/luna`

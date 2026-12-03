@@ -646,7 +646,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** Opens a new session, or reattaches a restored one (the same id, kind, bot and parent) with this driver. */
   open(spec: SessionSpec, driver: SessionDriver): SessionView {
-    const id = spec.id ?? mintSessionId(spec.kind);
+    const id = spec.id ?? mintSessionId(spec.kind, { home: this.#home });
     let existing = this.#sessions.get(id);
     if (!existing && existsSync(sessionLogPath(this.#home, spec.bot, id))) {
       // A log whose meta was lost or unreadable: it is this session's, so it is picked up, never written over.

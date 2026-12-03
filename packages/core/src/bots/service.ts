@@ -568,7 +568,7 @@ export class BotService {
     const live = this.#must(id);
     if (this.#o.gate.paused) throw new ContractError("refused", "the bots are paused; routines don't run until the user resumes them");
     const host = this.#o.host;
-    const session = mintSessionId("side-thread");
+    const session = mintSessionId("side-thread", { home: this.#o.home });
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
     const startedAt = this.#o.clock.now();
