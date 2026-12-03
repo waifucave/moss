@@ -2,7 +2,7 @@ import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.105";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.106";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -27,7 +27,12 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.105 (2026-12-03): in a joined network namespace the command sees the person's own user and group ids and
+/** Bumped to 0.0.106 (2026-12-03): on Linux a write root that does not exist yet is made and bound as checked again; one
+ *  that can't be made, appears from elsewhere or is not a folder is LEFT OUT of that command's sandbox and the command
+ *  still runs, named in `RunCommandResult.writeRootsLeftOut` (`missing` | `appeared` | `not-a-folder`) and in Bash's note
+ *  (0.0.105 refused such a command). The host sees the tool's text only: the driver logs the note (`writeRootsLeftOut`).
+ *  No other change; the keychain store is unchanged. */
+/** Earlier: bumped to 0.0.105 (2026-12-03): in a joined network namespace the command sees the person's own user and group ids and
  *  a host's stages see only `HOME`, `LANG`, `TERM` and a fixed `PATH` (`LOCAL_PORTS_RUNTIME_MIN` opens with this pin); on
  *  Windows a stdio MCP server is looked up on `PATH` x `PATHEXT` and a `.cmd`/`.bat` runs through `cmd.exe` with literal
  *  arguments, command hooks need the host to name a shell (`hookShellPath`), a drive mapped to a share of this computer's
