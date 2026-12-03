@@ -356,7 +356,15 @@ export interface WalkOptions {
   isDir?: (p: string) => boolean;
   /** Entries one root's walk may read (`WALK_BUDGET_PER_ROOT`). */
   budget?: number;
+  /** Folder names a `**` walk does not go into (and so matches nothing inside): the write denies leave a dependency folder out
+   *  (`WRITE_WALK_SKIPS`). A name matches case-blind; the root the walk starts at is never skipped by its own name. */
+  skipFolders?: readonly string[];
 }
+
+/** The write denies' walk does not go into a `node_modules` folder: a held name inside a dependency (a package's `.gitmodules`, `.npmrc`)
+ *  is not a start-up place of the person's, and a package manager gives every file of one a second name (a hard link), which a deny
+ *  on a file can't be stamped on. The same name at a project's top is held as before; the read denies are walked whole. */
+export const WRITE_WALK_SKIPS: readonly string[] = ["node_modules"];
 
 /** `existingDenies`, and the roots whose walk stopped at its budget. Rule 4's walk:
  *  - A glob with no `**` matches at fixed depths only: it is expanded segment by segment, never walking a tree.
@@ -366,7 +374,7 @@ export interface WalkOptions {
  *  - Past a folder's budget it fails closed without losing the root: the folders the walk had queued but not read are
  *    denied whole (collapsed to their parents until at most `UNWALKED_DENY_LIMIT` remain), so what wasn't looked at
  *    can't be written, and what was looked at stays writable. Never through a link (`isDir` is lstat's). */
-export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}): { paths: string[]; exhausted: boolean; unwalked: string[] } {
+export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}): { paths: string[]; exhausted: boolean; unwalked: string[]; skipped: string[] } {
   const exists = o.exists ?? ((p: string) => { try { lstatSync(p); return true; } catch { return false; } });
   // On the disk, one listing gives each entry's kind (a link or junction is not a folder: never walked through), so
   // the walk makes no stat call per entry.
@@ -379,6 +387,8 @@ export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}):
   const perRoot = o.budget ?? WALK_BUDGET_PER_ROOT;
   const out: string[] = [];
   const unwalked: string[] = [];
+  const skip = new Set((o.skipFolders ?? []).map((x) => x.toLowerCase()));
+  const skipped: string[] = [];
   // Fixed-depth globs: expanded one segment at a time (bounded by the pattern's own depth).
   const fixed = (base: string, segs: readonly string[]): void => {
     if (segs.length === 0) { if (exists(base)) out.push(base); return; }
@@ -436,7 +446,7 @@ export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}):
         budget--;
         const c = win32.join(dir, n), cn = [...names, n];
         if (matches(cn)) out.push(c);
-        if (isDir(c)) queue.push({ dir: c, names: cn });
+        if (isDir(c)) { if (skip.has(n.toLowerCase())) { if (skipped.length < 16) skipped.push(c); } else queue.push({ dir: c, names: cn }); }
       }
     }
     if (head < queue.length) {
@@ -450,7 +460,7 @@ export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}):
       unwalked.push(...left);
     }
   }
-  return { paths: uniq([...out, ...unwalked]), exhausted: unwalked.length > 0, unwalked: uniq(unwalked) };
+  return { paths: uniq([...out, ...unwalked]), exhausted: unwalked.length > 0, unwalked: uniq(unwalked), skipped };
 }
 
 /** CreateProcessW's command line holds 32 767 characters; past ~30 000 (with quoting) the command isn't run. */
@@ -725,7 +735,7 @@ export function quarantinePatternMatches(patterns: readonly string[], roots: rea
   const under = patterns.filter((p) => GLOB.test(p) && roots.some((r) => winUnder(p.split(/[*?[]/)[0]!.replace(/[\\/]+$/, ""), r)));
   if (under.length === 0) return null;
   const had = new Set(before.map(fold));
-  const now = existingDeniesOf(under, o);
+  const now = existingDeniesOf(under, { ...o, skipFolders: WRITE_WALK_SKIPS });
   const unwalked = new Set(now.unwalked.map(fold));
   const fresh = now.paths.filter((p) => !had.has(fold(p)) && !unwalked.has(fold(p)) && keep(p)).sort((a, b) => a.length - b.length);
   const planted = new Map<string, boolean>();
@@ -2209,7 +2219,8 @@ export function winFencedSpawner(o: {
           // A root its caller checks by identity (`identityChecked`) is stamped with exactly what the caller recorded.
           const split = checkedRootSplit(plan.denyWrite, roots, o.identityChecked);
           const beltRoots = split.beltRoots;
-          const writeWalk = existingDeniesOf(split.walk);
+          const writeWalk = existingDeniesOf(split.walk, { skipFolders: WRITE_WALK_SKIPS });
+          if (writeWalk.skipped.length > 0) console.error(`[win-fence] ${lease.principal}: held names inside node_modules are left out of this command's write denies (${writeWalk.skipped.length}${writeWalk.skipped.length >= 16 ? "+" : ""} folder(s) not walked, e.g. ${writeWalk.skipped[0]})`);
           // Only a write deny at or under a write root is stamped: nothing outside the roots is writable with the
           // write-restricted token (rule 3), and each stamp on a folder is a DACL write Windows carries down its whole
           // tree, then takes back after the command (tens of seconds on a big one).

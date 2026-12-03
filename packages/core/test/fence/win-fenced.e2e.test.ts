@@ -8,7 +8,7 @@
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -392,6 +392,25 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     for (const n of [".vscode", ".envrc", ".mcp.json", ".claude", ".husky"]) expect(r.text).toContain(join(scratch, n));
     // The positive control: an ordinary file the command wrote is still there.
     expect(readFileSync(join(scratch, "notes.txt"), "utf8").trim()).toBe("kept");
+  }, 900_000);
+
+  test("a project whose node_modules holds a file with a second name and a held name: the command runs; the same name at the project's top stays held; what the command makes inside node_modules stays", async () => {
+    const proj = join(scratch, "proj-nm");
+    rmSync(proj, { recursive: true, force: true });
+    for (const d of ["node_modules/pkg", "node_modules/pkg2", "store"]) mkdirSync(join(proj, ...d.split("/")), { recursive: true });
+    writeFileSync(join(proj, "store", "one"), "[submodule]\n");
+    linkSync(join(proj, "store", "one"), join(proj, "node_modules", "pkg", ".gitmodules"));
+    writeFileSync(join(proj, ".gitmodules"), "[submodule]\n");
+    expect(lstatSync(join(proj, "node_modules", "pkg", ".gitmodules")).nlink, "the package's file has a second name").toBeGreaterThan(1);
+    const r = await call(tools.Bash!, { command: `cd '${proj.replace(/\\/g, "/")}' && echo ran-nm && test -e node_modules/pkg/.gitmodules && echo sees-nm && echo made > node_modules/pkg2/.gitmodules && echo made-nm; (echo x >> .gitmodules) 2>/dev/null && echo top-writable || echo top-held` });
+    console.log(`[nm] ${r.text.replace(/\s+/g, " ").slice(0, 300)}`);
+    expect(r.text).toContain("ran-nm");
+    expect(r.text).toContain("sees-nm");
+    expect(r.text).toContain("made-nm");
+    expect(r.text).toContain("top-held");
+    expect(readFileSync(join(proj, ".gitmodules"), "utf8")).toBe("[submodule]\n");
+    expect(existsSync(join(proj, "node_modules", "pkg2", ".gitmodules")), "a file the command made inside node_modules is not moved aside").toBe(true);
+    rmSync(proj, { recursive: true, force: true });
   }, 900_000);
 
   test("a fenced command can't register a scheduled task as its account (something that would run later, outside a command)", async () => {
