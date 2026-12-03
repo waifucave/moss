@@ -280,6 +280,7 @@ export class HelperStarter implements MountStarter {
     return {
       mountId, gone,
       alive: () => c.running() && linkOpen,
+      invalidate: () => { link?.notify("mount.invalidate", { paths: [], all: true }); },
       end: async (reason: string) => {
         ending = true;
         // `mount.end`, the link kept open while the helper unmounts (it may still ask), then closed.

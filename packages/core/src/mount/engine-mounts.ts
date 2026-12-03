@@ -9,6 +9,7 @@
 //   * Windows: WinFsp in the pool account's session (lane FS's later slice), none for now.
 import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
+import type { MountInvalidators } from "./invalidators";
 import type { LiveMounts } from "../fence/live-mounts";
 import { sandboxSettingsOf } from "../fence/sandbox-settings";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -218,6 +219,8 @@ export interface EngineMountsOptions {
   /** Tests: how a session mount is read back (otherwise macOS's table; elsewhere none yet). */
   verify?: (point: string, handle: MountHandle) => boolean;
   uid?: number;
+  /** Each live session mount, told to drop what its helper kept (a read rule changed on the other computer). */
+  invalidators?: MountInvalidators;
   log?: (line: string) => void;
   /** Tests: the boot id and marker behind `deniesOutlivedEverything`. */
   outlived?: OutlivedDeps;
@@ -481,7 +484,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     homeHeld: () => homeDeniesDrawn(o.mossHome, o.os),
     // macOS: the mount read back from the kernel's table, on exactly the point as made (the review's condition 3).
     ...(o.verify ? { verify: o.verify } : o.os === "macos" ? { verify: (point: string, handle: MountHandle) => macosMountIsAt(point, handle) } : {}),
-    ...(o.starter ? { starter: o.starter } : {}), ...(o.uid === undefined ? {} : { uid: o.uid }), ...(o.log ? { log: o.log } : {}),
+    ...(o.starter ? { starter: o.starter } : {}), ...(o.uid === undefined ? {} : { uid: o.uid }), ...(o.invalidators ? { invalidators: o.invalidators } : {}), ...(o.log ? { log: o.log } : {}),
   });
   let wasMain: boolean | undefined;
   const changed = () => {

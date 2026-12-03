@@ -6,6 +6,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
+import { MountInvalidators } from "../../src/mount/invalidators";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { MountManager, unsafeSegment, type MountHandle, type MountManagerOptions, type MountSupport, type OtherComputer, type PointFs } from "../../src/mount/manager";
 
@@ -556,3 +557,29 @@ describe("the mount manager: a session-scoped point is listed before its mount i
     }
   });
 });
+
+describe("the mount manager: a session mount's helper is told to drop what it kept", () => {
+  test("registered while the mount is live, told through the handle, let go when the mount ends or the helper is gone", async () => {
+    const scratch = scratchDir();
+    const inv = new MountInvalidators();
+    const handle = new FakeHandle();
+    const told: string[] = [];
+    (handle as unknown as { invalidate: () => void }).invalidate = () => { told.push("dropped"); };
+    const live = new LiveMounts();
+    const m = new MountManager({
+      os, live, support: () => ({ scope: "session" }), others: () => [{ name: "Studio", online: true }], invalidators: inv,
+      starter: { byHandle: true, start: async () => handle }, profileGuard: () => true, ...(POSIX ? { uid: process.getuid!() } : {}),
+      verify: () => true,
+    });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    expect(inv.invalidate("Studio")).toBe(1);
+    expect(inv.invalidate("Laptop")).toBe(0);
+    expect(told).toEqual(["dropped"]);
+    await m.detach("s1");
+    expect(inv.size).toBe(0);
+    expect(inv.invalidate("Studio")).toBe(0);
+    expect(told).toEqual(["dropped"]);
+  });
+});
+

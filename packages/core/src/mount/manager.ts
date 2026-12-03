@@ -37,6 +37,7 @@ import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { pathKey } from "../fence/fold";
 import type { LiveMounts } from "../fence/live-mounts";
+import type { MountInvalidators } from "./invalidators";
 import { validWalkStop } from "../runtime-sdk/embedded-path-protection";
 
 /** How this computer can have a live folder now, or why it can't. Read at each use (a helper installed later counts). */
@@ -53,6 +54,8 @@ export interface MountHandle {
   /** The helper still runs AND its link is open (condition 13: a session mount counts as live before a command only
    *  with both, and the mount table's check). Absent: not known, so not asked. */
   alive?(): boolean;
+  /** Tells the helper to drop everything it kept of the other computer's files (`mount.invalidate`, all). */
+  invalidate?(): void;
 }
 
 /** Starts a session-scoped mount at `point` (Form B: the listening channel; slice 2). Throws with a plain reason when
@@ -101,6 +104,8 @@ export interface MountManagerOptions {
   /** The other paired computers (never this one), read at each use. */
   others: () => readonly OtherComputer[];
   live: LiveMounts;
+  /** Each live session mount's way to be told to drop what its helper kept (a read rule changed on the other computer). */
+  invalidators?: MountInvalidators;
   /** For "session" scope. Without one, a "session" scope has no live folder. */
   starter?: MountStarter;
   /** Whether every caller's profile denies writes to each scratch's `home/` now (`fence/sandbox-settings.ts`'s
@@ -142,6 +147,8 @@ interface Entry {
   retry?: boolean;
   /** The three folders' identities as last checked (`MountStarter.start`'s `expect`; a command's launcher's). */
   expect?: string;
+  /** Takes the mount off the invalidators' list (its end). */
+  unregister?: () => void;
 }
 
 interface Place {
@@ -542,8 +549,10 @@ export class MountManager implements SessionMounts {
       return;
     }
     entry.handle = handle;
+    if (this.#o.invalidators !== undefined && handle.invalidate !== undefined) entry.unregister = this.#o.invalidators.add(computer, () => handle.invalidate!());
     entry.state = { kind: "live", point };
     void handle.gone.then((why) => {
+      entry.unregister?.();
       if (entry.state.kind !== "live" || place.computers.get(computer) !== entry) return;
       this.#o.live.remove(point);
       entry.handle = undefined;
@@ -564,6 +573,7 @@ export class MountManager implements SessionMounts {
     if (e.state.kind !== "live") { place.computers.delete(computer); return; }
     const point = e.state.point;
     const handle = e.handle;
+    e.unregister?.();
     e.state = { kind: "ending", point };
     try {
       if (handle !== undefined) await handle.end(reason);

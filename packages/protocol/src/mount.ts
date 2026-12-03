@@ -191,6 +191,10 @@
 //   watches at most `WATCH_BUDGET` (64) subtrees for one other computer and `WATCH_TOTAL` (256) in all; never a whole
 //   home (the mount's root is never watched: the subtree is the folder the command works in, or below). An overflowed
 //   or failed watch is `mount.unwatched`, and the subtree falls back to the short lifetimes.
+// A READ RULE THE PERSON ADDS ON THE SERVING COMPUTER changes no file's stamp, so what a helper kept would still be served: the serving
+//   engine tells every paired computer that runs the core (`tree.readRules`) and each sends `mount.invalidate {paths: [], all: true}` to
+//   every live mount of it (`mount/invalidators.ts`); and kept FILE DATA is good for at most `watchedMaxMs` whatever its stamp, so a
+//   notice that never arrives costs at most that long. Every request that does reach the serving computer is judged there as ever.
 // The engine also sends `mount.invalidate` for every path it knows changed outside this mount (its own file tools,
 // another mount) and after each of this mount's own changes.
 //

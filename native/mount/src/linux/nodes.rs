@@ -181,7 +181,7 @@ pub struct Mirror {
     roots: Mutex<Vec<String>>,
     attrs: Mutex<HashMap<String, (Attr, Instant)>>,
     dirs: Mutex<HashMap<String, (Arc<Vec<(String, Attr)>>, Instant)>>,
-    data: Mutex<(HashMap<String, (Stamp, Arc<Vec<u8>>)>, usize)>,
+    data: Mutex<(HashMap<String, (Stamp, Arc<Vec<u8>>, Instant)>, usize)>,
     covers: Mutex<HashMap<String, Cover>>,
 }
 
@@ -295,8 +295,10 @@ impl Mirror {
     }
 
     pub fn data(&self, path: &str, stamp: Stamp) -> Option<Arc<Vec<u8>>> {
+        // Kept by stamp, and only as long as the longest lifetime anything here has (the contract's `watchedMaxMs`): a rule or a
+        // permission that changed on the other computer changes no file's stamp, so the data is asked for again after that.
         let g = self.data.lock().unwrap();
-        g.0.get(path).filter(|(s, _)| *s == stamp).map(|(_, d)| d.clone())
+        g.0.get(path).filter(|(s, _, at)| *s == stamp && at.elapsed() < self.long).map(|(_, d, _)| d.clone())
     }
 
     pub fn put_data(&self, path: &str, stamp: Stamp, d: Vec<u8>) {
@@ -306,7 +308,7 @@ impl Mirror {
             g.1 = 0;
         }
         g.1 += d.len();
-        if let Some((_, old)) = g.0.insert(path.to_string(), (stamp, Arc::new(d))) {
+        if let Some((_, old, _)) = g.0.insert(path.to_string(), (stamp, Arc::new(d), Instant::now())) {
             g.1 -= old.len();
         }
     }
@@ -330,7 +332,7 @@ impl Mirror {
     fn drop_data(&self, keep: impl Fn(&str) -> bool) {
         let mut g = self.data.lock().unwrap();
         let mut freed = 0;
-        g.0.retain(|p, (_, d)| {
+        g.0.retain(|p, (_, d, _)| {
             let k = keep(p);
             if !k {
                 freed += d.len();
@@ -411,6 +413,15 @@ mod tests {
         assert!(m.data("x", a(4).stamp()).is_none());
         m.drop_path("x");
         assert!(m.data("x", a(3).stamp()).is_none());
+    }
+
+    #[test]
+    fn data_has_a_maximum_age() {
+        let m = Mirror::new(Duration::from_secs(1), Duration::from_millis(30), true);
+        m.put_data("x", a(3).stamp(), vec![1, 2]);
+        assert!(m.data("x", a(3).stamp()).is_some());
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(m.data("x", a(3).stamp()).is_none(), "data older than the longest lifetime is asked for again");
     }
 
     #[test]
