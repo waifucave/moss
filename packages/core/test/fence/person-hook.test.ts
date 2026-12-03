@@ -62,9 +62,15 @@ describe("a built-in tool is judged by what its input names (the list fails clos
     expect(ask("InventedRead", { files: [{ path: diary }] })).toContain("ruled out");
     expect(ask("InventedRead", { a: { b: [{ c: { d: diary } }] } })).toContain("ruled out");
     expect(ask("InventedRead", { files: [{ path: join(userHome, "open", "b.txt") }, { note: sentence }] })).toBeUndefined();
-    // Too big to look through: refused, never passed.
-    const wide = Object.fromEntries(Array.from({ length: 2_500 }, (_, i) => [`k${i}`, "x"]));
-    expect(ask("InventedRead", wide)).toContain("too large");
+    // Deeper than the search goes, with a path at the bottom: refused (never skipped); an empty structure that deep is nothing.
+    expect(ask("InventedRead", { a: { b: { c: { d: { e: { f: { g: diary } } } } } } })).toContain("was not run");
+    expect(ask("InventedRead", { a: { b: { c: { d: { e: { f: { g: { h: diary } } } } } } } })).toContain("too large");
+    expect(ask("InventedRead", { a: { b: { c: { d: { e: { f: {} } } } } } })).toBeUndefined();
+    // A very large list of sentences (a TodoWrite, a StructuredOutput payload) names no place and passes; too many places is refused.
+    const todos = Array.from({ length: 5_000 }, (_, i) => ({ content: `todo ${i}`, status: "pending", activeForm: `doing ${i}` }));
+    expect(ask("TodoWrite", { todos })).toBeUndefined();
+    expect(ask("StructuredOutput", { rows: todos })).toBeUndefined();
+    expect(ask("InventedRead", { paths: Array.from({ length: 300 }, (_, i) => join(userHome, "open", `f${i}.txt`)) })).toContain("too large");
   });
 
   test("the call hook refuses LSP, and a rules object that is no list refuses a file tool (never lets it through) but not a shell", async () => {
@@ -104,31 +110,41 @@ describe("a search from above drops the ruled-out hits (every session kind, ever
 });
 
 describe("drift: the runtime's own descriptors", () => {
-  // The runtime's built-in tool descriptors, read from its package (a test-only read: the engine uses the names and the input).
-  const dir = join(dirname(require.resolve("@waifucave/clover-agent-runtime/package.json")), "src", "tools", "descriptors");
-  const files = (() => { try { return readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "_shared.ts" && f !== "index.ts"); } catch { return []; } })();
+  // The built-in tool descriptors as the PUBLISHED runtime ships them: its `dist` bundles carry each descriptor's source under a
+  // `// src/tools/descriptors/<name>.ts` marker (the package ships `dist` only). Read here as text: the engine uses the names and the
+  // input; this test reads the class and the schema. It FAILS when it finds none (a layout change must be noticed, not passed).
+  const root = dirname(require.resolve("@waifucave/clover-agent-runtime/package.json"));
+  const dist = join(root, "dist");
+  const bundles = readdirSync(dist).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(dist, f), "utf8"));
+  type Found = { name: string; klass: string; keys: string[] };
+  const found: Found[] = [];
+  for (const text of bundles) {
+    const marks = [...text.matchAll(/^\/\/ src\/tools\/descriptors\/([\w-]+)\.ts$/gm)];
+    for (let i = 0; i < marks.length; i++) {
+      const block = text.slice(marks[i]!.index!, i + 1 < marks.length ? marks[i + 1]!.index! : undefined).split(/\n\/\/ src\//)[0]!;
+      const name = /canonicalName:\s*"(\w+)"/.exec(block)?.[1];
+      const klass = /permissionClass:\s*"(\w+)"/.exec(block)?.[1];
+      const schema = /inputSchema:\s*\{([\s\S]*?)\n  (?:outputSchema|description|exposure)/.exec(block)?.[1] ?? "";
+      if (name === undefined || klass === undefined) continue;
+      // Property names at any depth (each property is `name: { type: ... }`).
+      found.push({ name, klass, keys: [...new Set([...schema.matchAll(/\b(\w+):\s*\{\s*(?:type|anyOf|oneOf|\$ref|enum)\b/g)].map((m) => m[1]!))] });
+    }
+  }
 
-  test("every read- or edit-class built-in tool whose input has a path-like property is judged by name or by the fields the judge scans", () => {
-    expect(files.length).toBeGreaterThan(20);
+  test("every read- or edit-class built-in tool whose input has a path-like property, at any depth, is judged by name and its field is one the judge scans", () => {
+    // Found none: a failure (the published package's layout changed, or the descriptors are not where this reads).
+    expect(found.length).toBeGreaterThan(20);
     const missed: string[] = [];
     const examined: string[] = [];
-    for (const f of files) {
-      const src = readFileSync(join(dir, f), "utf8");
-      const klass = /permissionClass:\s*"(\w+)"/.exec(src)?.[1];
-      const name = /canonicalName:\s*"(\w+)"/.exec(src)?.[1];
-      if (name === undefined || (klass !== "read" && klass !== "edit")) continue;
-      // The input property names of the tool's schema (the top-level `properties` of `inputSchema`).
-      const props = /inputSchema:\s*\{[\s\S]*?properties:\s*\{([\s\S]*?)\n    \}/.exec(src)?.[1] ?? "";
-      // Property names at any depth of the input schema (a nested `{files:[{path}]}` has its `path` found too).
-      const whole = /inputSchema:\s*\{([\s\S]*?)\n  \},?\n/.exec(src)?.[1] ?? props;
-      const keys = [...new Set([...props.matchAll(/^\s{6}(\w+):/gm), ...whole.matchAll(/^\s+(\w+):\s*\{/gm)].map((m) => m[1]!))];
+    for (const { name, klass, keys } of found) {
+      if (klass !== "read" && klass !== "edit") continue;
       const pathLike = keys.filter((k) => /path|file|dir|folder|root|notebook/i.test(k));
       if (pathLike.length > 0) examined.push(`${name}:${pathLike.join("|")}`);
+      if (pathLike.length > 0 && !personReadJudges(name)) missed.push(`${name} (${klass}) is passed unjudged by name`);
       const unknown = pathLike.filter((k) => !PATH_FIELDS.includes(k));
-      if (!personReadJudges(name)) missed.push(`${name} (${klass}) is passed unjudged by name`);
-      if (unknown.length > 0) missed.push(`${name} (${klass}) names a place in ${unknown.join(", ")}, which the judge does not scan by field (it still scans any plain place in the input)`);
+      if (unknown.length > 0) missed.push(`${name} (${klass}) names a place in ${unknown.join(", ")}, which the judge does not scan by field (it still scans any bare place in the input)`);
     }
-    console.log(`evidence: read/edit-class built-ins with a path-like input -> ${JSON.stringify(examined)}`);
+    console.log(`evidence: read/edit-class built-ins with a path-like input -> ${JSON.stringify(examined)} (of ${found.length} descriptors read)`);
     // The tools known today are found (the descriptors were read, not skipped).
     expect(examined.map((e) => e.split(":")[0])).toEqual(expect.arrayContaining(["Read", "Edit", "LSP"]));
     expect(missed).toEqual([]);
