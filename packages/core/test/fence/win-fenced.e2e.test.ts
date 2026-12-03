@@ -28,7 +28,7 @@ import type { BotSessionContext } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
 import { forgetWindowsRootsAtStart, windowsRootsRecordPath, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
-import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
+import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, poolStateFiles, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { resolveEndpoint } from "../../src/platform/transport";
@@ -1468,6 +1468,65 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(/moss-sb-[^:]*:\(DENY\)/.test(aclAfter)).toBe(false);
     expect(aclAfter).toBe(aclBefore);
   }, 600_000);
+
+  test("a live leftover process of a pool account keeps that account out of the pool until the reset has ended it, and the account is leased again after it, with a new generation (elevated job only, the block taken off by hand as in the reap proof)", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const elevated = Bun.spawnSync(["net", "session"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    const beforeFile = join(process.env.RUNNER_TEMP ?? "", "moss-com-launch-before.txt");
+    if (!elevated || process.env.RUNNER_TEMP === undefined || !existsSync(beforeFile)) { console.log("[e2e] leftover lease: needs the admin job's saved value, skipped here"); return; }
+    const original = readFileSync(beforeFile, "utf8").trim();
+    const cur = ps(`$v = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction; if ($null -eq $v) { 'none' } else { [Convert]::ToBase64String($v) }`);
+    const put = (b64: string): void => { ps(b64 === "none" ? `Remove-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue` : `Set-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -Value ([Convert]::FromBase64String('${b64}')) -Type Binary`); };
+    const tag = `moss-leftover-${process.pid}`;
+    const root = join(scratch, tag);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(root, { recursive: true });
+    const beat = join(root, "beat.log");
+    const loop = join(root, "loop.ps1");
+    writeFileSync(loop, [`$end = (Get-Date).AddSeconds(150)`, `while ((Get-Date) -lt $end) { Add-Content -LiteralPath '${beat}' -Value (Get-Date).ToString('HH:mm:ss.fff') -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }`].join("\r\n"));
+    const cmd = join(root, "loop.cmd");
+    writeFileSync(cmd, `@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "${loop}"\r\n`);
+    const dep = { ...windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), comProblem: async () => null };
+    const t = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence, windows: dep }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((x) => [x.name, x]));
+    const alive = (): boolean => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and ($_.CommandLine -like '*${tag}*loop*') } | ForEach-Object { $_.ProcessId }`).trim() !== "";
+    const genOf = (principal: string): string => { try { return readFileSync(poolStateFiles(poolStateDir(process.env.ProgramData ?? "C:\\ProgramData", currentUserSid()), principal).gen, "utf8").trim(); } catch { return "unreadable"; } };
+    // The principal each command leased: the timing line the engine prints at the end of every command (`[win-fence] moss-sb-<hash>-<n>: ... lease N ms ...`).
+    const seen: string[] = [];
+    const original2 = console.error;
+    console.error = (...a: unknown[]) => { const l = a.map(String).join(" "); const m = /^\[win-fence\] (moss-sb-[^:]+): .*lease \d+ ms/.exec(l); if (m !== null) seen.push(m[1]!); original2(...a); };
+    const principalOf = async (fn: () => Promise<unknown>): Promise<string> => { const n = seen.length; await fn(); return seen.slice(n).pop() ?? "unknown"; };
+    const samples: { principal: string; aliveBefore: boolean; aliveAfter: boolean }[] = [];
+    let first = "unknown", genAtStart = "unreadable", genAtReuse = "none", reused = false, goneAt = 0;
+    try {
+      put(original);
+      first = await principalOf(() => call(t.PowerShell!, { command: `$m = New-Object -ComObject MMC20.Application; $m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7'); Start-Sleep -Seconds 4; 'started'`, timeout: 60_000 }));
+      put(cur);
+      genAtStart = genOf(first);
+      console.log(`[e2e] leftover lease: the command leased ${first} (generation ${genAtStart.slice(0, 8)}); the leftover is alive: ${alive()}`);
+      const end = Date.now() + 240_000;
+      while (Date.now() < end) {
+        const aliveBefore = alive();
+        if (!aliveBefore && goneAt === 0) goneAt = Date.now();
+        const principal = await principalOf(() => call(t.Bash!, { command: "echo next", timeout: 120_000 }));
+        const aliveAfter = alive();
+        samples.push({ principal, aliveBefore, aliveAfter });
+        if (principal === first && !aliveBefore) { reused = true; genAtReuse = genOf(first); break; }
+        if (!aliveBefore && !aliveAfter && Date.now() - goneAt > 90_000) break;
+      }
+    } finally { put(cur); console.error = original2; }
+    const during = samples.filter((x) => x.aliveBefore && x.aliveAfter);
+    console.log(`[e2e] leftover lease: ${samples.length} later commands: ${samples.map((x) => `${x.principal.slice(-2)}${x.aliveBefore ? "+" : "-"}${x.aliveAfter ? "+" : "-"}`).join(" ")} (account suffix, leftover alive before/after)`);
+    console.log(`[e2e] leftover lease: commands that ran while the leftover lived, on ${first}: ${during.filter((x) => x.principal === first).length} of ${during.length}; the account leased again after the leftover was gone: ${reused}; generation then ${genAtReuse.slice(0, 8)} (at the start ${genAtStart.slice(0, 8)})`);
+    expect(first).not.toBe("unknown");
+    expect(during.length, "the leftover died before one later command could be asked for: nothing to show").toBeGreaterThan(0);
+    expect(during.filter((x) => x.principal === first), "a command was leased the account while its leftover process lived").toEqual([]);
+    expect(alive(), "the leftover is still alive").toBe(false);
+    expect(reused, "the account was never leased again after the leftover was gone").toBe(true);
+    expect(genAtReuse, "the account was leased again with the generation it had").not.toBe(genAtStart);
+    rmSync(root, { recursive: true, force: true });
+  }, 900_000);
 
   test.skipIf(!FACTS)("runner probe: a path the engine stamped by holder and also passed to the launcher per exec: is the stamp still on the person's folder after the launcher's exit", async () => {
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
