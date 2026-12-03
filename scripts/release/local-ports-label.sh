@@ -44,7 +44,7 @@ diagnose() {
   echo "[engine:$1] journalctl --user -u $unit -n 60:"; journalctl --user -u "$unit" -n 60 --no-pager 2>&1 | cut -c1-300 | sed 's/^/    /'
   echo "[engine:$1] its own log (tail of $home_dir/logs/*):"; ls -la "$home_dir/logs" 2>&1 | head -8 | sed 's/^/    /'
   for f in "$home_dir"/logs/*.log; do [ -f "$f" ] && { echo "    -- $f"; tail -n 40 "$f" | cut -c1-300 | sed 's/^/    /'; }; done
-  echo "[engine:$1] the pieces: secret service on the user bus: $(busctl --user list 2>/dev/null | grep -c 'org.freedesktop.secrets') | DISPLAY/WAYLAND in the user manager: $(systemctl --user show-environment | grep -cE '^(DISPLAY|WAYLAND_DISPLAY)=') | DBUS address in the user manager: $(systemctl --user show-environment | grep -c '^DBUS_SESSION_BUS_ADDRESS=')"
+  echo "[engine:$1] the pieces: secret service on the user bus: $(busctl --user list 2>/dev/null | grep -c 'org.freedesktop.secrets') | DISPLAY/WAYLAND in the user manager: $(systemctl --user show-environment | grep -cE '^(DISPLAY|WAYLAND_DISPLAY)=') | DBUS address in the user manager: $(systemctl --user show-environment | grep -c '^DBUS_SESSION_BUS_ADDRESS=') | $(systemctl --version | head -1) (the engine seals its key with \`systemd-creds --user\` only from systemd 256) | keyring daemons running: $(pgrep -u "$uid" -c gnome-keyring-d) | keyrings on disk: $(ls "$HOME/.local/share/keyrings" 2>/dev/null | tr '\n' ' ')"
 }
 labels_of_engine() {
   local pid c; pid="$(pgrep -u "$uid" -f 'moss-core.* supervise' | head -1)"
@@ -58,9 +58,13 @@ if wait_answer 20; then answered=yes; else answered=no; fi
 diagnose "as the runner is"; labels_of_engine "as the runner is"
 if [ "$answered" = no ]; then
   echo "[engine] second attempt: a Secret Service as a desktop session has one (gnome-keyring, unlocked with a random throwaway password, on the user's session bus; a stand-in for the desktop's login keyring, nothing weakened in the engine)"
+  # A desktop's keyring starts at login with the login password, BEFORE anything asks it for a secret: so stop the engine, end any keyring the first attempt's bus activation started (it
+  # started locked, with no login keyring), and start one that is unlocked from the first moment, then start the engine.
+  systemctl --user stop "$unit" > /dev/null 2>&1 || true
   bash "$repo/scripts/ci/apt-retry.sh" update -qq >/dev/null 2>&1; bash "$repo/scripts/ci/apt-retry.sh" install -y -qq --no-install-recommends gnome-keyring libsecret-tools >/dev/null 2>&1 || echo "[engine] could not install gnome-keyring"
+  pkill -u "$uid" gnome-keyring-d 2>/dev/null; sleep 1; rm -rf "$HOME/.local/share/keyrings"
   od -An -N16 -tx1 /dev/urandom | tr -d ' \n' | gnome-keyring-daemon --unlock --components=secrets > "$RUNNER_TEMP/keyring.txt" 2>&1; echo "[engine] gnome-keyring-daemon --unlock: exit $? (secret service on the bus now: $(busctl --user list 2>/dev/null | grep -c 'org.freedesktop.secrets'))"
-  systemctl --user restart "$unit" 2>&1 | head -3
+  systemctl --user start "$unit" 2>&1 | head -3
   if wait_answer 30; then answered=yes; else answered=no; fi
   diagnose "with a secret service"; labels_of_engine "with a secret service"
 fi
