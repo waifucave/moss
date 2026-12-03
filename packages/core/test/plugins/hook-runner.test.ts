@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HookRunner, readCapped, type HookEventPayload, type HookSpec } from "../../src/plugins/hook-runner";
+import { HookRunner, readCapped, STDERR_CAP, STDOUT_CAP, type HookEventPayload, type HookSpec } from "../../src/plugins/hook-runner";
 import { fenceFolders, pluginFenceAvailable } from "../../src/registry/plugin-fence";
 import { ensurePluginRunFiles, type PluginRunGuard } from "../../src/registry/plugin-run";
 
@@ -268,7 +268,7 @@ describe("HookRunner.run", () => {
       const elapsed = Date.now() - start;
 
       expect(result.status).toBe("ok");
-      expect(result.stdout.length).toBe(8192); // capped, not the unbounded flood
+      expect(result.stdout.length).toBe(STDOUT_CAP); // capped at the very constant `run` hands readCapped, not the unbounded flood
       expect(elapsed).toBeLessThan(5000); // resolves at the cap (in ms when idle), no hang: a hang never resolves
       // What this row is about (the bytes `readCapped` holds) is measured on `readCapped` itself in the rows below: the RSS of the shared test process is not a measure of it (it moved 185 MB to 1.1 GB with the same fixed code,
       // by when Bun gave back the pipe's own buffers), so it is no longer asserted here.
@@ -283,15 +283,24 @@ describe("HookRunner.run", () => {
     let cancelled = false;
     const chunk = new TextEncoder().encode("x".repeat(1024));
     const flood = new ReadableStream<Uint8Array>({ pull(c) { pulled += chunk.length; c.enqueue(chunk); }, cancel() { cancelled = true; } }, { highWaterMark: 0 });
-    const out = await readCapped(flood, 8192, 2_000);
-    expect(out.length).toBe(8192);
-    expect(pulled).toBeLessThanOrEqual(8192 + chunk.length);
+    const out = await readCapped(flood, STDOUT_CAP, 2_000);
+    expect(out.length).toBe(STDOUT_CAP);
+    expect(pulled).toBeLessThanOrEqual(STDOUT_CAP + chunk.length);
     await Bun.sleep(20);
     expect(cancelled).toBe(true);
     const after = pulled;
     await Bun.sleep(50);
     expect(pulled).toBe(after); // nothing reads on after the cancel
   });
+
+  // The cap on stderr, through `run`: a hook that blocks (exit 2) with a grandchild flooding stderr gives a reason no longer than STDERR_CAP, so `run` hands readCapped that constant for stderr too.
+  test("(m) C1: a hook's stderr is capped at STDERR_CAP through run()", async () => {
+    const result = await new HookRunner().run(mkSpec({ command: "yes e >&2 & exit 2" }), mkPayload());
+    expect(result.status).toBe("blocked");
+    const n = result.reason?.length ?? 0;
+    expect(n).toBeLessThanOrEqual(STDERR_CAP);
+    expect(n).toBeGreaterThan(STDERR_CAP / 2);
+  }, 10_000);
 
   test("(m) C1: readCapped gives up on a stream that says nothing at its deadline, with what it had", async () => {
     let sent = false;
