@@ -6,7 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { query, type SdkMessage } from "@waifucave/clover-agent-sdk";
+import { envName, query, WINTER_BRAND, type SdkMessage } from "@waifucave/clover-agent-sdk";
 import { spawnEmbeddedWorker } from "@waifucave/clover-agent-runtime/embedded-host";
 
 export interface RuntimeBash {
@@ -37,7 +37,7 @@ export async function bashThroughRuntime(o: {
       options: {
         model: "winter-test/calls",
         cwd: o.cwd,
-        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", WINTER_HOME: home, WINTER_DISABLE_GIT_INSTRUCTIONS: "1" },
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", [envName(WINTER_BRAND, "HOME")]: home, [envName(WINTER_BRAND, "DISABLE_GIT_INSTRUCTIONS")]: "1" },
         allowedTools: ["Bash"],
         abortController: abort,
         // The permission step is not what these rows are about: every Bash call is allowed, so what runs (or is refused) is decided by the sandbox and the per-command answer alone.
