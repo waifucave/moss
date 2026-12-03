@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launcherBwrapPath, runCommand, type RunCommandOptions } from "@waifucave/clover-agent-runtime/sandbox";
 import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
+import { LOCAL_PORTS_RUNTIME_MIN, runtimeAtLeast } from "../../src/runtime-sdk/versions";
 import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { SessionNetworks } from "../../src/fence/session-network";
 
@@ -38,7 +39,7 @@ describe.skipIf(!on)("local ports on a stock Ubuntu 24.04 with only MOSS's own A
     expect(label).toContain("unconfined");
   });
 
-  test("2. which binary the entry covers: the unconfined engine can't make a user namespace itself; bubblewrap can (its own entry)", () => {
+  test("2. which binary the entry covers: the unconfined engine's own unshare gets a user namespace WITHOUT capabilities (AppArmor moves it to `unprivileged_userns`); bubblewrap, under MOSS's entry, gets a full one", () => {
     const own = sh("unshare --user --net true");
     const viaBwrap = sh(`${launcherBwrapPath()} --unshare-user --unshare-net --ro-bind / / --dev /dev --proc /proc true`);
     note(`the engine's own \`unshare --user --net\`: exit ${String(own.code)} ${own.out.split("\n")[0] ?? ""}; \`bwrap --unshare-user --unshare-net\`: exit ${String(viaBwrap.code)} ${viaBwrap.out.split("\n")[0] ?? ""}`);
@@ -71,6 +72,9 @@ describe.skipIf(!on)("local ports on a stock Ubuntu 24.04 with only MOSS's own A
       note(`bubblewrap (the runtime's) ran the command: ${r.exitCode === 0 ? "yes" : "NO"} (exit ${String(r.exitCode)}); inside: ${out.trim().replace(/\n/g, " | ")}; the engine is uid=${process.getuid!()} gid=${process.getgid!()}`);
       expect(r.exitCode).toBe(0);
       expect(out.split("\n")[0]).toBe(net!.namespace);
+      // From agent runtime 0.0.105 the runtime itself tells bubblewrap the person's ids in a joined run: the command is the person's own, as it is in the nested shape below.
+      if (runtimeAtLeast(RUNTIME_VERSION, LOCAL_PORTS_RUNTIME_MIN)) expect(out).toContain(`uid=${process.getuid!()} gid=${process.getgid!()}`);
+      else note(`the person's own ids from the runtime itself need runtime ${LOCAL_PORTS_RUNTIME_MIN} (this one is ${RUNTIME_VERSION}): to re-run at the pin`);
       // The 0.0.105 shape by hand: bubblewrap told the person's own ids, nested in the namespace the stage joined (the runtime does this itself from 0.0.105).
       const nested = viaStage([launcherBwrapPath()!, "--die-with-parent", "--unshare-user", "--uid", String(process.getuid!()), "--gid", String(process.getgid!()), "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", "/bin/sh", "-c", "echo uid=$(id -u) gid=$(id -g); grep '^CapEff' /proc/self/status | tr '\\t' ' '"]);
       const nestedOut = `${nested.stdout.toString()}${nested.stderr.toString()}`.trim();
