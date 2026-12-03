@@ -28,24 +28,25 @@ echo "systemd --user: $(systemctl --user is-system-running 2>&1 | head -1)"
 
 label() { sudo cat "/proc/$1/attr/current" 2>&1 | tr -d '\000'; }
 
-unit_label="$(systemd-run --user --wait --pipe --collect /bin/cat /proc/self/attr/current 2>&1 | tail -1)"
+unit_label="$(systemd-run --user --quiet --wait --pipe --collect /bin/cat /proc/self/attr/current 2>&1 | tail -1)"
 echo "[label] a process a systemd --user unit starts: ${unit_label:-unreadable}"
 echo "[label] this shell (a terminal's, the runner's): $(cat /proc/self/attr/current)"
 
-# The installed engine, started the way the app starts it (best effort: a runner may not take a login item, or the engine may want a keychain).
-export MOSS_HOME="$(mktemp -d)"
-"$core" autostart enable > "$RUNNER_TEMP/autostart-enable.txt" 2>&1; echo "[engine] autostart enable: exit $? ($(head -c 200 "$RUNNER_TEMP/autostart-enable.txt" | tr '\n' ' '))"
-"$core" autostart start > "$RUNNER_TEMP/autostart-start.txt" 2>&1; echo "[engine] autostart start: exit $? ($(head -c 200 "$RUNNER_TEMP/autostart-start.txt" | tr '\n' ' '))"
+# The installed engine, started the way the app starts it: the dist profile's login unit serves the DEFAULT home (autostart refuses another), which on this disposable runner is the
+# runner's own. Best effort (the engine may want a keychain): said plainly when it does not come up.
+"$core" autostart enable > "$RUNNER_TEMP/autostart-enable.txt" 2>&1; echo "[engine] autostart enable: exit $? ($(head -c 300 "$RUNNER_TEMP/autostart-enable.txt" | tr '\n' ' '))"
+"$core" autostart start > "$RUNNER_TEMP/autostart-start.txt" 2>&1; echo "[engine] autostart start: exit $? ($(head -c 300 "$RUNNER_TEMP/autostart-start.txt" | tr '\n' ' '))"
 pid=""
-for _ in $(seq 1 30); do pid="$(pgrep -u "$uid" -f 'moss-core.* supervise' | head -1)"; [ -n "$pid" ] && break; sleep 1; done
+for _ in $(seq 1 40); do pid="$(pgrep -u "$uid" -f 'moss-core.* supervise' | head -1)"; [ -n "$pid" ] && break; sleep 1; done
 if [ -n "$pid" ]; then
-  echo "[engine] the installed engine started the app's way: pid $pid, label: $(label "$pid"), exe $(readlink "/proc/$pid/exe")"
+  # The engine process itself is supervise's child: print both.
+  echo "[engine] the installed engine started the app's way: supervise pid $pid, label: $(label "$pid"), exe $(readlink "/proc/$pid/exe")"
+  for c in $(pgrep -u "$uid" -P "$pid"); do echo "[engine] its child pid $c: label $(label "$c"), exe $(readlink "/proc/$c/exe")"; done
 else
   echo "[engine] the installed engine did not come up under supervise here (systemd --user: $(systemctl --user is-system-running 2>&1 | head -1)); the unit label above is what it would have. units: $(systemctl --user list-units --all --no-legend 2>&1 | grep -i moss | head -3 | tr '\n' ';')"
 fi
 "$core" autostart disable > /dev/null 2>&1 || true
 systemctl --user stop 'moss*' > /dev/null 2>&1 || true
-unset MOSS_HOME
 
 # The row, run AS a systemd --user unit's process: its engine label, the holder, the stage, bubblewrap, the pair.
 cd "$repo/packages/core" || exit 1
