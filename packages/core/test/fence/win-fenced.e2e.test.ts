@@ -1495,7 +1495,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const lastBeat = (): number => { try { const l = readFileSync(beat, "utf8").split(/\r?\n/).filter((x) => /^\d+$/.test(x)); return l.length === 0 ? 0 : Number(l[l.length - 1]); } catch { return 0; } };
     const genOf = (principal: string): string => { try { return readFileSync(poolStateFiles(poolStateDir(process.env.ProgramData ?? "C:\\ProgramData", currentUserSid() ?? ""), principal).gen, "utf8").trim(); } catch { return "unreadable"; } };
     // Each command says which account it runs as and when it began (epoch ms), from inside the command.
-    const who = 'echo "acct=$(whoami | sed \'s/.*\\\\//\') at=$(date +%s%3N)"';
+    const who = 'w=$(whoami); echo "acct=${w##*[^a-zA-Z0-9-]} at=$(date +%s%3N)"';
     const parse = (text: string): { acct: string; at: number } | null => { const m = /acct=(\S+) at=(\d+)/.exec(text); return m === null ? null : { acct: m[1]!, at: Number(m[2]) }; };
     let first = "unknown", genAtStart = "unreadable", genAtReuse = "none";
     const ran: { i: number; acct: string; at: number; ms: number; leftoverAliveAfter: boolean }[] = [];
