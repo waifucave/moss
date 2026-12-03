@@ -11,7 +11,7 @@
 //     refused, each with the holder's OWN reason (the peer floor or the fence), an ordinary home file is written.
 // Nothing is made on Beta's disk by a refused write.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mountErrnoOf } from "@waifucave/moss-protocol";
 import { ContractError } from "../../src/contracts/common";
@@ -132,5 +132,59 @@ describe.skipIf(process.platform === "win32")("the holder refuses a mounted writ
     console.log(`holder-refuses: to the holder: ${lines.join(" | ")} | ordinary home file ${ok.errno} ${ok.why.slice(0, 80)}`);
     expect(ok.errno).toBe("ok");
     expect(readFileSync(join(s.beta.home, "notes.txt"), "utf8")).toBe("fine");
+  });
+  test("through a write-granted mount, every other kind of change to a held place is refused EACCES and leaves it as it was: mkdir, a size or executable-bit change, unlink, rmdir, a rename out of it, a link made in it; a link made beside it leads nowhere a write is let through", async () => {
+    setMountSwitchForTest({ linux: true });
+    const s = await setup();
+    const proj = join(s.beta.home, "proj");
+    const files: Record<string, string> = { ".bashrc": "export A=1\n", ".git/hooks/pre-commit": "#!/bin/sh\n", ".mcp.json": "{}\n", ".moss/keep": "x" };
+    for (const [rel, text] of Object.entries(files)) { mkdirSync(join(proj, rel, ".."), { recursive: true }); writeFileSync(join(proj, rel), text); }
+    mkdirSync(join(proj, ".moss", "emptied"), { recursive: true });
+    const cmd = "cp out.txt home/Beta/proj/out.txt";
+    await s.w.writes.before({ session: "b_luna", scratch: "/s", toolUseId: "t3", command: cmd, signal });
+    expect(s.w.writes.take("b_luna", "t3", cmd).map((g) => g.folder)).toEqual(["home/Beta/proj"]);
+    const requests = s.w.requests("Beta", "b_luna");
+    const lines: string[] = [];
+    const refused = async (label: string, method: Parameters<typeof requests>[0], params: Record<string, unknown>) => {
+      const r = await outcome(requests(method, params, signal));
+      lines.push(`${label}: ${r.errno}`);
+      expect([label, r.errno]).toEqual([label, "EACCES"]);
+    };
+    await refused("mkdir .vscode", "mount.mkdir", { path: "proj/.vscode" });
+    await refused("mkdir .git/hooks/sub", "mount.mkdir", { path: "proj/.git/hooks/sub" });
+    await refused("mkdir x.git", "mount.mkdir", { path: "proj/x.git" });
+    await refused("truncate .bashrc", "mount.setattr", { path: "proj/.bashrc", size: 0 });
+    await refused("chmod +x .bashrc", "mount.setattr", { path: "proj/.bashrc", executable: true });
+    await refused("chmod +x pre-commit", "mount.setattr", { path: "proj/.git/hooks/pre-commit", executable: true });
+    await refused("truncate pre-commit", "mount.setattr", { path: "proj/.git/hooks/pre-commit", size: 0 });
+    await refused("unlink .bashrc", "mount.unlink", { path: "proj/.bashrc" });
+    await refused("unlink pre-commit", "mount.unlink", { path: "proj/.git/hooks/pre-commit" });
+    await refused("unlink .mcp.json", "mount.unlink", { path: "proj/.mcp.json" });
+    await refused("rmdir .moss/emptied", "mount.rmdir", { path: "proj/.moss/emptied" });
+    await refused("rmdir .moss", "mount.rmdir", { path: "proj/.moss" });
+    await refused("rename .bashrc out", "mount.rename", { from: "proj/.bashrc", to: "proj/moved.txt" });
+    await refused("rename pre-commit out", "mount.rename", { from: "proj/.git/hooks/pre-commit", to: "proj/pc.txt" });
+    await refused("rename .moss out", "mount.rename", { from: "proj/.moss", to: "proj/moss-elsewhere" });
+    await refused("symlink in .git/hooks", "mount.symlink", { path: "proj/.git/hooks/post-merge", target: "../../out.txt" });
+    await refused("symlink at .zshrc", "mount.symlink", { path: "proj/.zshrc", target: "out.txt" });
+    // Everything is as it was.
+    for (const [rel, text] of Object.entries(files)) expect([rel, readFileSync(join(proj, rel), "utf8")]).toEqual([rel, text]);
+    for (const rel of [".vscode", ".git/hooks/sub", "x.git", "moved.txt", "pc.txt", "moss-elsewhere", ".git/hooks/post-merge", ".zshrc"]) expect([rel, existsSync(join(proj, rel))]).toEqual([rel, false]);
+    expect(existsSync(join(proj, ".moss", "emptied"))).toBe(true);
+    expect(statSync(join(proj, ".git", "hooks", "pre-commit")).mode & 0o111).toBe(0);
+    // A link made BESIDE a held place is allowed to exist (its own path is ordinary); a write THROUGH it is judged at the real path it lands on,
+    // so it is refused there, and so is one that would lead out of the granted folder.
+    expect((await outcome(requests("mount.symlink", { path: "proj/via", target: ".git/hooks/pre-commit" }, signal))).errno).toBe("ok");
+    expect(readlinkSync(join(proj, "via"))).toBe(".git/hooks/pre-commit");
+    const through = await outcome(requests("mount.write", { path: "proj/via", offset: 0, data: b64("evil") }, signal));
+    const throughCreate = await outcome(requests("mount.create", { path: "proj/via", exclusive: false }, signal));
+    const out = await outcome(requests("mount.symlink", { path: "proj/up", target: "../notes.txt" }, signal));
+    lines.push(`write through a link to .git/hooks/pre-commit: ${through.errno} (${through.why.slice(0, 50)}); create through it: ${throughCreate.errno}; a link leading out of proj: ${out.errno}`);
+    console.log(`holder-refuses: held places, the other changes: ${lines.join(" | ")}`);
+    expect(through.errno).toBe("EACCES");
+    expect(throughCreate.errno).not.toBe("ok");
+    expect(out.errno).not.toBe("ok");
+    expect(readFileSync(join(proj, ".git", "hooks", "pre-commit"), "utf8")).toBe("#!/bin/sh\n");
+    expect(existsSync(join(proj, "up"))).toBe(false);
   });
 });
