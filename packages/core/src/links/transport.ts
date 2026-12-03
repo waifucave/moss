@@ -179,7 +179,8 @@ export class MossLinkTransport implements LinkTransport {
     const d = this.#o.registry.get(peer);
     if (!d || d.revokedAt !== undefined) throw new ContractError("refused", `${peer} isn't a paired device`, { peer });
     const link = this.#link(peer);
-    link.wanted = true;
+    // A peer that told this device it was revoked is not wanted again by anything but a new pairing: `ready` below answers so.
+    if (!link.revokedByPeer) link.wanted = true;
     await link.ready(opts.signal);
     return link;
   }
@@ -252,6 +253,7 @@ export class MossLinkTransport implements LinkTransport {
     const d = this.#o.registry.get(peer);
     if (this.#closed || !d || d.revokedAt !== undefined) return;
     const link = this.#link(peer);
+    if (link.revokedByPeer) return; // told it was revoked there: nothing is dialled again
     link.wanted = true;
     link.redialNow();
   }
@@ -330,7 +332,8 @@ export class MossLinkTransport implements LinkTransport {
     }
     const link = this.#link(peer);
     // A computer that dials in is worth keeping a link to; a phone or a browser dials in again by itself.
-    if (d.runsCore) link.wanted = true;
+    // (Not for a link the peer told this device it was revoked on: a connection that was already on its way in when it said so must not make the link wanted again.)
+    if (d.runsCore && !link.revokedByPeer) link.wanted = true;
     const s = new Session(conn, link, this);
     s.start();
   }
