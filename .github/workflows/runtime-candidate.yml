@@ -84,7 +84,7 @@ jobs:
 
       # As the release does: the compiled emit of every package, then `pnpm pack` of each publishable package into
       # dist/packages with the tarball scan (`scripts/release-pack.ts`; it builds first). The platform package
-      # `clover-agent-sdk-darwin-arm64` is packed only on a host that matches its os/cpu, so it is not here; a Linux install
+      # `@waifucave/clover-agent-sdk-darwin-arm64` is packed only on a host that matches its os/cpu, so it is not here; a Linux install
       # of MOSS does not install it (an optional dependency with an os restriction), so nothing here needs it.
       - name: Build and pack
         working-directory: runtime
@@ -202,8 +202,8 @@ jobs:
           if [ "$overlaid" -lt 1 ]; then echo "::error::nothing was laid over"; exit 1; fi
           cd packages/core
           bun -e 'import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version"; import { SDK_VERSION } from "@waifucave/clover-agent-sdk"; console.log("runtime reports " + RUNTIME_VERSION + ", sdk reports " + SDK_VERSION);'
-          for p in clover-agent-sdk clover-agent-runtime clover-provider-catalog clover-provider-runtime clover-provider-conformance; do
-            echo "$p: $(jq -r .version "node_modules/@waifucave/$p/package.json")"
+          for p in @waifucave/clover-agent-sdk @waifucave/clover-agent-runtime @waifucave/clover-provider-catalog @waifucave/clover-provider-runtime @waifucave/clover-provider-conformance; do
+            echo "$p: $(jq -r .version "node_modules/$p/package.json")"
           done
           {
             echo "### installed runtime"
