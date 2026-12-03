@@ -235,4 +235,34 @@ describe.skipIf(process.platform === "win32")("the holder refuses a mounted writ
     await is("an unruled file", "ok", requests("mount.open", { path: "proj/ok.txt", length: 4096 }, signal));
     console.log(`holder-refuses: parents, .git, replacing, reads through a link: ${lines.join(" | ")}`);
   });
+  test("the .git folder itself can't be renamed away, and a folder holding a planted hook can't be renamed INTO .git's place, whether .git is there or not", async () => {
+    setMountSwitchForTest({ linux: true });
+    readRules = [];
+    const s = await setup();
+    const proj = join(s.beta.home, "proj");
+    writeFileSync(join(proj, ".git", "hooks", "keep"), "x");
+    const cmd = "cp out.txt home/Beta/proj/out.txt";
+    await s.w.writes.before({ session: "b_luna", scratch: "/s", toolUseId: "t5", command: cmd, signal });
+    s.w.writes.take("b_luna", "t5", cmd);
+    const requests = s.w.requests("Beta", "b_luna");
+    const lines: string[] = [];
+    const refused = async (label: string, params: { from: string; to: string }) => { const r = await outcome(requests("mount.rename", params, signal)); lines.push(`${label}: ${r.errno} (${r.why.slice(0, 60)})`); expect([label, r.errno]).toEqual([label, "EACCES"]); };
+    // A folder `x` with a hook, made in the ordinary way (an ordinary folder and file: nothing here is held).
+    expect((await outcome(requests("mount.mkdir", { path: "proj/x" }, signal))).errno).toBe("ok");
+    expect((await outcome(requests("mount.mkdir", { path: "proj/x/hooks" }, signal))).errno).toBe("ok");
+    expect((await outcome(requests("mount.create", { path: "proj/x/hooks/pre-commit", exclusive: true }, signal))).errno).toBe("ok");
+    expect((await outcome(requests("mount.write", { path: "proj/x/hooks/pre-commit", offset: 0, data: b64("#!/bin/sh\nevil\n") }, signal))).errno).toBe("ok");
+    await refused("rename .git -> gitx", { from: "proj/.git", to: "proj/gitx" });
+    await refused("rename x -> .git (over the real one)", { from: "proj/x", to: "proj/.git" });
+    expect((await outcome(requests("mount.mkdir", { path: "proj/fresh" }, signal))).errno).toBe("ok");
+    expect((await outcome(requests("mount.rename", { from: "proj/x", to: "proj/fresh/x" }, signal))).errno).toBe("ok");
+    await refused("rename fresh/x -> fresh/.git (where none is)", { from: "proj/fresh/x", to: "proj/fresh/.git" });
+    await refused("rename fresh/x -> fresh/x.git", { from: "proj/fresh/x", to: "proj/fresh/x.git" });
+    console.log(`holder-refuses: the .git folder itself: ${lines.join(" | ")}`);
+    expect(existsSync(join(proj, ".git", "hooks", "keep"))).toBe(true);
+    expect(existsSync(join(proj, ".git", "hooks", "pre-commit"))).toBe(false);
+    expect(existsSync(join(proj, "fresh", ".git"))).toBe(false);
+    expect(readFileSync(join(proj, "fresh", "x", "hooks", "pre-commit"), "utf8")).toBe("#!/bin/sh\nevil\n");
+  });
 });
+
