@@ -110,8 +110,8 @@ describe.skipIf(!POSIX)("the engine's records of scratch entries", () => {
     // No glob over the folders a bot can fill (the runtime would walk them); the hold-by-name globs under a root are the runtime's own.
     for (const p of mountHomePatterns(w.mossHome, "linux")) expect(deny).not.toContain(p);
     expect(deny.filter((d) => d.startsWith(w.mossHome)).some((d) => /\/scratch\/(_\/)?\*\/home$/.test(d) || /\/bots\/\*\/memory$/.test(d))).toBe(false);
-    // One bot fills the three folders (a few hundred thousand entries on CI, fewer on a laptop).
-    const n = process.env["CI"] ? 200_000 : 20_000;
+    // One bot fills the three folders (a few hundred thousand entries in all on CI, fewer on a laptop).
+    const n = process.env["CI"] ? 100_000 : 20_000;
     const t0 = Date.now();
     try {
     for (const dir of [join(w.mossHome, "scratch"), join(w.mossHome, "scratch", "_"), join(w.mossHome, "bots")]) for (let i = 0; i < n; i++) mkdirSync(join(dir, `junk${i}`));

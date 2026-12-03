@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { darwinDescribe } from "../helpers/darwin-only";
 import { recordedHomeLiterals, setEntryRecords } from "../../src/mount/entry-records";
 import { ensureEntryHome } from "../../src/mount/scratch-entry";
 
@@ -55,7 +56,7 @@ describe.skipIf(!linux)("ensureEntryHome (Linux)", () => {
   });
 });
 
-describe.skipIf(linux || process.platform === "win32")("ensureEntryHome (not Linux): nothing is made and nothing is removed", () => {
+darwinDescribe("ensureEntryHome (macOS): nothing is made and nothing is removed", () => {
   test("a plain entry gets no home/; the entry then swapped for a link to a folder that already holds a home/ of the person's: still nothing is made or removed at either place", () => {
     const d = tmp();
     mkdirSync(join(d, "entry"));
