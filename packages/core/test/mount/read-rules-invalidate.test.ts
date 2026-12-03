@@ -104,7 +104,7 @@ describe("two computers: a read rule added on Beta while Studio mounts it", () =
     const heardOwn: string[] = [];
     const offOwn = beta.node.onReadRules((computer) => heardOwn.push(computer));
     const opts: MountWiringOptions = {
-      os: "linux", invalidators: inv,
+      os: "linux", mossHome: join(studio.home, ".moss"), invalidators: inv,
       manager: { folders: () => ["Beta"], sessionsOf: () => ["b_luna"], prepare: async () => [], attach: () => {}, commandFailed: () => {}, tell: () => {} },
       tree: { mountReach: (p, c) => studio.node.tree.mountReach(p, c) },
       callerOf: (s) => (s === "b_luna" ? caller(s) : undefined),

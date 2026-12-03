@@ -4,11 +4,14 @@
 // two computers in one process; no kernel mount); a grant ends on the holder it began on; the per-command sandbox is
 // Linux's only, after the switch, the launcher pair and the descriptor calls.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floor";
 import { setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { mountSupportHere, mountWiring, type MountWiringOptions } from "../../src/mount/engine-wiring";
+import { setEntryRecords } from "../../src/mount/entry-records";
+import { ensureEntryHome } from "../../src/mount/scratch-entry";
 import { MountError } from "../../src/mount/link";
 import type { ToolExecutor } from "../../src/tree/service";
 import { answersFor, makePhone } from "../tree/answer-support";
@@ -42,7 +45,7 @@ async function setup(o: { runtime?: string; running?: string[] } = {}) {
   const place = new Set(running);
   const asCalled: string[] = [];
   const opts: MountWiringOptions = {
-    os: "linux",
+    os: "linux", mossHome: join(studio.home, ".moss"),
     manager: { folders: () => ["Beta"], sessionsOf: () => [...place], prepare: async () => [], attach: () => {}, commandFailed: () => {}, tell: () => {} },
     tree: { mountReach: (p, c) => { asCalled.push(`${(c.as as { sessionId: string }).sessionId} ${c.level ?? ""} ${p}`); return studio.node.tree.mountReach(p, c); } },
     callerOf: (s) => (running.has(s) ? caller(s) : undefined),
@@ -130,7 +133,7 @@ describe("the engine's mount pieces, wired", () => {
     const session = { id: "b_luna", scratch: "/s" };
     let pairs = 0;
     const o = (x: Partial<MountWiringOptions> = {}): MountWiringOptions => ({
-      os: "linux", manager: { folders: () => [], sessionsOf: () => [], prepare: async () => [], attach: () => {}, commandFailed: () => {}, tell: () => {} },
+      os: "linux", mossHome: "/moss-home-unused", manager: { folders: () => [], sessionsOf: () => [], prepare: async () => [], attach: () => {}, commandFailed: () => {}, tell: () => {} },
       tree: { mountReach: () => { throw new Error("unused"); } }, callerOf: () => undefined,
       pair: () => { pairs++; return { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" }; }, runtime: "0.0.101",
       fds: () => ({ socketpair: () => [0, 0], pipeHolding: () => 0, close: () => {} }), ...x,
@@ -146,5 +149,47 @@ describe("the engine's mount pieces, wired", () => {
     const c = mountWiring(o()).commandSandbox(session, base);
     expect(c?.sandboxFor).toBeFunction();
     expect(c?.ended).toBeFunction();
+  });
+
+  test("the wiring itself holds every recorded entry's home/ in each command's answer: a botless session made after the turn's draw is denied in another bot's very next command, and a folder in no record is not", async () => {
+    setMountSwitchForTest({ linux: true });
+    const moss = realpathSync(mkdtempSync(join(tmpdir(), "wiring-entries-")));
+    try {
+      const made: string[] = [];
+      const makeEntry = (id: string) => { const d = join(moss, "scratch", "_", id); mkdirSync(d, { recursive: true }); ensureEntryHome(d); made.push(id); };
+      const sessions = ["s_aaaaaaaaaaaa"];
+      makeEntry("s_aaaaaaaaaaaa");
+      setEntryRecords({ bots: () => [], sessions: () => sessions }, { draw: true });
+      const own = join(moss, "scratch", "xbot");
+      mkdirSync(own, { recursive: true });
+      // As the daemon builds it: the options its own call gives (the MOSS home among them), nothing injected for the entries.
+      const w = mountWiring({
+        os: "linux", mossHome: moss,
+        manager: { folders: () => [], sessionsOf: () => [], prepare: async () => [], attach: () => {}, commandFailed: () => {}, tell: () => {} },
+        tree: { mountReach: () => { throw new Error("unused"); } }, callerOf: () => undefined,
+        pair: () => ({ mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" }), runtime: "0.0.103",
+        fds: () => ({ socketpair: () => [0, 0], pipeHolding: () => 0, close: () => {} }),
+      });
+      let draws = 0;
+      const base = () => { draws++; return { enabled: true, filesystem: { allowWrite: [own], denyWrite: [] as string[], denyRead: [] as string[] } }; };
+      const hook = w.commandSandbox({ id: "b_xbot", scratch: own }, base);
+      expect(hook).toBeDefined();
+      const denyOf = async (id: string) => ((await hook!.sandboxFor({ command: "true", cwd: own, background: false, attempt: 0, toolUseId: id })).filesystem as { denyWrite: string[] }).denyWrite;
+      const first = await denyOf("t1");
+      expect(first).toContain(join(moss, "scratch", "_", "s_aaaaaaaaaaaa", "home"));
+      // Another session is made while the turn runs; the bot also makes a folder of its own in scratch/_ (in no record).
+      sessions.push("s_bbbbbbbbbbbb");
+      makeEntry("s_bbbbbbbbbbbb");
+      mkdirSync(join(moss, "scratch", "_", "made-by-a-bot", "home"), { recursive: true });
+      const next = await denyOf("t2");
+      console.log(`engine-wiring: command 1 held ${first.filter((d) => d.endsWith("/home")).length} entry home(s), the next ${next.filter((d) => d.endsWith("/home")).length}; the turn's own draw ran ${draws} time(s) for 2 commands`);
+      expect(next).toContain(join(moss, "scratch", "_", "s_bbbbbbbbbbbb", "home"));
+      expect(next).toContain(join(moss, "scratch", "_", "s_aaaaaaaaaaaa", "home"));
+      expect(next.some((d) => d.includes("made-by-a-bot"))).toBe(false);
+      expect(draws).toBe(2); // each command re-reads its settings; the entries come from the records, never from the draw
+    } finally {
+      setEntryRecords(undefined);
+      rmSync(moss, { recursive: true, force: true });
+    }
   });
 });

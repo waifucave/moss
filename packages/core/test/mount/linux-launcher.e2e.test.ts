@@ -125,7 +125,7 @@ async function world(o: { personDeniesScratch?: boolean; linkedHome?: boolean; /
   // Every Form A link the engine makes, as made (row 4 ends one mid-command).
   const links: FormALink[] = [];
   const link = (async (a: Parameters<typeof formALink>[0]) => { o.beforeLink?.(a); const l = await formALink(a); links.push(l); return l; }) as typeof formALink;
-  const wiring = mountWiring({ os: "linux", link, manager: manager.manager, tree: studio.node.tree, pair, callerOf: (s) => { const c = sessions.get(s); return c === undefined ? undefined : { as: c.caller, level }; }, log: (l) => console.log(l) });
+  const wiring = mountWiring({ os: "linux", mossHome, link, manager: manager.manager, tree: studio.node.tree, pair, callerOf: (s) => { const c = sessions.get(s); return c === undefined ? undefined : { as: c.caller, level }; }, log: (l) => console.log(l) });
   const fence = new MossFence({ home: userHome, mossHome, temp: join(root, "fence-temp"), bots: ["xbot", "zbot"] });
   const host = createEmbeddedSessionHost({ home: mossHome, walkStops: () => live.points() });
   live.watch(() => { void host.refreshProtectedPaths?.()?.catch((err: unknown) => console.log(`[mounts] the walk stops weren't pushed: ${err instanceof Error ? err.message : String(err)}`)); });

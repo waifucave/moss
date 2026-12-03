@@ -10,6 +10,7 @@
 // A request through a mount, a grant and a stat for a grant's folders all reach the other computer as ANY tree call of
 // that session does (`CoreTree.mountReach`): its caller, at the stricter of its level and the computers' levels, the
 // computer online or `computer_offline` at once.
+import { recordedHomeLiterals } from "./entry-records";
 import type { MountInvalidators } from "./invalidators";
 import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -45,6 +46,9 @@ export function mountSupportHere(os: Os, o: { pair?: () => ReturnType<typeof lin
 
 export interface MountWiringOptions {
   os: Os;
+  /** The MOSS home: every recorded entry's `home/` there (the engine's own records, `mount/entry-records.ts`) is write-denied in each command's
+   *  answer, so an entry made after the turn's draw is held in the very next command. Required: it is the wiring's, never an injected hook. */
+  mossHome: string;
   manager: Pick<MountManager, "folders" | "sessionsOf" | "prepare" | "attach" | "commandFailed" | "tell">;
   /** The node's folder tree (`CoreTree`). */
   tree: { mountReach(path: string, opts: TreeCallOptions): { holder: Holder; call: HolderCall } };
@@ -130,6 +134,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
       deps: {
         os: o.os, mounts: o.manager, linux: p, requests, writable, fds,
         writes: { take: (s, id, c) => writes.take(s, id, c) },
+        entryHomes: () => recordedHomeLiterals(o.mossHome),
         ...(o.link === undefined ? {} : { link: o.link }),
         ...(o.invalidators === undefined ? {} : { invalidators: o.invalidators }),
         ...(log === undefined ? {} : { log }),

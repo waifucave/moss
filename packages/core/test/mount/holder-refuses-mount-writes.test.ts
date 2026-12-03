@@ -58,7 +58,7 @@ async function setup() {
   // A project with the places a command must never plant a hook in, and the home's own run-later places.
   for (const d of ["proj/.git/hooks", "proj/.moss", "Library/LaunchAgents", ".config/autostart", ".config/systemd/user", ".git/hooks"]) mkdirSync(join(beta.home, d), { recursive: true });
   const opts: MountWiringOptions = {
-    os: "linux",
+    os: "linux", mossHome: join(beta.home, ".moss-studio-unused"),
     manager: { folders: () => ["Beta"], sessionsOf: () => ["b_luna"], prepare: async () => [], attach: () => {}, commandFailed: () => {}, tell: () => {} },
     tree: { mountReach: (p, c) => studio.node.tree.mountReach(p, c) },
     callerOf: (s) => (s === "b_luna" ? caller(s) : undefined),

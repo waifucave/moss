@@ -5148,7 +5148,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // session's own tree call: its caller, its level now); let go with the session's live folders.
         const mountSessions = new Map<string, BotSessionContext>();
         const mountWired = mounts === undefined || node === undefined ? undefined : mountWiring({
-          os: hostOs(), manager: mounts, tree: node.tree, log: mountLog, invalidators: mountInvalidators,
+          os: hostOs(), mossHome, manager: mounts, tree: node.tree, log: mountLog, invalidators: mountInvalidators,
           callerOf: (s) => {
             const ctx = mountSessions.get(s);
             if (ctx === undefined) return undefined;
