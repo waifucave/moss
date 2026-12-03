@@ -37,7 +37,7 @@ import { pathKey, pathWithin } from "../fence/fold";
 import { runLaterExtras } from "../fence/run-later";
 import { deniedMossHomes } from "../fence/mount-homes";
 import { SCAN_BUDGET } from "../fence/sandbox-settings";
-import { defaultMossHomes } from "../mount/engine-records";
+import { defaultMossHomeSpellings } from "../mount/engine-records";
 import { renamedFromHomes } from "../other-installs";
 import { gitRunLaterPlaces, type PathClass } from "./ordinary-paths";
 
@@ -218,8 +218,8 @@ export function outsideFolderVerdict(real: string, deps: OutsideDeps, shown: str
   const homes = [...new Set([deps.home, realOf(deps.home) ?? deps.home])];
   // MOSS's own home and every other MOSS home on this account: the other profile's (`~/.moss` and `~/.moss-dev`), the homes MOSS was renamed from, and the homes other engines recorded since boot.
   const mossNames = deps.mossHome === undefined ? [] : [deps.mossHome, ...(deps.mossHomes?.() ?? [
-    ...deniedMossHomes(deps.mossHome), ...defaultMossHomes(deps.home), ...renamedFromHomes(deps.home),
-    ...(realOf(deps.home) === undefined || realOf(deps.home) === deps.home ? [] : [...defaultMossHomes(realOf(deps.home)!), ...renamedFromHomes(realOf(deps.home)!)]),
+    ...deniedMossHomes(deps.mossHome), ...defaultMossHomeSpellings(deps.home), ...renamedFromHomes(deps.home),
+    ...(realOf(deps.home) === undefined || realOf(deps.home) === deps.home ? [] : [...defaultMossHomeSpellings(realOf(deps.home)!), ...renamedFromHomes(realOf(deps.home)!)]),
   ])];
   const mosses = [...new Set(mossNames.flatMap((m) => [m, realOf(m) ?? m]))];
 
