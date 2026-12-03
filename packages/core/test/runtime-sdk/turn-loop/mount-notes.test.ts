@@ -39,7 +39,7 @@ test("lane XC: a per-command sandbox the deps give reaches the runtime's spawn (
   const query = ((args: { options: never }) => { opened.push(args.options); throw new Error("no runtime in this test"); }) as never;
   const spawned: unknown[][] = [];
   const spawn = ((...a: unknown[]) => { spawned.push(a); return {} as never; }) as never;
-  const hooks: { session: { id: string; scratch: string }; base: () => unknown; ended: string[] }[] = [];
+  const hooks: { session: { id: string; scratch: string; bot?: string; stop?: () => void }; base: () => unknown; ended: string[] }[] = [];
   const sandboxFor = async () => ({ enabled: true });
   const commandSandbox: BotDriverDeps["commandSandbox"] = (session, base) => {
     const h = { session, base: base as () => unknown, ended: [] as string[] };
