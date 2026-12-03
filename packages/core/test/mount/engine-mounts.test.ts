@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { ComputerView } from "@waifucave/moss-protocol";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { BWRAP_PATHS_KEEP_MS, BWRAP_PATHS_TIMEOUT_MS, BWRAP_PATHS_UNDECIDED_MS, bwrapPathsCache, pathIdentity, engineMounts, launcherBwrapPaths, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, realLauncherPairDeps, launcherPlace, NO_PACKAGE_LINE, PACKAGE_LAUNCHERS, linuxLauncherPair, mountSwitchOn, rootOwnedAlone, setMountSwitchForTest, supportHere, macosHelperPath, thisComputerMountSupport, type LauncherPairDeps } from "../../src/mount/engine-mounts";
+import { BWRAP_PATHS_KEEP_MS, BWRAP_PATHS_TIMEOUT_MS, BWRAP_PATHS_UNDECIDED_MS, bwrapPathsCache, pathIdentity, engineMounts, launcherBwrapPaths, mountProfileDeniesInPlace, OLDER_MOSS_RUNNING, olderInstallHomes, olderMossRunning, otherHomesDenyThis, ownRecordThere, realLauncherPairDeps, launcherPlace, NO_PACKAGE_LINE, PACKAGE_LAUNCHERS, linuxLauncherPair, mountSwitchOn, rootOwnedAlone, setMountSwitchForTest, supportHere, liveFoldersStatusLine, macosHelperPath, thisComputerMountSupport, type LauncherPairDeps } from "../../src/mount/engine-mounts";
 import { renamedFromHomes } from "../../src/other-installs";
 import { createServer } from "node:net";
 import type { MountHandle } from "../../src/mount/manager";
@@ -29,6 +29,8 @@ describe("the engine's mounts", () => {
     expect(thisComputerMountSupport("macos", { macos: () => "/x/daemon/moss-mount" })).toEqual({ scope: "session" });
     expect(macosHelperPath("/A/MOSS.app/Contents/Resources/daemon/moss-core", (p) => p === "/A/MOSS.app/Contents/Resources/daemon/moss-mount")).toBe("/A/MOSS.app/Contents/Resources/daemon/moss-mount");
     expect(macosHelperPath("/h/.moss/bin/daemon/moss-core", () => false)).toBeUndefined();
+    expect(liveFoldersStatusLine({ scope: "session" }, "the helper /x/moss-mount")).toBe("live folders: this computer can mount other computers' folders (a session mount, the helper /x/moss-mount)");
+    expect(liveFoldersStatusLine({ none: "no mount helper for macOS yet" })).toBe("live folders: none on this computer (no mount helper for macOS yet)");
     expect("none" in thisComputerMountSupport("windows")).toBe(true);
     expect(supportHere("linux", { linuxLauncher: { mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" } })).toEqual({ scope: "command" });
     expect(supportHere("macos", { macosHelper: "/Applications/MOSS.app/Contents/Helpers/moss-mount" })).toEqual({ scope: "session" });

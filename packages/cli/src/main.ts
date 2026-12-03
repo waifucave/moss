@@ -3123,6 +3123,14 @@ if (import.meta.main) {
     // action runs the same command. Exit codes: 0 done, 2 not elevated, 3 launcher hash mismatch.
     // Linux has no setup (its sandbox is bubblewrap, a package dependency): `status` runs one command through the fence and says
     // whether it ran or why not (lane MQ, mq-15; packages/cli/src/linux-sandbox-check.ts).
+    // macOS has no setup either (its sandbox is Seatbelt): `status` says whether this Mac can have other computers' live
+    // folders (the mount switch, and the helper beside this engine).
+    if (process.platform === "darwin" && (sub === undefined || sub === "status")) {
+      const { liveFoldersStatusLine, macosHelperPath, thisComputerMountSupport } = await import("@waifucave/moss-core");
+      const helper = macosHelperPath();
+      console.log(liveFoldersStatusLine(thisComputerMountSupport("macos", { macos: () => helper }), helper === undefined ? undefined : `the helper ${helper}`));
+      process.exit(0);
+    }
     if (process.platform === "linux") {
       const { runLinuxSandboxStatus, SANDBOX_STATUS_USAGE } = await import("./linux-sandbox-check");
       if (sub !== undefined && sub !== "status") { console.error(SANDBOX_STATUS_USAGE); process.exit(2); }

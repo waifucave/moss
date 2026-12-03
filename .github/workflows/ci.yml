@@ -280,6 +280,40 @@ jobs:
         if: ${{ !cancelled() && env.DAEMON == 'true' }}
         run: bun scripts/build-daemon.ts --target ${{ matrix.target }} --smoke
 
+      # The live folders on a Mac, laid out as the release lays them out (lane MNM): the built moss-core and the mount helper
+      # (native/mount/macos, built as scripts/release/build.ts builds it) in one `daemon/` folder, each signed ad hoc with the
+      # release's identifier and options (scripts/release/lib.ts RESOURCE_BINARIES; not the Developer ID, no notarization).
+      # `moss-core sandbox status` on a throwaway home must say this Mac can mount, by the helper beside it; without the
+      # helper beside it, that there is none. No engine starts and nothing is mounted.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: ${{ !cancelled() && env.DAEMON == 'true' && runner.os == 'macOS' && steps.daemon-build.outcome == 'success' }}
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - name: Daemon · the engine and the mount helper laid out as the release lays them out say this Mac can mount
+        if: ${{ !cancelled() && env.DAEMON == 'true' && runner.os == 'macOS' && steps.daemon-build.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "1"
+        run: |
+          set -e
+          ( cd native/mount/macos && go build -mod=readonly -trimpath -o moss-mount . )
+          d="$RUNNER_TEMP/release-layout/daemon"; mkdir -p "$d"
+          cp dist/daemon/${{ matrix.target }}/moss-core "$d/moss-core"
+          cp native/mount/macos/moss-mount "$d/moss-mount"
+          codesign --force --sign - --options runtime,restrict --identifier com.waifucave.moss.core --entitlements scripts/moss-core.entitlements "$d/moss-core"
+          codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$d/moss-mount"
+          bash scripts/mount-helper-signature.sh "$d/moss-mount"
+          h="$(mktemp -d)"
+          out="$(HOME="$h" MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status)"
+          echo "[mnm] with the helper: $out"
+          printf '%s\n' "$out" | grep -qxF "live folders: this computer can mount other computers' folders (a session mount, the helper $d/moss-mount)"
+          rm "$d/moss-mount"
+          out="$(HOME="$h" MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status)"
+          echo "[mnm] without the helper: $out"
+          printf '%s\n' "$out" | grep -qxF "live folders: none on this computer (no mount helper for macOS yet)"
+          rm -rf "$RUNNER_TEMP/release-layout" "$h"
+
       # verify:sealed-core (the compiled core runs only its own code) runs as the `sealed-core` job, beside this one: its door loop
       # is seven or eight minutes of the machine's fifteen, and it needs only the daemon binary.
 
@@ -1783,6 +1817,30 @@ jobs:
       - name: Build moss-link
         if: matrix.unit == 'computers'
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      # The live folders (lane MNM): the engines of this unit run from source, so the engine's executable is the runner's
+      # Bun; the real mount helper (native/mount/macos, built as the release builds it, signed ad hoc with the release's
+      # identifier and options) is put beside it, where the engine's own lookup finds a helper beside its executable.
+      # Nothing is injected: the production switch and lookup decide.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: matrix.unit == 'computers'
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - name: The real mount helper beside the engines' executable (the runner's Bun)
+        if: matrix.unit == 'computers'
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "1"
+        run: |
+          set -e
+          ( cd native/mount/macos && go build -mod=readonly -trimpath -o "$RUNNER_TEMP/moss-mount" . )
+          codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount"
+          bash scripts/mount-helper-signature.sh "$RUNNER_TEMP/moss-mount"
+          at="$(dirname "$(bun -e 'console.log(require("fs").realpathSync(process.execPath))')")/moss-mount"
+          install -m 0755 "$RUNNER_TEMP/moss-mount" "$at"
+          echo "[mnm] the helper beside the engines' executable: $at"
+          bun -e 'const m = await import("./packages/core/src/mount/engine-mounts.ts"); console.log("[mnm] " + m.liveFoldersStatusLine(m.thisComputerMountSupport("macos"), "the helper " + m.macosHelperPath()))'
 
       - name: Acceptance · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
