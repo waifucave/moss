@@ -1491,7 +1491,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       spawner: fencedSpawner({ fence, windows: dep }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
     }).map((x) => [x.name, x]));
     const alive = (): boolean => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and ($_.CommandLine -like '*${tag}*loop*') } | ForEach-Object { $_.ProcessId }`).trim() !== "";
-    const genOf = (principal: string): string => { try { return readFileSync(poolStateFiles(poolStateDir(process.env.ProgramData ?? "C:\\ProgramData", currentUserSid()), principal).gen, "utf8").trim(); } catch { return "unreadable"; } };
+    const genOf = (principal: string): string => { try { return readFileSync(poolStateFiles(poolStateDir(process.env.ProgramData ?? "C:\\ProgramData", currentUserSid() ?? ""), principal).gen, "utf8").trim(); } catch { return "unreadable"; } };
     // The principal each command leased: the timing line the engine prints at the end of every command (`[win-fence] moss-sb-<hash>-<n>: ... lease N ms ...`).
     const seen: string[] = [];
     const original2 = console.error;
@@ -1516,12 +1516,15 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
         if (!aliveBefore && !aliveAfter && Date.now() - goneAt > 90_000) break;
       }
     } finally { put(cur); console.error = original2; }
-    const during = samples.filter((x) => x.aliveBefore && x.aliveAfter);
-    console.log(`[e2e] leftover lease: ${samples.length} later commands: ${samples.map((x) => `${x.principal.slice(-2)}${x.aliveBefore ? "+" : "-"}${x.aliveAfter ? "+" : "-"}`).join(" ")} (account suffix, leftover alive before/after)`);
-    console.log(`[e2e] leftover lease: commands that ran while the leftover lived, on ${first}: ${during.filter((x) => x.principal === first).length} of ${during.length}; the account leased again after the leftover was gone: ${reused}; generation then ${genAtReuse.slice(0, 8)} (at the start ${genAtStart.slice(0, 8)})`);
+    // A command asked for while the leftover lived (it was alive when the command was asked for): never leased its account. The reset ends the leftover within the
+    // first of them or soon after, so these are few; the account's later lease is the other half.
+    const during = samples.filter((x) => x.aliveBefore);
+    console.log(`[e2e] leftover lease: ${samples.length} later commands: ${samples.map((x) => `${x.principal.slice(-2)}${x.aliveBefore ? "+" : "-"}${x.aliveAfter ? "+" : "-"}`).join(" ")} (account suffix, leftover alive when asked for / at the end)`);
+    console.log(`[e2e] leftover lease: commands asked for while the leftover lived: ${during.length}, on ${first}: ${during.filter((x) => x.principal === first).length}; the account leased again after the leftover was gone: ${reused}; generation then ${genAtReuse.slice(0, 8)} (at the start ${genAtStart.slice(0, 8)})`);
     expect(first).not.toBe("unknown");
-    expect(during.length, "the leftover died before one later command could be asked for: nothing to show").toBeGreaterThan(0);
-    expect(during.filter((x) => x.principal === first), "a command was leased the account while its leftover process lived").toEqual([]);
+    expect(during.length, "the leftover was already gone when the first later command was asked for: nothing to show").toBeGreaterThan(0);
+    expect(during.filter((x) => x.principal === first), "a command asked for while the leftover lived was leased its account").toEqual([]);
+    expect(samples.filter((x) => x.principal === first && x.aliveBefore), "the account was leased while its leftover was alive").toEqual([]);
     expect(alive(), "the leftover is still alive").toBe(false);
     expect(reused, "the account was never leased again after the leftover was gone").toBe(true);
     expect(genAtReuse, "the account was leased again with the generation it had").not.toBe(genAtStart);
