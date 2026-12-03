@@ -56,6 +56,9 @@ export interface MountHandle {
   alive?(): boolean;
   /** Tells the helper to drop everything it kept of the other computer's files (`mount.invalidate`, all). */
   invalidate?(): void;
+  /** A command holding a write grant through this mount starts: the helper is told `mount.writable` true while at least
+   *  one such command runs; the returned function ends this one's hold (false once none is left). */
+  holdWritable?(): () => void;
 }
 
 /** Starts a session-scoped mount at `point` (Form B: the listening channel; slice 2). Throws with a plain reason when
@@ -398,6 +401,14 @@ export class MountManager implements SessionMounts {
     const lines = this.#pending.get(session) ?? [];
     if (lines.length < 16) lines.push(line);
     this.#pending.set(session, lines);
+  }
+
+  /** A command of `session` holding a write grant through `computer`'s session mount starts: the helper's write lock
+   *  opened while it runs (`MountHandle.holdWritable`). Undefined when there is no live session mount of it. */
+  holdWritable(session: string, computer: string): (() => void) | undefined {
+    const e = this.#placeOf(session)?.computers.get(computer);
+    if (e === undefined || e.state.kind !== "live" || e.handle?.holdWritable === undefined) return undefined;
+    return e.handle.holdWritable();
   }
 
   /** "command" scope: a command's launcher for `computer` exited before its ready byte (nothing of the command ran). */

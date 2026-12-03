@@ -78,6 +78,13 @@ export function systemRecordsDir(os: Os, o: { uid?: number; darwinTemp?: () => s
   return undefined;
 }
 
+/** Where the engines a test starts (the test keychain variables: `underTest`) record their starts: the system's per-user
+ *  place under its own name, shared by every test engine of this account and read by no engine of the person's. */
+export function testRecordsDir(os: Os, o: { uid?: number; darwinTemp?: () => string | undefined } = {}): string | undefined {
+  const sys = systemRecordsDir(os, o);
+  return sys === undefined ? undefined : `${sys}-test`;
+}
+
 let configured: { dir: string; shared: boolean } | undefined;
 
 /** Sets the records folder for this process: the engine's start (the system's, or its test folder) and the unit-test
@@ -199,12 +206,6 @@ export class EngineRecords {
       } catch { /* unreadable: skipped */ }
     }
     return out;
-  }
-
-  /** Whether an engine ran on `home` (its real path) since boot; true when that can't be known. */
-  ranSinceBoot(home: string): boolean {
-    const rs = this.thisBoot();
-    return rs === undefined || rs.some((r) => r.home === home);
   }
 
   /** This engine's start, on `home` (its real path), denying `denies`. Written at every start; a failure is logged by the
