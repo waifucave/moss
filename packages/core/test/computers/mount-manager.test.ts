@@ -583,3 +583,17 @@ describe("the mount manager: a session mount's helper is told to drop what it ke
   });
 });
 
+describe("the mount manager: an entry swapped for a link", () => {
+  test("a scratch folder that is a link to another folder gets no point and nothing is made where it leads", async () => {
+    const root = scratchDir();
+    mkdirSync(join(root, "elsewhere"), { recursive: true });
+    symlinkSync(join(root, "elsewhere"), join(root, "entry"));
+    const { m, live } = make();
+    m.attach("s1", join(root, "entry"));
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(live.points()).toEqual([]);
+    expect(readdirSync(join(root, "elsewhere"))).toEqual([]);
+    expect(m.notes("s1").join("\n")).toContain("scratch folder isn't a plain folder");
+  });
+});
+

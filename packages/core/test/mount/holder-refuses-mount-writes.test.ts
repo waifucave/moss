@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { mountErrnoOf } from "@waifucave/moss-protocol";
 import { ContractError } from "../../src/contracts/common";
 import { MossFence } from "../../src/fence/fence";
+import { personReadRules } from "../../src/fence/person-reads";
 import { peerFolderFor, type PeerFolderOptions } from "../../src/fence/peer-floor";
 import { setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { mountWiring, type MountWiringOptions } from "../../src/mount/engine-wiring";
@@ -26,6 +27,8 @@ import { answersFor, makePhone } from "../tree/answer-support";
 import { Cluster } from "../tree/cluster-support";
 
 let cluster: Cluster | undefined;
+/** Beta's read rules as the person has written them (read at each request, as the daemon's live reader does). */
+let readRules: string[] = [];
 afterEach(() => { cluster?.close(); cluster = undefined; setMountSwitchForTest(undefined); });
 const signal = new AbortController().signal;
 const caller = (session: string) => ({ as: { kind: "session" as const, sessionId: session, sessionKind: "bot" as const, bot: "luna" }, level: "automatic" as const });
@@ -47,6 +50,7 @@ async function setup() {
   const beta = await cluster.add("Beta", {
     answers: () => answersFor(phone), askUser: () => phone.ask, reviewer: () => async () => "safe",
     fence: (_n, home, mossHome) => new MossFence({ home, mossHome, temp: join(home, "..", "tmp"), bots: ["luna"] }),
+    personReads: (_n, home) => () => personReadRules({ user: readRules, userHome: home, sdkHome: join(home, ".moss", "sdk") }),
     executor: (_name, home) => {
       const floor: PeerFolderOptions = { userHome: home, mossHome: join(home, ".moss"), os: hostOs() === "macos" ? "macos" : "linux", pathFolders: [] };
       const e: ToolExecutor = { async run() { return { output: {}, isError: false }; }, peerFolder: (x) => peerFolderFor(x, floor) };
@@ -186,5 +190,49 @@ describe.skipIf(process.platform === "win32")("the holder refuses a mounted writ
     expect(out.errno).not.toBe("ok");
     expect(readFileSync(join(proj, ".git", "hooks", "pre-commit"), "utf8")).toBe("#!/bin/sh\n");
     expect(existsSync(join(proj, "up"))).toBe(false);
+  });
+
+  test("a folder that holds held places is moved whole inside the granted folder and its places stay held under the new path; moving the granted folder itself, making .git itself, replacing a held file from an allowed place, and reading through a link beside a held place are judged as they should be", async () => {
+    setMountSwitchForTest({ linux: true });
+    readRules = [];
+    const s = await setup();
+    const proj = join(s.beta.home, "proj");
+    mkdirSync(join(proj, "sub", ".git", "hooks"), { recursive: true });
+    writeFileSync(join(proj, "sub", ".git", "hooks", "pre-commit"), "#!/bin/sh\n");
+    writeFileSync(join(proj, "ok.txt"), "ok");
+    writeFileSync(join(proj, "secret.txt"), "private");
+    const cmd = "cp out.txt home/Beta/proj/out.txt";
+    await s.w.writes.before({ session: "b_luna", scratch: "/s", toolUseId: "t4", command: cmd, signal });
+    const granted = s.w.writes.take("b_luna", "t4", cmd)[0]!;
+    const requests = s.w.requests("Beta", "b_luna");
+    const lines: string[] = [];
+    const is = async (label: string, want: "ok" | "EACCES" | "EROFS", p: Promise<unknown>) => { const r = await outcome(p); lines.push(`${label}: ${r.errno}`); expect([label, r.errno]).toEqual([label, want]); };
+    // The granted folder itself moved away (its held places inside it too): refused by the engine's grant check, and by the holder when the grant's id is sent to it.
+    await is("rename the granted folder (engine)", "EROFS", requests("mount.rename", { from: "proj", to: "proj2" }, signal));
+    const r = s.opts.tree.mountReach("home/Beta/proj", caller("b_luna"));
+    await is("rename the granted folder (holder, grant attached)", "EACCES", outcome(r.holder.move("home/Beta/proj", "home/Beta/proj2", { ...r.call, noCard: true, grant: granted.id, replace: true })).then((o) => { throw new MountError(o.errno as never, o.why); }));
+    expect(existsSync(join(s.beta.home, "proj", "ok.txt"))).toBe(true);
+    // A folder inside it that holds a repository is moved whole (a move changes no held name), and the places in it are held where they land.
+    await is("rename proj/sub -> proj/sub2", "ok", requests("mount.rename", { from: "proj/sub", to: "proj/sub2" }, signal));
+    expect(readFileSync(join(proj, "sub2", ".git", "hooks", "pre-commit"), "utf8")).toBe("#!/bin/sh\n");
+    await is("write sub2/.git/hooks/pre-commit", "EACCES", requests("mount.write", { path: "proj/sub2/.git/hooks/pre-commit", offset: 0, data: b64("evil") }, signal));
+    await is("mkdir fresh/.git", "EACCES", requests("mount.mkdir", { path: "proj/fresh/.git" }, signal));
+    await is("mkdir fresh2", "ok", requests("mount.mkdir", { path: "proj/fresh2" }, signal));
+    await is("mkdir fresh2/.git", "EACCES", requests("mount.mkdir", { path: "proj/fresh2/.git" }, signal));
+    await is("rename ok.txt over a held file", "EACCES", requests("mount.rename", { from: "proj/ok.txt", to: "proj/sub2/.git/hooks/pre-commit" }, signal));
+    await is("rename ok.txt over .bashrc's place", "EACCES", requests("mount.rename", { from: "proj/ok.txt", to: "proj/.bashrc" }, signal));
+    expect(existsSync(join(proj, "ok.txt"))).toBe(true);
+    expect(readFileSync(join(proj, "sub2", ".git", "hooks", "pre-commit"), "utf8")).toBe("#!/bin/sh\n");
+    // A link beside the held place: a read through it is judged at the real path it lands on, by the person's read rules.
+    await is("link proj/via -> secret.txt", "ok", requests("mount.symlink", { path: "proj/via", target: "secret.txt" }, signal));
+    await is("read through it before the rule", "ok", requests("mount.read", { path: "proj/via", offset: 0, length: 4096 }, signal));
+    readRules = ["Read(~/proj/secret.txt)"];
+    await is("read the file itself after the rule", "EACCES", requests("mount.open", { path: "proj/secret.txt", length: 4096 }, signal));
+    await is("read through it after the rule", "EACCES", requests("mount.read", { path: "proj/via", offset: 0, length: 4096 }, signal));
+    // An open of the link's own path reads nothing (it is a link: no bytes come back), whatever the rules say.
+    const opened = (await requests("mount.open", { path: "proj/via", length: 4096 }, signal)) as { data: string };
+    expect(opened.data).toBe("");
+    await is("an unruled file", "ok", requests("mount.open", { path: "proj/ok.txt", length: 4096 }, signal));
+    console.log(`holder-refuses: parents, .git, replacing, reads through a link: ${lines.join(" | ")}`);
   });
 });
