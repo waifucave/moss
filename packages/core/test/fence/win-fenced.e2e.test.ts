@@ -1483,7 +1483,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     mkdirSync(root, { recursive: true });
     const beat = join(root, "beat.log");
     const loop = join(root, "loop.ps1");
-    writeFileSync(loop, [`$end = (Get-Date).AddSeconds(150)`, `while ((Get-Date) -lt $end) { Add-Content -LiteralPath '${beat}' -Value (Get-Date).ToString('HH:mm:ss.fff') -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }`].join("\r\n"));
+    // The leftover writes the time (epoch milliseconds) every half second: the last line is the last moment it was alive.
+    writeFileSync(loop, [`$end = (Get-Date).AddSeconds(150)`, `while ((Get-Date) -lt $end) { Add-Content -LiteralPath '${beat}' -Value ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }`].join("\r\n"));
     const cmd = join(root, "loop.cmd");
     writeFileSync(cmd, `@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "${loop}"\r\n`);
     const dep = { ...windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), comProblem: async () => null };
@@ -1491,40 +1492,49 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       spawner: fencedSpawner({ fence, windows: dep }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
     }).map((x) => [x.name, x]));
     const alive = (): boolean => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and ($_.CommandLine -like '*${tag}*loop*') } | ForEach-Object { $_.ProcessId }`).trim() !== "";
+    const lastBeat = (): number => { try { const l = readFileSync(beat, "utf8").split(/\r?\n/).filter((x) => /^\d+$/.test(x)); return l.length === 0 ? 0 : Number(l[l.length - 1]); } catch { return 0; } };
     const genOf = (principal: string): string => { try { return readFileSync(poolStateFiles(poolStateDir(process.env.ProgramData ?? "C:\\ProgramData", currentUserSid() ?? ""), principal).gen, "utf8").trim(); } catch { return "unreadable"; } };
-    // The principal each command leased: the timing line the engine prints at the end of every command (`[win-fence] moss-sb-<hash>-<n>: ... lease N ms ...`).
-    const seen: string[] = [];
-    const original2 = console.error;
-    console.error = (...a: unknown[]) => { const l = a.map(String).join(" "); const m = /^\[win-fence\] (moss-sb-[^:]+): .*lease \d+ ms/.exec(l); if (m !== null) seen.push(m[1]!); original2(...a); };
-    const principalOf = async (fn: () => Promise<unknown>): Promise<string> => { const n = seen.length; await fn(); return seen.slice(n).pop() ?? "unknown"; };
-    const samples: { principal: string; aliveBefore: boolean; aliveAfter: boolean }[] = [];
-    let first = "unknown", genAtStart = "unreadable", genAtReuse = "none", reused = false, goneAt = 0;
+    // Each command says which account it runs as and when it began (epoch ms), from inside the command.
+    const who = 'echo "acct=$(whoami | sed \'s/.*\\\\//\') at=$(date +%s%3N)"';
+    const parse = (text: string): { acct: string; at: number } | null => { const m = /acct=(\S+) at=(\d+)/.exec(text); return m === null ? null : { acct: m[1]!, at: Number(m[2]) }; };
+    let first = "unknown", genAtStart = "unreadable", genAtReuse = "none";
+    const ran: { i: number; acct: string; at: number; ms: number; leftoverAliveAfter: boolean }[] = [];
+    const refused: string[] = [];
+    let reused = false;
     try {
       put(original);
-      first = await principalOf(() => call(t.PowerShell!, { command: `$m = New-Object -ComObject MMC20.Application; $m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7'); Start-Sleep -Seconds 4; 'started'`, timeout: 60_000 }));
+      const started = await call(t.PowerShell!, { command: `$m = New-Object -ComObject MMC20.Application; $m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7'); Start-Sleep -Seconds 4; $env:USERNAME`, timeout: 60_000 });
       put(cur);
+      first = (/moss-sb-[0-9a-f]+-\d+/.exec(started.text) ?? ["unknown"])[0]!;
       genAtStart = genOf(first);
-      console.log(`[e2e] leftover lease: the command leased ${first} (generation ${genAtStart.slice(0, 8)}); the leftover is alive: ${alive()}`);
-      const end = Date.now() + 240_000;
-      while (Date.now() < end) {
-        const aliveBefore = alive();
-        if (!aliveBefore && goneAt === 0) goneAt = Date.now();
-        const principal = await principalOf(() => call(t.Bash!, { command: "echo next", timeout: 120_000 }));
-        const aliveAfter = alive();
-        samples.push({ principal, aliveBefore, aliveAfter });
-        if (principal === first && !aliveBefore) { reused = true; genAtReuse = genOf(first); break; }
-        if (!aliveBefore && !aliveAfter && Date.now() - goneAt > 90_000) break;
+      console.log(`[e2e] leftover lease: the command ran as ${first} (generation ${genAtStart.slice(0, 8)}); the leftover is alive: ${alive()}`);
+      // Many commands at once, inside the window in which the leftover lives: with its account held back the pool can hand out at most 3 accounts at a time (the pool has 4).
+      const batch = await Promise.all(Array.from({ length: 6 }, async (_, i) => {
+        const began = Date.now();
+        const r = await t.Bash!.run({ command: who, timeout: 170_000 } as never);
+        return { i, ms: Date.now() - began, text: r.text, aliveAfter: alive() };
+      }));
+      for (const b of batch) {
+        const p = parse(b.text);
+        if (p === null) refused.push(`#${b.i}: ${b.text.replace(/\s+/g, " ").slice(0, 160)}`); else ran.push({ i: b.i, acct: p.acct, at: p.at, ms: b.ms, leftoverAliveAfter: b.aliveAfter });
       }
-    } finally { put(cur); console.error = original2; }
-    // A command asked for while the leftover lived (it was alive when the command was asked for): never leased its account. The reset ends the leftover within the
-    // first of them or soon after, so these are few; the account's later lease is the other half.
-    const during = samples.filter((x) => x.aliveBefore);
-    console.log(`[e2e] leftover lease: ${samples.length} later commands: ${samples.map((x) => `${x.principal.slice(-2)}${x.aliveBefore ? "+" : "-"}${x.aliveAfter ? "+" : "-"}`).join(" ")} (account suffix, leftover alive when asked for / at the end)`);
-    console.log(`[e2e] leftover lease: commands asked for while the leftover lived: ${during.length}, on ${first}: ${during.filter((x) => x.principal === first).length}; the account leased again after the leftover was gone: ${reused}; generation then ${genAtReuse.slice(0, 8)} (at the start ${genAtStart.slice(0, 8)})`);
-    expect(first).not.toBe("unknown");
-    expect(during.length, "the leftover was already gone when the first later command was asked for: nothing to show").toBeGreaterThan(0);
-    expect(during.filter((x) => x.principal === first), "a command asked for while the leftover lived was leased its account").toEqual([]);
-    expect(samples.filter((x) => x.principal === first && x.aliveBefore), "the account was leased while its leftover was alive").toEqual([]);
+      // After the leftover is gone: commands until the account is leased again.
+      for (const end = Date.now() + 240_000; Date.now() < end && !reused; ) {
+        const r = await t.Bash!.run({ command: who, timeout: 170_000 } as never);
+        const p = parse(r.text);
+        if (p !== null) { ran.push({ i: 100 + ran.length, acct: p.acct, at: p.at, ms: 0, leftoverAliveAfter: alive() }); if (p.acct === first) { reused = true; genAtReuse = genOf(first); } }
+      }
+    } finally { put(cur); }
+    const last = lastBeat();
+    // A command ran while the leftover lived when the leftover's last heartbeat is later than the command's beginning.
+    const duringLife = ran.filter((x) => x.at <= last);
+    console.log(`[e2e] leftover lease: ${ran.length} commands ran, ${refused.length} refused or unread; accounts: ${ran.map((x) => `${x.acct.slice(-2)}${x.at <= last ? "*" : ""}`).join(" ")} (* = began while the leftover still lived; leftover's last heartbeat at ${last})`);
+    for (const r of refused) console.log(`[e2e] leftover lease: a command that did not run: ${r}`);
+    console.log(`[e2e] leftover lease: waits of the first six (ms): ${ran.slice(0, 6).map((x) => x.ms).join(" ")}; distinct accounts among those that began while the leftover lived: ${new Set(duringLife.map((x) => x.acct)).size}; the account leased again after the leftover was gone: ${reused}; generation then ${genAtReuse.slice(0, 8)} (at the start ${genAtStart.slice(0, 8)})`);
+    expect(first).toMatch(/^moss-sb-/);
+    expect(duringLife.length, "no command began while the leftover lived: nothing to show").toBeGreaterThan(0);
+    expect(duringLife.filter((x) => x.acct === first), "a command ran as the leftover's account while the leftover process was alive").toEqual([]);
+    expect(new Set(duringLife.map((x) => x.acct)).size, "more accounts than the pool leaves while one is held back").toBeLessThanOrEqual(3);
     expect(alive(), "the leftover is still alive").toBe(false);
     expect(reused, "the account was never leased again after the leftover was gone").toBe(true);
     expect(genAtReuse, "the account was leased again with the generation it had").not.toBe(genAtStart);
