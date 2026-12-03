@@ -97,7 +97,7 @@ function takeMessages(channel: ChannelLike, fn: (event: { data: unknown }) => vo
 }
 const MAX_FRAME = 256 * 1024;
 
-class RtcStream implements LinkStream {
+export class RtcStream implements LinkStream {
   private readonly data = new Set<(chunk: Uint8Array) => void>();
   private readonly ends = new Set<(error?: Error) => void>();
   private ended = false;
@@ -119,7 +119,12 @@ class RtcStream implements LinkStream {
         });
       }
       if (this.channel.readyState !== "open") throw new LinkError("offline", "the link closed");
-      this.channel.send(chunk.subarray(offset, Math.min(chunk.length, offset + MAX_FRAME)));
+      // The channel can close between the check above and the send (the other end ended or aborted it): the library then throws, and that is the link being gone, a handled error, never an exception that escapes.
+      try {
+        this.channel.send(chunk.subarray(offset, Math.min(chunk.length, offset + MAX_FRAME)));
+      } catch (err) {
+        throw new LinkError("offline", `the link closed while sending (${err instanceof Error ? err.message : String(err)})`);
+      }
     }
   }
 
@@ -289,7 +294,11 @@ export class RtcLink {
     if (text.length > MAX_FRAME) throw new LinkError("invalid", "the message is too large for one frame; use a stream");
     const channel = this.channelFor(priority);
     if (this.closed || channel.readyState !== "open") throw new LinkError("offline", "the link is closed");
-    channel.send(text);
+    try {
+      channel.send(text);
+    } catch (err) {
+      throw new LinkError("offline", `the link closed while sending (${err instanceof Error ? err.message : String(err)})`);
+    }
   }
 
   request<R = unknown>(method: string, params: unknown, opts: { priority?: LinkPriority; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<R> {
@@ -328,7 +337,15 @@ export class RtcLink {
     const stream = new RtcStream(id, label, priority, channel);
     const opened = new Promise<void>((resolve, reject) => {
       channel.onopen = () => {
-        channel.send(JSON.stringify({ label, priority, meta }));
+        // The channel may already be closed when its open event is handled: the stream is then offline, the same as when it closes after.
+        try {
+          channel.send(JSON.stringify({ label, priority, meta }));
+        } catch (err) {
+          const gone = new LinkError("offline", `the stream's channel closed before its first frame (${err instanceof Error ? err.message : String(err)})`);
+          reject(gone);
+          stream.finish(gone);
+          return;
+        }
         resolve();
       };
       channel.onclose = () => {
