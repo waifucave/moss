@@ -200,7 +200,7 @@ describe("the shared source's rules for a Windows command", () => {
     expect(list).toContain("C:\\Users\\bob (x)\\h\\keys");
     expect(list).toContain("C:\\Users\\bob (x)\\h\\pre\\**\\*.key");
     expect(list.some((d) => /^\\\*\*\\\.env$/.test(d))).toBe(true); // driveless
-    expect(list).toContain("C:\\abs\\x\\**");
+    expect(list).toContain("C:\\abs\\x"); // a folder rule (`/**`) names the folder: its contents inherit the deny
     const roots = ["C:\\Users\\bob (x)\\h\\proj", "C:\\w"];
     const out = expandDriveless(list, roots);
     expect(out).toContain("C:\\Users\\bob (x)\\h\\proj\\**\\.env");
