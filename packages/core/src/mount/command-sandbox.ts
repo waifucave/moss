@@ -14,11 +14,12 @@
 // A mount that never comes (the launcher's link ended without `mount.mounted`) makes that computer's place unavailable
 // (`commandFailed`): the runtime refuses the run (its ready byte never came) and the bot is told once, in plain words;
 // the next command runs without that mount.
-import { lstatSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, realpathSync } from "node:fs";
 import { posix } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Os } from "@waifucave/moss-protocol";
 import { formALink, LAUNCHER_LINK_CLOSED, type FdOps, type FormALink, type LauncherStage } from "./form-a";
+import type { SessionNetworkFacts } from "../fence/session-network";
 import type { MountInvalidators } from "./invalidators";
 import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
@@ -157,7 +158,7 @@ export interface CommandCall {
 
 /** The settings for one spawn: the session's, with the launcher (Linux) the runtime's PR 107 adds. */
 export type CommandSandbox = SandboxSettingsConfig & {
-  launcher?: { outer?: LauncherStage[]; inner?: LauncherStage[]; bwrap?: string; unixSockets?: "host"; fdsOwned?: boolean };
+  launcher?: { outer?: LauncherStage[]; inner?: LauncherStage[]; bwrap?: string; unixSockets?: "host"; fdsOwned?: boolean; networkNamespace?: "joined" };
 };
 
 export interface CommandSandboxDeps {
@@ -176,6 +177,8 @@ export interface CommandSandboxDeps {
   log?: (line: string) => void;
   /** Tests: the link maker. */
   link?: typeof formALink;
+  /** Tests: a new descriptor on the same open file (default: the file opened again through `/proc/self/fd/<n>`, which works for a namespace's). */
+  dupFd?: (fd: number) => number;
   /** The write grants settled for exactly this call in the driver's PreToolUse (`mount/writes.ts`): taken here, they are
    *  live for its mount's requests. Keyed by the call's tool-use id and command text: they FIND the grants, they grant
    *  nothing (what was judged, on the holder, is that command text). */
@@ -195,6 +198,45 @@ export function withEntryHomes(settings: SandboxSettingsConfig, homes: readonly 
   return { ...settings, filesystem: { ...fs, denyWrite: [...new Set([...(fs.denyWrite ?? []), ...homes])] } };
 }
 
+/** The session's network stage for ONE command (`fence/session-network.ts`): when the session's launcher carries `networkNamespace: "joined"`, the
+ *  command's own launcher must carry that stage and that option too, or its commands lose the session's namespace (and a mount stage alone under
+ *  `joined` is exit 125 in the runtime's check). The stage's descriptors are the SESSION's, kept open for its whole life; a per-command answer
+ *  is `fdsOwned`, so the runtime closes every stage descriptor after the spawn: the command gets its own copies of them (a new descriptor on the
+ *  same open namespace), never the session's numbers.
+ *
+ *  A copy is made from a NUMBER, and a number can be closed and reused between the draw and the copy: each copy is checked against the identity
+ *  (device and inode) the engine recorded for that very descriptor when it opened it (`facts`, kept beside the launcher, never in it: the runtime
+ *  is not told of it), and a copy that is not the same open file is closed and refused. The session launcher must hold exactly ONE stage (the
+ *  network stage). Undefined, with the reason logged once per session: the session has none, or it can't be given here (more or fewer than one
+ *  stage, no identities, another bubblewrap than the mount launcher names, a copy that failed or is not what it should be); the command then runs
+ *  with its mount alone and a network namespace of its own. */
+export function networkStageFor(sessionLauncher: CommandSandbox["launcher"], bwrap: string, dup: (fd: number) => number, facts: SessionNetworkFacts | undefined, log?: (line: string) => void): LauncherStage[] | undefined {
+  if (sessionLauncher?.networkNamespace !== "joined") return undefined;
+  const stages = sessionLauncher.outer ?? [];
+  const refuse = (why: string): undefined => { log?.(`${why}: the command keeps its mount alone and a network namespace of its own`); return undefined; };
+  if (stages.length !== 1 || (sessionLauncher.inner ?? []).length > 0) return refuse(`the session's launcher holds ${stages.length} outer stage(s) and ${(sessionLauncher.inner ?? []).length} inner, not the one network stage`);
+  const stage = stages[0]!;
+  const fds = stage.fds ?? [];
+  if (sessionLauncher.bwrap !== bwrap) return refuse(`the session's namespace and the mount name different bubblewrap paths (${String(sessionLauncher.bwrap)}, ${bwrap})`);
+  if (facts === undefined || facts.identities.length !== fds.length || fds.length === 0) return refuse("the session's namespace has no recorded identity for its descriptors");
+  const copies: number[] = [];
+  const closeCopies = (): void => { for (const c of copies) { try { closeSync(c); } catch { /* closed */ } } };
+  try {
+    for (const [i, fd] of fds.entries()) {
+      const c = dup(fd);
+      copies.push(c);
+      const st = fstatSync(c), want = facts.identities[i]!;
+      if (st.dev !== want.dev || st.ino !== want.ino) { closeCopies(); return refuse(`descriptor ${fd} of the session's namespace is no longer the file the engine opened (it was closed and reused)`); }
+    }
+    return [{ ...stage, fds: copies }];
+  } catch (err) {
+    closeCopies();
+    return refuse(`the session's namespace could not be handed to a command (${err instanceof Error ? err.message : String(err)})`);
+  }
+}
+
+export const dupDescriptor = (fd: number): number => openSync(`/proc/self/fd/${fd}`, "r");
+
 /** What the runtime accepts as a per-command answer: one that keeps the command in the sandbox. A bot conversation's own
  *  settings allow an approved escape (`allowUnsandboxedCommands: true`), and the runtime REFUSES an answer that carries it
  *  (or `excludedCommands`, or `hostFenced`: `perCommandFloorProblem`), so every answer states none and says
@@ -212,7 +254,7 @@ const isFolder = (path: string): boolean => { try { return lstatSync(path).isDir
 
 /** The engine's side of the runtime's per-command callback for one bot session (Linux today; on macOS no hook is
  *  installed until its gates, conditions 26 and 30). */
-export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig) {
+export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts) {
   const links = new Set<FormALink>();
   /** Each answer's own links, by the very answer object (the runtime's `sandboxForEnded` hands it back once its spawn
    *  is over: ended, refused, late, never spawned). Keyed by the engine's own object, never by anything the call says. */
@@ -233,6 +275,9 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
   /** Computers whose live folder's drop was told and not followed by a fresh mount yet. */
   const dropTold = new Set<string>();
   const writesOn = versionAtLeast(deps.runtime ?? REQUIRED_WINTER_AGENT_SDK, MOUNT_WRITES_RUNTIME_MIN);
+  // Why a command could not be given the session's network stage: said once per session (every command meets the same reason).
+  let said = false;
+  const networkSaid = (line: string): void => { if (!said) { said = true; deps.log?.(`[local-ports] ${line}`); } };
   const sandboxFor = async (call: CommandCall): Promise<CommandSandbox> => {
     const settings = withEntryHomes(sandboxedOnly(base()), deps.entryHomes?.() ?? []);
     // The computers this very call holds a write grant on (settled in its PreToolUse): only those points are re-opened.
@@ -300,7 +345,11 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     // `fdsOwned`: the runtime owns each stage's descriptors (the link's other end, the token pipe) from here and closes
     // them once, after the spawn or on any refusal; the engine keeps only its own end, so a launcher that dies closes
     // the link and the engine sees it.
-    const answer: CommandSandbox = { ...settings, ...(fs === undefined ? {} : { filesystem: fs }), launcher: { outer, bwrap: deps.linux.bwrap, fdsOwned: true } };
+    // The session's own launcher (a network stage and `joined`, when it has local ports) is NOT dropped by this answer: its stage comes first
+    // (a mount stage creates its own user namespace, which only works from inside the one the network stage joined, and a user namespace
+    // that is a sibling of the session's cannot be joined afterwards), with descriptors of its own for this command.
+    const net = networkStageFor(settings.launcher as CommandSandbox["launcher"], deps.linux.bwrap, deps.dupFd ?? dupDescriptor, network, networkSaid);
+    const answer: CommandSandbox = { ...settings, ...(fs === undefined ? {} : { filesystem: fs }), launcher: net === undefined ? { outer, bwrap: deps.linux.bwrap, fdsOwned: true } : { outer: [...net, ...outer], bwrap: deps.linux.bwrap, fdsOwned: true, networkNamespace: "joined" } };
     byAnswer.set(answer, mine);
     if (reopened.size > 0) reopenedBy.set(answer, reopened);
     return answer;
@@ -340,11 +389,11 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
  */
 export function commandSandboxHook(o: { os: Os; support: () => MountSupport; deps?: CommandSandboxDeps; runtime?: string }) {
   const runtime = o.runtime ?? REQUIRED_WINTER_AGENT_SDK;
-  return (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig): ReturnType<typeof commandSandboxFor> | undefined => {
+  return (session: { id: string; scratch: string }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts): ReturnType<typeof commandSandboxFor> | undefined => {
     if (!versionAtLeast(runtime, PER_COMMAND_RUNTIME_MIN)) return undefined;
     if (o.os === "macos" || o.deps === undefined || o.deps.linux === undefined) return undefined;
     const s = o.support();
     if (!("scope" in s) || s.scope !== "command") return undefined;
-    return commandSandboxFor({ ...o.deps, runtime }, session, base);
+    return commandSandboxFor({ ...o.deps, runtime }, session, base, network);
   };
 }
