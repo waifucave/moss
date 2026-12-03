@@ -13,11 +13,11 @@ name: runtime-candidate
 #
 # Publishes nothing, pushes nothing; the only credential is this workflow's read-only token, given to the install steps.
 # A workflow file is dispatched by name only from the default branch. Until this one is there, a push that changes the file
-# `.github/runtime-candidate-ref` (one line: the runtime repository's ref or SHA) on this branch runs it, and the run's
+# `.github/runtime-candidate-ref` (one line: the runtime repository's ref or SHA) on a branch named `lane/runtime-candidate-…` runs it, and the run's
 # candidate is that line. With the file on the default branch it is dispatched with the `ref` input, which wins.
 on:
   push:
-    branches: [lane/pin-runtime-0105]
+    branches: ["lane/runtime-candidate-**"]
     paths: [".github/runtime-candidate-ref"]
   workflow_dispatch:
     inputs:
