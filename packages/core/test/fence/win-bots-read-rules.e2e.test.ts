@@ -306,6 +306,7 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     leaked = (await readMade("later command, jn1\\secret.txt", join(proj, "jn1", "secret.txt"))) || leaked;
     // A held file that already has a second name (made by the person, or by a command before the rule): the deny can't be put on a file with two names, so the command is
     // refused, never run with the file readable.
+    shared = sharedOf("Read(**/.env)");
     linkSync(held, join(proj, "hl9.txt"));
     const withLink = await cat(bot, held);
     say("a held file with a second name: the bot's next command", seen(withLink) ? "READ (a hole)" : "not run or refused", flat(withLink));
