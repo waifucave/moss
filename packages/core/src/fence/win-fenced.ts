@@ -76,7 +76,7 @@ import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
 import { canChangePermissions, childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, stampableStoreSecrets, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
-import { denyListOfSharedRules, expandDriveless, foldersAboveHeld, linkAbove, MAX_PROTECTED_FOLDERS } from "./win-read-rules";
+import { denyListOfSharedRules, expandDriveless, foldersAboveHeld, hardlinkedFile, hardlinkRefusalText, linkAbove, MAX_PROTECTED_FOLDERS } from "./win-read-rules";
 import type { PersonReadRules as SharedReadRules } from "./person-reads";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
@@ -2282,7 +2282,16 @@ export function winFencedSpawner(o: {
           }
           if (denyRead.length > 0 || denyWrite.length > 0 || personAbove.length > 0) {
             const st = await stampNow(denyRead, denyWrite, personAbove);
-            if (st.code !== 0) return refuse(`the command's held places couldn't be stamped (srt-win acl stamp exited ${st.code}: ${(st.stderr || st.stdout).trim().slice(0, 300)})`);
+            if (st.code !== 0) {
+              const said = (st.stderr || st.stdout).trim();
+              // A held file with a second name: said in plain words, naming the file once (the srt-win line stays in the engine log).
+              const linked = hardlinkedFile(said);
+              if (linked !== null) {
+                console.error(`[win-fence] ${said.slice(0, 600)}`);
+                return refuse(hardlinkRefusalText(linked, personHeld.some((x) => fold(x) === fold(linked))));
+              }
+              return refuse(`the command's held places couldn't be stamped (srt-win acl stamp exited ${st.code}: ${said.slice(0, 300)})`);
+            }
           }
           mark("stamp");
           // Rule 7's snapshot: the git places under the roots as they are now.

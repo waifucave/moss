@@ -201,3 +201,15 @@ export function personReadRulesNotice(r: PersonReadRules, told: Set<string>): { 
   if (r.unmapped.length > 0) parts.push(`Not held in the shell: ${r.unmapped.slice(0, 5).map((u) => `${u.rule} (${reason[u.why]})`).join("; ")}${r.unmapped.length > 5 ? ` and ${r.unmapped.length - 5} more` : ""}. The file tools still follow them.`);
   return { kind: "read-rules-shell", text: parts.join(" ") };
 }
+
+/** The file srt-win refused to hold back because it has a second name (a hard link): "deny refused: '<path>' has N hardlink(s); ..." in a stamp's output, else null. */
+export function hardlinkedFile(output: string): string | null {
+  const m = /deny refused: '([^']+)' has (\d+) hardlink/.exec(output);
+  return m === null ? null : m[1]!.replace(/^\\\\\?\\/, "");
+}
+
+/** What the person is told when a command isn't run because a file it could reach is held back and has a second name: the file, why it is held, what MOSS can't do yet,
+ *  what helps. (A rule on the file's folder would hold it only on the way through that folder, so it is not offered.) */
+export function hardlinkRefusalText(file: string, heldByTheirRules: boolean): string {
+  return `${file} is ${heldByTheirRules ? "held back by your Read rules" : "a file MOSS holds back from commands"}, but it has a second name (a hard link, which some tools make: pnpm, Bun's installer, backup tools), and MOSS on Windows can't yet hold a file back under two names, so commands that could reach it are not run. Remove the other name, or work in a folder that does not contain it`;
+}

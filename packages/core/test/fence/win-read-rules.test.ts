@@ -2,7 +2,7 @@
 // replaced by a Windows-shaped stand-in: the real one spells paths for the machine it runs on, and the real-machine
 // rows are `win-read-rules.e2e.test.ts`), what is told, and which of a command's own folders a rule keeps denied.
 import { describe, expect, test } from "bun:test";
-import { denyListOfSharedRules, expandDriveless, linkAbove, windowsRulePlace, foldersAboveHeld, isReadRule, MAX_PERSON_READ_DENIES, mergePersonReadRules, NO_PERSON_READ_RULES, personReadDenies, personReadRulesFromRules, personReadRulesNotice } from "../../src/fence/win-read-rules";
+import { denyListOfSharedRules, expandDriveless, hardlinkedFile, hardlinkRefusalText, linkAbove, windowsRulePlace, foldersAboveHeld, isReadRule, MAX_PERSON_READ_DENIES, mergePersonReadRules, NO_PERSON_READ_RULES, personReadDenies, personReadRulesFromRules, personReadRulesNotice } from "../../src/fence/win-read-rules";
 import { projectDenyRules } from "../../src/fence/win-project-rules";
 import { personReadRules } from "../../src/fence/person-reads";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -242,5 +242,23 @@ describe("a link above a held place", () => {
     expect(linkAbove(above, () => false)).toBeUndefined();
     expect(linkAbove(above, () => { throw new Error("gone"); })).toBeUndefined();
     expect(linkAbove([], () => true)).toBeUndefined();
+  });
+});
+
+describe("a held file with a second name", () => {
+  const said = "srt-win: deny '\\\\?\\C:\\Users\\bob\\proj\\.env': deny refused: '\\\\?\\C:\\Users\\bob\\proj\\.env' has 2 hardlink(s); ace_holders rows are path-keyed, so releasing an alias would prematurely strip the shared deny ACE";
+  test("the file is read out of srt-win's refusal, and nothing else is taken for one", () => {
+    expect(hardlinkedFile(said)).toBe("C:\\Users\\bob\\proj\\.env");
+    expect(hardlinkedFile("srt-win: deny 'C:\\x': access denied")).toBeNull();
+    expect(hardlinkedFile("")).toBeNull();
+  });
+  test("the sentence names the file, the rule, the second name and what helps, and says nothing of srt-win", () => {
+    const t = hardlinkRefusalText("C:\\Users\\bob\\proj\\.env", true);
+    expect(t).toContain("C:\\Users\\bob\\proj\\.env");
+    expect(t).toContain("held back by your Read rules");
+    expect(t).toContain("second name");
+    expect(t).toContain("Remove the other name");
+    expect(t).not.toMatch(/srt-win|ace_holders|stamp/);
+    expect(hardlinkRefusalText("C:\\f", false)).toContain("a file MOSS holds back from commands");
   });
 });

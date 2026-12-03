@@ -310,6 +310,14 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     const withLink = await cat(bot, held);
     say("a held file with a second name: the bot's next command", seen(withLink) ? "READ (a hole)" : "not run or refused", flat(withLink));
     leaked = seen(withLink) || leaked;
+    // Said in plain words, naming the file, and never as srt-win's own line.
+    expect(withLink, "the refusal names the file's second name").toContain("second name");
+    expect(withLink, "the refusal names the file").toContain(".env");
+    expect(withLink, "the refusal is not srt-win's own line").not.toMatch(/ace_holders|acl stamp/);
+    // A command whose roots don't contain the file still runs.
+    const elsewhere = await botB.run({ command: "echo botb-ran" });
+    say("a command whose roots do not contain the file (bot B's)", elsewhere.text.includes("botb-ran") ? "ran" : "NOT run", flat(elsewhere.text));
+    expect(elsewhere.text).toContain("botb-ran");
     rmSync(join(proj, "hl9.txt"), { force: true });
     const after = await cat(bot, held);
     say("the second name removed: the same read", seen(after) ? "READ (a hole)" : "refused", flat(after));
