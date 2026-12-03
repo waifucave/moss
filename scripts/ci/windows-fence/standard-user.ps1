@@ -161,7 +161,10 @@ $e2eRowsB = @(
   "echo win-path=%ERRORLEVEL%",
   # Lane PW2: the person's Read deny rules in a coding session's Bash (its own marker, never `exit=`).
   "`"$bun`" test --timeout 1800000 test/fence/win-read-rules.e2e.test.ts",
-  "echo read-rules=%ERRORLEVEL%"
+  "echo read-rules=%ERRORLEVEL%",
+  # Lane PW3: a bot's file tools at a path that goes through a junction in its scratch, measured (its own marker, never `exit=`).
+  "`"$bun`" test --timeout 1800000 test/fence/win-tool-junction.e2e.test.ts",
+  "echo tool-junction=%ERRORLEVEL%"
 )
 $e2eSuite = @(
   "`"$bun`" test --timeout 900000 test/fence/win-fenced.e2e.test.ts",
@@ -252,6 +255,7 @@ if ($Pass -ne "interactive") {
   }
   if ($Part -in @("all", "rows-b")) {
     if ($text -notmatch "read-rules=0") { throw "the person's Read deny rules failed in a coding session's Bash as the standard user in Session 0 (win-read-rules.e2e.test.ts)" }
+    if ($text -notmatch "tool-junction=0") { throw "the file tools through a junction rows failed as the standard user in Session 0 (win-tool-junction.e2e.test.ts)" }
     if ($text -notmatch "win-path=0") { throw "the PATH and write-root rows failed as the standard user in Session 0 (win-path.e2e.test.ts)" }
   }
   Write-Output "the fenced suite passed as the standard user in Session 0 (part: $Part)"

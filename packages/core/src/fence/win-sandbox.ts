@@ -1330,7 +1330,7 @@ export function winCallerRules(o: {
     if (open) {
       protect.add(p);
       // `_` is no bot's: the sessions without a bot (MOSS Code, chat, dispatch) keep their folders there (`_\\<session id>`), each written only by its own session. It is
-      // never a write root of a bot's command; the home's reads (granted above) are unchanged.
+      // never a write root of a bot's command: the boundary is "no write root" (the deny stamped on the folder is a second line, not the first); the home's reads (granted above) are unchanged.
       if (fold(name) === "_") { denyWrite.push(p); continue; }
       if (ownScratch === null || fold(p) !== fold(ownScratch)) grantWrite.push(p);
       continue;

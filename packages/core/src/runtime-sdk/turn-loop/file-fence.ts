@@ -149,7 +149,13 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
       const botless = botlessScratchWriteRefusal(name, raw, path, fence, cwd);
       if (botless !== undefined) return botless;
     }
-    const verdict = fence.check({ op: tool.op, path });
+    let verdict = fence.check({ op: tool.op, path });
+    // On Windows the path is judged where it really is too: a junction or a directory link the session's own folder holds leads out of it, and the tool opens what the link points at.
+    // `realPathOf` is the final path of what exists (the disk's own spelling, links followed in order) and the rest as written, so a file not made yet is judged by its folder.
+    if (verdict.allowed && (fence.os ?? hostOs()) === "windows") {
+      const real = realPathOf(path, cwd);
+      if (real !== path) { const there = fence.check({ op: tool.op, path: real }); if (!there.allowed) verdict = there; }
+    }
     if (verdict.allowed && tool.op === "read" && botReadDenied(fence.home, path, cwd)) return `${name} was not run: ${raw} holds secrets or keys, which bots never read.`;
     const cls = secrets === undefined ? undefined : secretPlaceOf(raw, secrets, places);
     if (cls !== undefined) return secretReadRefusal(name, raw, cls);
@@ -170,7 +176,9 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
  *  only in its own command's namespace, so there is nothing live for a file tool to reach. */
 export function otherScratchHomeRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string, search: boolean): string | undefined {
   const os = fence.os ?? hostOs();
-  if (os === "windows") return undefined; // Windows' boundary is the volume's DACL
+  // On Windows a file tool runs in the engine as the person, so no pool account's ACL stands in front of it: its writes are judged here. Its reads stay open, as they
+  // are for a bot's other reads there (the person's read rules and the home's secret files still refuse theirs).
+  if (os === "windows" && FILE_TOOLS[name]?.op !== "write") return undefined;
   const key = (p: string) => pathKey(p, os);
   const written = join(fence.home, "scratch");
   // The scratch folder and the session's own, each as written and as it resolves (a temp folder behind a link).
@@ -199,10 +207,9 @@ export function otherScratchHomeRefusal(name: string, raw: string, path: string,
 
 /** A write through a file tool into `scratch/_/…` (a session without a bot's scratch folder: MOSS Code's sockets and working files) that is
  *  not the session's own: refused with a plain sentence. Only that session writes there; reads are not touched. Judged as written and as it
- *  resolves (a link in the session's own folder pointing there counts as there). Windows' boundary is the volume's DACL. */
+ *  resolves (a link or junction in the session's own folder pointing there counts as there; on Windows by the final path of what exists). */
 export function botlessScratchWriteRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string): string | undefined {
   const os = fence.os ?? hostOs();
-  if (os === "windows") return undefined;
   const key = (p: string) => pathKey(p, os);
   const roots = [...new Set([key(join(fence.home, "scratch", "_")), key(realPathOf(join(fence.home, "scratch", "_"), ownScratch))])];
   const owns = [key(ownScratch), key(realPathOf(ownScratch, ownScratch))];
@@ -223,16 +230,25 @@ export function botlessScratchWriteRefusal(name: string, raw: string, path: stri
  *  never refused. Judged as written and as it resolves. */
 export function newScratchEntryRefusal(name: string, raw: string, path: string, fence: FileFence, ownScratch: string): string | undefined {
   const os = fence.os ?? hostOs();
-  if (os === "windows") return undefined;
-  const root = join(fence.home, "scratch");
-  const owns = [ownScratch, realPathOf(ownScratch, ownScratch)];
+  // On Windows the names are compared by `pathKey` (drive-letter case, `\\?\`, trailing dots and spaces, either separator); the entry is then looked up by the folded names, which the disk reads
+  // case-blind. Elsewhere a path is compared as it is.
+  const win = os === "windows";
+  const key = (p: string) => (win ? pathKey(p, os) : p);
+  const sep = "/";
+  const written = join(fence.home, "scratch");
+  const roots = [...new Set([written, realPathOf(written, ownScratch)])];
+  const owns = [...new Set([key(ownScratch), key(realPathOf(ownScratch, ownScratch))])];
   const there = (p: string) => { try { lstatSync(p); return true; } catch { return false; } };
   for (const p of new Set([path, realPathOf(path, ownScratch)])) {
-    if (!p.startsWith(`${root}/`)) continue;
-    if (owns.some((o) => p === o || p.startsWith(`${o}/`))) continue;
-    const s = p.slice(root.length + 1).split("/");
-    const entry = s[0] === "_" ? (s.length >= 2 ? join(root, "_", s[1]!) : undefined) : join(root, s[0]!);
-    if (entry !== undefined && !there(entry)) return `${name} was not run: ${raw} would make a new folder in scratch/. Only MOSS makes those (a bot's, or a session's); write inside one that is there.`;
+    const kp = key(p);
+    for (const root of roots) {
+      const kr = key(root);
+      if (!kp.startsWith(`${kr}${sep}`)) continue;
+      if (owns.some((o) => kp === o || kp.startsWith(`${o}${sep}`))) continue;
+      const s = kp.slice(kr.length + 1).split(sep);
+      const entry = s[0] === "_" ? (s.length >= 2 ? join(root, "_", s[1]!) : undefined) : join(root, s[0]!);
+      if (entry !== undefined && !there(entry)) return `${name} was not run: ${raw} would make a new folder in scratch/. Only MOSS makes those (a bot's, or a session's); write inside one that is there.`;
+    }
   }
   return undefined;
 }
