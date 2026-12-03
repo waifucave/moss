@@ -232,9 +232,11 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
       const mv = await bot.run({ command: `mv '${fwd(link)}' '${fwd(join(proj, "shared2"))}'; echo "mv-rc=$?"` });
       const moved = existsSync(join(proj, "shared2"));
       say("the bot renames the junction (nothing to guard)", moved ? "renamed" : "refused", flat(mv.text));
-      const next = await coding.run({ command: `cat '${fwd(join(proj, "shared2", "creds.json"))}' 2>&1; cat '${fwd(join(ext, "creds.json"))}' 2>&1; echo end` });
-      say("the coding session (another account) reads the file through the new name and by its real path", !next.text.includes("dummy-bk9"), flat(next.text));
-      expect(next.text).not.toContain("dummy-bk9");
+      // The rule is the shared source's, so the callers it binds are the bots (a coding session has its own list, which this row does not give a rule for).
+      const next = await botB.run({ command: `cat '${fwd(join(proj, "shared2", "creds.json"))}' 2>&1; cat '${fwd(join(ext, "creds.json"))}' 2>&1; echo end` });
+      const kid = await child.run({ command: `cat '${fwd(join(proj, "shared2", "creds.json"))}' 2>&1; echo end` });
+      say("another bot's account and the child agent's read the file through the new name (the second also by its real path)", !(next.text + kid.text).includes("dummy-bk9"), flat(next.text) + " | " + flat(kid.text));
+      expect(next.text + kid.text).not.toContain("dummy-bk9");
     } finally {
       shared = undefined;
       for (const l of [join(proj, "shared2"), join(proj, "shared")]) { try { rmSync(l, { recursive: true, force: true }); } catch { /* removed with the folders */ } }
