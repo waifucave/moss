@@ -210,6 +210,29 @@ export function droppedRootsNote(response: unknown): unknown {
   return { ...r, stderr: `${String(r.stderr ?? "").replace(/\n+$/, "")}\n${note}` };
 }
 
+/** The write roots the runtime left out of one command's sandbox and ran the command anyway (agent runtime 0.0.106's
+ *  `RunCommandResult.writeRootsLeftOut`, in Bash's note: `[sandbox: left out of this command's writable folders (read-only
+ *  to it): <path> (<why>), ...]`). The host gets only the tool's text, so the note is what is read. */
+const RUNTIME_LEFT_OUT = /\[sandbox: left out of this command's writable folders \(read-only to it\): ([^\n]+)\]/;
+const LEFT_OUT_REASONS: Record<string, "missing" | "appeared" | "not-a-folder"> = {
+  "not there, and it could not be made": "missing",
+  "it appeared from elsewhere while the sandbox was drawn": "appeared",
+  "not a folder": "not-a-folder",
+};
+
+/** The roots a Bash result says were left out of its command's sandbox, with the runtime's reason; none when it says nothing. */
+export function writeRootsLeftOut(response: unknown): { path: string; reason: "missing" | "appeared" | "not-a-folder" }[] {
+  const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? [(response as Record<string, unknown>).stdout, (response as Record<string, unknown>).stderr].map((x) => (typeof x === "string" ? x : "")).join("\n") : "";
+  const m = RUNTIME_LEFT_OUT.exec(text);
+  if (m === null) return [];
+  const out: { path: string; reason: "missing" | "appeared" | "not-a-folder" }[] = [];
+  for (const item of m[1]!.matchAll(/(.+?) \((not there, and it could not be made|it appeared from elsewhere while the sandbox was drawn|not a folder)\)(?:, |$)/g)) {
+    out.push({ path: item[1]!.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 300), reason: LEFT_OUT_REASONS[item[2]!]! });
+    if (out.length === 20) break;
+  }
+  return out;
+}
+
 export function treeResultText(tool: string, output: unknown): string {
   if (typeof output === "string") return output;
   if (output === null || typeof output !== "object") return String(output ?? "");
@@ -1465,6 +1488,11 @@ export class BotSessionDriver implements SessionDriver {
     const fenced = this.#fileFence === undefined || remote ? undefined : fenceSearchOutput(name, input.tool_response, this.#fileFence, this.#ctx.paths.scratch, input.tool_input, this.#personHidden());
     // Linux (0.0.90): the roots the runtime's own walk dropped this command, said in plain words too.
     const noted = remote || name !== "Bash" ? undefined : droppedRootsNote(fenced ?? input.tool_response);
+    // 0.0.106: a write root left out of the command's sandbox (the command still ran): one log line, the paths and the reasons.
+    if (!remote && name === "Bash") {
+      const leftOut = writeRootsLeftOut(input.tool_response);
+      if (leftOut.length > 0) this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots left out of its sandbox: ${leftOut.map((r) => `${r.path} (${r.reason})`).join(", ")}`);
+    }
     const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }, noted ?? fenced ?? response, signal);
     try { this.#d.observe?.toolResult?.(this.#ctx, name, response, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
