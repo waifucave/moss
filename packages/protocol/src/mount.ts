@@ -93,6 +93,12 @@
 //     so the hook installs nothing on them) and (ii) the launcher pair (`moss-mount` beside the engine, root's alone,
 //     whose `--bwrap-paths` lists the bubblewrap the runtime itself picks). macOS stays off until condition 26's
 //     runtime form (0.0.102) and the per-command write path (condition 25), and condition 30.
+//   * BEFORE THE macOS AND WINDOWS SWITCHES: the engine makes and checks the scratch folder's `home/` and the point by HANDLE on Linux alone
+//     (`mount/scratch-entry.ts`, `MountManager.#pointByHandle`: each folder opened with `O_DIRECTORY|O_NOFOLLOW`, the next made and
+//     opened through that handle's `/proc/self/fd/<fd>/<name>`, the point's path read back from its handle). Elsewhere the walk is by
+//     path (a folder can be made where a swapped link leads, and the engine never removes what it made on a path a bot can steer), and
+//     the scratch folder's `home/` is not made at all. Each of those systems needs its own handle-relative form (`mkdirat` through the
+//     FFI the engine already uses, or its helper) BEFORE its switch is turned on.
 //   * Condition 30 (a named macOS gate beside 26): an open-access bot writes inside `scratch/_` (a write root), so it
 //     could MOVE a botless session's scratch folder made after its draw (only the pattern `scratch/_/*/home` covers it,
 //     whose ancestor fence is `scratch/_` alone) into its own scratch, its `home/` with it. One there at the draw can't

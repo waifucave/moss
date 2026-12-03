@@ -32,7 +32,7 @@
 // own files makes the place unavailable, with the folder to move or empty named. The engine never deletes, empties or
 // moves anything there. What the kernel then mounts on is the helper's (lane FS: no link followed at the last
 // component, and `verify` below reads back where it landed before the place counts as live).
-import { lstatSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { pathKey } from "../fence/fold";
@@ -126,6 +126,8 @@ export interface MountManagerOptions {
    *  `mount.mounted` on the link instead: the engine can't see into the command's namespace.) */
   verify?: (point: string, handle: MountHandle) => boolean;
   fs?: PointFs;
+  /** Tests (Linux): runs after `home` is opened and before the point is made in it (a swap of `home` in that window). */
+  afterHomeOpened?: () => void;
   /** The person's uid (POSIX), which `home` and the point must be owned by; undefined on Windows. */
   uid?: number;
   log?: (line: string) => void;
@@ -612,7 +614,67 @@ export class MountManager implements SessionMounts {
   /** `<scratch>/home/<computer>` made, or why it can't be. Never through a link, never over the bot's files. `make`:
    *  every part made where missing and checked, the point empty; `recheck`: the same, the point's contents not looked
    *  at; `above`: the point itself never touched (it is a live mount), only the folders above it. */
+  /** LINUX, with the real file system: the same walk as `#point`, but every folder is OPENED without following a link (`O_DIRECTORY|O_NOFOLLOW`)
+   *  and each next one is looked at and made THROUGH the handle of the one above (`/proc/self/fd/<fd>/<name>`: Node has no `mkdirat`), so a
+   *  link put in the way after an open is never followed and nothing is made at a place a bot steered the walk to. The identities are the
+   *  opened folders' own (`fstat`), and the point's path is read back from its handle (`/proc/self/fd/<fd>` names the folder opened). */
+  #pointByHandle(scratch: string, computer: string, mode: "make" | "recheck" | "above"): { point: string; expect?: string } | { why: string } {
+    const fds: number[] = [];
+    const open = (path: string): number => { const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW); fds.push(fd); return fd; };
+    const ids = (...stats: { dev: bigint; ino: bigint }[]) => stats.map((s) => `${s.dev}:${s.ino}`).join(",");
+    try {
+      let base: string;
+      try {
+        const st = lstatSync(scratch);
+        if (st.isSymbolicLink() || !st.isDirectory()) return { why: "the scratch folder isn't a plain folder" };
+        base = realpathSync.native(scratch);
+      } catch { return { why: "the scratch folder isn't there" }; }
+      const homeReal = join(base, "home"), pointReal = join(homeReal, computer);
+      if (!validWalkStop(pointReal)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the computer, or the folder it sits in, and the live folder comes back` };
+      const mine = this.#o.uid;
+      /** One folder below a handle: looked at and, if missing, made, through that handle; then opened and read back. */
+      const below = (under: number, name: string, shown: string): { fd: number } | { why: string } => {
+        const at = `/proc/self/fd/${under}/${name}`;
+        let st: ReturnType<typeof lstatSync> | undefined;
+        try { st = lstatSync(at); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") return { why: `${shown} can't be read` }; }
+        if (st === undefined) {
+          try { mkdirSync(at, { mode: 0o700 }); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") return { why: `${shown} couldn't be made` }; }
+          try { st = lstatSync(at); } catch { return { why: `${shown} couldn't be made` }; }
+        }
+        if (st.isSymbolicLink()) return { why: `${shown} is a link; remove it and the live folder comes back` };
+        if (!st.isDirectory()) return { why: `${shown} isn't a folder; move it away and the live folder comes back` };
+        if (mine !== undefined && st.uid !== mine) return { why: `${shown} isn't the person's own folder` };
+        try { return { fd: open(at) }; } catch { return { why: `${shown} can't be read` }; }
+      };
+      let scratchFd: number;
+      try { scratchFd = open(base); } catch { return { why: "the scratch folder isn't there" }; }
+      const scratchSt = fstatSync(scratchFd, { bigint: true });
+      const homeFd = below(scratchFd, "home", "home/ in your scratch folder");
+      if ("why" in homeFd) return homeFd;
+      const homeSt = fstatSync(homeFd.fd, { bigint: true });
+      if (mode === "above") return { point: pointReal, expect: ids(scratchSt, homeSt) };
+      this.#o.afterHomeOpened?.();
+      const shown = `home/${computer} in your scratch folder`;
+      const pointFd = below(homeFd.fd, computer, shown);
+      if ("why" in pointFd) return pointFd;
+      const pointSt = fstatSync(pointFd.fd, { bigint: true });
+      // The folder opened is where the walk meant it to be (a swap of an upper folder in between leaves it elsewhere): the kernel names it.
+      let where = "";
+      try { where = readlinkSync(`/proc/self/fd/${pointFd.fd}`); } catch { return { why: `${shown} can't be read` }; }
+      if (where !== pointReal) return { why: `${shown} isn't where it was made (the folders above it changed while it was looked at); the live folder comes back at the next command` };
+      if (mode === "make") {
+        let names: string[];
+        try { names = readdirSync(`/proc/self/fd/${pointFd.fd}`); } catch { return { why: `${shown} can't be read` }; }
+        if (names.length > 0) return { why: `${shown} holds files of yours from before, read-only to you now (no command or file tool of yours can change, move or remove them there); copy what you need out of it, then ask the person to move or empty that folder, and the live folder comes back. If you didn't put them there, another bot made this scratch folder before MOSS did (only MOSS makes them; one a bot made is in no record and is never mounted into until a person clears it).` };
+      }
+      return { point: pointReal, expect: ids(scratchSt, homeSt, pointSt) };
+    } finally {
+      for (const fd of fds) { try { closeSync(fd); } catch { /* already closed */ } }
+    }
+  }
+
   #point(scratch: string, computer: string, mode: "make" | "recheck" | "above" = "make"): { point: string; expect?: string } | { why: string } {
+    if (this.#fs === REAL_FS && process.platform === "linux" && this.#o.os === "linux") return this.#pointByHandle(scratch, computer, mode);
     const fs = this.#fs;
     let base: string;
     try {

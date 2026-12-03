@@ -597,3 +597,33 @@ describe("the mount manager: an entry swapped for a link", () => {
   });
 });
 
+describe("the mount manager: the point is walked through handles (Linux)", () => {
+  test.if(process.platform === "linux")("home/ swapped for a link after it was opened: the point is made in the folder that was opened, nothing is made where the link leads, and the point is refused", async () => {
+    const scratch = scratchDir();
+    const elsewhere = scratchDir();
+    mkdirSync(join(scratch, "home"));
+    let swapped = 0;
+    const m = new MountManager({
+      os: "linux", live: new LiveMounts(), support: () => ({ scope: "command" }), others: () => [{ name: "Studio", online: true }], profileGuard: () => true,
+      uid: process.getuid!(),
+      afterHomeOpened: () => { swapped++; renameSync(join(scratch, "home"), join(scratch, "home.moved")); symlinkSync(elsewhere, join(scratch, "home")); },
+    });
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    console.log(`mount-manager handle walk: swapped ${swapped}x; in the opened home ${JSON.stringify(readdirSync(join(scratch, "home.moved")))}; at the link's target ${JSON.stringify(readdirSync(elsewhere))}; told ${JSON.stringify(m.notes("s1"))}`);
+    expect(swapped).toBe(1);
+    expect(readdirSync(elsewhere)).toEqual([]);
+    expect(m.notes("s1").join("\n")).toContain("isn't where it was made");
+  });
+  test.if(process.platform === "linux")("an ordinary walk: the point is made 0700 through the handles and its identities are the opened folders' own", async () => {
+    const scratch = scratchDir();
+    const m = new MountManager({ os: "linux", live: new LiveMounts(), support: () => ({ scope: "command" }), others: () => [{ name: "Studio", online: true }], profileGuard: () => true, uid: process.getuid!() });
+    m.attach("s1", scratch);
+    const [p] = await m.prepare("s1");
+    expect(p!.point).toBe(join(scratch, "home", "Studio"));
+    expect(p!.expect!.split(",").length).toBe(3);
+    expect(statSync(join(scratch, "home", "Studio")).mode & 0o777).toBe(0o700);
+    expect(p!.expect).toBe([scratch, join(scratch, "home"), p!.point].map((x) => { const st = statSync(x, { bigint: true }); return `${st.dev}:${st.ino}`; }).join(","));
+  });
+});
+
