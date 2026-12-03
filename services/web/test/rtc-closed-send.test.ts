@@ -58,6 +58,49 @@ describe("a send on a channel that closed under it", () => {
     stream.finish(new LinkError("offline", "the stream's channel closed")); // what the channel's close does (openStream's onclose)
     const err = await Promise.race([pending, Bun.sleep(1_000).then(() => "still waiting")]);
     expect(err).toBeInstanceOf(LinkError);
+    expect((err as LinkError).code).toBe("offline"); // the error the close carried: callers that branch on `offline` (the lease, the bot relay) see it
+  });
+
+  test("a woken write fails with what ended the stream: closed for an end from either side, cancelled for an abort, offline for a closed channel; a write after the end fails the same way", async () => {
+    const codes: string[] = [];
+    for (const end of [(s: RtcStream) => s.end(), (s: RtcStream) => s.receive("end"), (s: RtcStream) => s.receive(JSON.stringify({ abort: "no" })), (s: RtcStream) => s.finish(new LinkError("offline", "closed"))]) {
+      const ch = channel("s:1", () => {});
+      ch.bufferedAmount = 2 * 1024 * 1024;
+      const stream = new RtcStream("1", "file", "files", ch);
+      const pending = stream.write(new Uint8Array(10)).catch((e: unknown) => e);
+      await Bun.sleep(10);
+      end(stream);
+      const err = (await Promise.race([pending, Bun.sleep(1_000).then(() => "still waiting")])) as LinkError;
+      const later = (await stream.write(new Uint8Array(1)).catch((e: unknown) => e)) as LinkError;
+      codes.push(`${err.code}/${later.code}`);
+    }
+    expect(codes).toEqual(["closed/closed", "closed/closed", "cancelled/cancelled", "offline/offline"]);
+  });
+
+  test("two writes queued on one stream are both woken by the stream's end and by the buffer draining; neither waits for ever", async () => {
+    const closing = channel("s:1", () => {});
+    closing.bufferedAmount = 2 * 1024 * 1024;
+    const a = new RtcStream("1", "file", "files", closing);
+    const p1 = a.write(new Uint8Array(10)).catch((e: unknown) => e);
+    const p2 = a.write(new Uint8Array(10)).catch((e: unknown) => e);
+    await Bun.sleep(10);
+    a.finish(new LinkError("offline", "the stream's channel closed"));
+    const both = await Promise.race([Promise.all([p1, p2]), Bun.sleep(1_000).then(() => "still waiting")]);
+    expect(both).not.toBe("still waiting");
+    expect((both as LinkError[]).map((e) => e.code)).toEqual(["offline", "offline"]);
+    // and a drain: both go on and send
+    let sent = 0;
+    const draining = channel("s:2", () => { sent++; });
+    draining.bufferedAmount = 2 * 1024 * 1024;
+    const b = new RtcStream("2", "file", "files", draining);
+    const w1 = b.write(new Uint8Array(10));
+    const w2 = b.write(new Uint8Array(10));
+    await Bun.sleep(10);
+    draining.bufferedAmount = 0;
+    draining.onbufferedamountlow!({});
+    const done = await Promise.race([Promise.all([w1, w2]).then(() => "both done"), Bun.sleep(1_000).then(() => "still waiting")]);
+    expect(done).toBe("both done");
+    expect(sent).toBe(2);
   });
 
   test("a write issued before the channel's open event waits for it, then sends in order (the late open the page's peers can have)", async () => {
