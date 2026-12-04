@@ -2334,10 +2334,12 @@ jobs:
   # The same unit against the PACKAGED engine (the owner's definition of done, as Mac and Linux have it): the test-marked
   # core and its helpers laid out as MOSS Code's Windows installer lays them out (scripts/ci/stage-packaged-windows.ts),
   # two such engines on throwaway homes, paired; the rows of mount-step.ts PACKAGED_COMPUTERS_STEPS. Gates nothing.
+  # It runs when the source unit above does (asked for by name, or in a full manual run that takes the computers unit), so a
+  # release's full run carries it.
   computers-windows-packaged:
     name: computers unit · windows (packaged)
     needs: changes
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'computers-windows'
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'computers-windows' || (github.event.inputs.only == 'all' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:

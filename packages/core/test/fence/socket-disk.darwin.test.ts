@@ -154,7 +154,10 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     for (const d of ["mount", "sockets", "disks"]) mkdirSync(join(twin, d), { recursive: true });
     writeFileSync(join(twin, "image"), "img");
     const plain = (script: string, ...args: string[]): number => Bun.spawnSync(["/bin/sh", "-c", script, "sh", ...args], { stdout: "ignore", stderr: "ignore" }).exitCode ?? -1;
-    const decoys = await Promise.all(["dd1", "dd2", "dd3", "dd4", "dd5"].map(async (b) => { const d = await disks.ensure(b); if (!d.ok) throw new Error(d.reason); return d.root; }));
+    // The five disks the unsandboxed twins act on are attached one after another: five attaches at once took a loaded hosted runner past the budget (11 s an attach, the disk table then silent for its
+    // 5 s), which failed this row and, with the disks it left attached, the crash row after it.
+    const decoys: string[] = [];
+    for (const b of ["dd1", "dd2", "dd3", "dd4", "dd5"]) { const d = await disks.ensure(b); if (!d.ok) throw new Error(d.reason); decoys.push(d.root); }
     const control: Record<string, number> = {
       "detach": plain(steps[0]!.script, decoys[0]!),
       "detach-force": plain(steps[1]!.script, decoys[1]!),
@@ -191,6 +194,17 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
   // MEASUREMENT (what the profile does on the mount point's PATH once the disk is detached): a sandboxed process that received the root keeps running past the detach and then tries, from
   // inside the same sandbox, to move a socket of the person's in, connect to it, bind one of its own, and (when the path is gone) to make the folder again. One variant leaves the path as the plain
   // folder the detach leaves; the other removes the empty folder right after the detach. Each stage is printed (`SOCKETDISK across-detach ...`); the control stages run BEFORE the detach.
+  // The row's own detach, with the mount point left in place. A hosted runner's hdiutil answers "Resource busy" now and then (the kind `DiskError.transient` names); a short wait clears it, so it is
+  // tried a few times before the row is failed for it.
+  const detachPlain = async (mp: string): Promise<void> => {
+    for (let n = 1; ; n++) {
+      try { await ops.detach(mp, true); return; } catch (err) {
+        if (!(err instanceof DiskError) || !err.transient || n >= 5) throw err;
+        console.log(`SOCKETDISK across-detach: the row's own detach was answered "${err.message.slice(0, 120)}" (try ${n}); trying again`);
+        await Bun.sleep(1500);
+      }
+    }
+  };
   const acrossDetach = async (bot: string, afterDetach: "plain folder" | "the engine's own detach"): Promise<Record<string, string>> => {
     const r = await disks.ensure(bot);
     if (!r.ok) throw new Error(r.reason);
@@ -220,7 +234,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     try {
       for (let i = 0; read()["control-done"] === undefined && i < 150; i++) await Bun.sleep(200);
       expect(read()["control-done"], "the process ran its control stages").toBe("1");
-      if (afterDetach === "plain folder") await ops.detach(mp, true);
+      if (afterDetach === "plain folder") await detachPlain(mp);
       else expect(await disks.remove(bot), "the engine's own detach took the disk and its folder away").toBe(true);
       console.log(`SOCKETDISK across-detach (${afterDetach}): after the detach the path is a volume: ${volumeRootByStat(mp)}; exists: ${existsSync(mp)}`);
       writeFileSync(join(sc, "go"), "1");
