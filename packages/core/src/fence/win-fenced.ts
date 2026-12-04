@@ -791,6 +791,8 @@ const grantedExcludes = new Map<string, string[]>();
 const profileLookedAt = new Map<string, number>();
 /** A profile read grant refused because something of this machine is running, being made in the background: the note commands answer meanwhile. */
 const profileHeld = new Map<string, { note: string; until: number }>();
+/** The other MOSS homes already said to be left out of the write roots (once each, per process). */
+const leftOutHomes = new Set<string>();
 /** Rule 8d: what is new in the grant's containers, by the same key (`newFolders`): the watch, and the one look (with
  *  its refresh) in flight, which every command starting meanwhile waits for. */
 const newFolderWatches = new Map<string, { watch: NewFolderWatch; flight: Promise<NewFoldersLook> | null; toldWaiting: Set<string>; granted: Map<string, string>; homes: Map<string, string> }>();
@@ -2171,6 +2173,21 @@ export function winFencedSpawner(o: {
           const st = await deps.exec([deps.launcher, "profile", "status"], { timeoutMs: 30_000 });
           return st.code === 0 ? parseProfileExclusions(st.stdout) : [];
         })() : [];
+        // Another MOSS home on this account (the other app's, or a second home of the person's, named anything and anywhere in the home): its `run`
+        // folder is excluded from the profile grant by name, so a write root that is that home, or holds it whole, is refused by srt-win for every command
+        // of this engine ("a write grant on X would be inherited by the excluded X\\run"). Such a folder is left out of the write roots (a root that holds
+        // one is written out by its entries): the command runs, and the engine's log says so once.
+        const otherHomes = (() => {
+          try {
+            const st = (deps.mossHomes ?? (() => registryStateWin(mossHomesRegistryDirWin())))();
+            return st.kind === "ok" ? st.homes.filter((h) => fold(h) !== fold(fence.mossHome)) : [];
+          } catch { return []; }
+        })();
+        for (const h of otherHomes) {
+          if (!drawn.writeRoots.some((x) => winUnder(h, x) || winUnder(x, h)) || leftOutHomes.has(fold(h))) continue;
+          leftOutHomes.add(fold(h));
+          console.error(`[win-fence] another MOSS home on this account (${h}) is left out of the command's write roots: srt-win refuses a write grant over the folder it excludes inside it`);
+        }
         // Lane PW: the person's machine and user environment (the command's PATH and tool homes, and the PATH folders
         // under the home that are never roots): one awaited read shared by this draw and the child (`personEnvNow`, the
         // Windows reviewer's should-fix 3), its time said with the command's phases.
@@ -2207,7 +2224,7 @@ export function winFencedSpawner(o: {
           homeFolders: () => ordinaryTopFolders(fence.home, { os: "windows", mossHome: fence.mossHome, pathFolders: judgedPath }),
           // What this fence asks srt-win to exclude, and what srt-win has in force (it keeps each one recorded once
           // granted, existing or not).
-          excluded: [...profileExcludeCandidates(fence), ...inForce] });
+          excluded: [...profileExcludeCandidates(fence), ...inForce, ...otherHomes] });
         // The person's Read deny rules (`win-read-rules.ts`) join the command's read denies: stamped for what exists now, watched while the
         // command runs for a literal place or a fixed-depth pattern's new match (a `**` pattern's later match is held from the next command,
         // `watchedReadDenies`), their folders above protected against a rename, and (below) never re-opened by a grant.

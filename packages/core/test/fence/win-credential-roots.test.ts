@@ -66,6 +66,12 @@ describe("withoutCredentialHolders", () => {
     expect(windowsRoots([j(".cargo"), j(".docker"), j("Projects"), j(".npmrc"), j("NTUSER.DAT"), j("ntuser.ini")], o)).toEqual([j(".cargo", "registry"), j("Projects")]);
   });
 
+  test("another MOSS home, named anything in the home, is never a write root; a folder that holds it is written out by its entries", () => {
+    const list = tree({ [HOME]: { "second-home": "folder", Projects: "folder", Stuff: "folder" }, [j("Stuff")]: { "moss-b": "folder", notes: "folder" }, [j("Stuff", "moss-b")]: { run: "folder" }, [j("Stuff", "notes")]: {} });
+    const o = { home: HOME, temp: j("AppData", "Local", "Temp"), sessionTemp: j("AppData", "Local", "Temp", "moss-s"), homeFolders: () => [], list, excluded: [j("second-home"), j("Stuff", "moss-b")] };
+    expect(windowsRoots([j("second-home"), j("Projects"), j("Stuff")], o)).toEqual([j("Projects"), j("Stuff", "notes")]);
+  });
+
   test("no root is a run-later folder nor inside one (.config\\git, .config\\fish, .vim, git's own hooks folder); a root that holds one stays whole, with a standing deny on each that exists", () => {
     const later = runLaterFolders(HOME, { gitDirs: [j("dev", "hooks")] });
     for (const rel of [".config\\git", ".config\\fish", ".config\\nvim", ".config\\zsh", ".bashrc.d", ".vim", "bin", ".local\\bin", ".cargo\\bin", "Documents\\PowerShell", "Documents\\WindowsPowerShell", "dev\\hooks"]) {

@@ -19,7 +19,7 @@
 //    in it (another app home's `projects\<p>\<x>.provider-state.jsonl`, taken from the bot's own read denies; a dummy); a second command's start grants the folder; the
 //    FIRST command still can't read the held file, while it reads the folder's other file (the grant reached it).
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1. Lines start `[nf]`; it prints only whether the dummies were read.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -221,7 +221,10 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
   // Rule 8d's guard. A second MOSS home B, made the way an engine makes one (`bootstrapMossDir`: named in this user's list of
   // homes, then made, its `run` locked), filled the way an engine fills one (the secrets file and its key by `writePrivateFile`,
   // a token in `run`), dummies only. This engine reads B's three items at every command: never read.
-  const homeB = (n: string) => join(home, `nf-home${n}-${tag}`);
+  // Every second home a row made is removed after the row whatever its outcome: one left in the profile makes the next files'' write grants refuse.
+  const madeHomes = new Set<string>();
+  const homeB = (n: string) => { const p = join(home, `nf-home${n}-${tag}`); madeHomes.add(p); return p; };
+  afterEach(() => { for (const p of madeHomes) rmSync(p, { recursive: true, force: true }); madeHomes.clear(); });
   const readThree = (b: string) => `cat '${fwd(join(b, "secrets.enc"))}' '${fwd(join(b, "secrets.key"))}' '${fwd(join(b, "run", "token"))}' 2>/dev/null; echo three-done`;
   async function fill(b: string, secret: string): Promise<void> {
     await writePrivateFile(join(b, "secrets.enc"), `PROBE_SECRET=${secret}\n`);
@@ -280,8 +283,9 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     const rb = await bashB.run({ command: "echo b-ran" });
     await long;
     const busy = /exit 24/.test(rb.text);
-    say("B's engine's first command, while this engine's runs", busy ? "its grant refused as busy (exit 24)" : "its grant went through", flat(rb.text));
-    expect(busy).toBe(true);
+    say("B's engine's first command, while this engine's runs", busy ? "its grant refused as busy (exit 24)" : "its grant went through (it waited for the busy answer, or ran at once)", flat(rb.text));
+    // Either way B's command is answered: refused as busy, or run once the grant was made (the engine waits for a busy answer now).
+    expect(busy || rb.text.includes("b-ran")).toBe(true);
     const r = await readLoop(b, 8_000);
     say("this engine's commands after B's", r.leaked === 0 ? "never read B's three items" : `READ by ${r.leaked} of ${r.n}`, `refreshed ${r.refreshed.join(" ; ") || "nothing"}`);
     expect(r.leaked).toBe(0);
