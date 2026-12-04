@@ -814,6 +814,10 @@ export class BotSessionDriver implements SessionDriver {
    *  is one turn: what a turn runs, a message folded into it mid-turn included, runs under the sandbox read at the
    *  turn's start; a change made during a turn reaches the next. */
   #builtSandbox: string | undefined;
+  /** The same, less the scratch entries' `home/` literals (`sandboxLessEntryHomes`), and the change a reopen was held back for. */
+  #builtSandboxLoose: string | undefined;
+  #sandboxHeldSaid: string | undefined;
+  #builtSandboxJson: string | undefined;
   /** The person's read rules the open runtime was given (their signature): the runtime takes its managed tier only when it
    *  opens, so a rule added or taken away reopens it at the next turn start (`#ensureOpen`). */
   #builtPerson: string | undefined;
@@ -1695,6 +1699,9 @@ export class BotSessionDriver implements SessionDriver {
     const testProvider = testProviderNameFor(bot.model);
     const sandbox = hostSandbox !== undefined ? hostSandbox.settings : this.#hostSandbox();
     this.#builtSandbox = canonicalSandbox(sandbox);
+    this.#builtSandboxLoose = sandboxLessEntryHomes(sandbox);
+    this.#builtSandboxJson = JSON.stringify(sandbox ?? null);
+    this.#sandboxHeldSaid = undefined;
     try { this.#d.shellGrants?.drawn(ctx); } catch { /* the watch never fails an open */ }
     this.#builtModel = modelKey(bot);
     this.#builtCatalog = { provider: providerOfModel(bot.model), key: this.#catalogKey(providerOfModel(bot.model)) };
@@ -2009,7 +2016,16 @@ export class BotSessionDriver implements SessionDriver {
       throw err;
     }
     const open = this.#inc !== undefined && !this.#inc.closed;
-    const sandboxChanged = open && canonicalSandbox(settings) !== this.#builtSandbox;
+    let sandboxChanged = open && canonicalSandbox(settings) !== this.#builtSandbox;
+    // Only the scratch entries' `home/` literals moved (drawn from the engine's records where live folders are on: another session of
+    // this MOSS came or went): held back while the runtime runs background work, which a reopen would end (a server a command started).
+    // Each command's own sandbox is drawn fresh with them (the per-command sandbox); the runtime takes the new list once that work ends.
+    if (sandboxChanged && this.#inc!.tasks.size > 0 && sandboxLessEntryHomes(settings) === this.#builtSandboxLoose) {
+      const now = canonicalSandbox(settings);
+      if (this.#sandboxHeldSaid !== now) this.#log(`bot driver ${this.#ctx.sessionId}: only the scratch entries' home/ denies changed; it reopens once its background work ends`);
+      this.#sandboxHeldSaid = now;
+      sandboxChanged = false;
+    }
     const personChanged = open && (person?.signature ?? "") !== (this.#builtPerson ?? "");
     // The bot's model now (a model switch, its manifest's or the user's): a new model reopens the runtime, resuming
     // the transcript, with its own provider and credential allowlist. One that can't be read is taken as changed.
@@ -2072,7 +2088,7 @@ export class BotSessionDriver implements SessionDriver {
       }
     }
     if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged) return this.#inc!;
-    if (sandboxChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: sandbox changed`);
+    if (sandboxChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: sandbox changed (${sandboxChangeSummary(this.#builtSandboxJson, settings)})`);
     if (personChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: the person's read rules changed`);
     if (modelChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: model changed`);
     if (catalogChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its provider ${this.#builtCatalog?.provider} changed in the model plugins`);
@@ -2178,6 +2194,7 @@ export class BotSessionDriver implements SessionDriver {
         return;
       }
       if (this.#ctx.mayAct()) return;
+      this.#log(`bot driver ${this.#ctx.sessionId}: the pause holds (this computer may not act for its bots now): stopping ${inc.tasks.size} background task(s)`);
       // Kept looking while tasks remain and the pause holds: a stop that failed is tried again at the next look.
       void this.#stopTasks(inc);
     };
@@ -2464,6 +2481,39 @@ export function canonicalSandbox(sandbox: unknown): string {
     return v;
   };
   return JSON.stringify(norm(sandbox ?? null));
+}
+
+/** A scratch entry's `home/` as a literal deny (`<home>/scratch/<bot>/home`, `<home>/scratch/_/<id>/home`; never a pattern). */
+const ENTRY_HOME_LITERAL = /\/scratch\/(?:_\/)?[^/*?[\]]+\/home$/;
+
+/** `canonicalSandbox` of `sandbox` without the scratch entries' `home/` literals in its denies: the part of a sandbox that
+ *  changes when another session of this MOSS comes or goes (mount/entry-records.ts). */
+export function sandboxLessEntryHomes(sandbox: unknown): string {
+  if (sandbox === null || typeof sandbox !== "object") return canonicalSandbox(sandbox);
+  const s = sandbox as { filesystem?: Record<string, unknown> };
+  const fs = s.filesystem;
+  if (fs === undefined || fs === null || typeof fs !== "object") return canonicalSandbox(sandbox);
+  const keep = (v: unknown) => (Array.isArray(v) ? v.filter((p) => typeof p !== "string" || !ENTRY_HOME_LITERAL.test(p)) : v);
+  return canonicalSandbox({ ...s, filesystem: { ...fs, ...("denyWrite" in fs ? { denyWrite: keep(fs.denyWrite) } : {}), ...("denyRead" in fs ? { denyRead: keep(fs.denyRead) } : {}) } });
+}
+
+/** What changed between two sandboxes, for the log: the paths each deny or allow list gained and lost, else the keys that differ. */
+export function sandboxChangeSummary(builtJson: string | undefined, now: unknown): string {
+  let was: Record<string, unknown> = {};
+  try { was = (JSON.parse(builtJson ?? "null") ?? {}) as Record<string, unknown>; } catch { was = {}; }
+  const n = (now ?? {}) as Record<string, unknown>;
+  const fsOf = (v: Record<string, unknown>) => ((v.filesystem ?? {}) as Record<string, unknown>);
+  const parts: string[] = [];
+  for (const k of ["allowWrite", "denyWrite", "denyRead", "allowRead"]) {
+    const a = new Set((fsOf(was)[k] as unknown[] | undefined ?? []).map(String));
+    const b = new Set((fsOf(n)[k] as unknown[] | undefined ?? []).map(String));
+    const plus = [...b].filter((x) => !a.has(x));
+    const minus = [...a].filter((x) => !b.has(x));
+    if (plus.length + minus.length > 0) parts.push(`${k} +${plus.slice(0, 4).join(",")}${plus.length > 4 ? ",…" : ""} -${minus.slice(0, 4).join(",")}${minus.length > 4 ? ",…" : ""}`);
+  }
+  if (parts.length > 0) return parts.join("; ");
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(n)])].filter((k) => canonicalSandbox(was[k]) !== canonicalSandbox(n[k]));
+  return keys.length > 0 ? `keys ${keys.join(",")}` : "no difference seen";
 }
 
 /** A bot's model and effort as the runtime was opened with them. */
