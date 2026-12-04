@@ -4709,7 +4709,9 @@ async function computersRun(): Promise<void> {
       const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
       const MIB = 1024 * 1024;
       const seen: string[] = [];
-      for (const [ms, mib] of [[0, 10], [0, 100], [100, 10], [2000, 10]] as const) {
+      // Sizes that fit a command's 10 minutes at the Windows mount's speed (run 47335058795: 10 MiB both ways in 65 s at no
+      // delay; each read a small piece costing two requests on Beta, so a 2 s delay costs about 4 s a piece).
+      for (const [ms, mib] of [[0, 10], [0, 30], [100, 10], [2000, 1]] as const) {
         const down = `big-${ms}-${mib}-from-beta.bin`, up = `big-${ms}-${mib}-from-alpha.bin`;
         const fromBeta = randomBytes(mib * MIB), fromAlpha = randomBytes(mib * MIB);
         writeFileSync(onBeta(down), fromBeta);
