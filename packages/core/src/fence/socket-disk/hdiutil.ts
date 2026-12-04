@@ -12,7 +12,8 @@ const INFO_MS = 20_000;
 interface Ran { code: number; out: string }
 
 async function run(argv: string[], ms = CALL_MS, keep = 300): Promise<Ran> {
-  const p = Bun.spawn(argv, { env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LANG: "C" }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  // Each call is a process group of its own: the signal that stops the engine (a SIGTERM to its whole group, as a launcher or a harness sends) must not end a detach that the stop itself started, or the disk stays attached.
+  const p = Bun.spawn(argv, { env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LANG: "C" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true });
   const timer = setTimeout(() => p.kill(), ms);
   try {
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);

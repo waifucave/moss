@@ -257,6 +257,17 @@ describe("the engine's stop and its next start", () => {
     expect(ops.calls.filter((c) => c === "detach")).toHaveLength(3);
     expect(readdirSync(join(home, "socket-disks")).filter((f) => f.endsWith(".sparseimage")).sort()).toEqual(["a1.sparseimage", "a2.sparseimage", "a3.sparseimage"]);
   });
+  test("a disk that is still attached but no longer held (a removal whose detach did not finish) is detached by the stop, by the engine's own record", async () => {
+    const home = tmpHome(); const ops = new FakeOps();
+    const d = make(home, ops);
+    await d.ensure("luna");
+    ops.detachFails = true;
+    expect(await d.remove("luna")).toBe(false); // the disk stays, and the bot is no longer held
+    expect(d.attachedBots).toEqual([]);
+    ops.detachFails = false;
+    await d.shutdown();
+    expect(ops.mounts.size).toBe(0);
+  });
   test("a detach that does not answer does not hold the stop: it ends at the bound with one line, and the next start lets go of the disk", async () => {
     const home = tmpHome(); const ops = new FakeOps(); const logs: string[] = [];
     const d = make(home, ops, { log: (l) => logs.push(l) });

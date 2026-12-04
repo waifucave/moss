@@ -433,6 +433,11 @@ export class SocketDisks {
   async shutdown(budgetMs: number = SHUTDOWN_DETACH_MS): Promise<void> {
     this.#stopWatchTimer();
     const held = [...this.#state];
+    // A disk the engine's records name at its own mount point that is still a volume but is no longer held (a bot's removal whose detach did not finish) goes too.
+    for (const r of Object.values(this.#records())) {
+      if (held.some(([bot]) => bot === r.bot) || !this.#isRoot(r.mountPoint) || !same(dirname(r.mountPoint), socketsFolder(this.#d.home))) continue;
+      held.push([r.bot, { alias: r.alias, root: r.mountPoint, uses: new Set(), told: false }]);
+    }
     const t0 = this.#now();
     this.#log(`the engine's stop: ${held.length} disk(s) to detach`);
     const open = new Set(held.map(([bot]) => bot));
