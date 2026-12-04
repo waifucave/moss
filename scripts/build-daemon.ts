@@ -210,11 +210,13 @@ async function smokeBridge(binary: string, env: NodeJS.ProcessEnv): Promise<stri
 
 /** The environment a built binary's probes run with: a temp home, and none of a test's keychain variables (a release
  *  refuses them at startup, startup-guard.ts). A test-marked core refuses to start WITHOUT them, so its probes get
- *  HOME and MOSS_HOME in the temp folder and a keychain file named there (never made: no probe opens a keychain). */
+ *  HOME (and USERPROFILE on Windows) and MOSS_HOME in the temp folder and a keychain file named there (never made: no
+ *  probe opens a keychain). */
 function probeEnv(home: string, testBuild = false): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home };
   for (const k of ["MOSS_PROFILE", "MOSS_KEYCHAIN_SERVICE", "MOSS_TEST_KEYCHAIN", "WINTER_TEST_KEYCHAIN"]) delete env[k];
-  if (testBuild) Object.assign(env, { HOME: home, MOSS_TEST_KEYCHAIN: join(home, "probe.keychain-db") });
+  // On Windows the account's home is also USERPROFILE, which a test-marked core refuses as well.
+  if (testBuild) Object.assign(env, { HOME: home, MOSS_TEST_KEYCHAIN: join(home, "probe.keychain-db"), ...(process.platform === "win32" ? { USERPROFILE: home } : {}) });
   return env;
 }
 
