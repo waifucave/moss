@@ -13,20 +13,35 @@ export const PROBED_WORKER_ENTRY = "./fd-receiver-worker.ts";
  *  `COMPILED_SUPERVISOR_WORKER_ENTRY`; its top level only sets a message handler, so it loads on every OS). */
 export const PROBED_WORKER_ENTRIES: readonly string[] = [PROBED_WORKER_ENTRY, "./linux-supervisor-worker.ts"];
 
-export async function runWorkerEntryProbe(entry: string = PROBED_WORKER_ENTRY, settleMs = 1_500): Promise<{ ok: boolean; entry: string; error?: string }> {
+/** The probe's verdict at `settleMs` after the start when the Worker has opened by then (a good build costs that, as
+ *  before); a Worker that opens later (a loaded runner) gets the same `settleMs` after its open for a late error, and
+ *  one that never opens fails at `openMs`. A missing entry still fails within milliseconds, through the error event. */
+export async function runWorkerEntryProbe(entry: string = PROBED_WORKER_ENTRY, settleMs = 1_500, openMs = 20_000): Promise<{ ok: boolean; entry: string; error?: string }> {
   return await new Promise((resolve) => {
     let opened = false;
     let settled = false;
+    let lateSettle: ReturnType<typeof setTimeout> | undefined;
     const worker = new Worker(entry);
     const done = (r: { ok: boolean; entry: string; error?: string }): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(deadline);
+      if (lateSettle !== undefined) clearTimeout(lateSettle);
       worker.terminate();
       resolve(r);
     };
-    worker.addEventListener("open", () => { opened = true; });
+    let waited = false;
+    worker.addEventListener("open", () => {
+      opened = true;
+      // Opened after the first settle had passed: the same settle for a late error, from the open.
+      if (waited && !settled) lateSettle = setTimeout(() => done({ ok: true, entry }), settleMs);
+    });
     worker.addEventListener("error", (e) => done({ ok: false, entry, error: (e as ErrorEvent).message ?? "the Worker failed" }));
-    const timer = setTimeout(() => done(opened ? { ok: true, entry } : { ok: false, entry, error: "the Worker never opened" }), settleMs);
+    const timer = setTimeout(() => {
+      if (opened) done({ ok: true, entry });
+      else waited = true;
+    }, settleMs);
+    const deadline = setTimeout(() => done({ ok: false, entry, error: "the Worker never opened" }), Math.max(openMs, settleMs));
   });
 }
