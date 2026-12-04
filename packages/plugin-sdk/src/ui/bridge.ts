@@ -349,6 +349,9 @@ export interface LayerBridge {
   surfaceEnvironment(): Promise<SurfaceEnvironment | undefined>;
   /** Opens a place in the main window for the part `mount` (the `moss` tree's parts only, in 1.111.1). */
   open(mount: string, target: OpenTarget): Promise<void>;
+  /** Opens an http or https address in the person's browser for the part `mount`, on the person's own press there; true
+   *  when it was opened (an app with no such door answers nothing: `useOpenLink` says false). */
+  openLink?(mount: string, url: string): Promise<boolean>;
   /** Where the part `mount`'s native view `name` goes (the MOSS Browser's live view): its rect in this document's
    *  viewport, null when it has no place; `used` when the person just used it (ruling R8: the view the person used
    *  last gets the live view). */

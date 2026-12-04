@@ -120,6 +120,8 @@ export interface SettingsModalProps {
   onOpenLanguage: () => void;
   /** Opens the setup guide again (Account's "Setup guide" row); none: no row. */
   onOpenSetup?: () => void;
+  /** Opens an http or https address in the person's browser (the open-source software row's link). */
+  onOpenLink?: (url: string) => void;
   /** The deletion lane: asks the engine to delete the account (shown when signed in) or to erase everything MOSS keeps
    *  here. Each ends on the engine's sealed card, which names what goes and what stays; none: no row. */
   onDeleteAccount?: () => void;

@@ -64,6 +64,7 @@ if (isRoot || isLayer) {
     surface: (request) => ipcRenderer.send("moss:surface", request),
     surfaceEnvironment: () => ipcRenderer.invoke("moss:surface-environment", {}),
     open: (mount, target) => ipcRenderer.invoke("moss:open", { mount, target, active: activated() }),
+    openLink: (mount, url) => ipcRenderer.invoke("moss:open-link", { mount, url, active: activated() }),
     viewFrame: (mount, name, rect, used) => ipcRenderer.send("moss:view-frame", { mount, name, rect, used: used === true }),
     webFrame: (mount, rect) => ipcRenderer.send("moss:web-frame", { mount, rect }),
     activeSession: (mount, session) => ipcRenderer.send("moss:active-session", { mount, session }),

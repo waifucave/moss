@@ -18,7 +18,7 @@
 // forward from the session's start, a page at a time by its `cursor`, so an old session opens at its start and the
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { plain } from "./local";
-import { Spot, SpotHints, useApprovals, useBackendNames, useCore, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -93,6 +93,7 @@ const RENDERERS = spotRenderers();
 
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
   const api = usePluginApi();
+  const openLink = useOpenLink();
   const core = useCore();
   // MOSS Code's window shows code sessions only (spec §9.4): read through `sessions.*` (`sessions.read`); the user's
   // answer to a question card goes through `conversation.answer` (`conversation.post`). An archived session (the
@@ -259,6 +260,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         now={now}
         hasEarlier={hasEarlier}
         loaded={loadedFor === props.session}
+        onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}
         {...(here ? { device: here } : {})}
         renderers={RENDERERS}
