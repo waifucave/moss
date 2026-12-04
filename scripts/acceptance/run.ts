@@ -145,7 +145,7 @@ import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP,
 import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -992,12 +992,15 @@ async function startDaemonProc(extraEnv: Record<string, string> = {}, supervised
   // user's own Codex, Claude Code, Antigravity or OpenCode, nor the plan beat.
   const env = { ...baseEnv(), ...USAGE_INERT_ENV, ...extraEnv, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: userHome };
   let started: { proc: ChildProcess; log: string };
-  if (target === "source") {
+  if (target === "source" && binary === undefined) {
     started = startChild(`daemon-${daemonRun}`, process.execPath, [join(REPO, "scripts", "acceptance", supervised ? "supervise.ts" : "daemon.ts")], env);
   } else {
     // The bundle's own test-marked core, with no override of its caller check: the same temp home and throwaway
     // keychain file as the source target, nothing else.
-    const { MOSS_ACCEPTANCE_RUN_PID: _pid, MOSS_ACCEPTANCE_USER_HOME: _user, ...packagedEnv } = env;
+    const { MOSS_ACCEPTANCE_RUN_PID: _pid, MOSS_ACCEPTANCE_USER_HOME: _user, ...packagedEnv }: Record<string, string> = env;
+    // A staged engine named by a source run (the computers unit's packaged form) runs as the release it is laid out as,
+    // never on the dev profile the source target's env names.
+    if (target === "source") delete packagedEnv.MOSS_PROFILE;
     // A core that carries the test build's outside-world seam reaches the run's fakes by name, on loopback.
     started = startChild(`daemon-${daemonRun}`, binary ?? packagedCore(), supervised ? ["supervise"] : ["daemon", "run"], { ...packagedEnv, ...(outsideWorld === undefined ? {} : { MOSS_TEST_OUTSIDE_WORLD: outsideWorld.spec }) });
   }
@@ -4144,12 +4147,32 @@ let shardSummary: string[] = [];
  *  path, and a bot on Alpha then reads, writes, runs, moves and is refused on Beta, and meets Beta stopped. */
 async function computersRun(): Promise<void> {
   const row = (name: string) => stepNumber(FULL_STEPS, name);
-  const bin = process.env.MOSS_ACCEPTANCE_LINK_BIN;
-  if (bin === undefined || bin === "" || !existsSync(bin)) {
-    for (const s of [...COMPUTERS_STEPS, ...MOUNT_STEPS]) record(row(s), "BLOCKED", `no built link sidecar (MOSS_ACCEPTANCE_LINK_BIN ${bin === undefined || bin === "" ? "unset" : `${bin} isn't there`}): the unit's job builds native/link first`);
+  // The packaged form (mount-step.ts PACKAGED_COMPUTERS_STEPS): both engines the staged, test-marked moss-core, which finds
+  // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
+  // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
+  const packaged = packagedComputers();
+  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const runs = (name: string) => unitSteps.includes(name);
+  if (packaged !== undefined && "problem" in packaged) {
+    for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
     return;
   }
-  const linkEnv = { MOSS_ACCEPTANCE_LINK_BIN: bin };
+  const core = packaged === undefined ? undefined : join(packaged.dir, "moss-core");
+  const bin = packaged === undefined ? process.env.MOSS_ACCEPTANCE_LINK_BIN : join(packaged.dir, "moss-link");
+  const missing = packaged === undefined ? undefined : [core!, bin!, packaged.helper].find((f) => !existsSync(f));
+  if (missing !== undefined) {
+    for (const s of unitSteps) record(row(s), "BLOCKED", `the packaged engine's folder lacks ${missing}: the job stages it first`);
+    return;
+  }
+  if (bin === undefined || bin === "" || !existsSync(bin)) {
+    for (const s of unitSteps) record(row(s), "BLOCKED", `no built link sidecar (MOSS_ACCEPTANCE_LINK_BIN ${bin === undefined || bin === "" ? "unset" : `${bin} isn't there`}): the unit's job builds native/link first`);
+    return;
+  }
+  const linkEnv: Record<string, string> = packaged === undefined ? { MOSS_ACCEPTANCE_LINK_BIN: bin } : { MOSS_TEST_APP_PEER_PID: String(process.pid) };
+  /** One engine's name and link port, in the variables its form reads: the source wrapper's, or the test build's. */
+  const linkOf = (name: string, port: string): Record<string, string> => packaged === undefined
+    ? { MOSS_ACCEPTANCE_COMPUTER_NAME: name, MOSS_ACCEPTANCE_LINK_PORT: port }
+    : { MOSS_TEST_COMPUTER_NAME: name, MOSS_TEST_LINK_PORT: port };
   const betaUser = join(root, "beta-user");
   const betaHome = join(betaUser, ".moss");
   const opened: MossClient[] = [];
@@ -4169,9 +4192,11 @@ async function computersRun(): Promise<void> {
       s.once("error", reject);
       s.bind(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
     });
-    const alphaEnv = { ...linkEnv, MOSS_ACCEPTANCE_COMPUTER_NAME: "Alpha", MOSS_ACCEPTANCE_LINK_PORT: String(await freePort()) };
+    const alphaEnv = { ...linkEnv, ...linkOf("Alpha", String(await freePort())) };
     const betaPort = String(await freePort());
-    let alpha = await startDaemonProc(alphaEnv);
+    /** Alpha's engine on the run's home: the source wrapper, or the staged core. */
+    const startAlpha = () => startDaemonProc(alphaEnv, false, core);
+    let alpha = await startAlpha();
     // Alpha's connections: made again when the reinstall row starts Alpha's engine again on the same home.
     let c = (await appDriver()).client;
     await signInKey(c);
@@ -4181,11 +4206,15 @@ async function computersRun(): Promise<void> {
     /** Beta's engine on its own home, ready to take connections. */
     const startBeta = async () => {
       betaStarts++;
-      const b = startChild(betaStarts === 1 ? "daemon-beta" : `daemon-beta-${betaStarts}`, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
-        ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_ACCEPTANCE_USER_HOME: betaUser,
-        MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_KEYCHAIN_SERVICE: `${service}.beta`, MOSS_ACCEPTANCE_COMPUTER_NAME: "Beta",
-        MOSS_ACCEPTANCE_LINK_PORT: betaPort,
-      });
+      const name = betaStarts === 1 ? "daemon-beta" : `daemon-beta-${betaStarts}`;
+      const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_KEYCHAIN_SERVICE: `${service}.beta`, ...linkOf("Beta", betaPort) };
+      let b: { proc: ChildProcess; log: string };
+      if (core === undefined) b = startChild(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, MOSS_ACCEPTANCE_USER_HOME: betaUser, MOSS_ACCEPTANCE_RUN_PID: String(process.pid) });
+      else {
+        // The staged core as Alpha's (startDaemonProc): the release's profile, nothing of the source wrapper's.
+        const { MOSS_PROFILE: _profile, ...staged } = env;
+        b = startChild(name, core, ["daemon", "run"], staged);
+      }
       beta = b;
       await until("Beta's socket, app token and harness token", 120_000, async () => {
         if (!alive(b.proc)) fail(`Beta's daemon exited: ${lastLines(b.log)}`);
@@ -4220,6 +4249,7 @@ async function computersRun(): Promise<void> {
     const liveExpected = liveFoldersExpected();
     /** A live-folder row: run where the job set live folders up; elsewhere recorded with the mark (listed apart, never a pass). */
     const mstep = async (name: string, body: () => Promise<string>) => {
+      if (!runs(name)) return;
       if (!liveExpected) { put(name, "PASS", `${LIVE_FOLDERS_NOT_SET_UP}: this job put no mount launcher or helper where a person's install has it`); return; }
       try { put(name, "PASS", await body()); } catch (err) { put(name, statusOf(err), why(err)); }
     };
@@ -4314,7 +4344,7 @@ async function computersRun(): Promise<void> {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
       });
-      put(COMPUTERS_PAIR_STEP, "PASS", "paired over the two sidecars on loopback as a person does in the apps (Alpha's QR, Beta's join, the engine's add card on each side with the four words, each answered); each terminal heard the same words; both list Alpha and Beta; Beta online on Alpha");
+      put(COMPUTERS_PAIR_STEP, "PASS", (packaged === undefined ? "" : `the packaged engines (${core}, the helper or launcher ${packaged.helper}): `) + "paired over the two sidecars on loopback as a person does in the apps (Alpha's QR, Beta's join, the engine's add card on each side with the four words, each answered); each terminal heard the same words; both list Alpha and Beta; Beta online on Alpha");
     } catch (err) {
       put(COMPUTERS_PAIR_STEP, statusOf(err), why(err));
       throw err;
@@ -4331,6 +4361,7 @@ async function computersRun(): Promise<void> {
     const botScratch = join(home, "scratch");
     const noMisfile = () => (existsSync(botScratch) && findUnder(botScratch, "home", 3) !== undefined ? "a home/ folder appeared under the bot's scratch on Alpha" : undefined);
     const step = async (name: string, body: () => Promise<string>) => {
+      if (!runs(name)) return;
       try {
         const detail = await body();
         const mis = noMisfile();
@@ -4663,7 +4694,7 @@ async function computersRun(): Promise<void> {
       };
       await stop(alpha.proc, "Alpha");
       rmSync(join(home, "devices", "program-keys.json"), { force: true });
-      alpha = await startDaemonProc(alphaEnv);
+      alpha = await startAlpha();
       c = (await appDriver()).client;
       ta = await terminal(home);
       // With no handshake service a pair's lease lives in no record: a restarted Alpha with Beta paired (and off) never
@@ -4967,7 +4998,7 @@ async function computersRun(): Promise<void> {
       return `"computer offline" in ${Date.now() - t0} ms`;
     });
   } catch (err) {
-    for (const s of [...COMPUTERS_STEPS, ...MOUNT_STEPS]) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
+    for (const s of unitSteps) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
   } finally {
     appless = wasAppless;
     clearInterval(mossInFrontTimer);
@@ -8056,6 +8087,8 @@ try {
 rows.splice(0, rows.length, ...finishTable(rows, STEPS, coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
 // A shard's table: its own units' rows alone (the sharded run merges them, and the others are another shard's).
 if (shardUnits !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => runs(unitOf(r.name))));
+// The computers unit's packaged form runs its own rows (mount-step.ts PACKAGED_COMPUTERS_STEPS): the others are its source form's.
+if (shardUnits !== undefined && packagedComputers() !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => unitOf(r.name) !== "computers" || (PACKAGED_COMPUTERS_STEPS as readonly string[]).includes(r.name)));
 if (rowsOut !== undefined) writeFileSync(rowsOut, JSON.stringify(rows));
 // The old half leaves state behind; what it can't do of the new build's is not a failure of the upgrade.
 // A FAIL in any step but the ones whose state the upgrade reads (OLD_HALF_STATE_STEPS) is not asserted on the old build.

@@ -1876,6 +1876,87 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # The `computers` unit's packaged form on a Mac (lane MNM): a bot's whole turn through the live folder on the engine as the
+  # release stages it. The test-marked moss-core (with the bundled plugins' manifest compiled in), moss-link and the mount
+  # helper in one `daemon/` folder beside `plugins/`, as the app's Resources hold them, each signed ad hoc with the release's
+  # identifier, options and entitlements (scripts/ci/stage-packaged-mac.ts; not the Developer ID, not notarized). Two such
+  # engines on throwaway homes, paired; the rows of mount-step.ts PACKAGED_COMPUTERS_STEPS. Runs where the `computers` unit runs.
+  acceptance-packaged:
+    name: "acceptance · computers (packaged: the test-marked engine and the mount helper as the release stages them)"
+    needs: changes
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+
+      # The staging and the core's build run first, while the fresh runner's own start-up work (Spotlight) settles; the rows wait
+      # on measured load themselves (stall-watch.ts settleLoad).
+      - name: "The engine's folder as the release lays it out: the test-marked core, the link sidecar and the mount helper, signed ad hoc"
+        env:
+          # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285), as the packages job's build does.
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "1"
+        run: bun scripts/ci/stage-packaged-mac.ts "$RUNNER_TEMP/packaged"
+
+      # The staged core's own word before any row: its version (a test build) and its live-folder line, on a throwaway HOME and
+      # keychain file as a test-marked core wants them. Printed only; the rows are the proof.
+      - name: "The staged engine: its version and its live-folder line"
+        run: |
+          d="$RUNNER_TEMP/packaged/daemon"
+          "$d/moss-core" --version 2>&1 | head -3 || true
+          t="$(mktemp -d /private/tmp/mnm-pkg.XXXXXX)"
+          HOME="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core" sandbox status 2>&1 | head -20 || true
+          rm -rf "$t"
+
+      - name: "Acceptance · computers (packaged)"
+        env:
+          MOSS_ACCEPTANCE_PACKAGED_DAEMON: ${{ runner.temp }}/packaged/daemon
+          MOSS_ACCEPTANCE_PACKAGED_HELPER: ${{ runner.temp }}/packaged/daemon/moss-mount
+          MOSS_ACCEPTANCE_LIVE_FOLDERS: "1"
+          # A mount's socket path has at most 103 bytes (see the `acceptance` job): the run's homes go under /private/tmp.
+          TMPDIR: /private/tmp/
+        run: bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/acceptance-computers-packaged"
+
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() }}
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start" "$RUNNER_TEMP/acceptance-computers-packaged" 2>/dev/null | head -200 || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance-computers-packaged${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/acceptance-computers-packaged
+          retention-days: 7
+          if-no-files-found: warn
+
   # The acceptance run on Linux (lane LX): the same harness and the same units as `acceptance` above, from source, on ubuntu-24.04
   # under xvfb, with the private Secret Service the Linux tests use (scripts/with-private-secret-service.sh). NOT a part of the
   # lane gate or the gate (neither needs it: a unit that is red here does not turn another lane's run red), and never on a pull

@@ -7,6 +7,7 @@
 // The checks name no OS: the bot's own commands, the files on Beta's disk, and this computer's mount table.
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { COMPUTERS_PAIR_STEP } from "./computers-step";
 
 export const MOUNT_NONE_STEP = "live folders: before any other computer is paired, a bot's command runs as before: its output, its write in its own folder, no home/<Computer> made, nothing mounted on this computer";
 export const MOUNT_FILES_STEP = "live folders: a bot's commands on Alpha list, read, write, rename and delete in a folder of Beta's through home/Beta (the live folder, the command run on Alpha), each change on Beta's disk";
@@ -19,6 +20,23 @@ export const MOUNT_PORTS_STEP = "live folders: with the session's local ports (t
 export const MOUNT_END_STEP = "live folders: a Mac's live folder is in its mount table at the bot's own home/Beta while the session has it, and gone from it when the session ends (the bot archived)";
 
 export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP] as const;
+
+/** The packaged form of the unit (lane MNM): both engines are the built, test-marked engine as a person's install lays it
+ *  out (`MOSS_ACCEPTANCE_PACKAGED_DAEMON`: the folder holding moss-core and moss-link; the mount helper (macOS) or
+ *  launcher (Linux) is where that install has it, named by `MOSS_ACCEPTANCE_PACKAGED_HELPER`). It runs the rows a bot's
+ *  whole turn through the live folder needs, in the unit's order: a command before pairing, the pairing, list, read and
+ *  write through home/Beta, and the mount gone at the session's end. */
+export const PACKAGED_COMPUTERS_STEPS = [MOUNT_NONE_STEP, COMPUTERS_PAIR_STEP, MOUNT_FILES_STEP, MOUNT_END_STEP] as const;
+
+/** The packaged form's engine folder and helper, or undefined for the unit's source form. Both or neither: the job sets
+ *  them together, and one alone is a setup mistake (`problem`). */
+export function packagedComputers(env: NodeJS.ProcessEnv = process.env): { dir: string; helper: string } | { problem: string } | undefined {
+  const dir = env.MOSS_ACCEPTANCE_PACKAGED_DAEMON ?? "";
+  const helper = env.MOSS_ACCEPTANCE_PACKAGED_HELPER ?? "";
+  if (dir === "" && helper === "") return undefined;
+  if (dir === "" || helper === "") return { problem: "MOSS_ACCEPTANCE_PACKAGED_DAEMON and MOSS_ACCEPTANCE_PACKAGED_HELPER go together" };
+  return { dir, helper };
+}
 
 /** The mark a live-folder row's detail starts with when the job did not put the launcher or helper in place. */
 export const LIVE_FOLDERS_NOT_SET_UP = "LIVE FOLDERS NOT SET UP HERE";
