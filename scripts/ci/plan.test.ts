@@ -32,7 +32,9 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(ON_GITHUB.length);
     expect(p.jobs.find((j) => j.id === "macos")!.macos).toBe(3);
     expect(p.jobs.find((j) => j.id === "machine")!.macos).toBe(1);
-    expect(p.macos).toBe(ON_GITHUB.length + 3 + 1 + 1 + 1);
+    expect(p.jobs.find((j) => j.id === "acceptance-packaged")!.macos).toBe(1);
+    // ...and the computers unit's packaged form, its own macOS job.
+    expect(p.macos).toBe(ON_GITHUB.length + 3 + 1 + 1 + 1 + 1);
     // A push takes none of the dispatch-only jobs.
     for (const id of ["acceptance-linux", "swift", "swift-cowork-launcher", "libkrun-queue"]) expect(p.skipped).toContain(id);
   });
@@ -79,10 +81,10 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(planForFiles(["scripts/ci/weston.sh"]).macos).toBe(0);
     expect(planForFiles(["scripts/acceptance/sealed-press.test.ts"]).macos).toBe(0);
     // ...except the one file the workspaces' file-log test loads (the evidence list, which the driver loads too): the workspaces' macOS leg
-    // and every acceptance unit's (the 26 units and that one leg)
+    // and every acceptance unit's (the 26 units, the computers unit's packaged form and that one leg)
     const evidence = planForFiles(["scripts/acceptance/evidence-lines.ts"]);
     expect(evidence.units.length).toBe(26);
-    expect(evidence.macos).toBe(27);
+    expect(evidence.macos).toBe(28);
     const p = planForFiles(["scripts/acceptance/canvas-step.ts"]);
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(1);
     expect(p.macos).toBe(1);
@@ -132,7 +134,7 @@ describe("planFor: the checks and macOS runners a run starts", () => {
   test("an acceptance-only manual run starts the acceptance (both machines), the names check and the gates, and no suite", () => {
     const areas = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, a === "acceptance"])) as ReturnType<typeof areasFor>;
     const p = planFor(areas, ON_GITHUB, "workflow_dispatch", "acceptance");
-    expect(p.jobs.map((j) => j.id).sort()).toEqual(["acceptance", "acceptance-linux", "changes", "gate", "lane-gate", "names"]);
+    expect(p.jobs.map((j) => j.id).sort()).toEqual(["acceptance", "acceptance-linux", "acceptance-packaged", "changes", "gate", "lane-gate", "names"]);
     const mac = planFor(areas, ON_GITHUB, "workflow_dispatch", "acceptance-linux");
     expect(mac.jobs.map((j) => j.id)).not.toContain("acceptance");
     expect(mac.jobs.map((j) => j.id)).toContain("acceptance-linux");
@@ -144,4 +146,12 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(p.jobs.map((j) => j.id)).not.toContain("acceptance");
     expect(p.jobs.map((j) => j.id)).not.toContain("lane-gate");
   });
+});
+
+test("a job of one acceptance unit runs when the run's units name it, and not otherwise", () => {
+  const cond = "needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')";
+  const ctx = { event: "workflow_dispatch" as const, only: "acceptance", areas: { acceptance: "true" } };
+  expect(evaluate(cond, { ...ctx, units: ["main", "computers"] })).toBe(true);
+  expect(evaluate(cond, { ...ctx, units: ["main"] })).toBe(false);
+  expect(evaluate(cond, { ...ctx, areas: { acceptance: "false" }, units: ["computers"] })).toBe(false);
 });
