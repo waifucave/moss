@@ -82,6 +82,12 @@ function text(t: string, isError: boolean): { content: unknown[]; isError: boole
   return { content: [{ type: "text", text: t }], isError };
 }
 
+/** How long the agent runtime waits on one call of these servers (an SDK server's `timeout`; with none it gives up after
+ *  2 minutes and the bot is told the call failed, whatever the call asked for): above the longest any call of them may
+ *  ask, a command's own limit (`BASH_MAX_TIMEOUT_MS`, 10 minutes) and a plugin tool's (`PLUGIN_CALL_MAX_TIMEOUT_MS`, 10
+ *  minutes), so the tool's own limit is what ends a long call and the bot gets that tool's own result. */
+export const SERVER_CALL_LIMIT_MS = 11 * 60_000;
+
 /** The core tools as one in-process server, each under its plain name. */
 export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServerConfigWithInstance {
   const initial = tools();
@@ -102,7 +108,7 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
       }
     },
   };
-  return { type: "sdk", name: CORE_TOOLS_SERVER, instance, toolNames };
+  return { type: "sdk", name: CORE_TOOLS_SERVER, instance, toolNames, timeout: SERVER_CALL_LIMIT_MS };
 }
 
 /** The key the agent runtime (0.0.93) puts the call's own id under in a tool call's `_meta`: the `tool_use_id` its
@@ -173,5 +179,5 @@ export function routedMcpServer(o: {
       }
     },
   };
-  return { type: "sdk", name: server.server, instance };
+  return { type: "sdk", name: server.server, instance, timeout: SERVER_CALL_LIMIT_MS };
 }
