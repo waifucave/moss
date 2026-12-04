@@ -1931,8 +1931,8 @@ jobs:
       - name: "The staged engine: its version and its live-folder line"
         run: |
           d="$RUNNER_TEMP/packaged/daemon"
-          "$d/moss-core" --version 2>&1 | head -3 || true
           t="$(mktemp -d /private/tmp/mnm-pkg.XXXXXX)"
+          HOME="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core" --version 2>&1 | head -3 || true
           HOME="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core" sandbox status 2>&1 | head -20 || true
           rm -rf "$t"
 

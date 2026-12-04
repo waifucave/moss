@@ -1438,14 +1438,14 @@ function panelOpener(app: MossClient): ((pluginId: string) => Promise<PanelLink>
 
 /** The run's own connection: the app's role from source (the daemon's test seam takes the run's pid), the CLI's on a
  *  packaged core. */
-async function appDriver(): Promise<{ client: MossClient; result: Record<string, unknown> }> {
+async function appDriver(extra: Record<string, unknown> = {}): Promise<{ client: MossClient; result: Record<string, unknown> }> {
   const role = target === "source" ? "app" : "cli";
   const token = role === "app" ? readFileSync(join(home, "run", "app.token"), "utf8").trim() : harnessToken();
   // Windows: the core finds a pipe client's pid by looking for the new server end among its own handles, and refuses (-32012)
   // when two connections arrive together and it can't tell them apart (the app's own, the harness's); a second try is the answer.
   let d: Awaited<ReturnType<typeof hello>> | undefined;
   for (let attempt = 0; d === undefined; attempt++) {
-    try { d = await hello(coreEndpoint(home), role, token, "moss-acceptance", MOSS_PROTOCOL_VERSION); }
+    try { d = await hello(coreEndpoint(home), role, token, "moss-acceptance", MOSS_PROTOCOL_VERSION, extra); }
     catch (err) { if (process.platform !== "win32" || attempt >= 5 || !String(err).includes("-32012")) throw err; await sleep(500); }
   }
   clients.push(d.client);
@@ -4169,6 +4169,9 @@ async function computersRun(): Promise<void> {
     return;
   }
   const linkEnv: Record<string, string> = packaged === undefined ? { MOSS_ACCEPTANCE_LINK_BIN: bin } : { MOSS_TEST_APP_PEER_PID: String(process.pid) };
+  // A packaged engine judges an app hello's release (as `helloApp` says): the staged core is this checkout's build, so the run's
+  // app hellos name this checkout's release.
+  const appRelease: Record<string, unknown> = packaged === undefined ? {} : { release: readFileSync(join(REPO, "VERSION"), "utf8").trim() };
   /** One engine's name and link port, in the variables its form reads: the source wrapper's, or the test build's. */
   const linkOf = (name: string, port: string): Record<string, string> => packaged === undefined
     ? { MOSS_ACCEPTANCE_COMPUTER_NAME: name, MOSS_ACCEPTANCE_LINK_PORT: port }
@@ -4198,7 +4201,7 @@ async function computersRun(): Promise<void> {
     const startAlpha = () => startDaemonProc(alphaEnv, false, core);
     let alpha = await startAlpha();
     // Alpha's connections: made again when the reinstall row starts Alpha's engine again on the same home.
-    let c = (await appDriver()).client;
+    let c = (await appDriver(appRelease)).client;
     await signInKey(c);
     const bot = await keyedSession(c);
     mkdirSync(betaUser, { recursive: true });
@@ -4226,7 +4229,7 @@ async function computersRun(): Promise<void> {
     let betaProc = await startBeta();
     const tokenOf = (h: string, f: string) => readFileSync(join(h, "run", f), "utf8").trim();
     await until("Alpha's harness token", 30_000, () => (existsSync(join(home, "run", HARNESS_TOKEN_FILE)) ? true : undefined));
-    let betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION)).client;
+    let betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
     opened.push(betaApp);
     // Each user's own terminal (the CLI role): the one place the four words are said.
     const terminal = async (h: string) => {
@@ -4278,7 +4281,7 @@ async function computersRun(): Promise<void> {
     // ── MOSS on Alpha, as the app is (apps/moss): the `app` role with `surface: "moss"`, its own answer key registered with
     // `device.programKey.set` before any pairing (the app registers on every connection), so Beta learns it over the link
     // and checks a yes pressed there. The bots live in MOSS, so this is the key a person's yes for a bot's call is signed with.
-    const mossHello = await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { surface: "moss" });
+    const mossHello = await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" });
     let mossApp = mossHello.client;
     opened.push(mossApp);
     const alphaDevice = String(mossHello.result["device"] ?? "");
@@ -4695,7 +4698,7 @@ async function computersRun(): Promise<void> {
       await stop(alpha.proc, "Alpha");
       rmSync(join(home, "devices", "program-keys.json"), { force: true });
       alpha = await startAlpha();
-      c = (await appDriver()).client;
+      c = (await appDriver(appRelease)).client;
       ta = await terminal(home);
       // With no handshake service a pair's lease lives in no record: a restarted Alpha with Beta paired (and off) never
       // takes the bots back on its own (lease/coordinator.ts, the no-scope step). The person's way out today: make Alpha
@@ -4713,7 +4716,7 @@ async function computersRun(): Promise<void> {
         const got = await c.request<{ lease: { holder: string | null } }>("main.get", {}).catch(() => undefined);
         return got?.lease.holder === alphaDevice ? true : undefined;
       });
-      const again = await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { surface: "moss" });
+      const again = await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" });
       mossApp = again.client;
       opened.push(mossApp);
       const fresh = generateKeyPairSync("ed25519").privateKey;
@@ -4881,7 +4884,7 @@ async function computersRun(): Promise<void> {
       const leftDenies = added("D");
       const crash = `crash: Beta killed mid-command with ${standing} allow entr${standing === 1 ? "y" : "ies"} standing on the folder; restarted, the grant was taken back ${Math.round(tookMs / 1000)} s after the start, before any call ("${forgotLine!.trim().slice(0, 160)}"), the record empty${leftDenies.length > 0 ? `; the killed launcher's deny entries left for lane WA's heal: ${leftDenies.join("")}` : ""}`;
       // The graceful half needs a grant again: a command from Alpha writes the folder once more, with Beta back.
-      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION)).client;
+      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
       opened.push(betaApp);
       // Beta's own terminal too (`bothAt` sets Beta's level through it): the old connection died with the engine.
       tb = await terminal(betaHome);
@@ -4953,7 +4956,7 @@ async function computersRun(): Promise<void> {
       const mountedOff = hostLiveMounts();
       if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
       betaProc = await startBeta();
-      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION)).client;
+      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
       opened.push(betaApp);
       tb = await terminal(betaHome);
       await until("Beta online on Alpha again", 120_000, async () => {
