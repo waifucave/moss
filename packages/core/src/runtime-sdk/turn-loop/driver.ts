@@ -1291,6 +1291,15 @@ export class BotSessionDriver implements SessionDriver {
           const hint = r.isError || treeBashFailed(r.output) ? this.#elsewhereHint(input.tool_input, r.computer) : undefined;
           if (hint !== undefined) text = `${text}\n${hint}`;
         }
+        // The holder refused the call (the person's no on its card included): a deny in the holder's own words, here at
+        // the hooks, so the call ends with them and nothing of it is checked further on this computer (its paths are the
+        // other computer's; read here they would end it with a different reason). Kept on the mark like an answer, so a
+        // second pass of the hooks says the same.
+        if (r.isError && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "refused") {
+          const out = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: text } };
+          mark.result = out;
+          return out;
+        }
         return answer(text, r.isError);
       }
     }

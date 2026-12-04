@@ -17,6 +17,8 @@ import { NO_HOOKS, type TurnHooks } from "../../../src/runtime-sdk/turn-loop/hoo
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 import { darwinTest } from "../../helpers/darwin-only";
 import { botPathsJudge } from "../../../src/approvals/bot-check";
+import { saidNoWords } from "../../../src/computers/ask-user";
+import { ContractError } from "../../../src/contracts/common";
 
 let cluster: Cluster | undefined;
 afterEach(() => { cluster?.close(); cluster = undefined; });
@@ -28,6 +30,9 @@ function control(): TurnControl {
 const user = (text: string): TurnInput => ({ from: "user", text, device: "d_1", sentAt: Date.now(), clientMessageId: crypto.randomUUID() });
 const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { name: string | null; isError: boolean; content: string }[];
 const call = (tool: string, input: unknown) => `CALL ${tool} ${JSON.stringify(input)}`;
+/** A call that failed: an error, or the holder's refusal, which ends the call as a deny in the holder's words (no error
+ *  flag of its own: a denial). */
+const failed = (r: { isError: boolean; content: string } | undefined) => r?.isError === true || /^Error: refused\b/.test(r?.content ?? "");
 
 async function twoComputers(): Promise<{ alpha: TestComputer; beta: TestComputer }> {
   cluster = new Cluster();
@@ -115,7 +120,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
         call("Read", { file_path: "home/Beta/.moss/credentials/key.json" }),
         call("Read", { file_path: "home/Beta/no-such-file.md" }),
       ].join("\n")), control()));
-      expect(first[0]?.isError).toBe(true);
+      expect(failed(first[0])).toBe(true);
       expect(first[1]?.isError).toBe(true);
       // Beta drops off the network (its link gone, as when it is switched off).
       cluster!.net.partition(beta.device);
@@ -153,7 +158,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
       expect(readFileSync(join(beta.home, "approved.md"), "utf8")).toBe("yes");
       phone.deny = true;
       const no = results(await driver.turn(user(call("Write", { file_path: "home/Beta/denied.md", content: "no" })), control()));
-      expect(no[0]?.isError).toBe(true);
+      expect(failed(no[0])).toBe(true);
       expect(existsSync(join(beta.home, "denied.md"))).toBe(false);
     } finally {
       await driver.stop();
@@ -222,8 +227,8 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
         call("Bash", { command: "cd home/Beta && touch made-by-bash" }),
         call("Read", { file_path: "home/Beta/x.md" }),
       ].join("\n")), control()));
-      expect(r[0]?.isError).toBe(true);
-      expect(r[1]?.isError).toBe(true);
+      expect(failed(r[0])).toBe(true);
+      expect(failed(r[1])).toBe(true);
       expect(existsSync(join(beta.home, "x.md"))).toBe(false);
       expect(existsSync(join(beta.home, "made-by-bash"))).toBe(false);
       expect(existsSync(join(ctx.paths.scratch, "home"))).toBe(false);
@@ -238,7 +243,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
     const { ctx, driver } = driverOn(alpha);
     try {
       const r = results(await driver.turn(user(call("Write", { file_path: "home/Beta/y.md", content: "no" })), control()));
-      expect(r[0]?.isError).toBe(true);
+      expect(failed(r[0])).toBe(true);
       expect(existsSync(join(beta.home, "y.md"))).toBe(false);
       expect(existsSync(join(ctx.paths.scratch, "home"))).toBe(false);
     } finally {
@@ -351,6 +356,45 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
     }
   }, 60_000);
 
+  test("a card answered no ends the call with the person's words; no path of the call is read", async () => {
+    // Beta at its default level asks for a write; the person's no on the card (as Alpha's broker reports it).
+    const phone = await makePhone();
+    cluster = new Cluster();
+    const said: string[] = [];
+    const no = () => async (need: { computer: string }) => { said.push(need.computer); throw new ContractError("refused", saidNoWords(need.computer)); };
+    const alpha = await cluster.add("Alpha", { answers: () => answersFor(phone), askUser: no });
+    const beta = await cluster.add("Beta", { answers: () => answersFor(phone), askUser: no });
+    alpha.bots.push("luna");
+    await cluster.join();
+    const runs: string[] = [];
+    const { ctx, driver } = driverOn(alpha, { runs });
+    const h = driver.treeHooksForTest();
+    const sig = new AbortController().signal;
+    const a = { hook_event_name: "PreToolUse", tool_name: "Write", tool_input: { file_path: "home/Beta/project/said-no.md", content: "never" }, tool_use_id: "no-1" };
+    try {
+      await h.preTool(a, "no-1", sig);
+      const out = await h.handOff(a, "no-1", sig) as { hookSpecificOutput: { permissionDecision?: string; permissionDecisionReason?: string; toolResult?: unknown } };
+      // A deny at the hooks, in the person's words: the runtime's own checks after the hooks (which would read the
+      // call's path on this computer) never run for it.
+      expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
+      expect(out.hookSpecificOutput.permissionDecisionReason).toContain(saidNoWords("Beta"));
+      expect(out.hookSpecificOutput.toolResult).toBeUndefined();
+      // A second pass of the hooks says the same, and Beta saw the call once.
+      await h.preTool(a, "no-1", sig);
+      expect(await h.handOff(a, "no-1", sig)).toEqual(out);
+      expect(runs).toEqual(["Write no-1"]);
+      expect(said).toEqual(["Beta"]);
+      // Through a whole turn: the bot is told the person said no.
+      const r = results(await driver.turn(user(call("Write", { file_path: "home/Beta/project/said-no-2.md", content: "never" })), control()));
+      expect(r[0]?.content).toContain(saidNoWords("Beta"));
+      expect(r[0]?.content).not.toContain("couldn't read a path");
+      for (const f of ["said-no.md", "said-no-2.md"]) expect(existsSync(join(beta.home, "project", f))).toBe(false);
+      expect(existsSync(join(ctx.paths.scratch, "home"))).toBe(false);
+    } finally {
+      await driver.stop();
+    }
+  }, 90_000);
+
   darwinTest("a move from Alpha to Beta is judged at Alpha's level too: read-only on Alpha loses nothing; at ask it asks", async () => {
     const phone = await makePhone();
     const { alpha, beta } = await judgedComputers(phone);
@@ -362,7 +406,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
     const { driver } = driverOn(alpha);
     try {
       const r = results(await driver.turn(user(call("Bash", { command: "mv home/Alpha/keep home/Beta/" })), control()));
-      expect(r[0]?.isError).toBe(true);
+      expect(failed(r[0])).toBe(true);
       expect(readFileSync(join(alpha.home, "keep", "a.md"), "utf8")).toBe("stays");
       expect(existsSync(join(beta.home, "keep"))).toBe(false);
       // At ask on Alpha, the move asks (one card for the whole move), and a no keeps it on Alpha.
@@ -370,7 +414,7 @@ describeWithEmbeddedRuntime("a bot's tools on another computer's files (lane XC,
       phone.deny = true;
       const asked = results(await driver.turn(user(call("Bash", { command: "mv home/Alpha/keep home/Beta/" })), control()));
       expect(phone.shown.map((c) => c.method)).toEqual(["tree.transfer"]);
-      expect(asked[0]?.isError).toBe(true);
+      expect(failed(asked[0])).toBe(true);
       expect(readFileSync(join(alpha.home, "keep", "a.md"), "utf8")).toBe("stays");
     } finally {
       await driver.stop();
