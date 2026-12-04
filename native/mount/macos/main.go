@@ -428,7 +428,8 @@ var testHook func(g *gate)
 // connections (it can't tell the kernel's from a stranger's, and needn't): every 2 s, whether our entry is still in
 // the mount table (the system ends a dead soft mount after its dead timeout); every 30 s, whether a statfs of the
 // mount answers within 10 s (the kernel asks this helper over its own connection, reconnecting if it must; FSSTAT is
-// answered here, never by the engine, so a slow far computer doesn't count). A stranger's connection changes neither.
+// answered here, never by the engine, and at once even when every slot is busy, so a slow far computer doesn't count;
+// a check that waits while requests are in flight is busy, not broken). A stranger's connection changes neither.
 func watch(_ *gate, mntfrom string, broken chan<- string) {
 	last := time.Now()
 	for range time.Tick(2 * time.Second) {
@@ -453,6 +454,12 @@ func watch(_ *gate, mntfrom string, broken chan<- string) {
 			}
 			broken <- fmt.Sprintf("the mount doesn't answer (%v)", err)
 		case <-time.After(10 * time.Second):
+			// Requests still in flight: the mount is busy (a far computer slow to answer, writes waiting for its slots),
+			// never judged dead for that. The mount table above still tells a mount the system ended.
+			if n := nfs.Inflight.Load(); n > 0 {
+				fmt.Fprintf(os.Stderr, "moss-mount: the statfs check waited 10 s with %d request(s) in flight: busy, not ended\n", n)
+				continue
+			}
 			broken <- "the mount doesn't answer"
 		}
 		return

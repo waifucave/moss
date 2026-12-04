@@ -11,14 +11,16 @@ ours (`cachinghandler_moss_test.go`):
   answers NFS3ERR_IO, whatever status the handler chose. Unpatched, a read in flight reported
   "Permission denied" and a lookup "No such file", which the macOS client then cached as a
   missing name until the directory changed, so the mount stayed broken after the link returned.
-  Second, the requests of one connection run concurrently (at most 64 at a time), except WRITE
-  and COMMIT, which still run in line. The kernel's client sends all of a mount's calls over one
-  connection, and upstream handled them one after another, so a read waiting on the far
-  computer held up every lookup behind it. With writes concurrent too, macOS's client let a
-  writer run on for 18–29 s after the far computer dropped before it reported the error
-  (`results/macos2?-nfs-failfast-concurrent-writes.json`). A queue of their own, with the loop
-  reading on, was tried for review S5 and did the same (18–29 s), so a lookup can still wait
-  behind one write. Third, every NFS procedure served is counted, with the time spent on it
+  Second, the requests of one connection run concurrently (at most 64 at a time), WRITE and
+  COMMIT at most 4 at a time, and NULL and FSSTAT (answered here, never by the engine) at once
+  as they are read. The kernel's client sends all of a mount's calls over one connection, and
+  upstream handled them one after another, so a read waiting on the far computer held up every
+  lookup behind it. Writes ran in line once (a writer met a far computer's drop sooner, review
+  S5), but at a far computer's ordinary latency queued writes then ran out the kernel's
+  per-request timeout; all at once, they outran the far computer's per-device slots for file
+  calls (4 running, 32 waiting, the rest refused) and the refused ones were lost. A drop is now
+  told by the engine (the link's liveness check). The loop never waits for a slot, so the
+  helper's own statfs check is answered even while every slot is busy. Third, every NFS procedure served is counted, with the time spent on it
   (`Calls`, `CallNanos`; the S6 spike's NFS server reported them per workload on its status
   endpoint).
 * `helpers/cachinghandler.go`: `FromHandle` walked every live handle on every call to keep the

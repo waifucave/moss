@@ -1,6 +1,6 @@
 // Modified for MOSS, first in its spike S6 (native/mount/macos/third_party/README.md): a computer that is offline
 // answers NFS3ERR_IO, whatever status the handler chose (offlineAsIO); the requests of one
-// connection are handled concurrently, writes in line (serve, readRequestHeader); and every NFS
+// connection are handled concurrently, writes 4 at a time and NULL and FSSTAT at once (serve, readRequestHeader); and every NFS
 // procedure served is counted (Calls, CallNanos).
 package nfs
 
@@ -73,14 +73,21 @@ func (c *conn) serve(ctx context.Context) {
 	// it. Each request now runs on its own goroutine, at most maxInflight at a time; replies go
 	// out through writeSerializer as before, each whole, in the order they finish.
 	//
-	// WRITE and COMMIT run concurrently too (lane MNM's slow-link measure). They ran in line once,
-	// so that a writer met a far computer's drop within the old 1.5 s bound rather than 18-29 s
-	// later; but in line, at a far computer's ordinary latency, every queued write waited for all
-	// before it and the kernel's per-request timeout ran out on them. A drop is now told by the
-	// engine itself (the link's liveness check closes a silent link in about 10 s and every
-	// request on it fails at once), not by this loop's pace.
+	// WRITE and COMMIT run at most maxWrites at a time (lane MNM). In line, at a far computer's
+	// ordinary latency, every queued write waited for all before it and the kernel's per-request
+	// timeout ran out on them; all at once, the kernel's 64 writes outran the far computer's
+	// per-device slots for file calls (tree/service.ts: 4 running, 32 waiting, the rest refused),
+	// and the refused ones were lost. maxWrites is those 4 running.
+	//
+	// The loop itself never waits for a slot: it reads on, so NULL and FSSTAT, which this helper
+	// answers without the engine, are answered at once even while every slot is taken (the
+	// helper's own health check statfs's the mount: a mount that is busy is never judged dead).
 	const maxInflight = 64
+	const maxWrites = 4
+	const maxPending = 256
 	sem := make(chan struct{}, maxInflight)
+	writes := make(chan struct{}, maxWrites)
+	pending := make(chan struct{}, maxPending)
 	bio := bufio.NewReader(c.Conn)
 	for {
 		w, err := c.readRequestHeader(connCtx, bio)
@@ -90,17 +97,45 @@ func (c *conn) serve(ctx context.Context) {
 			c.Close()
 			return
 		}
+		h := w.req.Header
+		if h.Prog == nfsServiceID && (h.Proc == uint32(NFSProcedureNull) || h.Proc == uint32(NFSProcedureFSStat)) {
+			if !c.serveOne(connCtx, w) {
+				return
+			}
+			continue
+		}
+		isWrite := h.Prog == nfsServiceID && (h.Proc == uint32(NFSProcedureWrite) || h.Proc == uint32(NFSProcedureCommit))
+		// Bounds the requests read and held (each up to MaxRecord) while they wait for a slot.
 		select {
-		case sem <- struct{}{}:
+		case pending <- struct{}{}:
 		case <-connCtx.Done():
 			return
 		}
+		Inflight.Add(1)
 		go func(w *response) {
+			defer func() { Inflight.Add(-1); <-pending }()
+			if isWrite {
+				select {
+				case writes <- struct{}{}:
+				case <-connCtx.Done():
+					return
+				}
+				defer func() { <-writes }()
+			}
+			select {
+			case sem <- struct{}{}:
+			case <-connCtx.Done():
+				return
+			}
 			defer func() { <-sem }()
 			c.serveOne(connCtx, w)
 		}(w)
 	}
 }
+
+// Inflight counts the requests read and not yet answered, across connections (MOSS: the helper's
+// health check tells a busy mount from a dead one by it).
+var Inflight atomic.Int64
 
 // Calls counts the NFS procedures served, indexed by NFSProcedure, and CallNanos sums the time
 // spent handling each (MOSS: the S6 spike's per-workload counts).
