@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["main", "lane-int/moss", "lane/fs-mount-fedora", "lane/fs-linked-home", "lane/fs2-mount-distros"]
-    paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/fedora-mount.yml"]
+    paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/fedora-mount.yml", "packages/core/src/mount/engine-mounts.ts", "packages/cli/src/linux-sandbox-check.ts"]
 
 permissions:
   contents: read
@@ -133,6 +133,21 @@ jobs:
           echo "[fedora] avcDenials=$($S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
           $S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
           grep -q '^\[fedora\] result=mounted' "$RUNNER_TEMP/fedora.txt"
+      # The engine of the same rpm, placed under a home as the app places it and started from there, finds the launcher
+      # dnf installed and accepts it (`sandbox: liveFolders: available`): what the mount above needs from the engine.
+      - name: The installed engine finds the rpm's launcher and accepts it, SELinux enforcing
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $C native/mount/ci/engine-live-folders-row.sh admin@127.0.0.1:/tmp/
+          $S admin@127.0.0.1 'sudo install -m 0644 /tmp/engine-live-folders-row.sh /home/probe/ && sudo chown probe: /home/probe/engine-live-folders-row.sh'
+          t0=$($S admin@127.0.0.1 'date +%s')
+          rc=0
+          $S probe@127.0.0.1 'bash ~/engine-live-folders-row.sh /opt/moss-code' | tee "$RUNNER_TEMP/engine.txt" || rc=$?
+          echo "[engine] avcDenials=$($S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
+          $S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
+          [ "$rc" = 0 ] && grep -q '^\[engine\] result=ok' "$RUNNER_TEMP/engine.txt"
       - name: A home reached through a symlink (as on Fedora Atomic), SELinux enforcing
         run: |
           set -e
@@ -224,7 +239,7 @@ jobs:
           S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
           # /tmp is a tmpfs there: what was sent before the reboot is gone.
           C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
-          $C native/mount/ci/{mini-holder.py,fedora-check.sh,linked-home-rows.sh,root-path.sh} core@127.0.0.1:/tmp/
+          $C native/mount/ci/{mini-holder.py,fedora-check.sh,linked-home-rows.sh,root-path.sh,engine-live-folders-row.sh} core@127.0.0.1:/tmp/
           $S core@127.0.0.1 'MM=$(rpm -ql moss-code | grep "/moss-mount$" | head -1)
             echo "[atomic] launcher=$MM real=$(readlink -f "$MM") stat=$(stat -c "%a %U %G" "$(readlink -f "$MM")") label=$(ls -Z "$(readlink -f "$MM")" | cut -d" " -f1)"
             echo "[atomic] opt: $(ls -ld /opt /opt/moss-code 2>&1 | tr "\n" "|")"
@@ -232,12 +247,15 @@ jobs:
             echo "[atomic] bwrap-paths: $($MM --bwrap-paths 2>&1 | tr "\n" " ")"
             sudo useradd -m probe; sudo useradd -m -d /home/mosslink -s /bin/bash mosslink
             echo "[atomic] homes: probe=$(getent passwd probe | cut -d: -f6) real=$(readlink -f /home/probe); mosslink=$(getent passwd mosslink | cut -d: -f6) real=$(readlink -f /home/mosslink) label=$(ls -dZ /var/home/mosslink | cut -d" " -f1)"
-            sudo install -m 0755 -d /tmp/rows && sudo install -m 0644 /tmp/fedora-check.sh /tmp/linked-home-rows.sh /tmp/mini-holder.py /tmp/rows/
+            sudo install -m 0755 -d /tmp/rows && sudo install -m 0644 /tmp/fedora-check.sh /tmp/linked-home-rows.sh /tmp/mini-holder.py /tmp/engine-live-folders-row.sh /tmp/rows/
             echo "$MM" | sudo tee /tmp/rows/mm >/dev/null'
           rc=0
           t0=$($S core@127.0.0.1 'date +%s')
           $S core@127.0.0.1 'sudo -u probe -H bash /tmp/rows/fedora-check.sh "$(cat /tmp/rows/mm)" /tmp/rows/mini-holder.py' | tee "$RUNNER_TEMP/atomic1.txt" || rc=1
           $S core@127.0.0.1 'sudo -u mosslink -H bash /tmp/rows/linked-home-rows.sh "$(cat /tmp/rows/mm)" /tmp/rows/mini-holder.py' | tee "$RUNNER_TEMP/atomic2.txt" || rc=1
+          # The engine of the layered rpm, placed under a home reached through /home -> /var/home, finds the launcher where
+          # the rpm put it (/opt is a link to /var/opt here) and accepts it.
+          $S core@127.0.0.1 'sudo -u probe -H bash /tmp/rows/engine-live-folders-row.sh "$(dirname "$(dirname "$(dirname "$(cat /tmp/rows/mm)")")")"' | tee "$RUNNER_TEMP/atomic3.txt" || rc=1
           echo "[atomic] avcDenials=$($S core@127.0.0.1 "command -v ausearch >/dev/null || { echo cannot-tell-no-ausearch; exit 0; }; sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
           $S core@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
-          grep -q '^\[fedora\] result=mounted' "$RUNNER_TEMP/atomic1.txt" && grep -q '^\[linked-home\] result=ok' "$RUNNER_TEMP/atomic2.txt" && [ "$rc" = 0 ]
+          grep -q '^\[fedora\] result=mounted' "$RUNNER_TEMP/atomic1.txt" && grep -q '^\[linked-home\] result=ok' "$RUNNER_TEMP/atomic2.txt" && grep -q '^\[engine\] result=ok' "$RUNNER_TEMP/atomic3.txt" && [ "$rc" = 0 ]
