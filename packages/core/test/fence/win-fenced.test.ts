@@ -1203,12 +1203,15 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   }, 30_000);
   test.skipIf(process.platform === "win32")("two engines of one account each run a command at the same time: the one whose grant is refused (24) runs its command at once, and the grant is made when the other's command has ended", async () => {
     let otherRunning = true;
-    const g = grantMachine({ status: () => ({ state: "none" }), grant: () => (otherRunning ? 24 : 0), extra: { profileHeldWaitMs: 20, profileHeldRetryMs: 10_000, pathExists: () => true } });
+    let made = false;
+    const g = grantMachine({ status: () => ({ state: "none" }), grant: () => { if (otherRunning) return 24; made = true; return 0; }, extra: { profileHeldWaitMs: 20, profileHeldRetryMs: 10_000, pathExists: () => true } });
     const r = await g.go();
     expect(r.kind).not.toBe("refused");
     expect(JSON.stringify(r)).toContain("commands can't read your home folder yet");
-    otherRunning = false; // the other engine's command ended
-    for (let i = 0; i < 100 && !(await g.go().then(() => JSON.stringify(g.calls)).then(() => g.calls.grants > 0 && !otherRunning && g.calls.grants >= 3)); i++) await Bun.sleep(20);
+    otherRunning = false; // the other engine's command ended: the background grant goes through
+    for (let i = 0; i < 500 && !made; i++) await Bun.sleep(10);
+    expect(made).toBe(true);
+    await Bun.sleep(50);
     const after = await g.go();
     expect(JSON.stringify(after)).not.toContain("commands can't read your home folder yet");
     rmSync(g.dir, { recursive: true, force: true });
