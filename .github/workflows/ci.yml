@@ -2281,6 +2281,29 @@ jobs:
         shell: pwsh
         run: scripts/ci/windows-fence/setup.ps1
 
+      # Live folders (lane WM): the engines run from source on the runner's Bun, so the real mount helper is built and put
+      # beside Bun's executable, where the engine's own lookup finds a helper beside its executable; WinFsp is installed from
+      # its pinned, unmodified installer, as `sandbox setup` installs it for a person. The live-folder rows
+      # (scripts/acceptance/mount-step.ts) run only where the job put these in place.
+      - name: "Live folders: WinFsp from its pinned installer, the real mount helper beside the engines' executable (the runner's Bun)"
+        shell: pwsh
+        env:
+          WM_PROBE: "1"
+        run: |
+          . native/mount/ci/windows/lib.ps1
+          $ErrorActionPreference = 'Stop'
+          $inst = Install-WinFsp ''
+          if (@(0, 3010, 1641) -notcontains $inst.exitCode) { throw "WinFsp's installer exited $($inst.exitCode)" }
+          cargo build --release --locked --manifest-path native/mount/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'the mount helper did not build' }
+          $at = Join-Path (Split-Path (bun -e 'console.log(process.execPath)')) 'moss-mount.exe'
+          Copy-Item -Force native/mount/target/release/moss-mount.exe $at
+          Write-Output "[wm] the helper beside the engines' executable: $at"
+          $piece = bun -e "import('./packages/core/src/mount/windows-mounts.ts').then((m) => console.log(JSON.stringify(m.windowsMountPiece())))"
+          Write-Output "[wm] the engine's own lookup: $piece"
+          if ("$piece" -notmatch '"helper"') { throw "the engine's own lookup doesn't find the helper and WinFsp" }
+          'MOSS_ACCEPTANCE_LIVE_FOLDERS=1' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: The computers unit on Windows (both engines)
         run: bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/computers-windows"
         env:
