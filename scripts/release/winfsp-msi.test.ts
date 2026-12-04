@@ -11,7 +11,7 @@ import { WINFSP_PIN } from "../../packages/core/src/mount/winfsp-pin";
 const BYTES = new TextEncoder().encode("a stand-in for WinFsp's installer");
 const PIN = { version: "2.2.26323", file: "winfsp-2.2.26323.msi", url: "https://example.invalid/winfsp.msi", sha256: createHash("sha256").update(BYTES).digest("hex") };
 const CI = { GITHUB_ACTIONS: "true" };
-const answer = (b: Uint8Array, status = 200) => async () => new Response(b, { status });
+const answer = (b: Uint8Array, status = 200) => async () => new Response(new Blob([new Uint8Array(b)]), { status });
 
 const dirs: string[] = [];
 const dir = () => { const d = mkdtempSync(join(tmpdir(), "winfsp-msi-")); dirs.push(d); return d; };
@@ -33,7 +33,7 @@ describe("WinFsp's installer in the Windows packages", () => {
 
   test("never fetched off CI, and a failed fetch fails the step", async () => {
     let fetched = false;
-    await expect(stageWinFspMsi(dir(), { env: {}, fetch: async () => { fetched = true; return new Response(BYTES); }, pin: PIN })).rejects.toThrow("fetched on CI only");
+    await expect(stageWinFspMsi(dir(), { env: {}, fetch: async () => { fetched = true; return new Response("x"); }, pin: PIN })).rejects.toThrow("fetched on CI only");
     expect(fetched).toBe(false);
     await expect(stageWinFspMsi(dir(), { env: CI, fetch: answer(BYTES, 404), pin: PIN })).rejects.toThrow("HTTP 404");
   });

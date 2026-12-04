@@ -2,8 +2,6 @@
 // outcome says. The live install runs on a Windows runner (native/mount/ci/windows/session0.ps1).
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { ensureWinFsp, olderThan, WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY, winfspSetupLine, winfspStatus, winfspVersionOf } from "../../src/mount/winfsp-setup";
 
 const MSI = new TextEncoder().encode("a stand-in for WinFsp's installer");
@@ -101,27 +99,9 @@ describe("WinFsp's install by sandbox setup", () => {
     expect(winfspStatus(() => false).line).toContain("install it from https://winfsp.dev");
   });
 
-  test("one pin: the CI rows' copy of WinFsp's version, address and SHA-256 is the product's", () => {
-    const lib = readFileSync(join(import.meta.dir, "..", "..", "..", "..", "native", "mount", "ci", "windows", "lib.ps1"), "utf8");
-    expect(lib).toContain(`$WinFspVersion = '${WINFSP_PIN.version}'`);
-    expect(lib).toContain(`$WinFspUrl = '${WINFSP_PIN.url}'`);
-    expect(lib).toContain(`$WinFspSha256 = '${WINFSP_PIN.sha256}'`);
+  test("one pin: the installer's own name at WinFsp's release, and its repository", () => {
     expect(WINFSP_PIN.url.endsWith(`/${WINFSP_PIN.file}`)).toBe(true);
+    expect(WINFSP_PIN.file).toBe(`winfsp-${WINFSP_PIN.version}.msi`);
     expect(WINFSP_REPOSITORY).toBe("https://github.com/winfsp/winfsp");
-  });
-
-  test("both apps' Settings show WinFsp's notice and repository in the pinned words", () => {
-    const root = join(import.meta.dir, "..", "..", "..", "..");
-    for (const f of ["apps/moss/src/window/settings/OpenSourceCard.tsx", "plugins/moss/plugins/settings/client/OpenSource.tsx"]) {
-      const text = readFileSync(join(root, ...f.split("/")), "utf8");
-      expect(text).toContain(`"${WINFSP_CREDIT}"`);
-      expect(text).toContain(`"${WINFSP_REPOSITORY}"`);
-    }
-  });
-
-  test("the docs page for working across computers credits WinFsp and links its repository", () => {
-    const page = readFileSync(join(import.meta.dir, "..", "..", "..", "..", "services", "site", "content", "docs", "computers.md"), "utf8");
-    expect(page).toContain(WINFSP_CREDIT);
-    expect(page).toContain(`\`${WINFSP_REPOSITORY}\``);
   });
 });

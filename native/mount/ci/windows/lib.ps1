@@ -6,10 +6,13 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
   exit 2
 }
 
-# The pinned, unmodified WinFsp installer (the official release asset; its SHA-256 from the release's own digest).
-$WinFspVersion = '2.2.26323'
-$WinFspUrl = 'https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi'
-$WinFspSha256 = '36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19'
+# The pinned, unmodified WinFsp installer (the official release asset; its SHA-256 from the release's own digest): read from
+# the product's one pin (packages/core/src/mount/winfsp-pin.ts), so the rows install exactly what the packages carry.
+$pinTs = Get-Content -Raw (Join-Path $PSScriptRoot '../../../../packages/core/src/mount/winfsp-pin.ts')
+$WinFspVersion = [regex]::Match($pinTs, '(?m)^\s*version:\s*"([^"]+)"').Groups[1].Value
+$WinFspUrl = [regex]::Match($pinTs, '(?m)^\s*url:\s*"([^"]+)"').Groups[1].Value
+$WinFspSha256 = [regex]::Match($pinTs, '(?m)^\s*sha256:\s*"([0-9a-f]{64})"').Groups[1].Value
+if (-not $WinFspVersion -or -not $WinFspUrl -or -not $WinFspSha256) { throw "WinFsp's pin could not be read from winfsp-pin.ts" }
 
 # One evidence line per fact: `[wm] <key>=<json>`.
 function Fact([string]$k, $v) {

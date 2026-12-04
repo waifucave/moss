@@ -34,7 +34,7 @@ A computer's name is unique whatever its case, and uses only letters, digits and
 
 On Windows, the other computers' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when it sets up the sandbox, with Windows' permission prompt; a WinFsp of the same or a newer version that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
 
-WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source and licence: `https://github.com/winfsp/winfsp`.
+WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source and licence: [github.com/winfsp/winfsp](https://github.com/winfsp/winfsp).
 
 ## Whose rules apply
 
