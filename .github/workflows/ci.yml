@@ -2212,6 +2212,10 @@ jobs:
         if: ${{ !contains(fromJSON('["models","archive"]'), matrix.unit) }}
         timeout-minutes: 40
         shell: pwsh
+        # This job only needs a ready sandbox: one setup and the status after it. Setup's own rows (run twice, the COM block
+        # removed by hand, a policy value, the reset task) stay with the windows-fence jobs.
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
         run: scripts/ci/windows-fence/setup.ps1
 
       - name: Acceptance on Windows · ${{ matrix.unit }}
@@ -2279,6 +2283,10 @@ jobs:
       - name: Windows fence · sandbox setup, from the protected copy
         timeout-minutes: 40
         shell: pwsh
+        # This job only needs a ready sandbox: one setup and the status after it. Setup's own rows (run twice, the COM block
+        # removed by hand, a policy value, the reset task) stay with the windows-fence jobs.
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
         run: scripts/ci/windows-fence/setup.ps1
 
       # Live folders (lane WM): the engines run from source on the runner's Bun, so the real mount helper is built and put
@@ -2361,6 +2369,10 @@ jobs:
       - name: Windows fence · sandbox setup, from the protected copy
         timeout-minutes: 40
         shell: pwsh
+        # This job only needs a ready sandbox: one setup and the status after it. Setup's own rows (run twice, the COM block
+        # removed by hand, a policy value, the reset task) stay with the windows-fence jobs.
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
         run: scripts/ci/windows-fence/setup.ps1
 
       - name: The probe

@@ -1,5 +1,9 @@
 # `moss-core sandbox setup` from the protected copy, as lane M's installer runs it: the status before (not set up), setup
 # twice (idempotent: the second run changes nothing and exits 0), and the status after (every pool member ready).
+# With MOSS_FENCE_SETUP_ONCE=1 (the jobs that only need a ready sandbox for their own rows: the acceptance units, the
+# computers unit, the peer probe): one setup, the status after it and the COM block's record, then nothing more. On a
+# hosted runner a setup is about 13 minutes and a status over 2, so the whole script is about 36 minutes and this is 15.
+$once = ($env:MOSS_FENCE_SETUP_ONCE -eq "1")
 . "$PSScriptRoot/lib.ps1"
 New-Item -ItemType Directory -Force -Path $Protected | Out-Null
 Copy-Item -Force (Join-Path $Root "dist/daemon/windows-x64/moss-core.exe") $Core
@@ -11,9 +15,11 @@ Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP "moss-com-launch-before.txt
 Write-Output "COM launch restriction before setup: $(if ($comBefore -eq 'none') { 'absent' } else { "$($comBefore.Length) base64 chars" })"
 & net.exe session 2>$null | Out-Null
 $elevated = ($LASTEXITCODE -eq 0)
-$code = Invoke-Limited "status before setup" $Core @("sandbox", "status", "--json") 300
-if ($code -eq 0) { throw "status says ready before setup" }
-foreach ($round in 1, 2) {
+if (-not $once) {
+  $code = Invoke-Limited "status before setup" $Core @("sandbox", "status", "--json") 300
+  if ($code -eq 0) { throw "status says ready before setup" }
+}
+foreach ($round in $(if ($once) { @(1) } else { @(1, 2) })) {
   $code = Invoke-Limited "setup (round $round)" $Core @("sandbox", "setup") 900
   if ($code -ne 0) { throw "setup round $round exited $code" }
 }
@@ -28,6 +34,7 @@ Write-Output "COM block recorded by setup: $dcom"
 if ($dcom -notmatch '"probe"\s*:\s*"refused"') { throw "setup's activation probe was not recorded as refused" }
 $comAfter = Get-ComLaunch
 if ($comAfter -eq $comBefore) { throw "the COM launch restriction did not change at setup" }
+if ($once) { Write-Output "one setup only (MOSS_FENCE_SETUP_ONCE=1): setup's own rows run in the windows-fence jobs"; exit 0 }
 # The block removed by hand (what a Windows update may do): status must say not ready; setup puts it back. Then a policy value: setup refuses.
 if ($elevated) {
   if ($comBefore -eq "none") { Remove-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue }
