@@ -146,7 +146,17 @@ function realHolder(bwrap: string, timeoutMs: number): HolderProcess {
     child.on("error", (e) => { clearTimeout(t); reject(e); });
   });
   line.catch(() => undefined);
-  return { pid: child.pid, ready: () => line, kill() { try { child.kill("SIGKILL"); } catch { /* it ended */ } } };
+  // The shell's own pid (its `sleep`): bubblewrap's --die-with-parent doesn't take it down when bubblewrap itself is killed, so it is
+  // killed first, while bubblewrap still runs (its child, not yet reaped: the number is still that process's).
+  let commandPid: number | undefined;
+  line.then((pid) => { commandPid = pid; }, () => undefined);
+  return {
+    pid: child.pid, ready: () => line,
+    kill() {
+      if (commandPid !== undefined && child.exitCode === null && child.signalCode === null) { try { process.kill(commandPid, "SIGKILL"); } catch { /* it ended */ } }
+      try { child.kill("SIGKILL"); } catch { /* it ended */ }
+    },
+  };
 }
 
 /** A process's parent, from `/proc/<pid>/stat` (the command's name may hold spaces and parentheses: the fields start after the LAST `)`). */

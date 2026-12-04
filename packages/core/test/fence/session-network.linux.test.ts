@@ -45,6 +45,19 @@ describe.skipIf(!usable)("a session's private network namespace, with the real b
     }
   }, 60_000);
 
+  test("a session's network stopped: nothing of its holder is left running (its shell's sleep included)", async () => {
+    const net = await nets.open("session-stop");
+    expect(net).toBeDefined();
+    /** The processes whose network namespace is the session's. */
+    const holders = () => readdirSync("/proc").filter((d) => /^\d+$/.test(d)).filter((d) => { try { return readlinkSync(`/proc/${d}/ns/net`) === net!.namespace; } catch { return false; } });
+    expect(holders().length).toBeGreaterThan(0);
+    net!.stop();
+    const deadline = Date.now() + 5_000;
+    while (holders().length > 0 && Date.now() < deadline) await Bun.sleep(50);
+    console.log(`[local-ports] after the stop, processes in ${net!.namespace}: ${holders().length}`);
+    expect(holders()).toEqual([]);
+  }, 30_000);
+
   test("a server one process starts in the namespace is reached by the next process that joins it; the other session and the engine's own listener do not see it", async () => {
     const a = (await nets.open("session-a"))!, b = (await nets.open("session-b"))!;
     const PORT = 38911;
