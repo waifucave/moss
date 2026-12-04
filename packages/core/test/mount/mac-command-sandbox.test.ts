@@ -25,7 +25,7 @@ function place() {
   return { moss, scratch, point, pattern, base };
 }
 
-function deps(o: { point: string; granted: string[]; live?: boolean }) {
+function deps(o: { point: string; granted: string[]; live?: boolean; exists?: (path: string) => boolean }) {
   const held: string[] = [];
   const told: string[] = [];
   const state = new Map<string, PlaceState>([["Studio", o.live === false ? { kind: "unavailable", why: "x" } : { kind: "live", point: o.point }]]);
@@ -38,6 +38,7 @@ function deps(o: { point: string; granted: string[]; live?: boolean }) {
         tell: (_s: string, l: string) => told.push(l),
       },
       writes: { take: () => o.granted.map((computer) => ({ computer })) },
+      ...(o.exists === undefined ? {} : { exists: o.exists }),
     },
   };
 }
@@ -72,15 +73,24 @@ describe("a command's answer on a Mac", () => {
     expect(x.held).toEqual(["+Studio", "-Studio"]);
   });
 
-  test("a grant on a computer whose folder isn't live: the settings as they are; a point that isn't there: closed, the bot told", async () => {
+  test("a grant on a computer whose folder isn't live: the settings as they are; a point said not to be there: closed, the bot told", async () => {
     const p = place();
     const off = deps({ point: p.point, granted: ["Studio"], live: false });
     expect((await macCommandSandboxFor(off.d, { id: "s1", scratch: p.scratch }, () => structuredClone(p.base)).sandboxFor(call)).filesystem).toEqual(p.base.filesystem);
-    const gone = deps({ point: join(p.scratch, "home", "Nowhere"), granted: ["Studio"] });
+    const gone = deps({ point: join(p.scratch, "home", "Nowhere"), granted: ["Studio"], exists: () => false });
     const a = await macCommandSandboxFor(gone.d, { id: "s1", scratch: p.scratch }, () => structuredClone(p.base)).sandboxFor(call);
     expect(a.filesystem).toEqual(p.base.filesystem);
     expect(gone.told).toEqual([writeClosedLine("Studio", "missing")]);
     expect(gone.held).toEqual([]);
+  });
+
+  test("a live point is never looked at by the engine: the mount's own state says it is there", async () => {
+    const p = place();
+    // Not on disk at all: had it been looked at, it would be closed as missing.
+    const x = deps({ point: join(p.scratch, "home", "Nowhere"), granted: ["Studio"] });
+    await macCommandSandboxFor(x.d, { id: "s1", scratch: p.scratch }, () => structuredClone(p.base)).sandboxFor(call);
+    expect(x.told).toEqual([]);
+    expect(x.held).toEqual(["+Studio"]);
   });
 
   test("the session ends with a command running: its hold ends", async () => {
