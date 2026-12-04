@@ -12,10 +12,18 @@
 // naming exactly this point, `fuse.host-mount` and `host-mount:<mountId>`, within `startMs`. A link that closes
 // without it (the launcher exited 125 before its ready byte, or never mounted) is `failed` with a plain reason, which
 // the manager turns into the once-told line.
+// WRITES TO THE HELPER: an answer is written whole and in order, however large (a 1 MiB read is about 1.4 MB of base64,
+// more than a socketpair's buffer holds). What the socket doesn't take at once waits in `out`, in order, and goes when
+// the socket says it has room again (`drain`); nothing is dropped or reordered. The helper keeps at most
+// `MOUNT_INFLIGHT` requests in flight, so `out` stays small; a helper that stops reading while more than `OUT_MAX`
+// bytes wait has its link ended (the command fails plainly) rather than the engine holding more for ever.
 import { randomBytes } from "node:crypto";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { MountError, MountLink, type MountLinkOptions, type MountRequests } from "./link";
 import { mountTrace, mountTraceOn } from "./trace";
+
+/** The most bytes that may wait for the helper's socket before the link is ended. */
+export const OUT_MAX = 128 * 1024 * 1024;
 
 /** Why a link closed when the launcher's end simply closed: a command's normal end, or a launcher that died. */
 export const LAUNCHER_LINK_CLOSED = "the launcher's link closed";
@@ -109,12 +117,13 @@ export interface FormAOptions {
   /** Tests: the cache lifetimes the hello names (see `MountLinkOptions.cache`). */
   cache?: MountLinkOptions["cache"];
   /** Wraps the engine's end in a socket (Bun's `connect({ fd })`; tests fake it). */
-  connect?: (fd: number, io: { data(b: Uint8Array): void; close(): void }) => Promise<{ write(b: Uint8Array): number; flush(): void; end(): void }>;
+  connect?: (fd: number, io: { data(b: Uint8Array): void; close(): void; drain(): void }) => Promise<{ write(b: Uint8Array): number; flush(): void; end(): void }>;
 }
 
 const bunConnect: NonNullable<FormAOptions["connect"]> = async (fd, io) => {
   // Bun connects to a descriptor it is given (`FdSocketOptions`), which its `connect` overloads don't name.
-  const s = await Bun.connect({ fd, socket: { data(_s: unknown, b: Uint8Array) { io.data(b); }, close() { io.close(); }, error() { io.close(); } } } as unknown as Parameters<typeof Bun.connect>[0]);
+  // `drain`: the socket has room again after a write it took only part of (the rest of a large answer goes then).
+  const s = await Bun.connect({ fd, socket: { data(_s: unknown, b: Uint8Array) { io.data(b); }, drain() { io.drain(); }, close() { io.close(); }, error() { io.close(); } } } as unknown as Parameters<typeof Bun.connect>[0]);
   return { write: (b) => s.write(b), flush: () => s.flush(), end: () => s.end() };
 };
 
@@ -147,6 +156,7 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
     return o.requests(method, params, signal);
   };
   const out: Uint8Array[] = [];
+  let waiting = 0;
   let sock: { write(b: Uint8Array): number; flush(): void; end(): void } | undefined;
   const flush = () => {
     if (sock === undefined) return;
@@ -154,9 +164,13 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
       const head = out[0]!;
       const n = sock.write(head);
       if (n < head.length) {
-        if (mountTraceOn) mountTrace(`form-a wrote ${Math.max(0, n)} of ${head.length} bytes; ${out.length} message(s) wait for the socket`);
-        out[0] = head.subarray(Math.max(0, n)); break;
+        const took = Math.max(0, n);
+        waiting -= took;
+        if (mountTraceOn) mountTrace(`form-a wrote ${took} of ${head.length} bytes; ${out.length} message(s) wait for the socket`);
+        out[0] = head.subarray(took);
+        break;
       }
+      waiting -= head.length;
       out.shift();
     }
     sock.flush();
@@ -166,11 +180,16 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
     facts: () => ({ mountId, computer: o.computer, writable: o.writable(), watch: "none" }),
     ...(o.cache === undefined ? {} : { cache: o.cache }),
     handle,
-    send: (b) => { out.push(b); if (out.length === 1) flush(); else if (mountTraceOn) mountTrace(`form-a queued ${b.length} bytes behind ${out.length - 1} unsent`); },
+    send: (b) => {
+      if (waiting + b.length > OUT_MAX) { link.lost("the mount launcher stopped reading its link"); return; }
+      out.push(b);
+      waiting += b.length;
+      if (out.length === 1) flush();
+    },
     close: () => { sock?.end(); },
   });
   try {
-    sock = await (o.connect ?? bunConnect)(mine, { data: (b) => link.receive(b), close: () => link.lost(LAUNCHER_LINK_CLOSED) });
+    sock = await (o.connect ?? bunConnect)(mine, { data: (b) => link.receive(b), close: () => link.lost(LAUNCHER_LINK_CLOSED), drain: () => flush() });
   } catch (e) {
     o.fds.close(mine); o.fds.close(theirs); o.fds.close(tokenFd);
     throw e;

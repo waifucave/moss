@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { closeSync, readSync } from "node:fs";
 import { MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
-import { formALink, realFdOps, type FormALink } from "../../src/mount/form-a";
+import { formALink, realFdOps, type FormALink, type FormAOptions } from "../../src/mount/form-a";
 
 const POSIX = process.platform !== "win32";
 const ends: { end(): void }[] = [];
@@ -27,11 +27,36 @@ async function launcher(l: FormALink) {
 }
 const until = async (f: () => boolean, ms = 2000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error("timed out"); await Bun.sleep(5); } };
 
-function make(o: { startMs?: number } = {}) {
+function make(o: { startMs?: number; requests?: FormAOptions["requests"]; connect?: FormAOptions["connect"] } = {}) {
   return formALink({
     mossMount: "/usr/lib/moss/moss-mount", computer: "Studio", point: "/s/scratch/luna/home/Studio", expect: "16777230:1001,16777230:1002,16777230:1003",
-    requests: async () => ({ attr: null }), writable: () => false, fds: realFdOps()!, ...(o.startMs === undefined ? {} : { startMs: o.startMs }),
+    requests: o.requests ?? (async () => ({ attr: null })), writable: () => false, fds: realFdOps()!, ...(o.startMs === undefined ? {} : { startMs: o.startMs }),
+    ...(o.connect === undefined ? {} : { connect: o.connect }),
   });
+}
+
+/** A read's answer of `n` bytes, each answer its own byte (the order is seen in the data too). */
+const big = (n: number, byte: number) => Buffer.alloc(n, byte).toString("base64");
+/** Answers keyed by `offset`: the size of the data, and what it is filled with. */
+const bigReads: FormAOptions["requests"] = async (method, p) => {
+  if (method !== "mount.read") return { attr: null };
+  const at = p["offset"] as number;
+  return { data: big(at === 0 ? 3 * 1024 * 1024 : 100, at % 251), eof: false };
+};
+const tokenOf = (l: FormALink) => {
+  const buf = Buffer.alloc(80);
+  const n = readSync(l.stage.fds![1]!, buf, 0, 80, null);
+  closeSync(l.stage.fds![1]!);
+  return buf.subarray(0, n).toString("utf8").trim();
+};
+/** Whole lines from a stream of chunks. */
+function lines(into: { id?: number; result?: Record<string, unknown> }[]) {
+  let rest = "";
+  return (d: Uint8Array | string) => {
+    rest += typeof d === "string" ? d : new TextDecoder().decode(d);
+    let i: number;
+    while ((i = rest.indexOf("\n")) >= 0) { into.push(JSON.parse(rest.slice(0, i))); rest = rest.slice(i + 1); }
+  };
 }
 
 describe("form A", () => {
@@ -84,5 +109,62 @@ describe("form A", () => {
     await launcher(l);
     expect(await l.mounted).toBe(false);
     expect(l.failure()).toBe("the mount launcher didn't mount in time");
+  });
+
+  test("an answer larger than the socket's buffer arrives whole, and the answers after it too, in order", async () => {
+    if (!POSIX) return;
+    // A socket that takes at most 64 KiB a write and nothing more until it says it has room again (drain).
+    const got: { id?: number; result?: Record<string, unknown> }[] = [];
+    const take = lines(got);
+    let room = true;
+    let io!: { data(b: Uint8Array): void; drain(): void };
+    const l = await make({
+      requests: bigReads,
+      connect: async (_fd, i) => {
+        io = i;
+        return {
+          write: (b) => {
+            if (!room) return 0;
+            const n = Math.min(b.length, 64 * 1024);
+            take(b.subarray(0, n));
+            room = false;
+            setTimeout(() => { room = true; io.drain(); }, 1);
+            return n;
+          },
+          flush: () => {}, end: () => {},
+        };
+      },
+    });
+    const ask = (id: number, method: string, params: unknown) => io.data(new TextEncoder().encode(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`));
+    ask(0, "mount.hello", { protocol: MOUNT_PROTOCOL, token: tokenOf(l), os: "linux", mechanism: "fuse" });
+    ask(1, "mount.mounted", { mountPoint: l.point, fstype: "fuse.host-mount", source: `host-mount:${l.mountId}` });
+    expect(await l.mounted).toBe(true);
+    ask(2, "mount.read", { path: "a.bin", offset: 0, length: 1 });
+    ask(3, "mount.read", { path: "a.bin", offset: 7, length: 1 });
+    ask(4, "mount.read", { path: "a.bin", offset: 9, length: 1 });
+    await until(() => got.length === 5, 10_000);
+    expect(got.map((g) => g.id)).toEqual([0, 1, 2, 3, 4]);
+    expect(got[2]!.result!["data"]).toBe(big(3 * 1024 * 1024, 0));
+    expect(got[3]!.result!["data"]).toBe(big(100, 7));
+    expect(got[4]!.result!["data"]).toBe(big(100, 9));
+    l.end("done");
+  });
+
+  test("on a real socketpair, three answers of 3 MiB each arrive whole", async () => {
+    if (!POSIX) return;
+    const l = await make({ requests: async (method, p) => (method === "mount.read" ? { data: big(3 * 1024 * 1024, (p["offset"] as number) % 251), eof: false } : { attr: null }) });
+    const got: { id?: number; result?: Record<string, unknown> }[] = [];
+    const take = lines(got);
+    const token = tokenOf(l);
+    const s = await Bun.connect({ fd: l.stage.fds![0]!, socket: { data(_s: unknown, d: Uint8Array) { take(d); } } } as unknown as Parameters<typeof Bun.connect>[0]);
+    ends.push(s);
+    const ask = (id: number, method: string, params: unknown) => s.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    ask(0, "mount.hello", { protocol: MOUNT_PROTOCOL, token, os: "linux", mechanism: "fuse" });
+    ask(1, "mount.mounted", { mountPoint: l.point, fstype: "fuse.host-mount", source: `host-mount:${l.mountId}` });
+    expect(await l.mounted).toBe(true);
+    for (const id of [2, 3, 4]) ask(id, "mount.read", { path: "a.bin", offset: id, length: 1 });
+    await until(() => got.length === 5, 10_000);
+    for (const id of [2, 3, 4]) expect(got.find((g) => g.id === id)!.result!["data"]).toBe(big(3 * 1024 * 1024, id));
+    l.end("done");
   });
 });
