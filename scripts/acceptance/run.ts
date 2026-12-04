@@ -4362,7 +4362,10 @@ async function computersRun(): Promise<void> {
     /** The bot's scratch folders on Alpha (each entry under the MOSS home's scratch/). */
     const scratchEntries = (): string[] => { try { return readdirSync(join(home, "scratch")).map((e) => join(home, "scratch", e)); } catch { return []; } };
     /** The scratch folder holding Beta's live folder (`<scratch>/home/Beta`), once one was made. */
-    const livePoint = (): string | undefined => scratchEntries().map((e) => join(e, "home", "Beta")).find((p) => existsSync(p));
+    // On Windows the live folder is a WinFsp volume that admits only the commands' own accounts: this run (the person's
+    // account) may not open it, so it is found by its name in `home/`, which this run can list.
+    const listed = (dir: string): string[] => { try { return readdirSync(dir); } catch { return []; } };
+    const livePoint = (): string | undefined => scratchEntries().map((e) => join(e, "home", "Beta")).find((p) => existsSync(p) || (process.platform === "win32" && listed(dirname(p)).includes("Beta")));
     await mstep(MOUNT_NONE_STEP, async () => {
       // No other computer is paired yet: the command runs exactly as it did before live folders.
       const r = await botCall("Bash", { command: "echo before-pairing > own-file.txt && cat own-file.txt", description: "before pairing" });
@@ -4575,8 +4578,12 @@ async function computersRun(): Promise<void> {
       const own = ownFolder();
       if (own === undefined) fail("the bot's own folder on Alpha isn't known (the row before pairing wrote no file)");
       await callOn("Bash", { command: "cd home/Alpha && cd . && true", description: "back to this computer" });
-      const r = await callOn("Bash", { command: `cd '${own}' && pwd`, description: "to my own folder" });
-      if (r === undefined || r.isError || !r.text.includes(realpathSync.native(own!))) fail(`the shell didn't come back to its own folder on Alpha (${r?.text.slice(0, 300) ?? "no result"})`);
+      // Windows: Git Bash's `pwd` names a folder in its own form (the command's temp folder is its `/tmp`); `pwd -W` names
+      // it as Windows does (D:/a/…), compared without regard to slashes or case.
+      const win = process.platform === "win32";
+      const r = await callOn("Bash", { command: `cd '${own}' && ${win ? "pwd -W" : "pwd"}`, description: "to my own folder" });
+      const norm = (x: string) => (win ? x.replace(/\//g, "\\").toLowerCase() : x);
+      if (r === undefined || r.isError || !norm(r.text).includes(norm(realpathSync.native(own!)))) fail(`the shell didn't come back to its own folder on Alpha (${r?.text.slice(0, 300) ?? "no result"})`);
     };
     await mstep(MOUNT_FILES_STEP, async () => {
       await bothAt("automatic");
