@@ -10,7 +10,7 @@
 // Both are removed afterwards (the second first), whatever happened.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { escape, fail, leave, until, type ExampleCtx } from "./example-steps";
+import { escape, fail, leave, until, waitToolListed, type ExampleCtx } from "./example-steps";
 import { cardsOf, ok, pluginOf, stepOf } from "./workshop-step";
 import { drawnInSettings, reloadsSettled } from "./window-open";
 import { templateFiles } from "../../packages/plugin-sdk/src/templates/index";
@@ -72,6 +72,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
   const scratch = (id: string) => `${home}/scratch/alpha/${id}`;
   const built = async (id: string, files: Record<string, string>, template?: { template: string; name: string }) => {
     if (template !== undefined) {
+      await waitToolListed(ctx, "PluginNew");
       const made = await ok(ctx, session, "PluginNew", { template: template.template, id, name: template.name });
       if (!made.called!.endsWith("__PluginNew")) fail(`the scaffold call was ${made.called}, not the builder's PluginNew`);
       if (!made.result.text.startsWith(`Made a ${template.template} plugin, ${id}:`)) fail(`PluginNew answered "${made.result.text.slice(0, 160)}"`);

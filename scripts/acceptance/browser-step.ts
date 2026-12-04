@@ -8,7 +8,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { callTurn, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
+import { callTurn, sleep, toSessionTab, until, waitToolListed, type ExampleCtx } from "./example-steps";
 import { F5_IDS, f5Wrong, SURF_TOOL, writeF5, type F5Seen } from "./f5-step";
 import { linesSince } from "./log-since";
 import { holdCard, type Hold } from "./hold-card";
@@ -81,6 +81,8 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   const bot = (await ctx.rpc.request<{ session: { kind?: string; bot?: string } }>("session.get", { id: session })).session;
   const tabOwner: Record<string, string> = bot.kind === "bot" && bot.bot !== undefined ? { kind: "bot", bot: bot.bot } : { kind: "session", session };
   const lines: string[] = [];
+  // The first turn after the engine starts is offered only the tools listed by then: wait for the Browser tool to be.
+  await waitToolListed(ctx, "Browser");
   // 1. Open the fixture page in the bot's own tab.
   const opened = await browse(ctx, session, { verb: "open", url: fixture.url });
   if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);

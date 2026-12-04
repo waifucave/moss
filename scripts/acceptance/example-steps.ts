@@ -249,6 +249,31 @@ async function turnOffAndRemove(ctx: ExampleCtx, id: string, name: string): Prom
   return removal;
 }
 
+/** The plugins that list `tool` to the bots now (the engine's own listing, the Tools tab's: `tool.permissions`). A bundled
+ *  plugin's host lists its tools a moment after the engine starts, and the first turn after a start is held for that only
+ *  MCP_FIRST_TURN_BUNDLED_WAIT_MS (3 s, packages/core/src/runtime-sdk/turn-loop/plugin-mcp.ts) before it goes ahead without
+ *  them: on a loaded runner a row's first call of a bundled plugin's tool reached a turn that was not offered it. */
+export async function pluginsListing(ctx: Pick<ExampleCtx, "rpc">, tool: string): Promise<string[]> {
+  const r = await ctx.rpc.request<{ plugins: { pluginId: string; tools: { name: string }[] }[] }>("tool.permissions", {});
+  return r.plugins.filter((p) => p.tools.some((t) => t.name === tool)).map((p) => p.pluginId);
+}
+
+/** Waits until a plugin lists `tool` (the real condition for a turn to be offered it), before the row's first turn that calls it. */
+export async function waitToolListed(ctx: Pick<ExampleCtx, "rpc">, tool: string): Promise<void> {
+  await until(`a plugin to list ${tool} to the bots (tool.permissions)`, 90_000, async () => ((await pluginsListing(ctx, tool).catch(() => [])).length > 0 ? true : undefined));
+}
+
+/** What to add to "no <tool> was called": whether the engine lists the tool now, so a tool that was not offered to the turn
+ *  (listed since: the turn started before the listing) reads differently from one that was offered and not called. */
+export async function listedNote(ctx: Pick<ExampleCtx, "rpc">, tool: string): Promise<string> {
+  try {
+    const by = await pluginsListing(ctx, tool);
+    return by.length > 0 ? `${tool} is listed by ${by.join(", ")} now, so the turn started before the listing reached it` : `no plugin lists ${tool} now`;
+  } catch {
+    return "the engine's listing could not be read";
+  }
+}
+
 /** One turn on a session: its one tool call (the fake's ACCEPTANCE-CALL) and its result, and the cards it raised. */
 export async function callTurn(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, opts: { always?: boolean } = {}): Promise<{ called: string; result: { text: string; isError: boolean }; cards: string[]; changes: string[]; events: Ev[] }> {
   const seen = ctx.requests().length;
@@ -260,7 +285,10 @@ export async function callTurn(ctx: ExampleCtx, session: string, tool: string, i
   const called = mine.map((r) => r.toolUse).filter((x): x is string => x !== undefined).find((x) => toolNamed(x, tool));
   const result = mine.map((r) => r.toolResult).filter((x): x is { text: string; isError: boolean } => x !== undefined).at(-1);
   const said = () => `events: ${[...new Set(t.events.map((e) => String(e.type)))].join(", ") || "none"}; notices: ${t.events.filter((e) => e.type === "hook_notice").map((e) => JSON.stringify(e).slice(0, 400)).join(" | ") || "none"}; errors: ${t.events.filter((e) => /error/.test(String(e.type)) || e.stopReason === "error").map((e) => String(e.message ?? e.error ?? e.text ?? JSON.stringify(e)).slice(0, 200)).join(" | ") || "none"}; ${mine.length} request(s) reached the model (answered ${mine.map((r) => `${r.answered}${r.refused !== undefined ? ` ${String(r.refused).slice(0, 120)}` : ""}, ${r.tools.length} tools`).join("; ") || "none"})`;
-  if (called === undefined) fail(`no ${tool} was called (offered: ${(mine.find((r) => r.tools.length > 0)?.tools ?? []).filter((x) => toolNamed(x, tool)).join(", ") || "not it"}; ${said()})`);
+  if (called === undefined) {
+    const offered = (mine.find((r) => r.tools.length > 0)?.tools ?? []).filter((x) => toolNamed(x, tool)).join(", ");
+    fail(`no ${tool} was called (offered: ${offered || "not it"}${offered === "" ? `; ${await listedNote(ctx, tool)}` : ""}; ${said()})`);
+  }
   if (result === undefined) fail(`${called} gave no result (cards: ${t.cards.join("; ") || "none"})`);
   return { called: called!, result: result!, cards: t.cards, changes: t.changes, events: t.events };
 }
