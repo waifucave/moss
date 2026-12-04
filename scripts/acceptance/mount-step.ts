@@ -21,7 +21,9 @@ export const MOUNT_END_STEP = "live folders: a Mac's live folder is in its mount
 
 export const MOUNT_SLOW_STEP = "live folders: the engine answers while the other computer answers a file request slowly (Beta waits 500 ms before each answer; Write, Edit, Read and a command on home/Beta give the right results, and Alpha's engine answers computer.setLevel within 2 s throughout)";
 
-export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP] as const;
+export const MOUNT_BIG_STEP = "live folders: a large file is read and written through the live folder while the other computer answers slowly (a bot's command reads a file of Beta's whole and writes one back: 10 MiB at 100 ms and at 2 s a call, 10 and 100 MiB at no delay; the bytes compared on both sides)";
+
+export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP, MOUNT_BIG_STEP] as const;
 
 /** The packaged form of the unit (lane MNM): both engines are the built, test-marked engine as a person's install lays it
  *  out (`MOSS_ACCEPTANCE_PACKAGED_DAEMON`: the folder holding moss-core and moss-link; the mount helper (macOS) or

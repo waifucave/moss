@@ -145,7 +145,7 @@ import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP,
 import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -4648,6 +4648,60 @@ async function computersRun(): Promise<void> {
       if (waits.length < 3) fail(`computer.setLevel was asked only ${waits.length} time(s) while the bot worked`);
       if (worst > scaled(2_000)) fail(`Alpha's engine took ${worst} ms to answer computer.setLevel while Beta answered slowly (${waits.length} asks; slowest first: ${[...waits].sort((a, b) => b - a).slice(0, 5).join(", ")} ms)`);
       return `with Beta waiting ${slowMs} ms before each answer, Write and Edit of home/Beta/project/${result} landed on Beta's disk, Read of the live folder's own path and a command through home/Beta gave Beta's files; Alpha's engine answered computer.setLevel ${waits.length} times, the slowest in ${worst} ms`;
+    });
+    await mstep(MOUNT_BIG_STEP, async () => {
+      if (process.platform === "darwin") return notOnMac("this row is Linux's (the launcher's FUSE mount); a Mac's NFS mount has the slow-holder row", "");
+      await bothAt("automatic");
+      await toOwnFolder();
+      if (livePoint() === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      // Each case: Beta's delay before each tree call, and the file's size. The bot's command reads Beta's file whole (its
+      // sha256 against the file's own) and writes one of the same size back in 1 MiB writes (its bytes on Beta's disk
+      // compared); a failure prints the command's output (the helper's trace in it) and both engines' trace lines.
+      const MIB = 1024 * 1024;
+      const seen: string[] = [];
+      for (const [ms, mib] of [[0, 10], [0, 100], [100, 10], [2000, 10]] as const) {
+        const big = `big-${ms}-${mib}.bin`;
+        const back = `back-${ms}-${mib}.bin`;
+        const data = Buffer.alloc(mib * MIB, 0x61);
+        writeFileSync(onBeta(big), data);
+        const want = createHash("sha256").update(data).digest("hex");
+        const wantBack = createHash("sha256").update(Buffer.alloc(mib * MIB, 0x62)).digest("hex");
+        if (ms > 0) writeFileSync(betaSlowFile, String(ms));
+        const alphaFrom = readLog(alpha.log).length;
+        const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
+        const t0 = Date.now();
+        // The read at fully automatic; the write at ask-risky, its card (the write grant on Beta) answered yes.
+        let r: Seen | undefined;
+        try {
+          await bothAt("automatic");
+          const rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (cat home/Beta/project/${big} | sha256sum) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: 300_000 }, 400_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          await bothAt(DEFAULT_LEVEL);
+          await mossInFront();
+          const a = carded("approve");
+          const wr = await callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (head -c ${mib * MIB} /dev/zero | tr '\\0' b | dd of=home/Beta/project/${back} bs=1M iflag=fullblock status=none; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: 300_000 }, 400_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          r = { isError: (rd?.isError ?? true) || (wr?.isError ?? true), text: `${rd?.text ?? "(no read result)"}\n${wr?.text ?? "(no write result)"}` } as Seen;
+        } finally {
+          rmSync(betaSlowFile, { force: true });
+          await bothAt("automatic");
+        }
+        const took = Date.now() - t0;
+        const onDisk = existsSync(onBeta(back)) ? readFileSync(onBeta(back)) : undefined;
+        const bad = [
+          r === undefined || r.isError ? `the command: ${r === undefined ? "no result" : "an error"}` : undefined,
+          !(r?.text ?? "").includes(want) ? "the file read wasn't Beta's file whole" : undefined,
+          onDisk === undefined ? "nothing written on Beta's disk" : onDisk.length !== mib * MIB || createHash("sha256").update(onDisk).digest("hex") !== wantBack ? `Beta's disk holds ${onDisk.length} bytes, not the ${mib * MIB} written` : undefined,
+        ].filter((x): x is string => x !== undefined);
+        if (bad.length > 0) {
+          const traced = (log: string, from: number) => readLog(log).slice(from).split("\n").filter((l) => /mount trace:|ETIMEDOUT|stuck/i.test(l));
+          const cut = (l: string[]) => (l.length > 300 ? [...l.slice(0, 150), `… ${l.length - 300} lines left out …`, ...l.slice(-150)] : l);
+          console.error(`acceptance: the large-file row at ${ms} ms a call, ${mib} MiB, the command's output (the helper's trace in it):\n${cut((r?.text ?? "(none)").split("\n")).join("\n")}\n--- Alpha's engine:\n${cut(traced(alpha.log, alphaFrom)).join("\n")}\n--- Beta's engine:\n${beta === undefined ? "" : cut(traced(beta.log, betaFrom)).join("\n")}`);
+          fail(`${mib} MiB at ${ms} ms a call, after ${took} ms: ${bad.join("; ")}`);
+        }
+        rmSync(onBeta(big), { force: true });
+        rmSync(onBeta(back), { force: true });
+        seen.push(`${mib} MiB at ${ms} ms a call in ${(took / 1000).toFixed(1)} s`);
+      }
+      return `a bot's command read a file of Beta's whole through home/Beta and wrote one back, the bytes equal on both sides: ${seen.join("; ")}`;
     });
     await mstep(MOUNT_PORTS_STEP, async () => {
       await bothAt("automatic");
