@@ -17,6 +17,9 @@ export const MAX_DISKS = 32;
 /** How often a mount used by a running command is looked at. */
 export const WATCH_MS = 1_000;
 
+/** What a second `hdiutil create` cannot change: no room, a policy or a permission refusal, a file already there. */
+const CREATE_FINAL = /no space|not permitted|permission|policy|denied|exists|too long|invalid/i;
+
 /** A disk call that failed; `transient` is the "Resource temporarily unavailable" kind that a loaded runner gives and a retry clears. */
 export class DiskError extends Error {
   constructor(message: string, readonly transient: boolean) { super(message); }
@@ -165,8 +168,18 @@ export class SocketDisks {
     let createMs = 0;
     if (!had) {
       const t = this.#now();
-      const made = this.#d.ops.create(paths.image, DISK_SIZE_MB, `moss-${paths.alias}`);
-      try { await this.#within(made, left(), "making the disk image", { bot, after: async () => { this.#sealImage(bot, paths.alias, paths.image, paths.mountPoint); } }); } catch (err) { return refuse(err instanceof Error ? err.message : String(err)); }
+      // One failed `hdiutil create` is tried once more (a loaded machine gave exit 1 with no words at all, which is not the "busy" kind the attach's tries
+      // read): after a pause, only when the first left no file at the image's path, and never for what a second try cannot change (no space, a policy, a
+      // refusal). The first failure's reason is logged; the second's is the one the bot is refused with.
+      for (let tried = 1; ; tried++) {
+        const made = this.#d.ops.create(paths.image, DISK_SIZE_MB, `moss-${paths.alias}`);
+        try { await this.#within(made, left(), "making the disk image", { bot, after: async () => { this.#sealImage(bot, paths.alias, paths.image, paths.mountPoint); } }); break; } catch (err) {
+          const why = err instanceof Error ? err.message : String(err);
+          if (tried >= 2 || !(err instanceof DiskError) || CREATE_FINAL.test(why) || lstatMaybe(paths.image) !== undefined || left() <= 1_000) return refuse(tried > 1 ? `${why} (${tried} tries)` : why);
+          this.#log(`${bot}: ${why}; trying once more`);
+          await this.#sleep(1_000);
+        }
+      }
       createMs = this.#now() - t;
       // Recorded the moment it exists, before any attach: the record is what every later attach compares the file with.
       this.#sealImage(bot, paths.alias, paths.image, paths.mountPoint);

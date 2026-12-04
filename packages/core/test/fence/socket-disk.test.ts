@@ -118,6 +118,25 @@ describe("making and attaching the disk", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain("took longer than");
   });
+  test("a failed create (exit 1, no words) is tried once more and the first reason is logged; no space is not", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const logs: string[] = []; let n = 0;
+    const real = ops.create.bind(ops);
+    ops.create = async (image: string) => { n++; if (n === 1) throw new DiskError("making the disk image failed (hdiutil 1: )", false); return real(image); };
+    const r = await make(home, ops, { log: (l) => logs.push(l) }).ensure("luna");
+    expect(r.ok).toBe(true);
+    expect(n).toBe(2);
+    expect(logs.some((l) => /hdiutil 1: \).*trying once more/.test(l))).toBe(true);
+    const home2 = tmpHome(); const ops2 = new FakeOps(); let m = 0;
+    ops2.create = async () => { m++; throw new DiskError("hdiutil: No space left on device", false); };
+    expect((await make(home2, ops2).ensure("luna")).ok).toBe(false);
+    expect(m).toBe(1);
+    const home3 = tmpHome(); const ops3 = new FakeOps(); let k = 0;
+    ops3.create = async () => { k++; throw new DiskError("making the disk image failed (hdiutil 1: )", false); };
+    const r3 = await make(home3, ops3).ensure("luna");
+    expect(r3.ok).toBe(false);
+    expect(k).toBe(2);
+    if (!r3.ok) expect(r3.reason).toContain("2 tries");
+  });
   test("an error that is not the busy kind is not tried again", async () => {
     const home = tmpHome(); const ops = new FakeOps(); ops.attachFailures = [new DiskError("a disk images policy blocks it", false)];
     const r = await make(home, ops).ensure("luna");

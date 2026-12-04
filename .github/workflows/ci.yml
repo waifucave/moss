@@ -1546,7 +1546,8 @@ jobs:
     # `core`: the core's sources and what its macOS tests read (the macOS legs run too); `corelinux`: what only these Linux shards read.
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Shard 3 takes 15 min on a good run (set-up included) and 20+ on a slow runner: the limit leaves room for that, it is not a hang detector.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
