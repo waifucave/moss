@@ -23,6 +23,10 @@ export interface MountRequestDeps {
   /** The sessions using this mount's place, earliest first. */
   sessions(): readonly string[];
   grants: EngineGrants;
+  /** The running command that holds a lease (the key it took its grants under), for a change request that names the
+   *  lease that opened its file (`as`, the security review's change 7); undefined: no command holds it now. A mount that
+   *  names no leases (Linux and macOS now) leaves this out, and a change rides the narrowest grant of its sessions. */
+  commandOfLease?(lease: string): string | undefined;
   refused: RefusedChanges;
 }
 
@@ -45,8 +49,17 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
     const r = d.reach(tree(path), first, signal);
     return { holder: r.holder, call: { ...r.call, noCard: true } as HolderCall };
   };
-  const change = (paths: string[], signal: AbortSignal) => {
-    const g = d.grants.forChange(d.sessions(), d.computer, paths.map(tree));
+  const change = (paths: string[], signal: AbortSignal, as?: string) => {
+    let g: ReturnType<EngineGrants["forChange"]>;
+    // A mount that names leases judges every change by its opener: one that names none is refused, never judged by
+    // the narrowest grant across the bot's sessions.
+    if (d.commandOfLease !== undefined && as === undefined) throw new MountError("EACCES", "a change on this mount names no opener");
+    if (as !== undefined && d.commandOfLease !== undefined) {
+      // Judged by the command that opened the file, alone: a lease no running command holds changes nothing.
+      const key = d.commandOfLease(as);
+      if (key === undefined) throw new MountError("EACCES", "the command that opened this isn't running");
+      g = d.grants.forCommand(key, d.computer, paths.map(tree));
+    } else g = d.grants.forChange(d.sessions(), d.computer, paths.map(tree));
     if (g === undefined) {
       // A COURTESY, NEVER A BOUNDARY (the security review): the holder would take this change at a level that lets a
       // peer's edit there (its own rule for a peer's edit, lane MQ's shell roots), and must, since a hostile or older
@@ -112,7 +125,7 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
         default: break;
       }
       if (!CHANGES.has(method)) throw new MountError("ENOTSUP", "no such request");
-      const c = change(paths, signal);
+      const c = change(paths, signal, typeof p["as"] === "string" ? (p["as"] as string) : undefined);
       session = c.session;
       const { holder, call } = c;
       switch (method) {

@@ -20,6 +20,8 @@ serde_json = "1"
 # CI only (native/mount/ci/linux-e2e.sh's panic row): a lookup of `.moss-test-panic` panics in a FUSE thread. Never
 # in a package (scripts/build-packages.ts builds without features).
 test-panic = []
+# CI only (native/mount/ci/windows/rows.ps1's injected rows, built as a second exe): `fs.rs`'s `inject`. Never in a package.
+test-inject = []
 
 [profile.release]
 # A panic ends the launcher, not one FUSE thread: with unwinding, the shared locks would be poisoned, every thread

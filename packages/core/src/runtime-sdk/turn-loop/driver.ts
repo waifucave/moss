@@ -1437,7 +1437,7 @@ export class BotSessionDriver implements SessionDriver {
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
     // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount;
     // never throws: what can't be had is told once after the command).
-    if (name === "Bash") {
+    if (name === "Bash" || name === "PowerShell") {
       await this.#d.mounts?.before(this.#ctx.sessionId, this.#ctx.paths.scratch);
       // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
       // runtime's per-command callback); for exactly this call's command text.
@@ -1531,7 +1531,7 @@ export class BotSessionDriver implements SessionDriver {
     // A computer whose live folder can't be had: said once per session, after the first command that ran here since.
     if (!remote && name === "Bash" && this.#d.mounts !== undefined) once.push(...this.#d.mounts.notes(this.#ctx.sessionId));
     // Its write grants let go, and the changes through a live folder that were refused, said once.
-    if (!remote && name === "Bash" && this.#d.mountWrites !== undefined) {
+    if (!remote && (name === "Bash" || name === "PowerShell") && this.#d.mountWrites !== undefined) {
       const command = (input.tool_input as { command?: unknown } | null)?.command;
       const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
       if (refused !== undefined) once.push(refused);
@@ -1578,7 +1578,7 @@ export class BotSessionDriver implements SessionDriver {
           const said = (raw as { error?: unknown }).error;
           const lines = input.tool_name === "Bash" ? [this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
           if (!remote && input.tool_name === "Bash" && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
-          if (!remote && input.tool_name === "Bash" && this.#d.mountWrites !== undefined) {
+          if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
             const command = (input.tool_input as { command?: unknown } | null)?.command;
             const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
             if (refused !== undefined) lines.push(refused);

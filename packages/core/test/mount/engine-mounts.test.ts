@@ -36,11 +36,11 @@ describe("the engine's mounts", () => {
     expect(supportHere("macos", { macosHelper: "/Applications/MOSS.app/Contents/Helpers/moss-mount" })).toEqual({ scope: "session" });
   });
 
-  test("THE SWITCH: on in production for Linux and macOS, off for Windows; off, nothing is had whatever the pair; on, Linux has live folders only with the pair", () => {
+  test("THE SWITCH: on in production for Linux, macOS and Windows; off, nothing is had whatever the pair; on, Linux has live folders only with the pair", () => {
     const pair = () => ({ mossMount: "/usr/lib/moss/moss-mount", bwrap: "/usr/bin/bwrap" });
     expect(mountSwitchOn("linux")).toBe(true);
     expect(mountSwitchOn("macos")).toBe(true);
-    expect(mountSwitchOn("windows")).toBe(false);
+    expect(mountSwitchOn("windows")).toBe(true);
     setMountSwitchForTest({ linux: false });
     expect(thisComputerMountSupport("linux", { linux: pair })).toEqual({ none: "live folders are off on this computer for now" });
     setMountSwitchForTest({ linux: true });
@@ -80,6 +80,17 @@ describe("the engine's mounts", () => {
     two.again();
     expect(two.told).toEqual([NO_PACKAGE_LINE]);
     setMountSwitchForTest(undefined);
+  });
+
+  test("Windows: ON wherever WinFsp is installed and the helper is beside the engine; WinFsp absent is a sentence the bot passes on", () => {
+    expect(mountSwitchOn("windows")).toBe(true);
+    expect(thisComputerMountSupport("windows", { windows: () => ({ helper: "C:\\MOSS\\moss-mount.exe" }) })).toEqual({ scope: "session" });
+    expect(thisComputerMountSupport("windows", { windows: () => ({ why: "WinFsp isn't installed on this computer; install it from https://winfsp.dev", tell: true }) })).toEqual({ none: "WinFsp isn't installed on this computer; install it from https://winfsp.dev", tell: true });
+    expect(thisComputerMountSupport("windows", { windows: () => ({ why: "no mount helper is installed beside the engine" }) })).toEqual({ none: "no mount helper is installed beside the engine" });
+    setMountSwitchForTest({ windows: false });
+    try {
+      expect(thisComputerMountSupport("windows", { windows: () => ({ helper: "C:\\MOSS\\moss-mount.exe" }) })).toEqual({ none: "live folders are off on this computer for now" });
+    } finally { setMountSwitchForTest(undefined); }
   });
 
   test("Linux's launcher pair: installed, root-owned, bubblewrap there, and the bubblewrap the runtime uses is one the launcher runs", () => {
@@ -331,7 +342,8 @@ describe("the engine's mounts", () => {
   });
 
   test("the profile half of the hard guard is drawn from the settings every caller starts from", () => {
-    if (process.platform === "win32") { expect(mountProfileDeniesInPlace("C:\\m", "windows")).not.toBe(true); return; }
+    // Windows: the boundary is the volume's own descriptor and the helper's lease check, so nothing to draw here.
+    if (process.platform === "win32") { expect(mountProfileDeniesInPlace("C:\\m", "windows")).toBe(true); return; }
     const home = realpathSync(mkdtempSync(join(tmpdir(), "engine-mounts-")));
     dirs.push(home);
     expect(mountProfileDeniesInPlace(home, hostOs())).toBe(true);

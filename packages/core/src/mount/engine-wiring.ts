@@ -25,6 +25,7 @@ import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
 import { mountRequests } from "./requests";
 import { MountWrites, type GrantAsk } from "./writes";
+import { windowsMountPiece } from "./windows-mounts";
 
 /** A running session as a tree call carries it: its caller, and its level now (a side thread's own, else its
  *  computer's). */
@@ -39,11 +40,13 @@ interface Grantable {
   ungrant(grant: string): Promise<void>;
 }
 
-/** This computer's mount support, read before every command: the switch first, then (Linux) the launcher pair. */
-export function mountSupportHere(os: Os, o: { pair?: () => ReturnType<typeof linuxLauncherPair>; log?: (line: string) => void; macosHelper?: () => string | undefined } = {}): () => MountSupport {
+/** This computer's mount support, read before every command: the switch first, then (Linux) the launcher pair, (macOS)
+ *  the helper beside the engine, (Windows) the helper beside the engine and WinFsp. */
+export function mountSupportHere(os: Os, o: { pair?: () => ReturnType<typeof linuxLauncherPair>; log?: (line: string) => void; macosHelper?: () => string | undefined; windows?: () => ReturnType<typeof windowsMountPiece> } = {}): () => MountSupport {
   const pair = o.pair ?? (() => linuxLauncherPair(realLauncherPairDeps(o.log === undefined ? {} : { log: o.log })));
   const macos = o.macosHelper ?? (() => macosHelperPath());
-  return () => thisComputerMountSupport(os, { linux: pair, macos });
+  const windows = o.windows ?? (() => windowsMountPiece());
+  return () => thisComputerMountSupport(os, { linux: pair, macos, windows });
 }
 
 export interface MountWiringOptions {
@@ -82,6 +85,10 @@ export interface MountWiring {
   requests: (computer: string, session: string) => MountRequests;
   /** Whether a change through `computer`'s mount may succeed for `session`'s bot now (hello's `writable`). */
   writable: (computer: string, session: string) => boolean;
+  /** Windows: the write grants settled for exactly `command` of `session`, taken for the command (their key). */
+  takeGrants: (session: string, command: string) => string | undefined;
+  /** Windows: which command holds a sandbox account's lease now (its grants' key), undefined to clear. */
+  holds: (account: string, key: string | undefined) => void;
 }
 
 export function mountWiring(o: MountWiringOptions): MountWiring {
@@ -121,10 +128,13 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
     now: o.now ?? Date.now,
     ...(log === undefined ? {} : { log }),
   });
+  // Windows: the command holding each sandbox account's lease (a change names the lease that opened its file).
+  const held = new Map<string, string>();
   const requests = (computer: string, session: string): MountRequests => mountRequests({
     computer, grants: writes.grants, refused: writes.refused,
     sessions: () => o.manager.sessionsOf(session),
     reach: (treePath, s, signal) => o.tree.mountReach(treePath, callOf(s, signal)),
+    ...(o.os === "windows" ? { commandOfLease: (lease: string) => held.get(lease.split("/")[0] ?? "") } : {}),
   });
   const writable = (computer: string, session: string) => writes.grants.anyLive(o.manager.sessionsOf(session), computer);
   const commandSandbox: MountWiring["commandSandbox"] = (session, base, network) => {
@@ -160,5 +170,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
     if (!("scope" in s) || s.scope !== "session") return undefined;
     return macCommandSandboxFor({ mounts: { state: (x) => m.state!(x), holdWritable: (x, c) => m.holdWritable!(x, c), tell: (x, l) => m.tell(x, l) }, writes: { take: (x, id, c) => writes.take(x, id, c) } }, session, base);
   };
-  return { support, writes, commandSandbox, macCommandSandbox, requests, writable };
+  const takeGrants = (session: string, command: string) => writes.takeFor(session, command);
+  const holds = (account: string, key: string | undefined) => { if (key === undefined) held.delete(account); else held.set(account, key); };
+  return { support, writes, commandSandbox, macCommandSandbox, requests, writable, takeGrants, holds };
 }

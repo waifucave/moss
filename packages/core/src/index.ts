@@ -52,6 +52,7 @@ export {
   type PoolLockGuard, type LeaseStore, type LeasesDirSecurity,
 } from "./fence/win-sandbox";
 export * from "./fence/win-dcom";
+export * from "./fence/win-winfsp";
 export { homeItemLinksWin, linkAdvice } from "./fence/win-home-registry";
 export { claimDaemonChildren, spawnDisclaimed, type DisclaimedProcess } from "./platform/daemon-children";
 export { runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE } from "./update/engine-install-command";

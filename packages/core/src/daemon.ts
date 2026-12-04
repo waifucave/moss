@@ -6,6 +6,7 @@ import { mountSupportHere, mountWiring, type MountWiring } from "./mount/engine-
 import { combineCommandSandboxes, type CommandSandboxHook } from "./mount/command-sandbox";
 import { HelperStarter } from "./mount/helper-starter";
 import { MountError, type MountRequests } from "./mount/link";
+import { setWindowsMountLeaser, windowsLeaser, windowsMountPiece, windowsMountTreePath, WindowsStarter } from "./mount/windows-mounts";
 import { strictestLevel } from "./contracts/approval-broker";
 import type { MountManager, SessionMounts } from "./mount/manager";
 import { MountInvalidators } from "./mount/invalidators";
@@ -5183,6 +5184,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const mountSupport = mountSupportHere(hostOs(), { log: mountLog });
         // Each live mount, told to drop what its helper kept of a computer whose read rules changed (mount/invalidators.ts).
         const mountInvalidators = new MountInvalidators();
+        // Windows: each bot's live folder served by `moss-mount.exe`, started by the engine (mount/windows-mounts.ts); its
+        // requests answered by the wiring below, read when a mount starts.
+        let mountWiredLate: MountWiring | undefined;
+        const windowsStarter = hostOs() !== "windows" ? undefined : new WindowsStarter({
+          helperPath: () => { const w = windowsMountPiece(); return "helper" in w ? w.helper : undefined; },
+          requests: (computer, sessions) => {
+            const w = mountWiredLate;
+            if (w === undefined || sessions[0] === undefined) return async () => { throw new MountError("EIO", "this computer's live folders aren't ready"); };
+            return w.requests(computer, sessions[0]);
+          },
+          writable: () => true,
+          log: mountLog,
+        });
         const mounts: MountManager | undefined = node === undefined ? undefined : engineMounts({
           os: hostOs(), mossHome, registry: node.registry, live: liveMounts, support: mountSupport,
           records: engineRecords, recordsShared: recordsPlace.shared,
@@ -5203,6 +5217,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             ...(process.getuid ? { uid: process.getuid() } : {}), log: mountLog,
             tellPerson: (text) => void engineNotices.add({ kind: "mount-stuck", text }),
           }) } : {}),
+          ...(windowsStarter === undefined ? {} : { starter: windowsStarter }),
           // Told to the person where they see it (the engine notices), once: why their other computers' folders wait.
           tellPerson: (text) => void engineNotices.add({ kind: text === NO_PACKAGE_LINE ? "mount-no-package" : "mount-restart", text }),
           // Linux: no launcher a deb or rpm put in place (an AppImage, a server install): the person is told once, when another computer is paired.
@@ -5229,6 +5244,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             return { as: ctx.caller, ...(level === undefined ? {} : { level }) };
           },
         });
+        mountWiredLate = mountWired;
+        if (windowsStarter !== undefined && mounts !== undefined && mountWired !== undefined) {
+          // A bot command's sandbox account leased on its live folders for the command's life (fence/win-fenced.ts).
+          setWindowsMountLeaser(windowsLeaser({
+            starter: windowsStarter, sessionsAt: (point) => mounts.sessionsAt(point),
+            takeGrants: (session, command) => mountWired.takeGrants(session, command),
+            holds: (account, key) => mountWired.holds(account, key), log: mountLog,
+          }));
+        }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
           canMount: () => mounts.canMount(), before: (s, scratch) => mounts.before(s, scratch), notes: (s) => mounts.notes(s),
           folders: (s) => mounts.folders(s), homeHeld: () => mounts.homeHeld(),
@@ -5313,10 +5337,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // A call on another computer's path runs there through the node's tree tools, judged and fenced by that computer.
           tree: {
             directory: node.peers.directory(), resolve: (path: string, as: Caller) => node.tree.resolve(path, as), names: () => node.registry.list().map((c) => c.name),
-            // A file tool given a live folder's own path runs there under its tree path, `home/<Computer>/…` (mount/live-folder-input.ts).
-            tools: liveFolderTreeTools(node.tools, (path) => liveMounts.treePathOf(path, hostOs())),
+            // A file tool given a live folder's own path runs there under its tree path, `home/<Computer>/…` (mount/live-folder-input.ts);
+            // on Windows `home\<Computer>\…` written relative to the scratch folder too (`windowsMountTreePath`).
+            tools: liveFolderTreeTools(node.tools, (path) => windowsMountTreePath(liveMounts, hostOs(), path)),
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
-            mountTreePath: (path: string) => liveMounts.treePathOf(path, hostOs()),
+            mountTreePath: (path: string) => windowsMountTreePath(liveMounts, hostOs(), path),
             // This computer's floor before a call goes to another (lane XC): a file tool's write to a place that runs
             // later is refused by its name, as bot-check refuses one whose path it can't resolve here; the holder
             // refuses it on its own disk too (fence/peer-floor.ts).

@@ -1722,6 +1722,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     poolDirAclArgs,
     poolFileAclArgs,
     createWindowsLockStore,
+    WINFSP_BLOCK, winfspCliStep,
     dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
@@ -2047,6 +2048,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         process.exitCode = 1;
         return;
       }
+      // WinFsp's block (win-winfsp.ts): off until the Windows mount is wired.
+      if (WINFSP_BLOCK) { const w = await winfspCliStep("add", { run, poolDir: poolStateDir(programData, ownerSid), ownerSid, systemRoot }); console.log(`sandbox setup: ${w.message}`); }
       console.log("Bash is set up under MOSS's fence");
       return;
     }
@@ -2119,6 +2122,12 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           console.error(`sandbox remove: the reset task couldn't be ended and unregistered${task.out.trim() ? `\n${task.out.trim().slice(0, 2000)}` : ""}`);
           process.exitCode = 1;
           return;
+        }
+        // WinFsp's block (win-winfsp.ts; off until the Windows mount is wired): put back while the group and its record still exist.
+        if (WINFSP_BLOCK) {
+          const w = await winfspCliStep("remove", { run, poolDir: poolStateDir(programData, ownerSid), ownerSid, systemRoot: process.env.SystemRoot ?? "C:\\Windows" });
+          if (!w.ok) { console.error(`sandbox remove: ${w.message}; nothing else was removed`); process.exitCode = 1; return; }
+          console.error(`sandbox remove: ${w.message}`);
         }
         // The COM block (setup's, win-dcom.ts): exactly our entry comes out of the machine's launch restriction, the value put back as it was
         // before setup (or deleted when there was none), while the pool's record of it (dcom.json) still exists; then the reap task. A block

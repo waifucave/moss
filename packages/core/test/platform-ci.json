@@ -41,6 +41,8 @@
     "test/fence/spawn.test.ts": "two tests need Windows hook shells (cmd and Git Bash); they run on the Windows tree job",
     "test/fence/win-driver.e2e.test.ts": "the Windows shell tools through the real bot driver and embedded runtime: Windows only, with MOSS_WIN_RUNTIME_E2E=1, which the windows-fence workflow's unit job sets",
     "test/fence/win-fenced.e2e.test.ts": "the Windows fence end to end (real pool principals through srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the windows-fence workflow's jobs set after sandbox setup",
+    "test/mount/windows-mount.e2e.test.ts": "a bot's live folder through the real WinFsp helper and the real launcher in Session 0: Windows only, with MOSS_WIN_MOUNT_E2E=1 (or MOSS_WIN_MOUNT_ABSENT=1 before WinFsp is installed), which the wm-win-mount-rows workflow's session0 job sets",
+    "test/fence/win-winfsp.e2e.test.ts": "WinFsp's block with the real fence (a build with WINFSP_BLOCK on, sandbox setup from the protected copy): Windows only, with MOSS_WINFSP_E2E=1, which the wm-win-mount-rows workflow's fence job sets",
     "test/fence/win-no-placeholders.e2e.test.ts": "srt-win patch 0006 on a real account (no placeholder folders in the home): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-file-tools-fence.test.ts": "a bot's file tools on Windows (Write, Edit, MultiEdit, NotebookEdit) at real folders and real junctions: the scratch rules and the fence in every spelling of a path (the windows fence unit jobs run it): Windows only",
     "test/fence/win-store-scratch.e2e.test.ts": "a bot's commands and the folder of the sessions without a bot on a real Windows account (srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",

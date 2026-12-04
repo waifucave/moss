@@ -12,8 +12,8 @@
 //   * Linux: one end of a socketpair the engine has already connected, handed down to the launcher (Form A below); no
 //     socket is listened on.
 //   * macOS: a Unix socket at `<MOSS_HOME>/run/mounts/<mountId>.sock`, its folder 0700, the socket 0600 (Form B).
-//   * Windows: a named pipe `\\.\pipe\moss-mount-<mountId>` whose DACL names only the engine's and the pool account's
-//     SIDs.
+//   * Windows: the helper's own standard input and output, made by the engine when it starts the helper as the person's
+//     account (the helper runs as the person, never as a pool account); nothing is listened on.
 // The helper connects; the engine never connects to a helper. Requests go helper → engine; the engine sends only the
 // notifications `mount.invalidate` and `mount.end`.
 //
@@ -82,7 +82,8 @@
 //   * STATUS: macOS is ON in production (THE SWITCH, `mountSwitchOn`): `moss-mount` beside the engine's executable
 //     (`macosHelperPath`) is started by the engine at a bot's first command, the place made and read back, the hard guard
 //     (the profiles' denies, the home's volume, the engine records, no older MOSS running) said yes. Linux is ON too, with
-//     the launcher a deb or rpm installs (the launcher pair, the runtime's deny union at 0.0.101). Windows is OFF. A mount's
+//     the launcher a deb or rpm installs (the launcher pair, the runtime's deny union at 0.0.101). Windows is ON wherever
+//     WinFsp is installed (`mount/windows-mounts.ts`: the person's `moss-mount.exe` beside the engine, leases per command). A mount's
 //     requests and a grant reach the other computer as the session's own tree call (`CoreTree.mountReach`).
 //   * The walk that makes the scratch folder's `home/` and the point is by HANDLE on Linux (`MountManager.#pointByHandle`) and by path
 //     elsewhere; the helper then mounts by handle on every OS, refusing any folder that isn't the one `--expect` names.
@@ -208,9 +209,11 @@
 //     and then allows them only under F's path beneath the mount (a background command keeps the profile it started
 //     with). `mount.writable` is the second lock: open only while a granted command of the session is live; closed, a
 //     change is answered `EROFS` (the helper may answer it without asking).
-//   * Windows: the WinFsp volume's security descriptor admits only the SID of the pool account the command runs as (a
-//     pool account is leased to one command), and the mount point isn't openable from other logon sessions: the DACL is
-//     the boundary.
+//   * Windows: the helper (the person's account) admits only the LEASES the engine names (`mount.callers`): a pool
+//     account's SID together with the logon session of the one command it runs. An opener outside them is refused first,
+//     before any lookup or request here; a handle whose lease is dropped is refused at its next request. The volume's
+//     descriptor names the leased accounts (read or modify, never WRITE_DAC or WRITE_OWNER) and can't be changed; the
+//     point is a junction the helper makes by handle in `<scratch>\home\` with a protected access list of its own.
 //
 // PATHS. Every path is relative to the mount's root (the other computer's `home/<Computer>/` in the folder tree),
 // `/`-separated, without `.`, `..`, empty or NUL parts; `""` is the root. A file's `id` is stable for the file's life on
@@ -254,6 +257,8 @@ export const MOUNT_READDIR_MAX = 1024;
 export const MountErrno = z.enum([
   "ENOENT", "EEXIST", "EACCES", "EPERM", "EROFS", "ENOTDIR", "EISDIR", "ENOTEMPTY", "EINVAL", "EFBIG", "EXDEV",
   "ENOSPC", "EIO", "ETIMEDOUT", "ENOTSUP", "ESTALE", "ENAMETOOLONG", "ELOOP",
+  // More requests in flight than the hello's `inflight`: refused at once by the engine (a helper keeps under it).
+  "EAGAIN",
 ]);
 export type MountErrno = z.infer<typeof MountErrno>;
 /** A refused request's JSON-RPC error `data`. */
@@ -285,6 +290,13 @@ const Ok = z.object({ ok: z.literal(true) });
 const Data = z.string().max(Math.ceil(MOUNT_IO_MAX / 3) * 4); // base64
 
 /** Every request, its params and its result. Helper → engine. */
+/** The lease that opened the file a change request is about (Windows: `<account SID>/<logon SID>`, the helper reads it
+ *  from the opener's token): the engine judges the change by THAT command's grant, not the narrowest of the bot's
+ *  sessions. Optional: a helper that can't tell (or another system's) leaves it out. */
+export const MountOpener = z.string().max(256).regex(/^S-1-[0-9]+(?:-[0-9]+)+\/S-1-5-5-[0-9]+-[0-9]+$/);
+/** A lease the engine names on Windows: an opener's key, or `<account SID>/*` (every logon of that sandbox account). */
+export const MountLease = z.string().max(256).regex(/^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}\/(?:\*|S-1-5-5-[0-9]+-[0-9]+)$/);
+
 export const MOUNT_METHODS = {
   "mount.hello": {
     params: z.object({
@@ -338,25 +350,25 @@ export const MOUNT_METHODS = {
   },
   /** Writes `data` at `offset` (past the end: the gap reads as zeros); durable on the other computer when answered. */
   "mount.write": {
-    params: z.object({ path: MountPath, offset: z.number().int().nonnegative(), data: Data }),
+    params: z.object({ path: MountPath, offset: z.number().int().nonnegative(), data: Data, as: MountOpener.optional() }),
     result: z.object({ attr: MountAttr }),
   },
   /** A new empty file; `exclusive`: `EEXIST` when the name is taken (O_EXCL), else an existing file is opened as is. */
   "mount.create": {
-    params: z.object({ path: MountPath, exclusive: z.boolean(), executable: z.boolean().optional() }),
+    params: z.object({ path: MountPath, exclusive: z.boolean(), executable: z.boolean().optional(), as: MountOpener.optional() }),
     result: z.object({ attr: MountAttr }),
   },
-  "mount.mkdir": { params: z.object({ path: MountPath }), result: z.object({ attr: MountAttr }) },
-  "mount.unlink": { params: z.object({ path: MountPath }), result: Ok },
-  "mount.rmdir": { params: z.object({ path: MountPath }), result: Ok },
+  "mount.mkdir": { params: z.object({ path: MountPath, as: MountOpener.optional() }), result: z.object({ attr: MountAttr }) },
+  "mount.unlink": { params: z.object({ path: MountPath, as: MountOpener.optional() }), result: Ok },
+  "mount.rmdir": { params: z.object({ path: MountPath, as: MountOpener.optional() }), result: Ok },
   /** POSIX rename: replaces an existing `to` of the same kind (a folder only when empty); `noReplace`: `EEXIST` instead. */
-  "mount.rename": { params: z.object({ from: MountPath, to: MountPath, noReplace: z.boolean().optional() }), result: Ok },
+  "mount.rename": { params: z.object({ from: MountPath, to: MountPath, noReplace: z.boolean().optional(), as: MountOpener.optional() }), result: Ok },
   /** Size (truncate or extend with zeros), times, and the executable bit (the only mode the tree keeps). */
   "mount.setattr": {
-    params: z.object({ path: MountPath, size: z.number().int().nonnegative().optional(), mtimeMs: z.number().nonnegative().optional(), atimeMs: z.number().nonnegative().optional(), executable: z.boolean().optional() }),
+    params: z.object({ path: MountPath, size: z.number().int().nonnegative().optional(), mtimeMs: z.number().nonnegative().optional(), atimeMs: z.number().nonnegative().optional(), executable: z.boolean().optional(), as: MountOpener.optional() }),
     result: z.object({ attr: MountAttr }),
   },
-  "mount.symlink": { params: z.object({ path: MountPath, target: z.string().min(1).max(4096) }), result: z.object({ attr: MountAttr }) },
+  "mount.symlink": { params: z.object({ path: MountPath, target: z.string().min(1).max(4096), as: MountOpener.optional() }), result: z.object({ attr: MountAttr }) },
   "mount.readlink": { params: z.object({ path: MountPath }), result: z.object({ target: z.string().max(4096) }) },
   /** Every answered write is already durable; answered at once. */
   "mount.fsync": { params: z.object({ path: MountPath }), result: Ok },
@@ -369,9 +381,15 @@ export const MOUNT_METHODS = {
    *  macOS needs none (the engine reads the mount back with `statfs`: `f_fstypename` `nfs`, `f_mntfromname`
    *  `localhost:/<the one-time export path>`, which carries the mount id); Windows' form is lane FS's WinFsp slice. */
   "mount.mounted": {
-    params: z.object({ mountPoint: z.string().min(1).max(4096), fstype: z.literal("fuse.host-mount"), source: z.string().regex(/^host-mount:[A-Za-z0-9_-]{8,64}$/) }),
+    params: z.union([
+      z.object({ mountPoint: z.string().min(1).max(4096), fstype: z.literal("fuse.host-mount"), source: z.string().regex(/^host-mount:[A-Za-z0-9_-]{8,64}$/) }),
+      // Windows: the WinFsp volume the helper's junction at the point leads to.
+      z.object({ mountPoint: z.string().min(1).max(4096), fstype: z.literal("winfsp"), source: z.string().regex(/^\\Device\\Volume\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}\\$/) }),
+    ]),
     result: Ok,
   },
+  /** Windows: the leases of `mount.callers` `generation` (and the volume's descriptor for them) are in force. */
+  "mount.callersApplied": { params: z.object({ generation: z.number().int().nonnegative() }), result: Ok },
 } as const;
 export type MountMethod = keyof typeof MOUNT_METHODS;
 
@@ -387,6 +405,8 @@ export const MOUNT_NOTIFICATIONS = {
   "mount.writable": z.object({ writable: z.boolean() }),
   /** The mount ends (the command or session ended, the computer was unpaired, main moved): unmount and exit. */
   "mount.end": z.object({ reason: z.string().max(500) }),
+  /** Windows: the leases that may open from now on, whole (`generation` grows with each set). */
+  "mount.callers": z.object({ generation: z.number().int().nonnegative(), callers: z.array(z.object({ sid: MountLease, access: z.enum(["r", "rw"]) })).max(256) }),
 } as const;
 
 /** The errno the engine answers for a holder's typed failure (`ContractError`'s code, and the `errno` its detail names

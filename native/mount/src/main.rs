@@ -11,14 +11,21 @@
 mod json;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "linux")]
 fn main() {
     std::process::exit(linux::main());
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn main() {
-    eprintln!("moss-mount: this build serves Linux only");
+    std::process::exit(windows::main());
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn main() {
+    eprintln!("moss-mount: this build serves Linux and Windows only");
     std::process::exit(2);
 }

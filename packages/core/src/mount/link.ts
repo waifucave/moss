@@ -139,6 +139,8 @@ export class MountLink {
     if (spec === undefined) return this.#refuse(id, "ENOTSUP", `no such request: ${method.slice(0, 64)}`);
     const parsed = spec.params.safeParse(params);
     if (!parsed.success) return this.#refuse(id, "EINVAL", `${method}: params don't fit the contract`);
+    // The hello announced `inflight`: past it a request is refused at once (a helper that keeps under it never sees this).
+    if (this.#inflight.size >= MOUNT_INFLIGHT) return this.#refuse(id, "EAGAIN", `${method}: more than ${MOUNT_INFLIGHT} requests in flight`);
     const abort = new AbortController();
     this.#inflight.add(abort);
     let done = false;

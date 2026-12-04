@@ -41,6 +41,12 @@ export class EngineGrants {
     if (grants.length > 0) this.#settled.set(key, grants);
   }
 
+  /** The key of the grants settled for `command` of `session` (the earliest such call), or none. */
+  settledKey(session: string, command: string): string | undefined {
+    for (const k of this.#settled.keys()) if (k.startsWith(`${session}\0`) && k.endsWith(`\0${command}`) && k.split("\0").length >= 3) return k;
+    return undefined;
+  }
+
   /** The grants settled for exactly this call, moved to `liveKey`; none when anything differs. */
   take(key: string, liveKey: string): HeldGrant[] {
     const g = this.#settled.get(key);
@@ -83,6 +89,20 @@ export class EngineGrants {
         if (!paths.every((p) => within(p, g.folder))) continue;
         if (best === undefined || g.folder.length > best.folder.length) best = g;
       }
+    }
+    return best;
+  }
+
+  /** The narrowest live grant of ONE running command (`liveKey`, the key it took its grants under) on `computer`
+   *  covering every path, or none: a change judged by the command that opened the file (the mount names it by the
+   *  opener's lease, `as`), never by another command of the same bot. */
+  forCommand(liveKey: string, computer: string, paths: readonly string[]): HeldGrant | undefined {
+    const now = this.now();
+    let best: HeldGrant | undefined;
+    for (const g of this.#live.get(liveKey) ?? []) {
+      if (g.computer !== computer || now >= g.expiresAt) continue;
+      if (!paths.every((p) => within(p, g.folder))) continue;
+      if (best === undefined || g.folder.length > best.folder.length) best = g;
     }
     return best;
   }

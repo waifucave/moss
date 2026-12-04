@@ -4,12 +4,13 @@
 // folder is judged where it points, and a pattern's `..` like a path's. The bot's Bash meets the same fence through its
 // sandbox (lane C's `sandboxSettingsOf`).
 import { lstatSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, resolve, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, type FenceOp, type FenceVerdict } from "../../contracts/fence";
-import { grantedForms, homeReach, NETWORK_DRIVE_SAID, realPathOf, uncPath, windowsPathRefused } from "../../agents/memory";
+import { grantedForms, homeReach, NETWORK_DRIVE_SAID, opaqueWindowsPath, realPathOf, uncPath, windowsPathRefused } from "../../agents/memory";
+import { liveMounts, type LiveMounts } from "../../fence/live-mounts";
 import { SECRET_FILE_SEGMENTS } from "../../secrets/secret-files";
-import { pathKey } from "../../fence/fold";
+import { pathKey, pathWithin } from "../../fence/fold";
 import { CONFIG_COPY_FILES } from "./home-deny";
 import { RESUME_STAGING_PREFIX } from "../host/vendor-paths";
 import { placesOf, secretPlaceOf, secretPlacesUnder, secretReadRefusal, SKIPPED_NOTE, type SecretReadOptions } from "../../fence/secret-reads";
@@ -78,21 +79,34 @@ export interface FileFence {
   userHome?: string;
   /** The roots the session was granted: on Windows a share (`\\server\share`) is reached only inside one of these. */
   roots?: () => readonly string[];
+  /** Tests: the engine's record of the live folders (otherwise the engine's one, `liveMounts`). */
+  live?: Pick<LiveMounts, "holding">;
+}
+
+/** Windows: whether `path`, as written, is under a live folder in the session's OWN scratch folder's `home\` (the
+ *  engine's record of the mounts it made, never anything a bot writes). Such a path resolves through the folder's
+ *  junction to the WinFsp volume's own name (`\\?\Volume{…}\…`, no drive letter), which is the session's live folder. */
+function ownLiveFolder(path: string, fence: FileFence, ownScratch: string): boolean {
+  const asWritten = win32.isAbsolute(path) ? win32.resolve(path) : win32.resolve(ownScratch, path);
+  const m = (fence.live ?? liveMounts).holding(asWritten, "windows");
+  return m !== undefined && pathWithin(m.point, win32.join(ownScratch, "home"), "windows") && pathKey(m.point, "windows") !== pathKey(win32.join(ownScratch, "home"), "windows");
 }
 
 /** Why the bots' file fence refuses `path` on Windows before anything else (`windowsPathRefused`): "network", a share
  *  outside every granted share root (a mapped drive's letter is its share: `Z:\x` resolves to `\\server\share\x`), or
  *  "device", a device path no comparison can place; undefined when it is neither. Judged as written and as it resolves.
- *  Its granted roots: the session's folder and its policy's roots (a bot's are never a share). */
-function windowsRefusal(path: string, fence: FileFence, cwd: string, real?: string): "network" | "device" | undefined {
+ *  Its granted roots: the session's folder and its policy's roots (a bot's are never a share). The session's own live
+ *  folder resolves to its volume's own name: judged as written there (its place in the scratch folder). */
+export function windowsRefusal(path: string, fence: FileFence, cwd: string, real?: string): "network" | "device" | undefined {
   const os = fence.os ?? hostOs();
   if (os !== "windows") return undefined;
   // The granted roots as written and as they resolve, worked out only when a share is asked about, and once.
   let forms: string[] | undefined;
   const granted = () => (forms ??= grantedForms([cwd, ...(fence.roots?.() ?? [])], cwd));
-  for (const form of [path, real ?? realPathOf(path, cwd)]) {
-    if (windowsPathRefused(form, granted, os)) return uncPath(form, os) ? "network" : "device";
-  }
+  if (windowsPathRefused(path, granted, os)) return uncPath(path, os) ? "network" : "device";
+  const resolved = real ?? realPathOf(path, cwd);
+  if (opaqueWindowsPath(resolved, os) && ownLiveFolder(path, fence, cwd)) return undefined;
+  if (windowsPathRefused(resolved, granted, os)) return uncPath(resolved, os) ? "network" : "device";
   return undefined;
 }
 
