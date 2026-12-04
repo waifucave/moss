@@ -97,20 +97,35 @@ function Home-Listing {
 $homeBefore = Home-Listing
 Write-Output "[nph] the home before setup: $homeBefore"
 
-# The user's protected copy, set up by the administrator (lane M's installer does this with UAC).
+# What the installer leaves for the user: the engine and the launcher beside it (the per-user install folder, which the installer made as the
+# user), and no protected copy. The product's own step (`moss-core sandbox first-run`) makes the copy and sets the sandbox up.
+$install = Join-Path $ci "install"
+New-Item -ItemType Directory -Force -Path $install | Out-Null
+Copy-Item -Force (Join-Path $Root "dist/daemon/windows-x64/moss-core.exe") (Join-Path $install "moss-core.exe")
+Copy-Item -Force (Join-Path $Root "vendor/srt-win/srt-win.exe") (Join-Path $install "srt-win.exe")
+$icore = Join-Path $install "moss-core.exe"
 $prot = Join-Path ([Environment]::GetFolderPath("ProgramFiles")) "MOSS Sandbox\$ownerSid"
-New-Item -ItemType Directory -Force -Path $prot | Out-Null
-Copy-Item -Force (Join-Path $Root "dist/daemon/windows-x64/moss-core.exe") (Join-Path $prot "moss-core.exe")
-Copy-Item -Force (Join-Path $Root "vendor/srt-win/srt-win.exe") (Join-Path $prot "srt-win.exe")
 $ucore = Join-Path $prot "moss-core.exe"
 
-# Unelevated, the user's own setup says what it needs: exit 2, "needs elevation".
+# Unelevated, the user's own first run says what it needs: exit 2, "needs elevation", and writes nothing.
+$code = Invoke-AsUser "first-run-unelevated" @("`"$icore`" sandbox first-run --owner $ownerSid", "echo exit=%ERRORLEVEL%") 300
+$text = Get-Content (Join-Path $ci "first-run-unelevated.log") -Raw
+if ($text -notmatch "needs elevation" -or $text -notmatch "exit=2") { throw "an unelevated first run didn't refuse with exit 2 and the reason" }
+if (Test-Path -LiteralPath $prot) { throw "an unelevated first run made the protected folder" }
+
+# The administrator's prompt (this job is the administrator): the product's step for the USER's SID, not the administrator's.
+$firstRunLog = Join-Path $ci "first-run.log"
+$code = Invoke-Limited "first run for $name, by the administrator" $icore @("sandbox", "first-run", "--owner", $ownerSid, "--log", $firstRunLog) 1200
+if ($code -ne 0) { throw "the first run for the standard user exited $code" }
+if (-not (Test-Path -LiteralPath $ucore) -or -not (Test-Path -LiteralPath (Join-Path $prot "srt-win.exe"))) { throw "the first run left no protected copy for the user" }
+# And it was the user's, not the administrator's: no folder under the administrator's SID.
+$adminSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+if (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath("ProgramFiles")) "MOSS Sandbox\$adminSid")) { throw "the first run made a protected folder for the administrator" }
+
+# Unelevated, the user's own setup from the copy says the same.
 $code = Invoke-AsUser "setup-unelevated" @("`"$ucore`" sandbox setup", "echo exit=%ERRORLEVEL%") 300
 $text = Get-Content (Join-Path $ci "setup-unelevated.log") -Raw
 if ($text -notmatch "needs elevation" -or $text -notmatch "exit=2") { throw "an unelevated setup didn't refuse with exit 2 and the reason" }
-
-$code = Invoke-Limited "setup for $name, by the administrator" $ucore @("sandbox", "setup") 900
-if ($code -ne 0) { throw "setup for the standard user exited $code" }
 $homeAfterSetup = Home-Listing
 Write-Output "[nph] the home after setup: $homeAfterSetup"
 if ($homeAfterSetup -ne $homeBefore) { throw "setup changed the user's home: before [$homeBefore], after [$homeAfterSetup]" }

@@ -113,6 +113,35 @@ jobs:
           Write-Output "acl unit tests: exit $unit; hold-record unit tests: exit $holds; access-check tests: exit $access; refresh: exit $refresh; profile parse: exit $parse; denyDelete input: exit $deleteDeny; loopback mode: exit $mode"
           if ($unit -ne 0 -or $holds -ne 0 -or $access -ne 0 -or $refresh -ne 0 -or $parse -ne 0 -or $deleteDeny -ne 0 -or $mode -ne 0) { exit 1 }
 
+  # The first-run setup, from what a person has after the installer (the engine and the launcher in the install's folder, no protected copy): the
+  # product's own button sets the sandbox up through Windows' own prompt and a bot's Bash and PowerShell then run; a No leaves the sentence that
+  # names the button; an update that changes nothing the sandbox must match asks nothing, one whose launcher differs asks again; Repair runs the
+  # step again (packages/core/test/fence/win-first-run.e2e.test.ts). Then `sandbox remove` and nothing left. A real click on the prompt is not
+  # made here: the runner's account is an administrator without the consent screen.
+  first-run:
+    name: windows fence · first-run setup from the installed layout
+    if: ${{ inputs.only != 'e2e' }}
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - *checkout
+      - *bun
+      - *where
+      - *launcher
+      - *install
+      - *daemon
+      - name: The product's own first-run step, then a bot's Bash and PowerShell
+        timeout-minutes: 100
+        run: scripts/ci/windows-fence/first-run.ps1
+
+      - name: sandbox remove, twice, and nothing left
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: scripts/ci/windows-fence/remove.ps1
+
   # The daemon as it runs for real: a standard user's, started by its password startup task, so in Session 0 with a
   # password logon. The user's unelevated setup refuses with exit 2; an administrator sets the sandbox up for it from
   # the user's protected copy; the same end-to-end suite runs inside the user's task; the administrator removes it. The pass in the administrator's own
