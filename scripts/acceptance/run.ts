@@ -5699,6 +5699,7 @@ function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string,
     cdp, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
     // This app's own output and the home's app log, whichever it wrote to.
     appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
+    daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
     requests: () => fake?.requests ?? [],
     pick: (folder) => writeFileSync(pickFile, `${folder}\n`),
     pressCard: async (what, match) => {
@@ -6244,6 +6245,7 @@ async function workshopOnlyRun(app: { exe: string; args: string[] }): Promise<vo
     const ctx: ExampleCtx = {
       cdp: cdp!, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
       appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
+      daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
       requests: () => fake?.requests ?? [],
       pick: (folder) => writeFileSync(pickFile, `${folder}\n`),
       pressCard: async (what, match) => {
@@ -6346,6 +6348,7 @@ async function tabFlashOnlyRun(app: { exe: string; args: string[] }): Promise<vo
     const ctx: ExampleCtx = {
       cdp: cdp!, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
       appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
+      daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
       requests: () => fake?.requests ?? [],
       pick: (folder) => writeFileSync(pickFile, `${folder}\n`),
       pressCard: async (what, match) => {
@@ -6449,6 +6452,7 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
     const ctx: ExampleCtx = {
       cdp: cdp!, islandCdp: hostCdp, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
       appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
+      daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
       requests: () => fake?.requests ?? [],
       pick: (folder) => writeFileSync(pickFile, `${folder}\n`),
       pressCard: async (what, match) => {

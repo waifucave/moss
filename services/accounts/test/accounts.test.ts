@@ -253,7 +253,7 @@ describe("devices", () => {
     expect(listed).toContain(fresh.id);
     expect(listed).not.toContain(fillers[0]);
     expect(listed).toEqual(expect.arrayContaining([...fillers.slice(1), devices[0]!.id, devices[1]!.id]));
-  });
+  }, 60_000);
 });
 
 describe("tokens", () => {

@@ -50,6 +50,8 @@ export interface ExampleCtx {
   /** The run's throwaway keychain file (its path is the value of the variable a test-marked core needs to start). */
   keychainFile: string;
   appLog(): string;
+  /** The engine's own log (this run's `daemon-<n>.log`), when the run hands it over: a wait that runs out quotes its lines. */
+  daemonLog?(): string;
   /** The fake's requests: `body` is the request as sent (its prompt, never a key). */
   requests(): { lastUserText: string; toolUse?: string; toolResult?: { text: string; isError: boolean; images?: number }; tools: string[]; body?: unknown; answered?: string; refused?: unknown }[];
   /** The user's own `moss-core app <words>` (the target's CLI), where the run has it. */
@@ -259,8 +261,17 @@ export async function pluginsListing(ctx: Pick<ExampleCtx, "rpc">, tool: string)
 }
 
 /** Waits until a plugin lists `tool` (the real condition for a turn to be offered it), before the row's first turn that calls it. */
-export async function waitToolListed(ctx: Pick<ExampleCtx, "rpc">, tool: string): Promise<void> {
-  await until(`a plugin to list ${tool} to the bots (tool.permissions)`, 90_000, async () => ((await pluginsListing(ctx, tool).catch(() => [])).length > 0 ? true : undefined));
+export async function waitToolListed(ctx: Pick<ExampleCtx, "rpc" | "daemonLog">, tool: string): Promise<void> {
+  await until(`a plugin to list ${tool} to the bots (tool.permissions)`, 90_000, async () => ((await pluginsListing(ctx, tool).catch(() => [])).length > 0 ? true : undefined),
+    async () => `the engine's plugin listing lines: ${pluginListingLines(ctx)}`);
+}
+
+/** The engine's own lines about its plugins' listings (`plugin MCP <plugin>/<server>: …`, which end in "; trying again in N s",
+ *  "(after K tries)" or "it isn't tried again by itself now"), the last 12, for a wait on a listing that ran out. */
+export function pluginListingLines(ctx: Pick<ExampleCtx, "daemonLog">): string {
+  if (ctx.daemonLog === undefined) return "the run gave no engine log here";
+  const lines = ctx.daemonLog().split(/\r?\n/).filter((l) => /plugin MCP \S+\//.test(l)).slice(-12).map((l) => l.trim().slice(0, 300));
+  return lines.length === 0 ? "none" : lines.join(" | ");
 }
 
 /** What to add to "no <tool> was called": whether the engine lists the tool now, so a tool that was not offered to the turn
