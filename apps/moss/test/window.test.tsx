@@ -52,7 +52,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false,
     botRecord: async () => ({ waiting: true }), botInstructions: async () => ({ waiting: true }), editBot: async () => false, models: async () => ({ waiting: true }),
-    setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false,
+    setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false, sandbox: async () => ({ waiting: true }), setUpSandbox: async () => ({ waiting: true }),
     archiveBot: async () => false, deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false, archivedBots: async () => [], restoreBot: async () => false, retry: async (bot) => { retried.push(bot); return { ok: true }; }, pictureInput: () => {},
     skipQuestion: async (bot, callId) => { answered.push({ bot, callId, answers: {}, skipped: true }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     answer: async (bot, callId, answers, notes) => { answered.push({ bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
@@ -663,5 +663,64 @@ describe("the engine's notices in the window", () => {
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await new Promise((res) => setTimeout(res, 10)); });
     expect(r.container.querySelector("[data-notices-list]")).toBeNull();
     r.unmount();
+  });
+});
+
+describe("the Windows sandbox's button (the guide's Windows step and the Settings row)", () => {
+  const MISSING = { supported: true, kind: "missing" as const, say: "Bots can't run commands on this computer yet.", button: "Set up", working: false };
+  async function panel(first: unknown, press: unknown[]) {
+    let asked = 0;
+    const calls: string[] = [];
+    (window as unknown as { moss: Partial<MossBridge> }).moss = {
+      sandbox: async () => { calls.push("state"); return first as never; },
+      setUpSandbox: async () => { asked++; return press.shift() as never; },
+    };
+    const { SandboxPanel } = await import("../src/window/setup/SandboxPanel");
+    const r = render(h(SandboxPanel));
+    await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
+    return { r, asked: () => asked, calls };
+  }
+
+  test("a computer where it isn't set up shows the sentence and the button; pressing asks the engine once and shows it working", async () => {
+    const p = await panel(MISSING, [{ ...MISSING, working: true, say: "Setting up.", button: undefined }]);
+    expect(p.r.container.querySelector("[data-sandbox=missing]")?.textContent).toContain("Bots can't run commands");
+    await act(async () => { (p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(p.asked()).toBe(1);
+    expect(p.r.container.querySelector("[data-sandbox=working]")?.textContent).toContain("Setting up.");
+    expect(p.r.container.querySelector("[data-sandbox-button]")).toBeNull();
+    p.r.unmount();
+  });
+
+  test("a No at Windows' prompt leaves the sentence and the button", async () => {
+    const p = await panel(MISSING, [{ ...MISSING, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } }]);
+    await act(async () => { (p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(p.r.container.querySelector("[data-sandbox-last=declined]")?.textContent).toContain("You said no");
+    expect((p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).textContent).toBe("Set up");
+    p.r.unmount();
+  });
+
+  test("the guide has a fourth step for it on a Windows computer that needs it, with Next always open (a No is allowed), and three steps elsewhere", async () => {
+    (window as unknown as { moss: Partial<MossBridge> }).moss = { sandbox: async () => MISSING, setUpSandbox: async () => MISSING, setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), models: async () => ({ waiting: true }) };
+    const { SetupGuide } = await import("../src/window/setup/SetupGuide");
+    const r = render(h(SetupGuide, { setup: undefined, botName: "Juniper", initialStep: "sandbox", onClose: () => {}, onDone: () => {} }));
+    await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
+    expect(r.container.querySelector("[data-setup-step=sandbox]")?.textContent).toContain("Step 3 of 4");
+    expect(r.container.querySelector("[data-sandbox=missing]")).not.toBeNull();
+    expect((r.container.querySelector("[data-setup=next]") as HTMLButtonElement).disabled).toBe(false);
+    r.unmount();
+    (window as unknown as { moss: Partial<MossBridge> }).moss = { sandbox: async () => ({ supported: false, kind: "unsupported" as const, say: "", working: false }), setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), models: async () => ({ waiting: true }) };
+    const other = render(h(SetupGuide, { setup: undefined, botName: "Juniper", initialStep: "done", onClose: () => {}, onDone: () => {} }));
+    await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
+    expect(other.container.textContent).toContain("Step 3 of 3");
+    other.unmount();
+  });
+
+  test("another system, or an engine that doesn't answer: nothing is drawn", async () => {
+    const off = await panel({ supported: false, kind: "unsupported", say: "", working: false }, []);
+    expect(off.r.container.querySelector("[data-sandbox]")).toBeNull();
+    off.r.unmount();
+    const waiting = await panel({ waiting: true }, []);
+    expect(waiting.r.container.querySelector("[data-sandbox]")).toBeNull();
+    waiting.r.unmount();
   });
 });

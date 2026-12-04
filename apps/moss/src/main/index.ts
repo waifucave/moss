@@ -869,6 +869,9 @@ function wireBridge(): void {
     return engine.setDefaultModel(model);
   });
   handle("moss:skip-setup", (w) => (personPressed(w) ? engine.skipSetup() : false));
+  // The Windows sandbox's button (the guide's Windows step, Settings): the state any time; the setup only right after the person's own press.
+  handle("moss:sandbox", () => engine.sandbox());
+  handle("moss:sandbox-setup", (w) => (personPressed(w, "the sandbox's setup") ? engine.setUpSandbox() : engine.sandbox()));
   handle("moss:archive-bot", (w, a) => {
     const id = str(a.id, 64);
     if (id === undefined || !personPressed(w)) return false;

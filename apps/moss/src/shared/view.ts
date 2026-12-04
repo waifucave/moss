@@ -109,6 +109,17 @@ export interface PairingRow {
 }
 
 /** The engine's answer to "is this home set up for a first reply" (`setup.state`). */
+/** Where the Windows sandbox for bots' commands stands (the engine's `sandbox.state`): the sentence and the button are the engine's, drawn as they are.
+ *  `supported` is false off Windows, and then nothing is shown. */
+export interface SandboxRow {
+  supported: boolean;
+  kind: "ready" | "missing" | "needs-update" | "unavailable" | "unsupported";
+  say: string;
+  button?: string;
+  working: boolean;
+  last?: { result: "done" | "declined" | "failed"; say: string };
+}
+
 export interface SetupRow {
   ready: boolean;
   missing: ("provider" | "model" | "default-provider")[];
@@ -429,6 +440,10 @@ export interface MossBridge {
   openTerms(pluginId: string): Promise<boolean>;
   setDefaultModel(model: string): Promise<{ ok: true; setup: SetupRow } | { ok: false; why: string }>;
   skipSetup(): Promise<boolean>;
+  /** The Windows sandbox for bots' commands (the guide's Windows step and a Settings row): where it stands, and the person's press on its button
+   *  (Windows asks for its one permission prompt; the answer comes at once, and `working` says the setup is going: ask again). */
+  sandbox(): Promise<SandboxRow | { waiting: true }>;
+  setUpSandbox(): Promise<SandboxRow | { waiting: true }>;
   /** The guide's relay page (spec §8.3): which relay this computer's links use, and the person's choice of another (their own
    *  press); the engine's why on a refusal. */
   relay(): Promise<RelayRow | { waiting: true }>;

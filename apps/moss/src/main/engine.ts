@@ -21,7 +21,7 @@ import { talkCommandOf, type TalkCommand } from "./voice";
 import { QuestionLog } from "./questions";
 import { asName } from "../shared/view";
 import type {
-  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SettingsView, SetupRow, ConversationPage, Message, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, SettingsView, SetupRow, ConversationPage, Message, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 export interface EngineClient {
@@ -1098,6 +1098,23 @@ export class MossEngine {
     this.setupNow = r;
     this.changed();
     return true;
+  }
+
+  /** The Windows sandbox for bots' commands: where it stands (the engine reads a few files and asks nothing). */
+  async sandbox(): Promise<SandboxRow | { waiting: true }> {
+    return this.sandboxCall("sandbox.state");
+  }
+
+  /** The person's press on the sandbox's button: the engine asks Windows for its one permission prompt and sets it up. */
+  async setUpSandbox(): Promise<SandboxRow | { waiting: true }> {
+    return this.sandboxCall("sandbox.setup");
+  }
+
+  /** One call of the sandbox's two methods: an engine without them (or none connected) is "waiting", and no piece of the window changes with it. */
+  private async sandboxCall(method: string): Promise<SandboxRow | { waiting: true }> {
+    const client = this.client;
+    if (client === undefined) return { waiting: true };
+    try { return await client.request<SandboxRow>(method, {}, 10_000); } catch { return { waiting: true }; }
   }
 
   /** For the tests and renders' facts: the placements MOSS holds now. */

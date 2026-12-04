@@ -11,6 +11,7 @@ import { bridge, shortTime } from "../bridge";
 import { OpenSourceCard } from "./OpenSourceCard";
 import { Face } from "../faces/Face";
 import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { SandboxPanel } from "../setup/SandboxPanel";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow, PairingRow, RelayRow, SettingsView } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
@@ -158,6 +159,7 @@ function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | unde
       <Card title="Relay" id="relay" note="When two of your devices can't connect directly (strict routers, a mobile network), a relay carries their traffic. Everything stays end-to-end encrypted: a relay sees which of your devices are online, never what they say.">
         <RelayChoice />
       </Card>
+      <SandboxCard />
       <OpenSourceCard />
     </>
   );
@@ -250,6 +252,18 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
 
 /** Which relay the links use (spec §8.3): n0's public relays (the default), a server of the person's own, or none. Saved by the
  *  engine at once. A relay plugin that is installed is listed and not offered: the links take none yet. */
+/** Windows only: where the sandbox for bots' commands stands, with its button (set up, set up again, repair). Nothing is drawn elsewhere. */
+function SandboxCard() {
+  const [shown, setShown] = useState(false);
+  return (
+    <div hidden={!shown}>
+      <Card title="Bash for bots" id="sandbox" note="Bots run their commands inside a protected area of this computer.">
+        <SandboxPanel onRow={(r) => setShown(r.supported)} />
+      </Card>
+    </div>
+  );
+}
+
 export function RelayChoice() {
   const [saved, setSaved] = useState<RelayRow | undefined>(undefined);
   const [mode, setMode] = useState<RelayRow["mode"]>("n0");

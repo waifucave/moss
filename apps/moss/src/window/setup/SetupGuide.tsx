@@ -8,9 +8,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { orderProviders, SEARCH_FROM } from "@waifucave/moss-protocol/provider-order";
 import { bridge } from "../bridge";
 import { SignInRow } from "../settings/SettingsPage";
+import { SandboxPanel } from "./SandboxPanel";
 import type { ModelRow, ProviderRow, RelayRow, SetupRow } from "../../shared/view";
 
-export type SetupStep = "providers" | "model" | "done" | "relay";
+export type SetupStep = "providers" | "model" | "sandbox" | "done" | "relay";
 
 /** A model as the guide names it: "Claude Opus 5.5 · medium" when it has an effort. */
 function withEffort(name: string, effort: string | undefined): string {
@@ -29,7 +30,9 @@ function providerOf(tag: string | undefined): string | undefined {
 
 /** The guide's words (MOSS ships English; its other text is written in place the same way). */
 const WORDS = {
-  step: (n: number) => `Step ${n} of 3`,
+  step: (n: number, of: number) => `Step ${n} of ${of}`,
+  sandboxTitle: "Let bots run commands",
+  sandboxIntro: "A bot can run commands on this computer. MOSS keeps them inside a protected area, which Windows needs your permission to set up.",
   skip: "Skip for now",
   next: "Next",
   back: "Back",
@@ -111,16 +114,26 @@ export function SetupGuide(props: { setup: SetupRow | undefined; botName: string
     if (await bridge().skipSetup()) props.onClose();
     else setNote(WORDS.failed);
   };
-  const n = step === "providers" ? 1 : step === "model" ? 2 : 3;
+  // Windows only: a step between the model and the end, for a computer whose sandbox for bots' commands isn't set up (or needs setting up again).
+  // Counted once, when the guide opens, so the numbers don't move under the person.
+  const [sandboxStep, setSandboxStep] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void bridge().sandbox().then((r) => { if (live && !("waiting" in r)) setSandboxStep(r.supported && (r.kind === "missing" || r.kind === "needs-update")); }, () => undefined);
+    return () => { live = false; };
+  }, []);
+  const total = sandboxStep ? 4 : 3;
+  const n = step === "providers" ? 1 : step === "model" ? 2 : step === "sandbox" ? 3 : total;
   // The relay page is the guide's optional page after the last step (Connect your other devices): no step number of its own.
   return (
     <div className="setup" role="dialog" aria-modal="true" aria-labelledby="setup-title" data-setup-step={step}>
       <section className="setup__card">
-        {step === "relay" ? null : <p className="setup__step muted small">{WORDS.step(n)}</p>}
+        {step === "relay" ? null : <p className="setup__step muted small">{WORDS.step(n, total)}</p>}
         {step === "relay" ? <Relay onBack={() => setStep("done")} />
           : step === "providers" ? <Providers setup={props.setup} onNext={() => { setNote(undefined); setStep("model"); }} onSkip={() => void skip()} />
-          : step === "model" ? <Model setup={props.setup} onBack={() => setStep("providers")} onSkip={() => void skip()} onNext={(m, effort) => { setModel({ row: m, ...(effort !== undefined ? { effort } : {}) }); setNote(undefined); setStep("done"); }} />
-          : <Done onRelay={() => setStep("relay")} model={named(model?.row.title ?? props.setup?.default?.model ?? "", model !== undefined ? model.effort : props.setup?.default?.effort, model?.row.provider ?? providerOf(props.setup?.default?.model))} bot={props.botName} onBack={() => setStep("model")} onDone={props.onDone} />}
+          : step === "model" ? <Model setup={props.setup} onBack={() => setStep("providers")} onSkip={() => void skip()} onNext={(m, effort) => { setModel({ row: m, ...(effort !== undefined ? { effort } : {}) }); setNote(undefined); setStep(sandboxStep ? "sandbox" : "done"); }} />
+          : step === "sandbox" ? <SandboxStep onBack={() => setStep("model")} onSkip={() => void skip()} onNext={() => setStep("done")} />
+          : <Done onRelay={() => setStep("relay")} model={named(model?.row.title ?? props.setup?.default?.model ?? "", model !== undefined ? model.effort : props.setup?.default?.effort, model?.row.provider ?? providerOf(props.setup?.default?.model))} bot={props.botName} onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onDone={props.onDone} />}
         {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
       </section>
     </div>
@@ -304,7 +317,19 @@ function Model(props: { setup: SetupRow | undefined; onBack: () => void; onSkip:
   );
 }
 
-/** Step 3: done: the default bot's conversation, ready to type. */
+/** The Windows step: bots' commands run in a protected area that needs setting up, with Windows' own permission prompt. Saying no leaves everything else working. */
+function SandboxStep(props: { onBack: () => void; onSkip: () => void; onNext: () => void }) {
+  return (
+    <>
+      <h1 id="setup-title">{WORDS.sandboxTitle}</h1>
+      <p>{WORDS.sandboxIntro}</p>
+      <SandboxPanel />
+      <Actions onBack={props.onBack} onSkip={props.onSkip} next={{ label: WORDS.next, run: props.onNext, data: "next" }} />
+    </>
+  );
+}
+
+/** The last step: done: the default bot's conversation, ready to type. */
 function Done(props: { model: string; bot: string; onBack: () => void; onDone: () => void; onRelay: () => void }) {
   return (
     <>

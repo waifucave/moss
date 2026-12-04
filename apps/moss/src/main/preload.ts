@@ -107,6 +107,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     openTerms: (pluginId) => ipcRenderer.invoke("moss:open-terms", { pluginId }),
     setDefaultModel: (model) => ipcRenderer.invoke("moss:set-default-model", { model }),
     skipSetup: () => ipcRenderer.invoke("moss:skip-setup"),
+    sandbox: () => ipcRenderer.invoke("moss:sandbox"),
+    setUpSandbox: () => ipcRenderer.invoke("moss:sandbox-setup"),
     relay: () => ipcRenderer.invoke("moss:relay"),
     setRelay: (choice) => ipcRenderer.invoke("moss:set-relay", { choice }),
     noticesSeen: (id) => ipcRenderer.invoke("moss:notices-seen", id === undefined ? {} : { id }),
