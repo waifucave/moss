@@ -30,6 +30,12 @@ The first time a bot's command reads the folder, macOS may ask whether MOSS can 
 
 A computer's name is unique whatever its case, and uses only letters, digits and hyphens.
 
+### On Windows: WinFsp
+
+On Windows, the other computers' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when it sets up the sandbox, with Windows' permission prompt; a WinFsp of the same or a newer version that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
+
+WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source and licence: `https://github.com/winfsp/winfsp`.
+
 ## Whose rules apply
 
 Every action is judged by the [approval level](/docs/approvals/) of the computer it touches, and the computer that holds the files applies its own fence to every request, whoever asks. A move between two computers is judged by both, and one card covers it.

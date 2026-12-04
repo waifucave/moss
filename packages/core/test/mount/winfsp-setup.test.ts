@@ -109,4 +109,19 @@ describe("WinFsp's install by sandbox setup", () => {
     expect(WINFSP_PIN.url.endsWith(`/${WINFSP_PIN.file}`)).toBe(true);
     expect(WINFSP_REPOSITORY).toBe("https://github.com/winfsp/winfsp");
   });
+
+  test("both apps' Settings show WinFsp's notice and repository in the pinned words", () => {
+    const root = join(import.meta.dir, "..", "..", "..", "..");
+    for (const f of ["apps/moss/src/window/settings/OpenSourceCard.tsx", "plugins/moss/plugins/settings/client/OpenSource.tsx"]) {
+      const text = readFileSync(join(root, ...f.split("/")), "utf8");
+      expect(text).toContain(`"${WINFSP_CREDIT}"`);
+      expect(text).toContain(`"${WINFSP_REPOSITORY}"`);
+    }
+  });
+
+  test("the docs page for working across computers credits WinFsp and links its repository", () => {
+    const page = readFileSync(join(import.meta.dir, "..", "..", "..", "..", "services", "site", "content", "docs", "computers.md"), "utf8");
+    expect(page).toContain(WINFSP_CREDIT);
+    expect(page).toContain(`\`${WINFSP_REPOSITORY}\``);
+  });
 });

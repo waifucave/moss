@@ -8,6 +8,7 @@
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bridge, shortTime } from "../bridge";
+import { OpenSourceCard } from "./OpenSourceCard";
 import { Face } from "../faces/Face";
 import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow, PairingRow, RelayRow, SettingsView } from "../../shared/view";
@@ -157,6 +158,7 @@ function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | unde
       <Card title="Relay" id="relay" note="When two of your devices can't connect directly (strict routers, a mobile network), a relay carries their traffic. Everything stays end-to-end encrypted: a relay sees which of your devices are online, never what they say.">
         <RelayChoice />
       </Card>
+      <OpenSourceCard />
     </>
   );
 }
