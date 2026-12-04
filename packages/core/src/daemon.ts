@@ -3714,8 +3714,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }).catch((err: unknown) => { console.error(`[pair] not started: ${(err as Error).message}`); return undefined; });
   // A test-marked build (scripts/test-build.ts; a real build compiles this out): the harness token in run/ as well, for
   // the acceptance script, which never reads the signed test core's keychain items itself (it would be prompted).
-  if (typeof __MOSS_TEST_BUILD__ === "string" && pairSide !== undefined && process.platform !== "win32" && !tokenWait.waiting()) {
-    await writeHarnessTokenFile(dirs.runDir, tokens.harness, { os: process.platform === "darwin" ? "darwin" : "linux", run: bunRunner })
+  // On Windows it is locked to this user as app.token is (icacls through System32, the user's SID): the helpers are loaded
+  // here, inside the test-marked branch, so a real build's start runs none of this.
+  if (typeof __MOSS_TEST_BUILD__ === "string" && pairSide !== undefined && !tokenWait.waiting()) {
+    const harnessDeps = process.platform !== "win32"
+      ? { os: process.platform === "darwin" ? ("darwin" as const) : ("linux" as const), run: bunRunner }
+      : await (async () => {
+        const { windowsUserSid } = await import("./platform/login/live");
+        const { system32 } = await import("./secrets/private-file");
+        const userSid = await windowsUserSid(system32(bunRunner));
+        return { os: "win32" as const, run: system32(bunRunner), ...(userSid ? { userSid } : {}) };
+      })();
+    await writeHarnessTokenFile(dirs.runDir, tokens.harness, harnessDeps)
       .then(() => console.error("[pair] a test-marked build: the harness token is in run/harness.token too"))
       .catch((err: unknown) => console.error(`[pair] a test-marked build: run/harness.token not written (${err instanceof Error ? err.message : String(err)})`));
   }

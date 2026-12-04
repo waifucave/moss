@@ -4330,7 +4330,13 @@ async function computersRun(): Promise<void> {
         });
       } catch (e) {
         // Still running but not ready: its own last lines say where its start stands.
-        if (alive(b.proc)) console.error(`acceptance: Beta's engine is running but not ready; its last lines:\n${readLog(b.log).trim().split("\n").slice(-40).join("\n")}`);
+        if (alive(b.proc)) {
+          // What the wait looks for, and which of it is there: the endpoint it connects to and the two token files.
+          const tokenAt = (f: string) => { const p = join(betaHome, "run", f); return `${p} (${existsSync(p) ? "there" : "missing"})`; };
+          const reach = await MossClient.connect(coreEndpoint(betaHome), 1_000).then((cl) => { cl.close(); return "connects"; }, (err: unknown) => `does not connect (${why(err)})`);
+          console.error(`acceptance: Beta's wait looked for: the endpoint ${coreEndpoint(betaHome)}, which ${reach}; the app token ${tokenAt("app.token")}; the harness token ${tokenAt(HARNESS_TOKEN_FILE)}`);
+          console.error(`acceptance: Beta's engine is running but not ready; its last lines:\n${readLog(b.log).trim().split("\n").slice(-40).join("\n")}`);
+        }
         throw e;
       }
       return b.proc;
