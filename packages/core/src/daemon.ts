@@ -5250,7 +5250,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           setWindowsMountLeaser(windowsLeaser({
             starter: windowsStarter, sessionsAt: (point) => mounts.sessionsAt(point),
             takeGrants: (session, command) => mountWired.takeGrants(session, command),
-            holds: (account, key) => mountWired.holds(account, key), log: mountLog,
+            holds: (account, key) => mountWired.holds(account, key), tell: (session, line) => mounts.tell(session, line), log: mountLog,
           }));
         }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {

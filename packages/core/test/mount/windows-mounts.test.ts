@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { liveFolderInput, liveFolderTreeTools } from "../../src/mount/live-folder-input";
-import { WINFSP_MISSING, WindowsStarter, windowsLeaser, windowsMountPiece, windowsMountTreePath, winfspInstallDirOf, winfspInstalled, type HelperJob, type WinHelper } from "../../src/mount/windows-mounts";
+import { LeaseLate, leaseLateLine, WINFSP_MISSING, WindowsStarter, windowsLeaser, windowsMountPiece, windowsMountTreePath, winfspInstallDirOf, winfspInstalled, type HelperJob, type WinHelper } from "../../src/mount/windows-mounts";
 
 const ACCOUNT = "S-1-5-21-1111111111-2222222222-3333333333-1013";
 const SCRATCH = "C:\\Users\\p\\.moss\\scratch\\luna";
@@ -109,6 +109,31 @@ describe("the Windows starter", () => {
     await m.end("done");
   });
 
+  test("a late lease stays held and is taken when its answer comes: the next command holding it waits for nothing, and it comes off with its command", async () => {
+    const f = fake(), j = { closed: false };
+    const m = await starter(f, j, { noApply: true }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] });
+    const applied = (g: unknown) => f.reply({ jsonrpc: "2.0", id: 900 + Number(g), method: "mount.callersApplied", params: { generation: g } });
+    const lastCallers = () => f.sent.filter((x) => x.method === "mount.callers").at(-1)!.params as { generation: number; callers: { sid: string }[] };
+    const first = await m.lease(ACCOUNT).catch((e: unknown) => e);
+    expect(first).toBeInstanceOf(LeaseLate);
+    expect(lastCallers().callers).toEqual([{ sid: `${ACCOUNT}/*`, access: "rw" } as never]);
+    // The helper's answer comes late: the account is in force, and a command holding it now waits for nothing.
+    applied(lastCallers().generation);
+    const t0 = Date.now();
+    const second = await m.lease(ACCOUNT);
+    expect(Date.now() - t0).toBeLessThan(100);
+    expect(f.sent.filter((x) => x.method === "mount.callers").length).toBe(1);
+    // Both let go: the account is taken off (one generation, answered), and the helper is not ended.
+    await (first as LeaseLate).letGo();
+    const off = second();
+    await Promise.resolve();
+    expect(lastCallers().callers).toEqual([]);
+    applied(lastCallers().generation);
+    await off;
+    expect(f.killed).toBe(false);
+    await m.end("done");
+  });
+
   test("a helper that exits at start fails it with its own sentence, and its job is closed", async () => {
     const f = fake(), j = { closed: false };
     await expect(starter(f, j, { exitAtStart: "moss-mount: WinFsp isn't installed\n" }).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] })).rejects.toThrow("WinFsp isn't installed");
@@ -152,6 +177,20 @@ describe("the fence's lease hook", () => {
     // Another session, or no session: launched as before.
     expect(await hook({ kind: "session", sessionId: "b_other" } as never, ACCOUNT, "ls")).toBeNull();
     expect(await windowsLeaser({ starter: s, sessionsAt: () => [], holds: () => {} })({ kind: "session", sessionId: "b_luna" } as never, ACCOUNT, "ls")).toBeNull();
+    await m.end("done");
+  });
+
+  test("a lease the helper doesn't take in time: the command still runs and the session is told one line beside its result", async () => {
+    const f = fake(), j = { closed: false };
+    const s = starter(f, j, { noApply: true });
+    const m = await s.start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] });
+    const told: [string, string][] = [];
+    const hook = windowsLeaser({ starter: s, sessionsAt: () => ["b_luna"], holds: () => {}, tell: (session, line) => { told.push([session, line]); } });
+    const let1 = await hook({ kind: "session", sessionId: "b_luna" } as never, ACCOUNT, "type seed.txt");
+    expect(let1).not.toBeNull();
+    expect(told).toEqual([["b_luna", leaseLateLine("Studio")]]);
+    expect(leaseLateLine("Studio")).toBe("home\\Studio wasn't ready for that command (its live folder didn't take the command in time), so files there may have been refused: run it again.");
+    await let1!();
     await m.end("done");
   });
 });
