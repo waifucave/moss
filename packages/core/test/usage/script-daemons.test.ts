@@ -62,6 +62,8 @@ const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
   "scripts/cu-live/build.ts": "compiles and signs moss-core-live; runs it never",
   "scripts/build-daemon.ts": "compiles moss-core for each target; runs only the host binary's `--version` and `__ffi-probe` (each prints and exits, no daemon)",
   "scripts/build-packages.ts": "builds the Linux packages with the daemon in them and lists their files; runs no daemon",
+  "scripts/ci/stage-packaged-linux.ts": "builds the test-marked moss-core and stages it with its helpers as the deb lays them out, for the packaged acceptance job; runs no daemon (scripts/acceptance/run.ts starts the staged one, usage-inert)",
+  "scripts/ci/stage-packaged-mac.ts": "builds the test-marked moss-core, stages it with its helpers as the app lays them out and signs them ad hoc, for the packaged acceptance job; runs no daemon (scripts/acceptance/run.ts starts the staged one, usage-inert)",
   "scripts/packaging.test.ts": "checks the installers' hooks and the package check against fixtures; runs a stand-in moss-core script, never a daemon",
   "scripts/release/lib.ts": "names the daemon's file and signing identifier for the release; runs nothing",
   "scripts/release/build.ts": "builds and stages the daemon for a release build and signs the file; never runs it",
