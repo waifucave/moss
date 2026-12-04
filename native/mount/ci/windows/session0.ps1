@@ -115,6 +115,10 @@ $installedBySetup = $setup.out -match "sandbox setup: WinFsp $([regex]::Escape($
 $dll = Test-Path 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
 Write-Output "[wme] setup.installedWinFsp=$installedBySetup dll=$dll"
 $after = Status-AsUser 'status-after'
+# What the launcher's own status says to the user (the network filters' part of the user's status comes from it).
+$null = Invoke-AsUser 'srt-status' @("`"$(Join-Path $prot 'srt-win.exe')`" status", 'echo srt-exit=%ERRORLEVEL%') 300
+$srt = "$(Get-Content (Join-Path $ci 'srt-status.log') -Raw -ErrorAction SilentlyContinue)"
+Write-Output "[wme] srt-win.status.asUser=$(ConvertTo-Json -Compress ($srt.Substring(0, [Math]::Min(1500, $srt.Length))))"
 # Whether the sandbox is set up, as the administrator reads it from the user's protected copy (its path names the user).
 $adminAfter = Invoke-Captured 'status after setup, from the protected copy' $ucore @('sandbox', 'status') 300
 $readyAfter = $adminAfter.out -match "Bash is set up under MOSS's fence"
