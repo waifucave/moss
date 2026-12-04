@@ -5175,8 +5175,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             runDir: join(mossHome, "run"), helperPath: () => macosHelperPath(),
             // Each request as a session still using the place (the one whose read it is: `mountRequests` stamps reads as the
             // place's first), read at each call: a mount outlives the session that started it while a side thread keeps it.
-            requests: (computer, _sessions, point): MountRequests => async (method, params, signal) => {
-              const first = mounts?.sessionsAt(point)[0];
+            requests: (computer, sessions, point): MountRequests => async (method, params, signal) => {
+              // While it is still starting (the kernel's first calls come before it is live) the place's sessions are
+              // the ones it was started for.
+              const first = mounts?.sessionsAt(point)[0] ?? sessions[0];
               if (mountWired === undefined || first === undefined) throw new MountError("EIO", "no session uses this mount now");
               return mountWired.requests(computer, first)(method, params, signal);
             },
