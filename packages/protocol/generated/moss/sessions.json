@@ -3717,6 +3717,224 @@
         "additionalProperties": false
       }
     },
+    "sandbox.state": {
+      "doc": "Windows only: whether the sandbox that keeps a bot's commands in their protected area is set up for this person, and the plain sentence and button for where they stand. Reads a few files; asks nothing.",
+      "owner": "A",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "missing",
+              "needs-update",
+              "unavailable",
+              "unsupported"
+            ]
+          },
+          "say": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "button": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "working": {
+            "type": "boolean"
+          },
+          "last": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "declined",
+                  "failed"
+                ]
+              },
+              "say": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "en": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "en"
+                    ],
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "required": [
+              "result",
+              "say"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "supported",
+          "kind",
+          "say",
+          "working"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sandbox.setup": {
+      "doc": "Windows only: the person pressed the setup button. Asks Windows for its one permission prompt and sets the sandbox up from the installed app; answers at once with `working` (the setup takes minutes: read `sandbox.state`). A No leaves everything else working.",
+      "owner": "A",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "noSessions": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "missing",
+              "needs-update",
+              "unavailable",
+              "unsupported"
+            ]
+          },
+          "say": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "button": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "working": {
+            "type": "boolean"
+          },
+          "last": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "declined",
+                  "failed"
+                ]
+              },
+              "say": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "en": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "en"
+                    ],
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "required": [
+              "result",
+              "say"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "supported",
+          "kind",
+          "say",
+          "working"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.compact": {
       "doc": "Compacts now: the conversation becomes a summary and the prompt's harness blocks are rebuilt (a cache miss). A conversation inside the compaction's retention window is refused as having nothing to compact; an instructions edit doesn't need it, since it reaches the next turn (§5.6).",
       "owner": "D",

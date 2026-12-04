@@ -601,8 +601,8 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
   // ProgramData it is the old per-home folder, which no install has (every launch is then refused at `install`).
   const leasesDir = o.ownerSid !== null && o.programData !== null ? poolStateDir(o.programData, o.ownerSid) : sandboxLeasesDir(mossHome);
   let store: LeaseStore | undefined;
-  // The launcher is the protected copy's (`%ProgramFiles%\MOSS Sandbox\<SID>\srt-win.exe`, written by the installer
-  // elevated, admin-write only), never the one beside the daemon in its user-writable install folder: nothing can
+  // The launcher is the protected copy's (`%ProgramFiles%\MOSS Sandbox\<SID>\srt-win.exe`, written elevated by the app's setup
+  // button (`sandbox first-run`), admin-write only), never the one beside the daemon in its user-writable install folder: nothing can
   // swap it between the digest check and the spawn. `MOSS_SRT_WIN` names another only in a dev or test build (run
   // from source, or `__MOSS_TEST_BUILD__` a label); a release build (`false`) never reads it. The digest is checked
   // at every launch either way.
@@ -1994,7 +1994,7 @@ export function winFencedSpawner(o: {
       const open = kind.filter((m) => !leftOut.has(m.principal));
       const members = open;
       if (members.length === 0 && kind.length > 0) return refuse("every sandbox account was left out after a stopped command left it unable to enter its folder; restart MOSS");
-      if (members.length === 0) return refuse(r.network === true ? "the escape account isn't set up; run `moss-core sandbox setup` again" : setupBashRefusal(null));
+      if (members.length === 0) return refuse(r.network === true ? "the escape account isn't set up; set Bash up again in MOSS's Settings" : setupBashRefusal(null));
       // The command's folder must be there: the launcher starts in it (the process's own cwd), so a missing one makes the spawn itself
       // fail with an ENOENT that reads as a missing launcher. Said plainly here; a folder that exists but the sandbox account
       // can't enter is the launcher's own `cwd_unusable` (win-launch-errors.ts).
@@ -2002,7 +2002,7 @@ export function winFencedSpawner(o: {
       if (folder !== null) return refuse(folder);
       // Rule 3c's seed first, before an account is leased: a refusal here uses no account up (leasing marks a generation used, and a failed
       // read can wait up to 30 s for `user status`). It needs neither the plan nor the account.
-      if (!(await seedRoots())) return refuse("the sandbox's list of folders it already opened (srt-win user status) couldn't be read; try again in a moment, and if it keeps failing run `moss-core sandbox setup` again, or restart MOSS");
+      if (!(await seedRoots())) return refuse("the sandbox's list of folders it already opened (srt-win user status) couldn't be read; try again in a moment, and if it keeps failing press the setup button in MOSS's Settings again, or restart MOSS");
       mark("seed");
       const lease = await leaseFresh(leases, { ...got.marker, members }, deps.ownerSid!);
       const leasedAt = Date.now();
@@ -2156,7 +2156,7 @@ export function winFencedSpawner(o: {
         const ownForgets = roots.map((x) => forgetting.get(fold(x))).filter((p): p is Promise<boolean> => p !== undefined);
         if (ownForgets.length > 0) await Promise.all(ownForgets);
         const installed = await installedSandboxSid();
-        if (installed === null) return refuse("the launcher reports no installed sandbox user; run `moss-core sandbox setup` again");
+        if (installed === null) return refuse("the launcher reports no installed sandbox user; set Bash up again in MOSS's Settings");
         const grantSid = installed;
         // srt-win refuses every session grant while ANOTHER process writes or removes the profile read grant (exit 25):
         // this engine's own grant is awaited above, so that is another engine on this user (a second home) or the CLI's
@@ -2701,7 +2701,7 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
     if (stale > 0 && Date.now() - asked >= 3_000) { asked = Date.now(); await deps.exec(runResetTaskArgs(ownerSid), { timeoutMs: 30_000 }); }
     if (Date.now() >= deadline) {
       return { ok: false, reason: stale > 0
-        ? "no sandbox account was reset since its last command (the reset task didn't run, or couldn't remake its profile); run `moss-core sandbox setup` again"
+        ? "no sandbox account was reset since its last command (the reset task didn't run, or couldn't remake its profile); set Bash up again in MOSS's Settings"
         : `the sandbox pool is busy; all ${marker.members.length} accounts run a command` };
     }
     await Bun.sleep(deps.leasePollMs ?? 500);

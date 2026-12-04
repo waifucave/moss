@@ -35,7 +35,7 @@ export function notAvailableHere(id: string, version?: string): AgentDetection {
   // Windows (lane WS8): MOSS's coding agent runs its commands under MOSS's own fence there (the daemon's `windowsShell`
   // and `sandboxReady`), which needs `moss-core sandbox setup`; lane A's in-process agents don't run there yet.
   const reason = process.platform === "win32" && id === "moss-code"
-    ? `${id} runs its commands under MOSS's sandbox, which isn't set up on this computer yet: run \`moss-core sandbox setup\` as an administrator (the installer does)`
+    ? `${id} runs its commands under MOSS's sandbox, which isn't set up on this computer yet: open MOSS's Settings and press the setup button under Bash for bots`
     : `${id} runs in the embedded runtime's sandbox, which is macOS-only for now: it isn't available ${where} yet`;
   return {
     installed: false, identityOk: true, versionOk: true, sandboxed: false, ...(version === undefined ? {} : { version }),

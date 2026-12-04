@@ -247,9 +247,9 @@ describe("the status verdict", () => {
   });
 
   test("the refusal offers Set up Bash", () => {
-    expect(setupBashRefusal("Bash isn't set up yet")).toContain("Set up Bash");
-    expect(setupBashRefusal("Bash isn't set up yet")).toContain("sandbox setup");
-    expect(setupBashRefusal(null)).toContain("Set up Bash");
+    expect(setupBashRefusal("Bash isn't set up yet")).toContain("setup button");
+    expect(setupBashRefusal("Bash isn't set up yet")).toContain("MOSS's Settings");
+    expect(setupBashRefusal(null)).toContain("setup button");
   });
 });
 

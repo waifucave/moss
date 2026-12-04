@@ -193,19 +193,19 @@ export interface DcomReads {
 /** Why the COM block is not in place, or null when it is: a policy value overrides the local one (and is never edited); otherwise both
  *  local lists must carry our deny first. `state` is what setup recorded (null: setup never ran). */
 export function dcomProblem(state: DcomState | null, reads: DcomReads): string | null {
-  if (state === null) return "the COM block isn't set up; run `moss-core sandbox setup` again";
-  if (state.probe === "activated") return "the COM block did not stop a sandbox account from starting a COM server when setup tried it; run `moss-core sandbox setup` again";
+  if (state === null) return "the COM block isn't set up; set Bash up again in MOSS's Settings";
+  if (state.probe === "activated") return "the COM block did not stop a sandbox account from starting a COM server when setup tried it; set Bash up again in MOSS's Settings";
   // The deny names a group by SID. A group deleted and made again (a repair, a partial remove and setup) has a new SID: an old deny still first in
   // the value would pass the check below while the pool accounts sit in a group it does not name.
   if (reads.currentGroupSid !== undefined && reads.currentGroupSid !== state.groupSid) {
     return reads.currentGroupSid === null
-      ? "the sandbox group can't be found; run `moss-core sandbox setup` again"
-      : "the sandbox group was made again since setup (its SID changed), so the COM block no longer names it; run `moss-core sandbox setup` again";
+      ? "the sandbox group can't be found; set Bash up again in MOSS's Settings"
+      : "the sandbox group was made again since setup (its SID changed), so the COM block no longer names it; set Bash up again in MOSS's Settings";
   }
   for (let i = 0; i < DCOM_SPECS.length; i++) {
     const s = DCOM_SPECS[i]!;
     if (reads.policy[i] !== null && reads.policy[i] !== undefined) return `a group policy value ${s.name} is in force and overrides the block; MOSS does not edit a policy value`;
-    if (!denyFirst(reads.local[i] ?? null, state.groupSid, s.mask)) return `${s.name} does not carry the sandbox group's deny any more (a Windows update or a policy may have reset it); run \`moss-core sandbox setup\` again`;
+    if (!denyFirst(reads.local[i] ?? null, state.groupSid, s.mask)) return `${s.name} does not carry the sandbox group's deny any more (a Windows update or a policy may have reset it); set Bash up again in MOSS's Settings`;
   }
   return null;
 }

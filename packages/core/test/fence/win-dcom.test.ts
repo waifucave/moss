@@ -39,7 +39,7 @@ describe("the COM block's reading of the machine's launch and access restriction
   const good: DcomReads = { policy: [null], local: [sd([ace(1, 0, 0x1f, GROUP), ace(0, 0, 0x1f, EVERYONE)])] };
   test("the block is in place only when the launch list carries the deny first, no policy overrides, and setup's probe was refused", () => {
     expect(dcomProblem(state, good)).toBeNull();
-    expect(dcomProblem(null, good)).toContain("sandbox setup");
+    expect(dcomProblem(null, good)).toContain("Settings");
     expect(dcomProblem({ ...state, probe: "activated" }, good)).toContain("did not stop");
     expect(dcomProblem(state, { ...good, policy: ["O:BAD:(A;;0x1f;;;WD)"] })).toContain("group policy");
     expect(dcomProblem(state, { ...good, local: [null] })).toContain("MachineLaunchRestriction"); // the list reset (absent)

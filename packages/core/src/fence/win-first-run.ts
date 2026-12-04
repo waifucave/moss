@@ -1,0 +1,276 @@
+// The Windows sandbox's first-run setup, from the installed app: what the person meets instead of a command.
+//
+// The installers are per-user and unelevated, so nothing an install does can write the protected copy
+// (`%ProgramFiles%\MOSS Sandbox\<SID>\`) the sandbox runs from. Two pieces do it, in the product:
+//   * `moss-core sandbox first-run --owner <SID> [--log <file>] [--force]`, run ELEVATED from the installed engine: it checks the launcher
+//     beside it against the pin, copies the engine, the launcher (and the mount's WinFsp installer when one is beside it) to the person's
+//     protected folder, then runs that copy's `sandbox setup` (`runFirstRun`, below);
+//   * the engine's `FirstRunService`, behind `sandbox.state` and `sandbox.setup`: what the person's apps show (a guide step and a Settings
+//     row) and the ONE Windows permission prompt (`Start-Process -Verb RunAs`), started only by the person's own press.
+//
+// The prompt is asked again only when something that must match has really changed (`firstRunKind`): the launcher in the protected copy is
+// not the one this engine pins, or the install is from before local ports. A new engine alone asks nothing.
+import { createHash } from "node:crypto";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { posix, win32 } from "node:path";
+import { installMarkerPath, installerTargetSid, launcherProblem, minimalChildEnv, parseInstallMarker, psEncodedArgs, SANDBOX_EXIT, srtWinArch } from "./win-sandbox";
+
+/** This code touches the real disk: the platform's own path rules (the tests run it on any system). */
+const P = process.platform === "win32" ? win32 : posix;
+
+/** The exit code Windows gives a prompt the person answered No (ERROR_CANCELLED). */
+export const ELEVATION_DECLINED = 1223;
+
+/** The files the protected copy always holds, and the one it holds when it is beside the source: the mount's WinFsp installer. */
+export const FIRST_RUN_FILES = ["moss-core.exe", "srt-win.exe"] as const;
+export const OPTIONAL_COPY = /^winfsp-[\w.-]+\.msi$/i;
+
+/** A Windows security identifier, as the installed paths and the marker name it. */
+export const SID_SHAPE = /^S-1-[0-9]+(?:-[0-9]+)+$/;
+
+export type FirstRunKind = "ready" | "missing" | "needs-update" | "unavailable" | "unsupported";
+export type FirstRunWhy = "launcher" | "ports";
+
+export interface FirstRunFactsDeps {
+  platform: NodeJS.Platform;
+  ownerSid: string | null;
+  programFiles: string;
+  programData: string | null;
+  /** The folder the engine runs from (the installed app's resources\daemon). */
+  installDir: string;
+  /** A launcher file's problem against the pin (`launcherProblem`): null when it is the pinned one. */
+  problemOf(path: string): string | null;
+  exists(path: string): boolean;
+  readText(path: string): string | null;
+}
+
+/** Where the person stands: nothing set up, set up, or set up from before something that must match changed. Reads a few files, nothing else. */
+export function firstRunKind(d: FirstRunFactsDeps): { kind: FirstRunKind; why?: FirstRunWhy } {
+  if (d.platform !== "win32") return { kind: "unsupported" };
+  if (d.ownerSid === null || d.programData === null) return { kind: "unavailable" };
+  // This install must carry a launcher the engine accepts, or there is nothing to set up from.
+  if (d.problemOf(P.join(d.installDir, "srt-win.exe")) !== null) return { kind: "unavailable" };
+  const copy = P.join(d.programFiles, "MOSS Sandbox", d.ownerSid);
+  const marker = parseInstallMarker(d.readText(installMarkerPath(d.programData, d.ownerSid)));
+  const hasMarker = marker !== null && marker.ownerSid === d.ownerSid && marker.members.length > 0;
+  const copyLauncher = P.join(copy, "srt-win.exe");
+  const copyHolds = d.exists(copyLauncher) && d.exists(P.join(copy, "moss-core.exe"));
+  // No marker: setup never finished here (a copy without it is a setup that was stopped), so it is asked for as a first one.
+  if (!hasMarker) return { kind: "missing" };
+  if (!copyHolds) return { kind: "needs-update", why: "launcher" };
+  if (d.problemOf(copyLauncher) !== null) return { kind: "needs-update", why: "launcher" };
+  if (marker!.ports !== true) return { kind: "needs-update", why: "ports" };
+  return { kind: "ready" };
+}
+
+/** The sentences, in plain words (the apps draw them as they are). */
+export const FIRST_RUN_SAY = {
+  missing: "Bots can't run commands on this computer yet. MOSS keeps their commands in a protected area, and setting that up needs your permission once. Windows will ask.",
+  launcher: "MOSS was updated, and the part that keeps a bot's commands in their protected area changed. It has to be set up again, so Windows asks for your permission once more.",
+  ports: "This update lets a bot's commands reach programs running on this computer. That needs the protected area set up again, so Windows asks for your permission once more.",
+  ready: "Bots can run commands on this computer.",
+  unavailable: "This copy of MOSS can't set up the protected area for a bot's commands.",
+  declined: "You said no, so bots can't run commands on this computer. Everything else works. The button is here whenever you want it.",
+  failed: "The setup didn't finish, so bots still can't run commands on this computer. You can press the button to try again.",
+  working: "Setting up. Windows may be asking for your permission now; this takes a few minutes.",
+} as const;
+
+/** What a bot's command, and the person, are told when it isn't set up: the button, not a command. */
+export const SETUP_BUTTON_SENTENCE = "Open MOSS's Settings and press the setup button under Bash for bots; Windows asks for your permission once.";
+
+export interface FirstRunPlan { file: string; args: string[] }
+
+/** What the elevated step runs: the installed engine, with the person's SID (an administrator's prompt runs as the administrator, so the
+ *  person's own SID is passed, never read from the elevated token). */
+export function firstRunPlan(o: { execPath: string; ownerSid: string; logFile?: string; force?: boolean }): FirstRunPlan {
+  return {
+    file: o.execPath,
+    args: ["sandbox", "first-run", "--owner", o.ownerSid, ...(o.logFile !== undefined ? ["--log", o.logFile] : []), ...(o.force === true ? ["--force"] : [])],
+  };
+}
+
+const psQuote = (s: string): string => `'${s.replace(/'/g, "''")}'`;
+const argQuote = (a: string): string => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
+
+/** The PowerShell that asks Windows for the one prompt and answers the elevated step's exit code (`ELEVATION_DECLINED` when the person said no). */
+export function elevatedStartArgs(plan: FirstRunPlan): readonly string[] {
+  return psEncodedArgs([
+    "try {",
+    `  $p = Start-Process -FilePath ${psQuote(plan.file)} -ArgumentList ${psQuote(plan.args.map(argQuote).join(" "))} -Verb RunAs -WindowStyle Hidden -Wait -PassThru`,
+    "  exit $p.ExitCode",
+    "} catch {",
+    `  if ($_.Exception.NativeErrorCode -eq ${ELEVATION_DECLINED}) { exit ${ELEVATION_DECLINED} }`,
+    "  Write-Output $_.Exception.Message; exit 1",
+    "}",
+  ].join("\n"));
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// The engine's side: what `sandbox.state` answers and `sandbox.setup` starts
+// ------------------------------------------------------------------------------------------------------------------------------------
+
+export interface FirstRunView {
+  /** Windows only; any other system shows nothing. */
+  supported: boolean;
+  kind: FirstRunKind;
+  /** The sentence for where the person stands now (the guide's step and the Settings row show it as it is). */
+  say: string;
+  /** The button's words, when there is one to press. */
+  button?: string;
+  /** An elevated run is going now. */
+  working: boolean;
+  /** How the last run ended since the engine started, so a No stays said until the next press. */
+  last?: { result: "done" | "declined" | "failed"; say: string };
+}
+
+export interface FirstRunServiceDeps extends FirstRunFactsDeps {
+  /** The installed engine's own path (what the elevated step runs). */
+  execPath: string;
+  logFile?: string;
+  /** Asks Windows for the prompt and runs the plan elevated; answers the exit code. */
+  startElevated(plan: FirstRunPlan): Promise<number>;
+  log(line: string): void;
+}
+
+export class FirstRunService {
+  #working = false;
+  #last: FirstRunView["last"];
+  constructor(private readonly d: FirstRunServiceDeps) {}
+
+  state(): FirstRunView {
+    const f = firstRunKind(this.d);
+    if (f.kind === "unsupported") return { supported: false, kind: "unsupported", say: "", working: false };
+    // A run that finished means the state is read afresh: done is then simply "ready".
+    const say = this.#working ? FIRST_RUN_SAY.working
+      : f.kind === "ready" ? FIRST_RUN_SAY.ready
+        : f.kind === "unavailable" ? FIRST_RUN_SAY.unavailable
+          : f.kind === "missing" ? FIRST_RUN_SAY.missing : FIRST_RUN_SAY[f.why ?? "launcher"];
+    const button = f.kind === "unavailable" || this.#working ? undefined : f.kind === "ready" ? "Repair" : f.kind === "needs-update" ? "Set up again" : "Set up";
+    return {
+      supported: true, kind: f.kind, say, working: this.#working,
+      ...(button !== undefined ? { button } : {}),
+      ...(this.#last !== undefined && f.kind !== "ready" && !this.#working ? { last: this.#last } : {}),
+    };
+  }
+
+  /** The person pressed the button: start the elevated step, answer at once (the setup takes minutes; the apps read `state()` while `working`). */
+  start(): FirstRunView {
+    const f = firstRunKind(this.d);
+    if (this.#working || f.kind === "unsupported" || f.kind === "unavailable" || this.d.ownerSid === null) return this.state();
+    this.#working = true;
+    this.#last = undefined;
+    const plan = firstRunPlan({ execPath: this.d.execPath, ownerSid: this.d.ownerSid, ...(this.d.logFile !== undefined ? { logFile: this.d.logFile } : {}), force: f.kind !== "missing" });
+    this.d.log(`[sandbox] first-run setup asked for (${f.kind})`);
+    void this.d.startElevated(plan).then((code) => code, () => 1).then((code) => {
+      this.#working = false;
+      const now = firstRunKind(this.d);
+      if (code === 0 && now.kind === "ready") this.#last = { result: "done", say: FIRST_RUN_SAY.ready };
+      else if (code === ELEVATION_DECLINED) this.#last = { result: "declined", say: FIRST_RUN_SAY.declined };
+      else this.#last = { result: "failed", say: FIRST_RUN_SAY.failed };
+      this.d.log(`[sandbox] first-run setup ended: exit ${code}, now ${now.kind}`);
+    });
+    return this.state();
+  }
+}
+
+/** The real machine's facts. */
+export function realFirstRunFacts(o: { ownerSid: string | null; execPath?: string; arch?: ReturnType<typeof srtWinArch> }): FirstRunFactsDeps {
+  const execPath = o.execPath ?? process.execPath;
+  const arch = o.arch ?? srtWinArch();
+  return {
+    platform: process.platform,
+    ownerSid: o.ownerSid,
+    programFiles: process.env.ProgramFiles ?? "C:\\Program Files",
+    programData: process.env.ProgramData ?? null,
+    installDir: P.dirname(execPath),
+    problemOf: (p) => launcherProblem(p, arch),
+    exists: (p) => existsSync(p),
+    readText: (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
+  };
+}
+
+/** Asks Windows for the prompt for real: PowerShell's `Start-Process -Verb RunAs`, waited for. The exit code is the elevated step's. */
+export async function startElevatedForReal(plan: FirstRunPlan): Promise<number> {
+  const proc = Bun.spawn([...elevatedStartArgs(plan)], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, env: minimalChildEnv() });
+  return proc.exited;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// The elevated step: `moss-core sandbox first-run`
+// ------------------------------------------------------------------------------------------------------------------------------------
+
+export interface RunFirstRunDeps {
+  elevated(): Promise<boolean>;
+  selfPath: string;
+  programFiles: string;
+  /** A launcher file's problem against the pin. */
+  problemOf(path: string): string | null;
+  /** Runs the copy's `sandbox setup` (and `--force`), answering its exit code; its output goes to `say`. */
+  runSetup(copyEngine: string, force: boolean, say: (line: string) => void): Promise<number>;
+  say(line: string): void;
+}
+
+const sha = (p: string): string => createHash("sha256").update(readFileSync(p)).digest("hex");
+
+/** Puts `src` at `dst` unless `dst` already holds the same bytes. A running copy can't be written over but can be renamed away: the new file
+ *  is written beside it, the old one moved aside, the new one moved in. */
+export function copyIfDifferent(src: string, dst: string): "same" | "copied" {
+  if (existsSync(dst) && sha(dst) === sha(src)) return "same";
+  const fresh = `${dst}.new`;
+  const old = `${dst}.old`;
+  copyFileSync(src, fresh);
+  rmSync(old, { force: true });
+  if (existsSync(dst)) renameSync(dst, old);
+  renameSync(fresh, dst);
+  rmSync(old, { force: true });
+  return "copied";
+}
+
+/** `sandbox first-run --owner <SID> [--log <file>] [--force]`: answers the exit code (`SANDBOX_EXIT`: 2 not elevated, 3 the launcher isn't the pinned one). */
+export async function runFirstRun(args: readonly string[], d: RunFirstRunDeps): Promise<number> {
+  const valueOf = (flag: string): string | undefined => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
+  const logFile = valueOf("--log");
+  const say = (line: string): void => {
+    d.say(line);
+    if (logFile !== undefined) { try { appendFileSync(logFile, `${line}\n`); } catch { /* the log is a courtesy */ } }
+  };
+  const owner = valueOf("--owner");
+  if (owner === undefined || !SID_SHAPE.test(owner)) { say("sandbox first-run: --owner <the person's SID> is needed"); return 1; }
+  if (!(await d.elevated())) { say("sandbox first-run needs elevation"); return SANDBOX_EXIT.NOT_ELEVATED; }
+  const from = P.dirname(d.selfPath);
+  const launcher = P.join(from, "srt-win.exe");
+  const problem = d.problemOf(launcher);
+  if (problem !== null) { say(`sandbox first-run refused: ${problem}`); return SANDBOX_EXIT.HASH_MISMATCH; }
+  const dir = P.join(d.programFiles, "MOSS Sandbox", owner);
+  const extras = readdirSync(from).filter((f) => OPTIONAL_COPY.test(f));
+  try {
+    mkdirSync(dir, { recursive: true });
+    for (const f of [...FIRST_RUN_FILES, ...extras]) {
+      const how = copyIfDifferent(f === "moss-core.exe" ? d.selfPath : P.join(from, f), P.join(dir, f));
+      say(`sandbox first-run: ${f} ${how === "same" ? "is already there" : "copied"}`);
+    }
+  } catch (e) {
+    say(`sandbox first-run: the protected folder can't be written (${(e as Error).message})`);
+    return 1;
+  }
+  const copied = d.problemOf(P.join(dir, "srt-win.exe"));
+  if (copied !== null) { say(`sandbox first-run refused: the copied launcher: ${copied}`); return SANDBOX_EXIT.HASH_MISMATCH; }
+  const engine = P.join(dir, "moss-core.exe");
+  if (installerTargetSid(engine) !== owner) { say("sandbox first-run: the protected copy's path doesn't name the person"); return 1; }
+  const code = await d.runSetup(engine, args.includes("--force"), say);
+  say(code === 0 ? "sandbox first-run: done" : `sandbox first-run: setup exited ${code}`);
+  return code;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// The engine's doors
+// ------------------------------------------------------------------------------------------------------------------------------------
+
+declare const __MOSS_TEST_BUILD__: string | false | undefined;
+
+/** The prompt's start in a test build may stand in for the person's answer (`MOSS_FIRST_RUN_PROMPT=declined`: the exit code Windows gives a No);
+ *  a release build (`__MOSS_TEST_BUILD__` false) never reads it. */
+export function promptStart(env: NodeJS.ProcessEnv = process.env): (plan: FirstRunPlan) => Promise<number> {
+  const stand = typeof __MOSS_TEST_BUILD__ === "string" && env.MOSS_FIRST_RUN_PROMPT === "declined";
+  return stand ? async () => ELEVATION_DECLINED : startElevatedForReal;
+}

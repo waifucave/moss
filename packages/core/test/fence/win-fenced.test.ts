@@ -270,7 +270,7 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     expect(s.available).toBe(false);
     const r = await s.run(runOf(m.home));
     expect(r).toMatchObject({ kind: "refused" });
-    expect((r as { reason: string }).reason).toContain("moss-core sandbox setup");
+    expect((r as { reason: string }).reason).toContain("MOSS's Settings");
     expect(m.execs).toHaveLength(0);
   });
 
@@ -823,7 +823,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
       const reason = r.kind === "refused" ? r.reason : "";
       expect(reason).toContain("couldn't be read");
       // It says what to do when it keeps failing, and the refusal uses no account up: nothing was leased, so no generation was marked used.
-      expect(reason).toContain("if it keeps failing run `moss-core sandbox setup` again, or restart MOSS");
+      expect(reason).toContain("if it keeps failing press the setup button in MOSS's Settings again, or restart MOSS");
       expect(m.writes).toEqual([]);
       expect(rec.argv()).toBeNull();
     }

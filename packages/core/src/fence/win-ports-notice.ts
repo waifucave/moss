@@ -11,7 +11,7 @@ export const PORTS_NOTICE_KIND = "windows-local-ports";
 
 export const PORTS_NOTICE_TEXT =
   "Bash on this computer was set up before local ports, so a bot's command can't reach a program on this computer yet (a dev server it started, a database). " +
-  "Run `moss-core sandbox setup --force` as an administrator to turn them on.";
+  "Open MOSS's Settings and press the setup button under Bash for bots to turn them on; Windows asks for your permission once.";
 
 /** The notice for this marker, or none: a marker that is there, is this owner's and has no `ports` is the old shape; no marker
  *  means Bash isn't set up at all, which every command already says. */

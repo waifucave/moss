@@ -98,6 +98,8 @@ import { noticeMethods } from "./engine-notices/rpc";
 import { noticeLineEntry } from "./engine-notices/island";
 import { homeItemsNoticesWin } from "./fence/win-home-registry";
 import { windowsPortsNotice } from "./fence/win-ports-notice";
+import { FirstRunService, promptStart, realFirstRunFacts } from "./fence/win-first-run";
+import { firstRunMethods } from "./fence/win-first-run-methods";
 import { currentUserSid } from "./platform/win-pipe";
 import { projectDenyRules } from "./fence/win-project-rules";
 import { cardMethods } from "./approvals/card-methods";
@@ -3790,6 +3792,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, laneMethodHandlers(modelsMethods(modelsDeps)));
   // The setup guide's questions (`setup.state`, `setup.dismiss`, `models.setDefault`), any client's.
   if (settings) Object.assign(mossLaneHandlers, laneMethodHandlers(setupMethods(setup)));
+  // The Windows sandbox's first-run setup (`sandbox.state`, `sandbox.setup`): the apps' guide step and Settings row; any other system answers `supported: false`.
+  Object.assign(mossLaneHandlers, laneMethodHandlers(firstRunMethods(new FirstRunService({
+    ...realFirstRunFacts({ ownerSid: process.platform === "win32" ? currentUserSid() : null }),
+    execPath: process.execPath, logFile: join(mossHome, "logs", "sandbox-setup.log"), startElevated: promptStart(), log: (line) => console.error(line),
+  }))));
   // The relay the device links use (§8.3, the setup guide's relay page): n0's by default; the choice is kept in the settings and put to
   // the link sidecar at once, and the links start on it (`startDaemonLinks`'s `sidecar.relay`).
   if (settings) {

@@ -1727,7 +1727,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
   const newGeneration = async () => (await import("node:crypto")).randomBytes(16).toString("hex");
-  const usage = "usage: moss-core sandbox setup [--force]|remove|forget|reset|reap|status [--json]";
+  const usage = "usage: moss-core sandbox setup [--force]|first-run --owner <SID>|remove|forget|reset|reap|status [--json]";
   if (process.platform !== "win32") {
     console.error("sandbox setup runs on Windows only");
     process.exitCode = 1;
@@ -1804,7 +1804,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       // setup and remove run from the installer's protected copy (Addendum 8): the per-user install
       // folder is user-writable, so running from there could launch a swapped binary (TOCTOU).
       if (!fromProtected || targetSid === null) {
-        console.error("sandbox setup runs from the protected copy %ProgramFiles%\\MOSS Sandbox\\<your SID>\\moss-core.exe (lane M's installer puts it there)");
+        console.error("sandbox setup runs from the protected copy %ProgramFiles%\\MOSS Sandbox\\<your SID>\\moss-core.exe (`moss-core sandbox first-run`, which the app's setup button runs, puts it there)");
         process.exitCode = 1;
         return;
       }
@@ -2055,6 +2055,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       console.log("Bash is set up under MOSS's fence");
       return;
     }
+    // The elevated step of the app's setup button (fence/win-first-run.ts): the protected copy, then its `setup`.
+    case "first-run": process.exitCode = await (await import("./sandbox-first-run")).runSandboxFirstRun(rest); return;
     case "remove": {
       const elevated = (await runT([...NET_SESSION_PROBE])).code === 0;
       if (!elevated) {
@@ -2063,7 +2065,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         return;
       }
       if (!fromProtected || targetSid === null) {
-        console.error("sandbox remove runs from the protected copy %ProgramFiles%\\MOSS Sandbox\\<your SID>\\moss-core.exe (lane M's installer puts it there)");
+        console.error("sandbox remove runs from the protected copy %ProgramFiles%\\MOSS Sandbox\\<your SID>\\moss-core.exe (`moss-core sandbox first-run`, which the app's setup button runs, puts it there)");
         process.exitCode = 1;
         return;
       }
@@ -3137,8 +3139,8 @@ if (import.meta.main) {
   }
   case "sandbox": {
     // `moss-core sandbox setup|remove|status`: Windows Bash under the fence (lane C, C-M2 part 2).
-    // Lane M's per-user NSIS installer runs `setup` via runas at install; the app's Set up Bash
-    // action runs the same command. Exit codes: 0 done, 2 not elevated, 3 launcher hash mismatch.
+    // The per-user NSIS installers run nothing elevated: the app's setup button (Settings, and the guide's Windows step) asks Windows for one
+    // permission prompt and runs `first-run`, which writes the protected copy and runs its `setup` (fence/win-first-run.ts). Exit codes: 0 done, 2 not elevated, 3 launcher hash mismatch.
     // Linux has no setup (its sandbox is bubblewrap, a package dependency): `status` runs one command through the fence and says
     // whether it ran or why not (lane MQ, mq-15; packages/cli/src/linux-sandbox-check.ts).
     // macOS has no setup either (its sandbox is Seatbelt): `status` says whether this Mac can have other computers' live

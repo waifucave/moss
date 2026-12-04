@@ -352,6 +352,22 @@ export const SetupState = z.object({
 });
 export type SetupState = z.infer<typeof SetupState>;
 
+/** Where the Windows sandbox stands for bots' commands (`sandbox.state`): the guide's Windows step and the Settings row read it. The sentences are the engine's,
+ *  in plain words; an app draws them as they are. */
+export const SandboxFirstRun = z.object({
+  /** Windows only: any other system shows nothing. */
+  supported: z.boolean(),
+  kind: z.enum(["ready", "missing", "needs-update", "unavailable", "unsupported"]),
+  say: Text,
+  /** The button's words when there is one to press (`Set up`, `Set up again`, `Repair`). */
+  button: utf16(32, 1).optional(),
+  /** The person's permission prompt and the setup behind it are going now: ask again in a few seconds. */
+  working: z.boolean(),
+  /** How the last run ended since the engine started: a No stays said until the next press. */
+  last: z.object({ result: z.enum(["done", "declined", "failed"]), say: Text }).optional(),
+});
+export type SandboxFirstRun = z.infer<typeof SandboxFirstRun>;
+
 /** At most this many open questions are answered by `session.openQuestions` (a session asks one at a time; more is a bug, and the answer fits a phone link's frame). */
 export const OPEN_QUESTIONS_MAX = 4;
 /** One question of an open `AskUserQuestion`, as `question_asked` carries it, with its text bounded. */
@@ -622,6 +638,18 @@ export const SESSIONS_METHODS = {
     params: z.object({ dismissed: z.boolean() }),
     result: SetupState,
     doc: "The person skipped the setup guide (`dismissed: true`: it no longer opens by itself, in either app), or asked for it back.",
+  }),
+  sandboxState: defineMethod({
+    name: "sandbox.state", owner: "A", roles: ["app", "cli"],
+    params: z.object({}),
+    result: SandboxFirstRun,
+    doc: "Windows only: whether the sandbox that keeps a bot's commands in their protected area is set up for this person, and the plain sentence and button for where they stand. Reads a few files; asks nothing.",
+  }),
+  sandboxSetup: defineMethod({
+    name: "sandbox.setup", owner: "A", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
+    params: z.object({}),
+    result: SandboxFirstRun,
+    doc: "Windows only: the person pressed the setup button. Asks Windows for its one permission prompt and sets the sandbox up from the installed app; answers at once with `working` (the setup takes minutes: read `sandbox.state`). A No leaves everything else working.",
   }),
   sessionCompact: defineMethod({
     name: "session.compact", owner: "D", roles: ["app", "cli"], userOnly: true,

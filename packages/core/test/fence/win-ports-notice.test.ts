@@ -15,7 +15,7 @@ const current: InstallMarker = { ...old, ports: true };
 describe("the start's notice about local ports", () => {
   test("an old-shape marker says the one plain sentence; a current one, none; no marker or another owner's, none", () => {
     expect(portsNotice(old, owner)).toEqual({ kind: "windows-local-ports", text: PORTS_NOTICE_TEXT });
-    expect(PORTS_NOTICE_TEXT).toContain("`moss-core sandbox setup --force`");
+    expect(PORTS_NOTICE_TEXT).toContain("Settings");
     expect(PORTS_NOTICE_TEXT).toContain("local ports");
     expect(portsNotice(current, owner)).toBeNull();
     expect(portsNotice(null, owner)).toBeNull();
@@ -29,7 +29,7 @@ describe("the start's notice about local ports", () => {
       const store = new EngineNoticeStore({ home: dir, minIntervalMs: 0, log: () => {} });
       const logged: string[] = [];
       expect(applyPortsNotice(store, old, owner, (l) => logged.push(l))).toBe("told");
-      expect(logged.join("\n")).toContain("moss-core sandbox setup --force");
+      expect(logged.join("\n")).toContain("press the setup button");
       expect(store.list().notices.map((n) => [n.kind, n.text])).toEqual([[PORTS_NOTICE_KIND, PORTS_NOTICE_TEXT]]);
       // The same start again is the same notice, counted, not a second one.
       expect(applyPortsNotice(store, old, owner)).toBe("told");
