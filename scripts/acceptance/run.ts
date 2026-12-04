@@ -4931,7 +4931,7 @@ async function computersRun(): Promise<void> {
       return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again`;
     });
     // A Mac's live folder is the session's own mount, in the system's mount table (lane MNM): there at the bot's own
-    // home/Beta while the session has it, gone once the session ends. Last of the unit: it archives the bot.
+    // home/Beta while the session has it, gone once the session ends (the bot archived, then restored for the rows after).
     await mstep(MOUNT_END_STEP, async () => {
       if (process.platform !== "darwin") return notOnLinux("a Mac's live folder is the session's own mount; here it lives only in its own command's namespace");
       const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
@@ -4944,7 +4944,11 @@ async function computersRun(): Promise<void> {
       if (at(live).length !== 1) fail(`the mount table doesn't show one live folder at ${real} (${live.join(" | ").slice(0, 400) || "no live folder at all"})`);
       await c.request("bot.remove", { id: "alpha" });
       await until("the live folder gone from the mount table", 60_000, () => (at(hostLiveMountLines()).length === 0 && hostLiveMounts() === 0 ? true : undefined), 500);
-      return `the mount table showed "${at(live)[0]!.slice(0, 160)}" while the bot's session had it; once the bot was archived (its session ended) it was gone, and no live folder is left mounted`;
+      // Brought back for the rows after this one (archived, not deleted: its session comes back whole).
+      await c.request("bot.restore", { id: "alpha" });
+      const again = await keyedSession(c);
+      if (again !== bot) fail(`the restored bot's session is ${again}, not ${bot}`);
+      return `the mount table showed "${at(live)[0]!.slice(0, 160)}" while the bot's session had it; once the bot was archived (its session ended) it was gone, and no live folder is left mounted; the bot restored after`;
     });
     await step(COMPUTERS_OFFLINE_STEP, async () => {
       betaProc.kill("SIGTERM");
