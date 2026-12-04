@@ -65,7 +65,7 @@ export function ownerOnlyProblem(path: string, userSid: string): string | null {
 }
 
 /** A local account or group's SID as a string, from its name (`LookupAccountNameW`; no child process); null when it can't be found or read. */
-export function sidOfAccountName(name: string): string | null {
+export function sidOfAccountName(name: string, o: { localGroup?: boolean } = {}): string | null {
   if (process.platform !== "win32") return null;
   const lk = ffiLib("win-acl-lookup", "advapi32.dll", {
     LookupAccountNameW: { args: ["ptr", "ptr", "ptr", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
@@ -73,11 +73,15 @@ export function sidOfAccountName(name: string): string | null {
   });
   const k = ffiLib("win-acl-k32", "kernel32.dll", { LocalFree: { args: ["u64"], returns: "u64" }, lstrlenW: { args: ["u64"], returns: "i32" } });
   if (lk === null || k === null) return null;
-  const nm = Buffer.from(`${name}\0`, "utf16le");
+  // `localGroup`: this computer's own local group only (`<computer>\name`, a SidTypeAlias): never a domain group that
+  // happens to have the same name when the local one is gone.
+  const qualified = o.localGroup === true && process.env.COMPUTERNAME ? `${process.env.COMPUTERNAME}\\${name}` : name;
+  const nm = Buffer.from(`${qualified}\0`, "utf16le");
   const sid = Buffer.alloc(68), cbSid = new Uint32Array([68]);
   const dom = Buffer.alloc(2 * 256), cbDom = new Uint32Array([256]);
   const use = new Uint32Array(1);
   if ((lk.LookupAccountNameW!(null, ffiPtr(nm), ffiPtr(sid), ffiPtr(cbSid), ffiPtr(dom), ffiPtr(cbDom), ffiPtr(use)) as number) === 0) return null;
+  if (o.localGroup === true && use[0] !== 4 /* SidTypeAlias */) return null;
   const str = new BigUint64Array(1);
   if ((lk.ConvertSidToStringSidW!(ffiPtr(sid), ffiPtr(str)) as number) === 0) return null;
   try { return ffiWide(str[0]!, k.lstrlenW!(str[0]!) as number); } finally { k.LocalFree!(str[0]!); }

@@ -145,7 +145,8 @@ describe("the mount manager: the point", () => {
     // Laptop's point is new and empty: mounted; Studio's holds the bot's draft: never mounted over (no shadowing).
     expect(points.map((p) => p.computer)).toEqual(["Laptop"]);
     expect(starts).toEqual(["Laptop"]);
-    expect(readdirSync(join(scratch, "home")).sort()).toEqual(["Laptop", "Studio", "notes.md"]);
+    // (On Windows the helper makes Laptop's point itself; this starter is a stand-in, so none is there.)
+    expect(readdirSync(join(scratch, "home")).sort()).toEqual(os === "windows" ? ["Studio", "notes.md"] : ["Laptop", "Studio", "notes.md"]);
     expect(readdirSync(join(scratch, "home", "Studio"))).toEqual(["draft.txt"]);
     const said = m.notes("s1");
     expect(said.length).toBe(1);
@@ -291,6 +292,57 @@ describe("the mount manager: no live folder here", () => {
     b.m.attach("s9", scratchDir());
     await b.m.prepare("s9");
     expect(b.m.notes("s9")[0]).toContain("(the helper exited at once)");
+  });
+});
+
+describe("the mount manager: a missing piece the person can install", () => {
+  test("none to tell (Windows: WinFsp isn't installed): said once per session and computer; once installed, the folder comes", async () => {
+    const scratch = scratchDir();
+    let support: MountSupport = { none: "WinFsp isn't installed on this computer; install it from https://winfsp.dev", tell: true };
+    const h = new FakeHandle();
+    const live = new LiveMounts();
+    const m = new MountManager({
+      os, live, support: () => support, others: () => [{ name: "Studio", online: true }, { name: "Laptop", online: false }],
+      starter: { byHandle: true, start: async () => h }, profileGuard: () => true, ...(POSIX ? { uid: process.getuid!() } : {}),
+    });
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(m.notes("s1")).toEqual(["The live folder for Studio could not be made here (WinFsp isn't installed on this computer; install it from https://winfsp.dev); `cd home/Studio/…` to run a command there, and the copy commands (`cp`, `mv` between home/<Computer>/ paths) still work."]);
+    await m.prepare("s1");
+    expect(m.notes("s1")).toEqual([]);
+    support = { scope: "session" };
+    expect((await m.prepare("s1")).length).toBe(1);
+    await m.close("s1");
+  });
+
+  test("Windows: a folder of the bot's already at the point is never mounted over; it is said once", async () => {
+    const scratch = scratchDir();
+    mkdirSync(join(scratch, "home", "Studio"), { recursive: true });
+    writeFileSync(join(scratch, "home", "Studio", "draft.txt"), "draft");
+    const starts: string[] = [];
+    const { m } = make({ os: "windows", support: { scope: "session" }, starter: { start: async (s) => { starts.push(s.computer); return new FakeHandle(); } } });
+    m.attach("s1", scratch);
+    expect(await m.prepare("s1")).toEqual([]);
+    expect(starts).toEqual([]);
+    expect(m.notes("s1")[0]).toContain("home/Studio in your scratch folder holds files of yours from before");
+    expect(readdirSync(join(scratch, "home", "Studio"))).toEqual(["draft.txt"]);
+  });
+
+  test("Windows: the helper makes the point itself; the manager hands it the scratch folder's and home's identities only", async () => {
+    if (!POSIX) return;
+    const scratch = scratchDir();
+    const seen: { point: string; expect: string }[] = [];
+    const { m } = make({ os: "windows", support: { scope: "session" }, starter: { start: async (s) => { seen.push({ point: s.point, expect: s.expect }); return new FakeHandle(); } } });
+    m.attach("s1", scratch);
+    await m.prepare("s1");
+    const id = (p: string) => { const st = lstatSync(p, { bigint: true }); return `${st.dev}:${st.ino}`; };
+    expect(seen).toEqual([{ point: join(scratch, "home", "Studio"), expect: [scratch, join(scratch, "home")].map(id).join(",") }]);
+    expect(existsSync(join(scratch, "home", "Studio"))).toBe(false);
+    // The next command keeps it: the same two folders, checked again, are the ones it was made in.
+    expect((await m.prepare("s1")).length).toBe(1);
+    expect(seen.length).toBe(1);
+    expect(m.notes("s1")).toEqual([]);
+    await m.close("s1");
   });
 });
 

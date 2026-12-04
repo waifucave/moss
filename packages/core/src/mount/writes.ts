@@ -73,6 +73,15 @@ export class MountWrites {
     return this.grants.take(key, key);
   }
 
+  /** Windows (the core's own shell tools, which see no tool-use id): the grants settled for `command` of `session`,
+   *  live from now under the same key, which is returned (the call's end, `after`, lets them go). */
+  takeFor(session: string, command: string): string | undefined {
+    const key = this.grants.settledKey(session, command);
+    if (key === undefined) return undefined;
+    this.grants.take(key, key);
+    return key;
+  }
+
   /** After a command (its PostToolUse, the foreground's end; a background command's grants go then too: it keeps no
    *  write past its launch, the conservative side): its grants let go; the note on refused changes, once. */
   async after(s: { session: string; toolUseId: string; command: string }): Promise<string | undefined> {

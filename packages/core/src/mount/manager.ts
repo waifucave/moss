@@ -41,7 +41,8 @@ import type { MountInvalidators } from "./invalidators";
 import { validWalkStop } from "../runtime-sdk/embedded-path-protection";
 
 /** How this computer can have a live folder now, or why it can't. Read at each use (a helper installed later counts). */
-export type MountSupport = { scope: "session" | "command" } | { none: string };
+/** `tell`: the none is one the bot can pass on (Windows: WinFsp isn't installed), said once per session and computer. */
+export type MountSupport = { scope: "session" | "command" } | { none: string; tell?: boolean };
 
 /** A session-scoped mount the engine holds (macOS, Windows). */
 export interface MountHandle {
@@ -327,6 +328,11 @@ export class MountManager implements SessionMounts {
     if (!("scope" in support)) {
       if (this.#saidNone !== support.none) { this.#saidNone = support.none; this.#o.log?.(`mount: no live folder on this computer: ${support.none}`); }
       await this.#endLive("this computer can't keep a live folder now");
+      // What the person can do something about (install a missing piece): each online computer unavailable with it, said
+      // once, and tried again at the next command (`retry`).
+      if (support.tell === true) {
+        for (const c of this.#o.others()) if (c.online && !place.computers.has(c.name)) place.computers.set(c.name, { state: { kind: "unavailable", why: support.none }, retry: true });
+      }
       return [];
     }
     if (support.scope === "session") {
@@ -539,7 +545,10 @@ export class MountManager implements SessionMounts {
         if (cleared !== true) { entry.state = { kind: "unavailable", why: cleared }; return; }
       }
     }
-    const made = this.#point(place.scratch, computer);
+    // Windows: the helper makes the point itself (a junction it creates in `home`, by handle): only the folders above it
+    // here. A folder already at the point (the bot's own from before) is judged as anywhere: never mounted over.
+    const helperMakes = this.#o.os === "windows" && scope === "session" && !this.#plainAtPoint(place.scratch, computer);
+    const made = helperMakes ? this.#point(place.scratch, computer, "above") : this.#point(place.scratch, computer);
     if ("why" in made) { entry.state = { kind: "unavailable", why: made.why }; return; }
     const point = made.point;
     if (made.expect !== undefined) entry.expect = made.expect;
@@ -630,7 +639,8 @@ export class MountManager implements SessionMounts {
       if (handle?.alive !== undefined && !handle.alive()) return { why: `the live folder for ${computer} is gone (its helper stopped)` };
       // The same scratch folder and `home` the mount was made in, by identity: a `home` renamed away (taking the live
       // mount with it, while the mount table keeps the old text) and made again is another folder.
-      if (expect !== undefined && again.expect !== undefined && !expect.startsWith(`${again.expect},`)) return { why: `home/ in your scratch folder isn't the one the live folder for ${computer} was made in` };
+      // (macOS hands the helper the point's identity too, after these; Windows' helper makes the point, so these two are all.)
+      if (expect !== undefined && again.expect !== undefined && expect !== again.expect && !expect.startsWith(`${again.expect},`)) return { why: `home/ in your scratch folder isn't the one the live folder for ${computer} was made in` };
       if (this.#o.verify !== undefined && handle !== undefined && !this.#o.verify(point, handle)) return { why: `the live folder for ${computer} is no longer at home/${computer} in your scratch folder` };
       return {};
     }
@@ -697,6 +707,11 @@ export class MountManager implements SessionMounts {
     } finally {
       for (const fd of fds) { try { closeSync(fd); } catch { /* already closed */ } }
     }
+  }
+
+  /** Whether something that isn't a link is at `<scratch>/home/<computer>` (looked at, never followed). */
+  #plainAtPoint(scratch: string, computer: string): boolean {
+    try { return !this.#fs.lstat(join(scratch, "home", computer)).isSymbolicLink(); } catch { return false; }
   }
 
   #point(scratch: string, computer: string, mode: "make" | "recheck" | "above" = "make"): { point: string; expect?: string } | { why: string } {

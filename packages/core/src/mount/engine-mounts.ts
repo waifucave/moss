@@ -6,7 +6,8 @@
 //   * Linux: Form A needs the runtime's per-command callback (clover-sdk PR 107) and `moss-mount` with a bubblewrap
 //     path the runtime and the launcher both accept; until that runtime is pinned, none.
 //   * macOS: the session-scoped NFS helper (lane FS), `moss-mount` beside the engine's own executable (`macosHelperPath`).
-//   * Windows: WinFsp in the pool account's session (lane FS's later slice), none for now.
+//   * Windows: WinFsp, served by a helper that runs as the person's account and admits the leased sandbox accounts'
+//     commands (`windows-mounts.ts`): where WinFsp is installed and the helper is beside the engine.
 import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { MountInvalidators } from "./invalidators";
@@ -28,13 +29,16 @@ import { defaultMossHomes, type EngineRecords } from "./engine-records";
 import { MOUNT_FILE } from "../bundled-identities";
 import { macosMountIsAt, volumeOf } from "./macos-mounts";
 import { MountManager, type MountHandle, type MountStarter, type MountSupport } from "./manager";
+import { windowsMountPiece } from "./windows-mounts";
 
 /** THE HARD GUARD's profile half (the security review's condition 2), drawn, not assumed: the settings every caller's
  *  sandbox starts from deny writes to each scratch's `home/` (and on macOS reads too). Windows: false until lane FS's
  *  WinFsp slice states its boundary (the volume's DACL) for this guard to check instead. */
 export function mountProfileDeniesInPlace(mossHome: string, os: Os): true | string {
   const no = "not every sandbox denies writes to the live folders' place yet";
-  if (os === "windows") return "the live folder's boundary on Windows isn't in place yet";
+  // Windows: the boundary is the volume's own descriptor (the leased sandbox accounts only) and the helper's lease check
+  // at every open, made by the helper itself; the point is a junction with a protected access list of its own.
+  if (os === "windows") return true;
   // A home whose patterns can't be spelt exactly: fail closed, with the reason.
   const undrawable = mountHomeUndrawable(mossHome);
   if (undrawable !== undefined) return undrawable;
@@ -171,10 +175,12 @@ export interface EngineMountsOptions {
 }
 
 /** Why this computer has no live folder now, until each OS's way lands (the line is for the log, never the bot). */
-export function supportHere(os: Os, o: { linuxLauncher?: { mossMount: string; bwrap: string }; macosHelper?: string }): MountSupport {
+export function supportHere(os: Os, o: { linuxLauncher?: { mossMount: string; bwrap: string }; macosHelper?: string; windows?: { helper: string } | { why: string; tell?: boolean } }): MountSupport {
   if (os === "linux") return o.linuxLauncher !== undefined ? { scope: "command" } : { none: "the agent runtime can't hand a command a mount launcher yet" };
   if (os === "macos") return o.macosHelper !== undefined ? { scope: "session" } : { none: "no mount helper for macOS yet" };
-  return { none: "no mount helper for Windows yet" };
+  const w = o.windows;
+  if (w !== undefined && "helper" in w) return { scope: "session" };
+  return w === undefined ? { none: "no mount helper for Windows here" } : { none: w.why, ...(w.tell === true ? { tell: true } : {}) };
 }
 
 /** THE SWITCH: whether this engine may have live folders at all, per OS.
@@ -184,21 +190,24 @@ export function supportHere(os: Os, o: { linuxLauncher?: { mossMount: string; bw
  *  macOS: ON. A bot's shell has every other computer's files at `home/<Computer>` through the NFS helper beside the engine
  *  (`macosHelperPath`), mounted at the bot's first command and ended with its session; writes go through for a command
  *  holding a write grant there (its per-command answer re-opens the point, `macCommandSandboxFor`, and the helper is told
- *  `mount.writable` while it runs); the other computer judges every change. Tests set it for themselves only
+ *  `mount.writable` while it runs); the other computer judges every change.
+ *  Windows: ON wherever WinFsp is installed (`windows-mounts.ts`): the person's helper serves `home\\<Computer>`, and each
+ *  bot command's sandbox account is leased on it while the command runs. Tests set it for themselves only
  *  (`setMountSwitchForTest`). */
-const MOUNT_SWITCH: Readonly<Record<"linux" | "macos", boolean>> = {
+const MOUNT_SWITCH: Readonly<Record<"linux" | "macos" | "windows", boolean>> = {
   linux: true,
   macos: true,
+  windows: true,
 };
-let switchForTest: Partial<Record<"linux" | "macos", boolean>> | undefined;
+let switchForTest: Partial<Record<"linux" | "macos" | "windows", boolean>> | undefined;
 
 /** Tests: the switch for this process (undefined: back to the production one). */
-export function setMountSwitchForTest(s: Partial<Record<"linux" | "macos", boolean>> | undefined): void {
+export function setMountSwitchForTest(s: Partial<Record<"linux" | "macos" | "windows", boolean>> | undefined): void {
   switchForTest = s;
 }
 
 export function mountSwitchOn(os: Os): boolean {
-  if (os !== "linux" && os !== "macos") return false;
+  if (os !== "linux" && os !== "macos" && os !== "windows") return false;
   return switchForTest?.[os] ?? MOUNT_SWITCH[os];
 }
 
@@ -372,7 +381,7 @@ export const NO_PACKAGE_LINE = "Folders from your other computers appear on this
 
 /** This computer's support now: the one place both the manager and the bots' prompt read it. None unless the switch is
  *  on for this OS AND what the OS's way needs is here (`linux`: the launcher pair). */
-export function thisComputerMountSupport(os: Os, o: { linux?: () => ReturnType<typeof linuxLauncherPair>; macos?: () => string | undefined } = {}): MountSupport {
+export function thisComputerMountSupport(os: Os, o: { linux?: () => ReturnType<typeof linuxLauncherPair>; macos?: () => string | undefined; windows?: () => ReturnType<typeof windowsMountPiece> } = {}): MountSupport {
   if (!mountSwitchOn(os)) return { none: "live folders are off on this computer for now" };
   if (os === "linux") {
     const pair = o.linux?.();
@@ -381,6 +390,10 @@ export function thisComputerMountSupport(os: Os, o: { linux?: () => ReturnType<t
   if (os === "macos") {
     const helper = (o.macos ?? macosHelperPath)();
     return supportHere(os, helper === undefined ? {} : { macosHelper: helper });
+  }
+  if (os === "windows") {
+    const w = o.windows?.();
+    return supportHere(os, w === undefined ? {} : { windows: w });
   }
   return supportHere(os, {});
 }

@@ -79,6 +79,8 @@ import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, no
 import { runLaterExtras } from "./run-later";
 import { forgetDone } from "./peer-roots-windows";
 import { canChangePermissions, childStoreEnv, childToolEnv, commandRLibrary, enginePathFolders, movedStoreSecrets, personEnvNow, personPathFolders, stampableStoreSecrets, STORE_VARS, toolHomeFolders, type ChildToolEnv } from "./win-tool-env";
+import { winfspDefaultCheck, winfspGateNow } from "./win-winfsp";
+import { windowsMountLease } from "../mount/windows-mounts";
 import { runReapTaskArgs, reapAllConfirmed, DCOM_GROUP, dcomProblem, dcomStatePath, dcomQueryArgs, parseRegValue, regBinary, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY, type DcomState } from "./win-dcom";
 import { denyListOfSharedRules, expandDriveless, foldersAboveHeld, hardlinkedFile, hardlinkRefusalText, linkAbove, MAX_PROTECTED_FOLDERS } from "./win-read-rules";
 import type { PersonReadRules as SharedReadRules } from "./person-reads";
@@ -552,6 +554,12 @@ export interface WinFencedDeps {
   sddlOf?(path: string): string | null;
   /** The COM block's check, overridable in tests (default: the machine's launch and access restrictions through `reg query`, with `dcomProblem`). */
   comProblem?(): Promise<string | null>;
+  /** WinFsp's block (`win-winfsp.ts`): why a pool command is refused, or null. Read only while `WINFSP_BLOCK` is on; absent, the default
+   *  check (`winfspDefaultCheck`: the helper beside the engine, this owner's repair task). */
+  winfspProblem?(): Promise<string | null>;
+  /** The bot's live folders: the command's account leased on them until the returned function is called (null: none).
+   *  Absent: the engine's own (`windowsMountLease`). */
+  mountLease?(caller: Caller, accountSid: string, command: string): Promise<(() => Promise<void>) | null>;
   /** The sandbox group's SID now (looked up once per engine start; the COM block's deny must name it). Absent: not looked up (a test). */
   groupSid?(): string | null;
   /** A process's creation time as text; null ONLY when there is no such process; undefined when it can't be looked into (that is ALIVE, never dead). A pid with another start time is another process (pid reuse). Absent: the pid alone, by a signal. */
@@ -1958,6 +1966,8 @@ export function winFencedSpawner(o: {
       if ("why" in got) return refuse(got.why);
       const com = await (deps.comProblem ?? comBlockProblem)();
       if (com !== null) return refuse(com);
+      const fsp = await winfspGateNow(deps.winfspProblem ?? winfspDefaultCheck(deps));
+      if (fsp !== null) return refuse(fsp);
       await startDuties();
       // Counted before the exclusions' check (the WS7 reviewer's nit): another command's check then sees this one.
       commandsActive++;
@@ -2370,8 +2380,11 @@ export function winFencedSpawner(o: {
             }, deps.fenceWatchMs ?? 5_000);
             return t;
           })();
+          // The bot's live folders (mount/windows-mounts.ts): this account leased on them for this command alone, let go
+          // as soon as it has ended (before the account is let go). A command whose session has none: as before.
+          const mountLease = memberSid === null ? null : await (deps.mountLease ?? windowsMountLease)(r.who.caller, memberSid, r.command);
           const ran = await runCommand({ ...r, env: minimalChildEnv() }, { shell: runShell, argv })
-            .finally(() => { if (fenceWatch !== null) clearInterval(fenceWatch); });
+            .finally(async () => { if (fenceWatch !== null) clearInterval(fenceWatch); await mountLease?.(); });
           // A command ended from outside (a stop, a time limit) had its
           // launcher killed with its job, which never takes them off: its journal stays and the account is READ (and healed only if a deny
           // for it is found) at its next lease. Why a launcher is ever refused entering its folder (`cwd_unusable`, exit 27) is NOT
