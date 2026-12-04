@@ -89,7 +89,8 @@ import { BUNDLED_MANIFEST_FILE, type BundledManifest } from "../../packages/core
 import { MOSS_APP_IDENTIFIER as MOSS_APP_IDENTIFIERS, MOSS_PROGRAM_IDENTIFIERS, appRequirement } from "../../packages/core/src/bundled-identities";
 import { hostRequirement } from "../../packages/core/src/host/world";
 import { CODE_APP, HOST_HELPER, HOST_HELPER_STASH, MOSS_APP as MOSS_BOTS_APP, MOSS_TEST_BUILD_ARTIFACT_ARGS, hostTreeProblems, mossFeedFile, mossInstallers, mossServedCopies, mossTestBuildArtifacts, moveMossOutputs, oneVersionProblems, samePayloadProblems, type ReleaseApp } from "./two-apps";
-import { CONPTY_BUILD, CONPTY_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
+import { CONPTY_BUILD, CONPTY_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_BUILD, MOUNT_OUTPUT, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
+import { stageWinFspMsi, windowsMountFileProblems } from "./winfsp-msi";
 import { bundledBinaryProblems, bundledFiles } from "../bundled-binaries";
 import { sealProblems } from "../seal-bun-doors";
 import { runNameScan } from "./name-scan";
@@ -516,6 +517,7 @@ function verifyWin(outDir: string, version: string, publisher: string, mossUnpac
     ["moss-link.exe", join(unpacked, "resources", "daemon", "moss-link.exe")],
     ["moss-plugin-bun.exe", join(unpacked, "resources", "daemon", "moss-plugin-bun.exe")],
     ["moss-conpty.exe", join(unpacked, "resources", "daemon", "moss-conpty.exe")],
+    ["moss-mount.exe", join(unpacked, "resources", "daemon", "moss-mount.exe")],
   ] as const;
   return files.flatMap(([name, path]) => authenticodeProblems(name, run(authenticodeCommand(path), outDir).out, publisher));
 }
@@ -573,6 +575,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     console.log(`release/build: the daemon: bun scripts/build-daemon.ts --target ${target} --plugins-manifest apps/desktop/out/${BUNDLED_MANIFEST_FILE}${testFlag}`);
     console.log(`release/build: the link sidecar: ${LINK_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the terminal's pseudo-console helper: ${CONPTY_BUILD.join(" ")}`);
+    if (a.os === "win") console.log(`release/build: the cross-computer mount helper: ${MOUNT_BUILD.join(" ")}; WinFsp's installer, fetched on CI and checked against its pin`);
     if (a.os === "mac") console.log(`release/build: the mount helper: (in ${MOUNT_MAC_DIR}, CGO_ENABLED=1 GOTOOLCHAIN=local) ${MOUNT_MAC_BUILD.join(" ")}`);
     if (a.sign && a.os === "mac") console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignArgs("out/plugins/<file>", "<MOSS_MAC_IDENTITY>", nativeIdentifier("<file>")).join(" ")}`);
     if (a.sign && a.os === "mac") for (const b of RESOURCE_BINARIES) console.log(`release/build: sign ${b.file}: ${codesignArgs(`out/daemon/${b.file}`, "<MOSS_MAC_IDENTITY>", b.identifier, b.entitlements, { restrict: b.restrict }).join(" ")}`);
@@ -653,6 +656,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (a.os === "win") {
         must("the terminal's pseudo-console helper", CONPTY_BUILD, root, linkBuildEnv(process.env, root));
         copyFileSync(join(root, ...CONPTY_OUTPUT.split("/")), join(staged, "moss-conpty.exe"));
+        must("the cross-computer mount helper", MOUNT_BUILD, root);
+        copyFileSync(join(root, ...`${MOUNT_OUTPUT}.exe`.split("/")), join(staged, "moss-mount.exe"));
+        console.log(`release/build: WinFsp's installer, pinned and unmodified: ${await stageWinFspMsi(staged)}`);
       }
       const built = dirname(join(root, ...daemonOutput(target).split("/")));
       for (const f of bundledFiles(target)) if (existsSync(join(built, f))) copyFileSync(join(built, f), join(staged, f));
@@ -697,6 +703,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       for (const [label, resources] of [["the built app", resourcesIn(outDir, a.os)], ["the built MOSS", mossResources]] as const) {
         const inApp = bundledBinaryProblems(join(resources, "daemon"), target, { kind: "dist" });
         if (inApp.length > 0) throw new Error(`the package gate, in ${label}: ${inApp.join("; ")}`);
+        if (a.os === "win" && windowsMountFileProblems(join(resources, "daemon")).length > 0) throw new Error(`the mount's files, in ${label}: ${windowsMountFileProblems(join(resources, "daemon")).join("; ")}`);
         // The marker gate on the app's own code (its app.asar) and on the core as the app carries it.
         const asar = new Uint8Array(readFileSync(join(resources, "app.asar")));
         const appMarker = [

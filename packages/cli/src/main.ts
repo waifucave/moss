@@ -2484,8 +2484,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       const launcher = srtWinPath(fromProtected ? undefined : protectedPath);
       const problem = launcherProblem(launcher, arch);
       if (problem !== null) {
-        if (rest.includes("--json")) console.log(JSON.stringify({ ready: false, reason: "launcher-missing-or-unpinned" }));
-        else console.log("Bash isn't set up under MOSS's fence: the launcher is missing or unpinned");
+        if (rest.includes("--json")) console.log(JSON.stringify({ ready: false, reason: "launcher-missing-or-unpinned", liveFolders: { available: winfspStatus().available } }));
+        else console.log(`Bash isn't set up under MOSS's fence: the launcher is missing or unpinned\n${winfspStatus().line}`);
         process.exitCode = SANDBOX_EXIT.HASH_MISMATCH;
         return;
       }

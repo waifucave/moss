@@ -13,18 +13,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, win32 } from "node:path";
 import { WINFSP_MISSING, winfspInstalled } from "./windows-mounts";
 
-/** The one WinFsp MOSS carries: the official release asset, its SHA-256 from the release's own digest. The CI rows'
- *  copy (native/mount/ci/windows/lib.ps1) is held to the same values by a test. */
-export const WINFSP_PIN = {
-  version: "2.2.26323",
-  file: "winfsp-2.2.26323.msi",
-  url: "https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi",
-  sha256: "36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19",
-} as const;
-
-/** WinFsp's notice and its repository, as its open-source exception asks them shown. */
-export const WINFSP_CREDIT = "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos";
-export const WINFSP_REPOSITORY = "https://github.com/winfsp/winfsp";
+export { WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY } from "./winfsp-pin";
+import { WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY } from "./winfsp-pin";
 
 /** The machine's uninstall entries (both registry views), where WinFsp's MSI records the version it installed. */
 const UNINSTALL_KEY = "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
