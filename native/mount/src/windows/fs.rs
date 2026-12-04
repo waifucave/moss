@@ -725,7 +725,7 @@ fn io_until() -> std::time::Instant {
 
 // Reads and writes are answered LATER, from a thread of their own (the review's change 2): WinFsp's dispatcher threads
 // never wait on the other computer, so an opener outside the leases is refused at once however many of a bot's
-// requests are on their way. (Opens and listings stay on the dispatcher's threads, at most DISPATCH_WAITING_MAX of them waiting.)
+// requests are on their way. (Opens stay on the dispatcher's threads, at most DISPATCH_WAITING_MAX of them waiting.)
 unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u64, len: u32, pbt: *mut u32) -> NTSTATUS {
     let until = io_until();
     let c = ctx(fc);
@@ -935,14 +935,36 @@ fn listing_of(c: &Ctx, path: &str) -> Result<Vec<(String, J)>, NTSTATUS> {
     Ok(list)
 }
 
-unsafe extern "C" fn read_directory(_fs: *mut FileSystem, fc: PVOID, _pattern: PWSTR, marker: PWSTR, buf: PVOID, len: u32, pbt: *mut u32) -> NTSTATUS {
+// Listings are answered LATER too, from a thread of their own (WinFsp allows it for ReadDirectory, as for reads and
+// writes): a folder on a slow other computer never holds a dispatcher thread while its pages come.
+unsafe extern "C" fn read_directory(fs: *mut FileSystem, fc: PVOID, _pattern: PWSTR, marker: PWSTR, buf: PVOID, len: u32, pbt: *mut u32) -> NTSTATUS {
     let c = ctx(fc);
+    tri!(check(c));
+    // The marker lives in the request, which the dispatcher reuses once this returns: copied now.
+    let after = if marker.is_null() { None } else { Some(from_wide(marker)) };
+    if let Some((hint, kind)) = pending_of() {
+        let (fsu, fcu, bufu) = (fs as usize, fc as usize, buf as usize);
+        if std::thread::Builder::new().name("mount-list".into()).spawn(move || {
+            let mut n = 0u32;
+            // The handle's context outlives the request: WinFsp closes a handle only once its requests are answered.
+            let status = unsafe { list_into(ctx(fcu as PVOID), after, bufu as PVOID, len, &mut n) };
+            answer(fsu, hint, kind, status, n, None);
+        }).is_ok() {
+            return STATUS_PENDING;
+        }
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    list_into(c, after, buf, len, pbt)
+}
+
+/// One page of a folder's listing into WinFsp's buffer: the folder read afresh for a new enumeration (no marker).
+unsafe fn list_into(c: &Ctx, after: Option<String>, buf: PVOID, len: u32, pbt: *mut u32) -> NTSTATUS {
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     // A new enumeration (no marker) reads the folder afresh; its later calls page through what was read.
     let mut held = c.listing.lock().unwrap();
     let max = std::time::Duration::from_millis(st().watched_max_ms.load(Ordering::SeqCst));
-    if marker.is_null() || held.as_ref().map(|(at, _)| at.elapsed() > max).unwrap_or(true) {
+    if after.is_none() || held.as_ref().map(|(at, _)| at.elapsed() > max).unwrap_or(true) {
         if let Some((_, old)) = held.take() {
             st().listed.fetch_sub(old.len(), Ordering::SeqCst);
         }
@@ -955,7 +977,6 @@ unsafe extern "C" fn read_directory(_fs: *mut FileSystem, fc: PVOID, _pattern: P
         *held = Some((std::time::Instant::now(), fresh));
     }
     let list = &held.as_ref().unwrap().1;
-    let after = if marker.is_null() { None } else { Some(from_wide(marker)) };
     let mut started = after.is_none();
     for (name, attr) in list {
         if !started {
