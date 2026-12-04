@@ -89,9 +89,10 @@ export const MANIFEST_EMBED = `.build/${BUNDLED_MANIFEST_FILE}`;
  * same for every target. Throws when the script no longer has the shape this relies on: update this file, don't
  * guess around it.
  */
-/** The targets a test-marked core is built for: macOS's (the test twin) and linux-x64's (the Linux compiled-engine
- *  acceptance job, which lays it out as the deb does). */
-export const TEST_BUILD_TARGETS: readonly DaemonTarget[] = ["darwin-arm64", "linux-x64"];
+/** The targets a test-marked core is built for: macOS's (the test twin), linux-x64's (the Linux compiled-engine
+ *  acceptance job, which lays it out as the deb does) and windows-x64's (the packaged Windows computers job, which lays
+ *  it out as the per-user install does). */
+export const TEST_BUILD_TARGETS: readonly DaemonTarget[] = ["darwin-arm64", "linux-x64", "windows-x64"];
 
 export function daemonCompileCommand(compileCoreScript: string, target: DaemonTarget, embedManifest = false, testBuild = false, buildStamp?: string): string {
   if (testBuild && !TEST_BUILD_TARGETS.includes(target)) throw new Error(`a test-marked core is built for ${TEST_BUILD_TARGETS.join(" and ")} only, not ${target}`);
