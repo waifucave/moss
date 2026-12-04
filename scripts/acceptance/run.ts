@@ -4263,7 +4263,8 @@ async function computersRun(): Promise<void> {
     });
     // The source engines' own file calls into a live folder, traced (sync-open-trace.ts, a test-only preload): each names the
     // other's live folder, `home/<the other>`. Printed when the watch below looks and at the unit's end; judged by its row.
-    const traceOf = (other: string): Record<string, string> => (packaged === undefined ? { [TRACE_ENV]: other } : {});
+    // Not on Windows: a source engine started with the preload there exits at its start, and the row judging it is a Mac's and Linux's.
+    const traceOf = (other: string): Record<string, string> => (packaged === undefined && process.platform !== "win32" ? { [TRACE_ENV]: other } : {});
     const printTrace = (title: string) => { try { console.error(traceReport(judgeTrace(readTrace(logs)), title)); } catch (e) { console.error(`acceptance: the trace couldn't be read: ${why(e)}`); } };
     const alphaEnv = { ...linkEnv, MOSS_TEST_MOUNT_TRACE: "1", ...linkOf("Alpha", String(await freePort())), ...traceOf("Beta") };
     const betaPort = String(await freePort());
@@ -5350,13 +5351,14 @@ async function computersRun(): Promise<void> {
     });
     // Over the whole unit: no synchronous file call of the engine's own went into a live folder (sync-open-trace.ts).
     await mstep(ENGINE_NO_LIVE_OPEN_STEP, async () => {
+      // Not judged on Windows: no engine there runs with the tracer (traceOf above).
+      if (process.platform === "win32") return notOnLinux("it judges a Mac's and Linux's engines; no engine on Windows runs with the tracer");
       const v = judgeTrace(readTrace(logs));
       const alphaOn = v.engines.filter((e) => !e.file.startsWith("daemon-beta") && e.thread !== "worker");
       if (alphaOn.length === 0) fail("the tracer wasn't on in Alpha's engine (no \"on\" line in its log): nothing was judged");
       const calls = alphaOn.reduce((n, e) => n + e.calls, 0);
       if (calls === 0) fail(`the tracer saw no file call at all in Alpha's engine (${alphaOn.map((e) => e.file).join(", ")}): nothing was judged`);
       const counts = `${v.engines.length} engine log(s) traced (${v.engines.map((e) => `${e.file}: ${e.calls} call(s), ${e.modules} module(s) on the traced node:fs`).join("; ")})`;
-      if (process.platform === "win32") return notOnLinux("it judges a Mac's and Linux's engines", `${counts}; ${v.into.length} distinct caller(s) on the main thread into a live folder`);
       if (v.into.length > 0) fail(`${v.into.length} distinct caller(s) on the engine's main thread opened a path at or in a live folder: ${v.into.map((e) => `${e.fn} (${e.kind}) x${e.count}, e.g. ${e.path}, from ${e.stack.split(" | ").filter((f) => !f.includes("sync-open-trace")).slice(0, 6).join(" < ")}`).join(" || ")}`);
       return `${counts}; no synchronous file call of the engines' main threads went to a live folder or its path`;
     });
