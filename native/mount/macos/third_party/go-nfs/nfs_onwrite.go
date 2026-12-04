@@ -3,6 +3,7 @@ package nfs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"math"
 	"os"
@@ -64,35 +65,39 @@ func onWrite(ctx context.Context, w *response, userHandle Handler) error {
 	preOpCache := ToFileAttribute(info, fullPath).AsCache()
 
 	// MOSS: a write the kernel sends UNSTABLE, to a file system that keeps writes behind, is answered at once as UNSTABLE
-	// with this server's verifier; it is made durable by COMMIT (WriteBehinder, Committer).
+	// with the verifier it was taken under; it is made durable by COMMIT (WriteBehinder, Committer). ErrWriteThrough:
+	// the file system takes this one as a stable write (below).
 	if wb, ok := fs.(WriteBehinder); ok && req.How == uint32(unstable) {
 		n := req.Count
 		if len(req.Data) < int(n) {
 			n = uint32(len(req.Data))
 		}
-		if err := wb.WriteBehind(fullPath, int64(req.Offset), req.Data[:n]); err != nil {
+		verf, err := wb.WriteBehind(fullPath, int64(req.Offset), req.Data[:n])
+		if err != nil && !errors.Is(err, ErrWriteThrough) {
 			return &NFSStatusError{statusFromWriteError(err), err}
 		}
-		writer := bytes.NewBuffer([]byte{})
-		if err := xdr.Write(writer, uint32(NFSStatusOk)); err != nil {
-			return &NFSStatusError{NFSStatusServerFault, err}
+		if err == nil {
+			writer := bytes.NewBuffer([]byte{})
+			if err := xdr.Write(writer, uint32(NFSStatusOk)); err != nil {
+				return &NFSStatusError{NFSStatusServerFault, err}
+			}
+			if err := WriteWcc(writer, preOpCache, tryStat(fs, path)); err != nil {
+				return &NFSStatusError{NFSStatusServerFault, err}
+			}
+			if err := xdr.Write(writer, n); err != nil {
+				return &NFSStatusError{NFSStatusServerFault, err}
+			}
+			if err := xdr.Write(writer, unstable); err != nil {
+				return &NFSStatusError{NFSStatusServerFault, err}
+			}
+			if err := xdr.Write(writer, verf); err != nil {
+				return &NFSStatusError{NFSStatusServerFault, err}
+			}
+			if err := w.Write(writer.Bytes()); err != nil {
+				return &NFSStatusError{NFSStatusServerFault, err}
+			}
+			return nil
 		}
-		if err := WriteWcc(writer, preOpCache, tryStat(fs, path)); err != nil {
-			return &NFSStatusError{NFSStatusServerFault, err}
-		}
-		if err := xdr.Write(writer, n); err != nil {
-			return &NFSStatusError{NFSStatusServerFault, err}
-		}
-		if err := xdr.Write(writer, unstable); err != nil {
-			return &NFSStatusError{NFSStatusServerFault, err}
-		}
-		if err := xdr.Write(writer, w.Server.ID); err != nil {
-			return &NFSStatusError{NFSStatusServerFault, err}
-		}
-		if err := w.Write(writer.Bytes()); err != nil {
-			return &NFSStatusError{NFSStatusServerFault, err}
-		}
-		return nil
 	}
 
 	// now the actual op.
@@ -133,7 +138,7 @@ func onWrite(ctx context.Context, w *response, userHandle Handler) error {
 	if err := xdr.Write(writer, fileSync); err != nil {
 		return &NFSStatusError{NFSStatusServerFault, err}
 	}
-	if err := xdr.Write(writer, w.Server.ID); err != nil {
+	if err := xdr.Write(writer, verifierOf(fs, w)); err != nil {
 		return &NFSStatusError{NFSStatusServerFault, err}
 	}
 
@@ -143,12 +148,29 @@ func onWrite(ctx context.Context, w *response, userHandle Handler) error {
 	return nil
 }
 
-// WriteBehinder (MOSS): a file system that takes an UNSTABLE write to send on later; COMMIT makes it durable.
+// WriteBehinder (MOSS): a file system that takes an UNSTABLE write to send on later, answering the verifier it was
+// taken under; COMMIT makes it durable. ErrWriteThrough: take it as a stable write instead.
 type WriteBehinder interface {
-	WriteBehind(name string, off int64, b []byte) error
+	WriteBehind(name string, off int64, b []byte) ([8]byte, error)
 }
 
-// Committer (MOSS): COMMIT waits for a file's writes kept behind and answers the first failure among them.
+// ErrWriteThrough (MOSS): a WriteBehinder's answer for a write it does not keep behind.
+var ErrWriteThrough = errors.New("written through")
+
+// Committer (MOSS): COMMIT waits for a file's writes kept behind.
 type Committer interface {
 	Commit(name string) error
+}
+
+// WriteVerifier (MOSS): the file system's current write verifier, answered by every WRITE and COMMIT. A changed one
+// tells the client that what it had not committed is lost, and it writes that again.
+type WriteVerifier interface {
+	WriteVerifier() [8]byte
+}
+
+func verifierOf(fs interface{}, w *response) [8]byte {
+	if v, ok := fs.(WriteVerifier); ok {
+		return v.WriteVerifier()
+	}
+	return w.Server.ID
 }

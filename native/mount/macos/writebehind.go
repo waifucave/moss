@@ -5,17 +5,19 @@ package main
 // answers only once every write of the file has landed. The kernel resends what wasn't committed when the verifier
 // changes; the verifier is this process's (go-nfs's Server.ID), and a helper's mount never outlives it.
 //
-// A write that fails on the other computer marks the file failed until it is truncated, removed or renamed over:
-// every later WRITE of it (kept behind or stable) and every COMMIT answers the failure. The macOS client turns a
-// failed WRITE into the error its close and fsync return (nfs_bio.c, NWRITEERR); a failed COMMIT alone it only
-// answers by writing its uncommitted buffers again, FILE_SYNC, and those are refused here, so the failure surfaces
-// either way and the file is never reported whole.
+// A write that fails on the other computer changes the verifier and puts the file in write-through until it is
+// truncated, removed or renamed over: its writes go straight to the other computer and are answered with the real
+// result. The macOS client drops a failed COMMIT's error with the buffer (nfs_bio.c: NB_ERROR, then nfs_buf_release
+// invalidates it), but a changed verifier keeps the buffer dirty and makes it write it again (STALEWRITEVERF,
+// nfs_buf_check_write_verifier); a failed WRITE is the error its close and fsync return (NWRITEERR). So a lost write
+// is sent again, and if the other computer still refuses it the command's close or fsync fails: never reported whole.
 //
 // What a program reads is what it wrote: a read of a file with writes still waiting waits for them; its size is
 // answered through them (the largest end written); truncate, rename, remove, chmod and times wait for them first; a
 // write that overlaps one still waiting waits for it, so two writes of the same bytes land in the order sent.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -23,6 +25,8 @@ import (
 	"sync/atomic"
 	"time"
 )
+
+var errWriteThrough = errors.New("written through")
 
 const (
 	wbSends = 4        // at once to the other computer: its slots for one computer's file calls (tree/service.ts)
@@ -34,7 +38,7 @@ type wbRange struct{ off, end int64 }
 type wbFile struct {
 	waiting map[int]wbRange // the writes not yet landed, by number
 	end     int64           // the largest end of a write not yet landed
-	err     error           // the first failure: kept until the file is truncated, removed or renamed over
+	err     error           // the first failure: the file is written through until truncated, removed or renamed over
 }
 
 type writeBehind struct {
@@ -43,6 +47,7 @@ type writeBehind struct {
 	bytes int64
 	next  int
 	files map[string]*wbFile
+	epoch uint64 // the verifier's change count: one more for each file whose write failed
 	sends chan struct{}
 	send  func(p string, off int64, b []byte) error
 	// Counts for the helper's "served:" line: the writes taken, the time they waited to be taken (the bound or an
@@ -76,9 +81,9 @@ func (w *writeBehind) failure(p string) error {
 	return nil
 }
 
-// write queues b at off for p (copied), waiting while the bound is reached or a write of the same bytes waits. A file
-// whose write failed takes no more: the failure is the answer.
-func (w *writeBehind) write(p string, off int64, b []byte) error {
+// write queues b at off for p (copied), waiting while the bound is reached or a write of the same bytes waits, and
+// answers the verifier epoch it was taken under. A file whose write failed is written through: errWriteThrough.
+func (w *writeBehind) write(p string, off int64, b []byte) (uint64, error) {
 	n := int64(len(b))
 	end := off + n
 	data := append([]byte(nil), b...)
@@ -87,9 +92,8 @@ func (w *writeBehind) write(p string, off int64, b []byte) error {
 	for {
 		f := w.files[p]
 		if f != nil && f.err != nil {
-			err := f.err
 			w.mu.Unlock()
-			return err
+			return 0, errWriteThrough
 		}
 		if (w.bytes == 0 || w.bytes+n <= wbBound) && (f == nil || !overlaps(f, off, end)) {
 			break
@@ -108,6 +112,7 @@ func (w *writeBehind) write(p string, off int64, b []byte) error {
 		f.end = end
 	}
 	w.bytes += n
+	epoch := w.epoch
 	w.mu.Unlock()
 	w.taken.Add(1)
 	w.waitNs.Add(int64(time.Since(t0)))
@@ -128,8 +133,9 @@ func (w *writeBehind) write(p string, off int64, b []byte) error {
 			delete(g.waiting, id)
 			if err != nil && g.err == nil {
 				g.err = err
+				w.epoch++
 				w.failed.Add(1)
-				fmt.Fprintf(os.Stderr, "moss-mount: a write kept behind failed (%q at %d): %v; the file's writes and COMMIT answer it until it is truncated or removed\n", p, off, err)
+				fmt.Fprintf(os.Stderr, "moss-mount: a write kept behind failed (%q at %d): %v; the verifier changed (the client writes again what it had not committed) and the file is written through until it is truncated or removed\n", p, off, err)
 			}
 			g.end = 0
 			for _, r := range g.waiting {
@@ -144,7 +150,14 @@ func (w *writeBehind) write(p string, off int64, b []byte) error {
 		w.cond.Broadcast()
 		w.mu.Unlock()
 	}()
-	return nil
+	return epoch, nil
+}
+
+// verifier is the current epoch: a COMMIT's answer (after its file's writes landed) and a stable write's.
+func (w *writeBehind) verifier() uint64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.epoch
 }
 
 func under(k, p string) bool { return p == "" || k == p || strings.HasPrefix(k, p+"/") }
@@ -168,13 +181,13 @@ func (w *writeBehind) flush(p string) {
 	}
 }
 
-// commit waits for p's writes and answers its kept failure, if one failed.
-func (w *writeBehind) commit(p string) error {
+// commit waits for p's writes and answers the verifier epoch: a changed one if one of them failed.
+func (w *writeBehind) commit(p string) uint64 {
 	w.flush(p)
-	return w.failure(p)
+	return w.verifier()
 }
 
-// forget drops the kept failures of p and of everything under it (truncated, removed, or a name renamed over), once
+// forget ends write-through of p and of everything under it (truncated, removed, or a name renamed over), once
 // their writes landed.
 func (w *writeBehind) forget(p string) {
 	w.flush(p)
@@ -187,7 +200,7 @@ func (w *writeBehind) forget(p string) {
 	}
 }
 
-// moved carries a kept failure from one name to another (a rename, after its writes landed); the new name's own is
+// moved carries write-through from one name to another (a rename, after its writes landed); the new name's own is
 // dropped (renamed over).
 func (w *writeBehind) moved(from, to string) {
 	w.mu.Lock()

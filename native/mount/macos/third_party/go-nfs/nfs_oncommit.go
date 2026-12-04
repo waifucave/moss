@@ -25,7 +25,8 @@ func onCommit(ctx context.Context, w *response, userHandle Handler) error {
 	if !billy.CapabilityCheck(fs, billy.WriteCapability) {
 		return &NFSStatusError{NFSStatusServerFault, os.ErrPermission}
 	}
-	// MOSS: the writes kept behind land first; a failure among them is this COMMIT's (the kernel's close or fsync fails).
+	// MOSS: the writes kept behind land first. One that failed changed the verifier (WriteVerifier): this answer
+	// carries the new one, and the client writes again what it had not committed.
 	if c, ok := fs.(Committer); ok {
 		if err := c.Commit(fs.Join(path...)); err != nil {
 			return &NFSStatusError{NFSStatusIO, err}
@@ -45,7 +46,7 @@ func onCommit(ctx context.Context, w *response, userHandle Handler) error {
 		return &NFSStatusError{NFSStatusServerFault, err}
 	}
 	// write the 8 bytes of write verification.
-	if err := xdr.Write(writer, w.Server.ID); err != nil {
+	if err := xdr.Write(writer, verifierOf(fs, w)); err != nil {
 		return &NFSStatusError{NFSStatusServerFault, err}
 	}
 

@@ -6,8 +6,11 @@ package main
 // that came with a listing, served only while the file's attributes are still the ones it came with.
 
 import (
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +22,7 @@ import (
 	"time"
 
 	billy "github.com/go-git/go-billy/v5"
+	nfs "github.com/willscott/go-nfs"
 	nfsfile "github.com/willscott/go-nfs/file"
 )
 
@@ -84,7 +88,8 @@ type linkFS struct {
 	listed  map[string]listed
 	watched bool
 	// Writes the kernel sent UNSTABLE, answered and sent on (writebehind.go).
-	wb *writeBehind
+	wb       *writeBehind
+	verfBase [8]byte
 }
 
 // wbLine is the served line's part for writes kept behind (the mount's one linkFS).
@@ -94,6 +99,7 @@ func newLinkFS(l *link, ttl time.Duration, writable func() bool, watched bool) *
 	f := &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
 		data: map[string]cdata{}, siblingsAt: map[string]time.Time{}, listed: map[string]listed{}, watched: watched}
 	f.wb = newWriteBehind(f.send)
+	_, _ = rand.Read(f.verfBase[:])
 	wbLine = f.wb.line
 	return f
 }
@@ -123,16 +129,31 @@ func (f *linkFS) send(p string, off int64, b []byte) error {
 	return nil
 }
 
-// WriteBehind takes a write the kernel sent UNSTABLE (nfs.WriteBehinder): queued, answered at once.
-func (f *linkFS) WriteBehind(name string, off int64, b []byte) error {
+// WriteBehind takes a write the kernel sent UNSTABLE (nfs.WriteBehinder): queued, answered at once with the verifier
+// it was taken under; a file whose write failed is written through (nfs.ErrWriteThrough: the stable path, the real
+// result).
+func (f *linkFS) WriteBehind(name string, off int64, b []byte) ([8]byte, error) {
 	if err := f.mustWrite("write", name); err != nil {
-		return err
+		return [8]byte{}, err
 	}
 	p, err := rel(name)
 	if err != nil || p == "" {
-		return pathErr("write", name, syscall.EINVAL)
+		return [8]byte{}, pathErr("write", name, syscall.EINVAL)
 	}
-	return pathErr("write", name, f.wb.write(p, off, b))
+	e, err := f.wb.write(p, off, b)
+	if errors.Is(err, errWriteThrough) {
+		return [8]byte{}, nfs.ErrWriteThrough
+	}
+	return f.verf(e), err
+}
+
+// WriteVerifier is the current verifier (nfs.WriteVerifier): this process's, changed once for each failed write.
+func (f *linkFS) WriteVerifier() [8]byte { return f.verf(f.wb.verifier()) }
+
+func (f *linkFS) verf(epoch uint64) [8]byte {
+	v := f.verfBase
+	binary.BigEndian.PutUint64(v[:], binary.BigEndian.Uint64(v[:])^epoch)
+	return v
 }
 
 // Commit waits for the file's writes kept behind (nfs.Committer): the first failure among them, if one failed.
@@ -141,9 +162,9 @@ func (f *linkFS) Commit(name string) error {
 	if err != nil {
 		return pathErr("commit", name, err)
 	}
-	if err := f.wb.commit(p); err != nil {
-		fmt.Fprintf(os.Stderr, "moss-mount: COMMIT of %q answers the write that failed: %v\n", p, err)
-		return pathErr("write", name, err)
+	f.wb.commit(p)
+	if err := f.wb.failure(p); err != nil {
+		fmt.Fprintf(os.Stderr, "moss-mount: COMMIT of %q answers a changed verifier (a write failed: %v)\n", p, err)
 	}
 	return nil
 }
@@ -777,11 +798,8 @@ func (h *file) Read(b []byte) (int, error) {
 
 func (h *file) WriteAt(b []byte, off int64) (int, error) {
 	// A write the kernel sent stable comes after the file's writes kept behind (the same bytes land in the order sent);
-	// a file whose write failed takes none (its rewrite after a failed COMMIT is refused: close and fsync fail).
+	// a file whose write failed is written through here, the other computer's answer the WRITE's.
 	h.fs.wb.flush(h.p)
-	if err := h.fs.wb.failure(h.p); err != nil {
-		return 0, pathErr("write", h.name, err)
-	}
 	if err := h.fs.send(h.p, off, b); err != nil {
 		return 0, pathErr("write", h.name, err)
 	}
