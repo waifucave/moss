@@ -104,8 +104,9 @@ pub fn invalidate(paths: Option<Vec<String>>) -> (usize, NTSTATUS) {
     if fsp.is_null() {
         return (0, STATUS_SUCCESS);
     }
-    // The helper's own listings first: the next page of an enumeration already started is read afresh.
+    // The helper's own listings and attributes first: the next page of an enumeration already started is read afresh.
     drop_listings(&paths);
+    forget_attrs();
     let list: Vec<String> = match paths {
         Some(p) => p,
         None => {
@@ -413,7 +414,18 @@ fn call(method: &str, params: J, sid: &str) -> Result<J, NTSTATUS> {
     call_by(method, params, sid, None)
 }
 
-fn call_by(method: &str, mut params: J, sid: &str, until: Option<std::time::Instant>) -> Result<J, NTSTATUS> {
+fn call_by(method: &str, params: J, sid: &str, until: Option<std::time::Instant>) -> Result<J, NTSTATUS> {
+    if reads_only(method) {
+        return call_link(method, params, sid, until);
+    }
+    // A change: what was kept of the other computer's files is dropped before it is sent and again once it is answered.
+    forget_attrs();
+    let r = call_link(method, params, sid, until);
+    forget_attrs();
+    r
+}
+
+fn call_link(method: &str, mut params: J, sid: &str, until: Option<std::time::Instant>) -> Result<J, NTSTATUS> {
     if let J::Object(m) = &mut params {
         m.insert("as".into(), s(sid));
     }
@@ -478,10 +490,62 @@ fn fill(attr: &J, fi: *mut FileInfo) -> bool {
     dir
 }
 
+/// How long an attribute the engine answered is kept (ms): the hello's `cache.attrTtlMs`/`entryTtlMs` (the contract's
+/// short lifetimes, as the Linux helper keeps them); 0 keeps nothing.
+static KEEP_MS: AtomicU64 = AtomicU64::new(0);
+/// The attributes answered, by account and path, with when: an open's security lookup, its open and the file
+/// information asked after it then cost one round trip, not one each.
+static ATTRS: Mutex<Option<std::collections::HashMap<(String, String), (J, std::time::Instant)>>> = Mutex::new(None);
+/// Bumped whenever the kept attributes are dropped: an answer asked for before the drop is not kept after it.
+static ATTR_GEN: AtomicU64 = AtomicU64::new(0);
+/// The most attributes kept at once (past it, all are dropped and kept afresh).
+const ATTRS_MAX: usize = 4096;
+
+pub fn set_keep(ms: u64) {
+    KEEP_MS.store(ms, Ordering::SeqCst);
+}
+
+/// Every kept attribute dropped: on any change this helper sends, and on the engine's invalidation.
+pub fn forget_attrs() {
+    ATTR_GEN.fetch_add(1, Ordering::SeqCst);
+    if let Some(t) = ATTRS.lock().unwrap().as_mut() {
+        t.clear();
+    }
+}
+
+/// The calls that change nothing on the other computer: the rest drop the kept attributes.
+fn reads_only(method: &str) -> bool {
+    matches!(method, "mount.getattr" | "mount.read" | "mount.readdir" | "mount.statfs")
+}
+
 fn getattr(path: &str, sid: &str) -> Result<J, NTSTATUS> {
+    let keep = std::time::Duration::from_millis(KEEP_MS.load(Ordering::SeqCst));
+    let key = (sid.to_string(), path.to_string());
+    if !keep.is_zero() {
+        if let Some((a, at)) = ATTRS.lock().unwrap().as_ref().and_then(|t| t.get(&key)) {
+            if at.elapsed() < keep {
+                return Ok(a.clone());
+            }
+        }
+    }
+    let gen = ATTR_GEN.load(Ordering::SeqCst);
+    let at = std::time::Instant::now();
     let r = call("mount.getattr", obj(vec![("path", s(path))]), sid)?;
     match r.get("attr") {
-        Some(a) if !a.is_null() => Ok(a.clone()),
+        Some(a) if !a.is_null() => {
+            if !keep.is_zero() {
+                let mut t = ATTRS.lock().unwrap();
+                if ATTR_GEN.load(Ordering::SeqCst) == gen {
+                    let t = t.get_or_insert_with(Default::default);
+                    if t.len() >= ATTRS_MAX {
+                        t.clear();
+                    }
+                    t.insert(key, (a.clone(), at));
+                }
+            }
+            Ok(a.clone())
+        }
+        // "Not there" is never kept (the contract's negativeTtlMs is 0).
         _ => Err(STATUS_OBJECT_NAME_NOT_FOUND),
     }
 }

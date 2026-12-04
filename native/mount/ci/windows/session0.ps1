@@ -154,9 +154,9 @@ if (-not $saysAvailable) { throw "sandbox status did not say live folders are av
 if (-not $readyAfter) { throw "sandbox status did not say the sandbox is set up after the first run" }
 if (-not $leftAlone -or $again.code -ne 0) { throw "a second first run did not leave the installed WinFsp as it is" }
 if ($text -notmatch 'wme-rows=0') { throw 'the live folder rows failed as the standard user in Session 0' }
-# Each of the seven rows passed (the absent row is the step above's: skipped here).
+# Each of the eight rows passed (the absent row is the step above's: skipped here).
 $passed = ([regex]::Matches($text, '(?m)^(\S+Z )?\(pass\) a bot''s live folder on Windows')).Count
 Write-Output "[wme] rows.passed=$passed"
-if ($passed -ne 7) { throw "$passed of the 7 live folder rows passed" }
+if ($passed -ne 8) { throw "$passed of the 8 live folder rows passed" }
 Write-Output 'the live folder rows passed as the standard user in Session 0'
 exit 0

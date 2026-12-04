@@ -134,6 +134,8 @@ describe.skipIf(!run)("a bot's live folder on Windows (the standard user's own t
   let online = true;
   const grants = new EngineGrants(() => Date.now());
   const held = new Map<string, string>();
+  /** The requests the helpers sent, by method. */
+  const asked = new Map<string, number>();
   const tools: Record<string, { bash: CoreToolDef; pwsh: CoreToolDef }> = {};
   const settingsOf = (caller: Extract<Caller, { kind: "session" }>, own: string) => () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fence.forCaller(caller).policy(), {
     mossHome: moss, userHome: home, level: undefined, windows: true, ownFolders: [own, join(moss, "bots", caller.bot!)], pathFolders: [],
@@ -153,11 +155,15 @@ describe.skipIf(!run)("a bot's live folder on Windows (the standard user's own t
     const holder = diskHolder(studio);
     starter = new WindowsStarter({
       helperPath: () => helper, writable: () => true, log: (l) => say("log", l),
-      requests: (computer, sessions) => mountRequests({
-        computer, grants, refused: new RefusedChanges(), sessions: () => manager.sessionsOf(sessions[0]!),
-        reach: (_tree, session) => ({ holder, call: { as: { kind: "session", sessionId: session, sessionKind: "bot" } as Caller } }),
-        commandOfLease: (lease) => held.get(lease.split("/")[0] ?? ""),
-      }),
+      requests: (computer, sessions) => {
+        const r = mountRequests({
+          computer, grants, refused: new RefusedChanges(), sessions: () => manager.sessionsOf(sessions[0]!),
+          reach: (_tree, session) => ({ holder, call: { as: { kind: "session", sessionId: session, sessionKind: "bot" } as Caller } }),
+          commandOfLease: (lease) => held.get(lease.split("/")[0] ?? ""),
+        });
+        // Each request the helper sends, counted by method (the lookups row).
+        return (method, params, signal) => { asked.set(method, (asked.get(method) ?? 0) + 1); return r(method, params, signal); };
+      },
     });
     manager = new MountManager({
       os: "windows", live: liveMounts, others: () => [{ name: "Studio", online }], starter, profileGuard: () => true,
@@ -199,6 +205,18 @@ describe.skipIf(!run)("a bot's live folder on Windows (the standard user's own t
     expect(liveMounts.isPoint(point, "windows")).toBe(true);
     // Its lease is let go once the command has ended.
     expect(held.size).toBe(0);
+  }, 600_000);
+
+  test("everyday speed: one ls and one cat through the live folder ask the other computer for few lookups", async () => {
+    // Before the helper kept anything (its volume's FileInfoTimeout and DirInfoTimeout 0, no attributes kept), one ls and
+    // one cat through home/Beta cost 27 mount.getattr (the computers unit on Windows, run 47335058795, row 165's trace).
+    const before = new Map(asked);
+    const out = await bash(BOT_A, scratchA, "ls home/Studio; cat home/Studio/a.txt; echo rc=$?");
+    const n = (m: string) => (asked.get(m) ?? 0) - (before.get(m) ?? 0);
+    say("lookups for one ls and one cat: mount.getattr / readdir / read (before the keep: 27 mount.getattr)", `${n("mount.getattr")} / ${n("mount.readdir")} / ${n("mount.read")}`, flat(out));
+    expect(out).toContain("a.txt");
+    expect(out).toContain("wme1");
+    expect(n("mount.getattr")).toBeLessThan(27);
   }, 600_000);
 
   test("the engine's own account: a path in the live folder answers \"not there\" at once, so the engine's own checks of it go by its text", async () => {
