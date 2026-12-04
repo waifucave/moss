@@ -8,7 +8,7 @@
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -28,7 +28,7 @@ import type { BotSessionContext } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
 import { forgetWindowsRootsAtStart, windowsRootsRecordPath, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
-import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
+import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, poolStateFiles, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { resolveEndpoint } from "../../src/platform/transport";
@@ -243,7 +243,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
   }, 900_000);
 
-  test("no network: a public address, a loopback listener outside the proxy range and the metadata address are refused", async () => {
+  test("network: a public address and the metadata address are refused; a loopback listener (outside the proxy range too) is reached", async () => {
     // Controls: the test's own process reaches each (the metadata address answers on GitHub's Azure runners).
     const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
     const proxyRange = Bun.listen({ hostname: "127.0.0.1", port: 60081, socket: { data() {} } });
@@ -256,8 +256,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const probe = (host: string, port: number) => `timeout 8 bash -c 'exec 3<>/dev/tcp/${host}/${port}' && echo CONNECTED || echo REFUSED`;
     const pub = await call(tools.Bash!, { command: probe("1.1.1.1", 443) });
     expect(pub.text).toContain("REFUSED");
+    // Loopback is permitted for a pool account (srt-win --allow-loopback: 127.0.0.0/8 and ::1, nothing else); win-loopback.e2e.test.ts has the rows.
     const lo = await call(tools.Bash!, { command: probe("127.0.0.1", listener.port) });
-    expect(lo.text).toContain("REFUSED");
+    expect(lo.text).toContain("CONNECTED");
     if (controls.metadata) {
       const md = await call(tools.Bash!, { command: probe("169.254.169.254", 80) });
       expect(md.text).toContain("REFUSED");
@@ -391,6 +392,25 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     for (const n of [".vscode", ".envrc", ".mcp.json", ".claude", ".husky"]) expect(r.text).toContain(join(scratch, n));
     // The positive control: an ordinary file the command wrote is still there.
     expect(readFileSync(join(scratch, "notes.txt"), "utf8").trim()).toBe("kept");
+  }, 900_000);
+
+  test("a project whose node_modules holds a file with a second name and a held name: the command runs; the same name at the project's top stays held; what the command makes inside node_modules stays", async () => {
+    const proj = join(scratch, "proj-nm");
+    rmSync(proj, { recursive: true, force: true });
+    for (const d of ["node_modules/pkg", "node_modules/pkg2", "store"]) mkdirSync(join(proj, ...d.split("/")), { recursive: true });
+    writeFileSync(join(proj, "store", "one"), "[submodule]\n");
+    linkSync(join(proj, "store", "one"), join(proj, "node_modules", "pkg", ".gitmodules"));
+    writeFileSync(join(proj, ".gitmodules"), "[submodule]\n");
+    expect(lstatSync(join(proj, "node_modules", "pkg", ".gitmodules")).nlink, "the package's file has a second name").toBeGreaterThan(1);
+    const r = await call(tools.Bash!, { command: `cd '${proj.replace(/\\/g, "/")}' && echo ran-nm && test -e node_modules/pkg/.gitmodules && echo sees-nm && echo made > node_modules/pkg2/.gitmodules && echo made-nm; (echo x >> .gitmodules) 2>/dev/null && echo top-writable || echo top-held` });
+    console.log(`[nm] ${r.text.replace(/\s+/g, " ").slice(0, 300)}`);
+    expect(r.text).toContain("ran-nm");
+    expect(r.text).toContain("sees-nm");
+    expect(r.text).toContain("made-nm");
+    expect(r.text).toContain("top-held");
+    expect(readFileSync(join(proj, ".gitmodules"), "utf8")).toBe("[submodule]\n");
+    expect(existsSync(join(proj, "node_modules", "pkg2", ".gitmodules")), "a file the command made inside node_modules is not moved aside").toBe(true);
+    rmSync(proj, { recursive: true, force: true });
   }, 900_000);
 
   test("a fenced command can't register a scheduled task as its account (something that would run later, outside a command)", async () => {
@@ -1468,6 +1488,79 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(/moss-sb-[^:]*:\(DENY\)/.test(aclAfter)).toBe(false);
     expect(aclAfter).toBe(aclBefore);
   }, 600_000);
+
+  test("a live leftover process of a pool account keeps that account out of the pool until the reset has ended it, and the account is leased again after it, with a new generation (elevated job only, the block taken off by hand as in the reap proof)", async () => {
+    const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();
+    const elevated = Bun.spawnSync(["net", "session"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+    const beforeFile = join(process.env.RUNNER_TEMP ?? "", "moss-com-launch-before.txt");
+    if (!elevated || process.env.RUNNER_TEMP === undefined || !existsSync(beforeFile)) { console.log("[e2e] leftover lease: needs the admin job's saved value, skipped here"); return; }
+    const original = readFileSync(beforeFile, "utf8").trim();
+    const cur = ps(`$v = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction; if ($null -eq $v) { 'none' } else { [Convert]::ToBase64String($v) }`);
+    const put = (b64: string): void => { ps(b64 === "none" ? `Remove-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -ErrorAction SilentlyContinue` : `Set-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Ole' -Name MachineLaunchRestriction -Value ([Convert]::FromBase64String('${b64}')) -Type Binary`); };
+    const tag = `moss-leftover-${process.pid}`;
+    const root = join(scratch, tag);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(root, { recursive: true });
+    const beat = join(root, "beat.log");
+    const loop = join(root, "loop.ps1");
+    // The leftover writes the time (epoch milliseconds) every half second: the last line is the last moment it was alive.
+    writeFileSync(loop, [`$end = (Get-Date).AddSeconds(150)`, `while ((Get-Date) -lt $end) { Add-Content -LiteralPath '${beat}' -Value ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }`].join("\r\n"));
+    const cmd = join(root, "loop.cmd");
+    writeFileSync(cmd, `@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "${loop}"\r\n`);
+    const dep = { ...windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), comProblem: async () => null };
+    const t = Object.fromEntries(windowsShellTools({
+      spawner: fencedSpawner({ fence, windows: dep }), caller: CALLER, kind: "bot", cwd: () => root, sandbox: () => sandboxFor(), userHome: home, temp: fence.temp, mossHome: moss,
+    }).map((x) => [x.name, x]));
+    const alive = (): boolean => ps(`Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -notlike '*Get-CimInstance*' -and ($_.CommandLine -like '*${tag}*loop*') } | ForEach-Object { $_.ProcessId }`).trim() !== "";
+    const lastBeat = (): number => { try { const l = readFileSync(beat, "utf8").split(/\r?\n/).filter((x) => /^\d+$/.test(x)); return l.length === 0 ? 0 : Number(l[l.length - 1]); } catch { return 0; } };
+    const genOf = (principal: string): string => { try { return readFileSync(poolStateFiles(poolStateDir(process.env.ProgramData ?? "C:\\ProgramData", currentUserSid() ?? ""), principal).gen, "utf8").trim(); } catch { return "unreadable"; } };
+    // Each command says which account it runs as and when it began (epoch ms), from inside the command.
+    const who = 'w=$(whoami); echo "acct=${w##*[^a-zA-Z0-9-]} at=$(date +%s%3N)"';
+    const parse = (text: string): { acct: string; at: number } | null => { const m = /acct=(\S+) at=(\d+)/.exec(text); return m === null ? null : { acct: m[1]!, at: Number(m[2]) }; };
+    let first = "unknown", genAtStart = "unreadable", genAtReuse = "none";
+    const ran: { i: number; acct: string; at: number; ms: number; leftoverAliveAfter: boolean }[] = [];
+    const refused: string[] = [];
+    let reused = false;
+    try {
+      put(original);
+      const started = await call(t.PowerShell!, { command: `$m = New-Object -ComObject MMC20.Application; $m.Document.ActiveView.ExecuteShellCommand('cmd.exe', $null, '/d /c "${cmd}"', '7'); Start-Sleep -Seconds 4; $env:USERNAME`, timeout: 60_000 });
+      put(cur);
+      first = (/moss-sb-[0-9a-f]+-\d+/.exec(started.text) ?? ["unknown"])[0]!;
+      genAtStart = genOf(first);
+      console.log(`[e2e] leftover lease: the command ran as ${first} (generation ${genAtStart.slice(0, 8)}); the leftover is alive: ${alive()}`);
+      // Many commands at once, inside the window in which the leftover lives: with its account held back the pool can hand out at most 3 accounts at a time (the pool has 4).
+      const batch = await Promise.all(Array.from({ length: 6 }, async (_, i) => {
+        const began = Date.now();
+        const r = await t.Bash!.run({ command: who, timeout: 170_000 } as never);
+        return { i, ms: Date.now() - began, text: r.text, aliveAfter: alive() };
+      }));
+      for (const b of batch) {
+        const p = parse(b.text);
+        if (p === null) refused.push(`#${b.i}: ${b.text.replace(/\s+/g, " ").slice(0, 160)}`); else ran.push({ i: b.i, acct: p.acct, at: p.at, ms: b.ms, leftoverAliveAfter: b.aliveAfter });
+      }
+      // After the leftover is gone: commands until the account is leased again.
+      for (const end = Date.now() + 240_000; Date.now() < end && !reused; ) {
+        const r = await t.Bash!.run({ command: who, timeout: 170_000 } as never);
+        const p = parse(r.text);
+        if (p !== null) { ran.push({ i: 100 + ran.length, acct: p.acct, at: p.at, ms: 0, leftoverAliveAfter: alive() }); if (p.acct === first) { reused = true; genAtReuse = genOf(first); } }
+      }
+    } finally { put(cur); }
+    const last = lastBeat();
+    // A command ran while the leftover lived when the leftover's last heartbeat is later than the command's beginning.
+    const duringLife = ran.filter((x) => x.at <= last);
+    console.log(`[e2e] leftover lease: ${ran.length} commands ran, ${refused.length} refused or unread; accounts: ${ran.map((x) => `${x.acct.slice(-2)}${x.at <= last ? "*" : ""}`).join(" ")} (* = began while the leftover still lived; leftover's last heartbeat at ${last})`);
+    for (const r of refused) console.log(`[e2e] leftover lease: a command that did not run: ${r}`);
+    console.log(`[e2e] leftover lease: waits of the first six (ms): ${ran.slice(0, 6).map((x) => x.ms).join(" ")}; distinct accounts among those that began while the leftover lived: ${new Set(duringLife.map((x) => x.acct)).size}; the account leased again after the leftover was gone: ${reused}; generation then ${genAtReuse.slice(0, 8)} (at the start ${genAtStart.slice(0, 8)})`);
+    expect(first).toMatch(/^moss-sb-/);
+    // Whether any command began while the leftover lived depends on how long the reset takes on that runner; when none did, the rows below say so and are not judged.
+    if (duringLife.length === 0) console.log("[e2e] leftover lease: no command began while the leftover lived: the account held back is not judged in this run");
+    expect(duringLife.filter((x) => x.acct === first), "a command ran as the leftover's account while the leftover process was alive").toEqual([]);
+    expect(new Set(duringLife.map((x) => x.acct)).size, "more accounts than the pool leaves while one is held back").toBeLessThanOrEqual(3);
+    expect(alive(), "the leftover is still alive").toBe(false);
+    expect(reused, "the account was never leased again after the leftover was gone").toBe(true);
+    expect(genAtReuse, "the account was leased again with the generation it had").not.toBe(genAtStart);
+    rmSync(root, { recursive: true, force: true });
+  }, 900_000);
 
   test.skipIf(!FACTS)("runner probe: a path the engine stamped by holder and also passed to the launcher per exec: is the stamp still on the person's folder after the launcher's exit", async () => {
     const ps = (cmd: string): string => Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], { stdout: "pipe", stderr: "pipe" }).stdout.toString().trim();

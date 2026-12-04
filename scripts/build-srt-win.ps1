@@ -61,13 +61,14 @@ $PinnedPatches = @{
   "0009-unrecorded-holds-count-for-every-account.patch" = "37a56d6f683e6cafb0984ecc41d2fecd7b96bc26d5894d55e9e3d29415a5a494"
   "0010-stamp-deny-delete-on-the-folders-above-a-target.patch" = "5a7d0fbd62cece1cc5b300a76db2da307f0c4a0ab89b6ca5b6a1be47b0181695"
   "0012-stamp-delete-child-deny-with-the-delete-deny.patch" = "d096c2545ffb47f8157c01ab12605dbc700868760e5f7380ea3f51732b47b64c"
+  "0011-launch-checks-its-own-sublayers-loopback-mode.patch" = "cab1dfe4eda4a517998dadcc014b556e4c2433d7e4a7daa4cc241f2393dbdd01"
 }
 
 # What the pinned patch set must change (per-principal records; session 0's named objects; a network-open principal;
 # the delete-child deny on a denied target's parent alone; a cwd seclogon turned down is a mapped drive only when it is remote;
 # no placeholder folders in the person's profile; a hold record names the sandbox account it stands for;
-# `profile grant --refresh-children`, what is new in the grant's containers; `acl stamp` `denyDelete`, a DELETE deny on the folders above a
-# denied target). After
+# `profile grant --refresh-children`, what is new in the grant's containers; a launch as one account checks the loopback mode
+# recorded for that account's own sublayer; `acl stamp` `denyDelete`, a DELETE deny on the folders above a denied target). After
 # applying, the tree must show exactly these files with this shape, or
 # the build stops: a patch that applies cleanly but changes nothing
 # (wrong -p level, already-applied upstream, CRLF damage) must fail
@@ -86,8 +87,8 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/state_db.rs",
   "vendor/srt-win-src/tests/persistent_grant_access_check.rs"
 )
-$ExpectedPatchAdded = 2135
-$ExpectedPatchDeleted = 113
+$ExpectedPatchAdded = 2192
+$ExpectedPatchDeleted = 114
 
 function Check-Tools {
   foreach ($t in @("git", "cargo") ) {

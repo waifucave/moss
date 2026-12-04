@@ -1,7 +1,7 @@
 # Where a fenced command's time goes on this runner, step by step, outside the daemon: the launcher's logon on a
 # principal with no profile (what every command does today) against one whose profile exists, the shells' own start,
 # a profile made ahead by Windows' CreateProfile (no logon), the reset's delete, and the profile read grant. Prints
-# one "timing:" line per measurement (milliseconds). Leaves every principal reset, as the end-to-end suite expects.
+# one "timing:" line per measurement (milliseconds). Every exec names the pool accounts' loopback mode (`--allow-loopback`: setup installs them with it). Leaves every principal reset, as the end-to-end suite expects.
 . "$PSScriptRoot/lib.ps1"
 $pool = @(Get-Pool)
 $sys = [Environment]::GetFolderPath("System")
@@ -11,7 +11,7 @@ $bash = Join-Path $env:ProgramFiles "Git\bin\bash.exe"
 
 function Measure-Exec([string]$Label, [string]$User, [string[]]$Child) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $out = & $Srt exec --quiet --user $User -- @Child 2>&1
+  $out = & $Srt exec --quiet --user $User --allow-loopback -- @Child 2>&1
   $code = $LASTEXITCODE
   $sw.Stop()
   Write-Output ("timing: {0} {1} ms (exit {2})" -f $Label, $sw.ElapsedMilliseconds, $code)
@@ -59,7 +59,7 @@ Measure-Exec "exec cmd, after that" $m2 @($cmd, "/d", "/c", "exit 0")
 #    one an ACE stamped before the logon and taken off after) at 20 and 200 paths.
 $m3 = $pool[2].principal
 Measure-Exec "exec cmd (warm-up for the rows below)" $m3 @($cmd, "/d", "/c", "exit 0")
-$base = @("--quiet", "--user", $m3)
+$base = @("--quiet", "--user", $m3, "--allow-loopback")
 function Measure-Args([string]$Label, [string[]]$Extra) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $out = & $Srt exec @base @Extra -- $cmd /d /c "exit 0" 2>&1
@@ -94,7 +94,7 @@ Remove-Item -Recurse -Force $probeDir -ErrorAction SilentlyContinue
 function Measure-Deny([string]$Label, [string]$Path, [string]$Flag = "--deny-read") {
   New-Item -ItemType Directory -Force -Path $Path | Out-Null
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $out = & $Srt exec --user $m3 --write-restricted-token $Flag $Path -- $cmd /d /c "exit 0" 2>&1
+  $out = & $Srt exec --user $m3 --allow-loopback --write-restricted-token $Flag $Path -- $cmd /d /c "exit 0" 2>&1
   $sw.Stop()
   Write-Output ("timing: {0} {1} ms (exit {2}); {3}" -f $Label, $sw.ElapsedMilliseconds, $LASTEXITCODE, (($out | Where-Object { "$_" -like "srt-win:*" }) -join " | "))
 }
@@ -117,7 +117,7 @@ Measure-Step "profile grant (again)" { & $Srt profile grant --quiet --json }
 foreach ($d in @("AppData", ".ssh")) {
   $p = Join-Path $env:USERPROFILE $d; New-Item -ItemType Directory -Force -Path $p | Out-Null
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $out = & $Srt exec --user $m3 --write-restricted-token --deny-read $p -- $cmd /d /c "exit 0" 2>&1
+  $out = & $Srt exec --user $m3 --allow-loopback --write-restricted-token --deny-read $p -- $cmd /d /c "exit 0" 2>&1
   $sw.Stop()
   Write-Output ("timing: exec, one read deny on ~\{0} with the profile grant {1} ms (exit {2}); {3}" -f $d, $sw.ElapsedMilliseconds, $LASTEXITCODE, (($out | Where-Object { "$_" -like "srt-win:*" }) -join " | "))
 }
@@ -156,7 +156,7 @@ foreach ($case in @(@("--deny-write", @()), @("--deny-read", @()), @("--deny-wri
   & icacls.exe $fdcRoot /grant "*S-1-1-0:(OI)(CI)F" | Out-Null
   foreach ($f in "t\f.txt", "t\sub\g.txt", "open\f.txt") { Set-Content -LiteralPath (Join-Path $fdcRoot $f) -Value x }
   $flag = $case[0]; $extra = @($case[1])
-  $out = & $Srt exec --user $m3 @extra $flag (Join-Path $fdcRoot "t") -- $cmd /d /c (Join-Path $fdcRun "probe.cmd") 2>&1
+  $out = & $Srt exec --user $m3 --allow-loopback @extra $flag (Join-Path $fdcRoot "t") -- $cmd /d /c (Join-Path $fdcRun "probe.cmd") 2>&1
   $code = $LASTEXITCODE
   $kept = @("t\f.txt", "t\sub\g.txt", "t\sub", "t" | Where-Object { Test-Path -LiteralPath (Join-Path $fdcRoot $_) })
   $control = -not (Test-Path -LiteralPath (Join-Path $fdcRoot "open\f.txt"))

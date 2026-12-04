@@ -9,7 +9,7 @@ import type { Caller, Level } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
 import {
-  existingDenies, existingDeniesOf, grantsConflict, parsePersistentRoots, parseProfileExclusions, strayRoots, treeWithin, planFromPolicy, planFromSettings, profileExcludeCandidates, quarantineWin, shellArgv, winChainIsClean, winChildEnv, winExecArgv, lateFenceStep, profileBusy, PROFILE_BUSY_WAIT_LINE, watchedReadDenies, winFencedSpawner, windowsRoots, windowsShells, WIN_ARGV_LIMIT,
+  existingDenies, existingDeniesOf, WRITE_WALK_SKIPS, grantsConflict, parsePersistentRoots, parseProfileExclusions, strayRoots, treeWithin, planFromPolicy, planFromSettings, profileExcludeCandidates, quarantineWin, shellArgv, winChainIsClean, winChildEnv, winExecArgv, lateFenceStep, profileBusy, PROFILE_BUSY_WAIT_LINE, watchedReadDenies, winFencedSpawner, windowsRoots, windowsShells, WIN_ARGV_LIMIT,
   type WinFencedDeps,
 } from "../../src/fence/win-fenced";
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
@@ -81,6 +81,27 @@ describe("the plan", () => {
       exists: (p) => disk.has(p), list: (d) => dirs[d] ?? [], isDir: (p) => dirs[p] !== undefined,
     });
     expect(got).toEqual(["C:\\h\\.moss\\run", "C:\\h\\.moss\\projects\\a\\x.provider-state.jsonl", "C:\\h\\.moss\\projects\\a\\b\\Y.PROVIDER-STATE.JSONL"]);
+  });
+
+  test("the write denies' walk leaves out what lies inside a node_modules folder (any case), keeps the same name at the top and in other folders, and says which it did not walk; the read walk goes in", () => {
+    const dirs: Record<string, string[]> = {
+      "C:\\p": [".gitmodules", "node_modules", "src", "Node_Modules"],
+      "C:\\p\\node_modules": ["pkg", ".vscode"], "C:\\p\\node_modules\\pkg": [".gitmodules", ".npmrc"],
+      "C:\\p\\Node_Modules": ["pkg2"], "C:\\p\\Node_Modules\\pkg2": [".gitmodules"],
+      "C:\\p\\src": [".gitmodules", ".vscode"], "C:\\p\\src\\.vscode": ["tasks.json"],
+    };
+    const disk = (p: string) => dirs[p] !== undefined || /\.gitmodules$|\.npmrc$/.test(p);
+    const o = { exists: disk, list: (d: string) => dirs[d] ?? [], isDir: (p: string) => dirs[p] !== undefined };
+    const patterns = ["C:\\p\\**\\.gitmodules", "C:\\p\\**\\.npmrc", "C:\\p\\**\\.[vV][sS][cC][oO][dD][eE]"];
+    const held = existingDeniesOf(patterns, { ...o, skipFolders: WRITE_WALK_SKIPS });
+    expect(held.paths.sort()).toEqual(["C:\\p\\.gitmodules", "C:\\p\\src\\.vscode", "C:\\p\\src\\.gitmodules"].sort());
+    expect(held.skipped.sort()).toEqual(["C:\\p\\Node_Modules", "C:\\p\\node_modules"].sort());
+    // The read walk (a person's Read rule) passes no skips: it goes into node_modules.
+    const read = existingDeniesOf(["C:\\p\\**\\.npmrc"], o);
+    expect(read.paths).toEqual(["C:\\p\\node_modules\\pkg\\.npmrc"]);
+    expect(read.skipped).toEqual([]);
+    // A root that is itself inside a node_modules folder is walked as a root.
+    expect(existingDeniesOf(["C:\\p\\node_modules\\**\\.gitmodules"], { ...o, skipFolders: WRITE_WALK_SKIPS }).paths).toEqual(["C:\\p\\node_modules\\pkg\\.gitmodules"]);
   });
 
   // A synthetic home: `roots` write roots, each `width` folders wide and `depth` deep, a `.vscode` and an `.envrc` in
@@ -610,6 +631,31 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     expect(rec.argv()!.includes("--deny-read")).toBe(false);
     const same = (a: string | undefined) => a !== undefined && win32.normalize(a).toLowerCase() === win32.normalize(root).toLowerCase();
     expect(stamps.some((st) => st.sid === "S-1-5-21-1001" && st.denyRead.some(same))).toBe(true);
+  });
+  // The loopback mode a command is launched with: a pool account of a setup that gave the pool its local ports (marker `ports`) is
+  // launched with `--allow-loopback`; a marker from before is not (its filters are closed and srt-win would refuse the flag); the
+  // escape account never is.
+  test.skipIf(process.platform === "win32")("--allow-loopback only for a pool account of a setup with the local ports; never for the old shape or the escape account", async () => {
+    const members = [
+      { principal: "moss-sb-aaaaaa-1", principalSid: "S-1-5-21-1001", sublayer: "x" },
+      { principal: "moss-sb-aaaaaa-e", principalSid: "S-1-5-21-1009", sublayer: "e", network: true },
+    ];
+    const files = () => ({ "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-e.gen": GEN2, "moss-sb-aaaaaa-e.used": "" });
+    const launched = async (ports: boolean, network: boolean) => {
+      const m = machine({ marker: formatInstallMarker({ version: 2, ownerSid: "S-1-5-21-1", members, ...(ports ? { ports: true as const } : {}) }), files: files() });
+      const cwd = join(m.home, ".moss", "outputs", "c1");
+      mkdirSync(cwd, { recursive: true });
+      const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+      await winFencedSpawner({ fence: m.fence, deps: { ...m.deps, launcher: rec.launcher }, grantAhead: false }).run({ ...coding(cwd), ...(network ? { network: true } : {}) });
+      const argv = rec.argv();
+      expect(argv).not.toBeNull();
+      expect(argv![argv!.indexOf("--user") + 1]).toBe(network ? "moss-sb-aaaaaa-e" : "moss-sb-aaaaaa-1");
+      return argv!.includes("--allow-loopback");
+    };
+    expect(await launched(true, false)).toBe(true);
+    expect(await launched(false, false)).toBe(false);
+    expect(await launched(true, true)).toBe(false);
+    expect(await launched(false, true)).toBe(false);
   });
   // The stamps stay on the account after its command, are taken off (by holder) at the account's next lease before anything is
   // stamped again, and again as soon as its reset has remade its generation; no ordinary command pays a heal.

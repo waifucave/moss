@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { mossSharedRoots, ensurePluginRunFiles, guardedPluginEnv, type PluginRunGuard } from "../registry/plugin-run";
 import { fencedSpawn, pluginFenceAvailable, toolFence, type ProjectAccess } from "../registry/plugin-fence";
+import { windowsHookShell, type RunShell } from "../fence/spawn";
 /**
  * HookRunner — pure process mechanics for ONE plugin hook invocation (Phase 4f design §Protocol,
- * plan Task 1). Spawns `sh -c <command>` with the event JSON on stdin, races the exit against a
+ * plan Task 1). Spawns `sh -c <command>` (on Windows Git for Windows' bash, as the Bash tool's, never `sh` from the PATH) with the event JSON on stdin, races the exit against a
  * timeout, caps stdout/stderr, and maps the exit-code protocol (0=ok / 2=blocked+stderr-reason /
  * anything else=error) to a `HookResult`. This class NEVER throws — every path (spawn failure,
  * timeout, non-zero exit, stream-read failure) resolves a `HookResult`; callers (HookRegistry /
@@ -112,6 +113,18 @@ export async function readCapped(stream: ReadableStream<Uint8Array> | null, cap:
   return out.slice(0, cap);
 }
 
+/** The argv a hook's command runs as: `sh -c` here, and on Windows the shell MOSS's own hooks use (`windowsHookShell`: Git for Windows' bash from its two fixed
+ *  places, never found through the PATH; the Windows command prompt when there is none, which `fellBack` says). */
+export function hookCommandFor(
+  command: string,
+  platform: NodeJS.Platform = process.platform,
+  windows: () => { shell: RunShell; argv: (command: string) => string[] } = windowsHookShell,
+): { cmd: string[]; fellBack: boolean } {
+  if (platform !== "win32") return { cmd: ["sh", "-c", command], fellBack: false };
+  const w = windows();
+  return { cmd: w.argv(command), fellBack: w.shell === "cmd" };
+}
+
 export class HookRunner {
   private guard: PluginRunGuard | undefined;
   private readonly projectFor: ((pluginId: string, sessionId: string) => ProjectAccess | undefined) | undefined;
@@ -120,10 +133,17 @@ export class HookRunner {
    *  its own into a fresh private temp folder on first use: a hook never runs unguarded (#234, F2).
    *  `projectFor`: the session's project folders for a hook of a plugin, and whether the plugin holds `project.write`
    *  (the controller's ruling after #345): readable always, writable with it, under the fence. */
-  constructor(guard?: PluginRunGuard, o: { projectFor?: (pluginId: string, sessionId: string) => ProjectAccess | undefined } = {}) {
+  constructor(guard?: PluginRunGuard, o: { projectFor?: (pluginId: string, sessionId: string) => ProjectAccess | undefined; noBash?: (sessionId: string) => void; shellFor?: (command: string) => { cmd: string[]; fellBack: boolean } } = {}) {
     this.guard = guard;
     this.projectFor = o.projectFor;
+    this.noBash = o.noBash;
+    this.shellFor = o.shellFor ?? ((command) => hookCommandFor(command));
   }
+
+  /** Told, once per session, that a hook ran in the Windows command prompt because Git for Windows' bash isn't on this PC. */
+  private readonly noBash: ((sessionId: string) => void) | undefined;
+  private readonly saidNoBash = new Set<string>();
+  private readonly shellFor: (command: string) => { cmd: string[]; fellBack: boolean };
 
   private guardFor(): PluginRunGuard {
     if (this.guard === undefined) {
@@ -161,7 +181,12 @@ export class HookRunner {
         { pluginRoot: spec.cwd, ...this.guardFor() },
       );
       // Fenced, through the spawn trampoline: its own TCC-responsible process (the controller's ruling after #345).
-      const spawned = fencedSpawn({ cmd: ["sh", "-c", spec.command], env: hookEnv, fence: fenced?.fence, files: guard.files, cwd: spec.cwd });
+      const how = this.shellFor(spec.command);
+      if (how.fellBack && !this.saidNoBash.has(payload.sessionId)) {
+        this.saidNoBash.add(payload.sessionId);
+        try { this.noBash?.(payload.sessionId); } catch { /* telling the person never fails a hook */ }
+      }
+      const spawned = fencedSpawn({ cmd: how.cmd, env: hookEnv, fence: fenced?.fence, files: guard.files, cwd: spec.cwd });
       proc = Bun.spawn(spawned.cmd, {
         ...(spawned.cwd !== undefined ? { cwd: spawned.cwd } : {}),
         env: spawned.env,

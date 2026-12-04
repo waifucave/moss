@@ -79,6 +79,8 @@ import { canonicalCwd, storeProjectsDir, sdkHomeFor } from "../agent/paths";
 import { linkedRouterSupportsRunHome, disposeFailedRunHome } from "./run-home-support";
 import { isRetiredCatalogTag } from "../providers/catalog-role-problems";
 import { MOSS_PEER_VERSIONS } from "./versions";
+import { hookShellPathFor } from "./hook-shell";
+import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
 import { mossSystemPromptFor } from "./system-prompt";
 import { dispatchEffortFor } from "../agent/dispatch-config";
 import { loadUserAgentDefinitions, loadProjectAgentDefinitions, mergeAgentDefinitionTiers, type LoadedAgentDefinitions } from "../agent/agent-definitions";
@@ -1261,6 +1263,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       if (digestModel !== undefined && selection !== undefined && digestProviderId !== undefined && digestProviderId !== selection.providerId) {
         deps.log?.(`pins.research: this session runs on ${selection.providerId} and its WebFetch digest runs on ${digestProviderId} — that provider's own credential pays for it`);
       }
+      const hookShell = hookShellPathFor({ runtime: RUNTIME_VERSION });
       const options = buildMossOptions({
         mode,
         policy: live.approvalPolicy,
@@ -1287,6 +1290,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         resume: inc.resume,
         // P8c-14 (integration round 2): lane 3's hooks facade (`hooks.ts`'s `sessionHooksFor`).
         ...(deps.hooksFor === undefined ? {} : { hooks: deps.hooksFor({ ...capSession, capabilityKeys }).moss }),
+        // Windows, from the runtime that takes it: the shell a settings file's command hooks run in is Git for Windows' bash, as the Bash tool's.
+        ...(hookShell === undefined ? {} : { hookShellPath: hookShell }),
         // P8d-8 (D30): a LIVE read at every incarnation — `runtimes.advisorModel` when the user set
         // one, else MOSS's own D30 default for this session's model family (`advisor-reviewer.ts`'s
         // `d30DefaultModel`), so `Options.advisor.model` is ALWAYS explicit rather than depending on

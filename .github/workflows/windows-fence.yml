@@ -105,11 +105,13 @@ jobs:
           $refresh = $LASTEXITCODE
           cargo test --locked --lib profile_subcommands_parse
           $parse = $LASTEXITCODE
-          # Patch 0010 (lane PW): `acl stamp`'s `denyDelete` input.
+          # Patch 0010 (lane PW): `acl stamp`'s `denyDelete` input. Patch 0011 (lane PW): a launch as one account is checked against that account's own recorded loopback mode.
           cargo test --locked --lib acl_stamp_input_takes_deny_delete
           $deleteDeny = $LASTEXITCODE
-          Write-Output "acl unit tests: exit $unit; hold-record unit tests: exit $holds; access-check tests: exit $access; refresh: exit $refresh; profile parse: exit $parse; denyDelete input: exit $deleteDeny"
-          if ($unit -ne 0 -or $holds -ne 0 -or $access -ne 0 -or $refresh -ne 0 -or $parse -ne 0 -or $deleteDeny -ne 0) { exit 1 }
+          cargo test --locked --lib one_account_closed_does_not_close_another_s_launch
+          $mode = $LASTEXITCODE
+          Write-Output "acl unit tests: exit $unit; hold-record unit tests: exit $holds; access-check tests: exit $access; refresh: exit $refresh; profile parse: exit $parse; denyDelete input: exit $deleteDeny; loopback mode: exit $mode"
+          if ($unit -ne 0 -or $holds -ne 0 -or $access -ne 0 -or $refresh -ne 0 -or $parse -ne 0 -or $deleteDeny -ne 0 -or $mode -ne 0) { exit 1 }
 
   # The daemon as it runs for real: a standard user's, started by its password startup task, so in Session 0 with a
   # password logon. The user's unelevated setup refuses with exit 2; an administrator sets the sandbox up for it from
@@ -197,7 +199,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Core · the Windows fence's unit tests (arm64)
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts
 
   # The Windows fence's own unit tests, which no other job ran (the core suite's Windows run doesn't exist; the Linux
   # shards skip them): the named pipe, the job object and the launcher's pure half.
@@ -226,7 +228,7 @@ jobs:
 
       - name: Core · the Windows fence's unit tests
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts
 
       - name: Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows
         working-directory: packages/core

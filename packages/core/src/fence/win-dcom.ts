@@ -211,9 +211,10 @@ export function dcomProblem(state: DcomState | null, reads: DcomReads): string |
 }
 
 /** Setup's probe: a pool account starts a COM server (`MMC20.Application`); the block makes it refuse. Prints `REFUSED` or `ACTIVATED`. */
-export function dcomProbeArgs(o: { launcher: string; systemRoot: string; user: string }): readonly string[] {
+/** `allowLoopback`: the pool account's own loopback mode (setup installs a pool account with it; srt-win refuses a launch that names the other one). */
+export function dcomProbeArgs(o: { launcher: string; systemRoot: string; user: string; allowLoopback?: boolean }): readonly string[] {
   const ps = win32.join(o.systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  return [o.launcher, "exec", "--quiet", "--user", o.user, "--", ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+  return [o.launcher, "exec", "--quiet", "--user", o.user, ...(o.allowLoopback === true ? ["--allow-loopback"] : []), "--", ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
     "try { $null = New-Object -ComObject MMC20.Application; 'ACTIVATED' } catch { 'REFUSED ' + $_.Exception.HResult }"];
 }
 

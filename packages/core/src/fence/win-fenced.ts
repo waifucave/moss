@@ -23,11 +23,15 @@
 //     command; a glob is expanded over what exists, one walk per folder with its own budget, and past it the folders
 //     not read are denied whole (`existingDeniesOf`); a deny wins over every allow (an explicit deny ACE comes first).
 //     A fenced path that doesn't exist yet can only be made inside a write root; rule 7 puts it away after the run.
-//  5. Network: a pool principal's WFP filters (installed by setup, loopback closed) refuse every connection but the
-//     loopback proxy range 60080–60089, as `srt-win install` sets them; no `--allow-loopback` is ever passed. A
-//     command the person approved to leave the sandbox runs as the escape account instead (`FencedRun.network`,
-//     `escapeMember`), whose filter blocks only the cloud metadata address (srt-win patch 0003); no other command
-//     ever runs as it.
+//  5. Network: a pool principal's WFP filters (installed by setup with `--allow-loopback`) refuse every connection but loopback
+//     (127.0.0.0/8 and ::1: one PERMIT over the BLOCK, so a command reaches a program on this computer and nothing else)
+//     and the loopback proxy range 60080–60089 srt-win keeps. Windows' filter engine can't tell one sandbox account's connection from
+//     another's at a listener on loopback (the accepting side has no connecting user, only the listening one), so a program of one
+//     account is reachable from another account's commands, from the person's programs and from every other program on this computer.
+//     A marker without `ports` is from a setup before the local ports: its filters are closed, commands launch without
+//     `--allow-loopback`, and the engine says at start that `sandbox setup --force` brings them (`windowsPortsNotice`). A command the person approved to leave the sandbox runs as the
+//     escape account instead (`FencedRun.network`, `escapeMember`), whose filter blocks only the cloud metadata address
+//     (srt-win patch 0003); no other command ever runs as it.
 //  6. Environment: built here, whole. The broker gets a fixed system environment; the child gets a home folder of its
 //     own, made for the command inside its temp folder and removed after it, as HOME/USERPROFILE/APPDATA (never the
 //     user's: the controller's ruling 2, and the M1 floor's "HOME and TEMP in the session's own temp"), its run's temp
@@ -352,7 +356,15 @@ export interface WalkOptions {
   isDir?: (p: string) => boolean;
   /** Entries one root's walk may read (`WALK_BUDGET_PER_ROOT`). */
   budget?: number;
+  /** Folder names a `**` walk does not go into (and so matches nothing inside): the write denies leave a dependency folder out
+   *  (`WRITE_WALK_SKIPS`). A name matches case-blind; the root the walk starts at is never skipped by its own name. */
+  skipFolders?: readonly string[];
 }
+
+/** The write denies' walk does not go into a `node_modules` folder: a held name inside a dependency (a package's `.gitmodules`, `.npmrc`)
+ *  is not a start-up place of the person's, and a package manager gives every file of one a second name (a hard link), which a deny
+ *  on a file can't be stamped on. The same name at a project's top is held as before; the read denies are walked whole. */
+export const WRITE_WALK_SKIPS: readonly string[] = ["node_modules"];
 
 /** `existingDenies`, and the roots whose walk stopped at its budget. Rule 4's walk:
  *  - A glob with no `**` matches at fixed depths only: it is expanded segment by segment, never walking a tree.
@@ -362,7 +374,7 @@ export interface WalkOptions {
  *  - Past a folder's budget it fails closed without losing the root: the folders the walk had queued but not read are
  *    denied whole (collapsed to their parents until at most `UNWALKED_DENY_LIMIT` remain), so what wasn't looked at
  *    can't be written, and what was looked at stays writable. Never through a link (`isDir` is lstat's). */
-export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}): { paths: string[]; exhausted: boolean; unwalked: string[] } {
+export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}): { paths: string[]; exhausted: boolean; unwalked: string[]; skipped: string[] } {
   const exists = o.exists ?? ((p: string) => { try { lstatSync(p); return true; } catch { return false; } });
   // On the disk, one listing gives each entry's kind (a link or junction is not a folder: never walked through), so
   // the walk makes no stat call per entry.
@@ -375,6 +387,8 @@ export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}):
   const perRoot = o.budget ?? WALK_BUDGET_PER_ROOT;
   const out: string[] = [];
   const unwalked: string[] = [];
+  const skip = new Set((o.skipFolders ?? []).map((x) => x.toLowerCase()));
+  const skipped: string[] = [];
   // Fixed-depth globs: expanded one segment at a time (bounded by the pattern's own depth).
   const fixed = (base: string, segs: readonly string[]): void => {
     if (segs.length === 0) { if (exists(base)) out.push(base); return; }
@@ -432,7 +446,7 @@ export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}):
         budget--;
         const c = win32.join(dir, n), cn = [...names, n];
         if (matches(cn)) out.push(c);
-        if (isDir(c)) queue.push({ dir: c, names: cn });
+        if (isDir(c)) { if (skip.has(n.toLowerCase())) { if (skipped.length < 16) skipped.push(c); } else queue.push({ dir: c, names: cn }); }
       }
     }
     if (head < queue.length) {
@@ -446,7 +460,7 @@ export function existingDeniesOf(paths: readonly string[], o: WalkOptions = {}):
       unwalked.push(...left);
     }
   }
-  return { paths: uniq([...out, ...unwalked]), exhausted: unwalked.length > 0, unwalked: uniq(unwalked) };
+  return { paths: uniq([...out, ...unwalked]), exhausted: unwalked.length > 0, unwalked: uniq(unwalked), skipped };
 }
 
 /** CreateProcessW's command line holds 32 767 characters; past ~30 000 (with quoting) the command isn't run. */
@@ -456,8 +470,10 @@ export const WIN_ARGV_LIMIT = 30_000;
 export function winExecArgv(o: {
   launcher: string; user: string; plan: WinPlan; denyRead: readonly string[]; denyWrite: readonly string[];
   env: Readonly<Record<string, string>>; shell: readonly string[]; heldBy: number;
+  /** A pool account's session says its loopback mode (its filters carry the loopback PERMIT); the escape account's does not. */
+  allowLoopback?: boolean;
 }): { argv: string[] } | { refused: string } {
-  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy })];
+  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy, allowLoopback: o.allowLoopback === true })];
   // `--deny-read-except` sits with the other options, before `--`.
   const dash = base.indexOf("--");
   const except = o.plan.denyReadExcept.flatMap((p) => ["--deny-read-except", p]);
@@ -719,7 +735,7 @@ export function quarantinePatternMatches(patterns: readonly string[], roots: rea
   const under = patterns.filter((p) => GLOB.test(p) && roots.some((r) => winUnder(p.split(/[*?[]/)[0]!.replace(/[\\/]+$/, ""), r)));
   if (under.length === 0) return null;
   const had = new Set(before.map(fold));
-  const now = existingDeniesOf(under, o);
+  const now = existingDeniesOf(under, { ...o, skipFolders: WRITE_WALK_SKIPS });
   const unwalked = new Set(now.unwalked.map(fold));
   const fresh = now.paths.filter((p) => !had.has(fold(p)) && !unwalked.has(fold(p)) && keep(p)).sort((a, b) => a.length - b.length);
   const planted = new Map<string, boolean>();
@@ -2203,7 +2219,8 @@ export function winFencedSpawner(o: {
           // A root its caller checks by identity (`identityChecked`) is stamped with exactly what the caller recorded.
           const split = checkedRootSplit(plan.denyWrite, roots, o.identityChecked);
           const beltRoots = split.beltRoots;
-          const writeWalk = existingDeniesOf(split.walk);
+          const writeWalk = existingDeniesOf(split.walk, { skipFolders: WRITE_WALK_SKIPS });
+          if (writeWalk.skipped.length > 0) console.error(`[win-fence] ${lease.principal}: held names inside node_modules are left out of this command's write denies (${writeWalk.skipped.length}${writeWalk.skipped.length >= 16 ? "+" : ""} folder(s) not walked, e.g. ${writeWalk.skipped[0]})`);
           // Only a write deny at or under a write root is stamped: nothing outside the roots is writable with the
           // write-restricted token (rule 3), and each stamp on a folder is a DACL write Windows carries down its whole
           // tree, then takes back after the command (tens of seconds on a big one).
@@ -2228,7 +2245,7 @@ export function winFencedSpawner(o: {
           const healSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
           const healHere = (paths: readonly string[], cause: "refusal" | "journal"): Promise<string | null> => healSid === null ? Promise.resolve("its SID isn't recorded") : healAccount(lease.proof, healSid, paths, async () => {
             const noop = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: { ...grantPlan, denyRead: [], denyWrite: [] }, denyRead: [], denyWrite: [], env,
-              shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid });
+              shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid, allowLoopback: r.network !== true && got.marker.ports === true });
             if ("refused" in noop) return noop.refused;
             const v = await runCommand({ command: "exit 0", cwd: temp, env: minimalChildEnv(), timeoutMs: 60_000, who: r.who }, { shell: "none", argv: noop.argv });
             return v.kind === "exited" && v.code === 0 ? null : v.kind === "exited" ? `it still can't start a command in ${temp} (exit ${v.code})` : `a launch as it ${v.kind === "refused" ? "was refused" : "didn't end"}`;
@@ -2252,7 +2269,7 @@ export function winFencedSpawner(o: {
             if (why !== null) return leaveOut(why);
             clearJournal(lease.principal);
           }
-          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid });
+          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid, allowLoopback: r.network !== true && got.marker.ports === true });
           if ("refused" in built) return refuse(built.refused);
           // The stamps are this process's, not the launcher's (`acl stamp --holder-pid`): the launcher takes the denies it stamped per exec
           // off when it ends, and a process the command left outside its job (a COM server, anything that outlived it) holds the command's

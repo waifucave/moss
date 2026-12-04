@@ -353,6 +353,8 @@ export interface MossOptionsInput {
    * whether to build one; this builder never constructs `SessionHooksDeps` itself.
    */
   hooks?: Options["hooks"];
+  /** The shell the runtime's command hooks run in (`hook-shell.ts`: Windows, from runtime 0.0.105). */
+  hookShellPath?: string;
   /**
    * P8d-8 (D30): the MOSS leg's own advisor target model, ALREADY RESOLVED by the caller
    * (`session-driver.ts`'s `optionsFor`, from `mossOptionsFromSettings(settings()).advisorModel ??
@@ -1679,6 +1681,8 @@ export function buildMossOptions(input: MossOptionsInput): Options {
     settingSources: input.runHomeApplied === true ? ["user"] : [],
   };
   if (input.spawn.spawnClaudeCodeProcess) options.spawnClaudeCodeProcess = input.spawn.spawnClaudeCodeProcess;
+  // Not in `Options` before runtime 0.0.105: the caller names it only for a runtime that takes it.
+  if (input.hookShellPath !== undefined) (options as Options & { hookShellPath?: string }).hookShellPath = input.hookShellPath;
   // WS-20 (§0.1 Spawn boundary): the MOSS leg's `Options.model` is the BARE modelId, split from
   // the tag once, right here — the moss-test double is the one exception, passed through WHOLE
   // (it is not a tag at all, and splitting it would strip its own "winter-test/" identity).

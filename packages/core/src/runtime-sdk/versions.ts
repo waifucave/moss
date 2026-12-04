@@ -11,6 +11,9 @@ export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
  *  person's own user and group ids with and without local ports is the rule; the runtime tells bubblewrap the ids to show in a joined run from 0.0.105. Until then
  *  each command keeps a network namespace of its own, as before. */
 export const LOCAL_PORTS_RUNTIME_MIN = "0.0.105";
+/** The first agent runtime that takes the shell its command hooks run in (`hookShellPath`): before it the invoker starts `/bin/sh`, which a Windows computer doesn't have, so a
+ *  hook in a coding session's settings cannot start there. MOSS names Git for Windows' bash (`runtime-sdk/hook-shell.ts`) from this runtime on. */
+export const HOOK_SHELL_RUNTIME_MIN = "0.0.105";
 /** Whether `version` (`x.y.z`) is `min` or later; an unreadable version is not. */
 export function runtimeAtLeast(version: string, min: string): boolean {
   const parse = (v: string): number[] | undefined => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v); return m === null ? undefined : [Number(m[1]), Number(m[2]), Number(m[3])]; };

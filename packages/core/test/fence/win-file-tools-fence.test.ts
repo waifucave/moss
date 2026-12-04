@@ -5,10 +5,17 @@
 // junctions (`mklink /J` needs no privilege; a `subst` drive is made and removed by the row that uses it).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
+import { NETWORK_DRIVE_SAID } from "../../src/agents/memory";
+import { MossApprovalBroker } from "../../src/approvals/broker";
+import { pathsClassOnDisk } from "../../src/approvals/ordinary-paths";
+import { requestAccessTool } from "../../src/approvals/request-access";
+import { SandboxGrants } from "../../src/approvals/sandbox-grants";
+import type { BotSessionContext } from "../../src/bots/service";
+import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
 import { fenceSearchOutput, fileToolFenceRefusal } from "../../src/runtime-sdk/turn-loop/file-fence";
 
@@ -183,6 +190,39 @@ describe.skipIf(!windows)("a bot's file tools on Windows: where they may write",
       const owned = refusal("Write", { file_path: via(join(own, "ok.txt")), content: "x" });
       console.log(`[subst] the bot's own scratch through the substituted drive: ${owned === undefined ? "written" : `refused (${owned})`}`);
     } finally { cmd(`subst ${letter}: /d`); }
+  });
+
+  test("a path on a network drive: a bot's file tools and RequestAccess say the same plain sentence; a share, `\\\\?\\UNC\\`, and a mapped letter when one can be made", async () => {
+    const sentence = NETWORK_DRIVE_SAID;
+    const share = `\\\\localhost\\${home.slice(0, 1)}$${join(home, "docs").slice(2)}`;
+    for (const file of [`${share}\\x.txt`, `\\\\?\\UNC\\localhost\\${home.slice(0, 1)}$${join(home, "docs").slice(2)}\\x.txt`]) {
+      for (const [tool, input] of [...writes(file), ["Read", { file_path: file }], ["Glob", { pattern: "*", path: file }]] as [string, unknown][]) {
+        expect(refusal(tool, input), `${tool}: ${file}`).toContain(sentence);
+      }
+    }
+    // RequestAccess: the same sentence, not a way on to the file tools.
+    const classOf = (paths: readonly string[]) => pathsClassOnDisk(paths, { home, os: "windows", mossHome, pathFolders: [] });
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
+    const grants = new SandboxGrants({ isOrdinary: (x) => classOf([x]) === "ordinary" });
+    const ctx = { botId: "luna", sessionId: "s1", computer: "Studio", paths: { scratch: own }, caller: bot } as unknown as BotSessionContext;
+    const access = requestAccessTool({ broker, grants, pathClass: classOf, home, levelOf: () => "ask-risky", os: "windows" }, ctx, () => "user");
+    const viaShell = await access.run({ folder: share, why: "to build there" });
+    expect(viaShell.isError).toBe(true);
+    expect(viaShell.text).toContain(sentence);
+    expect(viaShell.text).not.toContain("Write or Edit");
+    // A letter mapped to a share of this computer (`net use`, no prompt): the resolved form is the share, so it says the same.
+    const letter = ["Z", "Y", "X", "W", "V"].find((l) => !existsSync(`${l}:\\`));
+    const mapped = letter === undefined ? undefined : Bun.spawnSync(["net", "use", `${letter}:`, share, "/persistent:no"], { stdin: "ignore", timeout: 60_000 });
+    const ok = mapped !== undefined && mapped.exitCode === 0 && existsSync(`${letter}:\\`);
+    console.log(`[mapped] ${letter ?? "(no free letter)"}: mapped ${ok}`);
+    if (!ok) return;
+    try {
+      for (const [tool, input] of writes(`${letter}:\\x.txt`)) expect(refusal(tool, input), `${tool}: ${letter}:\\x.txt`).toContain(sentence);
+      const lettered = await access.run({ folder: `${letter}:\\`, why: "to build there" });
+      expect(lettered.isError).toBe(true);
+      expect(lettered.text).toContain(sentence);
+      console.log("[mapped] the file tools and RequestAccess both gave the network-drive sentence for the mapped letter");
+    } finally { Bun.spawnSync(["net", "use", `${letter}:`, "/delete", "/y"], { stdin: "ignore", timeout: 60_000 }); }
   });
 
   test("the fence's check alone (Windows paths): the bot writes in any bot's scratch and not under scratch\\_; reads stay open; a coding session writes in neither", () => {

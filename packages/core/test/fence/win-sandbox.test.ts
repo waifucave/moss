@@ -56,6 +56,7 @@ import {
   leasesDirAccessProblem,
   minimalChildEnv,
   execArgs,
+  warmUpArgs,
   profileQueryArgs,
   poolPrincipalName,
   poolSublayerGuid,
@@ -104,8 +105,8 @@ describe("the pinned launcher", () => {
   });
 
   test("the launcher has Authenticode digest pins for x64 and arm64", () => {
-    expect(SRT_WIN_PINS.x64).toBe("2d673c30e051650955ca4c27daf995e7bd9b3c89598d0c00ce6487cd61d06d71"); // re-measured 2026-12-02 with patches 0001-0010 and 0012 (run 46988837503) (windows-launcher.ts)
-    expect(SRT_WIN_PINS.arm64).toBe("3d17971f3cbca6662e4e269c804226099afd74a1453b3d794ad23ebffa544192"); // measured natively on windows-11-arm, 2026-12-02 (run 46988837503)
+    expect(SRT_WIN_PINS.x64).toBe("376e652d22393e3da41aa986852ad097bd7d836bff653db6c8331369a84174e9"); // re-measured 2026-12-04 with patches 0001-0012 (run 47233653633) (windows-launcher.ts)
+    expect(SRT_WIN_PINS.arm64).toBe("791f57bbe3f8e5dc51f672681b403555c2d4297ab25b9bdcef1b2de51093a3c6"); // measured natively on windows-11-arm, 2026-12-04 (run 47233653633)
   });
 
   test("a missing launcher is missing, and only the exact digest pins", () => {
@@ -128,11 +129,25 @@ describe("the pinned launcher", () => {
 });
 
 describe("the sandbox command's args", () => {
-  test("setup provisions the principal under MOSS's sublayer, loopback closed", () => {
+  test("setup provisions the principal under MOSS's sublayer; a pool account's filters also permit loopback, the escape account's are the network-open ones", () => {
     // The principal and owner are required: no bare-prefix default.
     const a = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1", "S-1-5-21-1");
     expect(a).toEqual(["C:\\MOSS\\srt-win.exe", "install", "--sandbox-user", "moss-sb-f41c96d1", "--sublayer-guid", MOSS_WFP_SUBLAYER, "--owner-sid", "S-1-5-21-1"]);
     expect(a.join(" ")).not.toContain("allow-loopback");
+    const pool = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1-1", "S-1-5-21-1", { allowLoopback: true });
+    expect(pool.slice(-1)).toEqual(["--allow-loopback"]);
+    expect(pool.join(" ")).not.toContain("network-open");
+    const escape = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1-e", "S-1-5-21-1", { networkOpen: true });
+    expect(escape.slice(-1)).toEqual(["--network-open"]);
+    expect(escape.join(" ")).not.toContain("allow-loopback");
+  });
+
+  test("exec and the warm-up name the session's loopback mode for a pool account (srt-win checks it against the install's), not for the escape account", () => {
+    const o = { launcher: "s", shell: ["bash"], denyRead: [], denyWrite: [], env: {}, writeRoots: [], user: "moss-sb-a-1" };
+    expect(execArgs({ ...o, allowLoopback: true }).slice(0, 7)).toEqual(["s", "exec", "--quiet", "--user", "moss-sb-a-1", "--allow-loopback", "--write-restricted-token"]);
+    expect(execArgs(o)).not.toContain("--allow-loopback");
+    expect(warmUpArgs({ launcher: "s", systemRoot: "C:\\Windows", user: "moss-sb-a-1", allowLoopback: true })).toContain("--allow-loopback");
+    expect(warmUpArgs({ launcher: "s", systemRoot: "C:\\Windows", user: "moss-sb-a-e" })).not.toContain("--allow-loopback");
   });
 
   test("remove undoes everything; status never elevates", () => {
@@ -179,13 +194,20 @@ describe("the status verdict", () => {
     const file = join(dir, "srt-win.exe");
     writeFileSync(file, bytes);
     const pins = { x64: authenticodeDigest(bytes), arm64: authenticodeDigest(bytes) };
-    const parse = (u: unknown) => parseSrtStatus(JSON.stringify({
+    const parse = (u: unknown, o: { loopback?: "open" | "closed"; open?: boolean } = {}) => parseSrtStatus(JSON.stringify({
       user: u,
-      wfp: { state: "installed", filters: 4, allow_loopback: false },
-    }), { launcher: file, pins });
+      wfp: { state: "installed", filters: 4, allow_loopback: o.open ?? true },
+    }), { launcher: file, pins, ...(o.loopback === undefined ? {} : { loopback: o.loopback }) });
     const ready = parse({ exists: true, marker_version: 3, setup_version: 3, seclogon: "ok", owner_sid: "S-1-5-21-1" });
     expect(ready.ready).toBe(true);
     expect(ready.exit).toBe(SANDBOX_EXIT.OK);
+    // Loopback: a pool account's filters must permit it, the escape account's must not carry the permit; the other way is "set it up again".
+    const user = { exists: true, marker_version: 3, setup_version: 3, seclogon: "ok", owner_sid: "S-1-5-21-1" };
+    const closed = parse(user, { open: false });
+    expect(closed.ready).toBe(false);
+    expect(closed.reason).toContain("keep loopback closed");
+    expect(parse(user, { open: false, loopback: "closed" }).ready).toBe(true);
+    expect(parse(user, { open: true, loopback: "closed" }).ready).toBe(false);
     // A marker from another build is still refused, numeric or string.
     expect(parse({ exists: true, marker_version: "2", setup_version: "3", seclogon: "ok", owner_sid: "S-1-5-21-1" }).ready).toBe(false);
     expect(parse({ exists: true, marker_version: "3", setup_version: "3", seclogon: "ok", owner_sid: "S-1-5-21-1" }).ready).toBe(true);
@@ -707,6 +729,13 @@ describe("the install marker (ruling 3)", () => {
     expect(parseInstallMarker(null)).toBeNull();
     expect(parseInstallMarker("{}")).toBeNull();
     expect(parseInstallMarker(JSON.stringify({ ...m, version: 9 }))).toBeNull();
+  });
+  test("the ports field survives a round trip, and its absence is the old shape", () => {
+    expect(parseInstallMarker(formatInstallMarker({ ...m, ports: true }))).toEqual({ ...m, ports: true });
+    expect(parseInstallMarker(formatInstallMarker(m))?.ports).toBeUndefined();
+    expect(formatInstallMarker(m)).not.toContain("ports");
+    // Only the literal true counts.
+    expect(parseInstallMarker(JSON.stringify({ ...m, ports: "yes" }))?.ports).toBeUndefined();
   });
   test("a version-1 single-principal marker reads as a one-member pool", () => {
     const v1 = JSON.stringify({ version: 1, ownerSid: owner, principal: "moss-sb-abc", principalSid: null, sublayer: "g" });

@@ -32,6 +32,10 @@ describe("the DLLs a Windows executable imports", () => {
     expect(runtimeImports(dlls)).toEqual(["VCRUNTIME140.dll", "api-ms-win-crt-runtime-l1-1-0.dll"]);
     expect(runtimeImports(importedDlls(pe(["KERNEL32.dll", "ntdll.dll", "USER32.dll", "bcryptprimitives.dll", "ws2_32.dll"])))).toEqual([]);
   });
+  test("the redistributable's names count and Windows' own look-alikes do not", () => {
+    for (const d of ["vcruntime140.dll", "VCRUNTIME140_1.dll", "msvcp140.dll", "MSVCP140_1.dll", "msvcp140d.dll", "msvcr100.dll", "concrt140.dll", "vccorlib140.dll", "ucrtbase.dll", "ucrtbased.dll", "api-ms-win-crt-runtime-l1-1-0.dll"]) expect(runtimeImports([d])).toEqual([d]);
+    for (const d of ["msvcp_win.dll", "msvcrt.dll", "api-ms-win-core-synch-l1-2-0.dll", "kernel32.dll", "vcruntime.dll.evil", "msvcp140.dll.x"]) expect(runtimeImports([d])).toEqual([]);
+  });
   test("a delay-loaded DLL counts", () => {
     expect(importedDlls(pe(["KERNEL32.dll"], ["MSVCP140.dll"]))).toEqual(["KERNEL32.dll", "MSVCP140.dll"]);
   });

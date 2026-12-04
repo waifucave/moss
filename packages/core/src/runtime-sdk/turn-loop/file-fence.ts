@@ -7,7 +7,7 @@ import { lstatSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, type FenceOp, type FenceVerdict } from "../../contracts/fence";
-import { grantedForms, homeReach, realPathOf, uncPath, windowsPathRefused } from "../../agents/memory";
+import { grantedForms, homeReach, NETWORK_DRIVE_SAID, realPathOf, uncPath, windowsPathRefused } from "../../agents/memory";
 import { SECRET_FILE_SEGMENTS } from "../../secrets/secret-files";
 import { pathKey } from "../../fence/fold";
 import { CONFIG_COPY_FILES } from "./home-deny";
@@ -80,17 +80,27 @@ export interface FileFence {
   roots?: () => readonly string[];
 }
 
-/** Whether the bots' file fence refuses `path` on Windows before anything else (`windowsPathRefused`): a device path, or a
- *  share outside every granted share root, as written or as it resolves. Its granted roots: the session's folder and
- *  its policy's roots. */
-function windowsRefused(path: string, fence: FileFence, cwd: string, real?: string): boolean {
+/** Why the bots' file fence refuses `path` on Windows before anything else (`windowsPathRefused`): "network", a share
+ *  outside every granted share root (a mapped drive's letter is its share: `Z:\x` resolves to `\\server\share\x`), or
+ *  "device", a device path no comparison can place; undefined when it is neither. Judged as written and as it resolves.
+ *  Its granted roots: the session's folder and its policy's roots (a bot's are never a share). */
+function windowsRefusal(path: string, fence: FileFence, cwd: string, real?: string): "network" | "device" | undefined {
   const os = fence.os ?? hostOs();
-  if (os !== "windows") return false;
-  // The granted roots as written and as they resolve (a mapped drive's letter is its share), worked out only when a share
-  // is asked about, and once.
+  if (os !== "windows") return undefined;
+  // The granted roots as written and as they resolve, worked out only when a share is asked about, and once.
   let forms: string[] | undefined;
   const granted = () => (forms ??= grantedForms([cwd, ...(fence.roots?.() ?? [])], cwd));
-  return windowsPathRefused(path, granted, os) || windowsPathRefused(real ?? realPathOf(path, cwd), granted, os);
+  for (const form of [path, real ?? realPathOf(path, cwd)]) {
+    if (windowsPathRefused(form, granted, os)) return uncPath(form, os) ? "network" : "device";
+  }
+  return undefined;
+}
+
+/** What a refused network or device path is told, in the words the grant flow uses too (`NETWORK_DRIVE_SAID`). */
+function windowsRefusalSentence(name: string, raw: string, kind: "network" | "device"): string {
+  return kind === "network"
+    ? `${name} was not run: ${raw} ${NETWORK_DRIVE_SAID}`
+    : `${name} was not run: ${raw} is a device path; use the drive-letter form of the path.`;
 }
 
 /** The secret-place options for this fence, or undefined without a user's home. */
@@ -129,11 +139,8 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
   for (const raw of paths) {
     // A path in the device namespace that no comparison can place (a volume GUID path and the like): refused, never
     // judged as outside every deny (lane WS8).
-    if (windowsRefused(raw.trim(), fence, cwd)) {
-      return uncPath(raw.trim(), fence.os ?? hostOs())
-        ? `${name} was not run: ${raw} is a network path (a share, perhaps this computer's own), outside what this session was given; use the drive-letter form of the path.`
-        : `${name} was not run: ${raw} is a device path; use the drive-letter form of the path.`;
-    }
+    const unplaced = windowsRefusal(raw.trim(), fence, cwd);
+    if (unplaced !== undefined) return windowsRefusalSentence(name, raw, unplaced);
     const path = opened(raw, cwd);
     // Condition 26: another scratch's `home/` (another bot's live folders), judged LIVE here by its place, whatever
     // the session's drawn read denies list (a scratch made after the draw is in none of them).
@@ -260,7 +267,7 @@ function opened(raw: string, cwd: string): string {
 function hitShown(hit: string, fence: FileFence, root: string, cwd: string, places: ReturnType<typeof placesOf> | undefined, hidden?: (path: string) => boolean): boolean {
   const path = isAbsolute(hit) ? resolve(hit) : resolve(root, hit);
   const real = realPathOf(path, root);
-  if (windowsRefused(path, fence, cwd, real)) return false;
+  if (windowsRefusal(path, fence, cwd, real) !== undefined) return false;
   for (const p of new Set([path, real])) {
     if (!fence.check({ op: "read", path: p }).allowed) return false;
   }

@@ -25,6 +25,7 @@ import type { Level, TurnOrigin } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { BotSessionContext } from "../bots/service";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
+import { NETWORK_DRIVE_SAID, uncPath } from "../agents/memory";
 import { resolveSessionPath } from "./bot-check";
 import type { MossApprovalRequest } from "./broker";
 import type { PathClass } from "./ordinary-paths";
@@ -292,6 +293,9 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       const said: string[] = [];
       if (folder !== undefined) {
         const real = resolveSessionPath(folder, ctx.paths.scratch, deps.home);
+        // A folder on a network drive (a mapped letter resolves to its share): the file tools refuse it and the sandbox account
+        // has no mapped drives, so no grant opens it; said the way the file tools say it, not sent on to them.
+        if (uncPath(real, deps.os ?? (process.platform === "win32" ? "windows" : "linux"))) return fail(`${folder} ${NETWORK_DRIVE_SAID}`);
         // A start-up place or a folder tools are run from: no grant opens it, so no card is raised for one; the answer names the way that works.
         if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return fail(missingAboveHeld(real, deps) ? `RequestAccess can't open this yet: ${missingFolderSentence(real, missingFolderKind(deps.home, real))} Or run that one command again with dangerouslyDisableSandbox: true; the user approves it on its own card.` : heldPlaceAnswer(real));
         // A folder, or one not made yet: never a socket, a device or a file (`run/core.sock` is refused as MOSS's own
