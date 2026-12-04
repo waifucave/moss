@@ -169,10 +169,11 @@ export class FirstRunService {
     this.d.log(`[sandbox] first-run setup asked for (${f.kind})`);
     const ready: Promise<string> = f.kind !== "missing" && this.d.beforeElevated !== undefined ? Promise.resolve(this.d.beforeElevated()).catch(() => "refused") : Promise.resolve("done");
     void ready.then(async (before) => {
-      if (before === "running") {
+      // A let-go that did not happen is never followed by the elevated step: it would end "didn't finish", and a bot's command may be running.
+      if (before !== "done") {
         this.#working = false;
-        this.#last = { result: "failed", say: FIRST_RUN_SAY.busy };
-        this.d.log("[sandbox] first-run setup not started: a bot's command is running");
+        this.#last = { result: "failed", say: before === "running" ? FIRST_RUN_SAY.busy : FIRST_RUN_SAY.failed };
+        this.d.log(before === "running" ? "[sandbox] first-run setup not started: a bot's command is running" : "[sandbox] first-run setup not started: the kept grants couldn't be let go");
         return;
       }
       const code = await this.d.startElevated(plan).then((c) => c, () => 1);

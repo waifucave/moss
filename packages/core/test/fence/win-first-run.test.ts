@@ -80,9 +80,33 @@ describe("letting go of the kept write grants before setting up again", () => {
     const said: string[] = [];
     const exec = (code: number) => async (argv: readonly string[]) => { calls.push([...argv]); return { code, stdout: "", stderr: "" }; };
     expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(0) } as never, (l) => said.push(l))).toBe("done");
-    expect(calls).toEqual([["L.exe", "acl", "forget", "--all"], ["L.exe", "profile", "forget"]]);
+    const me = String(process.pid);
+    expect(calls).toEqual([["L.exe", "acl", "forget", "--all", "--unless-held-by-others", me], ["L.exe", "profile", "forget", "--unless-held-by-others", me]]);
     expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(1) } as never, (l) => said.push(l))).toBe("refused");
     expect(said.join("\n")).toContain("couldn't be let go");
+  });
+  test("a forget that answers 22 (a holder of the grant is still ending) twice and then 0 is waited for, said once, and ends done; one that answers 22 until the wait ends is \"running\"", async () => {
+    const { forgetKeptWriteGrants } = await import("../../src/fence/win-fenced");
+    const said: string[] = [];
+    let aclAnswers = [22, 22, 0];
+    const calls: string[] = [];
+    const exec = async (argv: readonly string[]) => { calls.push(`${argv[1]} ${argv[2]}`); return { code: argv[1] === "acl" ? (aclAnswers.shift() ?? 0) : 0, stdout: "", stderr: "" }; };
+    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec } as never, (l) => said.push(l), { pollMs: 1, sleep: async () => undefined })).toBe("done");
+    expect(calls).toEqual(["acl forget", "acl forget", "acl forget", "profile forget"]);
+    expect(said.filter((l) => l.includes("to let go of its stamps")).length).toBe(1);
+    // The profile grant's holder is the one that lasts.
+    let profileAnswers = [22, 0];
+    const exec2 = async (argv: readonly string[]) => ({ code: argv[1] === "profile" ? (profileAnswers.shift() ?? 0) : 0, stdout: "", stderr: "" });
+    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec2 } as never, undefined, { pollMs: 1, sleep: async () => undefined })).toBe("done");
+    // Held past the whole wait: the person is told, nothing elevated runs.
+    const held = async () => ({ code: 22, stdout: "", stderr: "" });
+    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: held } as never, undefined, { budgetMs: 20, pollMs: 1 })).toBe("running");
+    aclAnswers = [];
+  });
+  test("a forget that fails for another reason is \"refused\"", async () => {
+    const { forgetKeptWriteGrants } = await import("../../src/fence/win-fenced");
+    const refused = async () => ({ code: 1, stdout: "", stderr: "" });
+    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: refused } as never)).toBe("refused");
   });
 });
 
@@ -151,10 +175,11 @@ describe("the service behind the button", () => {
     const fresh = service(0, {}, () => first.push("elevated done"), async () => { first.push("grants let go"); return "done" as const; });
     fresh.svc.start(); fresh.release(); await Bun.sleep(5);
     expect(first).toEqual(["elevated done"]);
-    // A let-go that fails still lets the person's press go on.
+    // A let-go that fails never lets the press go on to the elevated step: it would end "didn't finish".
     const bad = service(0, { copy: true, copyLauncherOk: false, markerText: marker(true) }, undefined, async () => { throw new Error("x"); });
     bad.svc.start(); bad.release(); await Bun.sleep(5);
-    expect(bad.plans).toHaveLength(1);
+    expect(bad.plans).toHaveLength(0);
+    expect(bad.svc.state().last?.say).toBe(FIRST_RUN_SAY.failed);
   });
   test("Repair while a bot's command of this engine is running starts nothing and says so in one sentence, the button staying", async () => {
     const s = service(0, { copy: true, markerText: marker(true) }, undefined, async () => "running");
@@ -162,6 +187,15 @@ describe("the service behind the button", () => {
     expect(s.plans).toHaveLength(0);
     expect(s.svc.state()).toMatchObject({ kind: "ready", working: false, button: "Repair", last: { result: "failed", say: FIRST_RUN_SAY.busy } });
     expect(FIRST_RUN_SAY.busy).toBe("A bot's command is running. Try again when it has finished.");
+  });
+  test("neither \"refused\" nor \"running\" from the let-go is followed by the elevated step, and each says its own sentence", async () => {
+    for (const answer of ["refused", "running"] as const) {
+      const s = service(0, { copy: true, markerText: marker(true) }, undefined, async () => answer);
+      s.svc.start(); s.release(); await Bun.sleep(5);
+      expect(s.plans, answer).toHaveLength(0);
+      expect(s.svc.state().working).toBe(false);
+      expect(s.svc.state().last?.say).toBe(answer === "running" ? FIRST_RUN_SAY.busy : FIRST_RUN_SAY.failed);
+    }
   });
   test("another system: nothing to show, nothing to start", () => {
     const s = service(0, { platform: "linux" });

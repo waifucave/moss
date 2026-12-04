@@ -72,7 +72,7 @@ import { runCommand, type FencedRun, type FencedRunResult, type FencedSpawner, t
 import {
   createWindowsLockStore, isStartupPath, execArgs, isFreshGeneration, poolStateDir, poolStateFiles, resetTaskName, runResetTaskArgs, installMarkerPath, launcherProblem, minimalChildEnv, parseInstallMarker,
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
-  sessionForgetArgs, sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
+  retryWhileBusy, sessionForgetArgs, sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
   poolLockPath,
 } from "./win-sandbox";
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
@@ -1048,34 +1048,45 @@ export async function forgetWindowsRoots(why: "stop" | "lowered", o: { log?: (li
   if (still.length > 0) o.log?.(`[win-fence] ${still.length} write grant(s) of this engine's commands left in place at its stop: ${still.slice(0, 5).join(", ")}${still.length > 5 ? ", …" : ""}`);
   return still;
 }
-/** Before the sandbox is set up AGAIN (Repair, an update): srt-win's install refuses to run while any write grant is kept between sessions, and the ones kept for
- *  a bot's own folders (under the MOSS home, the temp folder) stay across engine runs, and so does the read grant on the person's profile. They are all let go
- *  (`acl forget --all`, `profile forget`), and this process's record of them with them: every command's own grant puts back the roots it needs (a root's first grant walks its tree again). Nothing is done while a command of this process
- *  runs (its roots are in use): the answer is then "running" and the setup isn't started, the person told in one sentence to try again when it has finished.
- *  "refused": srt-win would not let them go; the setup goes on and ends with its own words in its log. */
-export async function forgetKeptWriteGrants(deps: Pick<WinFencedDeps, "launcher" | "exec">, log?: (line: string) => void): Promise<"done" | "running" | "refused"> {
+/** Before the sandbox is set up AGAIN (Repair, an update): srt-win refuses to run a command (setup's own first logon and COM probe are two) while any write grant is
+ *  kept between sessions, and the ones kept for a bot's own folders (under the MOSS home, the temp folder) stay across engine runs, and so does the read grant
+ *  on the person's profile. They are all let go (`acl forget --all`, `profile forget`, both with this engine's own pid as the one holder that doesn't count),
+ *  and this process's record of them with them: every command's own grant puts back what it needs (a root's first grant walks its tree again).
+ *  - "running": a command of this engine runs now (its roots are in use), or another engine's (the other app's) holds a kept grant past the wait below. Nothing
+ *    was let go that mattered and the setup isn't started: the person is told in one sentence to try again when it has finished.
+ *  - srt-win answers 22 while a live holder is on a grant (a command that ended a moment ago keeps its stamps until its account's reset has run: a minute or two):
+ *    it is asked again for up to `budgetMs` (default five minutes, the same wait and sentence as `retryWhileBusy`'s), each try in turn with the other grants
+ *    and not holding them between tries.
+ *  - "refused": srt-win would not let them go for another reason: the setup isn't started either (it would end "didn't finish"). */
+export async function forgetKeptWriteGrants(
+  deps: Pick<WinFencedDeps, "launcher" | "exec">,
+  log?: (line: string) => void,
+  o: { budgetMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<"done" | "running" | "refused"> {
   await forgetWindowsRoots("stop", { ...(log !== undefined ? { log } : {}), waitMs: 60_000 });
   if (plansInFlight.size > 0) { log?.("[win-fence] a command is running: the kept write grants stay for now"); return "running"; }
-  return grantsInTurn(async () => {
-    let r: { code: number; stdout: string; stderr: string };
-    try { r = await deps.exec([...sessionForgetArgs(deps.launcher)], { timeoutMs: 600_000 }); }
-    catch (e) { r = { code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }; }
-    if (r.code !== 0) { log?.(`[win-fence] the kept write grants couldn't be let go (srt-win acl forget --all exited ${r.code})`); return "refused"; }
+  const me = String(process.pid);
+  const once = (argv: readonly string[]) => deps.exec([...argv], { timeoutMs: 600_000 }).catch((e: unknown) => ({ code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }));
+  // One try: the write grants, then the profile read grant, in turn with the engine's other grants; the answer says which one was refused.
+  const attempt = () => grantsInTurn(async () => {
+    const w = await once([...sessionForgetArgs(deps.launcher), "--unless-held-by-others", me]);
+    if (w.code !== 0) return { code: w.code, what: "the kept write grants (srt-win acl forget --all)" };
     grantedRoots.clear();
     rootsHere.clear();
     rootsSeeded.delete(deps.launcher);
-    // The read grant on the person's profile is kept between sessions as well, and srt-win's install refuses while it exists: let go of it too. The next
-    // command makes it again (`grantProfile`: once per process, so this process's record of it goes).
-    let pr: { code: number; stdout: string; stderr: string };
-    try { pr = await deps.exec([deps.launcher, "profile", "forget"], { timeoutMs: 600_000 }); }
-    catch (e) { pr = { code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }; }
-    if (pr.code !== 0) { log?.(`[win-fence] the profile read grant couldn't be let go (srt-win profile forget exited ${pr.code})`); return "refused"; }
-    profileGrants.clear();
-    grantedExcludes.clear();
-    for (const w of newFolderWatches.values()) w.watch.reset();
-    newFolderWatches.clear();
-    return "done";
+    const p = await once([deps.launcher, "profile", "forget", "--unless-held-by-others", me]);
+    return { code: p.code, what: "the profile read grant (srt-win profile forget)" };
   });
+  const { result } = await retryWhileBusy(attempt, { ...(log !== undefined ? { say: log } : {}), ...(o.budgetMs !== undefined ? { budgetMs: o.budgetMs } : {}), ...(o.pollMs !== undefined ? { pollMs: o.pollMs } : {}), ...(o.sleep !== undefined ? { sleep: o.sleep } : {}) });
+  if (result.code === 22 || result.code === 24) { log?.(`[win-fence] ${result.what} still held after the wait: a command of another engine is running`); return "running"; }
+  if (result.code !== 0) { log?.(`[win-fence] ${result.what} couldn't be let go (exit ${result.code})`); return "refused"; }
+  if (plansInFlight.size > 0) { log?.("[win-fence] a command started while the grants were let go"); return "running"; }
+  // This process's record that the profile grant is made goes with it: its next command makes it again.
+  profileGrants.clear();
+  grantedExcludes.clear();
+  for (const w of newFolderWatches.values()) w.watch.reset();
+  newFolderWatches.clear();
+  return "done";
 }
 /** A session ended: the roots its current plan named that no other caller's names are forgotten, behind. */
 export function windowsSessionEnded(sessionId: string, log?: (line: string) => void): void {
