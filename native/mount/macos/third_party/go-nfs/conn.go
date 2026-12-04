@@ -73,12 +73,12 @@ func (c *conn) serve(ctx context.Context) {
 	// it. Each request now runs on its own goroutine, at most maxInflight at a time; replies go
 	// out through writeSerializer as before, each whole, in the order they finish.
 	//
-	// WRITE and COMMIT still run in line, as upstream ran everything, so a lookup can wait behind
-	// one write. With writes concurrent, macOS's client let a writer run on for 18-29 s after the
-	// far computer dropped before it reported the error. A queue of their own, with the loop
-	// reading on (review S5), did the same: 18-29 s, because the loop then takes every write the
-	// client sends and the client never feels the far computer slow down. In line, the writer
-	// meets the drop within the link's bound.
+	// WRITE and COMMIT run concurrently too (lane MNM's slow-link measure). They ran in line once,
+	// so that a writer met a far computer's drop within the old 1.5 s bound rather than 18-29 s
+	// later; but in line, at a far computer's ordinary latency, every queued write waited for all
+	// before it and the kernel's per-request timeout ran out on them. A drop is now told by the
+	// engine itself (the link's liveness check closes a silent link in about 10 s and every
+	// request on it fails at once), not by this loop's pace.
 	const maxInflight = 64
 	sem := make(chan struct{}, maxInflight)
 	bio := bufio.NewReader(c.Conn)
@@ -89,12 +89,6 @@ func (c *conn) serve(ctx context.Context) {
 			// ends either way (MOSS patch: upstream left a refused one open with nothing reading it).
 			c.Close()
 			return
-		}
-		if h := w.req.Header; h.Prog == nfsServiceID && (h.Proc == uint32(NFSProcedureWrite) || h.Proc == uint32(NFSProcedureCommit)) {
-			if !c.serveOne(connCtx, w) {
-				return
-			}
-			continue
 		}
 		select {
 		case sem <- struct{}{}:

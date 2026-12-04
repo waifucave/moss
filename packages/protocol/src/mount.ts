@@ -229,13 +229,16 @@ export const MOUNT_DEADLINE = {
   engineMs: 1500,
   /** The helper answers the kernel within this (`EIO` when the engine hasn't). */
   helperMs: 2000,
-  /** macOS NFS: the mount's `timeo` at least this (3 s per try), above `helperMs`. */
-  nfsTimeoDeciseconds: 30,
+  /** macOS NFS: the mount's `timeo` at least this (60 s per try, the kernel's most), above the Mac's long wait plus 500 ms. */
+  nfsTimeoDeciseconds: 600,
   /** A Linux FUSE mount (Form A) waits longer for the other computer: FUSE has no kernel timeout of its own under the
    *  helper's, so a slow link (100 ms to seconds a call) is waited for while the link is up; a lost link fails a request
    *  at once (the link's liveness check). Its hello carries this, and the helper waits it plus 500 ms. The other forms
    *  keep `engineMs` until their kernel's timeouts are set above a long wait. */
   linuxEngineMs: 55_000,
+  /** A Mac's NFS mount waits as long, the same way (its hello carries this; the helper waits it plus 500 ms): its
+   *  `timeo` is 60 s and its dead timeout 90 s, both above it. */
+  macEngineMs: 55_000,
 } as const;
 
 /** What may be cached, and for how long. */

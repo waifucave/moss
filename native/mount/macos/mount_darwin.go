@@ -51,7 +51,11 @@ static void putbitmap(struct xb *x, const uint32_t *w, int len) {
 }
 #define SETBIT(m, b) ((m)[(b) / 32] |= 1u << ((b) % 32))
 
-// The mount: vers=3, tcp, soft, intr, timeo=30 (above the helper's 2 s deadline), retrans=2, deadtimeout=10,
+// The mount: vers=3, tcp, soft, intr, timeo=600 (60 s, the kernel's most: above the helper's deadline, the hello's
+// deadlineMs plus 500 ms, so a slow far computer is waited for and the kernel never sends a request again while the
+// helper still holds it), retrans=2, deadtimeout=90 (the kernel calls a request outstanding for some seconds "not
+// responding" and ends the mount after deadtimeout more: above the helper's deadline, so only a helper that is gone
+// ends it; a far computer that is gone is told by the engine at once, its link closed),
 // dumbtimer, locallocks, noresvport, rdirplus, nosuid, nodev, noexec, nobrowse; onto the descriptor `fd`.
 static int moss_fmount(int fd, int port, const char *exportpath, const char *mntfrom) {
   struct xb x = {0};
@@ -87,9 +91,9 @@ static int moss_fmount(int fd, int port, const char *exportpath, const char *mnt
   putstr(&x, "tcp4");
   put32(&x, (uint32_t)port);
   put32(&x, (uint32_t)port);
-  put32(&x, 3); put32(&x, 0);
+  put32(&x, 60); put32(&x, 0);
   put32(&x, 2);
-  put32(&x, 10); put32(&x, 0);
+  put32(&x, 90); put32(&x, 0);
   put32(&x, 1);
   put32(&x, 1);
   putstr(&x, "localhost");
