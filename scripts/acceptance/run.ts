@@ -4316,14 +4316,23 @@ async function computersRun(): Promise<void> {
       else {
         // The staged core as Alpha's (startDaemonProc): the release's profile, nothing of the source wrapper's.
         const { MOSS_PROFILE: _profile, ...staged } = env;
+        // Windows: the engine finds its user's home by USERPROFILE (and its folders by APPDATA/LOCALAPPDATA), not HOME, so
+        // Beta's are its own user's, as the source wrapper's MOSS_ACCEPTANCE_USER_HOME makes them; else it is Alpha's user.
+        if (process.platform === "win32") Object.assign(staged, { USERPROFILE: betaUser, HOMEDRIVE: betaUser.slice(0, 2), HOMEPATH: betaUser.slice(2), APPDATA: join(betaUser, "AppData", "Roaming"), LOCALAPPDATA: join(betaUser, "AppData", "Local") });
         b = startChild(name, core, ["daemon", "run"], staged);
       }
       beta = b;
-      await until("Beta's socket, app token and harness token", 120_000, async () => {
-        if (!alive(b.proc)) fail(`Beta's daemon exited: ${lastLines(b.log)}`);
-        if (!existsSync(join(betaHome, "run", "app.token")) || !existsSync(join(betaHome, "run", HARNESS_TOKEN_FILE))) return undefined;
-        try { (await MossClient.connect(coreEndpoint(betaHome), 1_000)).close(); return true; } catch { return undefined; }
-      });
+      try {
+        await until("Beta's socket, app token and harness token", 120_000, async () => {
+          if (!alive(b.proc)) fail(`Beta's daemon exited: ${lastLines(b.log)}`);
+          if (!existsSync(join(betaHome, "run", "app.token")) || !existsSync(join(betaHome, "run", HARNESS_TOKEN_FILE))) return undefined;
+          try { (await MossClient.connect(coreEndpoint(betaHome), 1_000)).close(); return true; } catch { return undefined; }
+        });
+      } catch (e) {
+        // Still running but not ready: its own last lines say where its start stands.
+        if (alive(b.proc)) console.error(`acceptance: Beta's engine is running but not ready; its last lines:\n${readLog(b.log).trim().split("\n").slice(-40).join("\n")}`);
+        throw e;
+      }
       return b.proc;
     };
     let betaProc = await startBeta();
