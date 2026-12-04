@@ -148,8 +148,8 @@ describe("ci-changes", () => {
       expect([id, on("merge_group").includes(id), on("workflow_dispatch").includes(id), on("push").includes(id), on("pull_request").includes(id)]).toEqual([id, true, true, true, false]);
     }
     // A push to an integration branch runs what a manual run does, but for the dispatch-only jobs (the Swift kits, Cowork).
-    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-linux", "acceptance-linux-packaged", "acceptance-packaged", "acceptance-windows", "computers-windows", "win-peer-probe"].includes(id)));
-    for (const id of LANE_ONLY.filter((x) => x !== "acceptance-linux" && x !== "acceptance-linux-packaged" && x !== "acceptance-packaged" && x !== "acceptance-windows" && x !== "computers-windows" && x !== "win-peer-probe"))expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
+    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "win-peer-probe"].includes(id)));
+    for (const id of LANE_ONLY.filter((x) => x !== "acceptance-linux" && x !== "acceptance-linux-packaged" && x !== "acceptance-windows" && x !== "computers-windows" && x !== "win-peer-probe"))expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
     // The Linux acceptance (lane LX) is on a manual run only: not on a pull request, in the merge queue or on a push, and neither gate waits for it.
     expect(["acceptance-linux", on("pull_request").includes("acceptance-linux"), on("merge_group").includes("acceptance-linux"), on("push").includes("acceptance-linux"), on("workflow_dispatch").includes("acceptance-linux")]).toEqual(["acceptance-linux", false, false, false, true]);
     // The Windows acceptance (lane WA) is likewise a manual run's only.
