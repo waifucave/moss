@@ -54,8 +54,9 @@ describe("the built site", () => {
       expect(c.problems).toEqual([]);
       // Every load is a path on this site.
       for (const list of Object.values(c.loads)) for (const u of list) expect(u.startsWith("/")).toBe(true);
-      // Links out go to the project's own GitHub pages only.
-      for (const u of c.outbound) expect(u.startsWith(base.repository)).toBe(true);
+      // Links out go to the project's own GitHub pages only, and to WinFsp's repository: a link to it in the user docs is a
+      // condition of WinFsp's licence (its open-source exception), which MOSS ships on Windows (the computers page).
+      for (const u of c.outbound) expect(u.startsWith(base.repository) || u === "https://github.com/winfsp/winfsp").toBe(true);
     }, 60_000);
   }
 
