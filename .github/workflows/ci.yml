@@ -2057,6 +2057,96 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # The `computers` unit's packaged form on Linux (lane MNL): a bot's whole turn through the live folder on the engine as MOSS Code's deb
+  # lays it out. The test-marked moss-core (with the bundled plugins' manifest compiled in), moss-link and plugin Bun in
+  # /opt/moss-code/resources/daemon beside /opt/moss-code/resources/plugins, root's, as the deb installs them (scripts/ci/stage-packaged-linux.ts
+  # builds them); the mount launcher beside them, root's, with the deb's AppArmor entry and bubblewrap's profile, as the deb installs it
+  # (native/mount/ci/install-as-package.sh). Two such engines on throwaway homes, paired; the rows of mount-step.ts PACKAGED_COMPUTERS_STEPS.
+  # A manual run only, as `acceptance-linux`; Ubuntu's restriction left on, as for the `computers` unit there.
+  acceptance-linux-packaged:
+    name: "acceptance-linux · computers (packaged: the test-marked engine as the deb lays it out, the launcher as the deb installs it)"
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: The private Secret Service's tools, the fence's, and the display
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            native/link -> target
+            native/mount -> target
+
+      - name: "The engine's folder as the deb lays it out: the test-marked core, the link sidecar and plugin Bun, built"
+        env:
+          # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285), as the packages job's build does.
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/ci/stage-packaged-linux.ts "$RUNNER_TEMP/packaged"
+
+      # The launcher first (it puts /opt right and makes /opt/moss-code/resources/daemon, root's), then the staged folder beside it, root's
+      # and 0755 as the deb's files are.
+      - name: The mount launcher as the deb installs it, and the staged engine in the deb's place beside it
+        run: |
+          set -e
+          bash native/mount/ci/install-as-package.sh
+          d=/opt/moss-code/resources/daemon
+          for f in "$RUNNER_TEMP"/packaged/daemon/*; do sudo install -m 0755 -o root -g root "$f" "$d/$(basename "$f")"; done
+          sudo cp -r "$RUNNER_TEMP/packaged/plugins" /opt/moss-code/resources/plugins
+          sudo chown -R root:root /opt/moss-code/resources/plugins
+          sudo chmod -R go-w /opt/moss-code/resources/plugins
+          ls -la "$d"
+          echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
+
+      # The staged core's own word before any row: its version (a test build) and its live-folder line, on a throwaway HOME and keychain
+      # file as a test-marked core wants them. Printed only; the rows are the proof.
+      - name: "The staged engine: its version and its live-folder line"
+        run: |
+          d=/opt/moss-code/resources/daemon
+          "$d/moss-core" --version 2>&1 | head -3 || true
+          t="$(mktemp -d)"
+          HOME="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core" sandbox status 2>&1 | head -20 || true
+          rm -rf "$t"
+
+      - name: "Acceptance on Linux · computers (packaged)"
+        run: xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/acceptance-linux-computers-packaged"
+        env:
+          MOSS_ACCEPTANCE_PACKAGED_DAEMON: /opt/moss-code/resources/daemon
+          MOSS_ACCEPTANCE_PACKAGED_HELPER: /opt/moss-code/resources/daemon/moss-mount
+
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() }}
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|liveFolders" "$RUNNER_TEMP/acceptance-linux-computers-packaged" 2>/dev/null | head -200 || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance-linux-computers-packaged${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/acceptance-linux-computers-packaged
+          retention-days: 7
+          if-no-files-found: warn
+
   # The acceptance run on Windows (lane WA): the same harness and the same units as `acceptance` above, from source, on windows-latest.
   # NOT a part of the lane gate or the gate, never on a pull request, a merge group or a push: a manual run only (as
   # `acceptance-linux`). The engine's secrets are a throwaway Credential Manager service (test-isolation.ts), its endpoint a named

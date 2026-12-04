@@ -139,7 +139,7 @@ describe("ci-changes", () => {
     const runners = (j: Job): string[] => [...(j["runs-on"] !== undefined && !j["runs-on"].includes("${{") ? [j["runs-on"]] : []), ...(j.strategy?.matrix?.include ?? []).map((r) => r.runner), ...(j.strategy?.matrix?.runner ?? [])];
     const on = (event: Event): string[] => Object.keys(jobs).filter((id) => id !== "gate" && can(jobs[id]!, event)).sort();
     // What only a push to an integration branch and a manual run take, besides the dispatch-only jobs.
-    const LANE_ONLY = ["acceptance", "acceptance-packaged", "lane-gate", "acceptance-linux", "acceptance-windows", "computers-windows", "win-peer-probe"];
+    const LANE_ONLY = ["acceptance", "acceptance-packaged", "lane-gate", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "win-peer-probe"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
@@ -148,8 +148,8 @@ describe("ci-changes", () => {
       expect([id, on("merge_group").includes(id), on("workflow_dispatch").includes(id), on("push").includes(id), on("pull_request").includes(id)]).toEqual([id, true, true, true, false]);
     }
     // A push to an integration branch runs what a manual run does, but for the dispatch-only jobs (the Swift kits, Cowork).
-    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-linux", "acceptance-windows", "computers-windows", "win-peer-probe"].includes(id)));
-    for (const id of LANE_ONLY.filter((x) => x !== "acceptance-linux" && x !== "acceptance-windows" && x !== "computers-windows" && x !== "win-peer-probe"))expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
+    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "win-peer-probe"].includes(id)));
+    for (const id of LANE_ONLY.filter((x) => x !== "acceptance-linux" && x !== "acceptance-linux-packaged" && x !== "acceptance-windows" && x !== "computers-windows" && x !== "win-peer-probe"))expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
     // The Linux acceptance (lane LX) is on a manual run only: not on a pull request, in the merge queue or on a push, and neither gate waits for it.
     expect(["acceptance-linux", on("pull_request").includes("acceptance-linux"), on("merge_group").includes("acceptance-linux"), on("push").includes("acceptance-linux"), on("workflow_dispatch").includes("acceptance-linux")]).toEqual(["acceptance-linux", false, false, false, true]);
     // The Windows acceptance (lane WA) is likewise a manual run's only.
@@ -278,7 +278,7 @@ describe("ci-changes", () => {
     const gated = Object.values(jobs).flatMap((j) => [...(j.if ?? "").matchAll(/needs\.changes\.outputs\.(\w+) == 'true'/g)].map((m) => m[1]!));
     expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES].sort());
     const gateNeeds = jobs.gate?.needs;
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-windows", "computers-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });

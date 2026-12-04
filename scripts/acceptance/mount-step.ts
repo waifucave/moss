@@ -25,8 +25,9 @@ export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MO
  *  out (`MOSS_ACCEPTANCE_PACKAGED_DAEMON`: the folder holding moss-core and moss-link; the mount helper (macOS) or
  *  launcher (Linux) is where that install has it, named by `MOSS_ACCEPTANCE_PACKAGED_HELPER`). It runs the rows a bot's
  *  whole turn through the live folder needs, in the unit's order: a command before pairing, the pairing, list, read and
- *  write through home/Beta, and the mount gone at the session's end. */
-export const PACKAGED_COMPUTERS_STEPS = [MOUNT_NONE_STEP, COMPUTERS_PAIR_STEP, MOUNT_FILES_STEP, MOUNT_END_STEP] as const;
+ *  write through home/Beta, `cd home/Beta/…` running on Beta, Beta offline told in one sentence and back again, and (a Mac)
+ *  the mount gone at the session's end. */
+export const PACKAGED_COMPUTERS_STEPS = [MOUNT_NONE_STEP, COMPUTERS_PAIR_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP] as const;
 
 /** The packaged form's engine folder and helper, or undefined for the unit's source form. Both or neither: the job sets
  *  them together, and one alone is a setup mistake (`problem`). */
