@@ -2130,10 +2130,12 @@ jobs:
           rm -rf "$t"
 
       - name: "Acceptance on Linux · computers (packaged)"
-        run: xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/acceptance-linux-computers-packaged"
+        # A test-marked core refuses a MOSS_HOME inside this account's home (/home/runner, where RUNNER_TEMP is): the run's homes go under
+        # /tmp (run.ts makes them under RUNNER_TEMP on Linux, else under TMPDIR); the table and logs still go to RUNNER_TEMP.
+        run: |
+          out="$RUNNER_TEMP/acceptance-linux-computers-packaged"
+          RUNNER_TEMP=/tmp TMPDIR=/tmp xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts computers "$out"
         env:
-          # A test-marked core refuses a MOSS_HOME inside this account's home (/home/runner, where RUNNER_TEMP is): the run's homes go under /tmp.
-          TMPDIR: /tmp/
           MOSS_ACCEPTANCE_PACKAGED_DAEMON: /opt/moss-code/resources/daemon
           MOSS_ACCEPTANCE_PACKAGED_HELPER: /opt/moss-code/resources/daemon/moss-mount
 
