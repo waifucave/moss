@@ -56,6 +56,9 @@ extraResources:
       - moss-plugin-bun.exe
       - moss-process-holder
       - moss-mount
+      # Windows: the mount helper and WinFsp's own installer, unmodified (sandbox setup installs it; scripts/release/winfsp-msi.ts).
+      - moss-mount.exe
+      - winfsp-2.2.26323.msi
   # The bundled plugins (the registry's `bundledDirs`, packages/core/src/registry): the repository's plugins/ as the
   # app's read-only resources/plugins, each subfolder one top-level plugin (`moss`, `alpha`). Only TRACKED files:
   # the release scripts stage `git ls-files plugins` in out/plugins first (scripts/release/bundled-plugins.ts), so
