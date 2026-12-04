@@ -28,6 +28,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
+import { MOUNT_DEADLINE } from "@waifucave/moss-protocol";
 import { openChannel } from "./channel";
 import { MountLink, type MountRequests } from "./link";
 import { isMossNfs, mountTable, volumeOf, type MountEntry } from "./macos-mounts";
@@ -78,6 +79,8 @@ export interface SpawnedHelper {
   stderr(): string;
   /** Its last stderr line so far (a running helper's own reason for ending comes last, after any notes). */
   lastLine?(): string | undefined;
+  /** Each whole stderr line from now on (the helper's "served:" counts go to the engine's log). */
+  onLine?(fn: (line: string) => void): void;
   kill(): void;
 }
 
@@ -85,10 +88,16 @@ export function spawnHelper(argv: readonly string[]): SpawnedHelper {
   const child = nodeSpawn(argv[0]!, argv.slice(1), { stdio: ["pipe", "ignore", "pipe", "pipe"], env: {}, detached: false });
   let err = "";
   let tail = "";
+  let partial = "";
+  const lineFns: ((line: string) => void)[] = [];
   (child.stderr as Readable | null)?.on("data", (b: Buffer) => {
     const text = b.toString("utf8");
     if (err.length < 4096) err += text;
     tail = (tail + text).slice(-2048);
+    if (lineFns.length === 0) return;
+    const lines = (partial + text).split("\n");
+    partial = (lines.pop() ?? "").slice(-4096);
+    for (const l of lines) for (const fn of lineFns) { try { fn(l); } catch { /* a listener's own trouble */ } }
   });
   const exit = new Promise<number | null>((r) => child.once("exit", (code) => r(code)));
   const ready = new Promise<void>((r) => { (child.stdio[3] as Readable | null)?.once("data", () => r()); });
@@ -99,6 +108,7 @@ export function spawnHelper(argv: readonly string[]): SpawnedHelper {
     exit, ready,
     giveToken: (line) => { const s = child.stdin as Writable | null; s?.end(line); },
     stderr: () => err,
+    onLine: (fn) => { lineFns.push(fn); },
     lastLine: () => tail.split("\n").map((l) => l.trim()).filter((l) => l !== "").pop(),
     kill: () => { try { child.kill("SIGKILL"); } catch { /* gone */ } },
   };
@@ -208,6 +218,8 @@ export class HelperStarter implements MountStarter {
       link: (io) => {
         link = new MountLink({
           token, expect: { os: "macos", mechanism: "nfs3" },
+          // The long wait (the mount's timeo and dead timeout are above it): a slow other computer is waited for while its link is up.
+          deadlineMs: MOUNT_DEADLINE.macEngineMs,
           facts: () => ({ mountId, computer: s.computer, writable: this.o.writable(s.computer), watch: "none" }),
           handle: this.o.requests(s.computer, s.sessions, s.point), onHello: helloed, ...io,
         });
@@ -225,6 +237,8 @@ export class HelperStarter implements MountStarter {
     }
     child.giveToken(`${token}\n`);
     const c = child;
+    // Where the mount's time goes, from the helper itself (its NFS procedures served, counts and mean times).
+    c.onLine?.((line) => { if (line.startsWith("moss-mount: served: ")) this.o.log?.(`mount: ${s.computer} ${line.slice("moss-mount: ".length).slice(0, 600)}`); });
     // The scratch folder's and `home`'s identities: what `--unmount` walks to (the point itself is the mount).
     const above = s.expect.split(",").slice(0, 2).join(",");
     /** Our entry on the point now, if the table shows exactly ours (its source names this mount's id). */

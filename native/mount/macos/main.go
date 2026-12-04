@@ -432,6 +432,7 @@ var testHook func(g *gate)
 // a check that waits while requests are in flight is busy, not broken). A stranger's connection changes neither.
 func watch(_ *gate, mntfrom string, broken chan<- string) {
 	last := time.Now()
+	said := ""
 	for range time.Tick(2 * time.Second) {
 		n, _, on := findMount(mntfrom)
 		if n != 1 {
@@ -442,6 +443,10 @@ func watch(_ *gate, mntfrom string, broken chan<- string) {
 			continue
 		}
 		last = time.Now()
+		if line := servedLine(); line != said {
+			said = line
+			fmt.Fprintf(os.Stderr, "moss-mount: served: %s\n", line)
+		}
 		answered := make(chan error, 1)
 		go func() {
 			var st syscall.Statfs_t
@@ -464,4 +469,18 @@ func watch(_ *gate, mntfrom string, broken chan<- string) {
 		}
 		return
 	}
+}
+
+// servedLine is the NFS procedures served so far, each with its count and mean time ("Write 120 x 35 ms"), for the
+// engine's log every 30 s while it changes: where a live folder's time goes, read rather than guessed.
+func servedLine() string {
+	parts := []string{}
+	for p := nfs.NFSProcedureNull; p <= nfs.NFSProcedureCommit; p++ {
+		n := nfs.Calls[p].Load()
+		if n == 0 {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s %d x %d ms", p, n, nfs.CallNanos[p].Load()/n/int64(time.Millisecond)))
+	}
+	return strings.Join(parts, ", ")
 }
