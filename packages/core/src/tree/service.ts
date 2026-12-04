@@ -30,6 +30,7 @@ import { fencedReadOnlyCommand } from "../approvals/bot-check";
 import { pathKey } from "../fence/fold";
 import type { PeerFolderDecision, PeerPassBy } from "../fence/peer-floor";
 import { checkActFence, type ActFence } from "./fencing";
+import { mountTrace, mountTraceOn } from "../mount/trace";
 
 const M = COMPUTERS_METHODS;
 const Via = { session: SessionId.optional(), level: Level.optional(), answer: SignedCardAnswer.optional(), fence: FencingToken.optional(), grant: z.string().min(1).max(64).optional() };
@@ -189,9 +190,23 @@ export class TreeService {
           ...(p.grant === undefined || method === "tree.ungrant" ? {} : { grant: p.grant }),
         };
         const delay = opts.answerDelay?.() ?? 0;
+        const t0 = Date.now();
         if (delay > 0) await new Promise((r) => setTimeout(r, delay));
-        if (BULK_METHODS.has(method)) return this.#bulk.run(from, async () => fn(parsed.data as never, call, from));
-        return fn(parsed.data as never, call, from);
+        if (!mountTraceOn) {
+          if (BULK_METHODS.has(method)) return this.#bulk.run(from, async () => fn(parsed.data as never, call, from));
+          return fn(parsed.data as never, call, from);
+        }
+        let slotAt = Date.now();
+        try {
+          const r = BULK_METHODS.has(method)
+            ? await this.#bulk.run(from, async () => { slotAt = Date.now(); return fn(parsed.data as never, call, from); })
+            : await fn(parsed.data as never, call, from);
+          mountTrace(`holder ${method}: delay ${delay} ms, slot after ${slotAt - t0} ms, answered after ${Date.now() - t0} ms`);
+          return r;
+        } catch (e) {
+          mountTrace(`holder ${method}: delay ${delay} ms, slot after ${slotAt - t0} ms, refused after ${Date.now() - t0} ms: ${e instanceof ContractError ? e.code : "error"}`);
+          throw e;
+        }
       }));
     };
     const h = opts.holder;

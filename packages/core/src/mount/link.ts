@@ -19,6 +19,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { encodeLine, LineDecoder, MOUNT_CACHE, MOUNT_DEADLINE, MOUNT_INFLIGHT, MOUNT_IO_MAX, MOUNT_METHODS, MOUNT_NOTIFICATIONS, MOUNT_PROTOCOL, mountErrnoOf, type MountErrno, type MountMethod } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import { mountTrace, mountTraceOn } from "./trace";
 
 /** A refusal in the contract's shape, thrown by a request's handler. */
 export class MountError extends Error {
@@ -143,6 +144,8 @@ export class MountLink {
     if (this.#inflight.size >= MOUNT_INFLIGHT) return this.#refuse(id, "EAGAIN", `${method}: more than ${MOUNT_INFLIGHT} requests in flight`);
     const abort = new AbortController();
     this.#inflight.add(abort);
+    const t0 = Date.now();
+    if (mountTraceOn) mountTrace(`engine got #${id} ${method} (in flight ${this.#inflight.size})`);
     let done = false;
     const timer = setTimeout(() => {
       if (done) return;
@@ -150,6 +153,7 @@ export class MountLink {
       // Abandoned, not cancelled: the call may still complete on the holder; its result is dropped.
       abort.abort();
       this.#inflight.delete(abort);
+      if (mountTraceOn) mountTrace(`engine #${id} ${method} ETIMEDOUT after ${Date.now() - t0} ms`);
       this.#refuse(id, "ETIMEDOUT", `${method}: no answer within ${this.#o.deadlineMs ?? MOUNT_DEADLINE.engineMs} ms`);
     }, this.#o.deadlineMs ?? MOUNT_DEADLINE.engineMs);
     void (async () => {
@@ -161,6 +165,7 @@ export class MountLink {
       done = true;
       clearTimeout(timer);
       this.#inflight.delete(abort);
+      if (mountTraceOn) mountTrace(`engine #${id} ${method} answered after ${Date.now() - t0} ms: ${ok ? "ok" : out instanceof MountError ? out.errno : out instanceof ContractError ? out.code : "EIO"}`);
       if (ok) return this.#reply(id, out);
       if (out instanceof MountError) return this.#refuse(id, out.errno, out.message);
       if (out instanceof ContractError) return this.#refuse(id, mountErrnoOf(out.code, out.detail as { errno?: unknown } | undefined), out.message);

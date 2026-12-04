@@ -44,6 +44,14 @@ pub struct Link {
     inflight: Mutex<usize>,
     inflight_free: Condvar,
     inflight_max: usize,
+    /// `--trace` (the acceptance's measurement): one line per request on stderr, its times and its outcome; never a path
+    /// or a payload.
+    pub trace: AtomicBool,
+}
+
+/// Milliseconds since the epoch, for trace lines set beside the engines' own.
+pub fn epoch_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 pub fn errno_of(name: &str) -> i32 {
@@ -136,6 +144,7 @@ impl Link {
             inflight: Mutex::new(0),
             inflight_free: Condvar::new(),
             inflight_max: inflight_max.clamp(1, 256),
+            trace: AtomicBool::new(false),
         });
         let l = link.clone();
         std::thread::Builder::new()
@@ -213,10 +222,14 @@ impl Link {
             return Err(libc::EIO);
         }
         let until = Instant::now() + self.deadline;
+        let asked = epoch_ms();
         let now_ms = self.started.elapsed().as_millis() as u64;
         if self.stuck.load(Ordering::SeqCst) {
             let last = self.last_try_ms.load(Ordering::SeqCst);
             if now_ms.saturating_sub(last) < 1000 || self.last_try_ms.compare_exchange(last, now_ms, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+                if self.trace.load(Ordering::Relaxed) {
+                    eprintln!("moss-mount trace: {method} asked {asked} failed at once (stuck)");
+                }
                 return Err(libc::EIO);
             }
         }
@@ -225,20 +238,36 @@ impl Link {
             while *n >= self.inflight_max {
                 let left = until.saturating_duration_since(Instant::now());
                 if left.is_zero() {
+                    if self.trace.load(Ordering::Relaxed) {
+                        eprintln!("moss-mount trace: {method} asked {asked} no free slot of {} within the deadline", self.inflight_max);
+                    }
                     return Err(libc::EIO);
                 }
                 n = self.inflight_free.wait_timeout(n, left).unwrap().0;
             }
             *n += 1;
         }
-        let r = self.send_and_wait(method, params, until, now_ms);
+        let r = self.send_and_wait(method, params, until, now_ms, asked);
         *self.inflight.lock().unwrap() -= 1;
         self.inflight_free.notify_one();
         r
     }
 
-    fn send_and_wait(&self, method: &str, params: J, until: Instant, now_ms: u64) -> Answer {
+    fn send_and_wait(&self, method: &str, params: J, until: Instant, now_ms: u64, asked: u64) -> Answer {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let r = self.send_and_wait_id(id, method, params, until, now_ms);
+        if self.trace.load(Ordering::Relaxed) {
+            let end = epoch_ms();
+            let how = match &r {
+                Ok(_) => "ok".to_string(),
+                Err(e) => format!("errno {e}"),
+            };
+            eprintln!("moss-mount trace: #{id} {method} asked {asked} answered after {} ms: {how}", end.saturating_sub(asked));
+        }
+        r
+    }
+
+    fn send_and_wait_id(&self, id: u64, method: &str, params: J, until: Instant, now_ms: u64) -> Answer {
         let (tx, rx) = mpsc::channel();
         self.pending.lock().unwrap().insert(id, tx);
         let line = line_of(id, method, params);

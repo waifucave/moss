@@ -4233,7 +4233,7 @@ async function computersRun(): Promise<void> {
       s.once("error", reject);
       s.bind(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
     });
-    const alphaEnv = { ...linkEnv, ...linkOf("Alpha", String(await freePort())) };
+    const alphaEnv = { ...linkEnv, MOSS_TEST_MOUNT_TRACE: "1", ...linkOf("Alpha", String(await freePort())) };
     const betaPort = String(await freePort());
     /** Alpha's engine on the run's home: the source wrapper, or the staged core. */
     const startAlpha = () => startDaemonProc(alphaEnv, false, core);
@@ -4265,7 +4265,7 @@ async function computersRun(): Promise<void> {
     const startBeta = async () => {
       betaStarts++;
       const name = betaStarts === 1 ? "daemon-beta" : `daemon-beta-${betaStarts}`;
-      const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_KEYCHAIN_SERVICE: `${service}.beta`, ...linkOf("Beta", betaPort), MOSS_TEST_TREE_SLOW_FILE: betaSlowFile };
+      const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_KEYCHAIN_SERVICE: `${service}.beta`, ...linkOf("Beta", betaPort), MOSS_TEST_TREE_SLOW_FILE: betaSlowFile, MOSS_TEST_MOUNT_TRACE: "1" };
       let b: { proc: ChildProcess; log: string };
       // The packaged engines keep their device key in the keychain file under the release's own service (a compiled core
       // takes no service from the environment): Beta gets a throwaway keychain file of its own, or it would be Alpha.

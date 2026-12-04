@@ -15,6 +15,7 @@
 import { randomBytes } from "node:crypto";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { MountError, MountLink, type MountLinkOptions, type MountRequests } from "./link";
+import { mountTrace, mountTraceOn } from "./trace";
 
 /** Why a link closed when the launcher's end simply closed: a command's normal end, or a launcher that died. */
 export const LAUNCHER_LINK_CLOSED = "the launcher's link closed";
@@ -152,7 +153,10 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
     while (out.length > 0) {
       const head = out[0]!;
       const n = sock.write(head);
-      if (n < head.length) { out[0] = head.subarray(Math.max(0, n)); break; }
+      if (n < head.length) {
+        if (mountTraceOn) mountTrace(`form-a wrote ${Math.max(0, n)} of ${head.length} bytes; ${out.length} message(s) wait for the socket`);
+        out[0] = head.subarray(Math.max(0, n)); break;
+      }
       out.shift();
     }
     sock.flush();
@@ -162,7 +166,7 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
     facts: () => ({ mountId, computer: o.computer, writable: o.writable(), watch: "none" }),
     ...(o.cache === undefined ? {} : { cache: o.cache }),
     handle,
-    send: (b) => { out.push(b); if (out.length === 1) flush(); },
+    send: (b) => { out.push(b); if (out.length === 1) flush(); else if (mountTraceOn) mountTrace(`form-a queued ${b.length} bytes behind ${out.length - 1} unsent`); },
     close: () => { sock?.end(); },
   });
   try {
@@ -183,7 +187,7 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
   });
   return {
     mountId, computer: o.computer, point: o.point, mounted, closed: link.closed,
-    stage: { argv: [o.mossMount, "--link-fd", "{fd:0}", "--token-fd", "{fd:1}", "--ready-fd", "{ready}", "--mount", o.point, "--expect", o.expect], fds: [theirs, tokenFd], ready: true },
+    stage: { argv: [o.mossMount, "--link-fd", "{fd:0}", "--token-fd", "{fd:1}", "--ready-fd", "{ready}", "--mount", o.point, "--expect", o.expect, ...(mountTraceOn ? ["--trace"] : [])], fds: [theirs, tokenFd], ready: true },
     failure: () => failure,
     end: (reason) => link.end(reason),
     invalidate: () => link.notify("mount.invalidate", { paths: [], all: true }),

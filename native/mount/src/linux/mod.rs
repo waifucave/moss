@@ -65,13 +65,14 @@ struct Args {
     mount: String,
     threads: usize,
     debug: bool,
+    trace: bool,
     command: Vec<String>,
     /// The command's program, checked (bwrap.rs) before the namespace and open with `O_PATH`: what is exec'd.
     program: OwnedFd,
 }
 
 fn usage() -> String {
-    "usage: moss-mount (--socket <path> | --link-fd N) [--token-fd N] [--ready-fd N] [--expect D:I,D:I,D:I] --mount <dir> [--threads N] [--debug] -- <bubblewrap: a line of --bwrap-paths> <args…>  (the token on stdin unless --token-fd); moss-mount --bwrap-paths".into()
+    "usage: moss-mount (--socket <path> | --link-fd N) [--token-fd N] [--ready-fd N] [--expect D:I,D:I,D:I] --mount <dir> [--threads N] [--debug] [--trace] -- <bubblewrap: a line of --bwrap-paths> <args…>  (the token on stdin unless --token-fd); moss-mount --bwrap-paths".into()
 }
 
 fn fd_arg(v: Option<String>) -> Result<i32, String> {
@@ -80,7 +81,7 @@ fn fd_arg(v: Option<String>) -> Result<i32, String> {
 
 fn args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
-    let (mut socket, mut link_fd, mut token_fd, mut ready_fd, mut mount, mut threads, mut debug) = (None, None, None, None, None, 16usize, false);
+    let (mut socket, mut link_fd, mut token_fd, mut ready_fd, mut mount, mut threads, mut debug, mut trace) = (None, None, None, None, None, 16usize, false, false);
     let mut expect: Option<Vec<(u64, u64)>> = None;
     let mut command = Vec::new();
     while let Some(x) = a.next() {
@@ -93,6 +94,7 @@ fn args() -> Result<Args, String> {
             "--mount" => mount = a.next(),
             "--threads" => threads = a.next().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).ok_or_else(usage)?,
             "--debug" => debug = true,
+            "--trace" => trace = true,
             // The one place the accepted list is published (the engine compares the runtime's bubblewrap with it).
             "--bwrap-paths" => std::process::exit(bwrap::print_paths()),
             "--" => {
@@ -114,7 +116,7 @@ fn args() -> Result<Args, String> {
     // Before the launcher's own namespace: inside it root isn't mapped, so root's files would show as the overflow user's.
     // (When the launcher starts already inside one, the session's network namespace, `bwrap::is_roots` says so.)
     let program = bwrap::checked(command.first().map(|p| p.as_str()).unwrap_or(""))?;
-    Ok(Args { to, token_fd, ready_fd, expect, mount, threads, debug, command, program })
+    Ok(Args { to, token_fd, ready_fd, expect, mount, threads, debug, trace, command, program })
 }
 
 fn os_err(what: &str) -> String {
@@ -416,6 +418,7 @@ fn run() -> Result<i32, String> {
     let fuse = fuse_mount(&target, &source, uid, gid, !writable)?;
 
     let link = link::Link::start(stream, deadline, inflight);
+    link.trace.store(a.trace, Ordering::SeqCst);
     let mirror = nodes::Mirror::new(short, long, watch_all);
     let server = fuse::Server::new(fuse.as_raw_fd(), link.clone(), mirror, uid, gid, io_max, writable, a.debug);
     let s2 = server.clone();
