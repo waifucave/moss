@@ -260,7 +260,11 @@ export class HelperStarter implements MountStarter {
     if (timer !== undefined) clearTimeout(timer);
     if (outcome === "late") return failed("the mount helper didn't mount in time");
     if (typeof outcome === "object" && "exited" in outcome) return failed(firstLine(c.stderr()) ?? `the mount helper exited (${outcome.exited ?? "signal"})`);
-    if (typeof outcome === "object" && "lost" in outcome) return failed(`the mount helper's link ended: ${outcome.lost}`);
+    if (typeof outcome === "object" && "lost" in outcome) {
+      // A helper that gives up closes its link as it exits: its own reason (stderr's first line) when it says one soon.
+      await Promise.race([c.exit, new Promise((r) => setTimeout(r, 1_000))]);
+      return failed(firstLine(c.stderr()) ?? `the mount helper's link ended: ${outcome.lost}`);
+    }
     // The one connection is taken; the socket is gone already. Nothing else listens.
     channel.close();
     // Recorded now, as it mounted: the fsid and source the forced unmount names (`verify` reads the same table).

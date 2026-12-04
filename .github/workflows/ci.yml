@@ -283,7 +283,7 @@ jobs:
       # The live folders on a Mac, laid out as the release lays them out (lane MNM): the built moss-core and the mount helper
       # (native/mount/macos, built as scripts/release/build.ts builds it) in one `daemon/` folder, each signed ad hoc with the
       # release's identifier and options (scripts/release/lib.ts RESOURCE_BINARIES; not the Developer ID, no notarization).
-      # `moss-core sandbox status` on a throwaway home must say this Mac can mount, by the helper beside it; without the
+      # `moss-core sandbox status` (HOME the runner account's own, which a Mac's engine insists on; MOSS_HOME a throwaway one) must say this Mac can mount, by the helper beside it; without the
       # helper beside it, that there is none. No engine starts and nothing is mounted.
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         if: ${{ !cancelled() && env.DAEMON == 'true' && runner.os == 'macOS' && steps.daemon-build.outcome == 'success' }}
@@ -304,13 +304,13 @@ jobs:
           codesign --force --sign - --options runtime,restrict --identifier com.waifucave.moss.core --entitlements scripts/moss-core.entitlements "$d/moss-core"
           codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$d/moss-mount"
           bash scripts/mount-helper-signature.sh "$d/moss-mount"
-          h="$(mktemp -d)"
-          out="$(HOME="$h" MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status)"
+          h="$(mktemp -d "$HOME/mnm-layout.XXXXXX")"
+          out="$(MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status 2>&1)" || { echo "[mnm] sandbox status failed: $out"; exit 1; }
           echo "[mnm] with the helper: $out"
           printf '%s\n' "$out" | grep -qxF "sandbox: liveFolders: available"
           printf '%s\n' "$out" | grep -qxF "sandbox: mountHelper: $d/moss-mount"
           rm "$d/moss-mount"
-          out="$(HOME="$h" MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status)"
+          out="$(MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status 2>&1)" || { echo "[mnm] sandbox status failed: $out"; exit 1; }
           echo "[mnm] without the helper: $out"
           printf '%s\n' "$out" | grep -qxF "sandbox: liveFolders: unavailable: no mount helper for macOS yet"
           rm -rf "$RUNNER_TEMP/release-layout" "$h"
@@ -1848,8 +1848,8 @@ jobs:
           echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
           # A mount's socket lives under the MOSS home (<home>/run/mounts/<id>.sock) and a socket's path has at most 103
           # bytes: a person's ~/.moss is far inside that, the runner's default temp folder (/private/var/folders/…/T/) with
-          # the run's homes under it is not, and the engine then says the home is too deep. The unit's homes go under /tmp.
-          echo "TMPDIR=/tmp/" >> "$GITHUB_ENV"
+          # the run's homes under it is not, and the engine then says the home is too deep. The unit's homes go under /private/tmp (its real path: /tmp is a link, and a live folder's point and the mount table name the real one).
+          echo "TMPDIR=/private/tmp/" >> "$GITHUB_ENV"
 
       - name: Acceptance · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
@@ -1859,7 +1859,7 @@ jobs:
       # The engines' own word on the live folders (lane MNM), printed in the job's log: each mount live, unavailable (why) or none here.
       - name: The engines' live-folder lines
         if: ${{ !cancelled() && matrix.unit == 'computers' }}
-        run: grep -rh "\[mounts\]" "$RUNNER_TEMP/acceptance-${{ matrix.unit }}" 2>/dev/null | head -200 || true
+        run: grep -rhE "\[mounts\]|moss-mount" "$RUNNER_TEMP/acceptance-${{ matrix.unit }}" 2>/dev/null | head -200 || true
 
       - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         if: ${{ !cancelled() && steps.electron.outputs.cache-hit != 'true' }}
