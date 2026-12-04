@@ -18,6 +18,18 @@ export const NOT_ON_LINUX_ROWS: readonly { prefix: string; reason: string }[] = 
   { prefix: "the background host (lane HS)", reason: "a restarted engine adopts a running host by the host's OS lock, which only macOS has (Linux's host holds none; its service manager's start of a running unit does nothing); the rest of the row ran, with the host's pid taken from the harness's own record of the process it started" },
 ];
 
+/** The other way round: a row that proves a Linux behaviour by design and cannot mean the same on a Mac. Its detail starts with
+ *  this marker, a reason and what was still checked; the unit's verdict lists it as "not on macOS", never as a pass. */
+export const NOT_ON_MAC = "NOT ON MACOS";
+
+/** The rows (by the start of their names) that may say it, with the reason the table prints. */
+export const NOT_ON_MAC_ROWS: readonly { prefix: string; reason: string }[] = [
+  { prefix: "live folders: with the session's local ports (the default)", reason: "a session's local ports are Linux's (its commands share one private network); on a Mac a bot's command can't listen on loopback in the sandbox, so there is no server for a later command to reach" },
+];
+
+/** A row's detail on a Mac for what is Linux-only: the marker, the reason, and what was still checked here. */
+export const notOnMac = (reason: string, checkedHere = ""): string => `${NOT_ON_MAC}: ${reason}${checkedHere === "" ? "" : `; checked here: ${checkedHere}`}`;
+
 /** Whether this run is on Linux. */
 export const onLinux = (): boolean => process.platform === "linux";
 /** Whether this run is on an OS with no plugin fence or window glass: Linux, and Windows (plugin code runs as the user there too, spec §5.2 item 58). Its rows say "NOT ON WINDOWS" there
