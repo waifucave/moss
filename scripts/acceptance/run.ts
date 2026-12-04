@@ -807,9 +807,16 @@ async function cleanup(): Promise<ReapResult | undefined> {
       writeState(keepState, { v: 1, made: appBundle ?? (spawnSync("git", ["rev-parse", "--short=9", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout ?? "").trim(), target, service, key: dummyKey, ...keptFacts, answerKeyKept: existsSync(answerKeyFile) });
     } catch (err) { console.error(`acceptance: the state file couldn't be written: ${err instanceof Error ? err.message : String(err)}`); }
   }
-  rmSync(root, { recursive: true, force: true });
+  try { rmSync(root, { recursive: true, force: true }); }
+  catch (err) {
+    // A folder still in use (something mounted under it) is the run's failure, said with what holds it; the table still prints.
+    const under = process.platform === "win32" ? [] : (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => l.includes(root));
+    rootLeft = `the run's folder ${root} couldn't be removed (${(err as { code?: string }).code ?? String(err).slice(0, 80)}); mounted under it: ${under.join(" | ") || "nothing"}`;
+  }
   return reaped;
 }
+/** Why the run's folder was left behind at its end, or undefined. */
+let rootLeft: string | undefined;
 /** The reaper's verdict: a process the run started outlived what the run ended (named), or survived even SIGKILL. */
 function leftoverProblem(r: ReapResult | undefined): string | undefined {
   if (r === undefined || r.leftovers.length === 0) return undefined;
@@ -8096,6 +8103,7 @@ try {
     const problem = leftoverProblem(await cleanup());
     if (problem !== undefined) { console.error(`acceptance: FAIL: ${problem}`); code = code === 0 ? 1 : code; }
     else console.error("acceptance: processes the run started left running after it: 0");
+    if (rootLeft !== undefined) { console.error(`acceptance: FAIL: ${rootLeft}`); code = code === 0 ? 1 : code; }
   }
   const after = listKeychains();
   if (keychainsBefore !== "" && after !== keychainsBefore) {
