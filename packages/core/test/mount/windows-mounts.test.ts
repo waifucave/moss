@@ -3,7 +3,7 @@
 // on mount.callersApplied; the lease is let go after its last holder; a helper that exits fails the start with its
 // sentence; WinFsp absent is a sentence naming what to install; no job, no helper.
 import { describe, expect, test } from "bun:test";
-import { MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
+import { MOUNT_DEADLINE, MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
 import { LiveMounts } from "../../src/fence/live-mounts";
 import { liveFolderInput, liveFolderTreeTools } from "../../src/mount/live-folder-input";
 import { LeaseLate, leaseLateLine, WINFSP_MISSING, WindowsStarter, windowsLeaser, windowsMountPiece, windowsMountTreePath, winfspInstallDirOf, winfspInstalled, type HelperJob, type WinHelper } from "../../src/mount/windows-mounts";
@@ -83,6 +83,15 @@ describe("the Windows starter", () => {
     expect(f.sent.map((x) => x.method)).toContain("mount.end");
     expect(j.closed).toBe(true);
     expect(s.mounts().length).toBe(0);
+  });
+
+  test("a Windows link's hello says the long deadline, 55000 ms a request", async () => {
+    const f = fake(), j = { closed: false };
+    const m = await starter(f, j).start({ computer: "Studio", point: POINT, expect: "1:2,1:3", sessions: ["b_luna"] });
+    const hello = f.sent.find((x) => x["id"] === 0 && x["result"] !== undefined)!.result as { deadlineMs: number };
+    expect(hello.deadlineMs).toBe(55_000);
+    expect(MOUNT_DEADLINE.windowsEngineMs).toBe(55_000);
+    await m.end("done");
   });
 
   test("a lease sends the account and settles once applied; let go after its last holder", async () => {

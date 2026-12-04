@@ -15,7 +15,7 @@ import { spawn as nodeSpawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, win32 } from "node:path";
-import type { Caller, Os } from "@waifucave/moss-protocol";
+import { MOUNT_DEADLINE, type Caller, type Os } from "@waifucave/moss-protocol";
 import type { LiveMounts } from "../fence/live-mounts";
 import { AgentJob } from "../platform/win-job";
 import { MountError, MountLink, type MountRequests } from "./link";
@@ -220,7 +220,7 @@ export class WindowsStarter implements MountStarter {
     let helloed!: () => void;
     const hello = new Promise<void>((r) => { helloed = r; });
     const link = new MountLink({
-      token, expect: { os: "windows", mechanism: "winfsp" },
+      token, expect: { os: "windows", mechanism: "winfsp" }, deadlineMs: MOUNT_DEADLINE.windowsEngineMs,
       facts: () => ({ mountId, computer: s.computer, writable: this.o.writable(s.computer), watch: "none" }),
       handle, onHello: helloed,
       send: (b) => c.write(b),

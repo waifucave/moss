@@ -227,6 +227,9 @@ export const MOUNT_PROTOCOL = { major: 1, minor: 3 } as const;
 export const MOUNT_DEADLINE = {
   /** The engine answers every request within this (or answers `ETIMEDOUT`). */
   engineMs: 1500,
+  /** A Windows mount (WinFsp) waits longer for the other computer: its hello carries this and the helper waits it plus
+   *  500 ms, with WinFsp's own limit on a request set above that; a lost link still fails a request at once. */
+  windowsEngineMs: 55_000,
   /** The helper answers the kernel within this (`EIO` when the engine hasn't). */
   helperMs: 2000,
   /** macOS NFS: the mount's `timeo` at least this (60 s per try, the kernel's most), above the Mac's long wait plus 500 ms. */
