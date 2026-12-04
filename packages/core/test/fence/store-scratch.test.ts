@@ -1,13 +1,17 @@
 // A session without a bot keeps its work in `scratch/_/<id>` (MOSS Code's sockets and working files), and only that session writes it:
 // `scratch/_` is no write root of any bot's commands and the fence refuses a bot's write there, while every BOT's scratch folder stays
 // writable to bots and every read is as it was. The drawn settings, the fence's check and the file tools all follow one rule.
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { setEntryRecords } from "../../src/mount/entry-records";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { rootCovered, botSandboxSettings } from "../../src/fence/sandbox-settings";
+
+// A daemon an earlier test file started in this process may still have its scratch records set: these rows draw as an engine without them.
+beforeEach(() => setEntryRecords(undefined));
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
