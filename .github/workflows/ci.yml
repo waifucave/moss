@@ -2309,6 +2309,11 @@ jobs:
         env:
           MOSS_ACCEPTANCE_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link.exe
 
+      # The engines' own word on the live folders, printed in the job's log as the Mac and Linux jobs print it.
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() }}
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|liveFolders" "$RUNNER_TEMP/computers-windows" 2>/dev/null | head -200 || true
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:

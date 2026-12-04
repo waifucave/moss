@@ -4227,7 +4227,27 @@ async function computersRun(): Promise<void> {
   const opened: MossClient[] = [];
   let beta: { proc: ChildProcess; log: string } | undefined;
   const done = new Set<string>();
-  const put = (name: string, status: Status, detail: string) => { done.add(name); record(row(name), status, detail); };
+  // A row that doesn't pass prints each engine's own lines (stamped with their times) written since the row before it
+  // ended, and whether that engine is still running: the job's log then says what the engines did during the row.
+  let engines: () => readonly (readonly [string, { proc: ChildProcess; log: string } | undefined])[] = () => [];
+  const logFrom = new Map<string, number>();
+  const engineLinesOfRow = (name: string, failed: boolean) => {
+    for (const [who, e] of engines()) {
+      if (e === undefined) continue;
+      const text = readLog(e.log);
+      if (failed) {
+        const state = alive(e.proc) ? "running" : `exited (code ${e.proc.exitCode ?? "none"}, signal ${e.proc.signalCode ?? "none"})`;
+        const lines = text.slice(logFrom.get(e.log) ?? 0).trim().split("\n").filter((l) => l !== "");
+        console.error(`acceptance: ${name} did not pass; ${who}'s engine is ${state}, its lines during the row (${lines.length}, the last 80):\n${lines.slice(-80).join("\n")}`);
+      }
+      logFrom.set(e.log, text.length);
+    }
+  };
+  const put = (name: string, status: Status, detail: string) => {
+    done.add(name);
+    record(row(name), status, detail);
+    try { engineLinesOfRow(`row ${row(name)} (${name})`, status !== "PASS"); } catch { /* the engines aren't started yet */ }
+  };
   // No app runs in this unit: its cards are answered over RPC as the app's sealed frame answers them (`approve`).
   const wasAppless = appless;
   appless = true;
@@ -4250,6 +4270,7 @@ async function computersRun(): Promise<void> {
     /** Alpha's engine on the run's home: the source wrapper, or the staged core. */
     const startAlpha = () => startDaemonProc(alphaEnv, false, core);
     let alpha = await startAlpha();
+    engines = () => [["Alpha", alpha], ["Beta", beta]] as const;
     // An engine that stops answering (lane MNM: four 45 s timeouts in a row around the live folder's file tools): the
     // first requests still unanswered after 10 s each take one look at the run's own engines, Alpha's and Beta's, by the
     // pids the run holds (macOS: `sample`, stacks only), and their logs' last lines, into the job's log.
