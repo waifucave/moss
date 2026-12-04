@@ -23,11 +23,15 @@
 //     command; a glob is expanded over what exists, one walk per folder with its own budget, and past it the folders
 //     not read are denied whole (`existingDeniesOf`); a deny wins over every allow (an explicit deny ACE comes first).
 //     A fenced path that doesn't exist yet can only be made inside a write root; rule 7 puts it away after the run.
-//  5. Network: a pool principal's WFP filters (installed by setup, loopback closed) refuse every connection but the
-//     loopback proxy range 60080–60089, as `srt-win install` sets them; no `--allow-loopback` is ever passed. A
-//     command the person approved to leave the sandbox runs as the escape account instead (`FencedRun.network`,
-//     `escapeMember`), whose filter blocks only the cloud metadata address (srt-win patch 0003); no other command
-//     ever runs as it.
+//  5. Network: a pool principal's WFP filters (installed by setup with `--allow-loopback`) refuse every connection but loopback
+//     (127.0.0.0/8 and ::1: one PERMIT over the BLOCK, so a command reaches a program on this computer and nothing else)
+//     and the loopback proxy range 60080–60089 srt-win keeps. Windows' filter engine can't tell one sandbox account's connection from
+//     another's at a listener on loopback (the accepting side has no connecting user, only the listening one), so a program of one
+//     account is reachable from another account's commands, from the person's programs and from every other program on this computer.
+//     A marker without `ports` is from a setup before the local ports: its filters are closed, commands launch without
+//     `--allow-loopback`, and the engine says at start that `sandbox setup --force` brings them (`windowsPortsNotice`). A command the person approved to leave the sandbox runs as the
+//     escape account instead (`FencedRun.network`, `escapeMember`), whose filter blocks only the cloud metadata address
+//     (srt-win patch 0003); no other command ever runs as it.
 //  6. Environment: built here, whole. The broker gets a fixed system environment; the child gets a home folder of its
 //     own, made for the command inside its temp folder and removed after it, as HOME/USERPROFILE/APPDATA (never the
 //     user's: the controller's ruling 2, and the M1 floor's "HOME and TEMP in the session's own temp"), its run's temp
@@ -456,8 +460,10 @@ export const WIN_ARGV_LIMIT = 30_000;
 export function winExecArgv(o: {
   launcher: string; user: string; plan: WinPlan; denyRead: readonly string[]; denyWrite: readonly string[];
   env: Readonly<Record<string, string>>; shell: readonly string[]; heldBy: number;
+  /** A pool account's session says its loopback mode (its filters carry the loopback PERMIT); the escape account's does not. */
+  allowLoopback?: boolean;
 }): { argv: string[] } | { refused: string } {
-  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy })];
+  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy, allowLoopback: o.allowLoopback === true })];
   // `--deny-read-except` sits with the other options, before `--`.
   const dash = base.indexOf("--");
   const except = o.plan.denyReadExcept.flatMap((p) => ["--deny-read-except", p]);
@@ -2228,7 +2234,7 @@ export function winFencedSpawner(o: {
           const healSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
           const healHere = (paths: readonly string[], cause: "refusal" | "journal"): Promise<string | null> => healSid === null ? Promise.resolve("its SID isn't recorded") : healAccount(lease.proof, healSid, paths, async () => {
             const noop = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: { ...grantPlan, denyRead: [], denyWrite: [] }, denyRead: [], denyWrite: [], env,
-              shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid });
+              shell: [win32.join(deps.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"], heldBy: process.pid, allowLoopback: r.network !== true && got.marker.ports === true });
             if ("refused" in noop) return noop.refused;
             const v = await runCommand({ command: "exit 0", cwd: temp, env: minimalChildEnv(), timeoutMs: 60_000, who: r.who }, { shell: "none", argv: noop.argv });
             return v.kind === "exited" && v.code === 0 ? null : v.kind === "exited" ? `it still can't start a command in ${temp} (exit ${v.code})` : `a launch as it ${v.kind === "refused" ? "was refused" : "didn't end"}`;
@@ -2252,7 +2258,7 @@ export function winFencedSpawner(o: {
             if (why !== null) return leaveOut(why);
             clearJournal(lease.principal);
           }
-          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid });
+          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid, allowLoopback: r.network !== true && got.marker.ports === true });
           if ("refused" in built) return refuse(built.refused);
           // The stamps are this process's, not the launcher's (`acl stamp --holder-pid`): the launcher takes the denies it stamped per exec
           // off when it ends, and a process the command left outside its job (a COM server, anything that outlived it) holds the command's

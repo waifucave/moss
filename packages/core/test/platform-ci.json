@@ -49,6 +49,7 @@
     "test/fence/win-sddl-alias.test.ts": "Windows' own SID for an SDDL short name (ConvertStringSidToSidW): its Windows case runs in windows-fence.yml | Core · the Windows fence's unit tests",
     "test/fence/win-bots-read-rules.e2e.test.ts": "the person's Read deny rules in the Windows shells of bots, their children, a routine and another computer on a real Windows account (srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-read-rules.e2e.test.ts": "the person's Read deny rules in a coding session's Bash on a real Windows account (srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
+    "test/fence/win-loopback.e2e.test.ts": "a pool account's loopback and nothing else on a real account (srt-win --allow-loopback): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-path.e2e.test.ts":"facts on a fenced command's PATH on Windows (real pool principals through srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-peer-folder-probe.e2e.test.ts": "the Windows peer folder's probe (NTFS file identity, links, a pool account's writes, the quarantine): Windows only, with MOSS_WIN_PEER_PROBE=1, which the win-peer-probe job sets after sandbox setup",
     "test/ipc/session-set-model-review.test.ts": "one live model-convergence case runs only with its env, on every OS",

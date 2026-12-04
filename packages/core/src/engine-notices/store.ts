@@ -46,7 +46,7 @@ export interface EngineNoticeStoreOptions {
 
 /** Kinds that say a condition which holds until it ends (two relays are on), not an event that happened: the cap never
  *  evicts one for the sake of per-event notices. */
-export const STANDING_KINDS: ReadonlySet<string> = new Set(["two-relays"]);
+export const STANDING_KINDS: ReadonlySet<string> = new Set(["two-relays", "windows-local-ports"]);
 
 const KIND = /^[a-z][a-z0-9._-]*$/;
 // Control, zero-width and bidirectional marks become a space: they draw nothing and could pad or reorder words.

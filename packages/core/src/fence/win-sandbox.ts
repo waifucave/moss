@@ -149,11 +149,13 @@ export const SANDBOX_EXIT = { OK: 0, FAILED: 1, NOT_ELEVATED: 2, HASH_MISMATCH: 
 
 /** `srt-win install`: one elevated step provisioning the principal and its WFP filters (the launcher
  *  self-elevates via UAC; idempotent — re-running rotates the password and refreshes the filters).
- *  Loopback stays closed (the default): Bash gets no network, as on macOS and Linux.
+ *  A pool account's network is its filter's: every connection is blocked except the loopback (`allowLoopback`: srt-win's own
+ *  `--allow-loopback`, one PERMIT of 127.0.0.0/8 and ::1 over the BLOCK, so a command may reach a program on this computer
+ *  and nothing else). The escape account is installed `networkOpen` (its filter blocks the metadata addresses alone).
  *  The principal is required: the bare prefix is not an account. `ownerSid` is recorded on the
  *  install (`--owner-sid`) and gates later use to that owner (admins/SYSTEM excepted). */
-export function setupArgs(launcher: string, sublayer: string, principal: string, ownerSid: string, o: { networkOpen?: boolean } = {}): readonly string[] {
-  return [launcher, "install", "--sandbox-user", principal, "--sublayer-guid", sublayer, "--owner-sid", ownerSid, ...(o.networkOpen === true ? ["--network-open"] : [])];
+export function setupArgs(launcher: string, sublayer: string, principal: string, ownerSid: string, o: { networkOpen?: boolean; allowLoopback?: boolean } = {}): readonly string[] {
+  return [launcher, "install", "--sandbox-user", principal, "--sublayer-guid", sublayer, "--owner-sid", ownerSid, ...(o.networkOpen === true ? ["--network-open"] : []), ...(o.allowLoopback === true ? ["--allow-loopback"] : [])];
 }
 
 /** `srt-win uninstall`: undoes everything (`--keep-user` is never passed: remove removes all of it).
@@ -312,8 +314,11 @@ export function execArgs(o: {
   /** The pool principal to launch as (patched launcher `--user`): the launch names its identity. */
   user: string;
   heldBy?: number;
+  /** The session's loopback mode, which srt-win checks against the install's (`wfp_loopback_mismatch`): true for a pool account
+   *  (installed `--allow-loopback`), false for the escape account. */
+  allowLoopback?: boolean;
 }): readonly string[] {
-  const a: string[] = [o.launcher, "exec", "--quiet", "--user", o.user, "--write-restricted-token"];
+  const a: string[] = [o.launcher, "exec", "--quiet", "--user", o.user, ...(o.allowLoopback === true ? ["--allow-loopback"] : []), "--write-restricted-token"];
   for (const p of o.denyRead) a.push("--deny-read", p);
   for (const p of o.denyWrite) a.push("--deny-write", p);
   for (const r of o.writeRoots) a.push("--write-root", r);
@@ -380,10 +385,10 @@ export function sessionRestoreArgs(launcher: string): readonly string[] {
 }
 
 /** A warm-up launch: the principal's first logon creates its profile. Nothing is written. */
-export function warmUpArgs(o: { launcher: string; systemRoot: string; user?: string }): readonly string[] {
+export function warmUpArgs(o: { launcher: string; systemRoot: string; user?: string; allowLoopback?: boolean }): readonly string[] {
   // `--user`: the principal just installed. Without it the machine-wide record's user logs on, which is the last
   // install's, so a setup run again (each install then changes nothing) would warm only the last pool member up.
-  return [o.launcher, "exec", "--quiet", ...(o.user === undefined ? [] : ["--user", o.user]), "--", win32.join(o.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"];
+  return [o.launcher, "exec", "--quiet", ...(o.user === undefined ? [] : ["--user", o.user]), ...(o.allowLoopback === true ? ["--allow-loopback"] : []), "--", win32.join(o.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"];
 }
 
 /** `reg query HKLM\…\ProfileList\<sid> /v ProfileImagePath`: the principal's profile, resolved by SID. */
@@ -523,6 +528,10 @@ export interface InstallMarker {
   readonly version: 2;
   readonly ownerSid: string;
   readonly members: readonly PoolMemberRecord[];
+  /** Set by a setup that gave the pool its local ports: loopback open in a pool account's filters (`setupArgs` `allowLoopback`). A marker
+   *  without it is from before: the filters are closed, a command is launched without `--allow-loopback`, and the engine says at start
+   *  that `sandbox setup --force` brings the local ports (`windowsPortsNotice`). */
+  readonly ports?: true;
 }
 
 /** Where the install marker for this owner lives. */
@@ -536,6 +545,7 @@ export function formatInstallMarker(m: InstallMarker): string {
     version: 2,
     ownerSid: m.ownerSid,
     members: m.members.map((x) => ({ principal: x.principal, principalSid: x.principalSid, sublayer: x.sublayer, ...(x.network === true ? { network: true } : {}) })),
+    ...(m.ports === true ? { ports: true } : {}),
   });
 }
 
@@ -553,7 +563,7 @@ export function parseInstallMarker(text: string | null): InstallMarker | null {
           (e.principalSid !== null && typeof e.principalSid !== "string")) return null;
         members.push({ principal: e.principal, principalSid: e.principalSid, sublayer: e.sublayer, ...(e.network === true ? { network: true } : {}) });
       }
-      return { version: 2, ownerSid: o.ownerSid, members };
+      return { version: 2, ownerSid: o.ownerSid, members, ...(o.ports === true ? { ports: true as const } : {}) };
     }
     if (o.version === 1 && typeof o.principal === "string" && typeof o.sublayer === "string" &&
       (o.principalSid === null || typeof o.principalSid === "string")) {
@@ -1165,6 +1175,9 @@ export function parseSrtStatus(
     pins?: Readonly<Record<SrtWinArch, string>>;
     profile?: { sid: string; path: string } | null;
     profileChecked?: boolean;
+    /** What the member's filters must say of loopback: `open` for a pool account (default), `closed` for the escape account, whose
+     *  filter is the network-open one (it has no loopback PERMIT of its own to report). */
+    loopback?: "open" | "closed";
   },
 ): SandboxStatus {
   const arch = o.arch ?? srtWinArch();
@@ -1189,7 +1202,8 @@ export function parseSrtStatus(
   if (user.hiddenFromLogon === false) return no("the principal is visible at logon; set it up again", SANDBOX_EXIT.FAILED);
   if (user.seclogon !== undefined && user.seclogon !== "ok") return no("Secondary Logon isn't running", SANDBOX_EXIT.FAILED);
   if (wfp === null || wfp.state !== "installed") return no("the network filters aren't installed", SANDBOX_EXIT.FAILED);
-  if (wfp.allowLoopback) return no("the network filters open loopback; set it up again", SANDBOX_EXIT.FAILED);
+  const wantLoopback = (o.loopback ?? "open") === "open";
+  if (wfp.allowLoopback !== wantLoopback) return no(wantLoopback ? "the network filters keep loopback closed; set it up again (`moss-core sandbox setup --force`)" : "the network filters open loopback on an account that must not have it; set it up again", SANDBOX_EXIT.FAILED);
   if (user.sid !== undefined && wfp.userSid !== undefined && wfp.userSid !== user.sid)
     return no("the network filters belong to another principal; set it up again", SANDBOX_EXIT.FAILED);
   // No profile is the ready state: each command logs on to a principal whose profile the reset deleted (a fresh one

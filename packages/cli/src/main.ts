@@ -1890,7 +1890,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // A command that ended seconds ago still has its stamps on the account until its reset (20-30 s): srt-win answers busy (22/24)
         // and setup waits, up to a minute, for it.
         const { result: { code, out } } = await retryWhileBusy(
-          () => run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true }), ...(force ? ["--force"] : [])]),
+          () => run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true, allowLoopback: slot.network !== true }), ...(force ? ["--force"] : [])]),
           { say: (line) => console.error(`sandbox setup: ${principal}: ${line}`) });
         const message = setupExitMessage(code);
         if (message !== null) { fail(`${message}${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}`); break; }
@@ -1905,7 +1905,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           const gone = await run([...deleteProfileArgs(before.sid)]);
           if (gone.code !== 0) { fail(`its old profile couldn't be deleted (exit ${gone.code}); a command may be running as it`); break; }
         }
-        const warm = await run([...warmUpArgs({ launcher, systemRoot, user: principal })]);
+        const warm = await run([...warmUpArgs({ launcher, systemRoot, user: principal, allowLoopback: slot.network !== true })]);
         if (warm.code !== 0) { fail(`the first logon failed (exit ${warm.code})${warm.out.trim() ? `\n${warm.out.trim().slice(0, 2000)}` : ""}`); break; }
         const { sid: principalSid } = await memberSid(launcher, principal);
         if (principalSid === null) { fail("the principal's SID isn't reported; set up again"); break; }
@@ -1967,9 +1967,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
       }
       phase("lock, used and generation files");
-      // Record this install for the next setup/remove (ruling 3): owner plus every pool member.
+      // Record this install for the next setup/remove (ruling 3): owner plus every pool member. `ports`: this setup gave the pool its local ports (loopback open).
       await mkdir(dirname(markerFile), { recursive: true });
-      await writeFile(markerFile, formatInstallMarker({ version: 2, ownerSid, members }), "utf8");
+      await writeFile(markerFile, formatInstallMarker({ version: 2, ownerSid, members, ports: true }), "utf8");
       // The markers folder is administrators' alone (claimed above); the owner's daemon reads its own marker, never
       // writes it: read for the owner on this one file (lane WS: a standard user's daemon was refused for want of it).
       const readable = await run(["icacls", markerFile, "/grant", `*${ownerSid}:R`]);
@@ -2033,7 +2033,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       }
       phase("COM block edit");
       const probeUser = members.find((m) => m.network !== true)!.principal;
-      const probe = await run([...dcomProbeArgs({ launcher, systemRoot, user: probeUser })]);
+      const probe = await run([...dcomProbeArgs({ launcher, systemRoot, user: probeUser, allowLoopback: true })]);
       const probed: import("@waifucave/moss-core").DcomState["probe"] = /\bREFUSED\b/.test(probe.out) ? "refused" : /\bACTIVATED\b/.test(probe.out) ? "activated" : "not-run";
       phase("COM probe");
       const dcomState = { ...edit.state, probe: probed };
@@ -2507,7 +2507,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
         if (members.length === 0) firstUser = user;
         const merged = JSON.stringify({ user, wfp });
-        const base = parseSrtStatus(merged, { launcher, arch });
+        const base = parseSrtStatus(merged, { launcher, arch, loopback: slot.network === true ? "closed" : "open" });
         // The owner-SID check (Addendum 9): the principal's description must name this user.
         let owned: boolean | null = null;
         if (base.user?.exists === true) {
@@ -2527,7 +2527,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           if (owned === false) {
             verdict = { ...base, ready: false, reason: `${slot.principal} belongs to another user; set it up again`, exit: SANDBOX_EXIT.FAILED };
           } else {
-            verdict = parseSrtStatus(merged, { launcher, arch, profile, profileChecked: true });
+            verdict = parseSrtStatus(merged, { launcher, arch, profile, profileChecked: true, loopback: slot.network === true ? "closed" : "open" });
           }
         }
         members.push({ principal: slot.principal, ready: verdict.ready, reason: verdict.reason });

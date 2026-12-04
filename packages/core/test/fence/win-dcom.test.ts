@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { reapConfirmed, reapAllConfirmed, settleDcomEdit, dcomEditArgs, registerReapTaskArgs, DCOM_ABSENT_REFUSAL, dcomProblem, denyFirst, parseRegValue, regBinary, sdDacl, type DcomReads, type DcomState } from "../../src/fence/win-dcom";
+import { dcomProbeArgs, reapConfirmed, reapAllConfirmed, settleDcomEdit, dcomEditArgs, registerReapTaskArgs, DCOM_ABSENT_REFUSAL, dcomProblem, denyFirst, parseRegValue, regBinary, sdDacl, type DcomReads, type DcomState } from "../../src/fence/win-dcom";
 
 import { ace, sd, GROUP, EVERYONE } from "./dcom-fixtures";
 
@@ -141,5 +141,13 @@ describe("the COM edit and the reap task, as the reviewers asked", () => {
     files.clear();
     const partial = { ...deps, exec: async () => { for (const [k, v] of [...files]) if (k.endsWith("moss-sb-a-1.reap")) files.set(k.replace(/\.reap$/, ".reaped"), v); return { code: 0 }; } };
     expect([...(await reapAllConfirmed(partial, ["moss-sb-a-1", "moss-sb-a-2"], 300))]).toEqual(["moss-sb-a-1"]);
+  });
+});
+
+describe("setup's COM probe launches a pool account with its loopback mode", () => {
+  test("the probe names --allow-loopback when asked (srt-win refuses a launch that names the other mode), and is as before when not", () => {
+    const o = { launcher: "C:\\srt-win.exe", systemRoot: "C:\\Windows", user: "moss-sb-abcdef-1" };
+    expect(dcomProbeArgs({ ...o, allowLoopback: true }).slice(0, 6)).toEqual(["C:\\srt-win.exe", "exec", "--quiet", "--user", "moss-sb-abcdef-1", "--allow-loopback"]);
+    expect(dcomProbeArgs(o)).not.toContain("--allow-loopback");
   });
 });

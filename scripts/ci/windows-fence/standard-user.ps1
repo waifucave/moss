@@ -168,7 +168,10 @@ $e2eRowsB = @(
 )
 $e2eSuite = @(
   "`"$bun`" test --timeout 900000 test/fence/win-fenced.e2e.test.ts",
-  "echo exit=%ERRORLEVEL%"
+  "echo exit=%ERRORLEVEL%",
+  # Lane PW2: a pool account's loopback (its own marker, never `exit=`); in the suite part: the rows part holds the longest files.
+  "`"$bun`" test --timeout 1800000 test/fence/win-loopback.e2e.test.ts",
+  "echo loopback=%ERRORLEVEL%"
 )
 # The interactive pass runs everything (every launch fails closed there); the Session 0 pass runs the part it is given.
 $e2e = @($e2eHead)
@@ -246,6 +249,7 @@ if ($Pass -ne "session0") { Assert-FailedClosed $here "in the administrator's in
 if ($Pass -ne "interactive") {
   if ($text -notmatch "session: 0") { throw "the user's task didn't run in Session 0" }
   if ($Part -in @("all", "suite") -and $text -notmatch "exit=0") { throw "the fenced suite failed as the standard user in Session 0 (a password startup task)" }
+  if ($Part -in @("all", "suite") -and $text -notmatch "loopback=0") { throw "a bot's loopback rows failed as the standard user in Session 0 (win-loopback.e2e.test.ts)" }
   if ($Part -in @("all", "rows-a")) {
     if ($text -notmatch "no-placeholders=0") { throw "the home's no-placeholder rows failed as the standard user in Session 0 (win-no-placeholders.e2e.test.ts)" }
     if ($text -notmatch "new-folders=0") { throw "the new-folder rows failed as the standard user in Session 0 (win-new-folders.e2e.test.ts)" }
