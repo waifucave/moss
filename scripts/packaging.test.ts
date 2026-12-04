@@ -9,11 +9,12 @@ import { join, resolve } from "node:path";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
-import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
+import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, packagedCoreProblems, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
 import { caskFrom } from "./release-lib";
 import { windowsInstallFolder } from "./release/install-check";
 import { BUNDLED_PLUGIN_IDS, BUNDLED_PLUGINS_DIR, STAGED_PLUGINS } from "./release/bundled-plugins";
 import { renderWinget, wingetInstallerUrl } from "./winget";
+import { TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "./test-build";
 
 const ROOT = join(import.meta.dir, "..");
 const DESKTOP = join(ROOT, "apps", "desktop");
@@ -377,6 +378,12 @@ describe("the Homebrew cask", () => {
 });
 
 describe("build-packages.ts", () => {
+  test("a test-marked core is refused by the package gate; a real one passes it", () => {
+    const bytes = (t: string) => new TextEncoder().encode(t);
+    expect(packagedCoreProblems(bytes("an engine with neither mark"))).toEqual([]);
+    expect(packagedCoreProblems(bytes(`x ${TEST_BUILD_LABEL} y ${TEST_BUILD_SENTINEL} z`)).join("\n")).toContain("a package never carries a test-marked core");
+    expect(packagedCoreProblems(bytes(`x ${TEST_BUILD_LABEL} y`))).toHaveLength(1);
+  });
   test("arguments: the host's architecture by default, every format, and nothing unknown", () => {
     expect(parseBuildPackagesArgs([], "x64")).toEqual({ arches: ["x64"], formats: ["deb", "rpm", "AppImage"], channel: "latest", check: false, dryRun: false });
     expect(parseBuildPackagesArgs(["--arch", "arm64", "--formats=deb", "--channel", "beta", "--check"], "arm64")).toEqual({ arches: ["arm64"], formats: ["deb"], channel: "beta", check: true, dryRun: false });

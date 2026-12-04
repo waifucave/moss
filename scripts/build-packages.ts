@@ -30,6 +30,7 @@ import { bundledBinaryProblems, bundledFiles } from "./bundled-binaries";
 import { runNameScan } from "./release/name-scan";
 import { keyringProblem } from "./release/linux-repo";
 import { sealProblems } from "./seal-bun-doors";
+import { testBuildMarkerProblems } from "./test-build";
 import { channelArgs, checkoutCommit, parseChannel, writeBuildCommit, writeCoreAssets, writePluginBunAssets, writePluginsAssets, writeServedCopies, type Channel } from "./release/lib";
 import { builtArtifactProblems, installerName, INSTALLER_ROWS, type AppKey, type ReleaseOs } from "./release/artifacts";
 import { hostTreeProblems, moveMossOutputs, mossServedCopies, samePayloadProblems } from "./release/two-apps";
@@ -81,6 +82,13 @@ export function parseBuildPackagesArgs(argv: readonly string[], hostArch: string
   const foreign = arches.filter((a) => a !== hostArch);
   if (!dryRun && foreign.length > 0) throw new Error(`this machine is ${hostArch}: build ${foreign.join(", ")} on ${foreign.length === 1 ? "a machine" : "machines"} of ${foreign.length === 1 ? "that architecture" : "those architectures"} (moss-link, the link sidecar, builds for the machine it is on)`);
   return { arches, formats, channel, check, dryRun };
+}
+
+/** The package gate's row on the staged engine: a deb, rpm or AppImage never carries a test-marked core
+ *  (`build:daemon --test-build` makes one for linux-x64, for the compiled-engine acceptance job only): the core must carry
+ *  neither the test-build label nor the test-only code (scripts/test-build.ts). */
+export function packagedCoreProblems(core: Uint8Array): string[] {
+  return testBuildMarkerProblems("the staged moss-core", core, false).map((p) => `${p}: a package never carries a test-marked core`);
 }
 
 export function daemonTargetFor(arch: LinuxArch): DaemonTarget {
@@ -368,7 +376,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         const target = daemonTargetFor(s.stage);
         const built = dirname(join(root, ...daemonOutput(target).split("/")));
         for (const f of bundledFiles(target)) if (existsSync(join(built, f))) { copyFileSync(join(built, f), join(staged, f)); chmodSync(join(staged, f), 0o755); }
-        const gate = [...bundledBinaryProblems(staged, target), ...sealProblems(new Uint8Array(readFileSync(join(staged, "moss-core")))).map((p) => `the seal: ${p}`)];
+        const core = new Uint8Array(readFileSync(join(staged, "moss-core")));
+        const gate = [...bundledBinaryProblems(staged, target), ...sealProblems(core).map((p) => `the seal: ${p}`), ...packagedCoreProblems(core)];
         if (gate.length > 0) { console.error(`build-packages: the package gate: ${gate.join("; ")}`); return 1; }
       }
       if (s.moss !== undefined) process.env.MOSS_HOST_TREE_FROM = join(outDir, unpackedDir(s.moss));

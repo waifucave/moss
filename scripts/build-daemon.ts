@@ -12,8 +12,10 @@
 //   bun run build:daemon --plugins-manifest <file>        embed the bundled plugins' manifest (#259: the release
 //                                                         builds measure the staged tree; packages/core/src/
 //                                                         bundled-plugins-dir.ts). Without one the core bundles none
-//   bun run build:daemon --test-build                     a test-marked core (scripts/test-build.ts; macOS only):
-//                                                         scripts/release/build.ts --test-build's
+//   bun run build:daemon --test-build                     a test-marked core (scripts/test-build.ts; macOS's, for
+//                                                         scripts/release/build.ts --test-build, and linux-x64's,
+//                                                         for the Linux compiled-engine acceptance job; never packaged:
+//                                                         build-packages.ts's package gate refuses it)
 //
 // Every `bun build` step gets `--define __MOSS_DIST__=true` (packages/core/src/build-kind.ts: a dist build ignores
 // the environment's choice of programs to run) and the test-build define (`__MOSS_TEST_BUILD__=false`, or the label
@@ -87,8 +89,12 @@ export const MANIFEST_EMBED = `.build/${BUNDLED_MANIFEST_FILE}`;
  * same for every target. Throws when the script no longer has the shape this relies on: update this file, don't
  * guess around it.
  */
+/** The targets a test-marked core is built for: macOS's (the test twin) and linux-x64's (the Linux compiled-engine
+ *  acceptance job, which lays it out as the deb does). */
+export const TEST_BUILD_TARGETS: readonly DaemonTarget[] = ["darwin-arm64", "linux-x64"];
+
 export function daemonCompileCommand(compileCoreScript: string, target: DaemonTarget, embedManifest = false, testBuild = false, buildStamp?: string): string {
-  if (testBuild && target !== "darwin-arm64") throw new Error("a test-marked core is macOS's (darwin-arm64) only");
+  if (testBuild && !TEST_BUILD_TARGETS.includes(target)) throw new Error(`a test-marked core is built for ${TEST_BUILD_TARGETS.join(" and ")} only, not ${target}`);
   if (buildStamp !== undefined && !/^\d{14}$/.test(buildStamp)) throw new Error(`a build stamp is 14 digits (UTC YYYYMMDDHHMMSS), not ${JSON.stringify(buildStamp)}`);
   if (compileCoreScript.split(COMPILE).length !== 2) throw new Error(`compile:core no longer has exactly one \`${COMPILE}\` — update scripts/build-daemon.ts`);
   if (compileCoreScript.split(COMPILE_CORE_OUTFILE).length !== 2) throw new Error(`compile:core no longer writes ${COMPILE_CORE_OUTFILE} — update scripts/build-daemon.ts`);
@@ -113,7 +119,7 @@ export interface BuildDaemonArgs {
   dryRun: boolean;
   /** The bundled plugins' manifest to embed (a path), when the build ships bundled plugins. */
   pluginsManifest?: string;
-  /** A test-marked core (scripts/test-build.ts): macOS only. */
+  /** A test-marked core (scripts/test-build.ts): `TEST_BUILD_TARGETS` only. */
   testBuild?: boolean;
 }
 
@@ -146,7 +152,7 @@ export function parseBuildDaemonArgs(argv: readonly string[], host: DaemonTarget
     targets = [host];
   }
   if (smoke && (host === undefined || !targets.includes(host))) throw new Error("--smoke runs the host's own binary: include this machine's target");
-  if (testBuild && targets.some((t) => t !== "darwin-arm64")) throw new Error("--test-build makes macOS's core (darwin-arm64) only");
+  if (testBuild && targets.some((t) => !TEST_BUILD_TARGETS.includes(t))) throw new Error(`--test-build makes a core for ${TEST_BUILD_TARGETS.join(" and ")} only (not ${targets.filter((t) => !TEST_BUILD_TARGETS.includes(t)).join(", ")})`);
   return { targets, smoke, dryRun, ...(pluginsManifest === undefined ? {} : { pluginsManifest }), ...(testBuild ? { testBuild } : {}) };
 }
 

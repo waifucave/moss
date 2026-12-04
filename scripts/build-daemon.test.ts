@@ -32,7 +32,8 @@ describe("build:daemon", () => {
     expect(test).toBe(real.replaceAll("--define __MOSS_TEST_BUILD__=false ", `--define '__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"' `));
     expect(test.split(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`).length).toBe(8);
     expect(test).not.toContain("__MOSS_TEST_BUILD__=false");
-    expect(() => daemonCompileCommand(compileCore, "linux-x64", false, true)).toThrow("macOS's");
+    expect(daemonCompileCommand(compileCore, "linux-x64", false, true)).toContain(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
+    expect(() => daemonCompileCommand(compileCore, "windows-x64", false, true)).toThrow("not windows-x64");
     expect(versionLine("1.2.3")).toBe("moss 1.2.3");
     expect(versionLine("1.2.3", true)).toBe(`moss 1.2.3 test build (${TEST_BUILD_LABEL}: a test-marked build, never for release)`);
   });
@@ -108,10 +109,12 @@ describe("build:daemon", () => {
     expect(() => parseBuildDaemonArgs(["--target", "linux-x64", "--smoke"], "darwin-arm64")).toThrow("--smoke runs the host's own binary");
     expect(() => parseBuildDaemonArgs([], undefined)).toThrow("name one with --target");
     expect(() => parseBuildDaemonArgs(["--sign"], "darwin-arm64")).toThrow("unknown argument --sign");
-    // A test-marked core (scripts/test-build.ts): macOS's only.
+    // A test-marked core (scripts/test-build.ts): macOS's and linux-x64's only.
     expect(parseBuildDaemonArgs(["--test-build"], "darwin-arm64").testBuild).toBe(true);
     expect(parseBuildDaemonArgs([], "darwin-arm64").testBuild).toBeUndefined();
-    expect(() => parseBuildDaemonArgs(["--test-build"], "linux-x64")).toThrow("macOS's core");
-    expect(() => parseBuildDaemonArgs(["--test-build", "--all"], "darwin-arm64")).toThrow("macOS's core");
+    expect(parseBuildDaemonArgs(["--test-build"], "linux-x64").testBuild).toBe(true);
+    expect(() => parseBuildDaemonArgs(["--test-build"], "linux-arm64")).toThrow("not linux-arm64");
+    expect(() => parseBuildDaemonArgs(["--test-build", "--target", "windows-x64"], "darwin-arm64")).toThrow("not windows-x64");
+    expect(() => parseBuildDaemonArgs(["--test-build", "--all"], "darwin-arm64")).toThrow("not linux-arm64, windows-x64");
   });
 });
