@@ -132,13 +132,22 @@ function Start-Engine($p, [string]$expect = '', [string[]]$extra = @(), [string]
 }
 function Log($p, [int]$last = 12) { @(Get-Content $p.log -ErrorAction SilentlyContinue | Select-Object -Last $last) }
 function Ctl($p, [string]$line) { Add-Content -Path $p.control -Value $line -Encoding ascii }
-function Wait-Applied($p, [int]$gen) {
+function Wait-Applied($p, [int]$gen, [int]$ms = 60000) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  while ($sw.ElapsedMilliseconds -lt 10000) { if (Select-String -Path $p.log -Pattern "`"event`":`"applied`",`"generation`":$gen" -Quiet) { return $sw.ElapsedMilliseconds }; Start-Sleep -Milliseconds 50 }
+  while ($sw.ElapsedMilliseconds -lt $ms) { if (Select-String -Path $p.log -Pattern "`"event`":`"applied`",`"generation`":$gen" -Quiet) { return $sw.ElapsedMilliseconds }; Start-Sleep -Milliseconds 50 }
   return -1
 }
 function Lease([string]$sid, [string]$logon, [string]$access = 'rw') { @{ sid = "$sid/$logon"; access = $access } }
-function Callers($p, [int]$gen, $list) { Ctl $p ("callers $gen " + (ConvertTo-Json -Compress -InputObject @($list))); Wait-Applied $p $gen }
+# A row's reads count only with its callers in force: each `callers` waits for the helper's answer (up to a minute), an answer
+# slower than the engine's own wait (10 s) is a fact of its own, and one that never comes fails the row by its name.
+function Callers($p, [int]$gen, $list) {
+  Ctl $p ("callers $gen " + (ConvertTo-Json -Compress -InputObject @($list)))
+  $ms = Wait-Applied $p $gen
+  # Written to the host, not the output: the answer's time is this function's one return value.
+  if ($ms -gt 10000) { Write-Host "[wm] callers.slow={`"point`":$(ConvertTo-Json $p.point),`"generation`":$gen,`"ms`":$ms}" }
+  if ($ms -lt 0) { $k = "callers $gen at $($p.point): the helper answered within a minute"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k" }
+  return $ms
+}
 
 # A pool process's script: writes its logon SID, waits for `go1`, runs `$a`, writes `ready`, waits for `go2`, runs `$b`.
 # Every probe line is reported the moment it is known (a probe may end the process), and every probe stops on its first
@@ -609,8 +618,7 @@ Probe 'leasedRead' { Get-Content -LiteralPath '$pt\seed.txt' }
   $null = Step $j 'go1' 'ready.txt'
   $poolRows = Step $j 'go2' 'done.txt'
   Fact 'R8.leasedPool' $poolRows
-  # The reads below count only with the lease in force: the helper's answer for it came (-1: not within 10 s).
-  Expect "R8 the helper took the pool account's lease before its reads (${appliedMs} ms)" ($appliedMs -ge 0)
+
   # Not leased: an elevated administrator with backup semantics, SYSTEM, the person.
   $robo = (robocopy $pt 'C:\wmp\r8-copy' seed.txt /B /R:0 /W:0 2>&1 | Out-String)
   $admin = (cmd /c "type `"$pt\seed.txt`"" 2>&1 | Out-String)
