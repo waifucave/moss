@@ -2,7 +2,7 @@
 // in win-fenced.e2e.test.ts on windows-latest.
 import { ace, sd, GROUP, EVERYONE } from "./dcom-fixtures";
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
@@ -748,6 +748,43 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     m.files["moss-sb-aaaaaa-2.gen"] = "b".repeat(32);
     await new Promise((res) => setTimeout(res, 300));
     expect(calls).toEqual(["restore S-1-5-21-1001", "restore S-1-5-21-1002"]);
+    dropStandingStamps();
+  }, 30_000);
+  // srt-win patch 0013 makes the launcher follow a held file replaced at its path; the engine's half: the command after a save stamps the
+  // file again by its path (the full list at every command), on the account that ran before the save and on another one, and runs.
+  test.skipIf(process.platform === "win32")("a held file replaced by a rename between two commands: the next command on another account and on the same account stamps it again by its path and runs", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN1, "moss-sb-aaaaaa-2.used": "" } });
+    const moss = join(m.home, ".moss");
+    const secret = join(moss, "secrets.enc");
+    writeFileSync(secret, "dummy123\n");
+    const cwd = join(moss, "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const stamps: { sid: string; denyRead: string[] }[] = [];
+    const exec = m.deps.exec;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 600_000, async exec(argv, o) {
+      if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+      if (argv[1] === "acl" && argv[2] === "stamp") stamps.push({ sid: argv[argv.indexOf("--sandbox-user-sid") + 1]!, denyRead: (JSON.parse(o?.stdin ?? "{}") as { denyRead?: string[] }).denyRead ?? [] });
+      return exec(argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    const names = (sid: string) => stamps.some((st) => st.sid === sid && st.denyRead.some((p) => win32.basename(p).toLowerCase() === "secrets.enc"));
+    const replace = () => { writeFileSync(`${secret}.tmp`, "dummy123\n"); renameSync(`${secret}.tmp`, secret); };
+    // The first account runs before the save.
+    expect(await s.run(coding(cwd))).not.toMatchObject({ kind: "refused" });
+    expect(names("S-1-5-21-1001")).toBe(true);
+    replace();
+    // Another account (the first one not reset yet): it runs, and stamps the replaced file by its path.
+    stamps.length = 0;
+    expect(await s.run(coding(cwd))).not.toMatchObject({ kind: "refused" });
+    expect(names("S-1-5-21-1002")).toBe(true);
+    replace();
+    // The account that ran before the save, reset: it runs, and stamps the replaced file again.
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32);
+    stamps.length = 0;
+    expect(await s.run(coding(cwd))).not.toMatchObject({ kind: "refused" });
+    expect(names("S-1-5-21-1001")).toBe(true);
     dropStandingStamps();
   }, 30_000);
   test("the engine's stop restores the standing stamps before the roots are forgotten, bounded in time", () => {
