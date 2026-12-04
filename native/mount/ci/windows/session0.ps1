@@ -115,8 +115,10 @@ $installedBySetup = $setup.out -match "sandbox setup: WinFsp $([regex]::Escape($
 $dll = Test-Path 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
 Write-Output "[wme] setup.installedWinFsp=$installedBySetup dll=$dll"
 $after = Status-AsUser 'status-after'
-$readyAfter = $after.out -match "Bash is set up under MOSS's fence"
-Write-Output "[wme] status.after.ready=$readyAfter"
+# Whether the sandbox is set up, as the administrator reads it from the user's protected copy (its path names the user).
+$adminAfter = Invoke-Captured 'status after setup, from the protected copy' $ucore @('sandbox', 'status') 300
+$readyAfter = $adminAfter.out -match "Bash is set up under MOSS's fence"
+Write-Output "[wme] status.after.ready=$readyAfter (the user's own status: $("$((("$($after.out)") -split "`n")[0])".Trim()))"
 $saysAvailable = $after.out -match 'Live folders are available: WinFsp is installed'
 Write-Output "[wme] status.after.saysAvailable=$saysAvailable"
 
