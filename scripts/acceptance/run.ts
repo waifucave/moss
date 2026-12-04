@@ -83,7 +83,7 @@ import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-fi
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
 import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
-import { MossClient, RpcError, hello } from "./client";
+import { MossClient, RpcError, hello, watchSlowRequests } from "./client";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp } from "./cdp";
@@ -4152,6 +4152,27 @@ let shardSummary: string[] = [];
 /** Two engines over the real link: Alpha on this unit's home, Beta on a home of its own beside it, each with its own
  *  link sidecar on loopback (the acceptance daemon's MOSS_ACCEPTANCE_LINK_BIN switch). They pair through the product's own
  *  path, and a bot on Alpha then reads, writes, runs, moves and is refused on Beta, and meets Beta stopped. */
+/** One look at an engine the run started (macOS `sample`, 3 s; on a CI runner through sudo, which a hardened engine's
+ *  stacks need): the report kept in `file`, and its top-of-stack summary and main thread said. Stacks only. */
+function engineStacks(who: string, pid: number, file: string): string {
+  const args = [String(pid), "3", "-file", file];
+  let r = spawnSync("/usr/bin/sample", args, { encoding: "utf8", timeout: 30_000 });
+  if (r.status !== 0 && process.env.GITHUB_ACTIONS === "true") r = spawnSync("sudo", ["-n", "/usr/bin/sample", ...args], { encoding: "utf8", timeout: 30_000 });
+  let text = "";
+  try { text = readFileSync(file, "utf8"); } catch { return `acceptance: ${who}'s engine couldn't be sampled (exit ${r.status}: ${(r.stderr ?? "").trim().slice(0, 200)})`; }
+  const lines = text.split("\n");
+  const from = (re: RegExp) => lines.findIndex((l) => re.test(l));
+  const top = from(/^Sort by top of stack/);
+  const main = from(/^\s*\d+ Thread_\d+.*(main-thread|DispatchQueue_1)/);
+  const mainEnd = main < 0 ? -1 : lines.findIndex((l, i) => i > main && /^\s*\d+ Thread_\d+/.test(l));
+  return [
+    `acceptance: ${who}'s engine, sampled (pid ${pid}; the whole report kept as ${basename(file)}):`,
+    ...(top < 0 ? ["(no top-of-stack section)"] : lines.slice(top, top + 40)),
+    `acceptance: ${who}'s main thread:`,
+    ...(main < 0 ? ["(no main thread found)"] : lines.slice(main, mainEnd < 0 ? main + 120 : Math.min(mainEnd, main + 120))),
+  ].join("\n");
+}
+
 async function computersRun(): Promise<void> {
   const row = (name: string) => stepNumber(FULL_STEPS, name);
   // The packaged form (mount-step.ts PACKAGED_COMPUTERS_STEPS): both engines the staged, test-marked moss-core, which finds
@@ -4207,6 +4228,22 @@ async function computersRun(): Promise<void> {
     /** Alpha's engine on the run's home: the source wrapper, or the staged core. */
     const startAlpha = () => startDaemonProc(alphaEnv, false, core);
     let alpha = await startAlpha();
+    // An engine that stops answering (lane MNM: four 45 s timeouts in a row around the live folder's file tools): the
+    // first requests still unanswered after 10 s each take one look at the run's own engines, Alpha's and Beta's, by the
+    // pids the run holds (macOS: `sample`, stacks only), and their logs' last lines, into the job's log.
+    let looks = 0;
+    let lastLook = 0;
+    watchSlowRequests({ ms: 10_000, fn: (method) => {
+      if (looks >= 3 || Date.now() - lastLook < 30_000) return;
+      looks++;
+      lastLook = Date.now();
+      console.error(`acceptance: ${method} unanswered after 10 s: a look at the run's engines (${looks} of at most 3)`);
+      for (const [who, e] of [["Alpha", alpha], ["Beta", beta]] as const) {
+        if (e === undefined || !alive(e.proc) || e.proc.pid === undefined) continue;
+        console.error(`acceptance: ${who}'s engine log, its last lines:\n${readLog(e.log).trim().split("\n").slice(-30).join("\n")}`);
+        if (process.platform === "darwin") console.error(engineStacks(who, e.proc.pid, join(logs, `sample-${looks}-${who}.txt`)));
+      }
+    } });
     // Alpha's connections: made again when the reinstall row starts Alpha's engine again on the same home.
     let c = (await appDriver(appRelease)).client;
     await signInKey(c);
@@ -5019,6 +5056,7 @@ async function computersRun(): Promise<void> {
   } catch (err) {
     for (const s of unitSteps) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
   } finally {
+    watchSlowRequests(undefined);
     appless = wasAppless;
     clearInterval(mossInFrontTimer);
     for (const cl of opened) cl.close();

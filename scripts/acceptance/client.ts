@@ -10,7 +10,14 @@ export class RpcError extends Error {
   }
 }
 
-type Pending = { method: string; resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> };
+type Pending = { method: string; resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout>; slow?: ReturnType<typeof setTimeout> };
+
+/** A watch on requests still unanswered after `ms` (the run's diagnosis of an engine that stops answering): `fn` is told
+ *  the method once per such request. Set and cleared by the run (run.ts). */
+let slowWatch: { ms: number; fn: (method: string) => void } | undefined;
+export function watchSlowRequests(w: { ms: number; fn: (method: string) => void } | undefined): void {
+  slowWatch = w;
+}
 
 export class MossClient {
   private seq = 0;
@@ -48,8 +55,10 @@ export class MossClient {
     if (this.closed) return Promise.reject(new RpcError(method, -1, "the connection is closed"));
     const id = `a${++this.seq}`;
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new RpcError(method, -2, `no answer within ${timeoutMs} ms`)); }, timeoutMs);
-      this.pending.set(id, { method, resolve: resolve as (v: unknown) => void, reject, timer });
+      const w = slowWatch;
+      const slow = w === undefined || w.ms >= timeoutMs ? undefined : setTimeout(() => { if (this.pending.has(id)) w.fn(method); }, w.ms);
+      const timer = setTimeout(() => { this.pending.delete(id); if (slow !== undefined) clearTimeout(slow); reject(new RpcError(method, -2, `no answer within ${timeoutMs} ms`)); }, timeoutMs);
+      this.pending.set(id, { method, resolve: resolve as (v: unknown) => void, reject, timer, ...(slow === undefined ? {} : { slow }) });
       this.socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     });
   }
@@ -73,6 +82,7 @@ export class MossClient {
       if (p === undefined) continue;
       this.pending.delete(String(msg.id));
       clearTimeout(p.timer);
+      if (p.slow !== undefined) clearTimeout(p.slow);
       if (msg.error !== undefined) p.reject(new RpcError(p.method, msg.error.code, msg.error.message, msg.error.data));
       else p.resolve(msg.result);
     }
@@ -88,7 +98,7 @@ export class MossClient {
   private onClose(): void {
     if (this.closed && this.pending.size === 0) return;
     this.closed = true;
-    for (const [id, p] of this.pending) { clearTimeout(p.timer); p.reject(new RpcError(p.method, -1, "the connection closed")); this.pending.delete(id); }
+    for (const [id, p] of this.pending) { clearTimeout(p.timer); if (p.slow !== undefined) clearTimeout(p.slow); p.reject(new RpcError(p.method, -1, "the connection closed")); this.pending.delete(id); }
   }
 }
 
