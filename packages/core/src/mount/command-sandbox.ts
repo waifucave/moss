@@ -17,7 +17,7 @@
 // A mount that never comes (the launcher's link ended without `mount.mounted`) makes that computer's place unavailable
 // (`commandFailed`): the runtime refuses the run (its ready byte never came) and the bot is told once, in plain words;
 // the next command runs without that mount.
-import { closeSync, fstatSync, lstatSync, openSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, openSync, realpathSync } from "node:fs";
 import { posix } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Os } from "@waifucave/moss-protocol";
@@ -262,7 +262,10 @@ export function sandboxedOnly(s: SandboxSettingsConfig): SandboxSettingsConfig {
 /** A folder as the disk resolves it (its own spelling when it can't be resolved). */
 const canonicalFolder = (path: string): string => { try { return realpathSync.native(path); } catch { return path; } };
 
-const isFolder = (path: string): boolean => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
+/** Whether a live point the manager holds is there: answered from the manager's own state (the point came from a "live"
+ *  mount, which the manager made and holds), never by a look at it: a look at a live folder from the engine's own thread
+ *  waits on the other computer. Tests pass their own `exists`. */
+const livePointThere = (_point: string): boolean => true;
 
 /** The engine's side of the runtime's per-command callback for one bot session on Linux (Form A's launcher stages). */
 export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: string; scratch: string }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts) {
@@ -356,7 +359,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     else if (writePoints.length > 0) {
       // The points lie under the scratch folder as the disk resolves it (the manager makes every point there: the launcher refuses
       // a link in the path, and the sandbox matches real paths); the bot reaches them by its usual spelling.
-      const w = withWritesThrough(fs ?? {}, { scratch: canonicalFolder(session.scratch), literalScratch: session.scratch, points: writePoints, exists: deps.exists ?? isFolder });
+      const w = withWritesThrough(fs ?? {}, { scratch: canonicalFolder(session.scratch), literalScratch: session.scratch, points: writePoints, exists: deps.exists ?? livePointThere });
       fs = w.fs;
       for (const c of w.closed) tell(c.computer, c.code);
       for (const p of writePoints) if (!w.closed.some((c) => c.computer === p.computer)) reopened.set(p.point, p.computer);
@@ -434,7 +437,7 @@ export function macCommandSandboxFor(deps: MacCommandDeps, session: { id: string
     const points: { computer: string; point: string }[] = [];
     for (const [computer, st] of deps.mounts.state(session.id)) if (st.kind === "live" && granted.has(computer)) points.push({ computer, point: st.point });
     if (points.length === 0) return settings;
-    const w = withWritesThrough((settings.filesystem ?? {}) as Fs, { scratch: canonicalFolder(session.scratch), literalScratch: session.scratch, points, exists: deps.exists ?? isFolder });
+    const w = withWritesThrough((settings.filesystem ?? {}) as Fs, { scratch: canonicalFolder(session.scratch), literalScratch: session.scratch, points, exists: deps.exists ?? livePointThere });
     for (const c of w.closed) tell(c.computer, c.code);
     const holds: (() => void)[] = [];
     for (const p of points) {

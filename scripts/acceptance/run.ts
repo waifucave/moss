@@ -5191,7 +5191,7 @@ async function computersRun(): Promise<void> {
       const calls = alphaOn.reduce((n, e) => n + e.calls, 0);
       if (calls === 0) fail(`the tracer saw no file call at all in Alpha's engine (${alphaOn.map((e) => e.file).join(", ")}): nothing was judged`);
       const counts = `${v.engines.length} engine log(s) traced (${v.engines.map((e) => `${e.file}: ${e.calls} call(s), ${e.modules} module(s) on the traced node:fs`).join("; ")})`;
-      if (process.platform !== "darwin") return notOnLinux("it judges a Mac's engine", `${counts}; ${v.into.length} distinct caller(s) on the main thread into a live folder`);
+      if (process.platform === "win32") return notOnLinux("it judges a Mac's and Linux's engines", `${counts}; ${v.into.length} distinct caller(s) on the main thread into a live folder`);
       if (v.into.length > 0) fail(`${v.into.length} distinct caller(s) on the engine's main thread opened a path at or in a live folder: ${v.into.map((e) => `${e.fn} (${e.kind}) x${e.count}, e.g. ${e.path}, from ${e.stack.split(" | ").filter((f) => !f.includes("sync-open-trace")).slice(0, 6).join(" < ")}`).join(" || ")}`);
       return `${counts}; no synchronous file call of the engines' main threads went to a live folder or its path`;
     });

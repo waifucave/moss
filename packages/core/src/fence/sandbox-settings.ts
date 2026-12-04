@@ -517,7 +517,7 @@ export function shellRunLaterDenies(roots: readonly string[], o: { userHome: str
   }
   const pathFolders = [...o.pathFolders, ...FIXED_PATH_FOLDERS, ...FIXED_HOME_PATH_FOLDERS.map((f) => p.join(o.userHome, ...f.split("/")))];
   for (const f of pathFolders) if (!CONTROL.test(f) && roots.some((r) => isInsideOrSame(f, r, o.os) || isInsideOrSame(r, f, o.os))) out.push(f);
-  out.push(...configNamed(roots, { userHome: o.userHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [] }).filter((x) => !CONTROL.test(x)));
+  out.push(...configNamed(roots, { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [] }).filter((x) => !CONTROL.test(x)));
   out.push(...heldLinkTargets(roots, names, { userHome: o.userHome, os: o.os, mossHome: o.mossHome }).filter((x) => !CONTROL.test(x)));
   return [...new Set(out)];
 }
@@ -610,7 +610,7 @@ let scanCache: { key: string; at: number; places: string[]; complete: boolean } 
  *  of them (`SCAN_BUDGET` folders, 6 deep, package installs and `~/Library` skipped). Past the budget, what was found
  *  is held and the rest isn't looked for (`scanComplete` says so): a hooks folder by another name deeper than that is
  *  the stated gap; `.husky` and `.githooks`, where `core.hooksPath` most often points, are held by name anyway. */
-function configNamed(roots: readonly string[], o: { userHome: string; os: Os; ownBudgetRoots: readonly string[] }): string[] {
+function configNamed(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; ownBudgetRoots: readonly string[] }): string[] {
   // The live mounts' revision too: a mount made or gone changes what the scan may enter (fence/live-mounts.ts).
   const own = new Set(o.ownBudgetRoots);
   const key = `${o.os}\0${o.userHome}\0${liveMounts.revision}\0${[...roots].sort().join("\0")}\0${[...own].sort().join("\0")}`;
@@ -621,7 +621,7 @@ function configNamed(roots: readonly string[], o: { userHome: string; os: Os; ow
   let complete = true;
   for (const root of roots) {
     // A folder a person's decision or the level handed the shell (`ownBudgetRoots`: the granted folders) is looked through on a budget of its own: a huge home can't cut its look short.
-    const r = gitRunLaterPlaces(root, { home: o.userHome, os: o.os }, own.has(root) ? { left: SCAN_BUDGET } : budget);
+    const r = gitRunLaterPlaces(root, { home: o.userHome, mossHome: o.mossHome, os: o.os }, own.has(root) ? { left: SCAN_BUDGET } : budget);
     places.push(...r.places);
     if (!r.complete) complete = false;
   }

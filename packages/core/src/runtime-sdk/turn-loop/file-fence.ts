@@ -150,7 +150,13 @@ export function fileToolFenceRefusal(name: string, input: unknown, fence: FileFe
   }
   const secrets = secretsOf(fence, cwd);
   const places = secrets === undefined ? undefined : placesOf(secrets.userHome, secrets.os);
+  const live = fence.live ?? liveMounts;
+  const os = fence.os ?? hostOs();
   for (const raw of paths) {
+    // A path in one of the engine's live folders (by its text: the mount it made, `live.holding`) is another computer's
+    // file: the router sends the call there, where that computer's holder judges it (its fence, its read-denied items, the
+    // person's read rules: tree/holder.ts). Nothing here looks at it on this disk, where every look waits on that computer.
+    if (live.holding(opened(raw, cwd), os) !== undefined) continue;
     // A path in the device namespace that no comparison can place (a volume GUID path and the like): refused, never
     // judged as outside every deny (lane WS8).
     const unplaced = windowsRefusal(raw.trim(), fence, cwd);

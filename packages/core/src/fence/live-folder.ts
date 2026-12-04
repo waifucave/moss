@@ -9,6 +9,8 @@ import { isAbsolute, join, resolve } from "node:path";
 import { windowsMountTreePath } from "../mount/windows-mounts";
 import { hostOs } from "../tree/names";
 import { liveMounts, type LiveMounts } from "./live-mounts";
+// Where a path lies against the live folders' places, by its text (fence/live-mounts.ts, beside the engine's list).
+export { livePlaceOf } from "./live-mounts";
 
 /** Whether `path` (absolute, or relative to `base`) names a live folder or anything under it. Every spelling a bot may
  *  use: the absolute path (through links, in another case where the volume folds case), and on Windows `home\<Computer>\…`. */

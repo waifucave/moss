@@ -33,7 +33,9 @@
 // moves anything there. What the kernel then mounts on is the helper's (lane FS: no link followed at the last
 // component, and `verify` below reads back where it landed before the place counts as live).
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import type { Stats } from "node:fs";
+import { lstat as lstatAsync, mkdir as mkdirAsync, readdir as readdirAsync, realpath as realpathAsync } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { pathKey } from "../fence/fold";
 import type { LiveMounts } from "../fence/live-mounts";
@@ -87,6 +89,9 @@ export interface PointFs {
    *  Optional for tests that don't look at it. */
   identity?(path: string): string;
 }
+
+/** How long a mount's start waits for its point to answer (`#pointMade`). */
+const POINT_ANSWER_MS = 5_000;
 
 const REAL_FS: PointFs = {
   lstat: (p) => lstatSync(p),
@@ -551,7 +556,7 @@ export class MountManager implements SessionMounts {
     // Windows: the helper makes the point itself (a junction it creates in `home`, by handle): only the folders above it
     // here. A folder already at the point (the bot's own from before) is judged as anywhere: never mounted over.
     const helperMakes = this.#o.os === "windows" && scope === "session" && !this.#plainAtPoint(place.scratch, computer);
-    const made = helperMakes ? this.#point(place.scratch, computer, "above") : this.#point(place.scratch, computer);
+    const made = helperMakes ? this.#point(place.scratch, computer, "above") : await this.#pointMade(place.scratch, computer);
     if ("why" in made) { entry.state = { kind: "unavailable", why: made.why }; return; }
     const point = made.point;
     if (made.expect !== undefined) entry.expect = made.expect;
@@ -728,6 +733,45 @@ export class MountManager implements SessionMounts {
     } finally {
       for (const fd of fds) { try { closeSync(fd); } catch { /* already closed */ } }
     }
+  }
+
+  /** `#point`'s "make" for a mount's start, with the point itself looked at and made only by ASYNCHRONOUS calls, each
+   *  answered within `POINT_ANSWER_MS` in all: a look at the point from the engine's own thread would wait there while
+   *  whatever is at it doesn't answer (a mount left from before, a disk that hangs), and every request with it. The
+   *  folders above it are `#point`'s "above" (this computer's own, never a mount). What can't be answered in time fails
+   *  the start in one plain sentence, and nothing else is tried there. The Linux walk by handle, and a test's own file
+   *  system, are `#point`'s as before. */
+  async #pointMade(scratch: string, computer: string): Promise<{ point: string; expect?: string } | { why: string }> {
+    if (this.#fs !== REAL_FS || (process.platform === "linux" && this.#o.os === "linux")) return this.#point(scratch, computer);
+    const above = this.#point(scratch, computer, "above");
+    if ("why" in above) return above;
+    const point = above.point;
+    const shown = `home/${computer} in your scratch folder`;
+    const check = async (): Promise<{ point: string; expect?: string } | { why: string }> => {
+      let st: Stats | undefined;
+      try { st = await lstatAsync(point); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "ENOENT") return { why: `${shown} can't be read` }; }
+      if (st === undefined) {
+        try { await mkdirAsync(point, { mode: 0o700 }); } catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") return { why: `${shown} couldn't be made` }; }
+        try { st = await lstatAsync(point); } catch { return { why: `${shown} couldn't be made` }; }
+      }
+      if (st.isSymbolicLink()) return { why: `${shown} is a link; remove it and the live folder comes back` };
+      if (!st.isDirectory()) return { why: `${shown} isn't a folder; move it away and the live folder comes back` };
+      if (this.#o.uid !== undefined && st.uid !== this.#o.uid) return { why: `${shown} isn't the person's own folder` };
+      let real: string;
+      try { real = await realpathAsync(point); } catch { return { why: `${shown} can't be read` }; }
+      if (real !== point) return { why: `${shown} is spelt differently on disk (${real.slice(dirname(dirname(point)).length + 1)}); rename or move it and the live folder comes back` };
+      let names: string[];
+      try { names = await readdirAsync(point); } catch { return { why: `${shown} can't be read` }; }
+      if (names.length > 0) return { why: `${shown} holds files of yours from before, read-only to you now (no command or file tool of yours can change, move or remove them there); copy what you need out of it, then ask the person to move or empty that folder, and the live folder comes back. If you didn't put them there, another bot made this scratch folder before MOSS did (only MOSS makes them; one a bot made is in no record and is never mounted into until a person clears it).` };
+      if (above.expect === undefined) return { point };
+      try {
+        const id = await lstatAsync(point, { bigint: true });
+        return { point, expect: `${above.expect},${id.dev}:${id.ino}` };
+      } catch { return { why: `${shown} can't be read` }; }
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<{ why: string }>((done) => { timer = setTimeout(() => done({ why: `${shown} didn't answer in time; the live folder can be tried again in a moment` }), POINT_ANSWER_MS); });
+    try { return await Promise.race([check(), late]); } finally { clearTimeout(timer); }
   }
 
   /** Whether something that isn't a link is at `<scratch>/home/<computer>` (looked at, never followed). */

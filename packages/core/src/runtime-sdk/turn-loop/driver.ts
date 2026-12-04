@@ -1316,6 +1316,11 @@ export class BotSessionDriver implements SessionDriver {
     };
   }
 
+  /** Whether a call's input, as the hooks left it, still names another computer's path (the router, as the hand-off asks it). */
+  #goesElsewhere(input: ToolUseInput): boolean {
+    try { return this.#router?.route(input.tool_name ?? "", input.tool_input).kind === "other"; } catch { return false; }
+  }
+
   /** The pause and the lease once more, after every other `PreToolUse` hook (`mergedHooks`' trailing check). */
   #trailingGate(): HookCallbackMatcher {
     return {
@@ -1329,8 +1334,16 @@ export class BotSessionDriver implements SessionDriver {
         };
         const stop = await this.#gate(signal);
         if (stop !== undefined) return refuse(stop);
+        // A call marked for another computer that still names that computer's path runs there, judged by its holder (the
+        // holder's fence, its read-denied items, the person's read rules there: tree/holder.ts), and the next hook hands it
+        // off (`#treeHandOff`, which routes the input again and refuses one that no longer goes there). This computer's
+        // file fence would look at the path on THIS disk, where it is a live folder: a look from the engine's own thread
+        // that waits on the other computer (CI: every request unanswered while the folder answered slowly).
+        const input = raw as ToolUseInput;
+        const callId = input.tool_use_id ?? id ?? "";
+        if (callId !== "" && this.#remoteCalls.has(callId) && this.#goesElsewhere(input)) return {};
         // The fence again, on the input as the earlier hooks left it.
-        const fenced = this.#fileFenceRefusal(raw as ToolUseInput);
+        const fenced = this.#fileFenceRefusal(input);
         return fenced === undefined ? {} : refuse(fenced);
       }],
     };

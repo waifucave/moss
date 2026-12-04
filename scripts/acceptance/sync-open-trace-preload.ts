@@ -13,8 +13,9 @@
 //      `src/*.ts` through the package's `bun` condition);
 //   3. Bun's own entry points that can open a path are replaced on their objects: `process.chdir`, `Bun.Glob#scanSync`,
 //      the `cwd` of `Bun.spawn`/`Bun.spawnSync`.
-// Not reached: an ES module in plain `.js`/`.mjs` that names a `node:fs` import (a third-party package's), the
-// asynchronous `node:fs` calls and `node:fs/promises` (Bun runs those off the main thread), a module load.
+// Not reached: an ES module in plain `.js`/`.mjs` that names a `node:fs` import (a third-party package's; the agent SDK
+// is one: Bun loads it from its `dist/index.js`), the asynchronous `node:fs` calls and `node:fs/promises` (Bun runs those
+// off the main thread), a module load.
 import fs from "node:fs";
 import { plugin } from "bun";
 import { isMainThread } from "node:worker_threads";

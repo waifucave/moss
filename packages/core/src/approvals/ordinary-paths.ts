@@ -24,6 +24,7 @@
 // trailing dots and spaces it drops (`.GIT.` is `.git`), and an 8.3 short name (`APPDAT~1`) is never taken for
 // ordinary.
 import { liveMounts } from "../fence/live-mounts";
+import { livePlaceOf } from "../fence/live-folder";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
@@ -318,6 +319,11 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
   };
   // Never into the engine's live mount of another computer's files (fence/live-mounts.ts): its files are judged there.
   if (liveMounts.holding(root, o.os) !== undefined) return { places: [], complete };
+  // Nor into a live folder's PLACE, known by its text (a mount the engine's list doesn't hold, made before a restart or not
+  // yet recorded, is entered by no look either): a scratch folder's `home/` holds only other computers' live folders and
+  // the bot's own leftovers, read-only to it; none is a repository of this computer's.
+  const placeOf = (path: string) => (o.mossHome === undefined ? undefined : livePlaceOf(path, o.mossHome, o.os));
+  if (placeOf(root) !== undefined) return { places: [], complete };
   const rootRepo = repositoryOf(root, o);
   // A root inside a git directory is held whole (the root is then left out: a deny wins).
   if (rootRepo.kind === "git-dir") return { places: [root], complete };
@@ -325,6 +331,7 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
   const now = Date.now();
   const walk = (dir: string, depth: number) => {
     if (depth > SCAN_DEPTH_MAX) { complete = false; return; }
+    if (placeOf(dir) !== undefined) return;
     let listing = listingOf(dir, now);
     if (listing === undefined) return;
     // Past the kept entries of a very big folder (a budget bigger than any look's): read whole, as before.

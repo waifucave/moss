@@ -54,6 +54,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { seedMemory } from "./memory";
 import { sweepOwnTempFiles } from "../fence/own-files";
+import { livePlaceOf } from "../fence/live-mounts";
 import { ensureEntryHome } from "../mount/scratch-entry";
 import { botPaths, botStateFile, homeTreePath, peerFilesDir, sessionScratchDir, type BotPaths } from "./paths";
 import { ensurePeerFolder, writePeerFile } from "./peer-files";
@@ -1031,7 +1032,8 @@ export class BotService {
     // between the temp file's create and its rename leaves one): swept at bot start, nothing else may reuse the name.
     try {
       const paths = botPaths(this.#o.home, bot.id);
-      sweepOwnTempFiles([paths.memory, paths.agents, paths.scratch]);
+      // Never into the scratch folder's home/ (other computers' live folders), known by its path: nothing is opened there.
+      sweepOwnTempFiles([paths.memory, paths.agents, paths.scratch], (dir) => livePlaceOf(dir, this.#o.home, hostOs()) !== undefined);
     } catch (err) {
       this.#warn(`the bot ${bot.id}'s leftover temp files weren't swept: ${err instanceof Error ? err.message : String(err)}`);
     }

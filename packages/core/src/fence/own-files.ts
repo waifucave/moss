@@ -124,11 +124,14 @@ const TEMP_SUFFIX = /\.tmp-[0-9a-f]{16}$/;
 /** Removes leftover temp files under the given folders, for when the bot starts: nothing else may reuse the name.
  *  Every folder is read through a handle opened `O_DIRECTORY|O_NOFOLLOW` — a link is never followed — and the
  *  handle's device and inode must still match the path when the folder is listed and again when the walk ends, so a
- *  folder swapped for a link mid-walk is never walked (a mismatch refuses). Only regular files are removed. */
-export function sweepOwnTempFiles(roots: readonly string[]): void {
+ *  folder swapped for a link mid-walk is never walked (a mismatch refuses). Only regular files are removed.
+ *  `stopAt`: folders never opened or listed, judged by their path alone (a scratch folder's `home/`, which holds other
+ *  computers' live folders: the bot's own temp files are never there, and a look there waits on that computer). */
+export function sweepOwnTempFiles(roots: readonly string[], stopAt?: (dir: string) => boolean): void {
   const O_DIRECTORY = (constants as Record<string, number>).O_DIRECTORY ?? 0;
   const O_NOFOLLOW = (constants as Record<string, number>).O_NOFOLLOW ?? 0;
   for (const root of new Set(roots)) {
+    if (stopAt?.(root) === true) continue;
     let dfd: number;
     try { dfd = openSync(root, constants.O_RDONLY | O_DIRECTORY | O_NOFOLLOW); }
     catch { continue; } // missing, a link, or unreadable: never walked
@@ -157,6 +160,7 @@ export function sweepOwnTempFiles(roots: readonly string[]): void {
           if (!l.isDirectory() || l.isSymbolicLink() || l.dev !== o.dev || l.ino !== o.ino) continue; // swapped: never listed
           for (const name of readdirSync(at)) {
             const p = join(at, name);
+            if (stopAt?.(p) === true) continue;
             let s: ReturnType<typeof lstatSync> | undefined;
             try { s = lstatSync(p); } catch { continue; }
             if (s.isSymbolicLink()) continue; // never follow, never remove

@@ -9,7 +9,7 @@
 //   * the file tools: a path under a mount is routed to the computer that holds it (`tree/route.ts`, `treePathOf`),
 //     never read through the kernel by the engine.
 // Only a mount the engine itself made and holds live is listed: a folder of the same name that isn't one is ordinary.
-import { lstatSync, readlinkSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { pathKey, pathWithin } from "./fold";
@@ -119,3 +119,34 @@ const REAL_FS = { lstat: (p: string) => lstatSync(p), readlink: (p: string) => r
 
 /** The engine's one set. */
 export const liveMounts = new LiveMounts();
+
+/** Where `path` lies against the PLACES of the live folders, by its text alone (never by the disk, never by the engine's
+ *  list, which a mount made before a restart or not yet recorded is missing from): "home" for a scratch folder's `home/`
+ *  itself (`<MOSS home>/scratch/<bot>/home`, `scratch/_/<id>/home`), "point" for a folder in it (`home/<Computer>`: another
+ *  computer's live folder, or a leftover of the bot's own, read-only to it) and "inside" for anything under one; undefined
+ *  elsewhere. Compared as the volume compares names, `..` resolved; the MOSS home as given and as it really is. A walk
+ *  stops at a "home" (its folders are never entered) and nothing of the engine's looks at a "point" or "inside". */
+export function livePlaceOf(path: string, mossHome: string, os: Os): "home" | "point" | "inside" | undefined {
+  const k = pathKey(isAbsolute(path) ? path : resolve(path), os);
+  for (const h of homeKeys(mossHome, os)) {
+    const top = `${h}/scratch/`;
+    if (!k.startsWith(top)) continue;
+    const rest = k.slice(top.length).split("/").filter((x) => x !== "");
+    const at = rest[0] === "_" ? 2 : 1;
+    if (rest.length <= at || rest[at] !== "home") return undefined;
+    return rest.length === at + 1 ? "home" : rest.length === at + 2 ? "point" : "inside";
+  }
+  return undefined;
+}
+
+const homeKeysKept = new Map<string, string[]>();
+/** The MOSS home's keys: as given and as it really is (the home is ours and local: its own real path never waits). */
+function homeKeys(mossHome: string, os: Os): string[] {
+  const kept = homeKeysKept.get(`${os}\0${mossHome}`);
+  if (kept !== undefined) return kept;
+  let real = mossHome;
+  try { real = realpathSync.native(mossHome); } catch { /* not made yet: as given */ }
+  const keys = [...new Set([pathKey(mossHome, os), pathKey(real, os)])].map((x) => x.replace(/\/+$/, ""));
+  if (real !== mossHome || existsSync(mossHome)) homeKeysKept.set(`${os}\0${mossHome}`, keys);
+  return keys;
+}
