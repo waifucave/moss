@@ -16,7 +16,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { MEASURED_ON_MAC_ONLY, MEASURED_ROWS } from "../acceptance/measured";
-import { NOT_ON_LINUX, NOT_ON_LINUX_ROWS, NOT_ON_WINDOWS_MARK } from "../acceptance/not-on-linux";
+import { NOT_ON_LINUX, NOT_ON_LINUX_ROWS, NOT_ON_MAC, NOT_ON_MAC_ROWS, NOT_ON_WINDOWS_MARK } from "../acceptance/not-on-linux";
 import { LIVE_FOLDERS_NOT_SET_UP, MOUNT_STEPS } from "../acceptance/mount-step";
 /** The engine's own words when it refuses MOSS's coding agent on Windows (packages/core/src/agents/sandbox/in-process.ts `notAvailableHere`). */
 const NOT_ON_WINDOWS_NOTICE = "isn't available on Windows yet";
@@ -32,6 +32,8 @@ export interface Verdict {
   macOnly: { n: number; name: string; reason: string }[];
   /** The rows that say "NOT ON LINUX" (not-on-linux.ts): macOS behaviour by design, with the reason; present only when there are some. */
   notOnLinux?: { n: number; name: string; reason: string }[];
+  /** The rows that prove a Linux behaviour and said so on a Mac (not-on-linux.ts `NOT_ON_MAC_ROWS`): listed, never a pass. */
+  notOnMac?: { n: number; name: string; reason: string }[];
   /** The rows that did not pass on Windows because MOSS's coding agent has no sandbox there (the product's own notice, `NOT_ON_WINDOWS_NOTICE`), with the detail they gave; present only when there are some. */
   notOnWindows?: { n: number; name: string; reason: string }[];
   /** The live-folder rows of a job that did not put the launcher or helper in place (mount-step.ts): listed, never a pass. */
@@ -60,6 +62,7 @@ export function judge(input: { exit: number; table: string; progress: string; lo
   if (rows.length === 0) problems.push("the run printed no table rows");
   const macOnly: Verdict["macOnly"] = [];
   const notLinux: NonNullable<Verdict["notOnLinux"]> = [];
+  const notMac: NonNullable<Verdict["notOnMac"]> = [];
   const failed: Verdict["failed"] = [];
   const notWin: NonNullable<Verdict["notOnWindows"]> = [];
   let markedWin = 0;
@@ -72,6 +75,9 @@ export function judge(input: { exit: number; table: string; progress: string; lo
     } else if (r.status === "PASS" && r.detail.startsWith(LIVE_FOLDERS_NOT_SET_UP)) {
       if ((MOUNT_STEPS as readonly string[]).includes(r.name)) notSetUp.push({ n: r.n, name: r.name });
       else problems.push(`row ${r.n} "${r.name}" says live folders are not set up, and is not a live-folder row (scripts/acceptance/mount-step.ts)`);
+    } else if (r.status === "PASS" && r.detail.startsWith(NOT_ON_MAC)) {
+      if (NOT_ON_MAC_ROWS.some((m) => r.name.startsWith(m.prefix))) notMac.push({ n: r.n, name: r.name, reason: r.detail.slice(NOT_ON_MAC.length).replace(/^: /, "") });
+      else problems.push(`row ${r.n} "${r.name}" says it is not run on macOS, and is not one of the rows allowed to (scripts/acceptance/not-on-linux.ts)`);
     } else if (r.status === "PASS" && r.detail.startsWith(NOT_ON_LINUX)) {
       // Only the rows not-on-linux.ts names may say so; the marker on any other row is a problem.
       if (NOT_ON_LINUX_ROWS.some((m) => r.name.startsWith(m.prefix))) notLinux.push({ n: r.n, name: r.name, reason: r.detail.slice(NOT_ON_LINUX.length).replace(/^: /, "") });
@@ -104,7 +110,7 @@ export function judge(input: { exit: number; table: string; progress: string; lo
   const exitProblem = `run.ts exited ${input.exit}`;
   const unexplainedRows = problems.filter((p) => p !== exitProblem).length > 0 || failed.length > 0;
   if (notWin.length > 0 && !unexplainedRows) problems.splice(problems.indexOf(exitProblem) >= 0 ? problems.indexOf(exitProblem) : problems.length, 1);
-  return { ok: problems.length === 0, problems, rows: rows.length, passed: rows.filter((r) => r.status === "PASS").length - macOnly.length - notLinux.length - markedWin - notSetUp.length, macOnly, ...(notSetUp.length > 0 ? { liveFoldersNotSetUp: notSetUp } : {}), ...(notLinux.length > 0 ? { notOnLinux: notLinux } : {}), ...(notWin.length > 0 ? { notOnWindows: notWin } : {}), failed };
+  return { ok: problems.length === 0, problems, rows: rows.length, passed: rows.filter((r) => r.status === "PASS").length - macOnly.length - notLinux.length - notMac.length - markedWin - notSetUp.length, macOnly, ...(notMac.length > 0 ? { notOnMac: notMac } : {}), ...(notSetUp.length > 0 ? { liveFoldersNotSetUp: notSetUp } : {}), ...(notLinux.length > 0 ? { notOnLinux: notLinux } : {}), ...(notWin.length > 0 ? { notOnWindows: notWin } : {}), failed };
 }
 
 /** The text of every `*.log` file under `dir` (kept logs: the daemons', the app's), at most 20 MiB each. */
@@ -125,10 +131,11 @@ function keptLogs(dir: string): { file: string; text: string }[] {
 function report(unit: string, v: Verdict, table: string, label = ""): string {
   const tail = table.split("\n").filter((l) => /^\d+\/\d+ passed|^slowest:/.test(l)).join("\n");
   return [
-    `### acceptance: ${unit}${label} — ${v.ok ? "PASS" : "FAIL"} (${v.passed}/${v.rows} rows${v.macOnly.length > 0 ? `, ${v.macOnly.length} left to the Mac` : ""}${(v.notOnLinux ?? []).length > 0 ? `, ${v.notOnLinux!.length} not on Linux` : ""}${(v.notOnWindows ?? []).length > 0 ? `, ${v.notOnWindows!.length} not on Windows` : ""})`,
+    `### acceptance: ${unit}${label} — ${v.ok ? "PASS" : "FAIL"} (${v.passed}/${v.rows} rows${v.macOnly.length > 0 ? `, ${v.macOnly.length} left to the Mac` : ""}${(v.notOnLinux ?? []).length > 0 ? `, ${v.notOnLinux!.length} not on Linux` : ""}${(v.notOnMac ?? []).length > 0 ? `, ${v.notOnMac!.length} not on macOS` : ""}${(v.notOnWindows ?? []).length > 0 ? `, ${v.notOnWindows!.length} not on Windows` : ""})`,
     ...(v.problems.length > 0 ? ["", ...v.problems.map((p) => `- ${p}`)] : []),
     ...(v.macOnly.length > 0 ? ["", ...v.macOnly.map((m) => `- measured on the Mac only: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason}`)] : []),
     ...((v.notOnLinux ?? []).length > 0 ? ["", ...v.notOnLinux!.map((m) => `- not on Linux: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason}`)] : []),
+    ...((v.notOnMac ?? []).length > 0 ? ["", ...v.notOnMac!.map((m) => `- not on macOS: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason}`)] : []),
     ...((v.notOnWindows ?? []).length > 0 ? ["", ...v.notOnWindows!.map((m) => `- not on Windows: row ${m.n} "${m.name.slice(0, 100)}": ${m.reason.slice(0, 200)}`)] : []),
     ...((v.liveFoldersNotSetUp ?? []).length > 0 ? ["", ...v.liveFoldersNotSetUp!.map((m) => `- live folders not set up in this job: row ${m.n} "${m.name.slice(0, 100)}"`)] : []),
     ...(tail !== "" ? ["", "```", tail, "```"] : []),

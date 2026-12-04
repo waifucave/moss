@@ -77,7 +77,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, cardAnswerSigningInput, programAnswerKeyRotateStatement, programAnswerKeyStatement, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
 import { answerKeyWords } from "../../packages/core/src/identity/sas";
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
-import { notOnLinux, onLinux, onUnfencedOs } from "./not-on-linux";
+import { notOnLinux, notOnMac, onLinux, onUnfencedOs } from "./not-on-linux";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
@@ -4499,11 +4499,17 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_PORTS_STEP, async () => {
       await bothAt("automatic");
       await toOwnFolder();
+      if (process.platform === "darwin") {
+        // A Mac: no local ports for a session (Linux's private network); what this row still shows is the live folder's read.
+        const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
+        if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the command didn't read through home/Beta (${r?.text.slice(-600) ?? "no result"})`);
+        return notOnMac("a session's local ports are Linux's; on a Mac a bot's command can't listen on loopback in the sandbox", "a command read Beta's note through home/Beta");
+      }
       const port = await freePort();
       const logFrom = readLog(alpha.log).length;
       // A server started by one command, in the background (it keeps running after its call returns); it notes the network namespace it
       // runs in first, and each command after it says its own, so a failure says plainly whether the two shared one.
-      const bg = await callOn("Bash", { command: `readlink /proc/self/ns/net > ns-server.txt; exec ${process.platform === "darwin" ? "perl -e 'alarm 90; exec @ARGV'" : "timeout 90"} python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
+      const bg = await callOn("Bash", { command: `readlink /proc/self/ns/net > ns-server.txt; exec timeout 90 python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
       if (bg === undefined || bg.isError) fail(`the background server didn't start (${bg?.text.slice(0, 300) ?? "no result"})`);
       const probe = `echo "probe-net: $(readlink /proc/self/ns/net) server-net: $(cat ns-server.txt 2>/dev/null)"; for i in $(seq 1 60); do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null && echo SERVED && break; sleep 0.25; done`;
       const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
