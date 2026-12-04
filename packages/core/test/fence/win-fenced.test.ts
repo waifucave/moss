@@ -1156,12 +1156,69 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     const go = async () => { m.files["moss-sb-aaaaaa-1.used"] = ""; m.files["moss-sb-aaaaaa-2.used"] = ""; return s.run({ ...runOf(m.home), timeoutMs: 10_000 }); };
     expect(await go()).not.toMatchObject({ kind: "refused" });
     const first = grants;
-    expect(first).toBeGreaterThan(0);
+    expect(first).toBe(0); // the grant in force (current) was adopted: none made
     expect(await go()).not.toMatchObject({ kind: "refused" });
     expect(grants).toBe(first); // the record stands while the grant is on disk
     state = "none"; // the other app's Repair let it go
     expect(await go()).not.toMatchObject({ kind: "refused" });
     expect(grants).toBeGreaterThan(first); // this command made it again
+  }, 30_000);
+  // A launcher stub whose `profile status` / `profile grant` answers are scripted; every other call succeeds. Returns the calls it saw.
+  const grantMachine = (o: { status: () => unknown; grant: (n: number) => number; extra?: Partial<WinFencedDeps> }) => {
+    const m = machine();
+    const dir = mkdtempSync(join(tmpdir(), "ws-adopt-"));
+    const launcher = join(dir, "quick-srt.sh");
+    writeFileSync(launcher, "#!/bin/sh\nexit 0\n");
+    chmodSync(launcher, 0o755);
+    const calls = { grants: 0, statuses: 0, refreshes: [] as number[] };
+    const exec = m.deps.exec;
+    const deps: WinFencedDeps = { ...m.deps, launcher, profileBusyPollMs: 1, profileHeldPollMs: 5, ...o.extra, exec: (argv, x) => {
+      if (argv[1] === "profile" && argv[2] === "status") { calls.statuses++; return Promise.resolve({ code: 0, stdout: JSON.stringify(o.status()), stderr: "" }); }
+      if (argv[1] === "profile" && argv[2] === "grant") {
+        calls.grants++;
+        const code = o.grant(calls.grants);
+        return Promise.resolve({ code, stdout: "", stderr: code === 0 ? "" : `srt-win: error: refused ${code}` });
+      }
+      return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, x);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    const go = async () => { m.files["moss-sb-aaaaaa-1.used"] = ""; m.files["moss-sb-aaaaaa-2.used"] = ""; return s.run({ ...runOf(m.home), timeoutMs: 10_000 }); };
+    return { m, s, go, calls, dir, deps };
+  };
+  test.skipIf(process.platform === "win32")("an engine that finds a current profile read grant covering its own adopts it: no grant is made, the command runs", async () => {
+    const seen: { fence?: ReturnType<typeof machine>["fence"] } = {};
+    const g = grantMachine({ status: () => ({ state: "current", exclusions: profileExcludeCandidates(seen.fence!) }), grant: () => 24, extra: { pathExists: () => true } });
+    seen.fence = g.m.fence;
+    expect(await g.go()).not.toMatchObject({ kind: "refused" });
+    expect(g.calls.statuses).toBeGreaterThan(0);
+    expect(g.calls.grants).toBe(0);
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a recorded grant that lacks an exclusion this engine would add is made again", async () => {
+    const g = grantMachine({ status: () => ({ state: "current", exclusions: [] }), grant: () => 0, extra: { pathExists: () => true } });
+    expect(await g.go()).not.toMatchObject({ kind: "refused" });
+    expect(g.calls.grants).toBeGreaterThan(0);
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("two engines of one account each run a command at the same time: the one whose grant is refused (24) runs its command at once, and the grant is made when the other's command has ended", async () => {
+    let otherRunning = true;
+    const g = grantMachine({ status: () => ({ state: "none" }), grant: () => (otherRunning ? 24 : 0), extra: { profileHeldWaitMs: 20, profileHeldRetryMs: 10_000, pathExists: () => true } });
+    const r = await g.go();
+    expect(r.kind).not.toBe("refused");
+    expect(JSON.stringify(r)).toContain("commands can't read your home folder yet");
+    otherRunning = false; // the other engine's command ended
+    for (let i = 0; i < 100 && !(await g.go().then(() => JSON.stringify(g.calls)).then(() => g.calls.grants > 0 && !otherRunning && g.calls.grants >= 3)); i++) await Bun.sleep(20);
+    const after = await g.go();
+    expect(JSON.stringify(after)).not.toContain("commands can't read your home folder yet");
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("an engine that starts seconds after another engine's command ended runs its first command: the grant refused for a moment (24) is waited for, not given up", async () => {
+    const g = grantMachine({ status: () => ({ state: "none" }), grant: (n) => (n <= 3 ? 24 : 0), extra: { profileHeldWaitMs: 10_000, pathExists: () => true } });
+    const r = await g.go();
+    expect(r.kind).not.toBe("refused");
+    expect(JSON.stringify(r)).not.toContain("commands can't read your home folder yet");
+    expect(g.calls.grants).toBe(4);
+    rmSync(g.dir, { recursive: true, force: true });
   }, 30_000);
   test.skipIf(process.platform === "win32")("a profile read grant that fails at once says srt-win's own error line, not only its exit code", async () => {
     const m = machine();
@@ -1193,7 +1250,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   };
   const launchesOf = (dir: string): string[] => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n"); } catch { return []; } };
   // `denyOn`: the paths whose `icacls` listing shows an explicit deny for the first account ("all": every path asked about); none by default.
-  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied" | "admins" | "conditional" | "group-read" | "group-write"; groupSid?: string | null; onRemove?: (argv: readonly string[]) => void; unreadable?: boolean; denySid?: string } = {}) => {
+  const healing = (o: { tasklist?: string; tasklistFor?: number; denyOn?: "all" | string[]; acl?: "good" | "wide" | "wide-until-applied" | "admins" | "conditional" | "group-read" | "group-write"; groupSid?: string | null; onRemove?: (argv: readonly string[]) => void; unreadable?: boolean; denySid?: string; extra?: Partial<WinFencedDeps> } = {}) => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws-heal-"));
     const removes: string[][] = [];
@@ -1204,7 +1261,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     const remake = () => { remades++; for (const n of ["1", "2"]) m.files[`moss-sb-aaaaaa-${n}.gen`] = `${remades}${n}`.padEnd(32, "a"); };
     const spawnerFor = (launcher: string, grantAhead = false) => {
       const exec = m.deps.exec;
-      const deps: WinFencedDeps = { ...m.deps, launcher, groupSid: () => o.groupSid ?? null, sddlOf: (path) => {
+      const deps: WinFencedDeps = { ...m.deps, ...o.extra, launcher, groupSid: () => o.groupSid ?? null, sddlOf: (path) => {
         reads.push(path);
         if (o.unreadable === true && path.endsWith("leftover")) return null; // the journaled path alone: the journal folder itself is still judged
         const on = o.denyOn === "all" || (Array.isArray(o.denyOn) && o.denyOn.some((d) => path.endsWith(d)));
@@ -1390,6 +1447,27 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
     expect(h.listings()).toBe(2);
     expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1"]); // the proof, then the command: not left out
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a restarted engine's first command runs while an earlier command of that account is still going down: the launch waits for it", async () => {
+    const row = '"srt-runner.exe","812","Services","0","9,000 K","Running","HOST\\moss-sb-aaaaaa-1","0:00:01","N/A"\r\n';
+    const h = healing({ tasklist: row, tasklistFor: 6, extra: { accountResetWaitMs: 10_000, accountResetPollMs: 1 } });
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok", "ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(h.listings()).toBeGreaterThan(5);
+    expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["1", "1"]);
+    rmSync(h.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("an account whose process never goes away is left out after the wait and the command runs on the other", async () => {
+    const row = '"srt-runner.exe","812","Services","0","9,000 K","Running","HOST\\moss-sb-aaaaaa-1","0:00:01","N/A"\r\n';
+    const h = healing({ tasklist: row, extra: { accountResetWaitMs: 30, accountResetPollMs: 1 } });
+    mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
+    writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
+    const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok", "ok"]));
+    expect(await s.run({ ...runOf(h.m.home), timeoutMs: 10_000 })).toMatchObject({ kind: "exited", code: 0 });
+    expect(launchesOf(h.dir).map((l) => /moss-sb-aaaaaa-(\d)/.exec(l)![1])).toEqual(["2"]);
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
   test("aceNaming: the SID's explicit denies are read from the SDDL itself, whatever the display language", () => {
@@ -1798,7 +1876,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     rmSync(h.dir, { recursive: true, force: true });
   }, 30_000);
   test.skipIf(process.platform === "win32")("a heal is refused while a process runs as the account: nothing is removed, the account is left out and the command runs on the other", async () => {
-    const h = healing({ tasklist: '"srt-runner.exe","812","Services","0","9,000 K","Running","HOST\\moss-sb-aaaaaa-1","0:00:01","N/A"\r\n' });
+    const h = healing({ tasklist: '"srt-runner.exe","812","Services","0","9,000 K","Running","HOST\\moss-sb-aaaaaa-1","0:00:01","N/A"\r\n', extra: { accountResetWaitMs: 20, accountResetPollMs: 1 } });
     mkdirSync(poolJournalDir(h.m.fence.home), { recursive: true });
     writeFileSync(h.journal("1"), JSON.stringify({ paths: [h.m.fence.mossHome] }));
     const s = h.spawnerFor(scriptedLauncher(h.dir, ["ok"]));

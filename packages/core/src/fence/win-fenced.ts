@@ -582,6 +582,15 @@ export interface WinFencedDeps {
   readonly profileBusyPollMs?: number;
   /** How often a command looks (`srt-win profile status`, registry only) at whether another engine let go of the profile read grant this one made. */
   readonly profileLookEveryMs?: number;
+  /** How long a command's first profile grant waits for the commands running now (exit 22/24) before it goes on with a note, and how the background grant that follows is paced. */
+  /** How long a launch waits for an account's last process of an earlier command to be gone (and its poll) before the account is refused. */
+  readonly accountResetWaitMs?: number;
+  readonly accountResetPollMs?: number;
+  /** Whether a path exists (the profile grant's exclusions are the candidates that do): the OS's, unless a test stands one in. */
+  readonly pathExists?: (p: string) => boolean;
+  readonly profileHeldWaitMs?: number;
+  readonly profileHeldRetryMs?: number;
+  readonly profileHeldPollMs?: number;
   /** Rule 8c: how often a long command's fenced set is looked at again (`FencedRun.onFenceGrew`). */
   readonly fenceWatchMs?: number;
   /** Rule 8d: how the containers of the profile read grant are looked at (tests), and how long a refresh may take. */
@@ -778,6 +787,8 @@ let commandsActive = 0;
 const grantedExcludes = new Map<string, string[]>();
 /** When this process last looked at (or made) the profile read grant on disk, by the same key: `grantProfile`'s once-in-a-while look. */
 const profileLookedAt = new Map<string, number>();
+/** A profile read grant refused because something of this machine is running, being made in the background: the note commands answer meanwhile. */
+const profileHeld = new Map<string, { note: string; until: number }>();
 /** Rule 8d: what is new in the grant's containers, by the same key (`newFolders`): the watch, and the one look (with
  *  its refresh) in flight, which every command starting meanwhile waits for. */
 const newFolderWatches = new Map<string, { watch: NewFolderWatch; flight: Promise<NewFoldersLook> | null; toldWaiting: Set<string>; granted: Map<string, string>; homes: Map<string, string> }>();
@@ -1340,7 +1351,7 @@ export function winFencedSpawner(o: {
   //  - Speed: a per-exec read deny under the profile grant is also stamped on every allow the grant recorded beneath
   //    it, then taken off after (srt-win's deny expansion: seconds a command); what is excluded here needs no per-exec
   //    deny at all (`perExecReadDenies`).
-  const profileExcludes = (): string[] => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => existsSync(p)).slice(0, 400);
+  const profileExcludes = (): string[] => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => (deps.pathExists ?? existsSync)(p)).slice(0, 400);
   /** A command's read denies less what the profile grant IN FORCE excludes (a path at or under one), read back at
    *  each command (the reviewer's WS2 finding 1): another engine of the same Windows user, with another home, makes
    *  the grant too, so what this process asked for is never assumed to hold. Unreadable: nothing is dropped. */
@@ -1356,6 +1367,32 @@ export function winFencedSpawner(o: {
   // what earlier runs recorded (no `--replace-excludes`): another engine's home keeps its own (srt-win keeps every
   // added exclusion until `profile forget`, which `sandbox forget` runs at uninstall).
   const grantKey = `${deps.launcher}\u0000${fold(fence.mossHome)}`;
+  // srt-win's registry-only `profile status`: the grant in force when it is current (null when none is, it is half-written or the answer can't be read).
+  const recordedProfileGrant = async (): Promise<{ exclusions: string[] } | null> => {
+    try {
+      const r = await deps.exec([deps.launcher, "profile", "status"], { timeoutMs: 15_000 });
+      if (r.code !== 0 || (JSON.parse(r.stdout) as { state?: unknown }).state !== "current") return null;
+      return { exclusions: parseProfileExclusions(r.stdout) };
+    } catch { return null; }
+  };
+  // A grant refused while something is running is made in the background as soon as nothing is (every few seconds, for ten minutes); commands that
+  // start meanwhile do not wait for it (`grantProfile` answers them the note at once) and the next one after it is made runs under it.
+  const holdProfileGrant = (note: string): void => {
+    if (profileHeld.has(grantKey)) return;
+    const until = Date.now() + (deps.profileHeldRetryMs ?? 600_000);
+    profileHeld.set(grantKey, { note, until });
+    void (async () => {
+      try {
+        while (Date.now() < until && !grantedExcludes.has(grantKey)) {
+          await Bun.sleep(deps.profileHeldPollMs ?? 5_000);
+          const ex = profileExcludes();
+          const r = await deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...ex.flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
+          if (r.code === 0) { grantedExcludes.set(grantKey, ex); profileLookedAt.set(grantKey, Date.now()); profileGrants.set(grantKey, Promise.resolve(null)); newFolderWatches.get(grantKey)?.watch.reset(); return; }
+          if (r.code !== 22 && r.code !== 24 && !profileBusy(r)) return;
+        }
+      } catch { /* the next command tries again */ } finally { profileHeld.delete(grantKey); }
+    })();
+  };
   const grantProfileNow = (): Promise<string | null> => {
     const had = profileGrants.get(grantKey);
     if (had !== undefined) return had;
@@ -1364,14 +1401,27 @@ export function winFencedSpawner(o: {
       // (the start reap's answer or timeout, then the confirmed lifts) like every other locked call at start. Commands already wait for them; the cost is the two running in turn.
       await startDuties();
       const started = Date.now();
+      // A grant that is already there and current is ADOPTED, not made again: a restarted engine (an update, a crash, the app reopened) finds the
+      // recorded grant covering what it would grant and runs its commands under it, whatever else of this machine is running. A grant that lacks an exclusion this engine would add is made again below.
+      const recorded = await recordedProfileGrant();
+      const wanted = profileExcludes();
+      if (recorded !== null && wanted.every((p) => recorded.exclusions.some((e) => fold(e) === fold(p)))) {
+        grantedExcludes.set(grantKey, uniq([...recorded.exclusions, ...wanted]));
+        profileLookedAt.set(grantKey, Date.now());
+        newFolderWatches.get(grantKey)?.watch.reset();
+        return null;
+      }
       // Another process's profile operation holds srt-win's lock (exit 25: another engine on this user, or the CLI's
-      // `sandbox forget`): this grant waits it out the same bounded while a session grant does, then fails as before.
+      // `sandbox forget`): this grant waits it out the same bounded while a session grant does, then fails as before. A grant refused because a
+      // session or command of this machine is running (22, 24: srt-win counts every live holder, the other engine's too) is waited for a shorter
+      // while, then left to a background retry (`holdProfileGrant`), the command going on with the note.
       const busyUntil = Date.now() + (deps.profileBusyWaitMs ?? 120_000);
+      const heldUntil = Date.now() + (deps.profileHeldWaitMs ?? 60_000);
       const grant = async (ex: readonly string[]) => {
         for (;;) {
           const r = await deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...ex.flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
-          if (!profileBusy(r) || Date.now() >= busyUntil) return r;
-          await Bun.sleep(deps.profileBusyPollMs ?? 1_000);
+          if (profileBusy(r) ? Date.now() < busyUntil : (r.code === 22 || r.code === 24) && Date.now() < heldUntil) { await Bun.sleep(deps.profileBusyPollMs ?? 1_000); continue; }
+          return r;
         }
       };
       let excludes = profileExcludes();
@@ -1390,7 +1440,10 @@ export function winFencedSpawner(o: {
       // srt-win's own words (its `error:` line, else its last line), so a refusal in no time at all says what it was.
       const said = r.stderr.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
       const why = (said.find((l) => /\berror\b/i.test(l)) ?? said[said.length - 1] ?? "").replace(/^srt-win:\s*/, "").slice(0, 240);
-      return `the read grant on your profile didn't complete (srt-win exit ${r.code}, ${took}${why === "" ? "" : `: ${why}`}): commands can't read your home folder yet`;
+      const held = r.code === 22 || r.code === 24;
+      const note = `the read grant on your profile didn't complete (srt-win exit ${r.code}, ${took}${why === "" ? "" : `: ${why}`}): commands can't read your home folder yet${held ? "; it is made as soon as the commands running now have ended" : ""}`;
+      if (held) holdProfileGrant(note);
+      return note;
     })();
     profileGrants.set(grantKey, p);
     return p;
@@ -1401,6 +1454,8 @@ export function winFencedSpawner(o: {
   // drops the record so the command in hand makes the grant again. Cost: one srt-win start (~tens of ms on the runner: said in the command's
   // timing line) per 30 s of use, none while idle; "in_progress", an unreadable answer or a failed read leave the record as it is.
   const grantProfile = async (): Promise<string | null> => {
+    const held = profileHeld.get(grantKey);
+    if (held !== undefined && !profileGrants.has(grantKey)) return held.note;
     if (profileGrants.has(grantKey) && grantedExcludes.has(grantKey)) {
       const now = Date.now();
       if (now - (profileLookedAt.get(grantKey) ?? now) >= (deps.profileLookEveryMs ?? 30_000)) {
@@ -2675,8 +2730,14 @@ export async function healPoolAccount({ deps, fence }: { deps: WinFencedDeps; fe
     return listed.stdout.split(/\r?\n/).some((line) => { const cols = line.split('","'); const user = (cols[6] ?? "").replace(/"/g, "").toLowerCase(); return user === who || user.endsWith(`\\${who}`); })
       ? "a process still runs as it" : null;
   };
+  // The account's last command may be another engine's, its reset only now ending the last process of it: a launch waits for that (bounded,
+  // said once) rather than leaving the account out; only an account that still runs a process past the wait is refused.
   let busy = await runningAsIt();
-  if (busy === "a process still runs as it") { await Bun.sleep(1_000); busy = await runningAsIt(); }
+  if (busy === "a process still runs as it") {
+    const until = Date.now() + (deps.accountResetWaitMs ?? 30_000);
+    console.error(`[win-fence] ${principal} still has a process of an earlier command going down: the launch waits for it (up to ${Math.round((deps.accountResetWaitMs ?? 30_000) / 1000)} s)`);
+    do { await Bun.sleep(deps.accountResetPollMs ?? 1_000); busy = await runningAsIt(); } while (busy === "a process still runs as it" && Date.now() < until);
+  }
   if (busy !== null) return busy;
   const roots = [fence.mossHome, fence.home, fence.temp];
   // `o.also`: the credential files beside a store the person moved, which this engine denies by name wherever they are (`stampableStoreSecrets`), so a
