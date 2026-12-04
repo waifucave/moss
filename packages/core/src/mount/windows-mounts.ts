@@ -199,7 +199,7 @@ export class WindowsStarter implements MountStarter {
     const c = child;
     let mountedAt: (() => void) | undefined;
     const mounted = new Promise<void>((r) => { mountedAt = r; });
-    const applied = new Map<number, () => void>();
+    const applied = new Map<number, (() => void)[]>();
     let appliedUpTo = -1;
     const requests = this.o.requests(s.computer, s.sessions);
     const handle: MountRequests = async (method, params, signal) => {
@@ -212,7 +212,7 @@ export class WindowsStarter implements MountStarter {
       if (method === "mount.callersApplied") {
         const g = (params as { generation: number }).generation;
         if (g > appliedUpTo) appliedUpTo = g;
-        for (const [gen, done] of applied) if (gen <= appliedUpTo) { applied.delete(gen); done(); }
+        for (const [gen, done] of applied) if (gen <= appliedUpTo) { applied.delete(gen); for (const d of done) d(); }
         return { ok: true };
       }
       return requests(method, params, signal);
@@ -247,20 +247,30 @@ export class WindowsStarter implements MountStarter {
     if (typeof outcome === "object" && "exited" in outcome) return fail(firstLine(c.stderr())?.replace(/^moss-mount:\s*/, "") ?? `the mount helper exited (${outcome.exited ?? "signal"})`);
     if (typeof outcome === "object" && "lost" in outcome) return fail(`the mount helper's link ended: ${outcome.lost}`);
 
-    // The leases: each account's count of commands holding it, the set sent whole with a new generation.
+    // The leases: each account's count of commands holding it, the set sent whole with a new generation; the generation
+    // that put each held account in, so every command holding it waits for that one (at once when it is in force).
     const held = new Map<string, number>();
+    const addedAt = new Map<string, number>();
     let generation = 0;
     let ending = false;
-    const send = async (): Promise<void> => {
+    const post = (): number => {
       const g = ++generation;
       const callers = [...held.keys()].map((account) => ({ sid: `${account}/*`, access: "rw" as const }));
-      const done = new Promise<void>((r) => { if (g <= appliedUpTo) r(); else applied.set(g, r); });
       link.notify("mount.callers", { generation: g, callers });
+      return g;
+    };
+    // Whether generation `g` is in force within the wait (a late one is still taken when it comes: its waiters stay).
+    const inForce = async (g: number): Promise<boolean> => {
+      if (g <= appliedUpTo) return true;
+      const done = new Promise<void>((r) => { applied.set(g, [...(applied.get(g) ?? []), r]); });
       let t: ReturnType<typeof setTimeout> | undefined;
       const ok = await Promise.race([done.then(() => true), link.closed.then(() => false), new Promise<boolean>((r) => { t = setTimeout(() => r(false), this.o.appliedMs ?? 10_000); })]);
       if (t !== undefined) clearTimeout(t);
-      applied.delete(g);
-      if (!ok) throw new Error(`the live folder for ${s.computer} didn't take the command's account in time`);
+      return ok;
+    };
+    const late = () => `the live folder for ${s.computer} didn't take the command's account in time`;
+    const send = async (): Promise<void> => {
+      if (!(await inForce(post()))) throw new Error(late());
     };
     const m: WindowsMount = {
       mountId, point: s.point, computer: s.computer,
@@ -275,16 +285,16 @@ export class WindowsStarter implements MountStarter {
       lease: async (account) => {
         if (!ACCOUNT_SID_RE.test(account)) throw new Error("not a sandbox account's SID");
         held.set(account, (held.get(account) ?? 0) + 1);
-        if (held.get(account) === 1) {
-          try { await send(); } catch (e) { held.delete(account); throw e; }
-        }
+        if (held.get(account) === 1) addedAt.set(account, post());
+        const g = addedAt.get(account)!;
         let released = false;
-        return async () => {
+        const letGo = async () => {
           if (released) return;
           released = true;
           const n = (held.get(account) ?? 1) - 1;
           if (n > 0) { held.set(account, n); return; }
           held.delete(account);
+          addedAt.delete(account);
           if (ending || !c.running()) return;
           // A helper that doesn't take a lease off in time is ended (its folder with it): no account stays leased past its command.
           await send().catch((e: unknown) => {
@@ -292,6 +302,9 @@ export class WindowsStarter implements MountStarter {
             c.kill();
           });
         };
+        // Late: still held (taken off with the command, so a late answer never leaves it leased), and the caller told.
+        if (!(await inForce(g))) throw new LeaseLate(late(), letGo);
+        return letGo;
       },
       end: async (reason) => {
         ending = true;
@@ -315,6 +328,17 @@ export class WindowsStarter implements MountStarter {
 /** The fence's lease hook (`WinFencedDeps.mountLease`): for a command of `caller`'s session, its account leased on
  *  every live folder that session uses, and its write grants (settled for its very command text) taken for it. Returns
  *  what lets it all go, or null where the session has no live folder. */
+/** A lease the helper didn't confirm in time: the account stays held for the command (the helper takes it whenever its
+ *  answer comes), and `letGo` takes it off with the command as a granted lease's would. */
+export class LeaseLate extends Error {
+  constructor(message: string, readonly letGo: () => Promise<void>) { super(message); }
+}
+
+/** What a bot is told when its command ran before the live folder of `computer` took its account. */
+export function leaseLateLine(computer: string): string {
+  return `home\\${computer} wasn't ready for that command (its live folder didn't take the command in time), so files there may have been refused: run it again.`;
+}
+
 export function windowsLeaser(o: {
   starter: WindowsStarter;
   /** The sessions using a live folder's point (the manager's `sessionsAt`). */
@@ -325,6 +349,8 @@ export function windowsLeaser(o: {
   releaseGrants?: (key: string) => Promise<void>;
   /** Records which command holds `account` now (for a change's `as`), undefined to clear. */
   holds: (account: string, key: string | undefined) => void;
+  /** Tells the session one line beside this command's result (the mount manager's notes). */
+  tell?: (session: string, line: string) => void;
   log?: (line: string) => void;
 }): (caller: Caller, account: string, command: string) => Promise<(() => Promise<void>) | null> {
   return async (caller, account, command) => {
@@ -336,7 +362,12 @@ export function windowsLeaser(o: {
     if (key !== undefined) o.holds(account, key);
     const lets: (() => Promise<void>)[] = [];
     for (const m of mounts) {
-      try { lets.push(await m.lease(account)); } catch (e) { o.log?.(`mount: ${m.computer}: ${e instanceof Error ? e.message : String(e)}`); }
+      try { lets.push(await m.lease(account)); } catch (e) {
+        if (e instanceof LeaseLate) lets.push(e.letGo);
+        o.log?.(`mount: ${m.computer}: ${e instanceof Error ? e.message : String(e)}`);
+        // The command still runs; the bot is told why its files in that folder may have been refused this time.
+        o.tell?.(session, leaseLateLine(m.computer));
+      }
     }
     return async () => {
       await Promise.all(lets.map((f) => f().catch(() => { /* logged by the mount */ })));

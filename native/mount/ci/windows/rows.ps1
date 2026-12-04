@@ -604,10 +604,13 @@ Probe 'takeown' { `$o = takeown /f '$pt\seed.txt' 2>&1; "exit=`$LASTEXITCODE `$o
 Probe 'sacl' { (Get-Acl -LiteralPath '$pt\seed.txt' -Audit).AuditToString }
 Probe 'leasedRead' { Get-Content -LiteralPath '$pt\seed.txt' }
 "@
-  Callers $V 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $appliedMs = Callers $V 1 @(Lease $pool1.sid $j.logon)
+  Fact 'R8.appliedMs' $appliedMs
   $null = Step $j 'go1' 'ready.txt'
   $poolRows = Step $j 'go2' 'done.txt'
   Fact 'R8.leasedPool' $poolRows
+  # The reads below count only with the lease in force: the helper's answer for it came (-1: not within 10 s).
+  Expect "R8 the helper took the pool account's lease before its reads (${appliedMs} ms)" ($appliedMs -ge 0)
   # Not leased: an elevated administrator with backup semantics, SYSTEM, the person.
   $robo = (robocopy $pt 'C:\wmp\r8-copy' seed.txt /B /R:0 /W:0 2>&1 | Out-String)
   $admin = (cmd /c "type `"$pt\seed.txt`"" 2>&1 | Out-String)
