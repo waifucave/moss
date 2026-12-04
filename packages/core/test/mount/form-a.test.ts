@@ -4,7 +4,8 @@
 // nothing served before it; a link that ends without it is a failure with a plain reason.
 import { afterEach, describe, expect, test } from "bun:test";
 import { closeSync, readSync } from "node:fs";
-import { MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
+import { MOUNT_DEADLINE, MOUNT_PROTOCOL } from "@waifucave/moss-protocol";
+import { MountLink } from "../../src/mount/link";
 import { formALink, realFdOps, type FormALink, type FormAOptions } from "../../src/mount/form-a";
 
 const POSIX = process.platform !== "win32";
@@ -167,4 +168,28 @@ describe("form A", () => {
     for (const id of [2, 3, 4]) expect(got.find((g) => g.id === id)!.result!["data"]).toBe(big(3 * 1024 * 1024, id));
     l.end("done");
   });
+
+  test("a Mac's mount keeps the short deadline; a Linux mount gets the long one, and waits past the short one for a slow answer", async () => {
+    if (!POSIX) return;
+    // The Mac's (and Windows') link: MountLink as its channel makes it, with no deadline of its own.
+    const sent: string[] = [];
+    const token = "ab".repeat(32);
+    const mac = new MountLink({ token, expect: { os: "macos", mechanism: "nfs3" }, facts: () => ({ mountId: "m_mac", computer: "Studio", writable: false, watch: "none" }), handle: async () => ({}), send: (b) => sent.push(new TextDecoder().decode(b)), close: () => {} });
+    mac.receive(new TextEncoder().encode(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "mount.hello", params: { protocol: MOUNT_PROTOCOL, token, os: "macos", mechanism: "nfs3" } })}\n`));
+    expect(JSON.parse(sent[0]!).result.deadlineMs).toBe(MOUNT_DEADLINE.engineMs);
+    expect(MOUNT_DEADLINE.engineMs).toBe(1500);
+    // Linux, Form A: the long deadline in its hello, and an answer slower than the short one is answered, not ETIMEDOUT.
+    const l = await make({ requests: async () => { await Bun.sleep(MOUNT_DEADLINE.engineMs + 300); return { attr: null }; } });
+    const k = await launcher(l);
+    k.ask("mount.hello", { protocol: MOUNT_PROTOCOL, token: k.token.trim(), os: "linux", mechanism: "fuse" });
+    await until(() => k.got.length === 1);
+    expect(k.got[0]!.result!["deadlineMs"]).toBe(55_000);
+    k.ask("mount.mounted", { mountPoint: l.point, fstype: "fuse.host-mount", source: `host-mount:${l.mountId}` });
+    expect(await l.mounted).toBe(true);
+    k.ask("mount.getattr", { path: "" });
+    await until(() => k.got.length === 3, 5000);
+    expect(k.got[2]!.error).toBeUndefined();
+    expect(k.got[2]!.result).toEqual({ attr: null });
+    l.end("done");
+  }, 10_000);
 });

@@ -18,6 +18,7 @@
 // `MOUNT_INFLIGHT` requests in flight, so `out` stays small; a helper that stops reading while more than `OUT_MAX`
 // bytes wait has its link ended (the command fails plainly) rather than the engine holding more for ever.
 import { randomBytes } from "node:crypto";
+import { MOUNT_DEADLINE } from "@waifucave/moss-protocol";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { MountError, MountLink, type MountLinkOptions, type MountRequests } from "./link";
 import { mountTrace, mountTraceOn } from "./trace";
@@ -177,6 +178,8 @@ export async function formALink(o: FormAOptions): Promise<FormALink> {
   };
   const link = new MountLink({
     token, expect: { os: "linux", mechanism: "fuse" },
+    // The long wait (FUSE sets no timeout under the helper's): a slow other computer is waited for while its link is up.
+    deadlineMs: MOUNT_DEADLINE.linuxEngineMs,
     facts: () => ({ mountId, computer: o.computer, writable: o.writable(), watch: "none" }),
     ...(o.cache === undefined ? {} : { cache: o.cache }),
     handle,
