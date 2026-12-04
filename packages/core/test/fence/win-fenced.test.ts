@@ -1164,7 +1164,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(grants).toBeGreaterThan(first); // this command made it again
   }, 30_000);
   // A launcher stub whose `profile status` / `profile grant` answers are scripted; every other call succeeds. Returns the calls it saw.
-  const grantMachine = (o: { status: () => unknown; grant: (n: number) => number; extra?: Partial<WinFencedDeps> }) => {
+  const grantMachine = (o: { status: () => unknown; grant: (n: number, argv: readonly string[]) => number | { code: number; stderr: string }; extra?: Partial<WinFencedDeps> }) => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws-adopt-"));
     const launcher = join(dir, "quick-srt.sh");
@@ -1176,8 +1176,9 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       if (argv[1] === "profile" && argv[2] === "status") { calls.statuses++; return Promise.resolve({ code: 0, stdout: JSON.stringify(o.status()), stderr: "" }); }
       if (argv[1] === "profile" && argv[2] === "grant") {
         calls.grants++;
-        const code = o.grant(calls.grants);
-        return Promise.resolve({ code, stdout: "", stderr: code === 0 ? "" : `srt-win: error: refused ${code}` });
+        const out = o.grant(calls.grants, argv);
+        const code = typeof out === "number" ? out : out.code;
+        return Promise.resolve({ code, stdout: "", stderr: typeof out !== "number" ? out.stderr : code === 0 ? "" : `srt-win: error: refused ${code}` });
       }
       return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, x);
     } };
@@ -1218,6 +1219,21 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(r.kind).not.toBe("refused");
     expect(JSON.stringify(r)).not.toContain("commands can't read your home folder yet");
     expect(g.calls.grants).toBe(4);
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a MOSS home on another drive than the profile: an exclusion outside the profile is left out and the grant is made", async () => {
+    const g = grantMachine({ status: () => ({ state: "none" }), extra: { pathExists: () => true },
+      grant: (_n, argv) => (argv.includes("--exclude") ? { code: 1, stderr: "srt-win: error: --exclude: 'D:\\a\\_temp\\acc\\user\\.moss\\run' is not inside the profile '\\\\?\\C:\\Users\\runneradmin'" } : 0) });
+    const r = await g.go();
+    expect(r.kind).not.toBe("refused");
+    expect(JSON.stringify(r)).not.toContain("didn't complete");
+    expect(g.calls.grants).toBe(2); // refused once with the list, then made without what is outside the profile
+    rmSync(g.dir, { recursive: true, force: true });
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("a MOSS home outside the profile: a recorded grant that lacks its exclusions is still adopted, no grant is made", async () => {
+    const g = grantMachine({ status: () => ({ state: "current", exclusions: [] }), grant: () => 24, extra: { pathExists: () => true, profileDir: "C:\\Users\\u" } });
+    expect(await g.go()).not.toMatchObject({ kind: "refused" });
+    expect(g.calls.grants).toBe(0);
     rmSync(g.dir, { recursive: true, force: true });
   }, 30_000);
   test.skipIf(process.platform === "win32")("a profile read grant that fails at once says srt-win's own error line, not only its exit code", async () => {

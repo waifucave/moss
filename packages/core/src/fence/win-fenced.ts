@@ -586,6 +586,8 @@ export interface WinFencedDeps {
   /** How long a launch waits for an account's last process of an earlier command to be gone (and its poll) before the account is refused. */
   readonly accountResetWaitMs?: number;
   readonly accountResetPollMs?: number;
+  /** The account's profile folder, when known before srt-win says it (default: the engine's USERPROFILE on Windows). */
+  readonly profileDir?: string;
   /** Whether a path exists (the profile grant's exclusions are the candidates that do): the OS's, unless a test stands one in. */
   readonly pathExists?: (p: string) => boolean;
   readonly profileHeldWaitMs?: number;
@@ -1351,7 +1353,23 @@ export function winFencedSpawner(o: {
   //  - Speed: a per-exec read deny under the profile grant is also stamped on every allow the grant recorded beneath
   //    it, then taken off after (srt-win's deny expansion: seconds a command); what is excluded here needs no per-exec
   //    deny at all (`perExecReadDenies`).
-  const profileExcludes = (): string[] => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => (deps.pathExists ?? existsSync)(p)).slice(0, 400);
+  // The profile grant covers the account's profile and nothing outside it: srt-win refuses an `--exclude` that is not inside it ("--exclude: 'X' is not
+  // inside the profile 'P'") and then makes no grant at all. A folder outside the profile (a MOSS home on another drive) has nothing to exclude, so once
+  // srt-win has named the profile, the list is cut to what is inside it (the first answer names the profile; the grant is asked once more).
+  // The root starts as the engine's own profile (it runs as the person: USERPROFILE) and is corrected by srt-win's own answer when that differs.
+  let profileRoot: string | null = deps.profileDir ?? (process.platform === "win32" ? process.env.USERPROFILE ?? null : null);
+  const insideProfile = (p: string): boolean => profileRoot === null || insideFolded(p, profileRoot);
+  const profileExcludes = (): string[] => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => (deps.pathExists ?? existsSync)(p)).filter(insideProfile).slice(0, 400);
+  const runProfileGrant = async (ex: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
+    const ask = (list: readonly string[]) => deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...list.filter(insideProfile).flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
+    const r = await ask(ex);
+    if (r.code === 0) return r;
+    const named = /--exclude: '[^']*' is not inside the profile '([^']+)'/.exec(r.stderr);
+    const root = named === null ? null : named[1]!.replace(/^\\\\\?\\/, "");
+    if (root === null || (profileRoot !== null && fold(root) === fold(profileRoot))) return r;
+    profileRoot = root;
+    return ask(ex);
+  };
   /** A command's read denies less what the profile grant IN FORCE excludes (a path at or under one), read back at
    *  each command (the reviewer's WS2 finding 1): another engine of the same Windows user, with another home, makes
    *  the grant too, so what this process asked for is never assumed to hold. Unreadable: nothing is dropped. */
@@ -1386,7 +1404,7 @@ export function winFencedSpawner(o: {
         while (Date.now() < until && !grantedExcludes.has(grantKey)) {
           await Bun.sleep(deps.profileHeldPollMs ?? 5_000);
           const ex = profileExcludes();
-          const r = await deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...ex.flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
+          const r = await runProfileGrant(ex);
           if (r.code === 0) { grantedExcludes.set(grantKey, ex); profileLookedAt.set(grantKey, Date.now()); profileGrants.set(grantKey, Promise.resolve(null)); newFolderWatches.get(grantKey)?.watch.reset(); return; }
           if (r.code !== 22 && r.code !== 24 && !profileBusy(r)) return;
         }
@@ -1419,7 +1437,7 @@ export function winFencedSpawner(o: {
       const heldUntil = Date.now() + (deps.profileHeldWaitMs ?? 60_000);
       const grant = async (ex: readonly string[]) => {
         for (;;) {
-          const r = await deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...ex.flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
+          const r = await runProfileGrant(ex);
           if (profileBusy(r) ? Date.now() < busyUntil : (r.code === 22 || r.code === 24) && Date.now() < heldUntil) { await Bun.sleep(deps.profileBusyPollMs ?? 1_000); continue; }
           return r;
         }
@@ -1493,7 +1511,7 @@ export function winFencedSpawner(o: {
     if (!now.some((p) => !had.some((e) => fold(e) === fold(p)))) return;
     refreshing = (async () => {
       const merged = uniq([...had, ...now]);
-      const r = await deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...merged.flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
+      const r = await runProfileGrant(merged);
       if (r.code === 0) { grantedExcludes.set(grantKey, merged); newFolderWatches.get(grantKey)?.watch.reset(); }
     })().finally(() => { refreshing = null; });
     return refreshing;
