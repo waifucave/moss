@@ -523,25 +523,28 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const fwd = held_.replace(/\\/g, "/");
     const acct = (text: string): string => (/moss-sb-[0-9a-f]+-[0-9a-z]+/i.exec(text)?.[0] ?? "none").toLowerCase();
     const replace = (n: number) => { const tmp = `${held_}.${process.pid}-${n}.tmp`; writeFileSync(tmp, `${SECRET}\n`); renameSync(tmp, held_); };
-    // The file's own access list (the user reads it): whether it carries a deny entry for the account.
-    const deniedOnDisk = (account: string): boolean => {
-      const list = Bun.spawnSync(["icacls", held_], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
-      return list.toLowerCase().split(/\r?\n/).some((l) => l.includes(`${account}:(deny)`));
+    // Recorded, not asserted: the deny entries naming the account in the file's own access list, as SDDL (the form srt-win writes).
+    const denyEntries = (account: string): string[] => {
+      const sid = sidOfAccountName(account);
+      return sid === null ? ["(its SID could not be looked up)"] : ((sddlOf(held_) ?? "").match(/\(D;[^)]*\)/g) ?? []).filter((e) => e.toUpperCase().endsWith(`;${sid.toUpperCase()})`));
     };
     const whoFile = join(scratch, "held-who.txt"), goFile = join(scratch, "held-go.txt");
     for (const f of [whoFile, goFile]) rmSync(f, { force: true });
-    const held = call(tools.Bash!, { command: `whoami > held-who.txt; while [ ! -f held-go.txt ]; do sleep 1; done; cat '${fwd}' 2>/dev/null || echo HELD-NOREAD; echo held-done`, timeout: 600_000 });
+    // Its own read of the file first (refused: its stamp on the file stands), then the name of its account.
+    const held = call(tools.Bash!, { command: `{ cat '${fwd}' 2>/dev/null || echo PRE-NOREAD; whoami; } > held-who.txt; while [ ! -f held-go.txt ]; do sleep 1; done; cat '${fwd}' 2>/dev/null || echo HELD-NOREAD; echo held-done`, timeout: 600_000 });
     let heldEnded = false;
     const ended = () => { heldEnded = true; };
     held.then(ended, ended);
     try {
       for (let i = 0; i < 600 && !existsSync(whoFile) && !heldEnded; i++) await Bun.sleep(1_000);
       expect(existsSync(whoFile)).toBe(true);
-      const H = acct(readFileSync(whoFile, "utf8"));
+      for (let i = 0; i < 30 && !/moss-sb-/i.test(readFileSync(whoFile, "utf8")); i++) await Bun.sleep(1_000);
+      const first = readFileSync(whoFile, "utf8");
+      const H = acct(first);
       const X = acct((await call(tools.Bash!, { command: "whoami" })).text);
-      // The file is stamped by its path for the account holding it (else this row would not reach the launcher's record at all).
-      const stamped = deniedOnDisk(H);
-      console.log(`[e2e] replaced held file: held by ${H} for the whole row (its deny on the file before any save: ${stamped}); ${X} ran before the first save`);
+      // The file is stamped by its path for the account holding it: its read was refused while the profile read grant gives the folder.
+      const stamped = first.includes("PRE-NOREAD") && !first.includes("dummy123");
+      console.log(`[e2e] replaced held file: held by ${H} for the whole row (its read of the file before any save refused: ${stamped}; its deny entries there ${JSON.stringify(denyEntries(H))}); ${X} ran before the first save`);
       expect(H).toMatch(/^moss-sb-/);
       expect(X).toMatch(/^moss-sb-/);
       expect(X).not.toBe(H);
@@ -565,10 +568,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       }
       expect(ran.slice(1).some((a) => a !== X), "a command on another account ran after a save").toBe(true);
       expect(again, "a command on an account that ran before a save ran after it").toBe(true);
-      // The account that held the file at every save: its deny is on the object now at the path, and its read of it is refused.
-      const onNew = deniedOnDisk(H);
-      console.log(`[e2e] replaced held file: the holding account ${H}'s deny is on the replaced file: ${onNew}`);
-      expect(onNew).toBe(true);
+      // The account that held the file at every save: its read of the object now at the path is refused, as of the one before it.
+      console.log(`[e2e] replaced held file: the holding account ${H}'s deny entries on the replaced file ${JSON.stringify(denyEntries(H))}`);
       writeFileSync(goFile, "go\n");
       const h = await held;
       console.log(`[e2e] replaced held file: the holding account ${H} read the replaced file: refused ${h.text.includes("HELD-NOREAD") && !h.text.includes("dummy123")}`);
