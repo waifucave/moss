@@ -29,7 +29,7 @@ jobs:
     name: windows fence · setup, Bash and PowerShell, remove
     if: ${{ inputs.skip_e2e != true }}
     runs-on: windows-latest
-    timeout-minutes: 150
+    timeout-minutes: 180
     defaults:
       run:
         shell: pwsh
@@ -70,16 +70,17 @@ jobs:
         timeout-minutes: 20
         run: scripts/ci/windows-fence/timing.ps1
 
-      # The step's cap (65 min) is above the suite's own limit (3500 s): a suite that outgrows it is ended by the script, which says so in
-      # one line ("was ended by its time limit after N s; no row failed before it"). A slow runner has needed 40+ minutes.
+      # The step's cap (85 min) is above the suite's own limit (4800 s): a suite that outgrows it is ended by the script, which says so in
+      # one line ("was ended by its time limit after N s; no row failed before it"). A slow runner has needed 45 to 60 minutes (the same 62 rows ran
+      # in 2727 s on one runner and past 3500 s on another, whose pool resets were about 18% slower at the median).
       - name: Bash and PowerShell under the fence, end to end
-        timeout-minutes: 65
+        timeout-minutes: 85
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_FENCE_E2E = "1"
           $env:MOSS_WIN_FENCE_TIMING = "1"
           . "$env:GITHUB_WORKSPACE/scripts/ci/windows-fence/lib.ps1"
-          $code = Invoke-Streamed "the e2e suite" (Get-Command bun).Source @("test", "--timeout", "900000", "test/fence/win-fenced.e2e.test.ts") 3500
+          $code = Invoke-Streamed "the e2e suite" (Get-Command bun).Source @("test", "--timeout", "900000", "test/fence/win-fenced.e2e.test.ts") 4800
           if ($code -ne 0) { exit 1 }
 
       - name: sandbox remove, twice, and nothing left
