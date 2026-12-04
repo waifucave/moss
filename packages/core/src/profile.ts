@@ -39,6 +39,17 @@ const overrideWarned = new Set<string>();
  * with no items so a real-binary e2e test's spawned child can never reach the user's real
  * `com.waifucave.moss.core[.dev]` Keychain items.
  */
+/** The test-marked build's label (scripts/test-build.ts): `false` in every real build, a string only in a test one. */
+declare const __MOSS_TEST_BUILD__: string | false | undefined;
+
+/** Windows, a test-marked build only: a throwaway test service (`com.waifucave.moss.core.test.<id>`) is taken even on
+ *  the user's default home, which a packaged test engine on Windows always has (its own USERPROFILE), so each engine's
+ *  secrets-file key is its own in Credential Manager and outlives its restart. Any other value, or a release build, no. */
+export function testBuildWindowsService(override: string, testBuild: boolean, platform: NodeJS.Platform = process.platform): boolean {
+  const prefix = "com.waifucave.moss.core.test.";
+  return testBuild && platform === "win32" && override.startsWith(prefix) && /^[A-Za-z0-9._-]+$/.test(override.slice(prefix.length)) && override.length > prefix.length;
+}
+
 export function keychainService(
   profile: MossProfile = resolveMossProfile(),
   home?: string,
@@ -46,7 +57,7 @@ export function keychainService(
   const base = profile === "dev" ? "com.waifucave.moss.core.dev" : "com.waifucave.moss.core";
   const override = process.env.MOSS_KEYCHAIN_SERVICE;
   if (!override || home === undefined) return base;
-  if (isDefaultMossHome(home, profile)) return base;
+  if (isDefaultMossHome(home, profile) && !testBuildWindowsService(override, typeof __MOSS_TEST_BUILD__ === "string")) return base;
   // Once per process for each home and service: the name is resolved for every credential reference, and a line per
   // resolve buried the daemon's log (a UI loop once printed it ~900,000 times).
   const said = `${home}\0${override}\0${base}`;

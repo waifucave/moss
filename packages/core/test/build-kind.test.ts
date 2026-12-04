@@ -193,3 +193,17 @@ darwinTest("a test-marked build's HOME check follows links: a link to this accou
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a test-marked build on Windows takes a throwaway service on the default home; any other value or build does not", async () => {
+  const { testBuildWindowsService } = await import("../src/profile");
+  const throwaway = "com.waifucave.moss.core.test.acceptance-1a2b3c4d.beta";
+  expect(testBuildWindowsService(throwaway, true, "win32")).toBe(true);
+  // A release build, another system, the real service or a look-alike: as now (the default home keeps its own service).
+  expect(testBuildWindowsService(throwaway, false, "win32")).toBe(false);
+  expect(testBuildWindowsService(throwaway, true, "darwin")).toBe(false);
+  expect(testBuildWindowsService(throwaway, true, "linux")).toBe(false);
+  expect(testBuildWindowsService("com.waifucave.moss.core", true, "win32")).toBe(false);
+  expect(testBuildWindowsService("com.waifucave.moss.core.test.", true, "win32")).toBe(false);
+  expect(testBuildWindowsService("com.waifucave.moss.core.test.a b", true, "win32")).toBe(false);
+  expect(testBuildWindowsService("other.com.waifucave.moss.core.test.x", true, "win32")).toBe(false);
+});
