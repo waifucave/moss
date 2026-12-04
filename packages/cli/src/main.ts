@@ -2682,7 +2682,12 @@ if (import.meta.main) {
     // setting such a variable or HOME, would otherwise switch off every plugin deny hook silently (exit 78 is no block: it fails open).
     // The dyld check stays.
     const hookShimStart = process.argv[2] === "hook-shim";
-    const keychain = typeof __MOSS_TEST_BUILD__ === "string" ? testBuildStartRefusal(process.env, raw) : (hookShimStart ? undefined : homeRefusal()) ?? testKeychainRefusal(process.env, raw);
+    // A test-marked build's own Linux fence stages (`fence/linux-fence-args.ts`: the sandbox shim and the bus relay, started by the engine with a
+    // command's environment, which carries no test keychain) open no keychain and read no home of the engine's: its start check, which
+    // refuses a process without the test's keychain file, is the engine's own and was already passed. Without this every fenced command of a
+    // test-marked engine (a peer's command, `cd home/<Computer>/…`) was refused as "did not report that it started".
+    const fenceStageStart = process.argv[2] === "__linux-sandbox-shim" || process.argv[2] === "__linux-bus-relay";
+    const keychain = typeof __MOSS_TEST_BUILD__ === "string" ? (fenceStageStart ? undefined : testBuildStartRefusal(process.env, raw)) : (hookShimStart ? undefined : homeRefusal()) ?? testKeychainRefusal(process.env, raw);
     const refusal = (hookShimStart ? undefined : tlsEnvRefusal(process.env, undefined, raw)) ?? keychain ?? dyldRefusal(raw);
     if (refusal !== undefined) {
       process.stderr.write(`${refusal}\n`);
