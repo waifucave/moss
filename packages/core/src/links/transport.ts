@@ -398,6 +398,11 @@ class PeerLink implements Link {
   #attempt = 0;
   #since: number | undefined;
   #lastView = "";
+  /** Dials to this peer failing since (monotonic ms), and the kind of the last failure said (`dialFailureKind`):
+   *  one line when the first fails, one when the kind changes, one when the link is back. Never one per attempt. */
+  #failingSince: number | undefined;
+  #failKind: string | undefined;
+  #failures = 0;
   wanted = false;
   revoked = false;
   /** The pairing the peer's "revoked" was about: the `addedAt` of its record here when it said so. */
@@ -521,6 +526,13 @@ class PeerLink implements Link {
     for (const x of this.sessions) if (x !== best && x.isReady && !x.retiring) x.retire();
     this.#best = best;
     this.#attempt = 0;
+    if (best && this.#failingSince !== undefined) {
+      const s = ((this.#t.opts.clock.monotonic() - this.#failingSince) / 1000).toFixed(1);
+      this.#t.opts.log?.(`links: ${this.peer}: online again (${best.dialler === this.#t.self ? "this side's dial" : "the peer dialled in"}) after ${this.#failures} failed dial${this.#failures === 1 ? "" : "s"} over ${s} s`);
+      this.#failingSince = undefined;
+      this.#failKind = undefined;
+      this.#failures = 0;
+    }
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
       this.#redialTimer = undefined;
@@ -612,6 +624,7 @@ class PeerLink implements Link {
         // Past the grace, a peer that still doesn't know this device has unpaired it: stop dialling it.
         if (isContractError(err) && err.detail?.unpaired === true && !unpaired) this.wanted = false;
         if (!unpaired) this.#lastDialFailedAt = this.#t.opts.clock.monotonic();
+        if (!this.#best) this.#dialFailed(err);
         // A link someone wants keeps trying, unless the peer revoked this device.
         if (this.wanted && !revoked && !this.revoked && !this.#t.closedFlag && !this.#best) this.#scheduleRedial();
         throw isContractError(err) ? err : offline(this.peer);
@@ -619,6 +632,23 @@ class PeerLink implements Link {
     );
     this.#dialing = p;
     return p;
+  }
+
+  /** Says a failed dial: its reason the first time, and again only when the reason's kind changes. */
+  #dialFailed(err: unknown): void {
+    this.#failures++;
+    const kind = dialFailureKind(err);
+    const why = dialErrorText(err);
+    if (this.#failingSince === undefined) {
+      this.#failingSince = this.#t.opts.clock.monotonic();
+      this.#failKind = kind;
+      this.#t.opts.log?.(`links: ${this.peer}: a dial failed (${why}); dialling again with backoff, said again only if the reason changes or the link is back`);
+      return;
+    }
+    if (kind === this.#failKind) return;
+    this.#failKind = kind;
+    const s = ((this.#t.opts.clock.monotonic() - this.#failingSince) / 1000).toFixed(1);
+    this.#t.opts.log?.(`links: ${this.peer}: dials now fail differently (${why}), ${this.#failures} failed over ${s} s`);
   }
 
   async #runDial(): Promise<Session> {
@@ -672,12 +702,14 @@ export async function runPlan(wire: WireEndpoint, target: DialTarget, steps: rea
   return new Promise<WireConn>((resolve, reject) => {
     let won: WireConn | undefined;
     let failed = 0;
+    /** The wire's own words for the last step that failed (the link process's `dialFailed`), so the failure says why. */
+    let why: string | undefined;
     const timers: TimerHandle[] = [];
     const ctl = new AbortController();
     const deadline = clock.setTimeout(() => {
       if (!won) {
         ctl.abort();
-        reject(new ContractError("offline", "no path answered in time"));
+        reject(new ContractError("offline", `no path answered in time${why === undefined ? "" : ` (${why})`}`));
       }
     }, timeoutMs);
     const start = (step: DialStep) => {
@@ -693,11 +725,12 @@ export async function runPlan(wire: WireEndpoint, target: DialTarget, steps: rea
           clock.clearTimeout(deadline);
           resolve(conn);
         },
-        () => {
+        (e: unknown) => {
           failed++;
+          why = dialErrorText(e);
           if (failed === steps.length && !won) {
             clock.clearTimeout(deadline);
-            reject(new ContractError("offline", "no path reached the peer"));
+            reject(new ContractError("offline", `no path reached the peer (${why})`));
           }
         },
       );
@@ -707,6 +740,18 @@ export async function runPlan(wire: WireEndpoint, target: DialTarget, steps: rea
       else timers.push(clock.setTimeout(() => start(step), step.atMs));
     }
   });
+}
+
+/** A dial error's text, one line, bounded (it goes into a log line and an error message). */
+function dialErrorText(e: unknown): string {
+  const text = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim();
+  return (text.length > 0 ? text : "no reason given").slice(0, 200);
+}
+
+/** A failure's reason as the dial log compares it: the same kind of failure reads alike whatever numbers it carries
+ *  (addresses, ports, timings), so a line is said when the kind changes, never once per attempt. */
+export function dialFailureKind(e: unknown): string {
+  return dialErrorText(e).toLowerCase().replace(/\[[0-9a-f:.]*\]|[0-9a-f]{16,}|\d+(\.\d+)*/g, "#");
 }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: TimerHandle };

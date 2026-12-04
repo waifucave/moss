@@ -4576,7 +4576,14 @@ async function computersRun(): Promise<void> {
       const view = async (cl: MossClient, name: string) => {
         try { return JSON.stringify((await cl.request<{ computer: unknown }>("computer.get", { name }, 10_000)).computer).slice(0, 400); } catch (e) { return `not answered (${why(e).slice(0, 120)})`; }
       };
-      const linkLines = (log: string) => readLog(log).split(/\r?\n/).filter((l) => /\blinks?\b|\bpair|\bdial|sidecar|relay|\bonline\b|\boffline\b|\bpeer\b/i.test(l)).slice(-25).join(" | ") || "none";
+      // The links' own lines first (the transport's `links: …`: a dial's first failure with its reason, a change of reason, back
+      // online, a link closed as silent; `[links]` and the link process's `[moss-link]`), the last 40; then the last 10 others about links.
+      const linkLines = (log: string) => {
+        const lines = readLog(log).split(/\r?\n/);
+        const own = lines.filter((l) => /^(\S+Z )?(links: |\[links\]|\[moss-link\])/.test(l)).slice(-40);
+        const rest = lines.filter((l) => !own.includes(l) && /\blinks?\b|\bpair|\bdial|sidecar|relay|\bonline\b|\boffline\b|\bpeer\b/i.test(l)).slice(-10);
+        return [...rest, ...own].join(" | ") || "none";
+      };
       return `Alpha's view of Beta: ${await view(c, "Beta")}; Beta's view of Alpha: ${await view(betaApp, "Alpha")}; Alpha's link lines: ${linkLines(alpha.log)}; Beta's link lines: ${beta === undefined ? "no log" : linkLines(beta.log)}`;
     };
     /** The bot's own folder on Alpha: the scratch entry the row before pairing wrote its file in. */
