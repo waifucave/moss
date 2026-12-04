@@ -1846,6 +1846,10 @@ jobs:
           test "$line" = "sandbox: liveFolders: available $at" || { echo "::error::the engine's own lookup doesn't find the helper beside Bun"; exit 1; }
           # The live-folder rows (scripts/acceptance/mount-step.ts) run only where the job put the helper in place.
           echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
+          # A mount's socket lives under the MOSS home (<home>/run/mounts/<id>.sock) and a socket's path has at most 103
+          # bytes: a person's ~/.moss is far inside that, the runner's default temp folder (/private/var/folders/…/T/) with
+          # the run's homes under it is not, and the engine then says the home is too deep. The unit's homes go under /tmp.
+          echo "TMPDIR=/tmp/" >> "$GITHUB_ENV"
 
       - name: Acceptance · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"

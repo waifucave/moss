@@ -4503,7 +4503,7 @@ async function computersRun(): Promise<void> {
       const logFrom = readLog(alpha.log).length;
       // A server started by one command, in the background (it keeps running after its call returns); it notes the network namespace it
       // runs in first, and each command after it says its own, so a failure says plainly whether the two shared one.
-      const bg = await callOn("Bash", { command: `readlink /proc/self/ns/net > ns-server.txt; exec timeout 90 python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
+      const bg = await callOn("Bash", { command: `readlink /proc/self/ns/net > ns-server.txt; exec ${process.platform === "darwin" ? "perl -e 'alarm 90; exec @ARGV'" : "timeout 90"} python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
       if (bg === undefined || bg.isError) fail(`the background server didn't start (${bg?.text.slice(0, 300) ?? "no result"})`);
       const probe = `echo "probe-net: $(readlink /proc/self/ns/net) server-net: $(cat ns-server.txt 2>/dev/null)"; for i in $(seq 1 60); do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null && echo SERVED && break; sleep 0.25; done`;
       const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
