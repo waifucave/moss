@@ -4500,19 +4500,23 @@ async function computersRun(): Promise<void> {
       await bothAt("automatic");
       await toOwnFolder();
       const port = await freePort();
-      // A server started by one command, in the background (it keeps running after its call returns).
-      const bg = await callOn("Bash", { command: `timeout 90 python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
+      const logFrom = readLog(alpha.log).length;
+      // A server started by one command, in the background (it keeps running after its call returns); it notes the network namespace it
+      // runs in first, and each command after it says its own, so a failure says plainly whether the two shared one.
+      const bg = await callOn("Bash", { command: `readlink /proc/self/ns/net > ns-server.txt; exec timeout 90 python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
       if (bg === undefined || bg.isError) fail(`the background server didn't start (${bg?.text.slice(0, 300) ?? "no result"})`);
-      const probe = `for i in $(seq 1 60); do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null && echo SERVED && break; sleep 0.25; done`;
+      const probe = `echo "probe-net: $(readlink /proc/self/ns/net) server-net: $(cat ns-server.txt 2>/dev/null)"; for i in $(seq 1 60); do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null && echo SERVED && break; sleep 0.25; done`;
       const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
       if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the command didn't read through home/Beta (${r?.text.slice(-600) ?? "no result"})`);
       if (!r!.text.includes("SERVED")) {
-        // Which one it is: the server gone (its background command stopped), or there and not reachable from here.
-        const control = await callOn("Bash", { command: `${probe}; pgrep -f 'http.server ${port}' > /dev/null && echo SERVER-RUNNING || echo SERVER-GONE`, description: "reach the server again" });
-        fail(`the server the session started wasn't reachable from the command with the live folder (${r!.text.slice(-400)}); a command after it: ${JSON.stringify(control?.text.slice(-300) ?? "no result")}`);
+        const nets = r!.text.split("\n").find((l) => l.startsWith("probe-net:")) ?? "no namespace line";
+        // The server's own process, by a pattern that doesn't match this command's own text.
+        const control = await callOn("Bash", { command: `pgrep -f '[h]ttp.server ${port}' > /dev/null && echo SERVER-RUNNING || echo SERVER-GONE; echo "this-net: $(readlink /proc/self/ns/net)"`, description: "is the server there" });
+        const engine = readLog(alpha.log).slice(logFrom).split("\n").filter((l) => /bot driver .*(reopen|pause|runtime ended|stopping)|\[local-ports\]/.test(l)).slice(-8).join(" | ");
+        fail(`the server the session started wasn't reachable from the command with the live folder: ${nets}; after it: ${JSON.stringify(control?.text.slice(0, 200) ?? "no result")}; the engine: ${engine === "" ? "no reopen, pause or network line" : engine}; told: ${JSON.stringify(r!.text.slice(-300))}`);
       }
       if (r!.text.includes("ran in a network of its own")) fail("the bot was told its command had a network of its own");
-      return `one command started a server on 127.0.0.1:${port} in the background; a later command read Beta's note through home/Beta and reached that server`;
+      return `one command started a server on 127.0.0.1:${port} in the background; a later command read Beta's note through home/Beta and reached that server (${r!.text.split("\n").find((l) => l.startsWith("probe-net:")) ?? ""})`;
     });
     await mstep(MOUNT_CD_STEP, async () => {
       await bothAt("automatic");
