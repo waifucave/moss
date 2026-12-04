@@ -145,7 +145,7 @@ jobs:
   # as ci.yml's `installers · win` builds them, installed silently, the helper and WinFsp's pinned installer beside the
   # installed engine, and the installed engine's `sandbox status` before and after WinFsp's packaged installer runs.
   packaged:
-    name: wm · the installed apps' first run: the sandbox ready and live folders available
+    name: "wm · the installed apps' first run: the sandbox ready and live folders available"
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
