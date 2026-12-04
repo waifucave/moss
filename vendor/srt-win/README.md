@@ -57,6 +57,10 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   account's DELETE deny on the object alone (no inheritance), so a folder above a denied target can't be renamed away with it (the person's Read rules in a coding session's shell).
   `0012-stamp-delete-child-deny-with-the-delete-deny.patch`: each folder `acl stamp`'s `denyDelete` names carries the account's delete-child deny too (object only), so a parent whose own
   list gives the account FILE_DELETE_CHILD (an inherited `Users:(F)`) can't be the route of a rename past the folder's DELETE deny.
+  `0013-a-replaced-file-takes-the-deny-of-its-path.patch`: a held file replaced at its path (a write-then-rename save, such as MOSS's secrets file at a sign-in,
+  a token refresh or a pairing) no longer makes every later `acl stamp` naming it refuse with "file_id changed since prior deny" while another account's hold on it
+  stands: for the deny kinds the record takes the new object's id, and the new object gets the deny of every installed account that holds the path, the denies
+  the old one had. A grant, or a path that also carries one, is refused as before; the hardlink refusal still runs first.
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed
