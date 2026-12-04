@@ -74,13 +74,13 @@ describe("what is said", () => {
 });
 
 describe("letting go of the kept write grants before setting up again", () => {
-  test("srt-win's `acl forget --all` runs once and answers done; a refusal answers refused and says so", async () => {
+  test("srt-win's `acl forget --all` and `profile forget` run once and answers done; a refusal answers refused and says so", async () => {
     const { forgetKeptWriteGrants } = await import("../../src/fence/win-fenced");
     const calls: string[][] = [];
     const said: string[] = [];
     const exec = (code: number) => async (argv: readonly string[]) => { calls.push([...argv]); return { code, stdout: "", stderr: "" }; };
     expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(0) } as never, (l) => said.push(l))).toBe("done");
-    expect(calls).toEqual([["L.exe", "acl", "forget", "--all"]]);
+    expect(calls).toEqual([["L.exe", "acl", "forget", "--all"], ["L.exe", "profile", "forget"]]);
     expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(1) } as never, (l) => said.push(l))).toBe("refused");
     expect(said.join("\n")).toContain("couldn't be let go");
   });

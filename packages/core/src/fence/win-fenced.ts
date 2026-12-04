@@ -1049,8 +1049,8 @@ export async function forgetWindowsRoots(why: "stop" | "lowered", o: { log?: (li
   return still;
 }
 /** Before the sandbox is set up AGAIN (Repair, an update): srt-win's install refuses to run while any write grant is kept between sessions, and the ones kept for
- *  a bot's own folders (under the MOSS home, the temp folder) stay across engine runs. They are all let go (`acl forget --all`), and this process's record of them
- *  with them: every command's own grant puts back the roots it needs (a root's first grant walks its tree again). Nothing is done while a command of this process
+ *  a bot's own folders (under the MOSS home, the temp folder) stay across engine runs, and so does the read grant on the person's profile. They are all let go
+ *  (`acl forget --all`, `profile forget`), and this process's record of them with them: every command's own grant puts back the roots it needs (a root's first grant walks its tree again). Nothing is done while a command of this process
  *  runs (its roots are in use): the answer is then "running" and the setup isn't started, the person told in one sentence to try again when it has finished.
  *  "refused": srt-win would not let them go; the setup goes on and ends with its own words in its log. */
 export async function forgetKeptWriteGrants(deps: Pick<WinFencedDeps, "launcher" | "exec">, log?: (line: string) => void): Promise<"done" | "running" | "refused"> {
@@ -1064,6 +1064,16 @@ export async function forgetKeptWriteGrants(deps: Pick<WinFencedDeps, "launcher"
     grantedRoots.clear();
     rootsHere.clear();
     rootsSeeded.delete(deps.launcher);
+    // The read grant on the person's profile is kept between sessions as well, and srt-win's install refuses while it exists: let go of it too. The next
+    // command makes it again (`grantProfile`: once per process, so this process's record of it goes).
+    let pr: { code: number; stdout: string; stderr: string };
+    try { pr = await deps.exec([deps.launcher, "profile", "forget"], { timeoutMs: 600_000 }); }
+    catch (e) { pr = { code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }; }
+    if (pr.code !== 0) { log?.(`[win-fence] the profile read grant couldn't be let go (srt-win profile forget exited ${pr.code})`); return "refused"; }
+    profileGrants.clear();
+    grantedExcludes.clear();
+    for (const w of newFolderWatches.values()) w.watch.reset();
+    newFolderWatches.clear();
     return "done";
   });
 }
