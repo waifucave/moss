@@ -165,7 +165,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -234,6 +234,9 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     const lang = deps.lang();
     return { ...state, signedOutAs: { model: row === undefined ? state.signedOut : textIn(row.name, lang) || state.signedOut, provider: row === undefined ? (state.signedOut.split("/")[0] ?? state.signedOut) : textIn(row.providerName, lang) || row.provider } };
   }
+  // The Windows sandbox for bots' commands (the guide's Windows step, Settings): where it stands, and the person's press on its button.
+  if (name === "welcome.sandbox") return client.request("sandbox.state", {});
+  if (name === "welcome.sandboxSetup") return client.request("sandbox.setup", {});
   if (name === "welcome.models") return { models: await signedInModels(client, deps.lang()) };
   if (name === "welcome.relay") {
     const relay = await client.request<Record<string, unknown>>("device.relay.get", {});

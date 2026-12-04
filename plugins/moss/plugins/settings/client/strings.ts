@@ -25,6 +25,8 @@ export const S = {
   mainDetail: "The computer that runs your bots when it's on.",
   setupGuide: "Setup guide",
   setupGuideDetail: "Add a model provider and pick your default model, step by step.",
+  sandbox: "Bash for bots",
+  sandboxDetail: "Bots run their commands inside a protected area of this computer.",
   setupGuideOpen: "Open the setup guide",
   setupGuideFailed: "The setup guide didn't open. Try again.",
   // The deletion lane: each asks, and MOSS's own card names what goes and what stays before anything is deleted.

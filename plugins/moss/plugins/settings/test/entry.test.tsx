@@ -30,6 +30,9 @@ let setupFails = false;
 let uiAppearance: "light" | "dark" | "system" | undefined;
 let relayNow: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
 let relaySetFails = false;
+/** The Windows sandbox's state as the engine answers it; undefined: an engine that has no answer. */
+let sandboxNow: Record<string, unknown> | undefined;
+const sandboxCalls: string[] = [];
 
 async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown> } = {}) {
   uiAppearance = undefined;
@@ -56,6 +59,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.relay.set": (p) => { if (relaySetFails) throw new Error("refused"); relayNow = p as typeof relayNow; return relayNow; },
     "app.openSetup": () => { if (setupFails) throw new Error("refused"); return { opened: true }; },
     // The deletion lane: from a page each is the engine's card.
+    "sandbox.state": () => { sandboxCalls.push("state"); if (sandboxNow === undefined) throw new Error("not served"); return sandboxNow; },
+    "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
     "account.delete": () => ({ applied: false, card: "card-5" }),
     "home.erase": () => ({ applied: false, card: "card-6" }),
   });
@@ -95,6 +100,30 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
 }
 
 describe("settings on the runtime", () => {
+  test("the Windows sandbox's row: the engine's sentence and its button; a press asks the engine once; nothing where it has no answer or it isn't Windows", async () => {
+    sandboxNow = { supported: true, kind: "missing", say: "Bots can't run commands on this computer yet.", button: "Set up", working: false, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } };
+    const { core } = await mount({ section: "account" });
+    await act(() => settle());
+    const row = document.querySelector("[data-sandbox]") as HTMLElement;
+    expect(row.textContent).toContain("Bash for bots");
+    expect(row.textContent).toContain("Bots can't run commands on this computer yet.");
+    expect(row.querySelector("[data-sandbox-last=declined]")?.textContent).toContain("You said no");
+    fireEvent.click(row.querySelector("[data-sandbox-button]") as HTMLElement);
+    await act(() => settle());
+    expect(sandboxCalls.filter((c) => c === "setup")).toHaveLength(1);
+    expect((document.querySelector("[data-sandbox]") as HTMLElement).dataset.sandbox).toBe("working");
+    expect(core.calls.some((c) => c.method === "sandbox.state")).toBe(true);
+    cleanup();
+    sandboxNow = { supported: false, kind: "unsupported", say: "", working: false };
+    await mount({ section: "account" });
+    expect(document.querySelector("[data-sandbox]")).toBeNull();
+    cleanup();
+    sandboxNow = undefined;
+    await mount({ section: "account" });
+    expect(document.querySelector("[data-sandbox]")).toBeNull();
+    sandboxCalls.length = 0;
+  });
+
   test("a plugin's OKs read in plain words", () => {
     expect(okWords({ capabilities: ["conversation.read", "call:tarot", "network:x.example", "something.new"], networkHosts: ["x.example"] })).toEqual([
       "Reads your bots' conversations", "Runs tarot's commands", "something.new", "Reaches x.example",

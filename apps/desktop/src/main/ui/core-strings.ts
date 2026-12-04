@@ -80,6 +80,8 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.welcome.menu": "Setup Guide…",
   "moss.core.welcome.step": "Step {n} of {total}",
   "moss.core.welcome.next": "Next",
+  "moss.core.welcome.sandbox-title": "Let bots run commands",
+  "moss.core.welcome.sandbox-intro": "A bot can run commands on this computer. MOSS keeps them inside a protected area, which Windows needs your permission to set up.",
   "moss.core.welcome.back": "Back",
   "moss.core.welcome.signed-out": "Your default model, {model}, needs you signed in to {provider}: sign in below, or pick another model after you add a provider.",
   "moss.core.welcome.need-provider": "Add a provider above to go on.",

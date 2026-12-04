@@ -101,8 +101,50 @@ function withEffort(name: string, effort: string | undefined): string {
   return effort === undefined || effort === "" ? name : `${name} · ${effort}`;
 }
 
+/** Where the Windows sandbox for bots' commands stands (the engine's `sandbox.state`): its sentences and button are drawn as they are. */
+interface SandboxView {
+  supported: boolean;
+  kind: "ready" | "missing" | "needs-update" | "unavailable" | "unsupported";
+  say: string;
+  button?: string;
+  working: boolean;
+  last?: { result: "done" | "declined" | "failed"; say: string };
+}
+
+/** How often the sandbox's state is read again while Windows' permission prompt or the setup behind it is going. */
+const SANDBOX_POLL_MS = 3_000;
+
+/** The sandbox's sentence, its button and what a No left, in a box that asks the engine again while the setup goes. One piece for the guide's
+ *  Windows step and the Settings row's twin (plugins/moss/plugins/settings). Nothing is drawn while the engine says it is not Windows. */
+export function sandboxBox(t: Translate, call: Call, onRow?: (row: SandboxView) => void): HTMLElement {
+  const box = el("div", { class: "moss-page__sandbox", "data-moss-sandbox": "" });
+  box.hidden = true;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const draw = (row: SandboxView): void => {
+    onRow?.(row);
+    box.hidden = !row.supported;
+    box.dataset.mossSandbox = row.working ? "working" : row.kind;
+    box.replaceChildren(el("p", {}, row.say));
+    if (row.last !== undefined && !row.working) box.append(el("p", { class: "moss-page__note", role: "status", "data-moss-sandbox-last": row.last.result }, row.last.say));
+    if (row.button !== undefined) {
+      box.append(button(row.button, async () => {
+        try { draw((await call("welcome.sandboxSetup")) as SandboxView); } catch (err) { box.append(el("p", { class: "moss-page__note", role: "status" }, t("welcome.failed", { error: message(err) }))); }
+      }, { "data-moss-sandbox-button": "" }));
+    }
+    if (row.working && timer === undefined) timer = setInterval(() => { if (!box.isConnected) { clearInterval(timer); timer = undefined; return; } void load(); }, SANDBOX_POLL_MS);
+    if (!row.working && timer !== undefined) { clearInterval(timer); timer = undefined; }
+  };
+  const load = async (): Promise<void> => { try { draw((await call("welcome.sandbox")) as SandboxView); } catch { /* an engine without it shows nothing */ } };
+  void load();
+  return box;
+}
+
 export async function showWelcome(host: HTMLElement, t: Translate, call: Call, done: () => void): Promise<void> {
-  const total = 3;
+  // Windows only: a step between the model and the end, for a computer whose sandbox for bots' commands isn't set up (or needs setting up again).
+  // Counted once, when the guide opens, so the numbers don't move under the person.
+  const sandboxState = await (call("welcome.sandbox") as Promise<SandboxView>).catch(() => undefined);
+  const sandboxStepOn = sandboxState !== undefined && sandboxState.supported && (sandboxState.kind === "missing" || sandboxState.kind === "needs-update");
+  const total = sandboxStepOn ? 4 : 3;
   const skip = async () => {
     await call("welcome.skip");
     done();
@@ -272,7 +314,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       if (chosen === "") return;
       try {
         const effort = chosen !== current ? ((await call("welcome.setDefault", { model: chosen })) as SetupView).default?.effort : setup.default?.effort;
-        await doneStep(chosen, named(chosen), effort);
+        await afterModel(chosen, named(chosen), effort);
       } catch (err) {
         page.status.textContent = t("welcome.failed", { error: message(err) });
       }
@@ -302,16 +344,25 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     page.actions.append(button(t("welcome.back"), () => providersStep(), { "data-moss-welcome": "back" }), skipButton(), next);
   };
 
-  // Step 3: done: the window lands on a new code session.
+  // Step 3 on Windows: bots' commands run in a protected area that needs setting up, with Windows' own permission prompt. Saying no is allowed.
+  const afterModel = (model: string, m: PickView | undefined, effort: string | undefined): Promise<void> => (sandboxStepOn ? sandboxStep(model, m, effort) : doneStep(model, m, effort));
+  const sandboxStep = async (model: string, m: PickView | undefined, effort: string | undefined): Promise<void> => {
+    const page = frame(host, t("welcome.sandbox-title"), undefined, t);
+    host.querySelector("section")?.setAttribute("data-moss-welcome-step", "sandbox");
+    page.body.append(stepNote(3), el("p", {}, t("welcome.sandbox-intro")), sandboxBox(t, call));
+    page.actions.append(button(t("welcome.back"), () => modelStep(), { "data-moss-welcome": "back" }), skipButton(), button(t("welcome.next"), () => doneStep(model, m, effort), { class: "moss-page__primary", "data-moss-welcome": "next" }));
+  };
+
+  // The last step: done: the window lands on a new code session.
   const doneStep = async (model: string, m: PickView | undefined, effort: string | undefined): Promise<void> => {
     const page = frame(host, t("welcome.done-title"), undefined, t);
     host.querySelector("section")?.setAttribute("data-moss-welcome-step", "done");
     // The model named as step 2 names it: name · effort (provider).
     const said = withEffort(m?.name ?? model, effort);
-    page.body.append(stepNote(3), el("p", { "data-moss-done-model": `${said} (${m?.providerName ?? model.slice(0, model.indexOf("/"))})` }, t("welcome.done-intro", { model: said, provider: m?.providerName ?? model.slice(0, model.indexOf("/")) })));
+    page.body.append(stepNote(total), el("p", { "data-moss-done-model": `${said} (${m?.providerName ?? model.slice(0, model.indexOf("/"))})` }, t("welcome.done-intro", { model: said, provider: m?.providerName ?? model.slice(0, model.indexOf("/")) })));
     page.body.append(button(t("welcome.devices"), () => relayStep(model, m, effort), { class: "moss-page__link", "data-moss-welcome": "relay" }));
     page.actions.append(
-      button(t("welcome.back"), () => modelStep(), { "data-moss-welcome": "back" }),
+      button(t("welcome.back"), () => (sandboxStepOn ? sandboxStep(model, m, effort) : modelStep()), { "data-moss-welcome": "back" }),
       button(t("welcome.start-code"), async () => {
         await call("welcome.done");
         done();

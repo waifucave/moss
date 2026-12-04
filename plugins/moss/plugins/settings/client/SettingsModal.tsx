@@ -7,6 +7,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
 import { OpenSourceRow } from "./OpenSource";
 import { qrEncode, qrPath } from "./qr";
+import { SandboxRow } from "./SandboxRow";
 import { S } from "./strings";
 import type { OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
 
@@ -413,6 +414,7 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          <SandboxRow />
           {props.onDeleteAccount ? (
             <Row label={S.deleteAccount} detail={S.deleteAccountDetail}>
               <button type="button" className="cl-settings__button" data-delete-account onClick={props.onDeleteAccount}>
