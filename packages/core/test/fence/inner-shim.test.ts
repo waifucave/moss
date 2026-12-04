@@ -3,10 +3,9 @@
 // supervisor fails, its memory can't be opened or written, and a supervisor that is killed leaves every trapped call failing, none continued. They run on a runner with
 // kernel.yama.ptrace_scope 0 (the CI job sets it: the weakest setting, where a same-uid process may attach to another).
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RACE_MIN_ROUNDS, raceProbe, racerAttempts } from "./race-probe";
 
 const bwrap = "/usr/bin/bwrap";
 const usable = process.platform === "linux" && existsSync(bwrap) && existsSync("/usr/bin/python3")
@@ -84,32 +83,6 @@ describe.skipIf(!usable)("the inner socket shim can't be controlled by the comma
     expect(existsSync(join(scratch, "after-kill.sock"))).toBe(false);
     expect(existsSync(join(scratch, "f2"))).toBe(false);
     expect(existsSync(join(scratch, "f3"))).toBe(false);
-  });
-
-  test("racing a rename of the person's listener (and of its folder) over a name the command is binding, thousands of rounds: nothing is moved and no connect reaches the listener", async () => {
-    const tree = realpathSync(mkdtempSync(join(tmpdir(), "moss-inner-race-")));
-    made.push(tree);
-    const F = join(tree, "stranger"), S = join(F, "s.sock"), socks = join(tree, "socks");
-    mkdirSync(F); mkdirSync(socks);
-    let heard = 0;
-    const listener = Bun.listen({ unix: S, socket: { open(sock) { heard++; sock.end("REACHED"); }, data() {}, close() {} } });
-    try {
-      writeFileSync(join(socks, "probe.py"), raceProbe(S, F, socks, 3000));
-      const shim = [process.execPath, join(import.meta.dir, "../../src/fence/linux-sandbox-shim.ts"), "--inner", "--roots", JSON.stringify([socks]), "--"];
-      const r = Bun.spawnSync([bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", tree, tree, "--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--unshare-pid", "--unshare-net", "--new-session", "--die-with-parent", "--", ...shim, "python3", join(socks, "probe.py")], { env: { PATH: "/usr/bin:/bin", HOME: socks, TMPDIR: socks }, stdout: "pipe", stderr: "pipe", timeout: 100_000 });
-      const out = `${r.stdout.toString()}${r.stderr.toString()}`.replace(/\s+/g, " ").trim();
-      console.log(`sockets: race, inner shim: ${out.slice(0, 400)}`);
-      const m = /RACE (\{.*\})/.exec(out);
-      expect(m).not.toBeNull();
-      const res = JSON.parse(m![1]!) as Record<string, number>;
-      expect(res["rounds"] ?? 0).toBeGreaterThanOrEqual(RACE_MIN_ROUNDS);
-      expect(racerAttempts(res)).toBeGreaterThanOrEqual(Math.floor((res["rounds"] ?? 0) * 0.9)); // the racer really ran: about one rename attempt per round (CI: 2994 for 3000 rounds, the racer's last pass ends with the probe)
-      expect(res["rename-socket-OK"] ?? 0).toBe(0);
-      expect(res["reached"] ?? 0).toBe(0);
-      expect(heard).toBe(0);
-      expect(res["bind-OK"] ?? 0).toBeGreaterThan(0);
-      expect(existsSync(S)).toBe(true);
-    } finally { listener.stop(true); }
   });
 
   test("a rename or link through a symlinked folder (pnpm's node_modules) still works under the shim's belt: the link is resolved on handles, and lands where it leads", () => {

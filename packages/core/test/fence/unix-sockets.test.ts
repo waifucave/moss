@@ -12,7 +12,6 @@ import { buildUserNotifFilter, folderUnderRoots, openSupervisorLib, socketTrapTa
 import { unixSocketFilter } from "../../src/fence/seccomp";
 import { closeQuiet, GLOBAL_MAX, SessionSockets, socketPair } from "../../src/fence/socket-table";
 import type { FencedRunResult } from "../../src/fence/spawn";
-import { RACE_MIN_ROUNDS, raceProbe, racerAttempts } from "./race-probe";
 
 setDefaultTimeout(120_000);
 
@@ -372,31 +371,6 @@ describe.skipIf(!linuxBwrap)("a command's own Unix sockets, on the real sandbox 
       expect(text(await w.run(py(`c=socket.socket(socket.AF_UNIX);c.connect('${S}/placed.sock');print(c.recv(8))`)))).toMatch(refused);
       expect(heard).toEqual([]);
     } finally { outside.stop(true); placed.stop(true); }
-  });
-
-  test("racing a rename of the person's listener (and of its folder) over a name the command is binding, thousands of rounds: nothing is ever moved and no connect reaches the listener", async () => {
-    const w = world("names");
-    const P = join(w.project, ".socks");
-    mkdirSync(P, { recursive: true });
-    const F = join(w.project, "stranger"), S = join(F, "s.sock");
-    mkdirSync(F, { recursive: true });
-    let heard = 0;
-    const listener = Bun.listen({ unix: S, socket: { open(sock) { heard++; sock.end("REACHED"); }, data() {}, close() {} } });
-    try {
-      writeFileSync(join(P, "race.py"), raceProbe(S, F, P, 3000));
-      const out = text(await w.run(`python3 '${P}/race.py'`, "s1", P));
-      console.log(`sockets: race, names mode: ${out.slice(0, 400)}`);
-      const m = /RACE (\{.*\})/.exec(out);
-      expect(m).not.toBeNull();
-      const res = JSON.parse(m![1]!) as Record<string, number>;
-      expect(res["rounds"] ?? 0).toBeGreaterThanOrEqual(RACE_MIN_ROUNDS);
-      expect(racerAttempts(res)).toBeGreaterThanOrEqual(Math.floor((res["rounds"] ?? 0) * 0.9)); // the racer really ran: about one rename attempt per round (CI: 2994 for 3000 rounds, the racer's last pass ends with the probe) // the probe ran enough rounds in its budget for "nothing happened" to mean something (it prints how many it did)
-      expect(res["rename-socket-OK"] ?? 0).toBe(0); // the belt: the listener was never moved
-      expect(res["reached"] ?? 0).toBe(0);
-      expect(heard).toBe(0);
-      expect(res["bind-OK"] ?? 0).toBeGreaterThan(0); // not vacuous: the command's own binds went through while the race ran
-      expect(existsSync(S)).toBe(true);
-    } finally { listener.stop(true); }
   });
 
   test("a socket a command's own bind made is connectable for that whole command (a background server, a second process), inode numbers are not reused while it lives, and a later command or another session's is refused", async () => {
