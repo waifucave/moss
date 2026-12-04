@@ -97,7 +97,8 @@ function WinFsp-Inventory([string]$label) {
   Fact "$label.fltmc" (Brief $fsp 600)
 }
 
-function Install-WinFsp([string]$features, [string]$extra = '') {
+# The pinned installer, fetched once into the runner's temp folder and checked against the pin; its path.
+function Get-WinFspMsi {
   $msi = Join-Path $env:RUNNER_TEMP "winfsp-$WinFspVersion.msi"
   if (-not (Test-Path $msi)) {
     Invoke-WebRequest -Uri $WinFspUrl -OutFile $msi -UseBasicParsing
@@ -106,6 +107,11 @@ function Install-WinFsp([string]$features, [string]$extra = '') {
   $sig = Get-AuthenticodeSignature $msi
   Fact 'install.pin' @{ version = $WinFspVersion; url = $WinFspUrl; sha256 = $h; pinned = $WinFspSha256; match = ($h -eq $WinFspSha256); signer = "$($sig.SignerCertificate.Subject)"; status = "$($sig.Status)" } | Out-Host
   if ($h -ne $WinFspSha256) { throw 'the installer is not the pinned one' }
+  return $msi
+}
+
+function Install-WinFsp([string]$features, [string]$extra = '') {
+  $msi = Get-WinFspMsi
   $log = Join-Path $env:RUNNER_TEMP "winfsp-install-$([guid]::NewGuid().ToString('N').Substring(0,6)).log"
   $argv = @('/i', $msi, '/qn', '/norestart', '/l*v', $log)
   if ($features) { $argv += "ADDLOCAL=$features" }
