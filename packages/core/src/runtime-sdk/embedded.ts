@@ -1,5 +1,6 @@
 import { embeddedHostPathProtection, validWalkStop, withWorkshopOpen, embeddedFileProtectionSupported, embeddedContextProtectionSupported, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "./embedded-path-protection";
 import * as embeddedHostApi from "@waifucave/clover-agent-runtime/embedded-host";
+import { isCompiledBinary } from "../build-kind";
 import { hostStorageFloorDescriptor, registerHostStoragePolicyConsumer } from "./host-storage-fence";
 // WS-23 (ruling R1): CHAT AND DISPATCH RUN THE MOSS RUNTIME EMBEDDED — one Bun Worker per session,
 // inside `moss-core`. A-M1 (spec §3.3): CODE SESSIONS DO TOO. No session spawns the `winter` binary
@@ -71,10 +72,11 @@ export const COMPILED_EMBEDDED_WORKER_ENTRY = "./embedded-worker.ts";
  */
 export const RUNTIME_WORKFLOW_WORKER_ARG = "__runtime-workflow-worker";
 
-/** True inside `bun build --compile`'s single-file binary — the SDK's own test, applied to this module. */
-export function isCompiledDaemon(): boolean {
+/** True inside `bun build --compile`'s single-file binary — the SDK's own test, applied to this module — or a binary
+ *  whose main lives where a compiled one's does on any system (`isCompiledBinary`: `/$bunfs/`, or `B:\~BUN\` on Windows). */
+export function isCompiledDaemon(main: string = typeof Bun !== "undefined" && typeof Bun.main === "string" ? Bun.main : ""): boolean {
   if (import.meta.url.includes("$bunfs")) return true;
-  return typeof Bun !== "undefined" && typeof Bun.main === "string" && Bun.main.includes("$bunfs");
+  return isCompiledBinary(main);
 }
 
 /** Where to construct an embedded session's Worker from: the compiled entry, or this package's own file in dev. */

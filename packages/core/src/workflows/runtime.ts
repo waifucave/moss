@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isCompiledBinary } from "../build-kind";
 import { promptKey, RunJournal } from "./journal";
 import { WorkflowRegistry } from "./registry";
 import { buildWorkflowSeatbeltProfile, sandboxAvailable } from "./sandbox";
@@ -18,8 +19,9 @@ const WORKFLOW_SUBCOMMAND = "__workflow-worker";
  *  and dev/test. `process.execPath` is always the file to spawn; `Bun.main` is the discriminator
  *  (compiled vs dev) because dev needs an extra script-path arg — verified both ways in the Track-A
  *  spike (trackA-spike-notes.md). */
-function defaultWorkerCommand(): { file: string; args: string[] } {
-  if (Bun.main.startsWith("/$bunfs/") || Bun.main.includes("/$bunfs/")) {
+export function defaultWorkerCommand(main: string = Bun.main): { file: string; args: string[] } {
+  // A compiled binary on any system: `/$bunfs/`, or `B:\~BUN\` on Windows (`isCompiledBinary`).
+  if (isCompiledBinary(main)) {
     // COMPILED: execPath IS the moss-core binary; the subcommand routes through main.ts's switch.
     return { file: process.execPath, args: [WORKFLOW_SUBCOMMAND] };
   }
