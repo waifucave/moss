@@ -153,7 +153,7 @@ import { placeOAuthFixture, startFakeOAuth, type FakeOAuth } from "./fake-oauth"
 import { startFakeGemini, type FakeGemini } from "./fake-gemini";
 import { startFakeOpenAi, type FakeOpenAi } from "./fake-openai";
 import { holdMachine } from "./exclusive";
-import { listProcesses, nameLeftovers, reap, runProcesses, type ReapResult } from "./reaper";
+import { listProcesses, nameLeftovers, reap, rootForms, runProcesses, type ReapResult } from "./reaper";
 import { ownTurnEvents } from "./turn-end";
 import { oldLayoutMarkers } from "../../packages/core/src/migration/migrate-c";
 import { AgentTranscript } from "../../packages/core/src/agents/transcript";
@@ -814,6 +814,13 @@ async function cleanup(): Promise<ReapResult | undefined> {
     try {
       writeState(keepState, { v: 1, made: appBundle ?? (spawnSync("git", ["rev-parse", "--short=9", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout ?? "").trim(), target, service, key: dummyKey, ...keptFacts, answerKeyKept: existsSync(answerKeyFile) });
     } catch (err) { console.error(`acceptance: the state file couldn't be written: ${err instanceof Error ? err.message : String(err)}`); }
+  }
+  // A disk the engine's stop started to detach goes on in its own process group after the engine has ended: the folder is removed once nothing is mounted under it (up to 60 s; the wait is printed, 0 s when nothing was).
+  if (process.platform !== "win32") {
+    const mountedUnder = (): string[] => { const forms = rootForms(root); return (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => forms.some((f) => l.includes(` on ${f}/`) || l.includes(` on ${f} (`))); };
+    const t0 = Date.now();
+    while (mountedUnder().length > 0 && Date.now() - t0 < 60_000) await sleep(500);
+    console.error(`acceptance: waited ${((Date.now() - t0) / 1000).toFixed(1)} s for what is mounted under the run's folder to go${mountedUnder().length > 0 ? " (still mounted)" : ""}`);
   }
   try { rmSync(root, { recursive: true, force: true }); }
   catch (err) {
