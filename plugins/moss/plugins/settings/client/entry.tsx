@@ -8,7 +8,7 @@
 // device) comes back as a sealed card, and the window closes Settings while it waits (the shell's `cardPending`).
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { type CoreClient, Spot, useCore, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useRef, useState } from "react";
@@ -138,6 +138,7 @@ async function load(core: CoreClient): Promise<Loaded> {
 export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const api = usePluginApi();
   const core = useCore();
+  const openLink = useOpenLink();
   // `languages` opens the language chooser over Appearance (the welcome guide's and the gallery's door).
   const start = props.params?.section;
   const [section, setSection] = useState<SettingsSection | string>(start && start !== "languages" ? start : "appearance");
@@ -382,6 +383,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   return (
     <SettingsModal
       {...(failure !== undefined ? { failure } : {})}
+      onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}
       section={section}
       onSection={(s) => {

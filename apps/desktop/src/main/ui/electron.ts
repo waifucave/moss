@@ -11,6 +11,7 @@ import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
 import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
+import { openLinkFor } from "./open-link";
 import { builtClientFile, dataFile, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_PRESS_WORDS } from "../sealed-pages";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
@@ -399,6 +400,8 @@ export interface IpcHooks {
   surfaceEnvironment(windowId: number): SurfaceEnvironment | undefined;
   /** Opens a place in the main window for a part of the plugin `pluginId`. */
   open(pluginId: string, target: OpenTarget): Promise<void>;
+  /** Opens a checked http or https address in the person's browser for a part of the plugin `pluginId`. */
+  openLink?(pluginId: string, url: string): void;
   /** Where a part's native view goes in the window (undefined: nowhere now); `used` when the person just used it. */
   viewFrame(windowId: number, mount: string, name: string, bounds: Rect | undefined, used: boolean): void;
   /** A part's plugin-API call, on its plugin's own connection to the core. */
@@ -601,6 +604,14 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       throw new LayerError(refused);
     }
     return hooks.open(pluginId, target);
+  });
+  // A link in a part, opened in the person's browser: an http or https address, on the person's own press in that frame.
+  handle("moss:open-link", async (event, a) => {
+    const mount = str(a.mount, 32);
+    if (mount === undefined) throw new LayerError("bad request");
+    const pluginId = runtime.partOf(sender(event).frame, mount);
+    const press = await pressIn(sender(event), a.active);
+    return openLinkFor(a.url, () => press(sender(event).windowId), (url) => hooks.openLink?.(pluginId, url));
   });
   // The menu broker: where the asking frame sits, from each document above it, then the menu at that point.
   const rects = new Map<string, { from: string; resolve: (r: Rect | undefined) => void }>();
@@ -1107,7 +1118,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
 
   return () => {
-    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh"]) ipcMain.removeHandler(c);
+    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh"]) ipcMain.removeHandler(c);
     for (const c of ["moss:props", "moss:callback", "moss:size", "moss:release", "moss:sleep", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
   };
 }

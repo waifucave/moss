@@ -543,6 +543,8 @@ async function ready(): Promise<void> {
     surface: (id, request) => steerSurface(id, request),
     surfaceEnvironment: (id) => surfaceEnvironment(id),
     open: (pluginId, target) => openFor(pluginId, target),
+    // A part's link (checked: http or https, the person's press): the person's browser; a headless run opens nothing.
+    openLink: (pluginId, url) => { log(`open: a link for ${pluginId} (${new URL(url).host})`); if (!quiet) void shell.openExternal(url); },
     // A part's word that the person used its view counts only after main saw their mouse-down there.
     viewFrame: (windowId, mount, name, bounds, used) => views.report(name, mount, windowId, bounds, used && bounds !== undefined && pointers.pressedIn(windowId, bounds)),
     menu: (id, items, point) => popupMenu(id, items, point),

@@ -1340,6 +1340,13 @@ export function useOpen(): (target: OpenTarget) => Promise<void> {
   return useCallback((target: OpenTarget) => rt().bridge.open(part.mount, target), [part.mount]);
 }
 
+/** Opens a link in the person's browser: an http or https address, on the person's own press in this part (a link they
+ *  clicked). Resolves false when the app didn't open it (another scheme, no press, an app without the door). */
+export function useOpenLink(): (url: string) => Promise<boolean> {
+  const part = usePart();
+  return useCallback((url: string) => rt().bridge.openLink?.(part.mount, url) ?? Promise.resolve(false), [part.mount]);
+}
+
 /** How often a placed native view's frame is measured again, besides its resizes (a move with no resize). */
 export const VIEW_FRAME_POLL_MS = 250;
 
