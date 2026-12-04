@@ -38,7 +38,11 @@ export class InLiveFolder extends Error {
 export function removeOwnFolder(path: string, log?: (line: string) => void, live: Pick<LiveMounts, "isPoint" | "points"> = liveMounts, os = hostOs()): void {
   let top: ReturnType<typeof lstatSync>;
   try { top = lstatSync(path); } catch { return; }
-  if (top.isSymbolicLink() || !top.isDirectory()) { unlinkSync(path); return; }
+  if (top.isSymbolicLink() || !top.isDirectory()) {
+    // A file, or a link removed as itself (a junction on Windows takes rmdir).
+    try { unlinkSync(path); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") rmdirSync(path); }
+    return;
+  }
   const kept: string[] = [];
   // Whether `dir` ended empty (and so may go itself).
   const empty = (dir: string): boolean => {
