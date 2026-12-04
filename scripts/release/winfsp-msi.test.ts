@@ -38,7 +38,7 @@ describe("WinFsp's installer in the Windows packages", () => {
     await expect(stageWinFspMsi(dir(), { env: CI, fetch: answer(BYTES, 404), pin: PIN })).rejects.toThrow("HTTP 404");
   });
 
-  test("the packaged daemon folder: the helper and the unmodified installer beside moss-core", () => {
+  test("the packaged daemon folder: the helper and the unmodified installer beside the engine", () => {
     const d = dir();
     expect(windowsMountFileProblems(d, PIN)).toHaveLength(2);
     writeFileSync(join(d, "moss-mount.exe"), "helper");
