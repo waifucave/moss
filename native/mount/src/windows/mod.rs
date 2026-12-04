@@ -209,8 +209,8 @@ fn volume_params(irp_timeout_ms: u64) -> VolumeParams {
     p.u32(VP_SERIAL, 0x4d4f5353);
     p.u32(VP_IRP_TIMEOUT, irp_timeout_ms as u32);
     p.u32(VP_IRP_CAPACITY, 1000);
-    // No caching in the kernel here: the mount sets its file information and listings' lifetimes from the hello; every
-    // open and descriptor comes from the helper (revocation must reach each).
+    // No caching in the kernel here: the mount sets its file information's lifetime from the hello; every open, listing
+    // and descriptor comes from the helper (revocation must reach each).
     p.u32(VP_FILE_INFO_TIMEOUT, 0);
     // The disk form; no reparse points, named streams, extended attributes or hard links; names case-preserved,
     // looked up case-insensitively.
@@ -465,17 +465,17 @@ fn run() -> Result<i32, String> {
     let iface = Box::leak(Box::new(fs::interface()));
     let mut params = volume_params(irp_ms);
     // What is kept, as long as the hello's short lifetimes say (the contract's `attrTtlMs`/`entryTtlMs`, 1 s; the Linux
-    // helper keeps the same): the kernel's file information and listings, and the helper's attributes. Security is never
-    // kept (every open still reaches the helper, which checks the opener) and file data is not cached (each open's
-    // DisableCache); the helper's own changes and the engine's invalidations drop what they touch.
+    // helper keeps the same): the kernel's file information and the helper's attributes. Security is never kept (every
+    // open still reaches the helper, which checks the opener), file data is not cached (each open's DisableCache), and
+    // listings stay the helper's own, one per open folder under its budget (the kernel's cache would hold any number);
+    // the helper's own changes and the engine's invalidations drop what they touch.
     let keep_ms = {
         let ttl = |k: &str| hello.get("cache").and_then(|c| c.get(k)).and_then(|m| m.num()).unwrap_or(0.0);
         ttl("attrTtlMs").min(ttl("entryTtlMs")).clamp(0.0, 5_000.0) as u32
     };
     params.u32(VP_FILE_INFO_TIMEOUT, keep_ms);
-    params.u32(VP_DIR_INFO_TIMEOUT, keep_ms);
     fs::set_keep(keep_ms as u64);
-    eprintln!("moss-mount: kept for {keep_ms} ms: file information, listings and attributes (security never)");
+    eprintln!("moss-mount: kept for {keep_ms} ms: file information and attributes (security and listings never)");
     let mut fsp: *mut FileSystem = std::ptr::null_mut();
     let st = unsafe { (wf.create)(wide("WinFsp.Disk").as_mut_ptr(), &params, iface, &mut fsp) };
     if st < 0 {
