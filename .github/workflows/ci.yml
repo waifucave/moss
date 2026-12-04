@@ -2393,6 +2393,8 @@ jobs:
       # staged one beside the installed engine (the engine's own lookup finds it there).
       - name: "Live folders: WinFsp from its pinned installer"
         shell: pwsh
+        env:
+          WM_PROBE: "1"
         run: |
           . native/mount/ci/windows/lib.ps1
           $ErrorActionPreference = 'Stop'
