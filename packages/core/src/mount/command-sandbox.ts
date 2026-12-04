@@ -273,6 +273,10 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
   const endedHere = new WeakSet<FormALink>();
   /** Each answer's re-opened points, by computer (the runtime's report, when it hands one, names them by path). */
   const reopenedBy = new WeakMap<object, Map<string, string>>();
+  /** Answers for a command run in the background: its spawn is "over" when its call returns, while the command (a server)
+   *  goes on. Its links are not ended then: each closes when its launcher exits with the command (or when nothing ever
+   *  held the launcher's end: the runtime closes every stage descriptor after the spawn or a refusal), or at the session's end. */
+  const inBackground = new WeakSet<object>();
   /** `computer\0code` lines already told this session (each said once). */
   const told = new Set<string>();
   const tell = (computer: string, code: WriteClosedCode) => {
@@ -368,6 +372,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     const net = networkStageFor(settings.launcher as CommandSandbox["launcher"], linux.bwrap, deps.dupFd ?? dupDescriptor, network, networkSaid);
     const answer: CommandSandbox = { ...settings, ...(fs === undefined ? {} : { filesystem: fs }), launcher: net === undefined ? { outer, bwrap: linux.bwrap, fdsOwned: true } : { outer: [...net, ...outer], bwrap: linux.bwrap, fdsOwned: true, networkNamespace: "joined" } };
     byAnswer.set(answer, mine);
+    if (call.background) inBackground.add(answer);
     if (reopened.size > 0) reopenedBy.set(answer, reopened);
     return answer;
   };
@@ -383,6 +388,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       const mine = byAnswer.get(settings);
       if (mine === undefined) return;
       byAnswer.delete(settings);
+      if (inBackground.has(settings)) return;
       // Only a link still open (one the session's end, or its own close, let go already is left alone).
       // A link whose launcher already ended by itself (a refusal) closed with its own reason, said to the place.
       for (const l of mine) if (links.delete(l)) { if (l.failure() === undefined) endedHere.add(l); l.end("the command ended"); }
