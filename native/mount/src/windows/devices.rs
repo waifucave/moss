@@ -913,7 +913,7 @@ pub fn race(secs: u64) -> i32 {
     let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let mut paths = Vec::new();
     for n in ["WinFsp.Disk", "WinFsp.Net"] {
-        let mut p = volume_params();
+        let mut p = volume_params(super::irp_timeout_ms(super::HELPER_MS));
         if n == "WinFsp.Net" {
             p.wstr(VP_PREFIX, 192, "\\wmrace\\share");
         }
@@ -970,7 +970,7 @@ pub fn race(secs: u64) -> i32 {
 /// and with what CreateFileW asks for an overlapped open with access 0 (SYNCHRONIZE and FILE_READ_ATTRIBUTES).
 pub fn probe_raw() -> i32 {
     for n in names() {
-        let mut p = volume_params();
+        let mut p = volume_params(super::irp_timeout_ms(super::HELPER_MS));
         if n.to_ascii_lowercase().starts_with("winfsp.net") {
             p.wstr(VP_PREFIX, 192, "\\wmraw\\share");
         }
