@@ -426,7 +426,7 @@ public static class WmJunction {
   $plant = @{ made = $made; owner = (Brief $own 120) }
   Fact 'R5.stale.planted' @{ plant = $plant; reparse = (Brief (fsutil reparsepoint query $S.point 2>&1) 200); owner = (Get-Acl -LiteralPath $S.point -ErrorAction SilentlyContinue).Owner }
   $e = Start-Engine $S
-  $log = Log $S 8
+  $log = Log $S 12
   Fact 'R5.stale' @{ mounted = $e.mounted; log = $log }
   Expect 'R5 a stale point is cleared and the place mounts' ([bool]$e.mounted -and (($log -join ' ') -match 'removed a stale point'))
   End-Engine $S $e
@@ -435,7 +435,7 @@ public static class WmJunction {
   New-OwnedFolder 'C:\wmp\elsewhere-n' $person.sid
   RunCmd "mklink /J `"$($N.point)`" C:\wmp\elsewhere-n" $person.cred | Out-Null
   $e = Start-Engine $N
-  $log = Log $N 6
+  $log = Log $N 12
   Fact 'R5.notAVolume' @{ mounted = $e.mounted; log = $log; stillThere = (Test-Path -LiteralPath $N.point) }
   Expect 'R5 a junction to a folder is left and not mounted over' (-not $e.mounted -and (($log -join ' ') -match "isn't a volume"))
   Stop-Job2 $e
@@ -1316,7 +1316,9 @@ Section 'inflight' {
   Fact 'inflight' @{ reads = $reads; maxInFlightAtTheEngine = $max; person = $busy.out }
   $slowest = if ("$($busy.out)" -match 'slowest=(\d+)') { [int]$matches[1] } else { 99999 }
   Expect 'inflight: at most 32 in flight on the link' ($null -ne $max -and $max -le 32 -and $max -gt 0)
-  Expect 'inflight: past the limit, the reads wait their turn and come back (none hangs)' ($reads -match 'served=([1-9]\d*)')
+  $served = if ($reads -match 'served=(\d+)') { [int]$matches[1] } else { 0 }
+  $refused = if ($reads -match 'refused=(\d+)') { [int]$matches[1] } else { 0 }
+  Expect 'inflight: 200 at once: the ones past what may wait are refused at once ("the network is busy"), the rest are answered; none hangs' ($served -gt 32 -and $served + $refused -eq 200)
   Expect 'inflight: the person refused at once throughout' ($slowest -lt 100 -and "$($busy.out)" -match 'listed=0')
   Ctl $IF 'slow 0'
   Stop-Job2 $j
