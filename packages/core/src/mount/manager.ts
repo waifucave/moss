@@ -599,9 +599,12 @@ export class MountManager implements SessionMounts {
     // still settling, a sleep and a wake) is tried again a few times, a little later each, before the bot is told; a
     // refusal of another kind (no helper, a folder that moved) is told at once.
     const waits = this.#o.startRetryMs ?? [1000, 2000, 3000];
+    const firstTry = Date.now();
     for (let attempt = 0; ; attempt++) {
       try {
         handle = await this.#o.starter!.start({ computer, point, expect: made.expect, sessions: [...place.sessions] });
+        // Whether the retry ever fires, and what it costs: one line when a mount refused at first then came.
+        if (attempt > 0) this.#o.log?.(`mount: ${computer} mounted on try ${attempt + 1}, ${((Date.now() - firstTry) / 1000).toFixed(1)} s after the first`);
         break;
       } catch (err) {
         const msg = err instanceof Error && err.message !== "" ? err.message.slice(0, 300) : "the mount helper could not start";

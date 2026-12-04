@@ -44,13 +44,13 @@ class FakeHandle implements MountHandle {
 /** A starter as the tests write it: `start` alone (it mounts by handle unless the row says otherwise). */
 type TestStarter = { byHandle?: boolean; start: (o: { computer: string; point: string; expect: string; sessions: readonly string[] }) => Promise<MountHandle>; clearLeftover?: (o: { point: string; expect: string }) => Promise<true | string> };
 
-function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: TestStarter; verify?: MountManagerOptions["verify"]; os?: Os; fs?: PointFs; profileGuard?: () => true | string; startRetryMs?: number[] } = {}) {
+function make(o: { support?: MountSupport; others?: OtherComputer[]; starter?: TestStarter; verify?: MountManagerOptions["verify"]; os?: Os; fs?: PointFs; profileGuard?: () => true | string; startRetryMs?: number[]; log?: (line: string) => void } = {}) {
   const live = new LiveMounts();
   const others = o.others ?? [{ name: "Studio", online: true }];
   const m = new MountManager({
     os: o.os ?? os, live, support: () => o.support ?? { scope: "command" }, others: () => others,
     ...(o.starter ? { starter: { byHandle: o.starter.byHandle ?? true, start: o.starter.start, ...(o.starter.clearLeftover ? { clearLeftover: o.starter.clearLeftover } : {}) } } : {}), profileGuard: o.profileGuard ?? (() => true),
-    ...(o.verify ? { verify: o.verify } : {}), ...(o.fs ? { fs: o.fs } : {}), ...(o.startRetryMs ? { startRetryMs: o.startRetryMs } : {}),
+    ...(o.verify ? { verify: o.verify } : {}), ...(o.fs ? { fs: o.fs } : {}), ...(o.startRetryMs ? { startRetryMs: o.startRetryMs } : {}), ...(o.log ? { log: o.log } : {}),
     ...(POSIX ? { uid: process.getuid!() } : {}),
   });
   return { m, live, others };
@@ -299,10 +299,13 @@ describe("the mount manager: a computer just back", () => {
   const REFUSED = "moss-mount: the mount was refused (input/output error): this computer's folder is unavailable here";
   test("a mount the kernel refused while the computer's link settled is tried again, and then it is live", async () => {
     let tries = 0;
-    const { m, live } = make({ support: { scope: "session" }, startRetryMs: [10, 10, 10], starter: { start: async () => { if (++tries < 3) throw new Error(REFUSED); return new FakeHandle(); } } });
+    const lines: string[] = [];
+    const { m, live } = make({ support: { scope: "session" }, startRetryMs: [10, 10, 10], log: (l) => lines.push(l), starter: { start: async () => { if (++tries < 3) throw new Error(REFUSED); return new FakeHandle(); } } });
     m.attach("s1", scratchDir());
     await m.prepare("s1");
     expect([tries, m.notes("s1"), live.points().length]).toEqual([3, [], 1]);
+    // The engine's log says the retry fired and what it cost.
+    expect(lines.filter((l) => /^mount: Studio mounted on try 3, [0-9.]+ s after the first$/.test(l))).toHaveLength(1);
   });
 
   test("still refused after the tries: unavailable, and the bot is told to try again in a moment", async () => {
