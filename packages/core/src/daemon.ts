@@ -2462,6 +2462,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const record = projectWriteRegistry.current?.registry.get(topPluginIdOf(pluginId));
         return { dirs, write: record?.granted.includes("project.write") === true };
       },
+      // Windows without Git for Windows' bash: a hook runs in the command prompt, and the person is told once per session (the notice store folds the same sentence).
+      noBash: () => { engineNotices.add({ kind: "windows-hook-shell", text: "Hooks written for a shell may not run on this PC: Git for Windows isn't installed, so a hook runs in the Windows command prompt, not in bash. Install Git for Windows and hooks run in its bash, as the Bash tool does." }); },
     }),
     hooksEnabled: mossHooksEnabled,
     cwdForSession: (sid) => { try { return store.meta(sid).cwd ?? undefined; } catch { return undefined; } },
