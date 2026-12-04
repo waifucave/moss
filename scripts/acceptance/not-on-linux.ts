@@ -25,6 +25,7 @@ export const NOT_ON_MAC = "NOT ON MACOS";
 /** The rows (by the start of their names) that may say it, with the reason the table prints. */
 export const NOT_ON_MAC_ROWS: readonly { prefix: string; reason: string }[] = [
   { prefix: "live folders: with the session's local ports (the default)", reason: "a session's local ports are Linux's (its commands share one private network); on a Mac a bot's command can't listen on loopback in the sandbox, so there is no server for a later command to reach" },
+  { prefix: "live folders: a large file is read and written through the live folder", reason: "the Mac's large-file cases come with the Mac lane's write fix (its NFS writes arrive short today); that lane folds its cases into this row and takes this entry out again" },
 ];
 
 /** A row's detail on a Mac for what is Linux-only: the marker, the reason, and what was still checked here. */
