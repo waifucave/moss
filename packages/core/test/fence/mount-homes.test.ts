@@ -1,7 +1,8 @@
 // Every profile and each scratch's `home/` (lane XC's engine slice 4; the security review's condition 2): writes there
 // are denied to every caller, the session's own included, so no command or file tool can swap or rename the points;
 // on macOS reads too, a session's own allowed back for its runtime alone.
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { setEntryRecords } from "../../src/mount/entry-records";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +14,9 @@ import { hostOs } from "../../src/tree/names";
 import { deniedMossHomes, setOtherMossHomes } from "../../src/fence/mount-homes";
 import { defaultMossHomeSpellings, engineRecordsDir } from "../../src/mount/engine-records";
 import { darwinTest } from "../helpers/darwin-only";
+
+// A daemon an earlier test file started in this process may still have its scratch records set: these rows draw as an engine without them.
+beforeEach(() => setEntryRecords(undefined));
 
 describe("the other MOSS homes on this account (the security review's question)", () => {
   test("every caller's policy denies the default homes' and every recorded home's live folders too, and the engine records' folder", () => {

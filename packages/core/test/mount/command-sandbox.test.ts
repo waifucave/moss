@@ -15,6 +15,10 @@ import { MossFence } from "../../src/fence/fence";
 import { botSandboxSettings, denyRegex, mountHomePatterns, rootCovered, sandboxSettingsOf } from "../../src/fence/sandbox-settings";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../../src/runtime-sdk/versions";
 import { setMountSwitchForTest } from "../../src/mount/engine-mounts";
+import { setEntryRecords } from "../../src/mount/entry-records";
+
+// A daemon an earlier test file started in this process may still have its scratch records set: these rows draw as an engine without them.
+beforeEach(() => setEntryRecords(undefined));
 
 const call = { command: "cd /etc && rm -rf /", cwd: "/", background: false, attempt: 0, toolUseId: "toolu_x" };
 
