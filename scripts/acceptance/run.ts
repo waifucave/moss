@@ -4644,8 +4644,8 @@ async function computersRun(): Promise<void> {
       if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
       // Above the old 1.5 s bound (lane MNM, the slow-link fix: a mount request is waited for while the link is up).
       const passes: string[] = [];
-      // Windows' mount keeps the short budget (1.5 s a request): 500 ms a call there.
-      for (const slowMs of process.platform === "win32" ? [500] : [2000, 5000]) {
+      // The same on the three systems: each mount waits a request out while the link is up (MOUNT_DEADLINE's long waits).
+      for (const slowMs of [2000, 5000]) {
         writeFileSync(betaSlowFile, String(slowMs));
         // Alpha's engine asked computer.setLevel every 500 ms the whole time (a request any client may make while a bot works).
         const waits: number[] = [];
@@ -4688,7 +4688,7 @@ async function computersRun(): Promise<void> {
         if (worst > scaled(2_000)) fail(`at ${slowMs} ms a call, Alpha's engine took ${worst} ms to answer computer.setLevel (${waits.length} asks; slowest first: ${[...waits].sort((a, b) => b - a).slice(0, 5).join(", ")} ms)`);
         passes.push(`${slowMs} ms a call: ${waits.length} asks, the slowest ${worst} ms`);
       }
-      return `with Beta waiting ${process.platform === "win32" ? "500 ms" : "2 s and then 5 s"} before each answer, Write and Edit landed on Beta's disk, Read of the live folder's own path and a command through home/Beta gave Beta's files; Alpha's engine answered computer.setLevel throughout (${passes.join("; ")})`;
+      return `with Beta waiting 2 s and then 5 s before each answer, Write and Edit landed on Beta's disk, Read of the live folder's own path and a command through home/Beta gave Beta's files; Alpha's engine answered computer.setLevel throughout (${passes.join("; ")})`;
     });
     /** The large-file row's cases on Windows: a bot's command copies a file of Beta's out of the live folder and one of
      *  its own into it (`cp` in its shell), the card for the write on Beta answered yes, every byte compared on each side.

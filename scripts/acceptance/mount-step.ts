@@ -20,7 +20,7 @@ export const MOUNT_PORTS_STEP = "live folders: with the session's local ports (t
 
 export const MOUNT_END_STEP = "live folders: a Mac's live folder is in its mount table at the bot's own home/Beta while the session has it, and gone from it when the session ends (the bot archived)";
 
-export const MOUNT_SLOW_STEP = "live folders: the engine answers while the other computer answers a file request slowly (Beta waits 2 s, then 5 s, before each answer, above the old 1.5 s bound (500 ms on Windows, whose mount keeps that bound); Write, Edit, Read and a command on home/Beta give the right results, and Alpha's engine answers computer.setLevel within 2 s throughout)";
+export const MOUNT_SLOW_STEP = "live folders: the engine answers while the other computer answers a file request slowly (Beta waits 2 s, then 5 s, before each answer, above the old 1.5 s bound, on each system; Write, Edit, Read and a command on home/Beta give the right results, and Alpha's engine answers computer.setLevel within 2 s throughout)";
 
 export const MOUNT_BIG_STEP = "live folders: a large file is read and written through the live folder while the other computer answers slowly (a bot's command reads a file of Beta's whole and writes one back: 10 MiB at 100 ms and at 2 s a call, 10 and 100 MiB at no delay; the bytes compared on both sides)";
 
