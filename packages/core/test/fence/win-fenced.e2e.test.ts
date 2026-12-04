@@ -512,54 +512,70 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(readFileSync(join(scratch, "b.txt"), "utf8").trim()).toBe("b-done"); // B's write root held to its end
   }, 900_000);
 
-  // srt-win patch 0013: a held file the engine REPLACES by write-then-rename (the secrets file at a sign-in, a token refresh, a
-  // pairing) while another account's stamp on it stands. Before it, every later stamp naming the file was refused ("file_id
-  // changed since prior deny") until that hold was gone. Account H runs a command that holds its stamps for the whole row;
-  // account X runs one before the first save; then before each command the file is replaced again.
-  test("a held file replaced by a rename while another account holds it: the next command on another account runs, the account that ran before the save runs again, and the replaced file is still refused to each account (the holding one too)", async () => {
-    const secret = join(moss, "secrets.enc");
-    const fwd = secret.replace(/\\/g, "/");
+  // srt-win patch 0013: a held file replaced by write-then-rename (as the engine saves its secrets file at a sign-in, a token refresh,
+  // a pairing) while another account's stamp on it stands. Before it, every later stamp naming the file was refused ("file_id changed
+  // since prior deny") until that hold was gone. Here the file is a transcript's sidecar: denied by pattern, so the engine stamps it
+  // by its path at every command (the secrets file of this home sits inside the profile, where the read grant excludes it and no
+  // command stamps it). Account H runs a command that holds its stamps for the whole row; then before each command the file is
+  // replaced again.
+  test("a held file replaced by a rename while another account holds it: the next command on another account runs, the account that ran before a save runs again, and the replaced file is still refused to each account (the holding one too)", async () => {
+    const held_ = join(moss, "projects", "e2e-project", "s1.provider-state.jsonl");
+    const fwd = held_.replace(/\\/g, "/");
     const acct = (text: string): string => (/moss-sb-[0-9a-f]+-[0-9a-z]+/i.exec(text)?.[0] ?? "none").toLowerCase();
-    const replace = (n: number) => { const tmp = `${secret}.${process.pid}-${n}.tmp`; writeFileSync(tmp, `${SECRET}\n`); renameSync(tmp, secret); };
+    const replace = (n: number) => { const tmp = `${held_}.${process.pid}-${n}.tmp`; writeFileSync(tmp, `${SECRET}\n`); renameSync(tmp, held_); };
+    // The file's own access list (the user reads it): whether it carries a deny entry for the account.
+    const deniedOnDisk = (account: string): boolean => {
+      const list = Bun.spawnSync(["icacls", held_], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
+      return list.toLowerCase().split(/\r?\n/).some((l) => l.includes(`${account}:(deny)`));
+    };
     const whoFile = join(scratch, "held-who.txt"), goFile = join(scratch, "held-go.txt");
     for (const f of [whoFile, goFile]) rmSync(f, { force: true });
     const held = call(tools.Bash!, { command: `whoami > held-who.txt; while [ ! -f held-go.txt ]; do sleep 1; done; cat '${fwd}' 2>/dev/null || echo HELD-NOREAD; echo held-done`, timeout: 600_000 });
     let heldEnded = false;
-    void held.finally(() => { heldEnded = true; });
+    const ended = () => { heldEnded = true; };
+    held.then(ended, ended);
     try {
       for (let i = 0; i < 600 && !existsSync(whoFile) && !heldEnded; i++) await Bun.sleep(1_000);
       expect(existsSync(whoFile)).toBe(true);
       const H = acct(readFileSync(whoFile, "utf8"));
       const X = acct((await call(tools.Bash!, { command: "whoami" })).text);
-      console.log(`[e2e] replaced held file: held by ${H} for the whole row; ${X} ran before the first save`);
+      // The file is stamped by its path for the account holding it (else this row would not reach the launcher's record at all).
+      const stamped = deniedOnDisk(H);
+      console.log(`[e2e] replaced held file: held by ${H} for the whole row (its deny on the file before any save: ${stamped}); ${X} ran before the first save`);
       expect(H).toMatch(/^moss-sb-/);
       expect(X).toMatch(/^moss-sb-/);
       expect(X).not.toBe(H);
-      const seen: string[] = [];
-      for (let i = 0; i < 12 && !(seen.includes(X) && seen.some((a) => a !== X)); i++) {
+      expect(stamped).toBe(true);
+      const ran: string[] = [X];
+      let again = false;
+      for (let i = 0; i < 12 && !(again && ran.length >= 3); i++) {
         replace(i);
-        expect(readFileSync(secret, "utf8")).toContain("dummy123"); // the control: the user reads the replaced file
+        expect(readFileSync(held_, "utf8")).toContain("dummy123"); // the control: the user reads the replaced file
         // `call` fails the row on a launch refusal ("was refused:"), the refusal this row is about.
         const r = await call(tools.Bash!, { command: `whoami; cat '${fwd}' 2>/dev/null || echo NOREAD; echo ran` });
         const who = acct(r.text);
-        seen.push(who);
-        console.log(`[e2e] replaced held file, save ${i + 1}: the next command ran on ${who} (${who === X ? "the account that ran before the save" : "another account"}): ran ${r.text.includes("ran")}, its read of the replaced file refused ${r.text.includes("NOREAD") && !r.text.includes("dummy123")}`);
+        const same = ran.includes(who);
+        again ||= same;
+        ran.push(who);
+        console.log(`[e2e] replaced held file, save ${i + 1}: the next command ran on ${who} (${same ? "an account that ran before the save" : "another account"}): ran ${r.text.includes("ran")}, its read of the replaced file refused ${r.text.includes("NOREAD") && !r.text.includes("dummy123")}`);
         expect(r.text).toContain("ran");
         expect(r.text).toContain("NOREAD");
         expect(r.text).not.toContain("dummy123");
-        if (!seen.includes(X)) await Bun.sleep(5_000); // the account that ran before is reset before it is leased again
+        if (!again) await Bun.sleep(5_000); // an account that ran is reset before it is leased again
       }
-      expect(seen.some((a) => a !== X), "a command on another account ran after a save").toBe(true);
-      expect(seen.includes(X), "a command on the account that ran before the save ran after it").toBe(true);
-      // The account that held the file at every save reads the object now at the path: refused, as the one before it was.
+      expect(ran.slice(1).some((a) => a !== X), "a command on another account ran after a save").toBe(true);
+      expect(again, "a command on an account that ran before a save ran after it").toBe(true);
+      // The account that held the file at every save: its deny is on the object now at the path, and its read of it is refused.
+      const onNew = deniedOnDisk(H);
+      console.log(`[e2e] replaced held file: the holding account ${H}'s deny is on the replaced file: ${onNew}`);
+      expect(onNew).toBe(true);
       writeFileSync(goFile, "go\n");
       const h = await held;
       console.log(`[e2e] replaced held file: the holding account ${H} read the replaced file: refused ${h.text.includes("HELD-NOREAD") && !h.text.includes("dummy123")}`);
       expect(h.text).toContain("held-done");
       expect(h.text).toContain("HELD-NOREAD");
       expect(h.text).not.toContain("dummy123");
-      // Recorded: the holding account itself after a save (when it is the setup-record account, `-1`, its own restore at its lease is
-      // refused while a grant of this engine is recorded for it, so its earlier record of the file can still stand).
+      // Recorded, not asserted: whether the account that held the file ran again after a save, within eight commands.
       let heldRan = false;
       for (let i = 0; i < 8 && !heldRan; i++) {
         replace(100 + i);
@@ -569,12 +585,12 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
         heldRan = acct(r.text) === H;
         if (!heldRan) await Bun.sleep(5_000);
       }
-      console.log(`[e2e] replaced held file: the account that held it (${H}${/-1$/.test(H) ? ", the setup-record account" : ""}) ran after a save: ${heldRan}`);
+      console.log(`[e2e] replaced held file: the account that held it (${H}) ran after a save: ${heldRan}`);
     } finally {
       writeFileSync(goFile, "go\n");
       await held.catch(() => undefined);
       for (const f of [whoFile, goFile]) rmSync(f, { force: true });
-      writeFileSync(secret, `${SECRET}\n`);
+      writeFileSync(held_, `${SECRET}\n`);
     }
   }, 1_800_000);
 
