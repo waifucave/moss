@@ -268,6 +268,18 @@ describe("the engine's stop and its next start", () => {
     await d.shutdown();
     expect(ops.mounts.size).toBe(0);
   });
+  test("an attach still going when the engine stops is finished and detached by the stop, and nothing new is attached after it", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); ops.attachDelayMs = 80;
+    const d = make(home, ops);
+    const first = d.ensure("luna");
+    await new Promise((r) => setTimeout(r, 20));
+    await d.shutdown();
+    expect((await first).ok).toBe(false);
+    expect(ops.mounts.size).toBe(0);
+    const later = await d.ensure("nova");
+    expect(later.ok).toBe(false);
+    expect(ops.mounts.size).toBe(0);
+  });
   test("a detach that does not answer does not hold the stop: it ends at the bound with one line, and the next start lets go of the disk", async () => {
     const home = tmpHome(); const ops = new FakeOps(); const logs: string[] = [];
     const d = make(home, ops, { log: (l) => logs.push(l) });
