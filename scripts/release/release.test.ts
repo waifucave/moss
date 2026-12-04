@@ -139,7 +139,7 @@ describe("the feed and the channels", () => {
     const ent = read("packaging/macos/entitlements.mac.plist");
     expect(ent).toContain("com.apple.security.cs.allow-jit");
     expect(ent).not.toContain("disable-library-validation");
-    expect(RESOURCE_BINARIES.map((b) => b.file)).toEqual(builder.extraResources[0].filter.filter((f: string) => !f.endsWith(".exe")));
+    expect(RESOURCE_BINARIES.map((b) => b.file)).toEqual(builder.extraResources[0].filter.filter((f: string) => !f.endsWith(".exe") && !f.endsWith(".msi")));
     // Each its own identifier; only the core's is the core's.
     expect(new Set(RESOURCE_BINARIES.map((b) => b.identifier)).size).toBe(RESOURCE_BINARIES.length);
     expect(RESOURCE_BINARIES.find((b) => b.file === "moss-plugin-bun")?.entitlements).toBe("scripts/moss-plugin-bun.entitlements");
