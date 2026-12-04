@@ -5,6 +5,7 @@
 // with its own sections; a plugin adds one there.
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
+import { OpenSourceRow } from "./OpenSource";
 import { qrEncode, qrPath } from "./qr";
 import { S } from "./strings";
 import type { OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
@@ -426,6 +427,7 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          <OpenSourceRow />
         </>
       );
     case "appearance":
