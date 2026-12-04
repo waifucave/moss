@@ -1051,19 +1051,20 @@ export async function forgetWindowsRoots(why: "stop" | "lowered", o: { log?: (li
 /** Before the sandbox is set up AGAIN (Repair, an update): srt-win's install refuses to run while any write grant is kept between sessions, and the ones kept for
  *  a bot's own folders (under the MOSS home, the temp folder) stay across engine runs. They are all let go (`acl forget --all`), and this process's record of them
  *  with them: every command's own grant puts back the roots it needs (a root's first grant walks its tree again). Nothing is done while a command of this process
- *  runs (its roots are in use): the answer is then false and the setup says it didn't finish, so the person presses the button again. */
-export async function forgetKeptWriteGrants(deps: Pick<WinFencedDeps, "launcher" | "exec">, log?: (line: string) => void): Promise<boolean> {
+ *  runs (its roots are in use): the answer is then "running" and the setup isn't started, the person told in one sentence to try again when it has finished.
+ *  "refused": srt-win would not let them go; the setup goes on and ends with its own words in its log. */
+export async function forgetKeptWriteGrants(deps: Pick<WinFencedDeps, "launcher" | "exec">, log?: (line: string) => void): Promise<"done" | "running" | "refused"> {
   await forgetWindowsRoots("stop", { ...(log !== undefined ? { log } : {}), waitMs: 60_000 });
-  if (plansInFlight.size > 0) { log?.("[win-fence] a command is running: the kept write grants stay for now"); return false; }
+  if (plansInFlight.size > 0) { log?.("[win-fence] a command is running: the kept write grants stay for now"); return "running"; }
   return grantsInTurn(async () => {
     let r: { code: number; stdout: string; stderr: string };
     try { r = await deps.exec([...sessionForgetArgs(deps.launcher)], { timeoutMs: 600_000 }); }
     catch (e) { r = { code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }; }
-    if (r.code !== 0) { log?.(`[win-fence] the kept write grants couldn't be let go (srt-win acl forget --all exited ${r.code})`); return false; }
+    if (r.code !== 0) { log?.(`[win-fence] the kept write grants couldn't be let go (srt-win acl forget --all exited ${r.code})`); return "refused"; }
     grantedRoots.clear();
     rootsHere.clear();
     rootsSeeded.delete(deps.launcher);
-    return true;
+    return "done";
   });
 }
 /** A session ended: the roots its current plan named that no other caller's names are forgotten, behind. */

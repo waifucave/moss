@@ -74,20 +74,20 @@ describe("what is said", () => {
 });
 
 describe("letting go of the kept write grants before setting up again", () => {
-  test("srt-win's `acl forget --all` runs once and answers true; a refusal answers false and says so", async () => {
+  test("srt-win's `acl forget --all` runs once and answers done; a refusal answers refused and says so", async () => {
     const { forgetKeptWriteGrants } = await import("../../src/fence/win-fenced");
     const calls: string[][] = [];
     const said: string[] = [];
     const exec = (code: number) => async (argv: readonly string[]) => { calls.push([...argv]); return { code, stdout: "", stderr: "" }; };
-    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(0) } as never, (l) => said.push(l))).toBe(true);
+    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(0) } as never, (l) => said.push(l))).toBe("done");
     expect(calls).toEqual([["L.exe", "acl", "forget", "--all"]]);
-    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(1) } as never, (l) => said.push(l))).toBe(false);
+    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(1) } as never, (l) => said.push(l))).toBe("refused");
     expect(said.join("\n")).toContain("couldn't be let go");
   });
 });
 
 describe("the service behind the button", () => {
-  function service(code: number | "throws", o: Partial<Parameters<typeof machine>[0]> = {}, after?: () => void, before?: () => Promise<unknown>) {
+  function service(code: number | "throws", o: Partial<Parameters<typeof machine>[0]> = {}, after?: () => void, before?: () => Promise<"done" | "running" | "refused">) {
     const log: string[] = [];
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -144,17 +144,24 @@ describe("the service behind the button", () => {
   });
   test("setting up AGAIN lets go of the engine's kept write grants first (srt-win's install refuses while any are kept); the first setup has none to let go of", async () => {
     const events: string[] = [];
-    const again = service(0, { copy: true, copyLauncherOk: false, markerText: marker(true) }, () => events.push("elevated done"), async () => { events.push("grants let go"); });
+    const again = service(0, { copy: true, copyLauncherOk: false, markerText: marker(true) }, () => events.push("elevated done"), async () => { events.push("grants let go"); return "done" as const; });
     again.svc.start(); again.release(); await Bun.sleep(5);
     expect(events).toEqual(["grants let go", "elevated done"]);
     const first: string[] = [];
-    const fresh = service(0, {}, () => first.push("elevated done"), async () => { first.push("grants let go"); });
+    const fresh = service(0, {}, () => first.push("elevated done"), async () => { first.push("grants let go"); return "done" as const; });
     fresh.svc.start(); fresh.release(); await Bun.sleep(5);
     expect(first).toEqual(["elevated done"]);
     // A let-go that fails still lets the person's press go on.
     const bad = service(0, { copy: true, copyLauncherOk: false, markerText: marker(true) }, undefined, async () => { throw new Error("x"); });
     bad.svc.start(); bad.release(); await Bun.sleep(5);
     expect(bad.plans).toHaveLength(1);
+  });
+  test("Repair while a bot's command of this engine is running starts nothing and says so in one sentence, the button staying", async () => {
+    const s = service(0, { copy: true, markerText: marker(true) }, undefined, async () => "running");
+    s.svc.start(); s.release(); await Bun.sleep(5);
+    expect(s.plans).toHaveLength(0);
+    expect(s.svc.state()).toMatchObject({ kind: "ready", working: false, button: "Repair", last: { result: "failed", say: FIRST_RUN_SAY.busy } });
+    expect(FIRST_RUN_SAY.busy).toBe("A bot's command is running. Try again when it has finished.");
   });
   test("another system: nothing to show, nothing to start", () => {
     const s = service(0, { platform: "linux" });

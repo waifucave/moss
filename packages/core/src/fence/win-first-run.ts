@@ -72,6 +72,7 @@ export const FIRST_RUN_SAY = {
   unavailable: "This copy of MOSS can't set up the protected area for a bot's commands.",
   declined: "You said no, so bots can't run commands on this computer. Everything else works. The button is here whenever you want it.",
   failed: "The setup didn't finish, so bots still can't run commands on this computer. You can press the button to try again.",
+  busy: "A bot's command is running. Try again when it has finished.",
   working: "Setting up. Windows may be asking for your permission now; this takes a few minutes.",
 } as const;
 
@@ -130,8 +131,9 @@ export interface FirstRunServiceDeps extends FirstRunFactsDeps {
   /** Asks Windows for the prompt and runs the plan elevated; answers the exit code. */
   startElevated(plan: FirstRunPlan): Promise<number>;
   /** Before an elevated run that sets up AGAIN (Repair, an update): the engine lets go of the write grants it keeps for the folders its bots' commands
-   *  used (srt-win's install refuses to run again while any are kept). The next command grants again what it needs. */
-  beforeElevated?(): Promise<unknown>;
+   *  used (srt-win's install refuses to run again while any are kept). The next command grants again what it needs. "running": a bot's command of
+   *  this engine is running, so nothing is started and the person is told so in one sentence. */
+  beforeElevated?(): Promise<"done" | "running" | "refused">;
   log(line: string): void;
 }
 
@@ -165,8 +167,15 @@ export class FirstRunService {
     this.#last = undefined;
     const plan = firstRunPlan({ execPath: this.d.execPath, ownerSid: this.d.ownerSid, ...(this.d.logFile !== undefined ? { logFile: this.d.logFile } : {}), force: f.kind !== "missing" });
     this.d.log(`[sandbox] first-run setup asked for (${f.kind})`);
-    const ready = f.kind !== "missing" && this.d.beforeElevated !== undefined ? Promise.resolve(this.d.beforeElevated()).catch(() => undefined) : Promise.resolve();
-    void ready.then(() => this.d.startElevated(plan)).then((code) => code, () => 1).then((code) => {
+    const ready: Promise<string> = f.kind !== "missing" && this.d.beforeElevated !== undefined ? Promise.resolve(this.d.beforeElevated()).catch(() => "refused") : Promise.resolve("done");
+    void ready.then(async (before) => {
+      if (before === "running") {
+        this.#working = false;
+        this.#last = { result: "failed", say: FIRST_RUN_SAY.busy };
+        this.d.log("[sandbox] first-run setup not started: a bot's command is running");
+        return;
+      }
+      const code = await this.d.startElevated(plan).then((c) => c, () => 1);
       this.#working = false;
       const now = firstRunKind(this.d);
       if (code === 0 && now.kind === "ready") this.#last = { result: "done", say: FIRST_RUN_SAY.ready };
