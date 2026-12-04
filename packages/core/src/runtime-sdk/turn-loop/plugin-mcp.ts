@@ -51,6 +51,9 @@ import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-ba
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";
 /** How long a listing or the handshake may take. */
 const LIST_TIMEOUT_MS = 30_000;
+/** The waits after each failed listing before a server is listed again by itself (a computer too busy to answer in time at
+ *  start): after the last one it stops trying by itself; the other triggers (`refresh`, `relist`, a plugin's tree) still list it. */
+export const LIST_RETRY_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 /** How long a tool call may take at most (the plugin host's own longest call). */
 const CALL_TIMEOUT_MS = 10 * 60_000;
 /** How often a waiting request looks whether its channel closed (the channel says nothing when it does). */
@@ -245,6 +248,8 @@ export interface PluginMcpOptions {
   log?(line: string): void;
   /** How long one server's listing may take, its `open()` included (default 30 s). */
   listTimeoutMs?: number;
+  /** The waits after each failed listing before it is tried again by itself (default `LIST_RETRY_MS`); empty turns it off. */
+  listRetryMs?: readonly number[];
   /** The computers that run a `perComputer` server (lane J's node: each computer ticks its own, `mcpComputers`), none
    *  when none ticks it. Read at each placement, so the prompt's `computer` field follows its next refresh and the
    *  router checks the live list meanwhile. Its process starts here only when this computer is on the list, and it
@@ -353,6 +358,10 @@ export class PluginMcp {
   /** Servers whose last listing failed: `settled` doesn't wait for them (a server that never answers would hold every
    *  turn). */
   readonly #failed = new Set<string>();
+  /** Servers whose failed listing is tried again by itself: the tries made so far and the timer for the next one. */
+  readonly #retries = new Map<string, { n: number; timer?: ReturnType<typeof setTimeout> }>();
+  /** Servers whose retry timer is calling `#listOne` now, so that listing doesn't reset the count the way another trigger's does. */
+  readonly #retryFiring = new Set<string>();
   /** The reason last logged for each server not served (`notServed`), so it's said once, not at each refresh. */
   readonly #notServedSaid = new Map<string, string>();
   /** The bundled tool names refused for a clash, as last logged. */
@@ -602,6 +611,7 @@ export class PluginMcp {
       }
     }
     for (const key of [...this.#failed]) if (!want.has(key)) this.#failed.delete(key);
+    for (const key of [...this.#retries.keys()]) if (!want.has(key)) this.#clearRetry(key);
     this.#sayClashes();
     return Promise.all([...want.keys()].map((key) => this.#listOne(key))).then(() => {});
   }
@@ -705,6 +715,8 @@ export class PluginMcp {
 
   /** One server's listing task: lists it, again while it was asked to, and publishes each result. */
   #listOne(key: string): Promise<void> {
+    // A listing any trigger but the retry timer starts counts the tries from the beginning.
+    if (!this.#retryFiring.delete(key)) this.#clearRetry(key);
     const running = this.#inflight.get(key);
     if (running !== undefined) {
       this.#againKeys.add(key);
@@ -739,10 +751,12 @@ export class PluginMcp {
             }
           }
           if (this.#closed || this.#want.get(key) === undefined) return;
+          const tries = this.#retries.get(key)?.n ?? 0;
+          this.#clearRetry(key);
           const names = listed.tools.map((t) => t.name).join(", ");
           const before = this.#listed.get(key);
           if (before === undefined || before.stopped !== undefined || before.tools.map((t) => t.name).join(", ") !== names) {
-            this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: listed ${listed.tools.length} tool(s)${names === "" ? "" : `: ${names}`}`);
+            this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: listed ${listed.tools.length} tool(s)${names === "" ? "" : `: ${names}`}${tries > 0 ? ` (after ${tries} ${tries === 1 ? "try" : "tries"})` : ""}`);
           }
           this.#listed.set(key, listed);
           this.#failed.delete(key);
@@ -758,9 +772,14 @@ export class PluginMcp {
           // A server whose command, arguments or environment name a key or setting the user hasn't set yet isn't broken:
           // it waits for the user (the re-list starts it once they set it, `relist`).
           const waits = /^(?:secret|setting) \S+ is not set$/.exec(said);
+          // Listed again by itself unless it waits for the user, its plugin was stopped on purpose, or it was stopped.
+          const retryable = waits === null && (err as { code?: unknown } | null)?.code !== "plugin_stopped" && !this.#stoppedOnPurpose(c.pluginId);
+          const wait = retryable ? this.#nextRetry(key) : undefined;
+          if (!retryable) this.#clearRetry(key);
+          const tail = !retryable ? "" : wait !== undefined ? `; trying again in ${Math.round(wait / 1000)} s` : "; it isn't tried again by itself now";
           this.#o.log?.(waits !== null
             ? `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: waits for the user to set ${said.replace(/ is not set$/, "")}; it starts once they do`
-            : `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its tools couldn't be listed: ${said}${this.#why(c.pluginId)}`);
+            : `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its tools couldn't be listed: ${said}${this.#why(c.pluginId)}${tail}`);
           this.#failed.add(key);
           // A stopped plugin's server keeps its last listing, its calls answering why (§5.1); any other failure
           // drops it until a listing succeeds.
@@ -779,6 +798,35 @@ export class PluginMcp {
     })().finally(() => { this.#inflight.delete(key); });
     this.#inflight.set(key, task);
     return task;
+  }
+
+  /** Forgets a server's retries: its timer stopped and its count back to none. */
+  #clearRetry(key: string): void {
+    const r = this.#retries.get(key);
+    if (r === undefined) return;
+    if (r.timer !== undefined) clearTimeout(r.timer);
+    this.#retries.delete(key);
+  }
+
+  /** Sets the timer for a server's next listing by itself and returns its wait; undefined when the waits are used up
+   *  (the count is dropped: the next listing any trigger starts counts afresh). */
+  #nextRetry(key: string): number | undefined {
+    const r = this.#retries.get(key) ?? { n: 0 };
+    const wait = (this.#o.listRetryMs ?? LIST_RETRY_MS)[r.n];
+    if (r.timer !== undefined) clearTimeout(r.timer);
+    if (wait === undefined || this.#closed) { this.#retries.delete(key); return undefined; }
+    r.n += 1;
+    r.timer = setTimeout(() => {
+      r.timer = undefined;
+      const c = this.#want.get(key);
+      if (this.#closed || c === undefined || this.#stoppedOnPurpose(c.pluginId)) return void this.#clearRetry(key);
+      if (this.#inflight.has(key)) return;
+      this.#retryFiring.add(key);
+      void this.#listOne(key);
+    }, wait);
+    (r.timer as { unref?: () => void }).unref?.();
+    this.#retries.set(key, r);
+    return wait;
   }
 
   /** Waits, at most `timeoutMs`, for the first listing of every server wanted but not yet listed (one just installed
@@ -1217,10 +1265,12 @@ export class PluginMcp {
    *  close) before `close()` runs, so a listing caught by that is no crash and nothing to retry or say. */
   beginShutdown(): void {
     this.#closed = true;
+    for (const key of [...this.#retries.keys()]) this.#clearRetry(key);
   }
 
   close(): void {
     this.#closed = true;
+    for (const key of [...this.#retries.keys()]) this.#clearRetry(key);
     for (const [key] of [...this.#expected]) this.#release(key);
     this.#off();
     for (const c of this.#clients.values()) c.client.close();

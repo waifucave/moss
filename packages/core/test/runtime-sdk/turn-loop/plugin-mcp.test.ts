@@ -9,7 +9,7 @@ import { Listeners } from "../../../src/contracts/common";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../../src/contracts/plugin-registry";
 import { ContractError } from "../../../src/contracts/common";
-import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS, MCP_FIRST_TURN_BUNDLED_WAIT_MS } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS, MCP_FIRST_TURN_BUNDLED_WAIT_MS, LIST_RETRY_MS } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { runtimeReservedServerNames } from "../../../src/runtime-sdk/turn-loop/driver";
 
 const temps: string[] = [];
@@ -843,10 +843,11 @@ test("a worker that goes during the listing (its channel closes): listed again o
   await mcp2.refresh();
   expect(Date.now() - t1).toBeLessThan(5_000);
   expect(mcp2.servers("bot")).toEqual([]);
-  expect(logs[1]).toBe("plugin MCP moss/web/web: its tools couldn't be listed: the plugin's MCP channel closed during the call (the plugin is restarting: ContractError: moss/web has no setting blockedDomains)");
+  expect(logs[1]).toBe("plugin MCP moss/web/web: its tools couldn't be listed: the plugin's MCP channel closed during the call (the plugin is restarting: ContractError: moss/web has no setting blockedDomains); trying again in 5 s");
   const s0 = Date.now();
   await mcp2.settled(5_000);
   expect(Date.now() - s0).toBeLessThan(100);
+  mcp2.close();
   mcp.close();
   mcp2.close();
 }, 20_000);
@@ -1468,3 +1469,83 @@ test("the first turn's own refresh failing is logged, never an unhandled rejecti
     mcp.close();
   }
 }, 15_000);
+
+test("a server that did not answer its first listing in time is listed again by itself, and its tools are then listed", async () => {
+  const registry = fakeRegistry([entry("moss", "web", { type: "host" })], { moss: "/nonexistent" });
+  const fake = fakeHost();
+  let opens = 0;
+  fake.gate((_p, server) => (server === "web" && ++opens === 1 ? new Promise<void>(() => {}) : undefined));
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 80, listRetryMs: [30, 30] });
+  try {
+    await mcp.refresh();
+    expect(names(mcp)).toEqual([]);
+    for (let i = 0; i < 60 && names(mcp).length === 0; i++) await Bun.sleep(25);
+    expect(names(mcp)).toEqual(["web"]);
+    expect(mcp.servers("bot")[0]!.tools.map((t) => t.name)).toEqual(["WebSearch", "WebFetch", "Later"]);
+    expect(lines).toEqual([
+      expect.stringMatching(/^plugin MCP moss\/web\/web: its tools couldn't be listed: .*; trying again in 0 s$/),
+      "plugin MCP moss/web/web: listed 3 tool(s): WebSearch, WebFetch, Later (after 1 try)",
+    ]);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a server that waits for the user's key is not tried again by time", async () => {
+  const registry = fakeRegistry([entry("acme", "forecast", { type: "host" })], { acme: "/nonexistent" });
+  const fake = fakeHost();
+  let opens = 0;
+  fake.gate(() => { opens++; return Promise.reject(new Error("secret WEATHER_KEY is not set")); });
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: () => {}, listTimeoutMs: 200, listRetryMs: [20, 20] });
+  try {
+    await mcp.refresh();
+    await Bun.sleep(250);
+    expect(opens).toBe(1);
+    expect(names(mcp)).toEqual([]);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("after the last delay a failing server is not tried again by itself, and says so once; the default waits run 5 s to 300 s", async () => {
+  expect(LIST_RETRY_MS).toEqual([5_000, 15_000, 30_000, 60_000, 120_000, 300_000]);
+  const registry = fakeRegistry([entry("acme", "broken", { type: "host" })], { acme: "/nonexistent" });
+  const fake = fakeHost();
+  let opens = 0;
+  fake.gate(() => { opens++; return Promise.reject(new Error("no such program")); });
+  const lines: string[] = [];
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 200, listRetryMs: [20, 20] });
+  try {
+    await mcp.refresh();
+    await Bun.sleep(400);
+    expect(opens).toBe(3);
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toBe("plugin MCP acme/broken: its tools couldn't be listed: no such program; it isn't tried again by itself now");
+    // Another trigger lists it again and the tries start over.
+    await mcp.refresh();
+    await Bun.sleep(150);
+    expect(opens).toBe(6);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a server no longer wanted (its plugin removed) is not tried again", async () => {
+  const entries = [entry("acme", "broken", { type: "host" })];
+  const registry = fakeRegistry(entries, { acme: "/nonexistent" });
+  const fake = fakeHost();
+  let opens = 0;
+  fake.gate(() => { opens++; return Promise.reject(new Error("no such program")); });
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: () => {}, listTimeoutMs: 200, listRetryMs: [80] });
+  try {
+    await mcp.refresh();
+    expect(opens).toBe(1);
+    entries.splice(0, 1);
+    await mcp.refresh();
+    await Bun.sleep(200);
+    expect(opens).toBe(1);
+  } finally {
+    mcp.close();
+  }
+});
