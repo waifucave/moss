@@ -1889,7 +1889,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         const fail = (msg: string) => { console.error(`sandbox setup: ${principal}: ${msg}`); process.exitCode = 1; failed = true; };
         // The escape account gets the network but the cloud metadata address (srt-win patch 0003, `escapeMember`).
         // A command that ended seconds ago still has its stamps on the account until its reset (20-30 s): srt-win answers busy (22/24)
-        // and setup waits, up to a minute, for it.
+        // and setup waits for it (up to five minutes: a reset is slow on a busy machine).
         const { result: { code, out } } = await retryWhileBusy(
           () => run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true, allowLoopback: slot.network !== true }), ...(force ? ["--force"] : [])]),
           { say: (line) => console.error(`sandbox setup: ${principal}: ${line}`) });

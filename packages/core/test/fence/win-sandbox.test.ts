@@ -1056,6 +1056,18 @@ describe("retryWhileBusy", () => {
     expect(r).toEqual({ result: { code: 0 }, tries: 3 });
     expect(said.length).toBe(1);
   });
+  test("setup waits for a slow reset: a busy answer that lasts two minutes still ends in a success, and the default wait is five minutes", async () => {
+    const { retryWhileBusy, SRT_BUSY_BUDGET_MS } = await import("../../src/fence/win-sandbox");
+    expect(SRT_BUSY_BUDGET_MS).toBe(300_000);
+    let clock = 0;
+    const realNow = Date.now;
+    Date.now = () => clock;
+    try {
+      const r = await retryWhileBusy(async () => ({ code: clock >= 120_000 ? 0 : 24 }), { sleep: async (ms) => { clock += ms; } });
+      expect(r.result.code).toBe(0);
+      expect(r.tries).toBeGreaterThan(30);
+    } finally { Date.now = realNow; }
+  });
   test("another failure is not retried, and the wait is bounded", async () => {
     const { retryWhileBusy } = await import("../../src/fence/win-sandbox");
     let n = 0;

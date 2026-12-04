@@ -258,20 +258,24 @@ export async function endAccountUntilGone(
 export const SRT_SESSIONS_RUNNING_EXIT = 22;
 /** srt-win's exit when a profile grant refresh is refused because a session still holds grants (a command's engine-held stamp counts as one). */
 export const SRT_GRANT_BUSY_EXIT = 24;
+/** How long setup (Repair too) waits for a command's reset to let go of its stamps before it gives up. */
+export const SRT_BUSY_BUDGET_MS = 300_000;
 
 /** Runs `attempt` again while srt-win answers busy (22 or 24: a session of this machine still holds grants or a stamp, which come off when
- *  the account's reset has ended it, 20-30 s after a command), for up to `budgetMs`, saying once in one line what it waits for. */
+ *  the account's reset has ended it, 20-30 s after a command, a minute or two on a busy machine: 31-109 s were seen on a loaded runner), for up to
+ *  `budgetMs` (default 5 minutes: a person who pressed Repair just after a bot's command is never answered "busy" for a reset that is only slow),
+ *  saying once in one line what it waits for. */
 export async function retryWhileBusy<T extends { code: number }>(
   attempt: () => Promise<T>,
   o: { budgetMs?: number; pollMs?: number; say?: (line: string) => void; sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<{ result: T; tries: number }> {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const end = Date.now() + (o.budgetMs ?? 60_000);
+  const end = Date.now() + (o.budgetMs ?? SRT_BUSY_BUDGET_MS);
   let result = await attempt();
   let tries = 1;
   let said = false;
   while ((result.code === SRT_GRANT_BUSY_EXIT || result.code === SRT_SESSIONS_RUNNING_EXIT) && Date.now() < end) {
-    if (!said) { o.say?.("waiting for a command of MOSS's that ended a moment ago to let go of its stamps (up to a minute)"); said = true; }
+    if (!said) { o.say?.("waiting for a command of MOSS's that ended a moment ago to let go of its stamps (it can take a minute or two)"); said = true; }
     await sleep(o.pollMs ?? 3_000);
     result = await attempt();
     tries++;

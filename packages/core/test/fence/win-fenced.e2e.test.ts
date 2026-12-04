@@ -1600,7 +1600,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     console.log(`[e2e] grant refresh right after a command: exit ${result.code} after ${tries} tries in ${((Date.now() - t0) / 1000).toFixed(1)} s; said: ${JSON.stringify(said)}`);
     expect(result.code).toBe(0);
     await settleStandingStamps();
-  }, 300_000);
+  }, 420_000);
 
   test("owner premise of the put-away after a reset: a file and a folder a pool command creates carry the pool account's SID as owner, one the person creates at the same moment carries the person's", async () => {
     const root = join(scratch, `moss-probe-owner-${process.pid}`);
