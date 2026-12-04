@@ -5,7 +5,7 @@
 import { sandboxedBatch, type Step } from "./seatbelt-batch";
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildMandatoryFloorProfile } from "@waifucave/clover-agent-sdk";
@@ -75,6 +75,39 @@ describe("sandboxSettingsOf", () => {
     expect(writable(fs, `${HOME}/project/a.txt`)).toBe(true);
     // The ruling: no allow sits inside a deny.
     for (const a of fs.allowWrite!) expect([a, fs.denyWrite!.some((d) => !d.includes("*") && under(a, d) && a !== d)]).toEqual([a, false]);
+  });
+
+  test("Linux: a folder the person cannot read beside the bot's folders does not stop a command: it is no write root, the rest stay, and the log says how many", () => {
+    const locked = `${HOME}/root-owned`;
+    const odd: Record<string, string[]> = { ...disk, [HOME]: [...disk[HOME]!, "root-owned"] };
+    const said: string[] = [];
+    const was = console.error;
+    console.error = (...a: unknown[]) => { said.push(a.join(" ")); };
+    let fs: ReturnType<typeof sandboxSettingsOf>["filesystem"];
+    try { fs = sandboxSettingsOf(policyFor(BOT), MOSS, { list: (d) => odd[d] ?? [], plain, openable: (p) => p !== locked }).filesystem!; } finally { console.error = was; }
+    fs = fs!;
+    expect(said.filter((l) => l.startsWith("[fence] 1 folder(s) this engine can't open left out"))).toHaveLength(1);
+    expect(fs.allowWrite).not.toContain(locked);
+    expect(fs.allowWrite).toContain(`${HOME}/project`);
+    expect(writable(fs, `${HOME}/project/a.txt`)).toBe(true);
+    // And on a Linux disk: a folder of mode 000 in a home is not opened (EACCES), so it is left out; its sibling is a root. (macOS draws
+    // Seatbelt rules by path and opens nothing, so there it stays a root.)
+    if (process.platform !== "linux" || process.getuid?.() === 0) return;
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-locked-")));
+    try {
+      const moss = join(home, ".moss");
+      mkdirSync(join(moss, "scratch"), { recursive: true });
+      mkdirSync(join(home, "work"));
+      mkdirSync(join(home, "locked"), { mode: 0o000 });
+      chmodSync(join(home, "locked"), 0o000);
+      const policy = new MossFence({ os: "linux", home, mossHome: moss, temp: "/tmp", canonical: (p) => p }).policy(BOT);
+      const real = sandboxSettingsOf(policy, moss).filesystem!;
+      expect(real.allowWrite).toContain(join(home, "work"));
+      expect(real.allowWrite).not.toContain(join(home, "locked"));
+    } finally {
+      chmodSync(join(home, "locked"), 0o700);
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("a root written out entry by entry takes no link: the runtime real-paths each root (#356's review)", () => {

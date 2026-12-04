@@ -29,7 +29,7 @@ import { deniedMossHomes, mountHomeDenies, mountHomePatterns } from "./mount-hom
 import { defaultMossHomeSpellings } from "../mount/engine-records";
 import { renamedFromHomes } from "../other-installs";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, constants as fsConstants, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
@@ -53,6 +53,10 @@ export interface SandboxSettingsOptions {
   plain?: (path: string) => boolean;
   /** Whether a path is there and isn't a folder (tests pass a fake). */
   file?: (path: string) => boolean;
+  /** Whether this process can open a folder (tests pass a fake). A folder of the home's entries it can't open (a root-owned
+   *  folder left by sudo or Docker, one with mode 000) is no write root: the bot couldn't write in it anyway, and the runtime
+   *  refuses a whole command over a root it can't open. */
+  openable?: (path: string) => boolean;
   /** Draw the folders a bot can fill from the engine's records (`mount/entry-records.ts`) and never list them. By default
    *  on Linux once the records are set; a test sets it to draw so anywhere. */
   fromRecords?: boolean;
@@ -67,6 +71,22 @@ const realPlain = (path: string): boolean => {
  *  file-tool check refuses every path when a deny entry doesn't resolve (the owner's try 14). */
 export const realNonFolder = (path: string): boolean => {
   try { return !statSync(path).isDirectory(); } catch { return false; }
+};
+
+/** The last count `sayLeftOut` logged: the line is written when it changes, not at every command. */
+let lastLeftOut = 0;
+/** One log line (the engine's log, never the bot) when the folders left out of the write roots because this engine can't open them change in number. */
+function sayLeftOut(n: number): void {
+  if (n === lastLeftOut) return;
+  lastLeftOut = n;
+  console.error(`[fence] ${n} folder(s) this engine can't open left out of a bot command's write roots (another user's, or mode 000)`);
+}
+
+/** Whether this process can open `path` (a folder, not followed through a link) for reading: false only when it is refused
+ *  (EACCES, EPERM); a file, a path gone since it was listed, or any other answer is left to the runtime as before. */
+export const realOpenable = (path: string): boolean => {
+  try { closeSync(openSync(path, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK)); return true; }
+  catch (e) { const code = (e as NodeJS.ErrnoException).code; return code !== "EACCES" && code !== "EPERM"; }
 };
 
 /** The environment a bot's Bash runs with beside these settings: `GIT_TEMPLATE_DIR` at MOSS's empty template, so
@@ -126,6 +146,11 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
   const list = fromRecords ? recordedList(home, o.list ?? realList) : (o.list ?? realList);
   const plain = o.plain ?? realPlain;
   const file = o.file ?? realNonFolder;
+  // Linux only: its runtime opens each write root to bind it (bubblewrap), and refuses the whole command over one it can't open.
+  // macOS draws Seatbelt rules by path and opens nothing (a home's `~/.Trash` without Full Disk Access stays a root there), and
+  // Windows has its own leg.
+  const openable = o.openable ?? (o.windows || process.platform !== "linux" ? () => true : realOpenable);
+  let leftOut = 0;
   // The one comparison (fold.ts's `pathKey`, lane WS8): on Windows `/` and `\` both, a device prefix and `..` taken,
   // names as NTFS opens them; before, a `/` spelling of a path under a kept or denied folder looked outside it.
   const keyOs: Os = o.windows ? "windows" : o.fromRecords === true ? "linux" : process.platform === "darwin" ? "macos" : "linux";
@@ -211,10 +236,17 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
   const listedRoots: string[] = [];
   for (const a of policy.allowWrite) {
     if (inside(home, a)) {
-      for (const e of except(a, [home], null)) if (!inside(e, home) && plain(e)) { allowWrite.push(e); listedRoots.push(e); }
+      // A folder this process can't open (another user's, mode 000) is left out: nothing could be written in it, and the runtime
+      // would refuse every command over a root it can't open.
+      for (const e of except(a, [home], null)) {
+        if (inside(e, home) || !plain(e)) continue;
+        if (!openable(e)) { leftOut++; continue; }
+        allowWrite.push(e); listedRoots.push(e);
+      }
     } else if (!inside(a, home) || writeKeep.some((k) => inside(a, k))) allowWrite.push(a);
   }
   allowWrite.push(...writeKeep);
+  sayLeftOut(leftOut);
   // Under the roots as drawn, never a root the home was written out of: a pattern under the whole home would have
   // Linux's runtime walk all of it at every command (past its budget, so every root inside the home, the bot's own
   // scratch too, would be left unwritable: lane XC, the 0.0.89 e2e). The home's entries are roots of their own here.
