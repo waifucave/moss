@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { OpenSourceRow, WINFSP_CREDIT, WINFSP_REPOSITORY } from "../client/OpenSource";
-import * as pin from "../../../../../packages/core/src/mount/winfsp-pin";
 
 afterEach(cleanup);
 
@@ -22,9 +21,9 @@ describe("the open-source software row", () => {
     expect(opened).toEqual([WINFSP_REPOSITORY]);
   });
 
-  test("in the pinned words (the core's one pin)", () => {
-    expect(WINFSP_CREDIT).toBe(pin.WINFSP_CREDIT);
-    expect(WINFSP_REPOSITORY).toBe(pin.WINFSP_REPOSITORY);
+  test("in WinFsp's own words", () => {
+    expect(WINFSP_CREDIT).toBe("WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos");
+    expect(WINFSP_REPOSITORY).toBe("https://github.com/winfsp/winfsp");
   });
 
   test("elsewhere: nothing", () => {
