@@ -4201,8 +4201,10 @@ async function computersRun(): Promise<void> {
     for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
     return;
   }
-  const core = packaged === undefined ? undefined : join(packaged.dir, "moss-core");
-  const bin = packaged === undefined ? process.env.MOSS_ACCEPTANCE_LINK_BIN : join(packaged.dir, "moss-link");
+  // Windows: the installed engine's files carry `.exe`, as the installer lays them out.
+  const exe = process.platform === "win32" ? ".exe" : "";
+  const core = packaged === undefined ? undefined : join(packaged.dir, `moss-core${exe}`);
+  const bin = packaged === undefined ? process.env.MOSS_ACCEPTANCE_LINK_BIN : join(packaged.dir, `moss-link${exe}`);
   const missing = packaged === undefined ? undefined : [core!, bin!, packaged.helper].find((f) => !existsSync(f));
   if (missing !== undefined) {
     for (const s of unitSteps) record(row(s), "BLOCKED", `the packaged engine's folder lacks ${missing}: the job stages it first`);

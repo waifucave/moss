@@ -2331,6 +2331,113 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # The same unit against the PACKAGED engine (the owner's definition of done, as Mac and Linux have it): the test-marked
+  # core and its helpers laid out as MOSS Code's Windows installer lays them out (scripts/ci/stage-packaged-windows.ts),
+  # two such engines on throwaway homes, paired; the rows of mount-step.ts PACKAGED_COMPUTERS_STEPS. Gates nothing.
+  computers-windows-packaged:
+    name: computers unit · windows (packaged)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'computers-windows'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+
+      - name: Build moss-link
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      # The holder runs a peer's Bash under the Windows fence, which starts only once `moss-core sandbox setup` has run.
+      - name: Windows fence · build srt-win from the pinned source
+        shell: pwsh
+        run: scripts/ci/windows-fence/build-launcher.ps1
+
+      - name: Windows fence · build moss-core.exe
+        shell: bash
+        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
+
+      - name: Windows fence · sandbox setup, from the protected copy
+        timeout-minutes: 40
+        shell: pwsh
+        # This job only needs a ready sandbox: one setup and the status after it. Setup's own rows (run twice, the COM block
+        # removed by hand, a policy value, the reset task) stay with the windows-fence jobs.
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
+        run: scripts/ci/windows-fence/setup.ps1
+
+      # WinFsp from its pinned, unmodified installer, as `sandbox setup` installs it for a person; the mount helper is the
+      # staged one beside the installed engine (the engine's own lookup finds it there).
+      - name: "Live folders: WinFsp from its pinned installer"
+        shell: pwsh
+        run: |
+          . native/mount/ci/windows/lib.ps1
+          $ErrorActionPreference = 'Stop'
+          $inst = Install-WinFsp ''
+          if (@(0, 3010, 1641) -notcontains $inst.exitCode) { throw "WinFsp's installer exited $($inst.exitCode)" }
+          'MOSS_ACCEPTANCE_LIVE_FOLDERS=1' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # The installed layout: MOSS Code's per-user install (`%LOCALAPPDATA%\Programs\MOSS Code\resources`, NSIS with
+      # perMachine false), its daemon folder holding the test-marked core and every helper beside it, its plugins beside that.
+      - name: "The engine's folder as the installer lays it out: the test-marked core and its helpers, built"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          r="$LOCALAPPDATA/Programs/MOSS Code/resources"
+          bun scripts/ci/stage-packaged-windows.ts "$r"
+          echo "MOSS_ACCEPTANCE_PACKAGED_DAEMON=$r/daemon" >> "$GITHUB_ENV"
+          echo "MOSS_ACCEPTANCE_PACKAGED_HELPER=$r/daemon/moss-mount.exe" >> "$GITHUB_ENV"
+
+      # The staged core's own word before any row, on a throwaway HOME, USERPROFILE and keychain file as a test-marked core wants them. Printed only.
+      - name: "The staged engine: its version and its live-folder line"
+        run: |
+          d="$LOCALAPPDATA/Programs/MOSS Code/resources/daemon"
+          ls -la "$d"
+          t="$RUNNER_TEMP/staged-look"; mkdir -p "$t"
+          HOME="$t" USERPROFILE="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core.exe" --version 2>&1 | head -3 || true
+          HOME="$t" USERPROFILE="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core.exe" sandbox status 2>&1 | head -20 || true
+          rm -rf "$t"
+
+      - name: The computers unit on Windows (packaged)
+        run: bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/computers-windows-packaged"
+
+      # The engines' own word on the live folders, printed in the job's log as the Mac and Linux jobs print it.
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() }}
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|liveFolders" "$RUNNER_TEMP/computers-windows-packaged" 2>/dev/null | head -200 || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: computers-windows-packaged
+          path: ${{ runner.temp }}/computers-windows-packaged
+          retention-days: 7
+          if-no-files-found: warn
+
   # The Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0): the facts the design rests on (file
   # identity by bigint lstat, links read as links, what a pool account can make in its write root, the quarantine's
   # same-volume move, the known-folder table), proven on a real runner before product code leans on them. Only when asked
