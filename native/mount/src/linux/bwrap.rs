@@ -42,8 +42,51 @@ pub enum Check {
     Passed(OwnedFd, PathBuf),
 }
 
+/// The owner id root's files show here. In the system's own user namespace, 0. In a user namespace that maps no id to
+/// root (a session's network namespace, which the engine hands a command ahead of this launcher when the session keeps
+/// its local ports), root's files show as the overflow id instead, and only that id is taken for root's: the engine
+/// checked the same path from outside the namespace (`--bwrap-paths`, run in the system's namespace) before it handed
+/// the stage over. Root's own id still counts; nothing else does.
+///
+/// Read once, at the first check, which is before the launcher makes its own namespace (`args`, `namespace`).
+pub fn is_roots(uid: u32) -> bool {
+    static ROOT_SHOWS_AS: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    uid == 0 || *ROOT_SHOWS_AS.get_or_init(root_unmapped_shows_as) == Some(uid)
+}
+
+/// The overflow id when this process's user namespace maps no id to root's (`/proc/self/uid_map` has no range whose
+/// outside ids hold 0); None in the system's namespace, or when either file can't be read (the strict check).
+fn root_unmapped_shows_as() -> Option<u32> {
+    let map = std::fs::read_to_string("/proc/self/uid_map").ok()?;
+    if root_mapped(&map) {
+        return None;
+    }
+    std::fs::read_to_string("/proc/sys/kernel/overflowuid").ok()?.trim().parse().ok()
+}
+
+/// Whether a `uid_map` maps some id here to root's id outside (a range whose outside ids start at 0, the only way one holds 0).
+/// An unreadable line, or no range at all (a namespace whose map isn't written yet, where every file shows as the
+/// overflow id's, the user's own too), counts as mapping root: the strict check stays.
+pub fn root_mapped(uid_map: &str) -> bool {
+    let mut ranges = 0;
+    for line in uid_map.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.is_empty() {
+            continue;
+        }
+        let (Some(Ok(outside)), Some(Ok(len))) = (f.get(1).map(|v| v.parse::<u64>()), f.get(2).map(|v| v.parse::<u64>())) else {
+            return true;
+        };
+        if outside == 0 && len > 0 {
+            return true;
+        }
+        ranges += 1;
+    }
+    ranges == 0
+}
+
 fn roots_alone(m: &Metadata) -> bool {
-    m.uid() == 0 && m.mode() & 0o022 == 0
+    is_roots(m.uid()) && m.mode() & 0o022 == 0
 }
 
 fn folder(p: &Path, m: &Metadata) -> Result<(), String> {
@@ -120,7 +163,7 @@ pub fn check(candidate: &str) -> Result<Check, String> {
             if links > MAX_LINKS {
                 return Ok(Check::Refused(format!("{candidate}: too many links")));
             }
-            if m.uid() != 0 {
+            if !is_roots(m.uid()) {
                 return Ok(Check::Refused(format!("the link {} is not root's", p.display())));
             }
             let to = std::fs::read_link(&p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -162,7 +205,7 @@ pub fn check(candidate: &str) -> Result<Check, String> {
         return Ok(Check::Refused(format!("{} changed while it was checked", real.display())));
     }
     let mode = st.st_mode as u32;
-    if mode & libc::S_IFMT as u32 != libc::S_IFREG as u32 || st.st_uid != 0 || mode & 0o022 != 0 || mode & (libc::S_ISUID | libc::S_ISGID) as u32 != 0 {
+    if mode & libc::S_IFMT as u32 != libc::S_IFREG as u32 || !is_roots(st.st_uid) || mode & 0o022 != 0 || mode & (libc::S_ISUID | libc::S_ISGID) as u32 != 0 {
         return Ok(Check::Refused(format!("{} changed while it was checked", real.display())));
     }
     Ok(Check::Passed(fd, real))
@@ -203,5 +246,31 @@ pub fn checked(command: &str) -> Result<OwnedFd, String> {
         Ok(Check::Refused(why)) => Err(format!("the command {command} is refused: {why}")),
         Ok(Check::Absent) => Err(format!("the command {command} doesn't exist")),
         Err(e) => Err(format!("the command {command} couldn't be checked: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod root_mapped_tests {
+    use super::root_mapped;
+
+    #[test]
+    fn the_systems_namespace_maps_root() {
+        assert!(root_mapped("         0          0 4294967295\n"));
+    }
+
+    #[test]
+    fn a_namespace_mapping_only_the_user_maps_no_root() {
+        assert!(!root_mapped("      1001       1001          1\n"));
+    }
+
+    #[test]
+    fn a_map_not_written_yet_keeps_the_strict_check() {
+        assert!(root_mapped(""));
+    }
+
+    #[test]
+    fn a_range_starting_at_roots_id_maps_root_and_a_bad_line_keeps_the_strict_check() {
+        assert!(root_mapped("0 0 1\n1001 1001 1\n"));
+        assert!(root_mapped("1001 1001 1\nnot a line\n"));
     }
 }

@@ -111,7 +111,8 @@ fn args() -> Result<Args, String> {
     if !mount.starts_with('/') {
         return Err("the mount point must be an absolute path".into());
     }
-    // Before the namespace: inside it root isn't mapped, so root's files would show as the overflow user's.
+    // Before the launcher's own namespace: inside it root isn't mapped, so root's files would show as the overflow user's.
+    // (When the launcher starts already inside one, the session's network namespace, `bwrap::is_roots` says so.)
     let program = bwrap::checked(command.first().map(|p| p.as_str()).unwrap_or(""))?;
     Ok(Args { to, token_fd, ready_fd, expect, mount, threads, debug, command, program })
 }
@@ -172,7 +173,7 @@ fn not_roots_alone() -> Option<String> {
     let mut at: Option<&std::path::Path> = Some(exe.as_path());
     while let Some(p) = at {
         let m = std::fs::symlink_metadata(p).ok()?;
-        if m.file_type().is_symlink() || m.uid() != 0 || m.mode() & 0o022 != 0 {
+        if m.file_type().is_symlink() || !bwrap::is_roots(m.uid()) || m.mode() & 0o022 != 0 {
             return Some(exe.display().to_string());
         }
         at = p.parent();
