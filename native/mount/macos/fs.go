@@ -119,6 +119,26 @@ func (f *linkFS) put(p string, a mattr) {
 	f.mu.Unlock()
 }
 
+// wrote keeps the attributes a write answered with (its size and times as the far computer has them now), so the
+// kernel's next questions about the file (WRITE's own attributes before and after, its GETATTR) are answered here, not
+// by a round trip each: a write changes the file, never its folder's names, so the listing is kept. The data kept for a
+// small file goes. Writes answer out of order (four at a time): an answer older than the one kept (a smaller size, no
+// newer time) never replaces it.
+func (f *linkFS) wrote(p string, a mattr) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dropDataLocked(p)
+	if f.ttl <= 0 {
+		delete(f.attrs, p)
+		return
+	}
+	if c, ok := f.attrs[p]; ok && c.a.ID == a.ID && c.a.Size > a.Size && c.a.MtimeMs >= a.MtimeMs {
+		f.attrs[p] = cached{c.a, time.Now()}
+		return
+	}
+	f.attrs[p] = cached{a, time.Now()}
+}
+
 func (f *linkFS) drop(p string) {
 	f.mu.Lock()
 	delete(f.attrs, p)
@@ -673,8 +693,15 @@ func (h *file) WriteAt(b []byte, off int64) (int, error) {
 		if end > len(b) {
 			end = len(b)
 		}
-		err := h.fs.l.call("mount.write", map[string]any{"path": h.p, "offset": off + int64(done), "data": base64.StdEncoding.EncodeToString(b[done:end])}, nil)
-		h.fs.changed(h.p)
+		var r struct {
+			Attr *mattr `json:"attr"`
+		}
+		err := h.fs.l.call("mount.write", map[string]any{"path": h.p, "offset": off + int64(done), "data": base64.StdEncoding.EncodeToString(b[done:end])}, &r)
+		if err == nil && r.Attr != nil {
+			h.fs.wrote(h.p, *r.Attr)
+		} else {
+			h.fs.changed(h.p)
+		}
 		if err != nil {
 			return done, pathErr("write", h.name, err)
 		}
