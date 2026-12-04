@@ -125,6 +125,8 @@ const RETIRE_LINGER_MS = 250;
 
 type Handler = (params: unknown, from: string) => unknown | Promise<unknown>;
 
+/** How many different reasons for failed dials one outage says, at most (each once). */
+const SAID_KINDS = 8;
 /** How often a link says its liveness check ran late. */
 const LATE_SAID_EVERY_MS = 60_000;
 const offline = (peer: string) => new ContractError("offline", `${peer} can't be reached`, { peer });
@@ -399,9 +401,11 @@ class PeerLink implements Link {
   #since: number | undefined;
   #lastView = "";
   /** Dials to this peer failing since (monotonic ms), and the kind of the last failure said (`dialFailureKind`):
-   *  one line when the first fails, one when the kind changes, one when the link is back. Never one per attempt. */
+   *  one line when the first fails, one for each new kind of reason, one when the link is back. Never one per attempt. */
   #failingSince: number | undefined;
-  #failKind: string | undefined;
+  /** The kinds of failure already said in this outage (at most `SAID_KINDS`): each is said once, so two reasons that
+   *  alternate (a timeout, then no path) don't print a line per attempt. */
+  readonly #saidKinds = new Set<string>();
   #failures = 0;
   wanted = false;
   revoked = false;
@@ -530,7 +534,7 @@ class PeerLink implements Link {
       const s = ((this.#t.opts.clock.monotonic() - this.#failingSince) / 1000).toFixed(1);
       this.#t.opts.log?.(`links: ${this.peer}: online again (${best.dialler === this.#t.self ? "this side's dial" : "the peer dialled in"}) after ${this.#failures} failed dial${this.#failures === 1 ? "" : "s"} over ${s} s`);
       this.#failingSince = undefined;
-      this.#failKind = undefined;
+      this.#saidKinds.clear();
       this.#failures = 0;
     }
     if (this.#redialTimer) {
@@ -634,19 +638,19 @@ class PeerLink implements Link {
     return p;
   }
 
-  /** Says a failed dial: its reason the first time, and again only when the reason's kind changes. */
+  /** Says a failed dial: its reason the first time, and again only for a kind of reason not said yet in this outage. */
   #dialFailed(err: unknown): void {
     this.#failures++;
     const kind = dialFailureKind(err);
     const why = dialErrorText(err);
     if (this.#failingSince === undefined) {
       this.#failingSince = this.#t.opts.clock.monotonic();
-      this.#failKind = kind;
-      this.#t.opts.log?.(`links: ${this.peer}: a dial failed (${why}); dialling again with backoff, said again only if the reason changes or the link is back`);
+      this.#saidKinds.add(kind);
+      this.#t.opts.log?.(`links: ${this.peer}: a dial failed (${why}); dialling again with backoff, said again only for a new reason or when the link is back`);
       return;
     }
-    if (kind === this.#failKind) return;
-    this.#failKind = kind;
+    if (this.#saidKinds.has(kind) || this.#saidKinds.size >= SAID_KINDS) return;
+    this.#saidKinds.add(kind);
     const s = ((this.#t.opts.clock.monotonic() - this.#failingSince) / 1000).toFixed(1);
     this.#t.opts.log?.(`links: ${this.peer}: dials now fail differently (${why}), ${this.#failures} failed over ${s} s`);
   }

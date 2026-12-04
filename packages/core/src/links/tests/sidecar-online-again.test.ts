@@ -17,7 +17,7 @@ import { DeviceKey } from "../../identity/device-key";
 import { linkPortFile } from "../link-port";
 import { startDeviceLinks } from "../node";
 import { SidecarWire } from "../sidecar-wire";
-import { ALPN_LINK, CLOSE_NORMAL } from "../wire";
+import { ALPN_LINK, ALPN_PAIR, CLOSE_NORMAL } from "../wire";
 
 const BIN = process.env.MOSS_LINK_BIN ?? join(import.meta.dir, "../../../../../native/link/target/release/moss-link");
 const built = existsSync(BIN);
@@ -79,6 +79,18 @@ describe.skipIf(!built)("a paired computer whose link process started again is r
     const second = await start();
     stops.push(() => second.close());
     expect(portOf(second.localAddresses().direct)).toBe(p1);
+    // Packets go both ways on it: a peer on loopback reaches it there, and it reaches the peer (on the pair protocol,
+    // which takes any key; a connection is all this asks).
+    const kp = await DeviceKey.loadOrCreate(new MemorySecretStore());
+    const peer = await SidecarWire.start({ binary: BIN, key: kp, relay: "disabled", n0Lookup: false, bind: "127.0.0.1:0" });
+    stops.push(() => peer.close());
+    const peerPort = portOf((await peer.settledReport()).direct);
+    const inward = await peer.dial({ key: second.key.publicKey, direct: [`127.0.0.1:${p1}`] }, { alpn: ALPN_PAIR, timeoutMs: 5000 });
+    expect(Buffer.from(inward.peerKey).toString("hex")).toBe(Buffer.from(second.key.publicKey).toString("hex"));
+    inward.close(CLOSE_NORMAL, "done");
+    const outward = await second.wire.dial({ key: kp.publicKey, direct: [`127.0.0.1:${peerPort}`] }, { alpn: ALPN_PAIR, timeoutMs: 5000 });
+    expect(Buffer.from(outward.peerKey).toString("hex")).toBe(Buffer.from(kp.publicKey).toString("hex"));
+    outward.close(CLOSE_NORMAL, "done");
   }, 60_000);
 
   test("a busy port: it starts on another and says so", async () => {

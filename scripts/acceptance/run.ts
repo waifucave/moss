@@ -4586,6 +4586,12 @@ async function computersRun(): Promise<void> {
       };
       return `Alpha's view of Beta: ${await view(c, "Beta")}; Beta's view of Alpha: ${await view(betaApp, "Alpha")}; Alpha's link lines: ${linkLines(alpha.log)}; Beta's link lines: ${beta === undefined ? "no log" : linkLines(beta.log)}`;
     };
+    /** Alpha's own link lines (`links: …`: a dial's first failure, a change of reason, back online) written since `from` (a length
+     *  of Alpha's log), the last 6, for a row's pass text: what the link said while Beta was away. */
+    const alphaLinksSince = (from: number): string => {
+      const lines = readLog(alpha.log).slice(from).split(/\r?\n/).filter((l) => /^(\S+Z )?links: /.test(l)).slice(-6).map((l) => l.trim().slice(0, 240));
+      return lines.length === 0 ? "none" : lines.join(" | ");
+    };
     /** The bot's own folder on Alpha: the scratch entry the row before pairing wrote its file in. */
     const ownFolder = (): string | undefined => scratchEntries().find((e) => existsSync(join(e, "own-file.txt")));
     /** The bot's shell back in its own folder on Alpha, where `home/<Computer>` is, as a bot's shell starts: the rows before
@@ -5227,6 +5233,7 @@ async function computersRun(): Promise<void> {
       // (on Windows a kill is TerminateProcess: no closer runs, the grant stays recorded); started again, the recorded grant
       // is taken back before any command. A killed launcher's own per-exec DENY entries may stay (lane WA's journal heals
       // them at that account's next lease): the check is that no ALLOW entry remains beyond the start's.
+      const alphaFrom = readLog(alpha.log).length;
       const added = (kind: "A" | "D") => { const b = new Set(aclBefore.match(/\([^)]*\)/g) ?? []); return (aclOf(project).match(/\([^)]*\)/g) ?? []).filter((x) => !b.has(x) && x.startsWith(`(${kind};`)); };
       const going = folderCall("cd home/Beta/project && echo started > crash-marker.txt && sleep 60 && echo late");
       await until("the long command running in Beta's folder", 120_000, () => (existsSync(join(project, "crash-marker.txt")) ? true : undefined));
@@ -5255,6 +5262,7 @@ async function computersRun(): Promise<void> {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
       }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+      const crashLinks = `; Beta online on Alpha again (Alpha's link lines: ${alphaLinksSince(alphaFrom)})`;
       // The killed launcher's deny entries are accepted only until that pool account's next lease (lane WA's journal heal,
       // which survives a killed engine): commands run, each saying its account, until one runs on that account; then its
       // deny must be gone from the folder. One that stays is a finding (the controller rules whose fix it is).
@@ -5283,7 +5291,7 @@ async function computersRun(): Promise<void> {
       await until("Beta's engine to stop on its own", 60_000, () => (alive(betaProc) ? undefined : true));
       if (asAtStart() && record() === 0) {
         await betaRunning();
-        return `${crash}${healedText}. Stop: forgotten by Beta's engine as it stopped: the folder's access entries as at the start (none for the sandbox group, a root's capability SID or a pool account), the record empty; Beta started again for the rows after`;
+        return `${crash}${crashLinks}${healedText}. Stop: forgotten by Beta's engine as it stopped: the folder's access entries as at the start (none for the sandbox group, a root's capability SID or a pool account), the record empty; Beta started again for the rows after`;
       }
       // What differs, entry by entry (SDDL), when a check fails: what the folder carries that it didn't, and the reverse.
       const diff = () => {
@@ -5298,7 +5306,7 @@ async function computersRun(): Promise<void> {
       const left = record();
       await betaRunning();
       await until("the next start's clean-up", 180_000, () => (asAtStart() && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)} (after the stop: ${afterStop}): ${diff()}`));
-      return `${crash}${healedText}. Stop: ${left > 0 ? `not finished within the stop's bound (${left} root(s) still recorded)` : "the record empty"}, the folder after it: ${afterStop}; Beta started again, and once its clean-up was done the folder's access entries were as at the start, the record empty`;
+      return `${crash}${crashLinks}${healedText}. Stop: ${left > 0 ? `not finished within the stop's bound (${left} root(s) still recorded)` : "the record empty"}, the folder after it: ${afterStop}; Beta started again, and once its clean-up was done the folder's access entries were as at the start, the record empty`;
     });
     await mstep(MOUNT_LIFE_STEP, async () => {
       // Beta running (a row before this one may have stopped it: on Windows the folder-forget row does).
@@ -5307,6 +5315,7 @@ async function computersRun(): Promise<void> {
       await toOwnFolder();
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
+      const alphaFrom = readLog(alpha.log).length;
       betaProc.kill("SIGTERM");
       await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
       await until("Beta offline on Alpha", 60_000, async () => {
@@ -5332,7 +5341,7 @@ async function computersRun(): Promise<void> {
       }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
       const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
       if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
-      return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again`;
+      return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)})`;
     });
     // A Mac's live folder is the session's own mount, in the system's mount table (lane MNM): there at the bot's own
     // home/Beta while the session has it, gone once the session ends (the bot archived, then restored for the rows after).

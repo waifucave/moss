@@ -90,6 +90,22 @@ describe("a link that can't reach a paired computer says why, once", () => {
     expect(mine()).toHaveLength(3);
   });
 
+  test("two reasons that alternate are each said once, not once per attempt", async () => {
+    const { kb, ta, wa, lines } = await pair();
+    const mine = () => lines.filter((l) => l.startsWith(`links: ${kb.id}:`));
+    const reasons = ["no path answered in time (try 1)", "no addressing information for the remote (attempt 1)"];
+    const dial = wa.dial.bind(wa);
+    wa.dial = (target, opts) => {
+      wa.failWith = reasons[wa.dials % 2];
+      return dial(target, opts);
+    };
+    await ta.connect(kb.id).catch(() => undefined);
+    await waitFor(() => wa.dials >= 12);
+    expect(mine()).toHaveLength(2);
+    expect(mine().filter((l) => l.includes("no path answered in time"))).toHaveLength(1);
+    expect(mine().filter((l) => l.includes("no addressing information"))).toHaveLength(1);
+  });
+
   test("a failure's kind ignores the numbers it carries (addresses, ports, timings)", () => {
     expect(dialFailureKind(new Error("no path reached the peer (connect 127.0.0.1:50211 after 5000 ms)"))).toBe(dialFailureKind(new Error("no path reached the peer (connect 127.0.0.1:61002 after 4999 ms)")));
     expect(dialFailureKind(new Error("no path answered in time"))).not.toBe(dialFailureKind(new Error("no addressing information")));

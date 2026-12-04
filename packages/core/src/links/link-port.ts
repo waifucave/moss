@@ -2,7 +2,7 @@
 // link process asks for it again at the next start, so a paired computer that remembers this one's address finds it
 // after a restart with no directory to ask (two computers on a LAN with no internet). A port that is taken, out of range
 // or unreadable means any port, said in one line. A test's own `bind` (the acceptance run's pin) always wins.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function linkPortFile(home: string): string {
@@ -21,10 +21,10 @@ export function parseLinkPort(text: string): number | undefined {
 export function readLinkPort(home: string): { port?: number; unreadable?: true } {
   let text: string;
   try {
-    const raw = readFileSync(linkPortFile(home));
-    // A port is at most five digits and a line end: anything longer is not one, and is not read further.
-    if (raw.byteLength > 16) return { unreadable: true };
-    text = raw.toString("utf8");
+    // A port is at most five digits and a line end: anything longer is not one, and is not read at all.
+    const file = linkPortFile(home);
+    if (statSync(file).size > 16) return { unreadable: true };
+    text = readFileSync(file, "utf8");
   } catch (e) {
     return (e as NodeJS.ErrnoException)?.code === "ENOENT" ? {} : { unreadable: true };
   }
