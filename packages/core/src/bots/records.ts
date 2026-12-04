@@ -25,6 +25,7 @@
 //   folder move to `archive/bots/<seg>/`, from which `restore` moves them back. Nothing is deleted. A crash in the
 //   middle is finished at the next start (`archived.json`'s `state`).
 // * **The move** (`move`): once, each plugin bot to a record of the same id (below, `move`).
+import { removeOwnFolder } from "../fence/live-folder";
 import { isDeletedBot, tombstoneProblem } from "../deletion/tombstones";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
@@ -571,7 +572,9 @@ export class BotRecordStore implements BotRecords {
   /** Removes what is left of a bot being deleted: never following a link (each path is removed as itself). */
   #deleteArchived(id: string): void {
     const seg = botSegment(id);
-    for (const p of [join(this.#home, "scratch", seg), join(this.#home, "user-layers", `${seg}.json`), join(this.#home, "sync", "memory", `${seg}.json`)]) rmSync(p, { recursive: true, force: true });
+    // Its scratch folder never entered where another computer's files may still be mounted (fence/live-folder.ts).
+    removeOwnFolder(join(this.#home, "scratch", seg), (line) => this.#warn(line));
+    for (const p of [join(this.#home, "user-layers", `${seg}.json`), join(this.#home, "sync", "memory", `${seg}.json`)]) rmSync(p, { recursive: true, force: true });
     rmSync(archiveDir(this.#home, id), { recursive: true, force: true });
     this.#archive.delete(id);
     this.#listeners.emit({ removed: id });

@@ -16,6 +16,7 @@
 // A bot's scratch folder and memory are the bot's, not one conversation's: they stay (deleting the bot removes them).
 // Before anything is removed the session is written to a journal (`transcripts/deleting.json`), so a stop in the middle
 // is finished at the next start (`finishSessionDeletions`); nothing here follows a link (each path is removed as itself).
+import { removeOwnFolder } from "../fence/live-folder";
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BotId, SessionId } from "@waifucave/moss-protocol";
@@ -80,14 +81,10 @@ export function unjournalSessions(home: string, ids: readonly string[]): void {
   writeJournal(home, readJournal(home).filter((x) => !ids.includes(x.id)));
 }
 
-/** Removes a path as itself (a link is removed, never followed); absent is fine. */
+/** Removes a path as itself (a link is removed, never followed); absent is fine. A session's scratch folder may hold a
+ *  live folder of another computer: that is never entered (fence/live-folder.ts). */
 function removePath(path: string): void {
-  try {
-    lstatSync(path);
-  } catch {
-    return;
-  }
-  rmSync(path, { recursive: true, force: true });
+  removeOwnFolder(path, (line) => console.error(`deletion: ${line}`));
 }
 
 /** Every path kept beside one session, besides its log and meta. */

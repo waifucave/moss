@@ -49,6 +49,7 @@ import { assertDaemonPathAccess, readDaemonTextFile } from "./daemon-path-fence"
 // matchers). With the official `claude` leg retired the return value carries `moss` alone; the
 // `{ moss }` shape is kept so `session-driver.ts`'s `hooksFor(session).moss` wiring does not move.
 import { lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { inLiveFolder } from "../fence/live-folder";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type {
@@ -813,6 +814,8 @@ class ProtectedInodes {
   private scanWalk(from: string): void {
     const userHome = homedir();
     let dir = from;
+    // Never from inside another computer's live folder (fence/live-folder.ts): its own folders above it are walked.
+    while (inLiveFolder(dir) && dirname(dir) !== dir) dir = dirname(dir);
     for (let i = 0; i < 64; i += 1) {
       for (const name of PROJECT_DIR_NAMES) for (const kind of ["skills", "commands", "rules", "output-styles", "agents"]) this.scanDir(join(dir, name, kind), `${name}/${kind}`, 0);
       if (dir === userHome) break;
@@ -861,6 +864,9 @@ function physicalPath(path: string, sessionCwd: string | undefined): string | un
   while (parts.length > 0) {
     const part = parts[0]!;
     if (part === "..") { cur = dirname(cur); parts = parts.slice(1); continue; }
+    // Another computer's live folder: its files aren't this computer's, and a look there from the engine's own thread
+    // waits on the engine itself (fence/live-folder.ts). Not judged here; that computer judges them.
+    if (inLiveFolder(join(cur, part))) return undefined;
     const entry = existingEntry(cur, part);
     if (entry === undefined) break;
     let real: string | undefined;

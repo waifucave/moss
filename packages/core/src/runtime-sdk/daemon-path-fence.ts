@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homeFenceFor } from "./home-fence";
 import { controlPlaneFileTarget, homeFenceTarget, hostStorageReadTarget } from "./control-plane";
+import { InLiveFolder, inLiveFolder } from "../fence/live-folder";
 
 /** Core retains credentials and cannot itself enter the tool sandbox. Apply the SAME host-owned
  * fence immediately before opening a model-selected path or dispatching it to a host consumer.
@@ -8,6 +9,7 @@ import { controlPlaneFileTarget, homeFenceTarget, hostStorageReadTarget } from "
  * broad granted root. Third-party LSP servers retain their ordinary execution policy.
  * This is defense in depth, not same-user disk confidentiality. */
 export function assertDaemonPathAccess(home: string | undefined, path: string, cwd: string, access: "read" | "write" | "scan" = "read"): void {
+  if (inLiveFolder(path, cwd)) throw new InLiveFolder();
   if (!home) return; // legacy standalone tool fixtures; every daemon consumer supplies its home
   const fence = homeFenceFor(home);
   const hit = hostStorageReadTarget(path, cwd, fence, access === "scan")

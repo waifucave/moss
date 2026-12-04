@@ -12,6 +12,7 @@
 // * inside it, every entry is removed as itself: a link is unlinked, never followed out of the home, and a hard link
 //   only loses this name;
 // * beside it, the folder of files paired phones sent to coding sessions (`<home>-received`) goes too, as itself.
+import { removeOwnFolder } from "../fence/live-folder";
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -260,7 +261,12 @@ export async function eraseHome(deps: EraseDeps): Promise<EraseOutcome> {
   // `logs/` first, right after the proof: the start doesn't count `logs/` (the CLI's log tee may make a fresh one before
   // it looks), so an erase cut short must never leave only the old logs behind to read as erased.
   rmSync(join(check.real, "logs"), { recursive: true, force: true });
-  for (const name of readdirSync(check.real)) if (name !== "run") rmSync(join(check.real, name), { recursive: true, force: true });
+  // `scratch/` never entered where another computer's files may still be mounted (fence/live-folder.ts).
+  for (const name of readdirSync(check.real)) {
+    if (name === "run") continue;
+    if (name === "scratch") removeOwnFolder(join(check.real, name), (line) => deps.log?.(`erase: ${line}`));
+    else rmSync(join(check.real, name), { recursive: true, force: true });
+  }
   rmSync(join(check.real, "run"), { recursive: true, force: true });
   rmdirSync(check.real);
   // The files paired phones sent to coding sessions live beside the home (`<home>-received`, lane PH): removed as itself, never

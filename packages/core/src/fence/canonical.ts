@@ -6,6 +6,12 @@
 // written; the fence folds it (fold.ts).
 import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import { liveMounts } from "./live-mounts";
+
+/** A live folder of another computer (lane MNM): the walks below stop BEFORE its point and never look at it or under it (even the point's own stat is served by the mount) (its files
+ *  are served by this engine, so a look from the engine's own thread waits on itself). The rest is kept as written. */
+const atLivePoint = (path: string, platform: NodeJS.Platform): boolean =>
+  liveMounts.points().length > 0 && liveMounts.isPoint(path, platform === "darwin" ? "macos" : platform === "win32" ? "windows" : "linux");
 
 const MAX_LINKS = 40;
 
@@ -39,6 +45,7 @@ export function canonicalPath(input: string, platform: NodeJS.Platform = process
     }
     const next = p.join(at, c);
     if (!exists) { at = next; continue; }
+    if (atLivePoint(next, platform)) { at = next; exists = false; continue; }
     let st: ReturnType<typeof lstatSync> | undefined;
     try { st = lstatSync(next); } catch { st = undefined; }
     if (st === undefined) { exists = false; at = next; continue; }
@@ -87,6 +94,7 @@ export function linksOnTheWay(input: string, platform: NodeJS.Platform = process
     if (c === ".") continue;
     if (c === "..") { at = p.dirname(at); continue; }
     const next = p.join(at, c);
+    if (atLivePoint(next, platform)) break; // another computer's files: never looked at
     let st: ReturnType<typeof lstatSync> | undefined;
     try { st = lstatSync(next); } catch { break; } // the rest isn't there: no link on it
     if (!st.isSymbolicLink()) { at = next; continue; }
@@ -118,6 +126,7 @@ export function diskSpelling(input: string, platform: NodeJS.Platform = process.
   let at = root, n = 0;
   for (; n < parts.length; n++) {
     const next = win32.join(at, parts[n]!);
+    if (atLivePoint(next, platform)) break;
     let st: ReturnType<typeof lstatSync> | undefined;
     try { st = lstatSync(next); } catch { st = undefined; }
     if (st === undefined || st.isSymbolicLink()) break;
