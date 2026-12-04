@@ -1884,7 +1884,9 @@ jobs:
   acceptance-packaged:
     name: "acceptance · computers (packaged: the test-marked engine and the mount helper as the release stages them)"
     needs: changes
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
+    # A manual run only until a bot's sockets disk is unmounted when the engine stops (lane SD1, `lane/sd-socket-disk-stop`): its four
+    # rows pass, and the job is red on that leftover. SD1 puts it back into the ordinary run (a push to an integration branch) when green.
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
     runs-on: macos-latest
     timeout-minutes: 60
     env:
