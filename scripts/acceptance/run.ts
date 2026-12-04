@@ -4750,6 +4750,35 @@ async function computersRun(): Promise<void> {
       const hashCmd = (f: string) => (mac ? `shasum -a 256 < ${f}` : `cat ${f} | sha256sum`);
       const writeCmd = (n: number, f: string) => (mac ? `head -c ${n} /dev/zero | tr '\\0' b > ${f}` : `head -c ${n} /dev/zero | tr '\\0' b | dd of=${f} bs=1M iflag=fullblock status=none`);
       const cmdMs = mac ? 600_000 : 300_000;
+      // Where one case's time went (the speed question; printed, never judged), from the engines' own trace lines:
+      // Alpha's engine per live-folder request (read to answer), Beta's per holder call (its slot wait, its answer), each
+      // between `from` and `to` (ms since the epoch), per method: count, mean and largest; and Alpha's most in flight.
+      const traceSummary = (from: number, to: number, alphaFrom: number, betaFrom: number): string => {
+        const inWindow = (l: string) => { const t = Number(/mount trace: (\d+) /.exec(l)?.[1] ?? NaN); return t >= from && t <= to; };
+        const stat = (xs: number[]) => (xs.length === 0 ? "0" : `${xs.length} x mean ${Math.round(xs.reduce((a, b) => a + b, 0) / xs.length)} ms, max ${Math.max(...xs)} ms`);
+        const eng = new Map<string, number[]>();
+        let inflight = 0;
+        for (const l of readLog(alpha.log).slice(alphaFrom).split("\n").filter(inWindow)) {
+          const a = /engine #\d+ (\S+) answered after (\d+) ms/.exec(l);
+          if (a) eng.set(a[1]!, [...(eng.get(a[1]!) ?? []), Number(a[2])]);
+          const g = /engine got #\d+ \S+ \(in flight (\d+)\)/.exec(l);
+          if (g) inflight = Math.max(inflight, Number(g[1]));
+        }
+        const slot = new Map<string, number[]>();
+        const ans = new Map<string, number[]>();
+        for (const l of beta === undefined ? [] : readLog(beta.log).slice(betaFrom).split("\n").filter(inWindow)) {
+          const h = /holder (\S+): delay \d+ ms, slot after (\d+) ms, (?:answered|refused) after (\d+) ms/.exec(l);
+          if (h) { slot.set(h[1]!, [...(slot.get(h[1]!) ?? []), Number(h[2])]); ans.set(h[1]!, [...(ans.get(h[1]!) ?? []), Number(h[3])]); }
+        }
+        return `Alpha's engine per request (most in flight ${inflight}): ${[...eng].map(([m, xs]) => `${m} ${stat(xs)}`).join("; ") || "none"} | Beta's holder per call: ${[...ans].map(([m, xs]) => `${m} ${stat(xs)} (its slot after ${stat(slot.get(m) ?? [])})`).join("; ") || "none"}`;
+      };
+      // The helper's own counts (a line every 30 s while they change), as numbers per procedure: count and total ms.
+      const servedNow = (): Map<string, [number, number]> => {
+        const last = readLog(alpha.log).split("\n").filter((l) => l.includes(" served: ")).pop() ?? "";
+        const out = new Map<string, [number, number]>();
+        for (const m of last.matchAll(/(\w+) (\d+) x (\d+) ms/g)) out.set(m[1]!, [Number(m[2]), Number(m[2]) * Number(m[3])]);
+        return out;
+      };
       // Each case: Beta's delay before each tree call, and the file's size. The bot's command reads Beta's file whole (its
       // sha256 against the file's own) and writes one of the same size back in 1 MiB writes (its bytes on Beta's disk
       // compared); a failure prints the command's output (the helper's trace in it) and both engines' trace lines.
@@ -4765,12 +4794,18 @@ async function computersRun(): Promise<void> {
         if (ms > 0) writeFileSync(betaSlowFile, String(ms));
         const alphaFrom = readLog(alpha.log).length;
         const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
+        // A Mac's 100 MiB case: the helper's count just before (its line comes every 30 s), for its own share of the time.
+        const helperCase = mac && mib === 100 && ms === 0;
+        if (helperCase) await sleep(32_000);
+        const servedBefore = helperCase ? servedNow() : undefined;
         const t0 = Date.now();
+        let tRead = t0;
         // The read at fully automatic; the write at ask-risky, its card (the write grant on Beta) answered yes.
         let r: Seen | undefined;
         try {
           await bothAt("automatic");
           const rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          tRead = Date.now();
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
           const a = carded("approve");
@@ -4782,6 +4817,14 @@ async function computersRun(): Promise<void> {
         }
         const took = Date.now() - t0;
         console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, read and write in ${(took / 1000).toFixed(1)} s`);
+        console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, THE READ (${((tRead - t0) / 1000).toFixed(1)} s): ${traceSummary(t0, tRead, alphaFrom, betaFrom)}`);
+        console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, THE WRITE (${((t0 + took - tRead) / 1000).toFixed(1)} s): ${traceSummary(tRead, t0 + took, alphaFrom, betaFrom)}`);
+        if (helperCase && servedBefore !== undefined) {
+          await sleep(32_000);
+          const after = servedNow();
+          const delta = [...after].map(([p, [n, tot]]) => [p, n - (servedBefore.get(p)?.[0] ?? 0), tot - (servedBefore.get(p)?.[1] ?? 0)] as const).filter(([, n]) => n > 0);
+          console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in this case alone (read and write): ${delta.map(([p, n, tot]) => `${p} ${n} x ${Math.round(tot / n)} ms`).join(", ") || "none"}`);
+        }
         const onDisk = existsSync(onBeta(back)) ? readFileSync(onBeta(back)) : undefined;
         const bad = [
           r === undefined || r.isError ? `the command: ${r === undefined ? "no result" : "an error"}` : undefined,
