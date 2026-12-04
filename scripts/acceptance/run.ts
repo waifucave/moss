@@ -5069,6 +5069,19 @@ async function computersRun(): Promise<void> {
       }
       return `nothing was written through the link the command planted (its target outside every write root; macOS and Linux hold links by their sandbox's own rules, the link itself stays)`;
     });
+    /** Beta's engine running again with this run's app and terminal connections to it, and online on Alpha (a row
+     *  that stopped it leaves it so; the rows after need it). */
+    const betaRunning = async () => {
+      if (alive(betaProc)) return;
+      betaProc = await startBeta();
+      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
+      opened.push(betaApp);
+      tb = await terminal(betaHome);
+      await until("Beta online on Alpha again", 120_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      });
+    };
     await step(COMPUTERS_FOLDER_FORGET_STEP, async () => {
       if (!win) return "macOS and Linux keep no grant after a command: nothing to forget";
       const record = () => { try { return (JSON.parse(readFileSync(join(betaHome, "run", "peer-roots.json"), "utf8")) as { roots: unknown[] }).roots.length; } catch { return -1; } };
@@ -5137,7 +5150,10 @@ async function computersRun(): Promise<void> {
       // A graceful stop: Beta's own app quits it (pair.quit), so the engine's closers run (a kill would skip them).
       await betaApp.request("pair.quit", { handOver: false }).catch(() => undefined);
       await until("Beta's engine to stop on its own", 60_000, () => (alive(betaProc) ? undefined : true));
-      if (asAtStart() && record() === 0) return `${crash}${healedText}. Stop: forgotten by Beta's engine as it stopped: the folder's access entries as at the start (none for the sandbox group, a root's capability SID or a pool account), the record empty`;
+      if (asAtStart() && record() === 0) {
+        await betaRunning();
+        return `${crash}${healedText}. Stop: forgotten by Beta's engine as it stopped: the folder's access entries as at the start (none for the sandbox group, a root's capability SID or a pool account), the record empty; Beta started again for the rows after`;
+      }
       // What differs, entry by entry (SDDL), when a check fails: what the folder carries that it didn't, and the reverse.
       const diff = () => {
         const aces = (x: string) => new Set(x.match(/\([^)]*\)/g) ?? []);
@@ -5145,16 +5161,17 @@ async function computersRun(): Promise<void> {
         return `added ${[...a].filter((x) => !b.has(x)).join("") || "none"}; gone ${[...b].filter((x) => !a.has(x)).join("") || "none"}; flags before ${/D:[A-Z]*/.exec(aclBefore)?.[0]} after ${/D:[A-Z]*/.exec(aclOf(project))?.[0]}; record ${record()}`;
       };
       const afterStop = diff();
-      // The stop's budget may cut the forget short: the next start takes back what is recorded before any command.
+      // The stop has a bound (5 s): what it didn't finish, the next start does before any command. A grant still recorded
+      // is taken back then; a command's standing stamp on a pool account (its deny entry) is lifted by that account's
+      // reset, which the next start runs. So Beta starts again, and the folder is compared once the start's clean-up is done.
       const left = record();
-      if (left === 0) fail(`Beta's stop took the grant back (its record is empty) but the folder's access entries aren't as at the start: ${afterStop}`);
-      betaProc = await startBeta();
-      await until("the next start's forget", 120_000, () => (asAtStart() && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)}: ${diff()}`));
-      betaProc.kill("SIGTERM");
-      await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
-      return `${crash}${healedText}. Stop: not finished within the stop's budget (${left} root(s) still recorded); forgotten by the next start before any command: the folder's access entries as at the start`;
+      await betaRunning();
+      await until("the next start's clean-up", 180_000, () => (asAtStart() && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)} (after the stop: ${afterStop}): ${diff()}`));
+      return `${crash}${healedText}. Stop: ${left > 0 ? `not finished within the stop's bound (${left} root(s) still recorded)` : "the record empty"}, the folder after it: ${afterStop}; Beta started again, and once its clean-up was done the folder's access entries were as at the start, the record empty`;
     });
     await mstep(MOUNT_LIFE_STEP, async () => {
+      // Beta running (a row before this one may have stopped it: on Windows the folder-forget row does).
+      await betaRunning();
       await bothAt("automatic");
       await toOwnFolder();
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
