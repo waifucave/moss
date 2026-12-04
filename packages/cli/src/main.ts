@@ -1722,7 +1722,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     poolDirAclArgs,
     poolFileAclArgs,
     createWindowsLockStore,
-    WINFSP_BLOCK, winfspCliStep,
+    WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
     dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
@@ -2050,6 +2050,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       }
       // WinFsp's block (win-winfsp.ts): off until the Windows mount is wired.
       if (WINFSP_BLOCK) { const w = await winfspCliStep("add", { run, poolDir: poolStateDir(programData, ownerSid), ownerSid, systemRoot }); console.log(`sandbox setup: ${w.message}`); }
+      // WinFsp for live folders (mount/winfsp-setup.ts): installed when absent or older, never failing setup.
+      console.log(`sandbox setup: ${winfspSetupLine(await ensureWinFsp({ run, logPath: join(poolStateDir(programData, ownerSid), "winfsp-install.log") }))}`);
       console.log("Bash is set up under MOSS's fence");
       return;
     }
@@ -2582,11 +2584,13 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       // Rule 8d's layer 1: an item of this home no bot may read that is a link (never followed, so not protected). Said, never a refusal.
       let itemLinks: string[] = [];
       try { itemLinks = homeItemLinksWin(resolveMossHome()); } catch { /* the home can't be read: nothing to say here */ }
+      const liveFolders = winfspStatus();
       if (rest.includes("--json")) {
-        console.log(JSON.stringify({ ready, reason, user: firstUser, members, itemLinks }));
+        console.log(JSON.stringify({ ready, reason, user: firstUser, members, itemLinks, liveFolders: { available: liveFolders.available } }));
         return;
       }
       console.log(ready ? "Bash is set up under MOSS's fence" : `Bash isn't set up under MOSS's fence: ${reason ?? "unknown"}`);
+      console.log(liveFolders.line);
       for (const l of itemLinks) console.log(linkAdvice(l));
       return;
     }
