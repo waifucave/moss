@@ -221,8 +221,9 @@ function Start-SrtPool([string]$name, [string]$a, [string]$b) {
   $envs = @('--env', "SystemRoot=$env:SystemRoot", '--env', "windir=$env:SystemRoot", '--env', "PATH=$env:SystemRoot\System32;$env:SystemRoot;$(Split-Path $pwsh)")
   $j = Start-Limited $Srt (@('exec', '--quiet', '--user', $P, '--write-restricted-token') + $envs + @('--', $pwsh, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $f))
   $j.dir = $dir; $j.stdout = $true; $j.token = 'write-restricted'
+  # Up to 90 s: pwsh starting under a write-restricted token on a busy runner has taken past 30 s.
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  while ($sw.ElapsedMilliseconds -lt 30000) {
+  while ($sw.ElapsedMilliseconds -lt 90000) {
     $l = @(Get-Content "$($j.f).out" -ErrorAction SilentlyContinue | Where-Object { $_ -like 'LOGON *' })
     if ($l.Count -gt 0) { $j.logon = $l[0].Substring(6).Trim(); break }
     if ($j.p -and $j.p.HasExited) { break }
@@ -335,6 +336,8 @@ Probe 'relativeInA' { [IO.File]::ReadAllText((Join-Path (Get-Location).Path 'see
 "@
   $left = Start-SrtPool 'r2left' $sa $sb
   Fact 'R2.leftoverRun' @{ logon = $left.logon; token = $left.token; why = $left.why }
+  # No logon from the runner's pool: the row has nothing to lease, so it fails by that name rather than leasing nobody.
+  if (-not $left.logon) { $k = "R2 the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $left; $script:PB = $PB; $script:eB = $eB; return }
   Callers $PA 3 @(Lease $PS $left.logon) | Out-Null
   Fact 'R2.leftover' (Step $left 'go1' 'ready.txt')
   # The command ends (A drops the lease); its process stays (the leftover); the account's next run is leased to B.
