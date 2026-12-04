@@ -8,6 +8,26 @@ $pool = Get-Pool
 # running when remove begins: a foreground one, and (lane WS7) a bot's background command, each on its own account.
 # Remove must end both (no process of a pool account outlives remove) and wait out neither; the background command's
 # end comes back to its session as a failed or stopped task, with its log.
+# The step before this one ran commands as pool accounts, and each account's reset (SYSTEM remakes its profile and generation, 20 s to two minutes) runs after
+# its command. The hold engine below is ANOTHER engine using the same accounts: this is the test giving one engine's resets time to end before it does. Quiet
+# means no process of a pool account, the reset task Ready, and no account that is used and not yet remade (its `.used` word equal to its `.gen` word).
+$quietState = Join-Path ([Environment]::GetFolderPath("CommonApplicationData")) "MOSS Sandbox\pool\$Sid"
+function PoolIsQuiet {
+  if (@(Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\moss-sb-*" }).Count -gt 0) { return "a process of a pool account runs" }
+  $st = (Get-ScheduledTask -TaskName "MOSS Sandbox Reset $Sid" -ErrorAction SilentlyContinue).State
+  if ($null -eq $st -or "$st" -ne "Ready") { return "the reset task is $st" }
+  foreach ($m in $pool) {
+    $gen = Join-Path $quietState "$($m.principal).gen"; $used = Join-Path $quietState "$($m.principal).used"
+    if ((Test-Path -LiteralPath $gen) -and (Test-Path -LiteralPath $used) -and ((Get-Content -Raw -LiteralPath $gen).Trim() -eq (Get-Content -Raw -LiteralPath $used).Trim())) { return "$($m.principal) is used and its reset has not remade it" }
+  }
+  return $null
+}
+& schtasks.exe /run /tn "MOSS Sandbox Reset $Sid" | Out-Null
+$qsw = [Diagnostics.Stopwatch]::StartNew()
+$notQuiet = PoolIsQuiet
+while ($null -ne $notQuiet -and $qsw.Elapsed.TotalSeconds -lt 300) { Start-Sleep -Seconds 2; $notQuiet = PoolIsQuiet }
+if ($null -ne $notQuiet) { throw "the pool never got quiet in 300 s after the last command, so a second engine would meet an account still being reset: $notQuiet" }
+Write-Output "the pool is quiet after $([int]$qsw.Elapsed.TotalSeconds) s: every account's reset has run"
 $holdOut = Join-Path $env:RUNNER_TEMP "moss-hold-result.json"
 Remove-Item -LiteralPath $holdOut -Force -ErrorAction SilentlyContinue
 $bunExe = (Get-Command bun).Source
