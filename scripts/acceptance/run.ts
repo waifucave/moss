@@ -4241,6 +4241,12 @@ async function computersRun(): Promise<void> {
         const state = alive(e.proc) ? "running" : `exited (code ${e.proc.exitCode ?? "none"}, signal ${e.proc.signalCode ?? "none"})`;
         const lines = text.slice(logFrom.get(e.log) ?? 0).trim().split("\n").filter((l) => l !== "");
         console.error(`acceptance: ${name} did not pass; ${who}'s engine is ${state}, its lines during the row (${lines.length}, the last 80):\n${lines.slice(-80).join("\n")}`);
+        // A bot's runtime that ended before it started (`the runtime ended: …`) wrote why to its own stderr file, kept
+        // with the session: each one's last lines (the packaged form, where no source wrapper echoes them).
+        const rt = join(who === "Alpha" ? home : betaHome, "sessions-runtime");
+        for (const f of (existsSync(rt) ? readdirSync(rt) : []).filter((x) => x.endsWith(".stderr.log")).slice(0, 4)) {
+          console.error(`acceptance: ${who}'s ${f}, its last lines:\n${readLog(join(rt, f)).trim().split("\n").slice(-40).join("\n")}`);
+        }
       }
       logFrom.set(e.log, text.length);
     }
