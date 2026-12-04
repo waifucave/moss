@@ -73,6 +73,7 @@ export const FIRST_RUN_SAY = {
   declined: "You said no, so bots can't run commands on this computer. Everything else works. The button is here whenever you want it.",
   failed: "The setup didn't finish, so bots still can't run commands on this computer. You can press the button to try again.",
   busy: "A bot's command is running. Try again when it has finished.",
+  repairFailed: "The repair didn't finish. Bots can still run commands as before. Press the button again when no bot's command is running.",
   working: "Setting up. Windows may be asking for your permission now; this takes a few minutes.",
 } as const;
 
@@ -181,7 +182,7 @@ export class FirstRunService {
       const now = firstRunKind(this.d);
       if (code === 0 && now.kind === "ready") this.#last = { result: "done", say: FIRST_RUN_SAY.ready };
       else if (code === ELEVATION_DECLINED) this.#last = { result: "declined", say: FIRST_RUN_SAY.declined };
-      else this.#last = { result: "failed", say: FIRST_RUN_SAY.failed };
+      else this.#last = { result: "failed", say: f.kind === "ready" && now.kind === "ready" ? FIRST_RUN_SAY.repairFailed : FIRST_RUN_SAY.failed };
       this.d.log(`[sandbox] first-run setup ended: exit ${code}, now ${now.kind}`);
     });
     return this.state();

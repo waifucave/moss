@@ -1906,7 +1906,13 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // makes a fresh one: the pool starts with every principal remade and unused (its generation, below).
         const before = await memberSid(launcher, principal);
         if (before.sid !== null) {
-          const gone = await run([...deleteProfileArgs(before.sid)]);
+          // A command of an earlier run on this account may still be ending, or its reset be taking the profile down: the delete is asked again
+          // for up to two minutes (said once) before the account is given up on.
+          let gone = await run([...deleteProfileArgs(before.sid)]);
+          if (gone.code !== 0) {
+            console.error(`sandbox setup: ${principal}: its old profile is in use; waiting for it (up to two minutes)`);
+            for (const until = Date.now() + 120_000; gone.code !== 0 && Date.now() < until; ) { await new Promise((r) => setTimeout(r, 3_000)); gone = await run([...deleteProfileArgs(before.sid)]); }
+          }
           if (gone.code !== 0) { fail(`its old profile couldn't be deleted (exit ${gone.code}); a command may be running as it`); break; }
         }
         const warm = await run([...warmUpArgs({ launcher, systemRoot, user: principal, allowLoopback: slot.network !== true })]);

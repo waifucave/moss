@@ -153,6 +153,14 @@ describe("the service behind the button", () => {
     s.svc.start(); s.release(); await Bun.sleep(5);
     expect(s.svc.state()).toMatchObject({ kind: "missing", button: "Set up", last: { result: "failed" } });
   });
+  test("a Repair that ends badly on a sandbox that is still ready says bots can still run commands, not that they can't", async () => {
+    const s = service(1, { copy: true, markerText: marker(true) });
+    expect(s.svc.state()).toMatchObject({ kind: "ready" });
+    s.svc.start(); s.release(); await Bun.sleep(5);
+    const after = s.svc.state();
+    expect(after).toMatchObject({ kind: "ready", button: "Repair", last: { result: "failed", say: FIRST_RUN_SAY.repairFailed } });
+    expect(FIRST_RUN_SAY.repairFailed).not.toContain("can't run");
+  });
   test("a start that throws is a failure, not a hang", async () => {
     const s = service("throws");
     s.svc.start(); s.release(); await Bun.sleep(5);
