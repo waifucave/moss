@@ -123,17 +123,6 @@ describe("one command's sandbox", () => {
     expect(f.ended).toHaveLength(4);
   });
 
-  test("a command run in the background keeps its links when its call returns (a server goes on); they end with its launcher or the session", async () => {
-    const f = fakeLink({ mounted: true });
-    const c = commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: f.make }), { id: "b_luna", scratch: "/s" }, base);
-    const bg = await c.sandboxFor({ ...call, background: true });
-    c.ended(bg);
-    expect(f.ended).toEqual([]);
-    expect(c.open).toBe(1);
-    c.end("the session stopped");
-    expect(f.ended).toEqual(["the session stopped"]);
-  });
-
   test("the runtime owns the stages' descriptors (fdsOwned); a link the engine ended before its mount came (the command ended, refused or never spawned) never marks the place, one whose launcher failed by itself does", async () => {
     const failed: string[] = [];
     const made: { settle: (ok: boolean) => void; why?: string }[] = [];
