@@ -79,9 +79,11 @@ export const TEST_ONLY_APP_STRINGS = ["MOSS_TEST_MAIN_FRONT_FILE", "MOSS_TEST_WI
 export const TEST_ONLY_MOSS_APP_STRINGS = ["MOSS_TEST_BOT", "MOSS_TEST_CARDS", "MOSS_TEST_FRONT", "MOSS_TEST_PRESSES", "MOSS_RENDER_MEASURE", "MOSS_RENDER_SCENES", "MOSS_TEST_GLASS"] as const;
 
 /** The `bun build --define` argument for a shell line: `false` in a real build (no quotes, so cmd.exe takes it), the
- *  label as a JSON string in a test build (macOS only, /bin/sh). */
-export function testBuildDefineArg(test: boolean): string {
-  return test ? `'${TEST_BUILD_DEFINE_NAME}="${TEST_BUILD_LABEL}"'` : `${TEST_BUILD_DEFINE_NAME}=false`;
+ *  label as a JSON string in a test build: single-quoted for /bin/sh, and on Windows (cmd.exe, which keeps quotes) in
+ *  the program's own argument quoting, `"name=\"label\""`. */
+export function testBuildDefineArg(test: boolean, platform: NodeJS.Platform = process.platform): string {
+  if (!test) return `${TEST_BUILD_DEFINE_NAME}=false`;
+  return platform === "win32" ? `"${TEST_BUILD_DEFINE_NAME}=\\"${TEST_BUILD_LABEL}\\""` : `'${TEST_BUILD_DEFINE_NAME}="${TEST_BUILD_LABEL}"'`;
 }
 
 /** `Bun.build`'s `define` entry. */

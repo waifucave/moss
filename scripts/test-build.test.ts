@@ -43,7 +43,11 @@ function packAsar(files: Record<string, string>, unpacked: readonly string[] = [
 describe("the test-marked build's marker (scripts/test-build.ts)", () => {
   test("the define: `false` for a real build (no quotes, cmd.exe takes it), the label for a test build", () => {
     expect(testBuildDefineArg(false)).toBe("__MOSS_TEST_BUILD__=false");
-    expect(testBuildDefineArg(true)).toBe(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
+    expect(testBuildDefineArg(true, "darwin")).toBe(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
+    expect(testBuildDefineArg(true, "linux")).toBe(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
+    // cmd.exe passes quotes on: the program's own argument rules make `\"` a quote inside a quoted argument.
+    expect(testBuildDefineArg(true, "win32")).toBe(`"__MOSS_TEST_BUILD__=\\"${TEST_BUILD_LABEL}\\""`);
+    expect(testBuildDefineArg(false, "win32")).toBe("__MOSS_TEST_BUILD__=false");
     expect(testBuildDefine(false)).toEqual({ __MOSS_TEST_BUILD__: "false" });
     expect(testBuildDefine(true)).toEqual({ __MOSS_TEST_BUILD__: JSON.stringify(TEST_BUILD_LABEL) });
     expect(TEST_BUILD_LABEL).toMatch(/^[A-Z-]+$/);
