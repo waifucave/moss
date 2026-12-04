@@ -1,8 +1,11 @@
-# CI only (lane WM): what the Windows installers leave for the live folders. Both apps' installers (built unsigned by
-# scripts/release/build.ts in this job) run silently; in each installed app the mount helper is beside moss-core.exe and
-# WinFsp's own installer is there byte for byte as pinned; the installed engine's `sandbox status` says what to install
-# while WinFsp is absent, and that live folders are available once WinFsp's packaged installer has run. One `[wmp]` line
-# a fact.
+# CI only (lane WM): the installed apps' sandbox and live folders together, as a person gets them. Both apps' installers
+# (built unsigned by scripts/release/build.ts in this job) run silently; in each installed app the mount helper is beside
+# moss-core.exe and WinFsp's own installer is there byte for byte as pinned; the installed engine's `sandbox status` says
+# what to install while WinFsp is absent. Then the product's own elevated step, `moss-core sandbox first-run --owner <SID>`
+# from the installed engine (fence/win-first-run.ts, what the app's setup button runs; this runner's account is an
+# administrator, so it runs for that account), copies the engine, the launcher and WinFsp's installer to the protected
+# folder and runs that copy's `sandbox setup`, which installs WinFsp; then each installed engine's `sandbox status` says
+# the sandbox is ready AND live folders are available. One `[wmp]` line a fact.
 $env:WM_PROBE = '1'
 . "$PSScriptRoot/lib.ps1"
 $ErrorActionPreference = 'Stop'
@@ -46,17 +49,41 @@ foreach ($d in $daemons) {
   if (-not $says) { $problems += "sandbox status from $d did not say what to install" }
 }
 
-# WinFsp's packaged installer, as setup runs it; then the installed engine says live folders are available.
-$log = Join-Path $env:RUNNER_TEMP 'winfsp-packaged.log'
-$p = Start-Process msiexec.exe -ArgumentList @('/i', (Join-Path $daemons[0] $msiName), '/qn', '/norestart', '/l*v', $log) -Wait -PassThru
-Write-Output "[wmp] packagedInstaller.exit=$($p.ExitCode)"
-if (@(0, 3010, 1641) -notcontains $p.ExitCode) { $problems += "WinFsp's packaged installer exited $($p.ExitCode)" }
+# The product's first run, from the first installed app's engine, for this runner's account.
+$owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$prot = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "MOSS Sandbox\$owner"
+if (Test-Path -LiteralPath $prot) { throw "a protected copy exists before the first run: $prot" }
+$frLog = Join-Path $env:RUNNER_TEMP 'first-run.log'
+$fr = (& (Join-Path $daemons[0] 'moss-core.exe') sandbox first-run --owner $owner --log $frLog 2>&1 | ForEach-Object { "$_" })
+$frCode = $LASTEXITCODE
+$frText = $fr -join "`n"
+Write-Host $frText
+$installedBySetup = $frText -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) installed for live folders"
+$copied = @(@('moss-core.exe', 'srt-win.exe', $msiName) | Where-Object { Test-Path -LiteralPath (Join-Path $prot $_) })
+$dll = Test-Path 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
+Write-Output "[wmp] firstRun.exit=$frCode installedWinFsp=$installedBySetup dll=$dll protectedCopy=$($copied -join ',')"
+if ($frCode -ne 0) { $problems += "sandbox first-run from the installed engine exited $frCode" }
+if (-not ($installedBySetup -and $dll)) { $problems += "the first run's setup did not install WinFsp from the packaged installer" }
+if ($copied.Count -ne 3) { $problems += "the first run's protected copy holds only: $($copied -join ', ')" }
+
+# Each installed engine: the sandbox is ready and live folders are available.
 foreach ($d in $daemons) {
-  $says = (Status $d) -match 'Live folders are available: WinFsp is installed'
-  Write-Output "[wmp] status.installed.saysAvailable=$says ($d)"
-  if (-not $says) { $problems += "sandbox status from $d did not say live folders are available" }
+  $json = (& (Join-Path $d 'moss-core.exe') sandbox status --json 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match '^\{' } | Select-Object -Last 1)
+  $st = try { $json | ConvertFrom-Json } catch { $null }
+  $ready = $null -ne $st -and $st.ready -eq $true
+  $live = $null -ne $st -and $st.liveFolders.available -eq $true
+  $text = Status $d
+  $says = $text -match "Bash is set up under MOSS's fence" -and $text -match 'Live folders are available: WinFsp is installed'
+  Write-Output "[wmp] status.afterFirstRun ready=$ready liveFolders=$live says=$says reason=$($st.reason) ($d)"
+  if (-not ($ready -and $live -and $says)) { $problems += "sandbox status from $d after the first run: ready=$ready liveFolders=$live" }
+}
+
+# The sandbox taken down again by the product's own step (a fact; its rows are the fence lane's).
+if (Test-Path -LiteralPath (Join-Path $prot 'moss-core.exe')) {
+  $null = & (Join-Path $prot 'moss-core.exe') sandbox remove 2>&1
+  Write-Output "[wmp] remove.exit=$LASTEXITCODE"
 }
 
 if ($problems.Count -gt 0) { throw ($problems -join '; ') }
-Write-Output 'the packaged apps carry the mount helper and the pinned WinFsp installer, and their engine says when live folders are available'
+Write-Output 'the installed apps carry the mount helper and the pinned WinFsp installer; their first run sets the sandbox up and installs WinFsp, and their engine says the sandbox is ready and live folders are available'
 exit 0

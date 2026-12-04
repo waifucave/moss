@@ -1,6 +1,6 @@
 # CI only (lane WM): the Windows live folder's function rows as the daemon runs for real on Windows: a standard user
 # whose password startup task puts it in Session 0, the sandbox set up for it by an administrator from its protected
-# copy (as scripts/ci/windows-fence/standard-user.ps1 does), and packages/core/test/mount/windows-mount.e2e.test.ts run
+# copy by the product's own `sandbox first-run` (as scripts/ci/windows-fence/standard-user.ps1 does), and packages/core/test/mount/windows-mount.e2e.test.ts run
 # inside the user's own task. First, before WinFsp is installed, the WinFsp-absent row; then the product's own setup installs
 # WinFsp from its pinned installer beside the protected copy, `sandbox status` says live folders are available, and a second
 # setup leaves that WinFsp as it is. The user and its password are
@@ -87,23 +87,36 @@ if ((Invoke-AsUser 'whoami' @('whoami', $probe) 300) -ne 0) { throw "the user's 
 $where = Get-Content (Join-Path $ci 'whoami.log') -Raw
 Write-Output "[wme] session0=$($where -match 'session: 0')"
 
-# 4. The sandbox for the user, set up by the administrator from the user's protected copy.
+# 4. The sandbox for the user, set up by the product's own step: what the installer leaves (the engine, the launcher, the
+#    mount helper and WinFsp's installer side by side, as in an installed app's resources\daemon), then the administrator's
+#    `moss-core sandbox first-run --owner <the user's SID>`, which copies the engine, the launcher and WinFsp's installer to
+#    the user's protected copy and runs its `sandbox setup` (fence/win-first-run.ts).
+$install = Join-Path $ci 'install'
+New-Item -ItemType Directory -Force -Path $install | Out-Null
+Copy-Item -Force (Join-Path $Root 'dist/daemon/windows-x64/moss-core.exe') (Join-Path $install 'moss-core.exe')
+Copy-Item -Force (Join-Path $Root 'vendor/srt-win/srt-win.exe') (Join-Path $install 'srt-win.exe')
+Copy-Item -Force $Helper (Join-Path $install 'moss-mount.exe')
+Copy-Item -Force $msi (Join-Path $install "winfsp-$WinFspVersion.msi")
+$icore = Join-Path $install 'moss-core.exe'
 $prot = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "MOSS Sandbox\$ownerSid"
-New-Item -ItemType Directory -Force -Path $prot | Out-Null
-Copy-Item -Force (Join-Path $Root 'dist/daemon/windows-x64/moss-core.exe') (Join-Path $prot 'moss-core.exe')
-Copy-Item -Force (Join-Path $Root 'vendor/srt-win/srt-win.exe') (Join-Path $prot 'srt-win.exe')
-Copy-Item -Force $Helper (Join-Path $prot 'moss-mount.exe')
-Copy-Item -Force $msi (Join-Path $prot "winfsp-$WinFspVersion.msi")
 $ucore = Join-Path $prot 'moss-core.exe'
-$before = Invoke-Captured 'status before setup, WinFsp absent' $ucore @('sandbox', 'status') 120
+# `sandbox status` as the person's app asks it: the user's own, from the install (its owner is the one who runs it).
+function Status-AsUser([string]$Label) {
+  $null = Invoke-AsUser $Label @("`"$icore`" sandbox status") 300
+  return @{ out = (Get-Content (Join-Path $ci "$Label.log") -Raw -ErrorAction SilentlyContinue) }
+}
+$before = Status-AsUser 'status-before'
 $saysAbsent = $before.out -match "Live folders aren't available: WinFsp isn't installed"
 Write-Output "[wme] status.before.saysInstallWinFsp=$saysAbsent"
-$setup = Invoke-Captured "setup for $name, by the administrator" $ucore @('sandbox', 'setup') 1200
-if ($setup.code -ne 0) { throw "setup for the standard user exited $($setup.code)" }
+$setup = Invoke-Captured "first run for $name, by the administrator" $icore @('sandbox', 'first-run', '--owner', $ownerSid) 1200
+if ($setup.code -ne 0) { throw "the first run for the standard user exited $($setup.code)" }
+if (-not (Test-Path -LiteralPath (Join-Path $prot "winfsp-$WinFspVersion.msi"))) { throw "the first run did not copy WinFsp's installer to the protected copy" }
 $installedBySetup = $setup.out -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) installed for live folders"
 $dll = Test-Path 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
 Write-Output "[wme] setup.installedWinFsp=$installedBySetup dll=$dll"
-$after = Invoke-Captured 'status after setup' $ucore @('sandbox', 'status') 300
+$after = Status-AsUser 'status-after'
+$readyAfter = $after.out -match "Bash is set up under MOSS's fence"
+Write-Output "[wme] status.after.ready=$readyAfter"
 $saysAvailable = $after.out -match 'Live folders are available: WinFsp is installed'
 Write-Output "[wme] status.after.saysAvailable=$saysAvailable"
 
@@ -118,8 +131,8 @@ $e2e = @(
 $null = Invoke-AsUser 'rows' $e2e 3600
 $text = Get-Content (Join-Path $ci 'rows.log') -Raw
 
-# 5b. Setup again, WinFsp there now at the pinned version: left as it is (the version read from its own uninstall entry).
-$again = Invoke-Captured "setup again for $name" $ucore @('sandbox', 'setup') 1200
+# 5b. The first run again, WinFsp there now at the pinned version: left as it is (the version read from its own uninstall entry).
+$again = Invoke-Captured "first run again for $name (the app's Repair)" $icore @('sandbox', 'first-run', '--owner', $ownerSid) 1200
 $leftAlone = $again.out -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) is already installed; left as it is"
 Write-Output "[wme] setup.again.leftAlone=$leftAlone exit=$($again.code)"
 
@@ -132,7 +145,8 @@ if ($absentExit -ne 0) { throw 'the WinFsp-absent row failed' }
 if (-not $saysAbsent) { throw "sandbox status did not say what to install while WinFsp was absent" }
 if (-not ($installedBySetup -and $dll)) { throw "sandbox setup did not leave WinFsp installed" }
 if (-not $saysAvailable) { throw "sandbox status did not say live folders are available once WinFsp was installed" }
-if (-not $leftAlone -or $again.code -ne 0) { throw "a second sandbox setup did not leave the installed WinFsp as it is" }
+if (-not $readyAfter) { throw "sandbox status did not say the sandbox is set up after the first run" }
+if (-not $leftAlone -or $again.code -ne 0) { throw "a second first run did not leave the installed WinFsp as it is" }
 if ($text -notmatch 'wme-rows=0') { throw 'the live folder rows failed as the standard user in Session 0' }
 # Each of the six rows passed (the absent row is the step above's: skipped here).
 $passed = ([regex]::Matches($text, '(?m)^(\S+Z )?\(pass\) a bot''s live folder on Windows')).Count
