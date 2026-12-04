@@ -1484,8 +1484,8 @@ test("a server that did not answer its first listing in time is listed again by 
     expect(names(mcp)).toEqual(["web"]);
     expect(mcp.servers("bot")[0]!.tools.map((t) => t.name)).toEqual(["WebSearch", "WebFetch", "Later"]);
     expect(lines).toEqual([
-      expect.stringMatching(/^plugin MCP moss\/web\/web: its tools couldn't be listed: .*; trying again in 0 s$/),
-      "plugin MCP moss/web/web: listed 3 tool(s): WebSearch, WebFetch, Later (after 1 try)",
+      expect.stringMatching(/^plugin MCP moss\/web: its tools couldn't be listed: .*; trying again in 0 s$/),
+      "plugin MCP moss/web: listed 3 tool(s): WebSearch, WebFetch, Later (after 1 try)",
     ]);
   } finally {
     mcp.close();
