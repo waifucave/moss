@@ -83,10 +83,14 @@ function text(t: string, isError: boolean): { content: unknown[]; isError: boole
 }
 
 /** How long the agent runtime waits on one call of these servers (an SDK server's `timeout`; with none it gives up after
- *  2 minutes and the bot is told the call failed, whatever the call asked for): above the longest any call of them may
- *  ask, a command's own limit (`BASH_MAX_TIMEOUT_MS`, 10 minutes) and a plugin tool's (`PLUGIN_CALL_MAX_TIMEOUT_MS`, 10
- *  minutes), so the tool's own limit is what ends a long call and the bot gets that tool's own result. */
-export const SERVER_CALL_LIMIT_MS = 11 * 60_000;
+ *  2 minutes and the bot is told the call failed, whatever the call was waiting for): the longest a timer holds (about
+ *  24.8 days), so the runtime never gives up on a call first. A call can wait for a person (RequestAccess's card, which
+ *  on a person's own turn waits for their answer) and, on Windows, for the sandbox before its command (an account being
+ *  reset, the profile grant), then for the command's own limit (`BASH_MAX_TIMEOUT_MS`); each of those waits has its own
+ *  end (the answer, the person's stop, which withdraws the card and aborts the call, its own bound), and a plugin tool's
+ *  call has the plugin host's (`PLUGIN_CALL_MAX_TIMEOUT_MS`). The bot then gets that tool's own result, never the
+ *  runtime's "timed out" while the card stays open or the command runs on. */
+export const SERVER_CALL_LIMIT_MS = 2_147_483_647;
 
 /** The core tools as one in-process server, each under its plain name. */
 export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServerConfigWithInstance {

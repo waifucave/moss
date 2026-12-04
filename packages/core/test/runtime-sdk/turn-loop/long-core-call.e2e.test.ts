@@ -13,7 +13,8 @@ import type { TurnControl, TurnInput } from "../../../src/contracts/session-host
 import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service";
 import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
-import { SERVER_CALL_LIMIT_MS, type CoreToolDef } from "../../../src/runtime-sdk/turn-loop/servers";
+import { coreToolsServer, SERVER_CALL_LIMIT_MS, type CoreToolDef } from "../../../src/runtime-sdk/turn-loop/servers";
+import { UNATTENDED_CARD_TIMEOUT_MS } from "@waifucave/moss-protocol";
 import { BASH_MAX_TIMEOUT_MS } from "../../../src/computers/fenced-executor";
 import { PLUGIN_CALL_MAX_TIMEOUT_MS } from "../../../src/contracts/plugin-host";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
@@ -32,6 +33,15 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 test("the servers' call limit is above every call's own longest limit", () => {
   expect(SERVER_CALL_LIMIT_MS).toBeGreaterThan(BASH_MAX_TIMEOUT_MS);
   expect(SERVER_CALL_LIMIT_MS).toBeGreaterThan(PLUGIN_CALL_MAX_TIMEOUT_MS);
+});
+
+test("a call that waits for a person's answer: the runtime is given the longest a timer holds, so the answer or the person's stop ends the wait", () => {
+  // A timer longer than this fires at once (Node and Bun clamp it to 1 ms): the limit is exactly the longest that waits.
+  expect(SERVER_CALL_LIMIT_MS).toBe(2 ** 31 - 1);
+  expect(coreToolsServer(() => []).timeout).toBe(SERVER_CALL_LIMIT_MS);
+  // Longer than any wait with a bound of its own inside a call: an unattended card (10 minutes), the Windows profile
+  // grant (30 minutes) before a 10-minute command.
+  expect(SERVER_CALL_LIMIT_MS).toBeGreaterThan(UNATTENDED_CARD_TIMEOUT_MS + 30 * 60_000 + BASH_MAX_TIMEOUT_MS);
 });
 
 describeWithEmbeddedRuntime("a long call of MOSS's own tools", (spawn) => {
