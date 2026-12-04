@@ -149,7 +149,8 @@ export class FirstRunService {
     return {
       supported: true, kind: f.kind, say, working: this.#working,
       ...(button !== undefined ? { button } : {}),
-      ...(this.#last !== undefined && f.kind !== "ready" && !this.#working ? { last: this.#last } : {}),
+      // A repair that ended badly is said even on a sandbox that is still ready; a finished one is just "ready".
+      ...(this.#last !== undefined && (f.kind !== "ready" || this.#last.result === "failed") && !this.#working ? { last: this.#last } : {}),
     };
   }
 

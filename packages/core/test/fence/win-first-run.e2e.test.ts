@@ -39,6 +39,9 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     while (s.state().working && Date.now() < until) await Bun.sleep(2_000);
     return s.state();
   };
+  /** What the elevated step wrote for the press just made (the log is emptied before each press), so a press that ends badly says why. */
+  const showLog = (label: string) => console.log(`[first-run] ${label}: the step's log:\n${existsSync(logFile) ? readFileSync(logFile, "utf8").slice(-4_000) : "(none)"}`);
+  const clearLog = () => { try { writeFileSync(logFile, ""); } catch { /* the folder is made in beforeAll */ } };
   const call = async (t: CoreToolDef, input: Record<string, unknown>) => {
     const r = await t.run(input, undefined);
     console.log(`[first-run] ${t.name} ${JSON.stringify(input.command)} -> ${r.isError ? "error" : "ok"}: ${r.text.slice(0, 300).replace(/\s+/g, " ")}`);
@@ -84,9 +87,10 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
 
   test("the product's own step sets the sandbox up (Windows' prompt, the copy, the setup), and a bot's Bash and PowerShell then run as a sandbox account", async () => {
     const s = service(startElevatedForReal);
+    clearLog();
     expect(s.start().working).toBe(true);
     const after = await settled(s, 25);
-    console.log(`[first-run] the setup's own log:\n${existsSync(logFile) ? readFileSync(logFile, "utf8").slice(-3_000) : "(none)"}`);
+    showLog("the first press");
     expect(after).toMatchObject({ kind: "ready", working: false, button: "Repair" });
     expect(existsSync(join(process.env.ProgramFiles ?? "C:\\Program Files", "MOSS Sandbox", sid, "srt-win.exe"))).toBe(true);
     const b = await call(tools.Bash!, { command: "whoami" });
@@ -112,9 +116,14 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
 
   test("Repair, pressed on a set-up sandbox, runs the same step again and leaves it ready, with bots' commands still running", async () => {
     const s = service(startElevatedForReal);
+    clearLog();
     s.start();
     const after = await settled(s, 25);
+    showLog("Repair");
+    console.log(`[first-run] Repair ended: ${JSON.stringify(after.last ?? "no last (ready)")}`);
     expect(after).toMatchObject({ kind: "ready", working: false });
+    // A Repair that ends badly says so (a ready sandbox hides it from the person, the row doesn't).
+    expect(after.last === undefined || after.last.result === "done").toBe(true);
     const b = await call(tools.Bash!, { command: "echo again" });
     expect(b.isError).toBe(false);
     expect(b.text).toContain("again");
