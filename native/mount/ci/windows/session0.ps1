@@ -1,7 +1,9 @@
 # CI only (lane WM): the Windows live folder's function rows as the daemon runs for real on Windows: a standard user
 # whose password startup task puts it in Session 0, the sandbox set up for it by an administrator from its protected
 # copy (as scripts/ci/windows-fence/standard-user.ps1 does), and packages/core/test/mount/windows-mount.e2e.test.ts run
-# inside the user's own task. First, before WinFsp is installed, the WinFsp-absent row. The user and its password are
+# inside the user's own task. First, before WinFsp is installed, the WinFsp-absent row; then the product's own setup installs
+# WinFsp from its pinned installer beside the protected copy, `sandbox status` says live folders are available, and a second
+# setup leaves that WinFsp as it is. The user and its password are
 # made here for this job alone; the password is never printed or written. One `[wme]` line a fact.
 #   session0.ps1 -Helper <moss-mount.exe>
 param([string]$Helper)
@@ -23,10 +25,21 @@ try {
 } finally { Pop-Location; Remove-Item Env:MOSS_WIN_MOUNT_ABSENT -ErrorAction SilentlyContinue }
 Write-Output "[wme] absent.exit=$absentExit"
 
-# 2. WinFsp, the pinned installer, unmodified.
-$inst = Install-WinFsp ''
-Write-Output "[wme] install=$($inst | ConvertTo-Json -Compress)"
-if ($inst.exitCode -ne 0) { throw "WinFsp's installer exited $($inst.exitCode)" }
+# 2. WinFsp's pinned installer, unmodified, fetched and checked here; `sandbox setup` installs it (step 4).
+$msi = Get-WinFspMsi
+
+# A command run by this administrator with a time limit, its output kept and printed: @{ code; out }.
+function Invoke-Captured([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$Seconds = 900) {
+  Write-Host "== $Name"
+  $o = [System.IO.Path]::GetTempFileName(); $e = [System.IO.Path]::GetTempFileName()
+  $p = Start-Process -FilePath $Exe -ArgumentList $ArgList -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+  if (-not $p.WaitForExit($Seconds * 1000)) { & taskkill.exe /T /F /PID $p.Id | Out-Null; throw "$Name timed out" }
+  $p.WaitForExit()
+  $text = ((Get-Content $o, $e) -join "`n")
+  Write-Host $text
+  Write-Host "-- exit: $($p.ExitCode)"
+  return @{ code = $p.ExitCode; out = $text }
+}
 
 # 3. The standard user, its batch right, its folder with bun.exe and the helper beside it (the engine looks beside itself).
 $name = 'mosswme'
@@ -80,9 +93,19 @@ New-Item -ItemType Directory -Force -Path $prot | Out-Null
 Copy-Item -Force (Join-Path $Root 'dist/daemon/windows-x64/moss-core.exe') (Join-Path $prot 'moss-core.exe')
 Copy-Item -Force (Join-Path $Root 'vendor/srt-win/srt-win.exe') (Join-Path $prot 'srt-win.exe')
 Copy-Item -Force $Helper (Join-Path $prot 'moss-mount.exe')
+Copy-Item -Force $msi (Join-Path $prot "winfsp-$WinFspVersion.msi")
 $ucore = Join-Path $prot 'moss-core.exe'
-$code = Invoke-Limited "setup for $name, by the administrator" $ucore @('sandbox', 'setup') 900
-if ($code -ne 0) { throw "setup for the standard user exited $code" }
+$before = Invoke-Captured 'status before setup, WinFsp absent' $ucore @('sandbox', 'status') 120
+$saysAbsent = $before.out -match "Live folders aren't available: WinFsp isn't installed"
+Write-Output "[wme] status.before.saysInstallWinFsp=$saysAbsent"
+$setup = Invoke-Captured "setup for $name, by the administrator" $ucore @('sandbox', 'setup') 1200
+if ($setup.code -ne 0) { throw "setup for the standard user exited $($setup.code)" }
+$installedBySetup = $setup.out -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) installed for live folders"
+$dll = Test-Path 'C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll'
+Write-Output "[wme] setup.installedWinFsp=$installedBySetup dll=$dll"
+$after = Invoke-Captured 'status after setup' $ucore @('sandbox', 'status') 300
+$saysAvailable = $after.out -match 'Live folders are available: WinFsp is installed'
+Write-Output "[wme] status.after.saysAvailable=$saysAvailable"
 
 # 5. The rows, in the user's own task (Session 0).
 $e2e = @(
@@ -95,12 +118,21 @@ $e2e = @(
 $null = Invoke-AsUser 'rows' $e2e 3600
 $text = Get-Content (Join-Path $ci 'rows.log') -Raw
 
+# 5b. Setup again, WinFsp there now at the pinned version: left as it is (the version read from its own uninstall entry).
+$again = Invoke-Captured "setup again for $name" $ucore @('sandbox', 'setup') 1200
+$leftAlone = $again.out -match "sandbox setup: WinFsp $([regex]::Escape($WinFspVersion)) is already installed; left as it is"
+Write-Output "[wme] setup.again.leftAlone=$leftAlone exit=$($again.code)"
+
 # 6. The uninstaller's order: the user forgets its grants, the administrator removes the rest.
 $null = Invoke-AsUser 'forget' @("`"$ucore`" sandbox forget", 'echo exit=%ERRORLEVEL%') 300
 $removeCode = Invoke-Limited "remove for $name, by the administrator" $ucore @('sandbox', 'remove') 900
 Write-Output "[wme] remove.exit=$removeCode"
 
 if ($absentExit -ne 0) { throw 'the WinFsp-absent row failed' }
+if (-not $saysAbsent) { throw "sandbox status did not say what to install while WinFsp was absent" }
+if (-not ($installedBySetup -and $dll)) { throw "sandbox setup did not leave WinFsp installed" }
+if (-not $saysAvailable) { throw "sandbox status did not say live folders are available once WinFsp was installed" }
+if (-not $leftAlone -or $again.code -ne 0) { throw "a second sandbox setup did not leave the installed WinFsp as it is" }
 if ($text -notmatch 'wme-rows=0') { throw 'the live folder rows failed as the standard user in Session 0' }
 # Each of the six rows passed (the absent row is the step above's: skipped here).
 $passed = ([regex]::Matches($text, '(?m)^(\S+Z )?\(pass\) a bot''s live folder on Windows')).Count
