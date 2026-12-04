@@ -4841,6 +4841,47 @@ async function computersRun(): Promise<void> {
         rmSync(onBeta(back), { force: true });
         seen.push(`${mib} MiB at ${ms} ms a call in ${(took / 1000).toFixed(1)} s`);
       }
+      // A write that fails on Beta mid-file: the command's fsync or close fails, and it never reads as whole. Beta's file
+      // is made read-only on Beta's own disk once 8 MiB of it have landed, so every later write there is refused.
+      const failName = "fail-mid.bin";
+      const failPath = onBeta(failName);
+      let failSeen: Seen | undefined;
+      let madeReadOnly = false;
+      try {
+        await bothAt(DEFAULT_LEVEL);
+        await mossInFront();
+        const a = carded("approve");
+        const command = [
+          `true && python3 - home/Beta/project/${failName} <<'PY'`,
+          "import os, sys",
+          "try:",
+          "    f = open(sys.argv[1], 'wb')",
+          "    for i in range(64): f.write(b'c' * 1048576)",
+          "    f.flush(); os.fsync(f.fileno()); f.close()",
+          "    print('WRITE REPORTED WHOLE')",
+          "except OSError as e:",
+          "    print('WRITE FAILED: %s' % e.strerror); sys.exit(3)",
+          "PY",
+          'echo "exit $?"',
+        ].join("\n");
+        const call = callOn("Bash", { command, description: "write a file through home/Beta while Beta refuses its writes", timeout: cmdMs }, cmdMs + 100_000, a.answer)
+          .catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+        const until = Date.now() + 120_000;
+        while (Date.now() < until && !madeReadOnly) {
+          const size = existsSync(failPath) ? lstatSync(failPath).size : 0;
+          if (size >= 8 * MIB) { chmodSync(failPath, 0o444); madeReadOnly = true; break; }
+          await sleep(50);
+        }
+        failSeen = await call;
+      } finally {
+        if (existsSync(failPath)) { chmodSync(failPath, 0o644); rmSync(failPath, { force: true }); }
+        await bothAt("automatic");
+      }
+      const failText = failSeen?.text ?? "";
+      if (!madeReadOnly) fail(`the failure case: 8 MiB of the file never reached Beta's disk, so Beta never refused (${JSON.stringify(failText.slice(0, 400))})`);
+      if (failText.includes("WRITE REPORTED WHOLE") || /\bexit 0\b/.test(failText)) fail(`a write Beta refused mid-file was reported whole: ${JSON.stringify(failText.slice(0, 600))}`);
+      if (!failText.includes("WRITE FAILED")) fail(`the failure case didn't fail as a write: ${JSON.stringify(failText.slice(0, 600))}`);
+      seen.push(`a write Beta refused mid-file failed the command (${(failText.match(/WRITE FAILED: [^\n]*/)?.[0] ?? "").slice(0, 80)})`);
       // A Mac: the helper's own counts (every 30 s while they change), where the time went.
       let served = "";
       if (mac) {

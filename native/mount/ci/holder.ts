@@ -27,6 +27,9 @@ const holder = new FakeHolder({ root, token, watch, watched: process.argv.includ
 let out: SocketOut | undefined;
 let taken = false;
 let answered = 0;
+// The control file's "failwrites" line: every mount.write from then on is refused (EIO), as a far computer that can no
+// longer write the file; "okwrites" ends it.
+let failWrites = false;
 const calls = new Map<string, number>();
 Bun.listen<{ decoder: LineDecoder }>({
   unix: socket,
@@ -44,7 +47,10 @@ Bun.listen<{ decoder: LineDecoder }>({
         calls.set(msg.method, (calls.get(msg.method) ?? 0) + 1);
         void (async () => {
           let reply: unknown;
-          try { reply = { jsonrpc: "2.0", id: msg.id, result: await holder.handle(msg.method!, msg.params) }; }
+          try {
+            if (failWrites && msg.method === "mount.write") throw new MountRefusal("EIO", "the far computer refused the write");
+            reply = { jsonrpc: "2.0", id: msg.id, result: await holder.handle(msg.method!, msg.params) };
+          }
           catch (e) {
             const r = e instanceof MountRefusal ? e : new MountRefusal("EIO", "failed");
             reply = { jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: r.message, data: { errno: r.errno, message: r.message } } };
@@ -64,6 +70,8 @@ if (control) {
     const lines = readFileSync(control, "utf8").split("\n").filter((l) => l !== "");
     for (const l of lines.slice(done)) {
       const [verb, ...rest] = l.split(" ");
+      if (verb === "failwrites") { failWrites = true; continue; }
+      if (verb === "okwrites") { failWrites = false; continue; }
       const p = rest.join(" ");
       const note = verb === "invalidate" ? { method: "mount.invalidate", params: { paths: [p] } }
         : verb === "unwatched" ? { method: "mount.unwatched", params: { path: p } }

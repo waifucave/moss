@@ -82,11 +82,62 @@ type linkFS struct {
 	// miss is never kept elsewhere (the contract), a new name there must be seen at once.
 	listed  map[string]listed
 	watched bool
+	// Writes the kernel sent UNSTABLE, answered and sent on (writebehind.go).
+	wb *writeBehind
 }
 
 func newLinkFS(l *link, ttl time.Duration, writable func() bool, watched bool) *linkFS {
-	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
+	f := &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
 		data: map[string]cdata{}, siblingsAt: map[string]time.Time{}, listed: map[string]listed{}, watched: watched}
+	f.wb = newWriteBehind(f.send)
+	return f
+}
+
+// send writes b at off to the other computer, 1 MiB a request; the attributes each answers with are kept.
+func (f *linkFS) send(p string, off int64, b []byte) error {
+	done := 0
+	for done < len(b) {
+		end := done + 1<<20
+		if end > len(b) {
+			end = len(b)
+		}
+		var r struct {
+			Attr *mattr `json:"attr"`
+		}
+		err := f.l.call("mount.write", map[string]any{"path": p, "offset": off + int64(done), "data": base64.StdEncoding.EncodeToString(b[done:end])}, &r)
+		if err == nil && r.Attr != nil {
+			f.wrote(p, *r.Attr)
+		} else {
+			f.changed(p)
+		}
+		if err != nil {
+			return err
+		}
+		done = end
+	}
+	return nil
+}
+
+// WriteBehind takes a write the kernel sent UNSTABLE (nfs.WriteBehinder): queued, answered at once.
+func (f *linkFS) WriteBehind(name string, off int64, b []byte) error {
+	if err := f.mustWrite("write", name); err != nil {
+		return err
+	}
+	p, err := rel(name)
+	if err != nil || p == "" {
+		return pathErr("write", name, syscall.EINVAL)
+	}
+	f.wb.write(p, off, b)
+	return nil
+}
+
+// Commit waits for the file's writes kept behind (nfs.Committer): the first failure among them, if one failed.
+func (f *linkFS) Commit(name string) error {
+	p, err := rel(name)
+	if err != nil {
+		return pathErr("commit", name, err)
+	}
+	return pathErr("write", name, f.wb.commit(p))
 }
 
 // rel turns go-nfs's path ("/a/b", "a/b", "" or "/") into the contract's ("a/b", "" for the root), refusing `.` and `..`.
@@ -199,7 +250,18 @@ func (f *linkFS) mustWrite(op, p string) error {
 	return nil
 }
 
+// attr is the file's attributes, its size answered through writes still kept behind (the largest end written).
 func (f *linkFS) attr(p string) (mattr, error) {
+	a, err := f.attrHeld(p)
+	if err == nil && a.Type == "file" {
+		if e := f.wb.pendingEnd(p); e > a.Size {
+			a.Size = e
+		}
+	}
+	return a, err
+}
+
+func (f *linkFS) attrHeld(p string) (mattr, error) {
 	f.mu.Lock()
 	c, ok := f.attrs[p]
 	f.mu.Unlock()
@@ -294,6 +356,7 @@ func (f *linkFS) OpenFile(name string, flag int, perm os.FileMode) (billy.File, 
 }
 
 func (f *linkFS) truncate(p string, size int64) error {
+	f.wb.flush(p)
 	err := f.l.call("mount.setattr", map[string]any{"path": p, "size": size}, nil)
 	f.changed(p)
 	return err
@@ -308,7 +371,12 @@ func (f *linkFS) Rename(from, to string) error {
 	if err1 != nil || err2 != nil || a == "" || b == "" {
 		return pathErr("rename", from, syscall.EINVAL)
 	}
+	f.wb.flush(a)
+	f.wb.flush(b)
 	err := f.l.call("mount.rename", map[string]any{"from": a, "to": b}, nil)
+	if err == nil {
+		f.wb.moved(a, b)
+	}
 	f.changed(a)
 	f.changed(b)
 	f.changed(path.Dir("/" + a)[1:])
@@ -324,6 +392,8 @@ func (f *linkFS) Remove(name string) error {
 	if err != nil || p == "" {
 		return pathErr("remove", name, syscall.EINVAL)
 	}
+	// Its writes kept behind land first; a failure among them goes with the file.
+	_ = f.wb.commit(p)
 	a, err := f.attr(p)
 	if err != nil {
 		return pathErr("remove", name, err)
@@ -563,6 +633,7 @@ func (f *linkFS) Chmod(name string, mode os.FileMode) error {
 	if err != nil {
 		return pathErr("chmod", name, err)
 	}
+	f.wb.flush(p)
 	err = f.l.call("mount.setattr", map[string]any{"path": p, "executable": mode&0o111 != 0}, nil)
 	f.changed(p)
 	return pathErr("chmod", name, err)
@@ -585,6 +656,7 @@ func (f *linkFS) Chtimes(name string, atime, mtime time.Time) error {
 	if err != nil {
 		return pathErr("chtimes", name, err)
 	}
+	f.wb.flush(p)
 	err = f.l.call("mount.setattr", map[string]any{"path": p, "mtimeMs": mtime.UnixMilli(), "atimeMs": atime.UnixMilli()}, nil)
 	f.changed(p)
 	return pathErr("chtimes", name, err)
@@ -633,6 +705,8 @@ type file struct {
 func (h *file) Name() string { return h.name }
 
 func (h *file) ReadAt(b []byte, off int64) (int, error) {
+	// What a program reads is what it wrote: its writes kept behind land first.
+	h.fs.wb.flush(h.p)
 	// A small file: from the data kept with its folder's listing, when it is the file as its attributes are now.
 	if a, ok := h.fs.attrKept(h.p); ok && a.Type == "file" && a.Size > 0 && a.Size <= inlineMax {
 		d := h.fs.dataOf(h.p, a)
@@ -687,27 +761,12 @@ func (h *file) Read(b []byte) (int, error) {
 }
 
 func (h *file) WriteAt(b []byte, off int64) (int, error) {
-	done := 0
-	for done < len(b) {
-		end := done + 1<<20
-		if end > len(b) {
-			end = len(b)
-		}
-		var r struct {
-			Attr *mattr `json:"attr"`
-		}
-		err := h.fs.l.call("mount.write", map[string]any{"path": h.p, "offset": off + int64(done), "data": base64.StdEncoding.EncodeToString(b[done:end])}, &r)
-		if err == nil && r.Attr != nil {
-			h.fs.wrote(h.p, *r.Attr)
-		} else {
-			h.fs.changed(h.p)
-		}
-		if err != nil {
-			return done, pathErr("write", h.name, err)
-		}
-		done = end
+	// A write the kernel sent stable comes after the file's writes kept behind (the same bytes land in the order sent).
+	h.fs.wb.flush(h.p)
+	if err := h.fs.send(h.p, off, b); err != nil {
+		return 0, pathErr("write", h.name, err)
 	}
-	return done, nil
+	return len(b), nil
 }
 
 func (h *file) Write(b []byte) (int, error) {

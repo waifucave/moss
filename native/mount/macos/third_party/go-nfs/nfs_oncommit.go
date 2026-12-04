@@ -9,7 +9,7 @@ import (
 	"github.com/willscott/go-nfs-client/nfs/xdr"
 )
 
-// onCommit - note this is a no-op, as we always push writes to the backing store.
+// onCommit - a no-op upstream, as it always pushes writes to the backing store; MOSS: waits for writes kept behind.
 func onCommit(ctx context.Context, w *response, userHandle Handler) error {
 	w.errorFmt = wccDataErrorFormatter
 	handle, err := readOpaque(w.req.Body, maxHandleBytes)
@@ -24,6 +24,12 @@ func onCommit(ctx context.Context, w *response, userHandle Handler) error {
 	}
 	if !billy.CapabilityCheck(fs, billy.WriteCapability) {
 		return &NFSStatusError{NFSStatusServerFault, os.ErrPermission}
+	}
+	// MOSS: the writes kept behind land first; a failure among them is this COMMIT's (the kernel's close or fsync fails).
+	if c, ok := fs.(Committer); ok {
+		if err := c.Commit(fs.Join(path...)); err != nil {
+			return &NFSStatusError{NFSStatusIO, err}
+		}
 	}
 
 	writer := bytes.NewBuffer([]byte{})

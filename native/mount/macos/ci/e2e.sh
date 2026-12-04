@@ -59,6 +59,45 @@ say semantics "$(cd "$M" && {
   t0=$(python3 -c 'import time;print(time.time())'); n=$(ls big5000 | wc -l | tr -d ' '); echo listing5000=$n
   chmod +x stat.txt 2>&1; ./stat.txt 2>&1 | sed 's/^/exec=/'
 })"
+# Write-behind (writebehind.go): what a program wrote is what it reads, while writes are still kept behind; truncate,
+# rename and delete of such a file come after them; a write the far side refuses fails the command's fsync and close.
+WB="$(cd "$M" && python3 - <<'PY'
+import os, hashlib
+def h(b): return hashlib.sha256(b).hexdigest()[:12]
+b = os.urandom(24 << 20)
+with open('wb.bin', 'wb') as f:
+    f.write(b)
+    f.seek(5 << 20); f.write(b'Z' * 4096)
+b = b[:5 << 20] + b'Z' * 4096 + b[(5 << 20) + 4096:]
+print('size=%s' % ('ok' if os.stat('wb.bin').st_size == len(b) else 'WRONG %d' % os.stat('wb.bin').st_size))
+print('readBack=%s' % ('ok' if h(open('wb.bin', 'rb').read()) == h(b) else 'WRONG'))
+with open('wb.bin', 'r+b') as f: f.seek(len(b)); f.write(b'tail')
+os.truncate('wb.bin', 1 << 20)
+os.rename('wb.bin', 'wb2.bin')
+print('truncateRename=%s' % ('ok' if open('wb2.bin', 'rb').read() == b[:1 << 20] else 'WRONG'))
+with open('wb3.bin', 'wb') as f: f.write(b[:8 << 20])
+os.remove('wb3.bin'); os.remove('wb2.bin')
+print('delete=%s' % ('ok' if not os.path.exists('wb3.bin') and not os.path.exists('wb2.bin') else 'WRONG'))
+PY
+)"; say writeBehind "$WB"
+WBF="$([ -e "$FAR/wb.bin" ] || [ -e "$FAR/wb2.bin" ] || [ -e "$FAR/wb3.bin" ] && echo LEFT || echo gone)"; say writeBehind.far "$WBF"
+WBBAD=""
+[ "$(printf '%s\n' "$WB" | grep -c '=ok$')" = 4 ] || WBBAD="$WBBAD read-your-writes: $(printf '%s' "$WB" | tr '\n' ' ');"
+[ "$WBF" = gone ] || WBBAD="$WBBAD a removed file is still on the far side;"
+echo failwrites >> "$CTL"; sleep 0.2
+WBR="$(cd "$M" && python3 - <<'PY'
+import os
+try:
+    f = open('refused.bin', 'wb')
+    for i in range(16): f.write(b'r' * 1048576)
+    f.flush(); os.fsync(f.fileno()); f.close()
+    print('REPORTED WHOLE')
+except OSError as e:
+    print('failed=%s' % e.strerror)
+PY
+)"; say writeBehind.refused "$WBR"
+case "$WBR" in failed=*) ;; *) WBBAD="$WBBAD a write the far side refused was not a failed fsync or close ($WBR);" ;; esac
+echo okwrites >> "$CTL"; sleep 0.2; rm -f "$M/refused.bin"
 say port.secondConnection "$(P=$(lsof -nP -iTCP -sTCP:LISTEN -a -p "$MP" 2>/dev/null | awk 'NR>1{print $9}' | sed 's/.*://' | head -1); echo "listening=${P:-none}")"
 say cost.delay0 "$(cd "$M" && t=$(python3 -c 'import time;print(time.time())'); git -C repo status --porcelain | wc -l | tr -d ' '; python3 -c "import time;print('gitCold=%dms'%((time.time()-$t)*1000))"; t=$(python3 -c 'import time;print(time.time())'); grep -r -l needle small | wc -l | tr -d ' '; python3 -c "import time;print('grepCold=%dms'%((time.time()-$t)*1000))")"
 down; say down "$DOWN mounts=$(ours) helper: $(head -c 300 "$W/helper.err")"
@@ -238,5 +277,24 @@ for v in plain minimal; do
   down
   say "cost.readOnly.$v.delay20ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1)"
 done
+# The engine ends the folder while writes are still kept behind: the command's fsync or close fails (never whole).
+up --delay-ms 400
+( cd "$M" && python3 - > "$W/ended.out" 2>&1 <<'PY'
+import os
+try:
+    f = open('ended.bin', 'wb')
+    for i in range(24): f.write(b'e' * 1048576)
+    f.flush(); os.fsync(f.fileno()); f.close()
+    print('REPORTED WHOLE')
+except OSError as e:
+    print('failed=%s' % e.strerror)
+PY
+) &
+WP=$!
+sleep 2; down; wait "$WP" 2>/dev/null
+WBE="$(head -c 200 "$W/ended.out")"; rm -f "$FAR/ended.bin"
+say writeBehind.ended "$UP $WBE"
+case "$WBE" in failed=*) ;; *) WBBAD="$WBBAD the folder ended with writes kept behind and the command saw no failure ($WBE);" ;; esac
 say leftAtEnd "$(ours) mounts"
+[ -z "$WBBAD" ] || { echo "::error::write-behind:$WBBAD"; exit 1; }
 exit 0

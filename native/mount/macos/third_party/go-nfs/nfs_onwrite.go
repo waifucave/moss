@@ -63,6 +63,38 @@ func onWrite(ctx context.Context, w *response, userHandle Handler) error {
 	}
 	preOpCache := ToFileAttribute(info, fullPath).AsCache()
 
+	// MOSS: a write the kernel sends UNSTABLE, to a file system that keeps writes behind, is answered at once as UNSTABLE
+	// with this server's verifier; it is made durable by COMMIT (WriteBehinder, Committer).
+	if wb, ok := fs.(WriteBehinder); ok && req.How == uint32(unstable) {
+		n := req.Count
+		if len(req.Data) < int(n) {
+			n = uint32(len(req.Data))
+		}
+		if err := wb.WriteBehind(fullPath, int64(req.Offset), req.Data[:n]); err != nil {
+			return &NFSStatusError{statusFromWriteError(err), err}
+		}
+		writer := bytes.NewBuffer([]byte{})
+		if err := xdr.Write(writer, uint32(NFSStatusOk)); err != nil {
+			return &NFSStatusError{NFSStatusServerFault, err}
+		}
+		if err := WriteWcc(writer, preOpCache, tryStat(fs, path)); err != nil {
+			return &NFSStatusError{NFSStatusServerFault, err}
+		}
+		if err := xdr.Write(writer, n); err != nil {
+			return &NFSStatusError{NFSStatusServerFault, err}
+		}
+		if err := xdr.Write(writer, unstable); err != nil {
+			return &NFSStatusError{NFSStatusServerFault, err}
+		}
+		if err := xdr.Write(writer, w.Server.ID); err != nil {
+			return &NFSStatusError{NFSStatusServerFault, err}
+		}
+		if err := w.Write(writer.Bytes()); err != nil {
+			return &NFSStatusError{NFSStatusServerFault, err}
+		}
+		return nil
+	}
+
 	// now the actual op.
 	file, err := fs.OpenFile(fs.Join(path...), os.O_RDWR, info.Mode().Perm())
 	if err != nil {
@@ -109,4 +141,14 @@ func onWrite(ctx context.Context, w *response, userHandle Handler) error {
 		return &NFSStatusError{NFSStatusServerFault, err}
 	}
 	return nil
+}
+
+// WriteBehinder (MOSS): a file system that takes an UNSTABLE write to send on later; COMMIT makes it durable.
+type WriteBehinder interface {
+	WriteBehind(name string, off int64, b []byte) error
+}
+
+// Committer (MOSS): COMMIT waits for a file's writes kept behind and answers the first failure among them.
+type Committer interface {
+	Commit(name string) error
 }
