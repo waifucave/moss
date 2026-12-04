@@ -1138,6 +1138,31 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     expect(grants).toBeGreaterThan(1); // the refresh was tried, and failed
     expect(grew).toBe(1);
   }, 30_000);
+  test.skipIf(process.platform === "win32")("another engine's Repair: this engine's next command reads the home again", async () => {
+    const m = machine();
+    const dir = mkdtempSync(join(tmpdir(), "ws-two-apps-"));
+    const launcher = join(dir, "quick-srt.sh");
+    writeFileSync(launcher, "#!/bin/sh\nexit 0\n");
+    chmodSync(launcher, 0o755);
+    let grants = 0;
+    let state = "current";
+    const exec = m.deps.exec;
+    const deps: WinFencedDeps = { ...m.deps, launcher, profileLookEveryMs: 0, exec: (argv, o) => {
+      if (argv[1] === "profile" && argv[2] === "grant") grants++;
+      if (argv[1] === "profile" && argv[2] === "status") return Promise.resolve({ code: 0, stdout: JSON.stringify({ state }), stderr: "" });
+      return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    const go = async () => { m.files["moss-sb-aaaaaa-1.used"] = ""; m.files["moss-sb-aaaaaa-2.used"] = ""; return s.run({ ...runOf(m.home), timeoutMs: 10_000 }); };
+    expect(await go()).not.toMatchObject({ kind: "refused" });
+    const first = grants;
+    expect(first).toBeGreaterThan(0);
+    expect(await go()).not.toMatchObject({ kind: "refused" });
+    expect(grants).toBe(first); // the record stands while the grant is on disk
+    state = "none"; // the other app's Repair let it go
+    expect(await go()).not.toMatchObject({ kind: "refused" });
+    expect(grants).toBeGreaterThan(first); // this command made it again
+  }, 30_000);
   test.skipIf(process.platform === "win32")("a profile read grant that fails at once says srt-win's own error line, not only its exit code", async () => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws-grant-why-"));

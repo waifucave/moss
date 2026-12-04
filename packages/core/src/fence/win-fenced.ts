@@ -580,6 +580,8 @@ export interface WinFencedDeps {
    *  (srt-win's exit 25, `profile_operation_in_progress`), and how often it tries again. */
   readonly profileBusyWaitMs?: number;
   readonly profileBusyPollMs?: number;
+  /** How often a command looks (`srt-win profile status`, registry only) at whether another engine let go of the profile read grant this one made. */
+  readonly profileLookEveryMs?: number;
   /** Rule 8c: how often a long command's fenced set is looked at again (`FencedRun.onFenceGrew`). */
   readonly fenceWatchMs?: number;
   /** Rule 8d: how the containers of the profile read grant are looked at (tests), and how long a refresh may take. */
@@ -774,6 +776,8 @@ const profileGrants = new Map<string, Promise<string | null>>();
 let commandsActive = 0;
 /** The exclusions the last grant this process made succeeded with, by the same key (rule 8b). */
 const grantedExcludes = new Map<string, string[]>();
+/** When this process last looked at (or made) the profile read grant on disk, by the same key: `grantProfile`'s once-in-a-while look. */
+const profileLookedAt = new Map<string, number>();
 /** Rule 8d: what is new in the grant's containers, by the same key (`newFolders`): the watch, and the one look (with
  *  its refresh) in flight, which every command starting meanwhile waits for. */
 const newFolderWatches = new Map<string, { watch: NewFolderWatch; flight: Promise<NewFoldersLook> | null; toldWaiting: Set<string>; granted: Map<string, string>; homes: Map<string, string> }>();
@@ -1352,7 +1356,7 @@ export function winFencedSpawner(o: {
   // what earlier runs recorded (no `--replace-excludes`): another engine's home keeps its own (srt-win keeps every
   // added exclusion until `profile forget`, which `sandbox forget` runs at uninstall).
   const grantKey = `${deps.launcher}\u0000${fold(fence.mossHome)}`;
-  const grantProfile = (): Promise<string | null> => {
+  const grantProfileNow = (): Promise<string | null> => {
     const had = profileGrants.get(grantKey);
     if (had !== undefined) return had;
     const p = (async () => {
@@ -1381,7 +1385,7 @@ export function winFencedSpawner(o: {
         if (again.some((p) => !excludes.some((e) => fold(e) === fold(p)))) { const r2 = await grant(again); if (r2.code === 0) excludes = again; else r = r2; }
       }
       const took = `${Math.round((Date.now() - started) / 1000)} s`;
-      if (r.code === 0) { grantedExcludes.set(grantKey, excludes); newFolderWatches.get(grantKey)?.watch.reset(); return null; }
+      if (r.code === 0) { grantedExcludes.set(grantKey, excludes); profileLookedAt.set(grantKey, Date.now()); newFolderWatches.get(grantKey)?.watch.reset(); return null; }
       profileGrants.delete(grantKey);
       // srt-win's own words (its `error:` line, else its last line), so a refusal in no time at all says what it was.
       const said = r.stderr.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
@@ -1390,6 +1394,32 @@ export function winFencedSpawner(o: {
     })();
     profileGrants.set(grantKey, p);
     return p;
+  };
+  // Another engine on this person's setup (the other app) may have let go of the profile read grant for its Repair (`forgetKeptWriteGrants`): this
+  // engine's once-per-process record would still say it is made, and its bots would not read the home until a restart. So, while the record says
+  // "made", srt-win's registry-only `profile status` is read at most once every `profileLookEveryMs` (30 s) of commands, and a state of "none"
+  // drops the record so the command in hand makes the grant again. Cost: one srt-win start (~tens of ms on the runner: said in the command's
+  // timing line) per 30 s of use, none while idle; "in_progress", an unreadable answer or a failed read leave the record as it is.
+  const grantProfile = async (): Promise<string | null> => {
+    if (profileGrants.has(grantKey) && grantedExcludes.has(grantKey)) {
+      const now = Date.now();
+      if (now - (profileLookedAt.get(grantKey) ?? now) >= (deps.profileLookEveryMs ?? 30_000)) {
+        profileLookedAt.set(grantKey, now);
+        let state: unknown = null;
+        try {
+          const r = await deps.exec([deps.launcher, "profile", "status"], { timeoutMs: 15_000 });
+          if (r.code === 0) state = (JSON.parse(r.stdout) as { state?: unknown }).state;
+        } catch { /* a read that fails changes nothing */ }
+        if (state === "none") {
+          profileGrants.delete(grantKey);
+          grantedExcludes.delete(grantKey);
+          newFolderWatches.get(grantKey)?.watch.reset();
+          console.error("[win-fence] the profile read grant was let go by another engine's Repair: this command makes it again");
+        }
+        if (process.env.MOSS_WIN_FENCE_TIMING === "1") console.error(`[win-fence] profile status look: ${Date.now() - now} ms (state ${String(state)})`);
+      }
+    }
+    return grantProfileNow();
   };
   // Rule 8b (lane WS7): the exclusions follow the fenced set. A secret folder made after the grant (a new key store, a
   // new place the fence names) is excluded only by a per-command deny, which costs its stamp and its parent's every
