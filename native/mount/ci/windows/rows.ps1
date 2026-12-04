@@ -11,7 +11,7 @@ $env:WM_PROBE = '1'
 # Each part runs on a runner of its own (the workflow's matrix): the shared setup, then only its sections, so a runner
 # that stops answering takes no other part's evidence with it. No part named: every section.
 $sectionsOf = @{
-  mount = @('install.core', 'point', 'R1', 'R2', 'R3', 'R4.core', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11', 'R12', 'resync', 'resyncFlood', 'openFlood', 'purgeMany', 'noThread', 'renameHeld', 'cleanupCheck', 'hiddenName', 'dirtyPages', 'sharedSection', 'inflight', 'irpTimeout', 'hardening', 'end')
+  mount = @('install.core', 'point', 'R1', 'R2', 'R3', 'R4.core', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11', 'R12', 'resync', 'resyncFlood', 'openFlood', 'purgeMany', 'noThread', 'renameHeld', 'cleanupCheck', 'hiddenName', 'dirtyPages', 'sharedSection', 'inflight', 'slow5s', 'slowClose', 'slow40', 'slow200', 'irpTimeout', 'hardening', 'end')
   loads = @('install.core', 'devices', 'close.tasks', 'close.setup', 'close.ctl.a', 'close.ctl.c', 'close.repairTask', 'close.stampClass', 'close.a', 'close.c', 'R4.blocked', 'R2b', 'close.poolLoads', 'close.remove')
   launcher = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'install.developer', 'close.afterInstaller', 'R4.developer', 'close.b', 'close.d', 'close.remove', 'close.ctl.b', 'close.ctl.d')
   repair = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'close.repair')
@@ -1292,7 +1292,8 @@ Section 'sharedSection' {
 }
 
 # ---- the requests one lease may have in flight: 200 slow reads at once; at most 32 reach the link (counted at the far
-# end), the rest are refused at once; the person is refused at once throughout ---------------------------------------
+# end), the rest wait their turn (or, past what may wait, are refused at once); the person is refused at once
+# throughout ------------------------------------------------------------------------------------------------------------
 Section 'inflight' {
   $IF = New-Place 'botIF' @($pool1.sid)
   1..40 | ForEach-Object { Set-Content "$($IF.far)\f$_.txt" "file $_" }
@@ -1315,14 +1316,119 @@ Section 'inflight' {
   Fact 'inflight' @{ reads = $reads; maxInFlightAtTheEngine = $max; person = $busy.out }
   $slowest = if ("$($busy.out)" -match 'slowest=(\d+)') { [int]$matches[1] } else { 99999 }
   Expect 'inflight: at most 32 in flight on the link' ($null -ne $max -and $max -le 32 -and $max -gt 0)
-  Expect 'inflight: past the limit, refused (not queued)' ($reads -match 'refused=([1-9]\d*)')
+  Expect 'inflight: past the limit, the reads wait their turn and come back (none hangs)' ($reads -match 'served=([1-9]\d*)')
   Expect 'inflight: the person refused at once throughout' ($slowest -lt 100 -and "$($busy.out)" -match 'listed=0')
   Ctl $IF 'slow 0'
   Stop-Job2 $j
   End-Engine $IF $e
 }
 
-# ---- a helper suspended with NO heartbeat: does WinFsp's own request timeout (60 s) complete a read blocked on it? -------
+# ---- a slow link: the helper's deadline is the engine's (the hello's deadlineMs, plus 500 ms); a request the engine
+# answers after 5 s is served ------------------------------------------------------------------------------------------
+Section 'slow5s' {
+  $S5 = New-Place 'botS5' @($pool1.sid)
+  Set-Content "$($S5.far)\seed.txt" 'seed-S5'
+  $e = Start-Engine $S5 '' @('--deadline-ms', '10000')
+  $pt = $S5.point
+  $j = Start-Pool $pool1.cred 's5' "'ready'" "Probe 'slowRead' { `$sw = [Diagnostics.Stopwatch]::StartNew(); `$t = [IO.File]::ReadAllText('$pt\seed.txt').Trim(); `$t + ' after ' + `$sw.ElapsedMilliseconds + ' ms' }"
+  Callers $S5 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $null = Step $j 'go1' 'ready.txt'
+  Ctl $S5 'slow 5000'
+  Set-Content -Path (Join-Path $j.dir 'go2') -Value 'go'
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path (Join-Path $j.dir 'done.txt')) -and $sw.ElapsedMilliseconds -lt 90000) { Start-Sleep -Milliseconds 200 }
+  $r = @(Get-Content (Join-Path $j.dir 'done.txt') -ErrorAction SilentlyContinue) -join ' '
+  Fact 'slow5s' @{ read = $r; helper = @(Get-Content $S5.log | Where-Object { $_ -match 'deadline|timeout' } | Select-Object -Last 3) }
+  Expect 'slow5s: a request the engine answers after 5 s succeeds' ($r -match 'slowRead=ok seed-S5 after (\d+) ms' -and [int]$matches[1] -ge 5000)
+  Ctl $S5 'slow 0'
+  Stop-Job2 $j
+  End-Engine $S5 $e
+}
+
+# ---- the link closes while requests wait on it (an open and a listing, each held on the far side): both fail at once,
+# not at their deadline -------------------------------------------------------------------------------------------------
+Section 'slowClose' {
+  $SC = New-Place 'botSC' @($pool1.sid)
+  Set-Content "$($SC.far)\seed.txt" 'seed-SC'
+  New-Item -ItemType Directory -Force -Path "$($SC.far)\sub" | Out-Null
+  Set-Content "$($SC.far)\sub\a.txt" 'a'
+  $e = Start-Engine $SC '' @('--deadline-ms', '60000')
+  $pt = $SC.point
+  $j = Start-Pool $pool1.cred 'sc' "'ready'" "`$r = @('read', 'list') | ForEach-Object -Parallel { `$sw = [Diagnostics.Stopwatch]::StartNew(); `$out = try { if (`$_ -eq 'read') { [IO.File]::ReadAllText('$pt\seed.txt') | Out-Null } else { [IO.Directory]::GetFileSystemEntries('$pt\sub') | Out-Null }; 'served' } catch { 'failed' }; `$_ + '=' + `$out + ' after ' + `$sw.ElapsedMilliseconds + ' ms' } -ThrottleLimit 2; Probe 'waiting' { `$r -join '; ' }"
+  Callers $SC 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $null = Step $j 'go1' 'ready.txt'
+  Ctl $SC 'slow 30000'
+  $before = @(Get-Content $SC.log).Count
+  Set-Content -Path (Join-Path $j.dir 'go2') -Value 'go'
+  # The close only once both requests are on their way to the far side (each held there 30 s).
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    Start-Sleep -Milliseconds 200
+    $sent = @(Get-Content $SC.log | Select-Object -Skip $before | Where-Object { $_ -match '"method":"mount\.getattr"' })
+    $both = (@($sent | Where-Object { $_ -match '"path":"seed\.txt"' }).Count -gt 0) -and (@($sent | Where-Object { $_ -match '"path":"sub"' }).Count -gt 0)
+  } while (-not $both -and $sw.ElapsedMilliseconds -lt 20000)
+  Expect 'slowClose: both requests were waiting on the far side when the link closed' $both
+  Ctl $SC 'close'
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path (Join-Path $j.dir 'done.txt')) -and $sw.ElapsedMilliseconds -lt 90000) { Start-Sleep -Milliseconds 100 }
+  $closedMs = $sw.ElapsedMilliseconds
+  $r = @(Get-Content (Join-Path $j.dir 'done.txt') -ErrorAction SilentlyContinue) -join ' '
+  Fact 'slowClose' @{ requests = $r; doneAfterTheCloseMs = $closedMs; helper = @(Get-Content $SC.log | Where-Object { $_ -match 'close|helper-exit|closed' } | Select-Object -Last 4) }
+  Expect 'slowClose: the link closes while a request waits: the request fails at once' ($r -match 'read=failed' -and $r -match 'list=failed' -and $closedMs -lt 10000)
+  Stop-Job2 $j
+  Stop-Job2 $e
+}
+
+# ---- 40 requests at once to a slow engine (past its 32 in flight): every one is served; at most 32 reach the link ---
+Section 'slow40' {
+  $S4 = New-Place 'botS4' @($pool1.sid)
+  1..40 | ForEach-Object { Set-Content "$($S4.far)\f$_.txt" "file $_" }
+  $e = Start-Engine $S4 '' @('--deadline-ms', '10000')
+  $pt = $S4.point
+  $j = Start-Pool $pool1.cred 's40' "'ready'" "`$r = 1..40 | ForEach-Object -Parallel { try { [IO.File]::ReadAllText('$pt\f' + `$_ + '.txt').Trim() -eq ('file ' + `$_) } catch { `$false } } -ThrottleLimit 40; Probe 'reads' { 'served=' + @(`$r | Where-Object { `$_ }).Count + ' failed=' + @(`$r | Where-Object { -not `$_ }).Count }"
+  Callers $S4 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $null = Step $j 'go1' 'ready.txt'
+  Ctl $S4 'slow 1000'
+  Ctl $S4 'report'
+  Set-Content -Path (Join-Path $j.dir 'go2') -Value 'go'
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path (Join-Path $j.dir 'done.txt')) -and $sw.ElapsedMilliseconds -lt 120000) { Start-Sleep -Milliseconds 200 }
+  Ctl $S4 'report'
+  Start-Sleep -Milliseconds 500
+  $max = @(Get-Content $S4.log | Where-Object { $_ -match '"event":"inflight"' } | ForEach-Object { if ($_ -match '"max":(\d+)') { [int]$matches[1] } }) | Select-Object -Last 1
+  $r = @(Get-Content (Join-Path $j.dir 'done.txt') -ErrorAction SilentlyContinue) -join ' '
+  Fact 'slow40' @{ reads = $r; ms = $sw.ElapsedMilliseconds; maxInFlightAtTheEngine = $max }
+  Expect 'slow40: 40 requests at once all succeed' ($r -match 'served=40 failed=0')
+  Expect 'slow40: at most 32 in flight on the link' ($null -ne $max -and $max -le 32 -and $max -gt 0)
+  Ctl $S4 'slow 0'
+  Stop-Job2 $j
+  End-Engine $S4 $e
+}
+
+# ---- the ordinary heavy case on a slow engine (300 ms an answer): a folder of 200 small files in 4 subfolders, listed
+# recursively and each file read (a recursive search: what bots do most) -------------------------------------------------
+Section 'slow200' {
+  $S2 = New-Place 'botS2' @($pool1.sid)
+  foreach ($d in 1..4) { New-Item -ItemType Directory -Force -Path "$($S2.far)\d$d" | Out-Null; 1..50 | ForEach-Object { Set-Content "$($S2.far)\d$d\f$_.txt" "needle $d-$_" } }
+  $e = Start-Engine $S2 '' @('--deadline-ms', '10000')
+  $pt = $S2.point
+  $j = Start-Pool $pool1.cred 's200' "'ready'" "Probe 'search' { `$sw = [Diagnostics.Stopwatch]::StartNew(); `$files = @(Get-ChildItem -LiteralPath '$pt' -Recurse -File -ErrorAction Stop); `$listMs = `$sw.ElapsedMilliseconds; `$hits = @(`$files | ForEach-Object -Parallel { (Select-String -LiteralPath `$_.FullName -Pattern 'needle' -SimpleMatch -ErrorAction Stop).Count } -ThrottleLimit 16 | Where-Object { `$_ -eq 1 }).Count; 'listed=' + `$files.Count + ' read=' + `$hits + ' listMs=' + `$listMs + ' totalMs=' + `$sw.ElapsedMilliseconds }"
+  Callers $S2 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $null = Step $j 'go1' 'ready.txt'
+  Ctl $S2 'slow 300'
+  Set-Content -Path (Join-Path $j.dir 'go2') -Value 'go'
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path (Join-Path $j.dir 'done.txt')) -and $sw.ElapsedMilliseconds -lt 300000) { Start-Sleep -Milliseconds 500 }
+  $r = @(Get-Content (Join-Path $j.dir 'done.txt') -ErrorAction SilentlyContinue) -join ' '
+  Fact 'slow200' @{ search = $r; ms = $sw.ElapsedMilliseconds; busy = @(Get-Content $S2.log | Where-Object { $_ -match 'network is busy' } | Select-Object -Last 2) }
+  Expect 'slow200: a folder of 200 small files is listed and each one read while the engine answers after 300 ms' ($r -match 'search=ok listed=200 read=200')
+  Ctl $S2 'slow 0'
+  Stop-Job2 $j
+  End-Engine $S2 $e
+}
+
+# ---- a helper suspended with NO heartbeat: does WinFsp's own request timeout (80 s at the rows' deadline) complete a read
+# blocked on it? ------------------------------------------------------------------------------------------------------
 Section 'irpTimeout' {
   $IT = New-Place 'botIT' @($pool1.sid)
   Set-Content "$($IT.far)\seed.txt" 'seed-IT'

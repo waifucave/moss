@@ -191,6 +191,8 @@ pub const FILE_NOTIFY_CHANGE_SIZE: u32 = 0x8;
 pub const FILE_NOTIFY_CHANGE_LAST_WRITE: u32 = 0x10;
 pub const FILE_ACTION_MODIFIED: u32 = 3;
 pub const STATUS_CANT_WAIT: NTSTATUS = 0xC000_00D8u32 as i32;
+/// "The network is busy" (ERROR_NETWORK_BUSY): the other computer answers slowly and too many requests wait on it.
+pub const STATUS_NETWORK_BUSY: NTSTATUS = 0xC000_00BFu32 as i32;
 
 pub struct WinFsp {
     pub create: FnCreate,

@@ -1,17 +1,22 @@
 //! The mount link on Windows: NDJSON JSON-RPC 2.0 over the helper's own stdin and stdout, which the engine made when
 //! it spawned the helper (the prototype's form: possession of the two pipes is the proof; nothing listens, so nothing
 //! can be squatted). The first line on stdin is the token, then the engine's answers and notes. Every call is bounded
-//! by the helper's deadline: an answer that doesn't come in time is STATUS_IO_TIMEOUT for the caller, and the late
-//! answer is dropped.
+//! by the helper's deadline (the hello's `deadlineMs` plus 500 ms): an answer that doesn't come in time is
+//! STATUS_IO_TIMEOUT for the caller, and the late answer is dropped. A call past the engine's in-flight limit waits its
+//! turn (up to its deadline) rather than being refused; once the link closes, every call waiting fails at once.
 use super::ffi::*;
 use crate::json::{n, obj, s, Get, J};
 use std::collections::HashMap;
 use std::io::{BufRead, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 const LINE_MAX: usize = 8 * 1024 * 1024;
+
+/// What a call gets once the link has closed (or the engine ended the mount): at once, never the timeout status, so a
+/// closed link never reads as a slow one.
+pub const LINK_CLOSED: NTSTATUS = STATUS_UNEXPECTED_IO_ERROR;
 
 pub enum Note {
     /// The pool accounts this mount admits now, each read-only or read-write, under a generation the helper
@@ -29,13 +34,17 @@ pub struct Link {
     /// pipe itself, so an engine that stops reading costs each call its deadline, not a block for ever.
     w: Mutex<mpsc::Sender<Vec<u8>>>,
     /// Requests in flight now, and the most the engine takes at once (the hello's `inflight`; MOUNT_INFLIGHT, 32):
-    /// past it a request is refused at once, never queued on a thread that serves the file system.
-    inflight: AtomicU64,
+    /// past it a request waits for a slot (`freed`), up to its deadline; it is never refused for the limit alone. The
+    /// last slot is kept for the helper's own answers to the engine (`call_control`), so a lease is acknowledged at once
+    /// however many file requests wait on a slow other computer.
+    inflight: Mutex<u64>,
+    freed: Condvar,
     pub limit: AtomicU64,
     pending: Mutex<HashMap<u64, mpsc::Sender<Answer>>>,
     next: AtomicU64,
     closed: AtomicBool,
-    pub deadline: Duration,
+    /// How long one request may wait for its slot, and then for its answer (ms): the hello's `deadlineMs` + 500.
+    deadline_ms: AtomicU64,
     handler: Mutex<Option<Box<dyn Fn(Note) + Send + Sync>>>,
 }
 
@@ -94,13 +103,13 @@ pub fn read_token(input: &mut impl BufRead) -> Result<String, String> {
 impl Link {
     pub fn start(input: std::io::BufReader<std::io::Stdin>, deadline: Duration) -> Arc<Link> {
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
-        let link = Arc::new(Link { w: Mutex::new(tx), inflight: AtomicU64::new(0), limit: AtomicU64::new(32), pending: Mutex::new(HashMap::new()), next: AtomicU64::new(1), closed: AtomicBool::new(false), deadline, handler: Mutex::new(None) });
+        let link = Arc::new(Link { w: Mutex::new(tx), inflight: Mutex::new(0), freed: Condvar::new(), limit: AtomicU64::new(32), pending: Mutex::new(HashMap::new()), next: AtomicU64::new(1), closed: AtomicBool::new(false), deadline_ms: AtomicU64::new(deadline.as_millis() as u64), handler: Mutex::new(None) });
         let lw = link.clone();
         std::thread::Builder::new().name("mount-link-out".into()).spawn(move || {
             let mut out = std::io::stdout();
             for b in rx {
                 if out.write_all(&b).and_then(|_| out.flush()).is_err() {
-                    lw.closed.store(true, Ordering::SeqCst);
+                    lw.close();
                     break;
                 }
             }
@@ -108,6 +117,29 @@ impl Link {
         let l = link.clone();
         std::thread::Builder::new().name("mount-link".into()).spawn(move || l.read_loop(input)).expect("the link's reader");
         link
+    }
+
+    /// The deadline of every call from now on (the hello's `deadlineMs` + 500 ms).
+    pub fn set_deadline(&self, d: Duration) {
+        self.deadline_ms.store(d.as_millis().max(1) as u64, Ordering::SeqCst);
+    }
+
+    pub fn deadline(&self) -> Duration {
+        Duration::from_millis(self.deadline_ms.load(Ordering::SeqCst))
+    }
+
+    /// The link is closed (the engine's end, a broken pipe, or `mount.end`): every call waiting for its answer or its
+    /// slot fails at once (`LINK_CLOSED`), and every later one too.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        // Dropping the senders wakes every caller waiting for an answer.
+        self.pending.lock().unwrap().clear();
+        let _g = self.inflight.lock().unwrap();
+        self.freed.notify_all();
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 
     pub fn on_note(&self, h: impl Fn(Note) + Send + Sync + 'static) {
@@ -174,46 +206,88 @@ impl Link {
                 }
                 Some("mount.end") => {
                     let r = p.and_then(|p| p.get("reason")).and_then(|r| r.str()).unwrap_or("the engine ended the mount").to_string();
+                    // The mount is being taken down: nothing still waiting may hold a thread the teardown waits on.
+                    self.close();
                     self.note(Note::End(r));
                 }
                 _ => {}
             }
         };
-        self.closed.store(true, Ordering::SeqCst);
-        self.pending.lock().unwrap().clear();
+        self.close();
         self.note(Note::End(why));
     }
 
     /// One request and its answer within the deadline; STATUS_IO_TIMEOUT past it. Never retried.
     pub fn call(&self, method: &str, params: J) -> Answer {
-        if self.closed.load(Ordering::SeqCst) {
-            return Err(STATUS_UNEXPECTED_IO_ERROR);
+        self.call_by(method, params, None)
+    }
+
+    /// The helper's own word to the engine (`mount.callersApplied`): it may take the slot file requests leave free.
+    pub fn call_control(&self, method: &str, params: J) -> Answer {
+        self.call_in(method, params, None, 0)
+    }
+
+    /// As `call`, and never past `until` either (a kernel request's own budget: its later pieces stop in time).
+    /// The wait for a slot is bounded by the deadline (and `until`); once sent, the answer has the deadline again from
+    /// the send (the engine's own deadline counts from when it reads the request).
+    pub fn call_by(&self, method: &str, params: J, until: Option<Instant>) -> Answer {
+        self.call_in(method, params, until, 1)
+    }
+
+    fn call_in(&self, method: &str, params: J, until: Option<Instant>, kept: u64) -> Answer {
+        let d = self.deadline();
+        // A budget already spent: nothing is sent (the engine would act on a request no one waits for).
+        if until.is_some_and(|u| Instant::now() >= u) {
+            return Err(STATUS_IO_TIMEOUT);
         }
-        // At most `limit` in flight: past it, refused at once.
-        let n = self.inflight.fetch_add(1, Ordering::SeqCst);
-        if n >= self.limit.load(Ordering::SeqCst) {
-            self.inflight.fetch_sub(1, Ordering::SeqCst);
-            return Err(STATUS_INSUFFICIENT_RESOURCES);
-        }
-        struct Slot<'a>(&'a AtomicU64);
-        impl Drop for Slot<'_> {
-            fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::SeqCst);
+        let cap = |t: Instant| match until { Some(u) if u < t => u, _ => t };
+        let queued_by = cap(Instant::now() + d);
+        {
+            let mut n = self.inflight.lock().unwrap();
+            loop {
+                if self.closed.load(Ordering::SeqCst) {
+                    return Err(LINK_CLOSED);
+                }
+                if *n + kept < self.limit.load(Ordering::SeqCst).max(kept + 1) {
+                    *n += 1;
+                    break;
+                }
+                let now = Instant::now();
+                if now >= queued_by {
+                    return Err(STATUS_IO_TIMEOUT);
+                }
+                n = self.freed.wait_timeout(n, queued_by - now).unwrap().0;
             }
         }
-        let _slot = Slot(&self.inflight);
+        struct Slot<'a>(&'a Link);
+        impl Drop for Slot<'_> {
+            fn drop(&mut self) {
+                let mut n = self.0.inflight.lock().unwrap();
+                *n = n.saturating_sub(1);
+                // Every waiter looks again (a control call and file requests wait for different counts).
+                self.0.freed.notify_all();
+            }
+        }
+        let _slot = Slot(self);
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
         self.pending.lock().unwrap().insert(id, tx);
+        // Closed after the check above and before the insert: `close` has already cleared what it found.
+        if self.closed.load(Ordering::SeqCst) {
+            self.pending.lock().unwrap().remove(&id);
+            return Err(LINK_CLOSED);
+        }
         if self.w.lock().unwrap().send(line_of(id, method, params).into_bytes()).is_err() {
             self.pending.lock().unwrap().remove(&id);
-            return Err(STATUS_UNEXPECTED_IO_ERROR);
+            return Err(LINK_CLOSED);
         }
-        match rx.recv_timeout(self.deadline) {
+        let answer_by = cap(Instant::now() + d);
+        match rx.recv_timeout(answer_by.saturating_duration_since(Instant::now())) {
             Ok(a) => a,
-            Err(_) => {
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(LINK_CLOSED),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
                 self.pending.lock().unwrap().remove(&id);
-                Err(STATUS_IO_TIMEOUT)
+                Err(if self.closed.load(Ordering::SeqCst) { LINK_CLOSED } else { STATUS_IO_TIMEOUT })
             }
         }
     }

@@ -375,11 +375,59 @@ fn opener() -> String {
     }
 }
 
-fn call(method: &str, mut params: J, sid: &str) -> Result<J, NTSTATUS> {
+/// WinFsp's dispatcher threads (mod.rs starts this many). Opens, attributes, renames and deletes must be answered on
+/// the thread that took them (only reads, writes and listings may be answered later), so each one waiting on a slow
+/// other computer holds its thread until the engine answers.
+pub const DISPATCHER_THREADS: u32 = 64;
+/// How many of those may wait on the link at once: the rest stay free, so a local answer or refusal (an opener outside
+/// the leases, above all) is always immediate.
+const DISPATCH_WAITING_MAX: u64 = DISPATCHER_THREADS as u64 - 8;
+static DISPATCH_WAITING: AtomicU64 = AtomicU64::new(0);
+/// Refusals for that cap since the last log line (one line a second at most).
+static BUSY_REFUSED: AtomicU64 = AtomicU64::new(0);
+static BUSY_LOGGED_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// How long one kernel read or write may take in all (ms): the volume's IrpTimeout less a margin, set from the hello.
+/// Its later pieces aren't started past it, so the helper never answers a request the kernel may already have given
+/// up on (and whose buffer it may have released).
+pub static IO_BUDGET_MS: AtomicU64 = AtomicU64::new(50_000);
+
+fn call(method: &str, params: J, sid: &str) -> Result<J, NTSTATUS> {
+    call_by(method, params, sid, None)
+}
+
+fn call_by(method: &str, mut params: J, sid: &str, until: Option<std::time::Instant>) -> Result<J, NTSTATUS> {
     if let J::Object(m) = &mut params {
         m.insert("as".into(), s(sid));
     }
-    st().link.call(method, params)
+    if pending_of().is_none() {
+        return st().link.call_by(method, params, until);
+    }
+    // On a dispatcher thread: at most DISPATCH_WAITING_MAX of them wait on the link at once.
+    let n = DISPATCH_WAITING.fetch_add(1, Ordering::SeqCst);
+    struct Waiting;
+    impl Drop for Waiting {
+        fn drop(&mut self) {
+            DISPATCH_WAITING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    let _w = Waiting;
+    if n >= DISPATCH_WAITING_MAX {
+        busy_refused();
+        return Err(STATUS_NETWORK_BUSY);
+    }
+    st().link.call_by(method, params, until)
+}
+
+/// One refusal for the cap above: the caller sees "the network is busy" (STATUS_NETWORK_BUSY), and the log says why.
+fn busy_refused() {
+    let n = BUSY_REFUSED.fetch_add(1, Ordering::SeqCst) + 1;
+    let mut at = BUSY_LOGGED_AT.lock().unwrap();
+    if at.map(|t| t.elapsed() >= std::time::Duration::from_secs(1)).unwrap_or(true) {
+        *at = Some(std::time::Instant::now());
+        BUSY_REFUSED.store(0, Ordering::SeqCst);
+        eprintln!("moss-mount: the other computer is answering slowly and {DISPATCH_WAITING_MAX} requests are already waiting on it: {n} more refused as \"the network is busy\" (try again shortly)");
+    }
 }
 
 const EPOCH_100NS: u64 = 116_444_736_000_000_000;
@@ -603,14 +651,14 @@ fn answer(fs: usize, hint: u64, kind: u32, status: NTSTATUS, n: u32, fi: Option<
 }
 
 /// A read, carried to the engine. The lease is checked again first (it may have been dropped while this waited).
-fn do_read(path: &str, sid: &str, buf: *mut u8, offset: u64, len: u32) -> (NTSTATUS, u32) {
+fn do_read(path: &str, sid: &str, buf: *mut u8, offset: u64, len: u32, until: std::time::Instant) -> (NTSTATUS, u32) {
     if !live(sid) {
         return (STATUS_ACCESS_DENIED, 0);
     }
     let mut done = 0usize;
     while done < len as usize {
         let want = ((len as usize) - done).min(1 << 20);
-        let r = call("mount.read", obj(vec![("path", s(path)), ("offset", u(offset + done as u64)), ("length", u(want as u64))]), sid);
+        let r = call_by("mount.read", obj(vec![("path", s(path)), ("offset", u(offset + done as u64)), ("length", u(want as u64))]), sid, Some(until));
         let r = match r {
             Ok(r) => r,
             Err(e) if done == 0 => return (e, 0),
@@ -631,7 +679,7 @@ fn do_read(path: &str, sid: &str, buf: *mut u8, offset: u64, len: u32) -> (NTSTA
 }
 
 /// A write, carried to the engine; the lease checked again first.
-fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end: bool, constrained: bool) -> (NTSTATUS, u32, FileInfo) {
+fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end: bool, constrained: bool, until: std::time::Instant) -> (NTSTATUS, u32, FileInfo) {
     let mut fi = FileInfo::default();
     if !live(sid) {
         return (STATUS_ACCESS_DENIED, 0, fi);
@@ -657,7 +705,7 @@ fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end
     while done < len {
         let n = (len - done).min(1 << 20) as usize;
         let slice = unsafe { std::slice::from_raw_parts(buf.add(done as usize), n) };
-        match call("mount.write", obj(vec![("path", s(path)), ("offset", u(off + done)), ("data", s(&b64_encode(slice)))]), sid) {
+        match call_by("mount.write", obj(vec![("path", s(path)), ("offset", u(off + done)), ("data", s(&b64_encode(slice)))]), sid, Some(until)) {
             Ok(r) => last = r.get("attr").cloned().unwrap_or(J::Null),
             Err(e) => return (e, done as u32, fi),
         }
@@ -670,11 +718,16 @@ fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end
     (STATUS_SUCCESS, done as u32, fi)
 }
 
+/// When a kernel request taken now must have its answer (its later pieces aren't started past it).
+fn io_until() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_millis(IO_BUDGET_MS.load(Ordering::SeqCst))
+}
+
 // Reads and writes are answered LATER, from a thread of their own (the review's change 2): WinFsp's dispatcher threads
 // never wait on the other computer, so an opener outside the leases is refused at once however many of a bot's
-// requests are on their way. (Opens and listings stay on the dispatcher's threads; there are more of those than the
-// engine lets requests be in flight.)
+// requests are on their way. (Opens and listings stay on the dispatcher's threads, at most DISPATCH_WAITING_MAX of them waiting.)
 unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u64, len: u32, pbt: *mut u32) -> NTSTATUS {
+    let until = io_until();
     let c = ctx(fc);
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
@@ -682,7 +735,7 @@ unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u6
     if let Some((hint, kind)) = pending_of() {
         let (fsu, bufu) = (fs as usize, buf as usize);
         if !inject::no_thread(&path) && std::thread::Builder::new().name("mount-read".into()).spawn(move || {
-            let (status, n) = do_read(&path, &sid, bufu as *mut u8, offset, len);
+            let (status, n) = do_read(&path, &sid, bufu as *mut u8, offset, len, until);
             answer(fsu, hint, kind, status, n, None);
         }).is_ok() {
             return STATUS_PENDING;
@@ -690,12 +743,13 @@ unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u6
         // No thread to answer it later: refused, never served on the dispatcher's own thread.
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-    let (status, n) = do_read(&path, &sid, buf as *mut u8, offset, len);
+    let (status, n) = do_read(&path, &sid, buf as *mut u8, offset, len, until);
     *pbt = n;
     status
 }
 
 unsafe extern "C" fn write(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u64, len: u32, to_end: u8, constrained: u8, pbt: *mut u32, fi: *mut FileInfo) -> NTSTATUS {
+    let until = io_until();
     let c = ctx(fc);
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
@@ -704,14 +758,14 @@ unsafe extern "C" fn write(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u
         let (fsu, bufu) = (fs as usize, buf as usize);
         let (te, co) = (to_end != 0, constrained != 0);
         if !inject::no_thread(&path) && std::thread::Builder::new().name("mount-write".into()).spawn(move || {
-            let (status, n, info) = do_write(&path, &sid, bufu as *const u8, offset, len, te, co);
+            let (status, n, info) = do_write(&path, &sid, bufu as *const u8, offset, len, te, co, until);
             answer(fsu, hint, kind, status, n, Some(&info));
         }).is_ok() {
             return STATUS_PENDING;
         }
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-    let (status, n, info) = do_write(&c.path.lock().unwrap().clone(), &c.sid, buf as *const u8, offset, len, to_end != 0, constrained != 0);
+    let (status, n, info) = do_write(&c.path.lock().unwrap().clone(), &c.sid, buf as *const u8, offset, len, to_end != 0, constrained != 0, until);
     *pbt = n;
     if !fi.is_null() {
         *fi = info;

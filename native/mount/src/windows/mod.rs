@@ -27,7 +27,16 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{mpsc, RwLock};
 use std::time::Duration;
 
+/// The deadline until the hello names one (and when it names none).
 const HELPER_MS: u64 = 2000;
+/// Added to the hello's `deadlineMs`: the engine answers within its deadline, and its answer still has the way back.
+const DEADLINE_SLACK_MS: u64 = 500;
+
+/// The volume's IrpTimeout for a deadline (ms): long enough for a read or write of several pieces, each up to the
+/// deadline, within WinFsp's range (1 to 10 minutes).
+fn irp_timeout_ms(deadline_ms: u64) -> u64 {
+    deadline_ms.saturating_mul(10).saturating_add(60_000).clamp(60_000, 600_000)
+}
 
 struct Args {
     mount: String,
@@ -192,13 +201,13 @@ fn set_junction(h: &H, target: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn volume_params() -> VolumeParams {
+fn volume_params(irp_timeout_ms: u64) -> VolumeParams {
     let mut p = VolumeParams::new();
     p.u16(VP_SECTOR_SIZE, 4096);
     p.u16(VP_SECTORS_PER_AU, 1);
     p.u16(VP_MAX_COMPONENT, 255);
     p.u32(VP_SERIAL, 0x4d4f5353);
-    p.u32(VP_IRP_TIMEOUT, 60_000);
+    p.u32(VP_IRP_TIMEOUT, irp_timeout_ms as u32);
     p.u32(VP_IRP_CAPACITY, 1000);
     // No caching in the kernel: every open, attribute and descriptor comes from the helper (revocation must reach each).
     p.u32(VP_FILE_INFO_TIMEOUT, 0);
@@ -223,7 +232,7 @@ fn probe_create() -> i32 {
     };
     let iface = fs::interface();
     for (dev, prefix) in [("WinFsp.Disk", ""), ("WinFsp.Net", "\\wmprobe\\share")] {
-        let mut p = volume_params();
+        let mut p = volume_params(irp_timeout_ms(HELPER_MS));
         p.wstr(VP_PREFIX, 192, prefix);
         let mut fsp: *mut FileSystem = std::ptr::null_mut();
         let st = unsafe { (wf.create)(wide(dev).as_mut_ptr(), &p, &iface, &mut fsp) };
@@ -431,6 +440,17 @@ fn run() -> Result<i32, String> {
     drop(token);
     let _ = hello.get("mountId").and_then(|m| m.str());
     let hello = hello.clone();
+    // Every call's deadline from now on: the engine's own (the hello's `deadlineMs`), and the way back.
+    if let Some(ms) = hello.get("deadlineMs").and_then(|m| m.num()) {
+        if ms >= 1.0 {
+            l.set_deadline(Duration::from_millis(ms as u64 + DEADLINE_SLACK_MS));
+        }
+    }
+    let irp_ms = irp_timeout_ms(l.deadline().as_millis() as u64);
+    // A kernel read or write stops starting pieces in time to be answered before the kernel's own limit.
+    // (Every wait of its pieces ends by then too: a piece cut short is the timeout status, its late answer dropped.)
+    fs::IO_BUDGET_MS.store(irp_ms - irp_ms / 10, std::sync::atomic::Ordering::SeqCst);
+    eprintln!("moss-mount: deadline {} ms a request, the kernel's limit {} ms a request", l.deadline().as_millis(), irp_ms);
 
     // The point's place, by handle.
     let me = me()?;
@@ -441,7 +461,7 @@ fn run() -> Result<i32, String> {
     let wf = load()?;
     eprintln!("moss-mount: hardened: {}", harden());
     let iface = Box::leak(Box::new(fs::interface()));
-    let params = volume_params();
+    let params = volume_params(irp_ms);
     let mut fsp: *mut FileSystem = std::ptr::null_mut();
     let st = unsafe { (wf.create)(wide("WinFsp.Disk").as_mut_ptr(), &params, iface, &mut fsp) };
     if st < 0 {
@@ -476,8 +496,9 @@ fn run() -> Result<i32, String> {
     if back != target {
         return Err(format!("the junction reads back {back}, not {target}"));
     }
-    // More dispatcher threads than the engine lets requests be in flight (32): an opener to refuse always finds one.
-    let st = unsafe { (wfr.start_dispatcher)(fsp, 48) };
+    // More dispatcher threads than may wait on the link at once (fs::DISPATCHER_THREADS less 8): an opener to refuse,
+    // or anything answered here, always finds one.
+    let st = unsafe { (wfr.start_dispatcher)(fsp, fs::DISPATCHER_THREADS) };
     if st < 0 {
         return Err(format!("starting the dispatcher: NTSTATUS 0x{:08x}", st as u32));
     }
@@ -522,7 +543,7 @@ fn run() -> Result<i32, String> {
                     drop(g);
                     let l3 = l2.clone();
                     std::thread::spawn(move || {
-                        let _ = l3.call("mount.callersApplied", obj(vec![("generation", n(generation as f64))]));
+                        let _ = l3.call_control("mount.callersApplied", obj(vec![("generation", n(generation as f64))]));
                     });
                 }
                 Err(e) => eprintln!("moss-mount: the leases weren't applied: {e}"),

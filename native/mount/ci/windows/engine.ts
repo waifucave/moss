@@ -8,8 +8,11 @@
 //   heartbeat <everyMs> <timeoutMs>                                                            → ping the helper; end it when a ping goes unanswered
 //   deny <path> | allow <path>                                                                 → the holder refuses / serves that file's reads (a read rule)
 //   invalidate all | invalidate <path> ...                                                     → mount.invalidate
-// `--watched-max <ms>`: the hello's `cache.watchedMaxMs` (a row's short backstop).
 //   end <reason>                                                                               → mount.end
+//   close                                                                                      → close the link (the helper's stdin)
+// `--watched-max <ms>`: the hello's `cache.watchedMaxMs` (a row's short backstop).
+// `--deadline-ms <ms>`: the hello's `deadlineMs` (1500 when not given: the rows written for that deadline keep it, whatever
+// the contract's own value; the slow-link rows give theirs).
 // Every request is logged as a JSON line {t, method, path, as} (and the helper's stderr as {helper}); the log is what
 // the rows read their evidence from.
 //   bun native/mount/ci/windows/engine.ts --helper <exe> --mount <scratch\home\Computer> --root <folder> --control <file> --log <file>
@@ -86,6 +89,7 @@ const denied = new Set<string>();
 const deniedWrites = new Set<string>();
 const hidden = new Set<string>();
 const watchedMax = process.argv.indexOf("--watched-max") >= 0 ? Number(process.argv[process.argv.indexOf("--watched-max") + 1]) : null;
+const deadlineMs = process.argv.indexOf("--deadline-ms") >= 0 ? Number(process.argv[process.argv.indexOf("--deadline-ms") + 1]) : 1500;
 let slowMs = 0;
 // The heartbeat (the review's change 2): a ping every `every` ms; one unanswered after `timeout` ms ends the helper, the
 // only thing that frees callers blocked on it.
@@ -152,6 +156,7 @@ const heartbeat = (every: number, timeout: number) => {
             r.entries = r.entries.filter((e) => !hidden.has(e.name));
           }
           if (msg.method === "mount.hello" && watchedMax !== null) (result as { cache: { watchedMaxMs: number } }).cache.watchedMaxMs = watchedMax;
+          if (msg.method === "mount.hello") { (result as { deadlineMs: number }).deadlineMs = deadlineMs; note({ event: "deadline", ms: deadlineMs }); }
           reply = { jsonrpc: "2.0", id: msg.id, result };
         } catch (e) {
           const r = e instanceof MountRefusal ? e : new MountRefusal("EIO", "failed");
@@ -190,6 +195,7 @@ setInterval(() => {
     else if (verb === "slow") { slowMs = Number(rest[0] ?? 0); note({ event: "slow", ms: slowMs }); }
     else if (verb === "heartbeat") { heartbeat(Number(rest[0] ?? 500), Number(rest[1] ?? 3000)); note({ event: "heartbeat", every: Number(rest[0]), timeout: Number(rest[1]) }); }
     else if (verb === "end") { send({ jsonrpc: "2.0", method: "mount.end", params: { reason: rest.join(" ") } }); }
+    else if (verb === "close") { note({ event: "close" }); try { child.stdin.end(); } catch { /* gone */ } }
   }
   done = lines.length;
 }, 20);
