@@ -4465,22 +4465,36 @@ async function computersRun(): Promise<void> {
       await bothAt("automatic");
       const point = livePoint();
       if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
-      const w = await callOn("Write", { file_path: "home/Beta/project/tools.md", content: "alpha one\n" });
-      const e = await callOn("Edit", { file_path: "home/Beta/project/tools.md", old_string: "alpha one", new_string: "alpha two" });
-      const rd = await callOn("Read", { file_path: join(point!, "project", "tools.md") });
-      const g = await callOn("Glob", { pattern: "*.md", path: "home/Beta/project" });
-      const gr = await callOn("Grep", { pattern: "alpha two", path: "home/Beta/project" });
+      /** One call and everything the model was given for it: the result whole and any hook's line beside it. */
+      const tool = async (name: string, input: Record<string, unknown>) => {
+        const from = fake!.requests.length;
+        const r = await callOn(name, input);
+        const all = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).map((t) => t.text), q.afterResults]).filter((t): t is string => t !== undefined && t !== "").join("\n");
+        return { r, all, err: r === undefined || r.isError, show: `${r === undefined ? "no result" : r.isError ? "error" : "ok"}: ${JSON.stringify(all.slice(0, 240))}` };
+      };
+      const live = (rel: string) => join(point!, rel);
+      const w = await tool("Write", { file_path: "home/Beta/project/tools.md", content: "alpha one\n" });
+      const e = await tool("Edit", { file_path: "home/Beta/project/tools.md", old_string: "alpha one", new_string: "alpha two" });
+      const rd = await tool("Read", { file_path: "home/Beta/project/tools.md" });
+      const rdLive = await tool("Read", { file_path: live("project/tools.md") });
+      const g = await tool("Glob", { pattern: "*.md", path: "home/Beta/project" });
+      const gLive = await tool("Glob", { pattern: "*.md", path: live("project") });
+      const gr = await tool("Grep", { pattern: "alpha two", path: "home/Beta/project" });
+      const grLive = await tool("Grep", { pattern: "alpha two", path: live("project") });
       const disk = existsSync(onBeta("tools.md")) ? readFileSync(onBeta("tools.md"), "utf8") : "absent";
       const bad = [
-        w?.isError !== false ? `Write: ${w?.text.slice(0, 200) ?? "no result"}` : undefined,
-        e?.isError !== false ? `Edit: ${e?.text.slice(0, 200) ?? "no result"}` : undefined,
+        w.err ? `Write: ${w.show}` : undefined,
+        e.err ? `Edit: ${e.show}` : undefined,
         disk !== "alpha two\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
-        rd === undefined || rd.isError || !rd.text.includes("alpha two") ? `Read of the live folder's own path: ${rd?.text.slice(0, 200) ?? "no result"}` : undefined,
-        g === undefined || g.isError || !g.text.includes("tools.md") || !g.text.includes("notes.md") ? `Glob: ${g?.text.slice(0, 200) ?? "no result"}` : undefined,
-        gr === undefined || gr.isError || !gr.text.includes("tools.md") ? `Grep: ${gr?.text.slice(0, 200) ?? "no result"}` : undefined,
+        rd.err || !rd.all.includes("alpha two") ? `Read of home/Beta/…: ${rd.show}` : undefined,
+        rdLive.err || !rdLive.all.includes("alpha two") ? `Read of the live folder's own path: ${rdLive.show}` : undefined,
+        g.err || !g.all.includes("tools.md") || !g.all.includes("notes.md") ? `Glob on home/Beta/…: ${g.show}` : undefined,
+        gLive.err || !gLive.all.includes("tools.md") || !gLive.all.includes("notes.md") ? `Glob on the live folder's own path: ${gLive.show}` : undefined,
+        gr.err || !gr.all.includes("tools.md") ? `Grep on home/Beta/…: ${gr.show}` : undefined,
+        grLive.err || !grLive.all.includes("tools.md") ? `Grep on the live folder's own path: ${grLive.show}` : undefined,
       ].filter((x): x is string => x !== undefined);
       if (bad.length > 0) fail(bad.join("; "));
-      return "Write and Edit on home/Beta/… landed on Beta's disk; Read of the live folder's own path, Glob and Grep on home/Beta/… answered with Beta's files (each through the tree)";
+      return "Write and Edit on home/Beta/… landed on Beta's disk; Read, Glob and Grep on home/Beta/… and on the live folder's own path answered with Beta's files (each through the tree)";
     });
     await mstep(MOUNT_PORTS_STEP, async () => {
       await bothAt("automatic");
@@ -4492,7 +4506,11 @@ async function computersRun(): Promise<void> {
       const probe = `for i in $(seq 1 60); do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null && echo SERVED && break; sleep 0.25; done`;
       const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
       if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the command didn't read through home/Beta (${r?.text.slice(-600) ?? "no result"})`);
-      if (!r!.text.includes("SERVED")) fail(`the server the session started wasn't reachable from the command with the live folder (${r!.text.slice(-600)})`);
+      if (!r!.text.includes("SERVED")) {
+        // Which one it is: the server gone (its background command stopped), or there and not reachable from here.
+        const control = await callOn("Bash", { command: `${probe}; pgrep -f 'http.server ${port}' > /dev/null && echo SERVER-RUNNING || echo SERVER-GONE`, description: "reach the server again" });
+        fail(`the server the session started wasn't reachable from the command with the live folder (${r!.text.slice(-400)}); a command after it: ${JSON.stringify(control?.text.slice(-300) ?? "no result")}`);
+      }
       if (r!.text.includes("ran in a network of its own")) fail("the bot was told its command had a network of its own");
       return `one command started a server on 127.0.0.1:${port} in the background; a later command read Beta's note through home/Beta and reached that server`;
     });
@@ -4881,9 +4899,13 @@ async function computersRun(): Promise<void> {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
       });
+      const from = fake!.requests.length;
       const off = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder" });
-      if (off === undefined || !off.text.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(-500) ?? "no result"})`);
-      const said = off!.text.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
+      // Everything the model was given after the call: the result whole (its first 2000 characters are all `toolResult` keeps; a
+      // long sandbox note can push a hook's line past them) and the hook's context beside it.
+      const heard = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).flatMap((t) => [t.text, t.tail]), q.afterResults]).filter((t): t is string => t !== undefined).join("\n");
+      if (off === undefined || !heard.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(0, 300) ?? "no result"} … ${heard.slice(-600)})`);
+      const said = heard.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
       const mountedOff = hostLiveMounts();
       if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
       betaProc = await startBeta();
