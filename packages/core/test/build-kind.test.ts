@@ -165,6 +165,18 @@ test("a test-marked build starts only with a throwaway keychain file and a HOME 
   expect(testBuildStartRefusal({}, [], o)).toContain("test-marked build");
 });
 
+test("a test-marked build on Windows: the account's profile by any case, in HOME, USERPROFILE or under MOSS_HOME, is refused", async () => {
+  const { testBuildStartRefusal } = await import("../src/startup-guard");
+  const o = { platform: "win32" as const, account: () => "C:\\Users\\someone", real: (p: string) => p.replace(/[\\/]+$/, "") };
+  const ok = { MOSS_TEST_KEYCHAIN: "D:\\a\\_temp\\t.keychain-db", HOME: "D:\\a\\_temp\\home", USERPROFILE: "D:\\a\\_temp\\home", MOSS_HOME: "D:\\a\\_temp\\home\\.moss" };
+  expect(testBuildStartRefusal(ok, [], o)).toBeUndefined();
+  expect(testBuildStartRefusal({ ...ok, HOME: "c:\\users\\SOMEONE" }, [], o)).toContain("HOME is this account's home");
+  expect(testBuildStartRefusal({ ...ok, USERPROFILE: "C:\\Users\\Someone\\" }, [], o)).toContain("USERPROFILE is this account's home");
+  expect(testBuildStartRefusal({ ...ok, MOSS_HOME: "C:\\USERS\\someone\\.moss" }, [], o)).toContain("MOSS_HOME is inside");
+  expect(testBuildStartRefusal({ ...ok, MOSS_HOME: "C:\\Users\\someone-other\\.moss" }, [], o)).toBeUndefined();
+  expect(testBuildStartRefusal(ok, [], { ...o, account: () => undefined })).toContain("could not be read");
+});
+
 darwinTest("a test-marked build's HOME check follows links: a link to this account's home is its home", async () => {
   const { testBuildStartRefusal, accountHome } = await import("../src/startup-guard");
   const { mkdtempSync, rmSync, symlinkSync } = await import("node:fs");
