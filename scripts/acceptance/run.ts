@@ -4683,9 +4683,57 @@ async function computersRun(): Promise<void> {
       }
       return `with Beta waiting ${process.platform === "win32" ? "500 ms" : "2 s and then 5 s"} before each answer, Write and Edit landed on Beta's disk, Read of the live folder's own path and a command through home/Beta gave Beta's files; Alpha's engine answered computer.setLevel throughout (${passes.join("; ")})`;
     });
+    /** The large-file row's cases on Windows: a bot's command copies a file of Beta's out of the live folder and one of
+     *  its own into it (`cp` in its shell), the card for the write on Beta answered yes, every byte compared on each side.
+     *  The slow cases rest on the Windows mount's long wait for each request (MOUNT_DEADLINE.windowsEngineMs). */
+    const windowsBigFiles = async (): Promise<string> => {
+      const own = ownFolder();
+      if (own === undefined) fail("the bot's own folder on Alpha isn't known");
+      const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+      const MIB = 1024 * 1024;
+      const seen: string[] = [];
+      for (const [ms, mib] of [[0, 10], [0, 100], [100, 10], [2000, 10]] as const) {
+        const down = `big-${ms}-${mib}-from-beta.bin`, up = `big-${ms}-${mib}-from-alpha.bin`;
+        const fromBeta = randomBytes(mib * MIB), fromAlpha = randomBytes(mib * MIB);
+        writeFileSync(onBeta(down), fromBeta);
+        writeFileSync(join(own!, up), fromAlpha);
+        await bothAt(DEFAULT_LEVEL);
+        await mossInFront();
+        const a = carded("approve");
+        if (ms > 0) writeFileSync(betaSlowFile, String(ms));
+        const alphaFrom = readLog(alpha.log).length;
+        const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
+        const t0 = Date.now();
+        let r: Seen | undefined;
+        try {
+          r = await callOn("Bash", { command: `true && cp home/Beta/project/${down} ./${down} && cp ./${up} home/Beta/project/${up} && echo copied-${mib}`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+        } finally {
+          rmSync(betaSlowFile, { force: true });
+          await bothAt("automatic");
+        }
+        const took = Date.now() - t0;
+        console.error(`acceptance: the large-file row (Windows): ${mib} MiB at ${ms} ms a call, both ways in ${(took / 1000).toFixed(1)} s`);
+        const gotDown = existsSync(join(own!, down)) ? readFileSync(join(own!, down)) : undefined;
+        const gotUp = existsSync(onBeta(up)) ? readFileSync(onBeta(up)) : undefined;
+        const bad = [
+          r === undefined || r.isError ? `the command: ${r === undefined ? "no result" : `an error: ${r.text.slice(-400)}`}` : undefined,
+          gotDown === undefined || gotDown.length !== fromBeta.length || sha(gotDown) !== sha(fromBeta) ? `the read: ${gotDown?.length ?? "no"} bytes in the bot's folder, not Beta's ${fromBeta.length} as they are` : undefined,
+          gotUp === undefined || gotUp.length !== fromAlpha.length || sha(gotUp) !== sha(fromAlpha) ? `the write: ${gotUp?.length ?? "no"} bytes on Beta's disk, not the ${fromAlpha.length} written` : undefined,
+        ].filter((x): x is string => x !== undefined);
+        for (const f of [onBeta(down), onBeta(up), join(own!, down), join(own!, up)]) rmSync(f, { force: true });
+        if (bad.length > 0) {
+          const traced = (log: string, from: number) => readLog(log).slice(from).split("\n").filter((l) => /mount trace:|moss-mount|ETIMEDOUT|stuck/i.test(l)).slice(-150);
+          console.error(`acceptance: the large-file row (Windows) at ${ms} ms a call, ${mib} MiB:\n--- Alpha's engine:\n${traced(alpha.log, alphaFrom).join("\n")}\n--- Beta's engine:\n${beta === undefined ? "" : traced(beta.log, betaFrom).join("\n")}`);
+          fail(`${mib} MiB at ${ms} ms a call, after ${took} ms: ${bad.join("; ")}`);
+        }
+        seen.push(`${mib} MiB at ${ms} ms a call: read and write whole in ${(took / 1000).toFixed(1)} s`);
+      }
+      return `a bot's command copied a file of Beta's out of home/Beta and one of its own into it, the bytes equal on both sides: ${seen.join("; ")}`;
+    };
     await mstep(MOUNT_BIG_STEP, async () => {
       await bothAt("automatic");
       await toOwnFolder();
+      if (process.platform === "win32") return await windowsBigFiles();
       if (livePoint() === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
       const mac = process.platform === "darwin";
       // A Mac: how the kernel mounted it (rsize, wsize, readahead), printed once for the speed question.
