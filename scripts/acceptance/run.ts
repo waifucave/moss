@@ -4433,8 +4433,20 @@ async function computersRun(): Promise<void> {
       return { r, cards: a.beta().length };
     };
     const onBeta = (name: string) => join(betaUser, "project", name);
+    /** The bot's own folder on Alpha: the scratch entry the row before pairing wrote its file in. */
+    const ownFolder = (): string | undefined => scratchEntries().find((e) => existsSync(join(e, "own-file.txt")));
+    /** The bot's shell back in its own folder on Alpha, where `home/<Computer>` is, as a bot's shell starts: the rows before
+     *  these leave it on Beta or in Alpha's home. Out of the tree by the rows' own way (`cd home/Alpha`), then a plain `cd`. */
+    const toOwnFolder = async (): Promise<void> => {
+      const own = ownFolder();
+      if (own === undefined) fail("the bot's own folder on Alpha isn't known (the row before pairing wrote no file)");
+      await callOn("Bash", { command: "cd home/Alpha && cd . && true", description: "back to this computer" });
+      const r = await callOn("Bash", { command: `cd '${own}' && pwd`, description: "to my own folder" });
+      if (r === undefined || r.isError || !r.text.includes(realpathSync.native(own!))) fail(`the shell didn't come back to its own folder on Alpha (${r?.text.slice(0, 300) ?? "no result"})`);
+    };
     await mstep(MOUNT_FILES_STEP, async () => {
       await bothAt("automatic");
+      await toOwnFolder();
       // Not a leading `cd` and not a plain cp or mv: the router leaves it to this computer's shell, so the paths are the live folder's.
       const listed = await callOn("Bash", { command: "ls home/Beta/project && cat home/Beta/project/notes.md", description: "list and read Beta's folder" });
       if (listed === undefined || listed.isError || !listed.text.includes("notes.md") || !listed.text.includes(BETA_NOTE)) fail(`the command didn't list and read Beta's folder through home/Beta (${listed?.text.slice(0, 600) ?? "no result"})`);
@@ -4472,9 +4484,10 @@ async function computersRun(): Promise<void> {
     });
     await mstep(MOUNT_PORTS_STEP, async () => {
       await bothAt("automatic");
+      await toOwnFolder();
       const port = await freePort();
       // A server started by one command, in the background (it keeps running after its call returns).
-      const bg = await callOn("Bash", { command: `timeout 300 python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
+      const bg = await callOn("Bash", { command: `timeout 90 python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
       if (bg === undefined || bg.isError) fail(`the background server didn't start (${bg?.text.slice(0, 300) ?? "no result"})`);
       const probe = `for i in $(seq 1 60); do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null && echo SERVED && break; sleep 0.25; done`;
       const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
@@ -4485,14 +4498,12 @@ async function computersRun(): Promise<void> {
     });
     await mstep(MOUNT_CD_STEP, async () => {
       await bothAt("automatic");
+      await toOwnFolder();
       const r = await callOn("Bash", { command: "cd home/Beta/project && pwd && ls", description: "run a command on Beta" });
       const real = realpathSync.native(join(betaUser, "project"));
       if (r === undefined || r.isError || !r.text.startsWith("now on Beta: home/Beta/project") || !r.text.includes(real) || !r.text.includes("notes.md")) fail(`the command didn't run on Beta through the tree (${r?.text.slice(0, 600) ?? "no result"})`);
       // Back to the bot's own folder on Alpha, for the rows after this one.
-      const point = livePoint();
-      const own = point === undefined ? undefined : join(point, "..", "..");
-      const back = own === undefined ? undefined : await callOn("Bash", { command: `cd '${own}' && pwd`, description: "back to my folder" });
-      if (back === undefined || back.isError) fail(`the shell didn't come back to its own folder on Alpha (${back?.text.slice(0, 300) ?? "no point"})`);
+      await toOwnFolder();
       return `\`cd home/Beta/project && pwd\` ran on Beta through the tree: "${r!.text.split("\n")[0]}", Beta's real folder ${real} in its output (not the live folder on Alpha); the shell back on Alpha after a cd to its own folder`;
     });
     await step(COMPUTERS_ROUTE_STEP, async () => {
@@ -4676,6 +4687,7 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_RESTART_STEP, async () => {
       // The reinstall row above stopped Alpha's engine and started it again on the same home (one an engine already ran in).
       await bothAt("automatic");
+      await toOwnFolder();
       const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
       if (r === undefined || r.isError || !r.text.includes(BETA_NOTE) || /^(now|back) on /.test(r.text)) fail(`not read through home/Beta after the restart (${r?.text.slice(0, 400) ?? "no result"})`);
       const w = await throughMount("true && echo after-restart > home/Beta/project/mnt-restart.txt", "write Beta's folder again");
@@ -4860,6 +4872,7 @@ async function computersRun(): Promise<void> {
     });
     await mstep(MOUNT_LIFE_STEP, async () => {
       await bothAt("automatic");
+      await toOwnFolder();
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
       betaProc.kill("SIGTERM");
