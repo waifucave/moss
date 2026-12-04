@@ -223,6 +223,20 @@ export function unavailableLine(computer: string, why: string): string {
   return `The live folder for ${computer} could not be made here (${why}); \`cd home/${computer}/…\` to run a command there, and the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths) still work.`;
 }
 
+/** How soon after a command a live folder that ended by itself is still told as that command's (the kernel writes a
+ *  file's last data back as it is closed, and a little after). */
+const ENDED_JUST_AFTER_MS = 15_000;
+
+/** The line a bot is told after a command during which a live folder ended by itself. */
+export function endedDuringLine(computer: string): string {
+  return `The live folder for ${computer} ended during this command: files written through it may be incomplete; check them.`;
+}
+
+/** The line a bot is told at its next command when a live folder ended by itself just after its last one. */
+export function endedAfterLine(computer: string): string {
+  return `The live folder for ${computer} ended just after your last command: files that command wrote through it may be incomplete; check them.`;
+}
+
 /** The line a bot is told once when a computer whose live folder it had went offline. */
 export function offlineLine(computer: string): string {
   return `${computer} is offline, so home/${computer} is an empty folder here until ${computer} is back; its files come back on their own then.`;
@@ -258,6 +272,10 @@ export class MountManager implements SessionMounts {
   readonly #pending = new Map<string, string[]>();
   /** The last "none here" reason logged (once per change). */
   #saidNone: string | undefined;
+  /** Sessions with a command running here (from `before` to the `notes` after it). */
+  readonly #inCommand = new Set<string>();
+  /** When each session's last command here ended (its `notes`). */
+  readonly #commandEnded = new Map<string, number>();
 
   constructor(o: MountManagerOptions) {
     this.#o = o;
@@ -309,6 +327,8 @@ export class MountManager implements SessionMounts {
     this.#sessionPlace.delete(session);
     for (const t of [...this.#told]) if (t.startsWith(`${session}\0`)) this.#told.delete(t);
     this.#pending.delete(session);
+    this.#inCommand.delete(session);
+    this.#commandEnded.delete(session);
     if (key === undefined) return;
     const place = this.#places.get(key);
     if (place === undefined) return;
@@ -392,6 +412,7 @@ export class MountManager implements SessionMounts {
   }
 
   async before(session: string, scratch: string): Promise<void> {
+    this.#inCommand.add(session);
     try {
       this.attach(session, scratch);
       await this.prepare(session);
@@ -467,6 +488,7 @@ export class MountManager implements SessionMounts {
   notes(session: string): string[] {
     const place = this.#placeOf(session);
     if (place === undefined) return [];
+    if (this.#inCommand.delete(session)) this.#commandEnded.set(session, Date.now());
     const out: string[] = [...(this.#pending.get(session) ?? [])];
     this.#pending.delete(session);
     for (const [computer, e] of place.computers) {
@@ -621,6 +643,12 @@ export class MountManager implements SessionMounts {
       entry.handle = undefined;
       entry.state = { kind: "unavailable", why: `the live folder ended: ${why}` };
       this.#o.log?.(`mount: ${computer} at ${point} ended by itself: ${why}`);
+      // A command that wrote through it may have lost what the kernel still held: never a success with no word.
+      const now = Date.now();
+      for (const s of place.sessions) {
+        if (this.#inCommand.has(s)) this.tell(s, endedDuringLine(computer));
+        else if (now - (this.#commandEnded.get(s) ?? -Infinity) <= ENDED_JUST_AFTER_MS) this.tell(s, endedAfterLine(computer));
+      }
     });
   }
 

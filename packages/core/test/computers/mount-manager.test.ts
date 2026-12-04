@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { MountInvalidators } from "../../src/mount/invalidators";
 import { LiveMounts } from "../../src/fence/live-mounts";
-import { MountManager, offlineLine, unsafeSegment, type MountHandle, type MountManagerOptions, type MountSupport, type OtherComputer, type PointFs } from "../../src/mount/manager";
+import { MountManager, endedAfterLine, endedDuringLine, offlineLine, unsafeSegment, type MountHandle, type MountManagerOptions, type MountSupport, type OtherComputer, type PointFs } from "../../src/mount/manager";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -482,6 +482,39 @@ describe("the mount manager: a session-scoped mount's life", () => {
     others[0]!.online = true; await m.computersChanged();
     await m.prepare("s1");
     expect(n).toBe(2);
+  });
+
+  test("a mount that ends by itself during a command: that command's note says files written through it may be incomplete", async () => {
+    const scratch = scratchDir();
+    const hs: FakeHandle[] = [];
+    const { m } = make({ support: { scope: "session" }, starter: { start: async () => { const h = new FakeHandle(); hs.push(h); return h; } } });
+    await m.before("s1", scratch);
+    hs[0]!.die("the helper's link closed");
+    await Bun.sleep(1);
+    const notes = m.notes("s1");
+    expect(notes).toContain(endedDuringLine("Studio"));
+    expect(endedDuringLine("Studio")).toBe("The live folder for Studio ended during this command: files written through it may be incomplete; check them.");
+  });
+
+  test("a mount that ends by itself just after a command: the next command's note says so; long after one, no such line", async () => {
+    const scratch = scratchDir();
+    const hs: FakeHandle[] = [];
+    const { m } = make({ support: { scope: "session" }, starter: { start: async () => { const h = new FakeHandle(); hs.push(h); return h; } } });
+    await m.before("s1", scratch);
+    expect(m.notes("s1")).toEqual([]);
+    hs[0]!.die("the helper's link closed");
+    await Bun.sleep(1);
+    await m.before("s1", scratch);
+    expect(m.notes("s1")).toContain(endedAfterLine("Studio"));
+
+    const scratch2 = scratchDir();
+    const hs2: FakeHandle[] = [];
+    const b = make({ support: { scope: "session" }, starter: { start: async () => { const h = new FakeHandle(); hs2.push(h); return h; } } });
+    b.m.attach("s2", scratch2);
+    await b.m.prepare("s2");
+    hs2[0]!.die("the helper's link closed");
+    await Bun.sleep(1);
+    expect(b.m.notes("s2").some((l) => l.includes("may be incomplete"))).toBe(false);
   });
 
   test("a computer that goes offline while its live folder is had: the bot is told once, in a plain line; back online, it is made again", async () => {
