@@ -32,6 +32,7 @@ import { HandshakeDirectory } from "./handshake-directory";
 import { PairingService, type PairingRendezvous } from "./pairing";
 import { mountRenameRequests, shareDeviceUpdates, shareProgramKeys } from "./relay";
 import { allowListsOf, followRegistry, SidecarWire, type SidecarWireOptions } from "./sidecar-wire";
+import { boundLinkPort, linkPortLine, readLinkPort, writeLinkPort } from "./link-port";
 import { MossLinkTransport, type LinkTransportOptions, type PeerDirectory } from "./transport";
 import type { DialTarget, WireEndpoint } from "./wire";
 
@@ -52,6 +53,7 @@ export interface DeviceLinksOptions {
   /** The sidecar's options. `n0Lookup` defaults to "no account" (item 81) and then follows the account's sign-in;
    *  set, it stays as set (tests set it false so nothing leaves the machine). */
   sidecar?: Omit<SidecarWireOptions, "key" | "n0Lookup" | "allow"> & { n0Lookup?: boolean };
+  // (Without `bind` or `port`, the link asks for the port this home had last time: `<home>/run/link-port`, link-port.ts.)
   /** Where peers are, in place of the handshake's directory (tests; later the LAN's discovery). */
   directory?: PeerDirectory;
   account?: AccountClient;
@@ -169,10 +171,15 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   const signedIn = o.account ? (await o.account.accountId()) !== null : false;
   let sidecar: SidecarWire | undefined;
   let wire: WireEndpoint;
+  // Without a test's own `bind`, the link asks for the port this home had last time (link-port.ts).
+  const askedPort = !o.wire && o.sidecar && o.sidecar.bind === undefined && o.sidecar.port === undefined ? readLinkPort(o.home) : undefined;
   if (o.wire) wire = await o.wire(key);
   else {
     if (!o.sidecar) throw new Error("startDeviceLinks needs a wire or the link sidecar");
-    sidecar = await SidecarWire.start({ ...o.sidecar, key, n0Lookup: o.sidecar.n0Lookup ?? !signedIn, allow: allowListsOf(registry) });
+    sidecar = await SidecarWire.start({
+      ...o.sidecar, key, n0Lookup: o.sidecar.n0Lookup ?? !signedIn, allow: allowListsOf(registry),
+      ...(askedPort?.port !== undefined ? { port: askedPort.port } : {}),
+    });
     wire = sidecar;
   }
   const offs: Unsubscribe[] = [];
@@ -185,13 +192,29 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
 
   let mapping: NatMapping = "unknown";
   let local: { relay?: string; direct: string[] } = { direct: [] };
+  let keptPort = askedPort?.port;
   const readNet = async () => {
     if (!sidecar) return;
     const r = await sidecar.settledReport();
     mapping = r.mapping;
     local = { ...(r.relay ? { relay: r.relay } : {}), direct: r.direct };
+    // The port the link is on now is the one the next start (and a restart of the link process) asks for.
+    const got = askedPort === undefined ? undefined : localPort(r.direct);
+    if (got !== undefined && got !== keptPort) {
+      keptPort = got;
+      sidecar.preferPort(got);
+      try {
+        writeLinkPort(o.home, got);
+      } catch (e) {
+        o.log?.(`[links] the link's port couldn't be kept for the next start: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
   };
   await readNet().catch(() => undefined);
+  if (askedPort !== undefined) {
+    const line = linkPortLine(askedPort, localPort(local.direct));
+    if (line !== undefined) o.log?.(line);
+  }
 
   let transport!: MossLinkTransport;
   const directory = o.handshake
@@ -424,6 +447,12 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       await transport.close();
     },
   };
+}
+
+/** The port the link is bound on: a local address's (a STUN answer's port is the NAT's, not this socket's). */
+function localPort(direct: readonly string[]): number | undefined {
+  const local = direct.filter(isPrivate);
+  return boundLinkPort(local.length > 0 ? local : direct);
 }
 
 function isPrivate(addr: string): boolean {

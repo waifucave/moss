@@ -72,6 +72,9 @@ export interface SidecarWireOptions {
   n0Lookup: boolean;
   /** `ip:port` to bind instead of every interface (tests bind loopback). */
   bind?: string;
+  /** Without `bind`: the port to ask for on every interface (the one this home's link had last time, `link-port.ts`);
+   *  the link process takes any port when it is taken. */
+  port?: number;
   /** The allow and revoked lists to start with (`allowListsOf(registry)`), so a paired computer that dials in at once
    *  isn't turned away as unpaired before `followRegistry`'s first `allow`. */
   allow?: { keys: readonly Uint8Array[]; revoked: readonly Uint8Array[] };
@@ -188,6 +191,8 @@ export class SidecarWire implements WireEndpoint {
   #n0Lookup: boolean;
   #allow: { keys: string[]; revoked: string[] } = { keys: [], revoked: [] };
   #attempt = 0;
+  /** The port a start asks for without `bind`: the option's, then the one the running process is on (`preferPort`). */
+  #port: number | undefined;
   #restartTimer: ReturnType<typeof setTimeout> | undefined;
   #nextReq = 1;
   #nextStream = 2;
@@ -198,6 +203,7 @@ export class SidecarWire implements WireEndpoint {
     this.publicKey = own(Uint8Array.from(o.key.publicKey));
     this.#n0Lookup = o.n0Lookup;
     this.#relayChoice = o.relay ?? "default";
+    this.#port = o.port;
     if (o.allow) this.#allow = { keys: o.allow.keys.map(toHex), revoked: o.allow.revoked.map(toHex) };
   }
 
@@ -217,6 +223,11 @@ export class SidecarWire implements WireEndpoint {
    *  or `peer`); undefined while it restarts or after `close`. */
   get pid(): number | undefined {
     return this.#closed ? undefined : this.#proc?.pid;
+  }
+
+  /** The port a restart of the link process asks for (the one it is on now), when no `bind` is set. */
+  preferPort(port: number): void {
+    if (Number.isInteger(port) && port >= 1 && port <= 65535) this.#port = port;
   }
 
   /** The relay this endpoint's last start reported. */
@@ -448,7 +459,7 @@ export class SidecarWire implements WireEndpoint {
     send(proc, {
       op: "init", seed: toHex(seed), alpns: [...(o.alpns ?? [ALPN_LINK, ALPN_PAIR])], relay: this.#relayChoice,
       n0Lookup: sent.n0Lookup, window: STREAM_WINDOW, incomingWindow: INCOMING_STREAM_WINDOW, ...(o.congestion ? { congestion: o.congestion } : {}),
-      ...(o.bind ? { bind: o.bind } : {}), allow: sent.allow.keys, revoked: sent.allow.revoked,
+      ...(o.bind ? { bind: o.bind } : this.#port !== undefined ? { port: this.#port } : {}), allow: sent.allow.keys, revoked: sent.allow.revoked,
     });
     seed.fill(0);
     let r: { publicKey: string; relay?: string | null };

@@ -2,19 +2,27 @@
 // lookup, no handshake: two computers on a LAN with no internet, and the acceptance run's two engines on loopback):
 //  * the link process keeps where each paired peer's link was last seen and adds it to a dial by key alone, so a peer is
 //    found even after iroh itself has dropped its memory of it (iroh forgets a remote's paths up to 60 s after its last
-//    connection closes).
+//    connection closes);
+//  * a home's link asks for the port it had last time (`<home>/run/link-port`), so the address a peer remembers stays
+//    good across a restart; a port that is taken means another, said in one line.
 // Runs over the built `moss-link` (CI's link jobs and the macOS job build it), like sidecar.test.ts.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { createSocket, type Socket } from "node:dgram";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
+import { SystemClock } from "../../clock/system-clock";
 import { DeviceKey } from "../../identity/device-key";
+import { linkPortFile } from "../link-port";
+import { startDeviceLinks } from "../node";
 import { SidecarWire } from "../sidecar-wire";
 import { ALPN_LINK, CLOSE_NORMAL } from "../wire";
 
 const BIN = process.env.MOSS_LINK_BIN ?? join(import.meta.dir, "../../../../../native/link/target/release/moss-link");
 const built = existsSync(BIN);
 if (!built && process.env.MOSS_LINK_REQUIRE_BINARY === "1") throw new Error(`MOSS_LINK_REQUIRE_BINARY=1, but there is no moss-link at ${BIN}`);
+const clock = new SystemClock();
 let stops: (() => unknown)[] = [];
 afterEach(async () => {
   for (const s of stops.reverse()) await s();
@@ -55,4 +63,45 @@ describe.skipIf(!built)("a paired computer whose link process started again is r
     expect(Buffer.from(again.peerKey).toString("hex")).toBe(Buffer.from(kb.publicKey).toString("hex"));
     again.close(CLOSE_NORMAL, "done");
   }, 120_000);
+
+  test("a second start of the same home asks for the port the first had", async () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-h-link-port-"));
+    const store = new MemorySecretStore();
+    const start = () => startDeviceLinks({
+      home, store, clock, self: { name: "Studio" }, mainComputer: false, memory: false,
+      sidecar: { binary: BIN, relay: "disabled", n0Lookup: false },
+    });
+    const first = await start();
+    const p1 = portOf(first.localAddresses().direct);
+    await first.close();
+    expect(p1).toBeGreaterThan(0);
+    expect(readFileSync(linkPortFile(home), "utf8").trim()).toBe(String(p1));
+    const second = await start();
+    stops.push(() => second.close());
+    expect(portOf(second.localAddresses().direct)).toBe(p1);
+  }, 60_000);
+
+  test("a busy port: it starts on another and says so", async () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-h-link-port-busy-"));
+    const store = new MemorySecretStore();
+    const lines: string[] = [];
+    const start = () => startDeviceLinks({
+      home, store, clock, self: { name: "Studio" }, mainComputer: false, memory: false, log: (l) => lines.push(l),
+      sidecar: { binary: BIN, relay: "disabled", n0Lookup: false },
+    });
+    const first = await start();
+    const p1 = portOf(first.localAddresses().direct)!;
+    await first.close();
+    // Another program takes the port in between.
+    const holder: Socket = createSocket({ type: "udp4", reuseAddr: false });
+    await new Promise<void>((resolve, reject) => { holder.once("error", reject); holder.bind(p1, "0.0.0.0", () => resolve()); });
+    stops.push(() => new Promise<void>((r) => holder.close(() => r())));
+    const second = await start();
+    stops.push(() => second.close());
+    const p2 = portOf(second.localAddresses().direct);
+    expect(p2).toBeGreaterThan(0);
+    expect(p2).not.toBe(p1);
+    expect(lines.filter((l) => l.includes(`port ${p1}, which this home's link had last time, is taken; the link started on port ${p2}`))).toHaveLength(1);
+    expect(readFileSync(linkPortFile(home), "utf8").trim()).toBe(String(p2));
+  }, 60_000);
 });

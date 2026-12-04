@@ -320,25 +320,46 @@ impl Sidecar {
         if congestion == "bbr" {
             tc = tc.congestion_controller_factory(Arc::new(bbr::BbrConfig::default()));
         }
-        let mut builder = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .secret_key(secret)
-            .alpns(alpns)
-            .transport_config(tc.build())
-            .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled);
-        builder = match &init["relay"] {
-            Value::String(s) if s == "disabled" => builder.relay_mode(iroh::RelayMode::Disabled),
-            Value::String(s) if s == "default" || s.is_empty() => builder.relay_mode(iroh::RelayMode::Default),
+        let relay_mode = match &init["relay"] {
+            Value::String(s) if s == "disabled" => iroh::RelayMode::Disabled,
+            Value::String(s) if s == "default" || s.is_empty() => iroh::RelayMode::Default,
             Value::String(url) => {
                 let url: iroh::RelayUrl = url.parse().context("relay url")?;
-                builder.relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::from(iroh::RelayConfig::new(url, None))))
+                iroh::RelayMode::Custom(iroh::RelayMap::from(iroh::RelayConfig::new(url, None)))
             }
-            _ => builder.relay_mode(iroh::RelayMode::Default),
+            _ => iroh::RelayMode::Default,
         };
-        if let Some(bind) = init["bind"].as_str() {
+        let transport = tc.build();
+        let builder = || {
+            iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+                .secret_key(secret.clone())
+                .alpns(alpns.clone())
+                .transport_config(transport.clone())
+                .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
+                .relay_mode(relay_mode.clone())
+        };
+        let ep = if let Some(bind) = init["bind"].as_str() {
             let addr: SocketAddr = bind.parse().context("bind address")?;
-            builder = builder.clear_ip_transports().bind_addr(addr)?;
-        }
-        let ep = builder.bind().await.context("bind the iroh endpoint")?;
+            builder().clear_ip_transports().bind_addr(addr)?.bind().await.context("bind the iroh endpoint")?
+        } else if let Some(port) = init["port"].as_u64().filter(|p| (1..=65535).contains(p)) {
+            // The port this home had last time (the core keeps it), on every interface as by default, so a peer that
+            // remembers this device's address finds it after a restart; when it is taken, any port, as by default
+            // (the core sees which in the net report and says so).
+            let port = port as u16;
+            let wanted = builder()
+                .clear_ip_transports()
+                .bind_addr(SocketAddr::from(([0, 0, 0, 0], port)))
+                .and_then(|b| b.bind_addr_with_opts(SocketAddr::from(([0u16; 8], port)), iroh::endpoint::BindOpts::default().set_is_required(false)));
+            match wanted {
+                Ok(b) => match b.bind().await {
+                    Ok(ep) => ep,
+                    Err(_) => builder().bind().await.context("bind the iroh endpoint")?,
+                },
+                Err(_) => builder().bind().await.context("bind the iroh endpoint")?,
+            }
+        } else {
+            builder().bind().await.context("bind the iroh endpoint")?
+        };
         let sidecar = Arc::new(Sidecar {
             ep,
             out,
