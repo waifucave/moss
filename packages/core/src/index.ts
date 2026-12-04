@@ -53,6 +53,7 @@ export {
 } from "./fence/win-sandbox";
 export * from "./fence/win-dcom";
 export * from "./fence/win-winfsp";
+export { ensureWinFsp, winfspSetupLine, winfspStatus, WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY, type WinFspSetup } from "./mount/winfsp-setup";
 export { homeItemLinksWin, linkAdvice } from "./fence/win-home-registry";
 export { claimDaemonChildren, spawnDisclaimed, type DisclaimedProcess } from "./platform/daemon-children";
 export { runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE } from "./update/engine-install-command";
