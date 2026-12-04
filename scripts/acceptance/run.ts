@@ -764,6 +764,14 @@ async function cleanup(): Promise<ReapResult | undefined> {
   // ended under a live engine is started again by it).
   for (const c of [...children].reverse().sort((a, b) => Number(b.name === "app") - Number(a.name === "app"))) await endChild(c.proc);
   await endStartedHosts();
+  // What each engine said about its stop and its socket disks, in the job's own log (a disk left mounted at the end is read from these lines, not from a kept file).
+  if (process.platform === "darwin") {
+    for (const c of children) {
+      if (!c.name.startsWith("daemon") && !c.name.startsWith("beta")) continue;
+      const lines = readLog(join(logs, `${c.name}.log`)).split("\n").filter((l) => /socket-disk|\[stop\]/.test(l));
+      if (lines.length > 0) console.error(`acceptance: ${c.name} stop/socket-disk lines:\n  ${lines.slice(-40).join("\n  ").slice(0, 6000)}`);
+    }
+  }
   // Whatever of the run's is still there: by the run's own folder (the hosts' app copy and its helpers run from it) and its
   // children's groups. Each is ended; the run fails naming them (below, and at a signal).
   try { reaped = await reap({ roots: [root], groups: children.map((c) => c.proc.pid ?? 0) }); } catch (err) { console.error(`acceptance: the reaper failed: ${why(err)}`); }

@@ -338,7 +338,8 @@ export class SocketDisks {
    *  gone the path is a plain folder on the home's own disk, where a socket of the person's could be moved in and connected to (measured on a runner). With the folder removed the process can neither make
    *  it again nor use it. When the disk will not detach, or the folder will not go, the answer is false and the reason is logged: nothing treats the disk as gone. */
   async #detach(mountPoint: string, force: boolean): Promise<boolean> {
-    await this.#d.ops.detach(mountPoint, force).catch(() => undefined);
+    const t0 = this.#now();
+    await this.#d.ops.detach(mountPoint, force).catch((err: unknown) => { this.#log(`detach of ${mountPoint}${force ? " (forced)" : ""} failed after ${this.#now() - t0} ms: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`); });
     if (this.#isRoot(mountPoint)) return false;
     try { rmdirSync(mountPoint); } catch (err) {
       if (existsSync(mountPoint)) { this.#log(`the folder ${mountPoint} could not be removed after the detach (${err instanceof Error ? err.message : String(err)}): it is left, and refused for use`); return false; }
@@ -432,11 +433,13 @@ export class SocketDisks {
   async shutdown(budgetMs: number = SHUTDOWN_DETACH_MS): Promise<void> {
     this.#stopWatchTimer();
     const held = [...this.#state];
+    const t0 = this.#now();
+    this.#log(`the engine's stop: ${held.length} disk(s) to detach`);
     const open = new Set(held.map(([bot]) => bot));
     const one = async ([bot, st]: [string, State]): Promise<void> => {
       for (const u of [...st.uses]) { try { u.stop(); } catch { /* best effort */ } }
       this.#state.delete(bot);
-      try { if (await this.#detach(st.root, true)) this.#log(`${bot}: detached at the engine's stop`); } catch { /* logged below if it is still open */ }
+      try { if (await this.#detach(st.root, true)) this.#log(`${bot}: detached at the engine's stop (${this.#now() - t0} ms)`); } catch { /* logged below if it is still open */ }
       open.delete(bot);
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
