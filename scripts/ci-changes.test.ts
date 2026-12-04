@@ -451,8 +451,8 @@ describe("the path-to-area map", () => {
     // The fence, the approval checks and the Windows launcher's sources start the fence's guard (lane WS11): the windows-fence end-to-end job IN the lane gate.
     { name: "the fence's source", files: ["packages/core/src/fence/win-fenced.ts"], areas: ["workspaces", "daemon", "packages", "typecheck", "core", "fenceguard", "cli", "scripts", "scriptsmac", "verify", "acceptance"], units: "all" },
     { name: "the approval checks", files: ["packages/core/src/approvals/bot-check.ts"], areas: ["workspaces", "daemon", "packages", "typecheck", "core", "fenceguard", "cli", "scripts", "scriptsmac", "verify", "acceptance"], units: "all" },
-    { name: "the Windows launcher's build script", files: ["scripts/build-srt-win.ps1"], areas: ["typecheck", "corelinux", "fenceguard", "scripts", "scriptsmac"], units: [] },
-    { name: "the Windows launcher's patches", files: ["vendor/srt-win/patches/0001-x.patch"], areas: ["fenceguard", "scripts"], units: [] },
+    { name: "the Windows launcher's build script", files: ["scripts/build-srt-win.ps1"], areas: ["installers", "typecheck", "corelinux", "fenceguard", "scripts", "scriptsmac"], units: [] },
+    { name: "the Windows launcher's patches", files: ["vendor/srt-win/patches/0001-x.patch"], areas: ["installers", "fenceguard", "scripts"], units: [] },
     { name: "the Windows launcher's CI build", files: ["scripts/ci/windows-fence/build-launcher.ps1"], areas: ["typecheck", "corelinux", "windows", "fenceguard", "scripts"], units: [] },
     { name: "a script the macOS tests read", files: ["scripts/embed-runtimes.sh"], areas: ["typecheck", "corelinux", "scripts", "scriptsmac"], units: [] },
     // The shared packages start everything that builds on them.

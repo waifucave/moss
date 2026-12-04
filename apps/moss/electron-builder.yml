@@ -41,6 +41,7 @@ extraResources:
       - moss-link
       - moss-link.exe
       - moss-conpty.exe
+      - srt-win.exe
       - moss-plugin-bun
       - moss-plugin-bun.exe
       - moss-process-holder

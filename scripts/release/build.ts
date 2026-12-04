@@ -21,8 +21,8 @@
 // It runs on the OS it builds for (macOS on Apple silicon, Windows x64):
 //   1. builds the app (apps/desktop's `build`); stages the bundled plugins (the committed files under plugins/) in
 //      apps/desktop/out/plugins and measures them; builds the daemon (scripts/build-daemon.ts) with that manifest
-//      compiled in, and moss-link (cargo); on Windows also moss-conpty, the terminal's pseudo-console helper (cargo)
-//   2. stages the daemon, the sidecar, plugin Bun, (macOS) the process holder and (Windows) moss-conpty in apps/desktop/out/daemon/, where
+//      compiled in, and moss-link (cargo); on Windows also moss-conpty, the terminal's pseudo-console helper (cargo), and srt-win, the sandbox's launcher (scripts/build-srt-win.ps1, its digest checked against the pin)
+//   2. stages the daemon, the sidecar, plugin Bun, (macOS) the process holder and (Windows) moss-conpty and srt-win in apps/desktop/out/daemon/, where
 //      electron-builder.yml's extraResources picks them up
 //   3. with --sign on macOS, signs the staged binaries with the Developer ID (hardened runtime, timestamp, each its own
 //      identifier and entitlements: lib.ts's RESOURCE_BINARIES), then the package gate (scripts/bundled-binaries.ts:
@@ -36,7 +36,7 @@
 //      its identifier and team, the daemon's and the sidecar's
 //      entitlements, the seal, Gatekeeper's verdict, the staple) and the dmg (its signature, its staple, Gatekeeper
 //      on opening it); on Windows, the Authenticode signatures of the installer, MOSS Code.exe, moss-core.exe,
-//      moss-link.exe, moss-plugin-bun.exe and moss-conpty.exe, by the publisher
+//      moss-link.exe, moss-plugin-bun.exe, moss-conpty.exe and srt-win.exe, by the publisher
 //   6. copies the daemon out of the app (signed with it, on a signed build) as moss-core-<version>-<target>, with its
 //      update file for each channel served (lib.ts's `writeCoreAssets`), for a server's daemon to update itself from;
 //      plugin Bun beside it likewise; and the app's resources/plugins packed as moss-plugins-<version>-<target>.tar.gz
@@ -89,10 +89,11 @@ import { BUNDLED_MANIFEST_FILE, type BundledManifest } from "../../packages/core
 import { MOSS_APP_IDENTIFIER as MOSS_APP_IDENTIFIERS, MOSS_PROGRAM_IDENTIFIERS, appRequirement } from "../../packages/core/src/bundled-identities";
 import { hostRequirement } from "../../packages/core/src/host/world";
 import { CODE_APP, HOST_HELPER, HOST_HELPER_STASH, MOSS_APP as MOSS_BOTS_APP, MOSS_TEST_BUILD_ARTIFACT_ARGS, hostTreeProblems, mossFeedFile, mossInstallers, mossServedCopies, mossTestBuildArtifacts, moveMossOutputs, oneVersionProblems, samePayloadProblems, type ReleaseApp } from "./two-apps";
-import { CONPTY_BUILD, CONPTY_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_BUILD, MOUNT_OUTPUT, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
+import { CONPTY_BUILD, CONPTY_OUTPUT, SRT_WIN_BUILD, SRT_WIN_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_BUILD, MOUNT_OUTPUT, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
 import { stageWinFspMsi, windowsMountFileProblems } from "./winfsp-msi";
 import { bundledBinaryProblems, bundledFiles } from "../bundled-binaries";
 import { sealProblems } from "../seal-bun-doors";
+import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { runNameScan } from "./name-scan";
 import { builtArtifactProblems } from "./artifacts";
 import { resolveDevSigningIdentity } from "../dev-daemon-lib";
@@ -517,6 +518,7 @@ function verifyWin(outDir: string, version: string, publisher: string, mossUnpac
     ["moss-link.exe", join(unpacked, "resources", "daemon", "moss-link.exe")],
     ["moss-plugin-bun.exe", join(unpacked, "resources", "daemon", "moss-plugin-bun.exe")],
     ["moss-conpty.exe", join(unpacked, "resources", "daemon", "moss-conpty.exe")],
+    ["srt-win.exe", join(unpacked, "resources", "daemon", "srt-win.exe")],
     ["moss-mount.exe", join(unpacked, "resources", "daemon", "moss-mount.exe")],
   ] as const;
   return files.flatMap(([name, path]) => authenticodeProblems(name, run(authenticodeCommand(path), outDir).out, publisher));
@@ -656,6 +658,12 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (a.os === "win") {
         must("the terminal's pseudo-console helper", CONPTY_BUILD, root, linkBuildEnv(process.env, root));
         copyFileSync(join(root, ...CONPTY_OUTPUT.split("/")), join(staged, "moss-conpty.exe"));
+        // The sandbox's launcher: the pinned source with MOSS's patches, built here, and its digest checked against the pin the engine's launches check
+        // (SRT_WIN_PINS): a launcher the engine would refuse never ships. The first-run setup copies it to the protected folder.
+        must("the sandbox's launcher (srt-win)", SRT_WIN_BUILD, root);
+        const launcherBad = launcherProblem(join(root, ...SRT_WIN_OUTPUT.split("/")), "x64");
+        if (launcherBad !== null) throw new Error(`the sandbox's launcher: ${launcherBad}`);
+        copyFileSync(join(root, ...SRT_WIN_OUTPUT.split("/")), join(staged, "srt-win.exe"));
         must("the cross-computer mount helper", MOUNT_BUILD, root);
         copyFileSync(join(root, ...`${MOUNT_OUTPUT}.exe`.split("/")), join(staged, "moss-mount.exe"));
         console.log(`release/build: WinFsp's installer, pinned and unmodified: ${await stageWinFspMsi(staged)}`);

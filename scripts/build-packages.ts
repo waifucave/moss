@@ -163,6 +163,11 @@ export function goProblem(goVersionOutput: string | undefined, goMod: string): s
 export const CONPTY_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/conpty/Cargo.toml"] as const;
 export const CONPTY_OUTPUT = "native/conpty/target/release/moss-conpty.exe";
 
+/** The sandbox's launcher on Windows (vendor/srt-win, the pinned source with MOSS's patches), built by scripts/build-srt-win.ps1 and staged beside the
+ *  engine by the Windows release build only: the engine's first-run setup copies it to the protected folder (`sandbox first-run`). */
+export const SRT_WIN_BUILD = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/build-srt-win.ps1"] as const;
+export const SRT_WIN_OUTPUT = "vendor/srt-win/srt-win.exe";
+
 /**
  * The privacy scrub for the sidecar's build: a Rust binary keeps the absolute paths of the sources it was built from
  * (for panic messages), which on the owner's Mac name their home folder. They are remapped to fixed names: the

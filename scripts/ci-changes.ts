@@ -112,6 +112,8 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
     "scripts/build-packages.ts", "packages/update-feed/",
     // the Windows installer carries the terminal's helper (moss-conpty.exe, native/conpty), built by the release build
     "native/conpty/",
+    // and the sandbox's launcher (srt-win.exe, built from the pinned source and patches, its digest checked against the pin)
+    "scripts/build-srt-win.ps1", "vendor/srt-win/", "packages/core/src/fence/windows-launcher.ts",
     // the macOS installer carries the mount helper (moss-mount, native/mount/macos, Go), built by the release build
     "native/mount/macos/"],
   // (the galleries are built against the plugin SDK and the protocol the plugins import)

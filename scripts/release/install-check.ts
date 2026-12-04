@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { engineFile } from "./lib";
+import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { installersOf, type AppKey } from "./artifacts";
 import { HOST_HELPER, HOST_TREE_DIR, hostExecutableName } from "./two-apps";
 
@@ -114,6 +115,9 @@ export function checkWin(dist: string, version: string): void {
     must(`${app.product} is installed in ${dirs[key]}`, existsSync(exePath), whereIs(local, app.product));
     must(`${app.product} carries the engine and the bundled tree`, existsSync(join(dirs[key], "resources", "daemon", engineFile("win"))) && existsSync(join(dirs[key], "resources", "plugins", "moss", "moss.json")));
     engineSays(join(dirs[key], "resources", "daemon", engineFile("win")), version);
+    // The sandbox's launcher, beside the engine, with the digest the engine's launches check: what the first-run setup copies to the protected folder.
+    const launcher = join(dirs[key], "resources", "daemon", "srt-win.exe");
+    must(`${app.product} carries the sandbox's launcher (resources/daemon/srt-win.exe) with the pinned digest`, launcherProblem(launcher, "x64") === null, launcherProblem(launcher, "x64") ?? "");
   }
   // The fuses of the installed binaries (RunAsNode, NodeOptions and the inspector off), and by behaviour: `ELECTRON_RUN_AS_NODE=1 <exe> -e …`,
   // `NODE_OPTIONS=--require …` and `--inspect=0` do nothing, for both apps and the host MOSS carries (scripts/release/fuse-check.ts).
