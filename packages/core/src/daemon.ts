@@ -1,5 +1,6 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
+import { liveFolderTreeTools } from "./mount/live-folder-input";
 import { engineMounts, linuxLauncherPair, mountSwitchOn, NO_PACKAGE_LINE, realLauncherPairDeps } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring } from "./mount/engine-wiring";
 import { strictestLevel } from "./contracts/approval-broker";
@@ -5273,7 +5274,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Lane XC: a bot's own calls on tree paths (`home/<this computer>/…`, `home/memory/…`) run on the real paths.
           // A call on another computer's path runs there through the node's tree tools, judged and fenced by that computer.
           tree: {
-            directory: node.peers.directory(), resolve: (path: string, as: Caller) => node.tree.resolve(path, as), names: () => node.registry.list().map((c) => c.name), tools: node.tools,
+            directory: node.peers.directory(), resolve: (path: string, as: Caller) => node.tree.resolve(path, as), names: () => node.registry.list().map((c) => c.name),
+            // A file tool given a live folder's own path runs there under its tree path, `home/<Computer>/…` (mount/live-folder-input.ts).
+            tools: liveFolderTreeTools(node.tools, (path) => liveMounts.treePathOf(path, hostOs())),
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
             mountTreePath: (path: string) => liveMounts.treePathOf(path, hostOs()),
             // This computer's floor before a call goes to another (lane XC): a file tool's write to a place that runs
