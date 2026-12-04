@@ -79,7 +79,7 @@ export interface SpawnedHelper {
   stderr(): string;
   /** Its last stderr line so far (a running helper's own reason for ending comes last, after any notes). */
   lastLine?(): string | undefined;
-  /** Each whole stderr line from now on (the helper's "served:" counts go to the engine's log). */
+  /** Each whole stderr line from now on (the helper's "served:" counts and its failed writes go to the engine's log). */
   onLine?(fn: (line: string) => void): void;
   kill(): void;
 }
@@ -238,7 +238,7 @@ export class HelperStarter implements MountStarter {
     child.giveToken(`${token}\n`);
     const c = child;
     // Where the mount's time goes, from the helper itself (its NFS procedures served, counts and mean times).
-    c.onLine?.((line) => { if (line.startsWith("moss-mount: served: ")) this.o.log?.(`mount: ${s.computer} ${line.slice("moss-mount: ".length).slice(0, 600)}`); });
+    c.onLine?.((line) => { if (/^moss-mount: (served: |a write kept behind failed|COMMIT of )/.test(line)) this.o.log?.(`mount: ${s.computer} ${line.slice("moss-mount: ".length).slice(0, 600)}`); });
     // The scratch folder's and `home`'s identities: what `--unmount` walks to (the point itself is the mount).
     const above = s.expect.split(",").slice(0, 2).join(",");
     /** Our entry on the point now, if the table shows exactly ours (its source names this mount's id). */

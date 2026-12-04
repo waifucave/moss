@@ -96,6 +96,7 @@ except OSError as e:
     print('failed=%s' % e.strerror)
 PY
 )"; say writeBehind.refused "$WBR"
+say writeBehind.refused.helper "$(grep -E 'kept behind failed|COMMIT of|Error writing' "$W/helper.err" | head -4)"
 case "$WBR" in failed=*) ;; *) WBBAD="$WBBAD a write the far side refused was not a failed fsync or close ($WBR);" ;; esac
 echo okwrites >> "$CTL"; sleep 0.2; rm -f "$M/refused.bin"
 say port.secondConnection "$(P=$(lsof -nP -iTCP -sTCP:LISTEN -a -p "$MP" 2>/dev/null | awk 'NR>1{print $9}' | sed 's/.*://' | head -1); echo "listening=${P:-none}")"

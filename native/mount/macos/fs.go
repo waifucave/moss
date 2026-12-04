@@ -8,6 +8,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path"
@@ -86,10 +87,14 @@ type linkFS struct {
 	wb *writeBehind
 }
 
+// wbLine is the served line's part for writes kept behind (the mount's one linkFS).
+var wbLine = func() string { return "" }
+
 func newLinkFS(l *link, ttl time.Duration, writable func() bool, watched bool) *linkFS {
 	f := &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
 		data: map[string]cdata{}, siblingsAt: map[string]time.Time{}, listed: map[string]listed{}, watched: watched}
 	f.wb = newWriteBehind(f.send)
+	wbLine = f.wb.line
 	return f
 }
 
@@ -127,8 +132,7 @@ func (f *linkFS) WriteBehind(name string, off int64, b []byte) error {
 	if err != nil || p == "" {
 		return pathErr("write", name, syscall.EINVAL)
 	}
-	f.wb.write(p, off, b)
-	return nil
+	return pathErr("write", name, f.wb.write(p, off, b))
 }
 
 // Commit waits for the file's writes kept behind (nfs.Committer): the first failure among them, if one failed.
@@ -137,7 +141,11 @@ func (f *linkFS) Commit(name string) error {
 	if err != nil {
 		return pathErr("commit", name, err)
 	}
-	return pathErr("write", name, f.wb.commit(p))
+	if err := f.wb.commit(p); err != nil {
+		fmt.Fprintf(os.Stderr, "moss-mount: COMMIT of %q answers the write that failed: %v\n", p, err)
+		return pathErr("write", name, err)
+	}
+	return nil
 }
 
 // rel turns go-nfs's path ("/a/b", "a/b", "" or "/") into the contract's ("a/b", "" for the root), refusing `.` and `..`.
@@ -358,6 +366,10 @@ func (f *linkFS) OpenFile(name string, flag int, perm os.FileMode) (billy.File, 
 func (f *linkFS) truncate(p string, size int64) error {
 	f.wb.flush(p)
 	err := f.l.call("mount.setattr", map[string]any{"path": p, "size": size}, nil)
+	if err == nil {
+		// Truncated: a write that failed before is no longer the file's (it is being written again).
+		f.wb.forget(p)
+	}
 	f.changed(p)
 	return err
 }
@@ -392,8 +404,8 @@ func (f *linkFS) Remove(name string) error {
 	if err != nil || p == "" {
 		return pathErr("remove", name, syscall.EINVAL)
 	}
-	// Its writes kept behind land first; a failure among them goes with the file.
-	_ = f.wb.commit(p)
+	// Its writes kept behind land first; a failure kept for it goes with it.
+	f.wb.flush(p)
 	a, err := f.attr(p)
 	if err != nil {
 		return pathErr("remove", name, err)
@@ -403,6 +415,9 @@ func (f *linkFS) Remove(name string) error {
 		method = "mount.rmdir"
 	}
 	err = f.l.call(method, map[string]any{"path": p}, nil)
+	if err == nil {
+		f.wb.forget(p)
+	}
 	f.changed(p)
 	f.changed(path.Dir("/" + p)[1:])
 	return pathErr("remove", name, err)
@@ -761,8 +776,12 @@ func (h *file) Read(b []byte) (int, error) {
 }
 
 func (h *file) WriteAt(b []byte, off int64) (int, error) {
-	// A write the kernel sent stable comes after the file's writes kept behind (the same bytes land in the order sent).
+	// A write the kernel sent stable comes after the file's writes kept behind (the same bytes land in the order sent);
+	// a file whose write failed takes none (its rewrite after a failed COMMIT is refused: close and fsync fail).
 	h.fs.wb.flush(h.p)
+	if err := h.fs.wb.failure(h.p); err != nil {
+		return 0, pathErr("write", h.name, err)
+	}
 	if err := h.fs.send(h.p, off, b); err != nil {
 		return 0, pathErr("write", h.name, err)
 	}

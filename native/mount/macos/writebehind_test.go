@@ -47,7 +47,7 @@ func TestWritesKeptBehindLandBeforeCommitAnswers(t *testing.T) {
 	far := newFar(20 * time.Millisecond)
 	w := newWriteBehind(far.send)
 	for i := int64(0); i < 12; i++ {
-		w.write("a.bin", i*10, []byte("0123456789"))
+		_ = w.write("a.bin", i*10, []byte("0123456789"))
 	}
 	if err := w.commit("a.bin"); err != nil {
 		t.Fatalf("commit: %v", err)
@@ -63,26 +63,54 @@ func TestWritesKeptBehindLandBeforeCommitAnswers(t *testing.T) {
 	}
 }
 
-func TestAFailedWriteIsTheCommitsError(t *testing.T) {
+func TestAFailedWriteIsKeptUntilTheFileIsTruncatedOrRemoved(t *testing.T) {
 	far := newFar(time.Millisecond)
 	far.fail[20] = true
 	w := newWriteBehind(far.send)
 	for i := int64(0); i < 5; i++ {
-		w.write("a.bin", i*10, []byte("0123456789"))
+		_ = w.write("a.bin", i*10, []byte("0123456789"))
 	}
 	if err := w.commit("a.bin"); err == nil {
 		t.Fatal("COMMIT answered whole though a write failed")
 	}
+	if err := w.commit("a.bin"); err == nil {
+		t.Fatal("a second COMMIT (the kernel's after it wrote again) answered whole")
+	}
+	if err := w.write("a.bin", 100, []byte("x")); err == nil {
+		t.Fatal("a later write of the failed file was taken: the kernel's close and fsync would not fail")
+	}
+	if err := w.failure("a.bin"); err == nil {
+		t.Fatal("a stable write of the failed file would be sent")
+	}
+	if err := w.commit("b.bin"); err != nil {
+		t.Fatalf("another file's COMMIT answers the failure: %v", err)
+	}
+	w.forget("a.bin")
+	if err := w.write("a.bin", 0, []byte("x")); err != nil {
+		t.Fatalf("after a truncate the file is written again: %v", err)
+	}
 	if err := w.commit("a.bin"); err != nil {
-		t.Fatalf("the failure is told once, then forgotten: %v", err)
+		t.Fatalf("after a truncate and a write that landed: %v", err)
+	}
+}
+
+func TestARenameCarriesTheFailure(t *testing.T) {
+	far := newFar(time.Millisecond)
+	far.fail[0] = true
+	w := newWriteBehind(far.send)
+	_ = w.write("a.bin", 0, []byte("x"))
+	w.flush("a.bin")
+	w.moved("a.bin", "b.bin")
+	if w.commit("a.bin") != nil || w.commit("b.bin") == nil {
+		t.Fatal("the failure did not move with the file")
 	}
 }
 
 func TestTheSameBytesLandInTheOrderSent(t *testing.T) {
 	far := newFar(5 * time.Millisecond)
 	w := newWriteBehind(far.send)
-	w.write("a.bin", 0, []byte("first"))
-	w.write("a.bin", 2, []byte("second")) // overlaps the first: waits for it
+	_ = w.write("a.bin", 0, []byte("first"))
+	_ = w.write("a.bin", 2, []byte("second")) // overlaps the first: waits for it
 	w.flush("a.bin")
 	if len(far.order) != 2 || far.order[0] != 0 || far.order[1] != 2 {
 		t.Fatalf("landed in the order %v, want [0 2]", far.order)
@@ -92,7 +120,7 @@ func TestTheSameBytesLandInTheOrderSent(t *testing.T) {
 func TestSizeIsAnsweredThroughWritesStillWaiting(t *testing.T) {
 	far := newFar(50 * time.Millisecond)
 	w := newWriteBehind(far.send)
-	w.write("a.bin", 100, []byte("0123456789"))
+	_ = w.write("a.bin", 100, []byte("0123456789"))
 	if e := w.pendingEnd("a.bin"); e != 110 {
 		t.Fatalf("size through the waiting write %d, want 110", e)
 	}
@@ -106,8 +134,8 @@ func TestTheBoundMakesAWriteWait(t *testing.T) {
 	far := newFar(30 * time.Millisecond)
 	w := newWriteBehind(far.send)
 	big := make([]byte, wbBound/2+1)
-	w.write("a.bin", 0, big)
-	w.write("a.bin", int64(len(big)), big) // over the bound with the first waiting: waits for it to land
+	_ = w.write("a.bin", 0, big)
+	_ = w.write("a.bin", int64(len(big)), big) // over the bound with the first waiting: waits for it to land
 	far.mu.Lock()
 	landed := len(far.data)
 	far.mu.Unlock()
@@ -120,9 +148,9 @@ func TestTheBoundMakesAWriteWait(t *testing.T) {
 func TestFlushOfAFolderWaitsForEverythingUnderIt(t *testing.T) {
 	far := newFar(20 * time.Millisecond)
 	w := newWriteBehind(far.send)
-	w.write("d/x.bin", 0, []byte("x"))
-	w.write("d/e/y.bin", 0, []byte("y"))
-	w.write("other.bin", 0, []byte("z"))
+	_ = w.write("d/x.bin", 0, []byte("x"))
+	_ = w.write("d/e/y.bin", 0, []byte("y"))
+	_ = w.write("other.bin", 0, []byte("z"))
 	w.flush("d")
 	far.mu.Lock()
 	defer far.mu.Unlock()

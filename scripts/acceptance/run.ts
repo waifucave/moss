@@ -4879,7 +4879,9 @@ async function computersRun(): Promise<void> {
       }
       const failText = failSeen?.text ?? "";
       if (!madeReadOnly) fail(`the failure case: 8 MiB of the file never reached Beta's disk, so Beta never refused (${JSON.stringify(failText.slice(0, 400))})`);
-      if (failText.includes("WRITE REPORTED WHOLE") || /\bexit 0\b/.test(failText)) fail(`a write Beta refused mid-file was reported whole: ${JSON.stringify(failText.slice(0, 600))}`);
+      // The command's own lines only: its "exit N" line alone on a line (the launcher's trace lines follow on stderr).
+      const failExit = failText.match(/^exit (\d+)$/m)?.[1];
+      if (failText.includes("WRITE REPORTED WHOLE") || failExit === "0") fail(`a write Beta refused mid-file was reported whole: ${JSON.stringify(failText.slice(0, 600))}`);
       if (!failText.includes("WRITE FAILED")) fail(`the failure case didn't fail as a write: ${JSON.stringify(failText.slice(0, 600))}`);
       seen.push(`a write Beta refused mid-file failed the command (${(failText.match(/WRITE FAILED: [^\n]*/)?.[0] ?? "").slice(0, 80)})`);
       // A Mac: the helper's own counts (every 30 s while they change), where the time went.

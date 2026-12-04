@@ -482,5 +482,8 @@ func servedLine() string {
 		}
 		parts = append(parts, fmt.Sprintf("%s %d x %d ms", p, n, nfs.CallNanos[p].Load()/n/int64(time.Millisecond)))
 	}
+	if l := wbLine(); l != "" {
+		parts = append(parts, l)
+	}
 	return strings.Join(parts, ", ")
 }
