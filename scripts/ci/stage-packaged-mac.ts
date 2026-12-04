@@ -4,10 +4,11 @@
 //
 //   bun scripts/ci/stage-packaged-mac.ts <out>
 //
-//   1. the bundled plugins built from the committed files under plugins/ into <out>/plugins, and measured
-//      (scripts/release/bundled-plugins.ts), as the app's Resources/plugins;
+//   1. the bundled plugins built from the committed files under plugins/ into <out>/Resources/plugins, and measured
+//      (scripts/release/bundled-plugins.ts), as the app's Resources/plugins (a compiled core takes its bundled plugins only
+//      from `<…>/Resources/plugins` beside its `daemon/` folder: packages/core/src/bundled-plugins-dir.ts);
 //   2. the test-marked core with that manifest compiled in (scripts/build-daemon.ts --test-build --plugins-manifest), the
-//      link sidecar (cargo) and the mount helper (Go), into <out>/daemon with plugin Bun and the process holder beside the
+//      link sidecar (cargo) and the mount helper (Go), into <out>/Resources/daemon with plugin Bun and the process holder beside the
 //      core (scripts/bundled-binaries.ts), as the app's Resources/daemon;
 //   3. each staged binary signed ad hoc with the release's identifier, options and entitlements (scripts/release/lib.ts
 //      RESOURCE_BINARIES), then the package gate and the mount helper's signature check.
@@ -42,8 +43,8 @@ async function main(argv: string[], root: string): Promise<number> {
   if (process.platform !== "darwin" || process.arch !== "arm64") { console.error("stage-packaged-mac: a Mac on Apple silicon only"); return 2; }
   if (argv.length !== 1) { console.error("usage: bun scripts/ci/stage-packaged-mac.ts <out>"); return 2; }
   const out = resolve(argv[0]!);
-  const daemon = join(out, "daemon");
-  const plugins = join(out, "plugins");
+  const daemon = join(out, "Resources", "daemon");
+  const plugins = join(out, "Resources", "plugins");
   const manifestFile = join(out, BUNDLED_MANIFEST_FILE);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(daemon, { recursive: true });

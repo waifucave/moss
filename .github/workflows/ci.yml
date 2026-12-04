@@ -1878,7 +1878,7 @@ jobs:
 
   # The `computers` unit's packaged form on a Mac (lane MNM): a bot's whole turn through the live folder on the engine as the
   # release stages it. The test-marked moss-core (with the bundled plugins' manifest compiled in), moss-link and the mount
-  # helper in one `daemon/` folder beside `plugins/`, as the app's Resources hold them, each signed ad hoc with the release's
+  # helper in one `daemon/` folder beside `plugins/`, in a `Resources/` folder as the app holds them, each signed ad hoc with the release's
   # identifier, options and entitlements (scripts/ci/stage-packaged-mac.ts; not the Developer ID, not notarized). Two such
   # engines on throwaway homes, paired; the rows of mount-step.ts PACKAGED_COMPUTERS_STEPS. Runs where the `computers` unit runs.
   acceptance-packaged:
@@ -1930,7 +1930,7 @@ jobs:
       # keychain file as a test-marked core wants them. Printed only; the rows are the proof.
       - name: "The staged engine: its version and its live-folder line"
         run: |
-          d="$RUNNER_TEMP/packaged/daemon"
+          d="$RUNNER_TEMP/packaged/Resources/daemon"
           t="$(mktemp -d /private/tmp/mnm-pkg.XXXXXX)"
           HOME="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core" --version 2>&1 | head -3 || true
           HOME="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core" sandbox status 2>&1 | head -20 || true
@@ -1938,8 +1938,8 @@ jobs:
 
       - name: "Acceptance · computers (packaged)"
         env:
-          MOSS_ACCEPTANCE_PACKAGED_DAEMON: ${{ runner.temp }}/packaged/daemon
-          MOSS_ACCEPTANCE_PACKAGED_HELPER: ${{ runner.temp }}/packaged/daemon/moss-mount
+          MOSS_ACCEPTANCE_PACKAGED_DAEMON: ${{ runner.temp }}/packaged/Resources/daemon
+          MOSS_ACCEPTANCE_PACKAGED_HELPER: ${{ runner.temp }}/packaged/Resources/daemon/moss-mount
           MOSS_ACCEPTANCE_LIVE_FOLDERS: "1"
           # A mount's socket path has at most 103 bytes (see the `acceptance` job): the run's homes go under /private/tmp.
           TMPDIR: /private/tmp/
@@ -1947,7 +1947,7 @@ jobs:
 
       - name: The engines' live-folder lines
         if: ${{ !cancelled() }}
-        run: grep -rhE "\[mounts\]|moss-mount|refusing to start" "$RUNNER_TEMP/acceptance-computers-packaged" 2>/dev/null | head -200 || true
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|\[plugins\] bundled|bundled plugins weren't staged|\[model-plugins\]" "$RUNNER_TEMP/acceptance-computers-packaged" 2>/dev/null | head -200 || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
