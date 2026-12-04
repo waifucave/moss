@@ -51,7 +51,12 @@ async function main(argv: string[], root: string): Promise<number> {
   const built = await buildBundledPlugins(root, plugins, TARGET);
   const manifest = writeStagedManifest(plugins, manifestFile);
   console.log(`stage-packaged-mac: the bundled plugins: ${built.files.length} files built, ${Object.keys(manifest.files).length} measured`);
-  must("the test-marked core", [process.execPath, "scripts/build-daemon.ts", "--target", TARGET, "--plugins-manifest", manifestFile, "--test-build"], root);
+  // Without the build's internal-entries gate (scripts/internal-entries.ts gateMayRun; the machine job runs it): its test
+  // engines record their starts in the account's test records folder (packages/core/src/mount/engine-records.ts), and a
+  // record of another home that ran since boot stands for another MOSS install, which this run's engines then rightly
+  // keep their live folders from (engine-mounts.ts otherHomesDenyThis).
+  const { MOSS_INTERNAL_ENTRIES: _gate, ...buildEnv } = process.env;
+  must("the test-marked core", [process.execPath, "scripts/build-daemon.ts", "--target", TARGET, "--plugins-manifest", manifestFile, "--test-build"], root, { ...buildEnv, CI: "false" });
   must("the link sidecar", LINK_BUILD, root, linkBuildEnv(process.env, root));
   const goV = spawnSync("go", ["version"], { encoding: "utf8", env: mountMacEnv(process.env) as NodeJS.ProcessEnv });
   const problem = goProblem(goV.status === 0 ? goV.stdout : undefined, readFileSync(join(root, MOUNT_MAC_DIR, "go.mod"), "utf8"));
