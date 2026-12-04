@@ -4727,7 +4727,8 @@ async function computersRun(): Promise<void> {
           gotDown === undefined || gotDown.length !== fromBeta.length || sha(gotDown) !== sha(fromBeta) ? `the read: ${gotDown?.length ?? "no"} bytes in the bot's folder, not Beta's ${fromBeta.length} as they are` : undefined,
           gotUp === undefined || gotUp.length !== fromAlpha.length || sha(gotUp) !== sha(fromAlpha) ? `the write: ${gotUp?.length ?? "no"} bytes on Beta's disk, not the ${fromAlpha.length} written` : undefined,
         ].filter((x): x is string => x !== undefined);
-        for (const f of [onBeta(down), onBeta(up), join(own!, down), join(own!, up)]) rmSync(f, { force: true });
+        // The copy in the bot's folder is the sandbox account's: removed as best this run's account can (a leftover is no fault).
+        for (const f of [onBeta(down), onBeta(up), join(own!, down), join(own!, up)]) { try { rmSync(f, { force: true }); } catch { /* left */ } }
         if (bad.length > 0) {
           const traced = (log: string, from: number) => readLog(log).slice(from).split("\n").filter((l) => /mount trace:|moss-mount|ETIMEDOUT|stuck/i.test(l)).slice(-150);
           console.error(`acceptance: the large-file row (Windows) at ${ms} ms a call, ${mib} MiB:\n--- Alpha's engine:\n${traced(alpha.log, alphaFrom).join("\n")}\n--- Beta's engine:\n${beta === undefined ? "" : traced(beta.log, betaFrom).join("\n")}`);
@@ -4820,15 +4821,26 @@ async function computersRun(): Promise<void> {
       const logFrom = readLog(alpha.log).length;
       // A server started by one command, in the background (it keeps running after its call returns); it notes the network namespace it
       // runs in first, and each command after it says its own, so a failure says plainly whether the two shared one.
-      const bg = await callOn("Bash", { command: `readlink /proc/self/ns/net > ns-server.txt; exec timeout 90 python3 -m http.server ${port} --bind 127.0.0.1`, description: "serve on loopback", run_in_background: true });
+      // Windows: no python3, pgrep or /proc in a command's Git Bash: the server and the probe are PowerShell's own TCP
+      // listener and client on 127.0.0.1 (no namespace there: the probe line names none).
+      const onWin = process.platform === "win32";
+      const serve = onWin
+        ? `exec timeout 90 powershell.exe -NoProfile -NonInteractive -Command '$l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, ${port}); $l.Start(); while ($true) { $c = $l.AcceptTcpClient(); $c.Close() }'`
+        : `readlink /proc/self/ns/net > ns-server.txt; exec timeout 90 python3 -m http.server ${port} --bind 127.0.0.1`;
+      const bg = await callOn("Bash", { command: serve, description: "serve on loopback", run_in_background: true });
       if (bg === undefined || bg.isError) fail(`the background server didn't start (${bg?.text.slice(0, 300) ?? "no result"})`);
-      const probe = `echo "probe-net: $(readlink /proc/self/ns/net) server-net: $(cat ns-server.txt 2>/dev/null)"; for i in $(seq 1 60); do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null && echo SERVED && break; sleep 0.25; done`;
+      const reach = onWin
+        ? `powershell.exe -NoProfile -NonInteractive -Command '$c = [System.Net.Sockets.TcpClient]::new(); $c.Connect("127.0.0.1", ${port}); $c.Close()' > /dev/null 2>&1`
+        : `python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null`;
+      const probe = `echo "probe-net: ${onWin ? "(Windows: no namespace)" : "$(readlink /proc/self/ns/net)"} server-net: $(cat ns-server.txt 2>/dev/null)"; for i in $(seq 1 ${onWin ? 30 : 60}); do ${reach} && echo SERVED && break; sleep ${onWin ? 1 : 0.25}; done`;
       const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
       if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the command didn't read through home/Beta (${r?.text.slice(-600) ?? "no result"})`);
       if (!r!.text.includes("SERVED")) {
         const nets = r!.text.split("\n").find((l) => l.startsWith("probe-net:")) ?? "no namespace line";
         // The server's own process, by a pattern that doesn't match this command's own text.
-        const control = await callOn("Bash", { command: `pgrep -f '[h]ttp.server ${port}' > /dev/null && echo SERVER-RUNNING || echo SERVER-GONE; echo "this-net: $(readlink /proc/self/ns/net)"`, description: "is the server there" });
+        const control = onWin
+          ? await callOn("Bash", { command: `netstat -ano | grep -q '127.0.0.1:${port} .*LISTENING' && echo SERVER-LISTENING || echo SERVER-GONE`, description: "is the server there" })
+          : await callOn("Bash", { command: `pgrep -f '[h]ttp.server ${port}' > /dev/null && echo SERVER-RUNNING || echo SERVER-GONE; echo "this-net: $(readlink /proc/self/ns/net)"`, description: "is the server there" });
         const engine = readLog(alpha.log).slice(logFrom).split("\n").filter((l) => /bot driver .*(reopen|pause|runtime ended|stopping)|\[local-ports\]/.test(l)).slice(-8).join(" | ");
         fail(`the server the session started wasn't reachable from the command with the live folder: ${nets}; after it: ${JSON.stringify(control?.text.slice(0, 200) ?? "no result")}; the engine: ${engine === "" ? "no reopen, pause or network line" : engine}; told: ${JSON.stringify(r!.text.slice(-300))}`);
       }
@@ -4840,7 +4852,9 @@ async function computersRun(): Promise<void> {
       await toOwnFolder();
       const r = await callOn("Bash", { command: "cd home/Beta/project && pwd && ls", description: "run a command on Beta" });
       const real = realpathSync.native(join(betaUser, "project"));
-      if (r === undefined || r.isError || !r.text.startsWith("now on Beta: home/Beta/project") || !r.text.includes(real) || !r.text.includes("notes.md")) fail(`the command didn't run on Beta through the tree (${r?.text.slice(0, 600) ?? "no result"})`);
+      // Windows: Beta's shell is Git Bash, whose `pwd` spells D:\a\x as /d/a/x (as the folder row above reads it).
+      const posix = process.platform === "win32" ? real.replace(/^([A-Za-z]):\\/, (_m, d: string) => `/${d.toLowerCase()}/`).replace(/\\/g, "/") : real;
+      if (r === undefined || r.isError || !r.text.startsWith("now on Beta: home/Beta/project") || !(r.text.includes(real) || r.text.includes(posix)) || !r.text.includes("notes.md")) fail(`the command didn't run on Beta through the tree (${r?.text.slice(0, 600) ?? "no result"})`);
       // Back to the bot's own folder on Alpha, for the rows after this one.
       await toOwnFolder();
       return `\`cd home/Beta/project && pwd\` ran on Beta through the tree: "${r!.text.split("\n")[0]}", Beta's real folder ${real} in its output (not the live folder on Alpha); the shell back on Alpha after a cd to its own folder`;
