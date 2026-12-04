@@ -1079,3 +1079,35 @@ describe("retryWhileBusy", () => {
     expect(n).toBeGreaterThan(1);
   });
 });
+
+describe("sandbox status from an account that cannot read everything", () => {
+  test("what needs administrator rights is named as not checked, never called not set up; the rest is still said", async () => {
+    const { statusText, filtersUnreadFromHere, filtersAsExpected, parseSrtStatus } = await import("../../src/fence/win-sandbox");
+    expect(filtersUnreadFromHere({ elevated: false, installed: false })).toBe(true);
+    expect(filtersUnreadFromHere({ elevated: true, installed: false })).toBe(false); // an administrator's "not installed" is believed
+    expect(filtersUnreadFromHere({ elevated: false, installed: true })).toBe(false);
+    const line = statusText({ ready: true, reason: null, unchecked: ["the network filters"] });
+    expect(line).toBe("Bash is set up under MOSS's fence as far as this account can see; the network filters can't be checked from this account (run this as administrator to check it)");
+    expect(line).not.toContain("isn't set up");
+    expect(statusText({ ready: true, reason: null, unchecked: ["the network filters", "the reap task"] })).toContain("the network filters and the reap task can't be checked from this account (run this as administrator to check them)");
+    expect(statusText({ ready: true, reason: null, unchecked: [] })).toBe("Bash is set up under MOSS's fence");
+    // What can be read still counts: a principal that is missing is "isn't set up" whoever asks.
+    expect(statusText({ ready: false, reason: "Bash isn't set up yet", unchecked: ["the network filters"] })).toContain("isn't set up");
+    // The stand-in lets the rest of the parse run: a good principal with the filters unread reads "not installed" (what an account without rights
+    // would have been told), and with the stand-in it reads ready, while a missing principal still reads missing.
+    const buf = new ArrayBuffer(0x200);
+    const view = new DataView(buf);
+    view.setUint16(0, 0x5a4d, true); view.setUint32(0x3c, 0x40, true); view.setUint32(0x40, 0x00004550, true); view.setUint16(0x44, 0x8664, true);
+    view.setUint16(0x54, 0xf0, true); view.setUint16(0x56, 0x02, true); view.setUint16(0x58, 0x20b, true); view.setUint32(0xc4, 16, true);
+    const bytes = new Uint8Array(buf);
+    const dir = mkdtempSync(join(tmpdir(), "moss-srt-"));
+    const file = join(dir, "srt-win.exe");
+    writeFileSync(file, bytes);
+    const pins = { x64: authenticodeDigest(bytes), arm64: authenticodeDigest(bytes) };
+    const user = { exists: true, marker_version: 3, setup_version: 3, seclogon: "ok", owner_sid: "S-1-5-21-1" };
+    const read = (wfp: unknown, u: unknown = user) => parseSrtStatus(JSON.stringify({ user: u, wfp }), { launcher: file, pins });
+    expect(read(null).reason).toBe("the network filters aren't installed");
+    expect(read(filtersAsExpected(true)).ready).toBe(true);
+    expect(read(filtersAsExpected(true), { exists: false }).reason).toBe("Bash isn't set up yet");
+  });
+});

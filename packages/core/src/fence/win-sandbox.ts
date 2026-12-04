@@ -1217,6 +1217,23 @@ export function parseSrtStatus(
   return { ...base, ready: true, reason: null, exit: SANDBOX_EXIT.OK };
 }
 
+/** What `sandbox status` may not conclude from an account that cannot look: the network filters (and the reap task) are read with administrator rights.
+ *  Called when the account is NOT elevated and the filters didn't read as installed: the filters stand in as "installed, as expected" so the rest
+ *  of the check (the principal, its owner, its profile) still runs, and the line says they couldn't be checked from this account. */
+export function filtersUnreadFromHere(o: { elevated: boolean; installed: boolean }): boolean {
+  return !o.elevated && !o.installed;
+}
+/** The stand-in `wfp` for a filter read this account could not make (the expected loopback only: no SID to compare). */
+export function filtersAsExpected(loopbackOpen: boolean): { state: string; filters: number; allow_loopback: boolean } {
+  return { state: "installed", filters: 0, allow_loopback: loopbackOpen };
+}
+/** What `sandbox status` prints. It never says "isn't set up" for what it merely could not look at: those are named, with what to do. */
+export function statusText(o: { ready: boolean; reason: string | null; unchecked: readonly string[] }): string {
+  if (!o.ready) return `Bash isn't set up under MOSS's fence: ${o.reason ?? "unknown"}`;
+  if (o.unchecked.length === 0) return "Bash is set up under MOSS's fence";
+  return `Bash is set up under MOSS's fence as far as this account can see; ${o.unchecked.join(" and ")} can't be checked from this account (run this as administrator to check ${o.unchecked.length === 1 ? "it" : "them"})`;
+}
+
 /** The refusal when the principal or its filters are missing: Bash never runs without the fence. */
 export function setupBashRefusal(reason: string | null): string {
   const why = reason ? `${reason}. ` : "";

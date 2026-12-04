@@ -1678,6 +1678,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     userStatusArgs,
     installedPool,
     parseSrtStatus,
+    filtersAsExpected,
+    filtersUnreadFromHere,
+    statusText,
     setupExitMessage,
     NET_SESSION_PROBE,
     currentUserSid,
@@ -2497,6 +2500,10 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         process.exitCode = 1;
         return;
       }
+      // What needs administrator rights to look at (the network filters, the reap task) is never reported as missing from an account without them:
+      // it is named as not checked, and the rest is reported from what can be read.
+      const elevatedHere = (await runS([...NET_SESSION_PROBE])).code === 0;
+      const unchecked: string[] = [];
       // Every pool member reports: per-principal user status plus its slot's WFP filters.
       const pool = installedPool(ownerSid);
       const members: { principal: string; ready: boolean; reason: string | null }[] = [];
@@ -2519,8 +2526,13 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           } catch { /* not ready below */ }
         }
         if (members.length === 0) firstUser = user;
-        const merged = JSON.stringify({ user, wfp });
-        const base = parseSrtStatus(merged, { launcher, arch, loopback: slot.network === true ? "closed" : "open" });
+        let merged = JSON.stringify({ user, wfp });
+        let base = parseSrtStatus(merged, { launcher, arch, loopback: slot.network === true ? "closed" : "open" });
+        if (base.reason === "the network filters aren't installed" && filtersUnreadFromHere({ elevated: elevatedHere, installed: false })) {
+          if (!unchecked.includes("the network filters")) unchecked.push("the network filters");
+          merged = JSON.stringify({ user, wfp: filtersAsExpected(slot.network !== true) });
+          base = parseSrtStatus(merged, { launcher, arch, loopback: slot.network === true ? "closed" : "open" });
+        }
         // The owner-SID check (Addendum 9): the principal's description must name this user.
         let owned: boolean | null = null;
         if (base.user?.exists === true) {
@@ -2570,7 +2582,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       try {
         const st = await runS([...psEncodedArgs(`(Get-ScheduledTask -TaskName "${reapTaskName(ownerSid)}" -ErrorAction Stop).State`)]);
         const state = st.out.trim().split(/\r?\n/).pop() ?? "";
-        if (st.code !== 0 || state === "") reapReason = "the reap task is missing; run `moss-core sandbox setup` again";
+        if (st.code !== 0 || state === "") { if (elevatedHere) reapReason = "the reap task is missing; run `moss-core sandbox setup` again"; else unchecked.push("the reap task"); }
         else if (/disabled/i.test(state)) reapReason = "the reap task is disabled; run `moss-core sandbox setup` again";
         else if (pool.length > 0) {
           const programDataR = await knownFolder("CommonApplicationData");
@@ -2588,10 +2600,10 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       try { itemLinks = homeItemLinksWin(resolveMossHome()); } catch { /* the home can't be read: nothing to say here */ }
       const liveFolders = winfspStatus();
       if (rest.includes("--json")) {
-        console.log(JSON.stringify({ ready, reason, user: firstUser, members, itemLinks, liveFolders: { available: liveFolders.available } }));
+        console.log(JSON.stringify({ ready, reason, unchecked, user: firstUser, members, itemLinks, liveFolders: { available: liveFolders.available } }));
         return;
       }
-      console.log(ready ? "Bash is set up under MOSS's fence" : `Bash isn't set up under MOSS's fence: ${reason ?? "unknown"}`);
+      console.log(statusText({ ready, reason, unchecked }));
       console.log(liveFolders.line);
       for (const l of itemLinks) console.log(linkAdvice(l));
       return;

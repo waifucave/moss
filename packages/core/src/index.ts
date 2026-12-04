@@ -35,7 +35,7 @@ export { AgentJob } from "./platform/win-job";
 export {
   principalNameFromSid, SANDBOX_PRINCIPAL_PREFIX, MOSS_WFP_SUBLAYER, SRT_WIN_TAG, SRT_WIN_COMMIT, SRT_WIN_PINS, SANDBOX_EXIT,
   srtWinPath, srtWinArch, launcherDigest, launcherPinned, launcherProblem, setupArgs, removeArgs, statusArgs,
-  parseSrtStatus, setupBashRefusal, elevatedFromNetSession, NET_SESSION_PROBE, setupExitMessage,
+  parseSrtStatus, filtersAsExpected, filtersUnreadFromHere, statusText, setupBashRefusal, elevatedFromNetSession, NET_SESSION_PROBE, setupExitMessage,
   winCallerRules, winLaunchPlan, principalResetPlan, sessionResetPlan, setupProfileSteps,
   protectedCopyPath, isProtectedCopy, profileLaunchCheck, sandboxHomeEnv,
   setDescriptionArgs, getDescriptionArgs, descriptionMatches, parseWhoamiSid,
