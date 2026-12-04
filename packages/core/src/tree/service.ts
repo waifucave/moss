@@ -102,6 +102,8 @@ export const BashInput = z.object({
 
 
 export interface TreeServiceOptions {
+  /** Test builds only (the acceptance's slow-holder row): how long to wait before answering each call, read per call. */
+  answerDelay?: () => number;
   /** This computer's guard for the fencing token on every call asked of it (`fencing.ts`). */
   fence?: ActFence;
   transport: LinkTransport;
@@ -186,6 +188,8 @@ export class TreeService {
           // A mount's change rides its write grant; never on the grant call itself (that is what settles one).
           ...(p.grant === undefined || method === "tree.ungrant" ? {} : { grant: p.grant }),
         };
+        const delay = opts.answerDelay?.() ?? 0;
+        if (delay > 0) await new Promise((r) => setTimeout(r, delay));
         if (BULK_METHODS.has(method)) return this.#bulk.run(from, async () => fn(parsed.data as never, call, from));
         return fn(parsed.data as never, call, from);
       }));

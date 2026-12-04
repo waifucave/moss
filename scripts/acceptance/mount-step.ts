@@ -19,7 +19,9 @@ export const MOUNT_PORTS_STEP = "live folders: with the session's local ports (t
 
 export const MOUNT_END_STEP = "live folders: a Mac's live folder is in its mount table at the bot's own home/Beta while the session has it, and gone from it when the session ends (the bot archived)";
 
-export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP] as const;
+export const MOUNT_SLOW_STEP = "live folders: the engine answers while the other computer answers a file request slowly (Beta waits before each answer; Write, Edit, Read and a command on home/Beta give the right results, and Alpha's engine answers computer.setLevel within 2 s throughout)";
+
+export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP] as const;
 
 /** The packaged form of the unit (lane MNM): both engines are the built, test-marked engine as a person's install lays it
  *  out (`MOSS_ACCEPTANCE_PACKAGED_DAEMON`: the folder holding moss-core and moss-link; the mount helper (macOS) or

@@ -8,6 +8,7 @@
 //   - its links run on an in-memory wire with a stand-in for public time (below), where a packaged daemon has its link
 //     sidecar and SNTP.
 // Never run it by hand: run.ts starts it on a temp home with a throwaway keychain file.
+import { slowFileDelay } from "../../packages/core/src/computers/node";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startDaemon, stopWithin } from "../../packages/core/src/daemon";
@@ -137,7 +138,7 @@ const fileSecrets = secretsDir === undefined ? {} : await (async () => {
     contractSecrets: new MossSecretStore({ home: process.env.MOSS_HOME!, values: new KeychainValues(vault), status: { backend: "memory", plaintext: true, state: "unlocked" } }),
   };
 })();
-const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
+const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome, ...(process.env.MOSS_TEST_TREE_SLOW_FILE ? { node: { treeAnswerDelay: () => slowFileDelay() } } : {}) }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
 console.error(`acceptance daemon: listening on ${daemon.socketPath}`);
 // The `computers` unit pairs two daemons through the product's own path: the four words reach only the user's terminal
 // (the CLI role, the harness token), so this daemon puts its harness token beside app.token for the run, as a test

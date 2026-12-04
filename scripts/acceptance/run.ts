@@ -145,7 +145,7 @@ import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP,
 import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -4206,6 +4206,8 @@ async function computersRun(): Promise<void> {
     : { MOSS_TEST_COMPUTER_NAME: name, MOSS_TEST_LINK_PORT: port };
   const betaUser = join(root, "beta-user");
   const betaHome = join(betaUser, ".moss");
+  // While this file holds a number, Beta waits that many ms before answering each tree call (the slow-holder row).
+  const betaSlowFile = join(root, "beta-slow-ms");
   const opened: MossClient[] = [];
   let beta: { proc: ChildProcess; log: string } | undefined;
   const done = new Set<string>();
@@ -4255,7 +4257,7 @@ async function computersRun(): Promise<void> {
     const startBeta = async () => {
       betaStarts++;
       const name = betaStarts === 1 ? "daemon-beta" : `daemon-beta-${betaStarts}`;
-      const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_KEYCHAIN_SERVICE: `${service}.beta`, ...linkOf("Beta", betaPort) };
+      const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_KEYCHAIN_SERVICE: `${service}.beta`, ...linkOf("Beta", betaPort), MOSS_TEST_TREE_SLOW_FILE: betaSlowFile };
       let b: { proc: ChildProcess; log: string };
       // The packaged engines keep their device key in the keychain file under the release's own service (a compiled core
       // takes no service from the environment): Beta gets a throwaway keychain file of its own, or it would be Alpha.
@@ -4585,6 +4587,52 @@ async function computersRun(): Promise<void> {
       ].filter((x): x is string => x !== undefined);
       if (bad.length > 0) fail(bad.join("; "));
       return "Write and Edit on home/Beta/… landed on Beta's disk; Read, Glob and Grep on home/Beta/… and on the live folder's own path answered with Beta's files (each through the tree)";
+    });
+    await mstep(MOUNT_SLOW_STEP, async () => {
+      await bothAt("automatic");
+      await toOwnFolder();
+      const point = livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      // Below the helper's 2 s deadline for one kernel request, so a command's reads are slow, never refused.
+      const slowMs = 1200;
+      writeFileSync(betaSlowFile, String(slowMs));
+      // Alpha's engine asked computer.setLevel every 500 ms the whole time (a request any client may make while a bot works).
+      const waits: number[] = [];
+      let polling = true;
+      const poller = (async () => {
+        while (polling) {
+          const t0 = Date.now();
+          await ta.t.request("computer.setLevel", { name: "Alpha", level: "automatic" }, 60_000).catch(() => undefined);
+          waits.push(Date.now() - t0);
+          await sleep(500);
+        }
+      })();
+      let result = "";
+      try {
+        const name = `slow-${Date.now().toString(36)}.md`;
+        const w = await callOn("Write", { file_path: `home/Beta/project/${name}`, content: "slow one\n" });
+        const e = await callOn("Edit", { file_path: `home/Beta/project/${name}`, old_string: "slow one", new_string: "slow two" });
+        const rd = await callOn("Read", { file_path: join(point!, "project", name) });
+        const sh = await callOn("Bash", { command: `cat home/Beta/project/${name} home/Beta/project/notes.md && ls home/Beta/project`, description: "read Beta's files" });
+        const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
+        const bad = [
+          w === undefined || w.isError ? `Write: ${w?.text.slice(0, 200) ?? "no result"}` : undefined,
+          e === undefined || e.isError ? `Edit: ${e?.text.slice(0, 200) ?? "no result"}` : undefined,
+          disk !== "slow two\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
+          rd === undefined || rd.isError || !rd.text.includes("slow two") ? `Read of the live folder's own path: ${rd?.text.slice(0, 200) ?? "no result"}` : undefined,
+          sh === undefined || sh.isError || !sh.text.includes("slow two") || !sh.text.includes(BETA_NOTE) || !sh.text.includes(name) ? `the command through home/Beta: ${sh?.text.slice(-300) ?? "no result"}` : undefined,
+        ].filter((x): x is string => x !== undefined);
+        if (bad.length > 0) fail(bad.join("; "));
+        result = name;
+      } finally {
+        polling = false;
+        await poller;
+        rmSync(betaSlowFile, { force: true });
+      }
+      const worst = Math.max(0, ...waits);
+      if (waits.length < 3) fail(`computer.setLevel was asked only ${waits.length} time(s) while the bot worked`);
+      if (worst > scaled(2_000)) fail(`Alpha's engine took ${worst} ms to answer computer.setLevel while Beta answered slowly (${waits.length} asks; slowest first: ${[...waits].sort((a, b) => b - a).slice(0, 5).join(", ")} ms)`);
+      return `with Beta waiting ${slowMs} ms before each answer, Write and Edit of home/Beta/project/${result} landed on Beta's disk, Read of the live folder's own path and a command through home/Beta gave Beta's files; Alpha's engine answered computer.setLevel ${waits.length} times, the slowest in ${worst} ms`;
     });
     await mstep(MOUNT_PORTS_STEP, async () => {
       await bothAt("automatic");

@@ -5,7 +5,7 @@
 import { READ_RULES_NOTICE } from "../mount/invalidators";
 import type { Unsubscribe } from "../contracts/common";
 import type { Level } from "@waifucave/moss-protocol";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import type { AnswerDevices, AnswerLedger, CallCardRenderer, CardRecord } from "../contracts/approval-broker";
@@ -41,6 +41,8 @@ import { CoreComputerRegistry, type SelfStateStore } from "./registry";
 import { FileAnswerLedger, FileSelfStateStore, selfStatePath, usedCardsPath } from "./store";
 
 export interface ComputerNodeOptions {
+  /** Tests only: how long this computer waits before answering each tree call, read per call (`slowFileDelay`). */
+  treeAnswerDelay?: () => number;
   /** The read rules the person wrote on this computer (`fence/person-reads.ts`): they protect its files through the tree
    *  from every caller but the user and the core (a local bot, another computer's bot). */
   personReads?: () => import("../fence/person-reads").PersonReadRules | undefined;
@@ -205,6 +207,22 @@ export function makeFencedFolders(mossHome: string, fence: Pick<Fence, "fencedSe
   }
 }
 
+declare const __MOSS_TEST_BUILD__: string | false | undefined;
+
+/** Tests only: the acceptance's slow-holder row ("the engine answers while the other computer answers a file request
+ *  slowly") names a file (`MOSS_TEST_TREE_SLOW_FILE`; a test build reads it, never a release build; a source engine is
+ *  given it as `treeAnswerDelay`) whose number, while it is there, is how many ms this computer waits before answering
+ *  each tree call. */
+export function slowFileDelay(file: string | undefined = process.env.MOSS_TEST_TREE_SLOW_FILE): number {
+  if (file === undefined || file === "") return 0;
+  try {
+    const ms = Number(readFileSync(file, "utf8").trim());
+    return Number.isFinite(ms) && ms > 0 ? Math.min(ms, 30_000) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const os = o.self.os ?? hostOs();
   if (o.fence) makeFencedFolders(o.mossHome, o.fence);
@@ -347,6 +365,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.answers ? { answers: o.answers } : {}), ...(o.executor ? { tools: o.executor } : {}),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.mcp ? { mcp: (call: Parameters<McpRouter["serveHere"]>[0]) => mcpRouter!.serveHere(call) } : {}),
+    ...(o.treeAnswerDelay !== undefined ? { answerDelay: o.treeAnswerDelay } : typeof __MOSS_TEST_BUILD__ === "string" ? { answerDelay: () => slowFileDelay() } : {}),
   });
   const offHolds = serveHolds({ transport: o.transport, registry, mayCall, ...(fence ? { fence } : {}) });
   const holds = new HoldRouter({ registry, transport: o.transport, ...(fence ? { fence } : {}) });
