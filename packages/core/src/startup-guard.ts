@@ -44,17 +44,20 @@ export function rawEnvironment(platform: NodeJS.Platform = process.platform): st
   return undefined;
 }
 
-/** The account's own home from the password database (`getpwuid(getuid())->pw_dir`), never from HOME. macOS only. */
-export function accountHome(): string | undefined {
+/** The account's own home from the password database (`getpwuid(getuid())->pw_dir`), never from HOME: macOS (libSystem) and
+ *  Linux (glibc's libc.so.6, which asks NSS as `getent passwd` does). Undefined anywhere else, or when it can't be read. */
+export function accountHome(platform: NodeJS.Platform = process.platform): string | undefined {
+  // `struct passwd`'s pw_dir, 64-bit: on Darwin after pw_name, pw_passwd, pw_uid, pw_gid, pw_change, pw_class, pw_gecos,
+  // offset 48 (offsetof, measured); on glibc after pw_name, pw_passwd, pw_uid, pw_gid, pw_gecos, offset 32.
+  const at = platform === "darwin" ? { lib: "/usr/lib/libSystem.B.dylib", dir: 48 } : platform === "linux" ? { lib: "libc.so.6", dir: 32 } : undefined;
+  if (at === undefined) return undefined;
   try {
     const { dlopen, FFIType, read, CString } = require("bun:ffi") as typeof import("bun:ffi");
-    const lib = dlopen("/usr/lib/libSystem.B.dylib", { getuid: { args: [], returns: FFIType.u32 }, getpwuid: { args: [FFIType.u32], returns: FFIType.ptr } });
+    const lib = dlopen(at.lib, { getuid: { args: [], returns: FFIType.u32 }, getpwuid: { args: [FFIType.u32], returns: FFIType.ptr } });
     try {
       const pw = lib.symbols.getpwuid(lib.symbols.getuid());
       if (!pw) return undefined;
-      // `struct passwd`'s pw_dir on Darwin (64-bit): after pw_name, pw_passwd, pw_uid, pw_gid, pw_change, pw_class,
-      // pw_gecos — offset 48 (offsetof, measured).
-      const dir = read.ptr(pw, 48);
+      const dir = read.ptr(pw, at.dir);
       return dir ? new CString(dir as never).toString() : undefined;
     } finally {
       lib.close();

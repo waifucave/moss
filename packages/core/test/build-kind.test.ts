@@ -97,11 +97,22 @@ test("a release refuses to start with any test-keychain variable set, naming it;
   expect(testKeychainRefusal({ MOSS_TEST_KEYCHAIN: "/tmp/t" }, [], false)).toBeUndefined();
 });
 
-darwinTest("the account's home comes from the password database, not HOME", async () => {
+test("the account's home comes from the password database, not HOME (macOS and Linux; none on Windows)", async () => {
   const { accountHome } = await import("../src/startup-guard");
   const home = accountHome();
+  if (process.platform === "win32") { expect(home).toBeUndefined(); return; }
   expect(home).toBeString();
   expect(home!.startsWith("/")).toBe(true);
+  if (process.platform === "linux") {
+    const { spawnSync } = await import("node:child_process");
+    const line = spawnSync("getent", ["passwd", String(process.getuid!())], { encoding: "utf8" }).stdout.trim();
+    expect(home).toBe(line.split(":")[5]!);
+  }
+  // HOME pointed elsewhere changes nothing.
+  const was = process.env.HOME;
+  process.env.HOME = "/tmp/not-the-account-home";
+  try { expect(accountHome()).toBe(home); } finally { process.env.HOME = was; }
+  expect(accountHome("win32")).toBeUndefined();
 });
 
 test("the raw environment is readable (macOS _NSGetEnviron, Linux /proc/self/environ; none on Windows)", async () => {
