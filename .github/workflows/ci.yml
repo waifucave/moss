@@ -1947,7 +1947,7 @@ jobs:
 
       - name: The engines' live-folder lines
         if: ${{ !cancelled() }}
-        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|\[plugins\] bundled|bundled plugins weren't staged|\[model-plugins\]" "$RUNNER_TEMP/acceptance-computers-packaged" 2>/dev/null | head -200 || true
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|\[plugins\] bundled|bundled plugins weren't staged|\[model-plugins\]|\[keychain\]|\[links\]|\[pair" "$RUNNER_TEMP/acceptance-computers-packaged" 2>/dev/null | head -200 || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}

@@ -4205,6 +4205,7 @@ async function computersRun(): Promise<void> {
     await signInKey(c);
     const bot = await keyedSession(c);
     mkdirSync(betaUser, { recursive: true });
+    const betaKeychain = join(root, "beta.keychain-db");
     let betaStarts = 0;
     /** Beta's engine on its own home, ready to take connections. */
     const startBeta = async () => {
@@ -4212,6 +4213,14 @@ async function computersRun(): Promise<void> {
       const name = betaStarts === 1 ? "daemon-beta" : `daemon-beta-${betaStarts}`;
       const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_KEYCHAIN_SERVICE: `${service}.beta`, ...linkOf("Beta", betaPort) };
       let b: { proc: ChildProcess; log: string };
+      // The packaged engines keep their device key in the keychain file under the release's own service (a compiled core
+      // takes no service from the environment): Beta gets a throwaway keychain file of its own, or it would be Alpha.
+      if (core !== undefined && process.platform === "darwin" && !existsSync(betaKeychain)) {
+        const made = spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, betaKeychain], { encoding: "utf8" });
+        if (made.status !== 0) fail(`security create-keychain for Beta failed: ${(made.stderr ?? "").trim().slice(0, 200)}`);
+        spawnSync("security", ["set-keychain-settings", betaKeychain], { stdio: "ignore" });
+      }
+      if (core !== undefined && process.platform === "darwin") env.MOSS_TEST_KEYCHAIN = betaKeychain;
       if (core === undefined) b = startChild(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, MOSS_ACCEPTANCE_USER_HOME: betaUser, MOSS_ACCEPTANCE_RUN_PID: String(process.pid) });
       else {
         // The staged core as Alpha's (startDaemonProc): the release's profile, nothing of the source wrapper's.
@@ -5007,6 +5016,14 @@ async function computersRun(): Promise<void> {
     clearInterval(mossInFrontTimer);
     for (const cl of opened) cl.close();
     if (beta !== undefined && alive(beta.proc)) beta.proc.kill("SIGTERM");
+    if (packaged !== undefined) {
+      // The packaged engines' own ends: Beta's engine gone before the run's folder is removed, then what is still mounted under it said.
+      for (let i = 0; i < 60 && beta !== undefined && alive(beta.proc); i++) await sleep(500);
+      const under = (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => l.includes(root));
+      console.error(`acceptance: mounted under the run's folder at the computers unit's end: ${under.length === 0 ? "nothing" : under.join(" | ")}`);
+      const betaKeychain = join(root, "beta.keychain-db");
+      if (process.platform === "darwin" && existsSync(betaKeychain)) spawnSync("security", ["delete-keychain", betaKeychain], { stdio: "ignore" });
+    }
   }
 }
 
