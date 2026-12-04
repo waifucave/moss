@@ -190,7 +190,7 @@ import { livePersonReads, watchPersonReads } from "./fence/person-reads-live";
 import { personReadDeniedForGrant, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
 import { answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsShellTools } from "./fence/win-shell-tools";
-import { onUndeniedCredential, setSharedPersonReads, windowsSessionEnded } from "./fence/win-fenced";
+import { forgetKeptWriteGrants, onUndeniedCredential, setSharedPersonReads, windowsDeps, windowsSessionEnded } from "./fence/win-fenced";
 import { undeniedCredentialNotice } from "./fence/win-credential-notice";
 import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
@@ -3796,6 +3796,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, laneMethodHandlers(firstRunMethods(new FirstRunService({
     ...realFirstRunFacts({ ownerSid: process.platform === "win32" ? currentUserSid() : null }),
     execPath: process.execPath, logFile: join(mossHome, "logs", "sandbox-setup.log"), startElevated: promptStart(), log: (line) => console.error(line),
+    // Setting up again needs the write grants kept for the bots' folders let go (srt-win's install refuses while any are kept).
+    beforeElevated: () => forgetKeptWriteGrants(windowsDeps(mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (line) => console.error(line)),
   }))));
   // The relay the device links use (§8.3, the setup guide's relay page): n0's by default; the choice is kept in the settings and put to
   // the link sidecar at once, and the links start on it (`startDaemonLinks`'s `sidecar.relay`).

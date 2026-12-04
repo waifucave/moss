@@ -73,8 +73,21 @@ describe("what is said", () => {
   });
 });
 
+describe("letting go of the kept write grants before setting up again", () => {
+  test("srt-win's `acl forget --all` runs once and answers true; a refusal answers false and says so", async () => {
+    const { forgetKeptWriteGrants } = await import("../../src/fence/win-fenced");
+    const calls: string[][] = [];
+    const said: string[] = [];
+    const exec = (code: number) => async (argv: readonly string[]) => { calls.push([...argv]); return { code, stdout: "", stderr: "" }; };
+    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(0) } as never, (l) => said.push(l))).toBe(true);
+    expect(calls).toEqual([["L.exe", "acl", "forget", "--all"]]);
+    expect(await forgetKeptWriteGrants({ launcher: "L.exe", exec: exec(1) } as never, (l) => said.push(l))).toBe(false);
+    expect(said.join("\n")).toContain("couldn't be let go");
+  });
+});
+
 describe("the service behind the button", () => {
-  function service(code: number | "throws", o: Partial<Parameters<typeof machine>[0]> = {}, after?: () => void) {
+  function service(code: number | "throws", o: Partial<Parameters<typeof machine>[0]> = {}, after?: () => void, before?: () => Promise<unknown>) {
     const log: string[] = [];
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -84,6 +97,7 @@ describe("the service behind the button", () => {
       get platform() { return facts.platform; }, get ownerSid() { return facts.ownerSid; }, get programFiles() { return facts.programFiles; }, get programData() { return facts.programData; },
       get installDir() { return facts.installDir; }, problemOf: (p) => facts.problemOf(p), exists: (p) => facts.exists(p), readText: (p) => facts.readText(p),
       execPath: "moss-core.exe", log: (l) => log.push(l),
+      ...(before !== undefined ? { beforeElevated: before } : {}),
       startElevated: async (plan) => { plans.push(plan.args); await gate; after?.(); if (code === "throws") throw new Error("x"); return code; },
     };
     return { svc: new FirstRunService(deps), release, plans, log, setFacts: (n: FirstRunFactsDeps) => { facts = n; } };
@@ -127,6 +141,20 @@ describe("the service behind the button", () => {
     s.release(); await Bun.sleep(5);
     expect(s.plans).toHaveLength(1);
     expect(s.plans[0]).toContain("--force");
+  });
+  test("setting up AGAIN lets go of the engine's kept write grants first (srt-win's install refuses while any are kept); the first setup has none to let go of", async () => {
+    const events: string[] = [];
+    const again = service(0, { copy: true, copyLauncherOk: false, markerText: marker(true) }, () => events.push("elevated done"), async () => { events.push("grants let go"); });
+    again.svc.start(); again.release(); await Bun.sleep(5);
+    expect(events).toEqual(["grants let go", "elevated done"]);
+    const first: string[] = [];
+    const fresh = service(0, {}, () => first.push("elevated done"), async () => { first.push("grants let go"); });
+    fresh.svc.start(); fresh.release(); await Bun.sleep(5);
+    expect(first).toEqual(["elevated done"]);
+    // A let-go that fails still lets the person's press go on.
+    const bad = service(0, { copy: true, copyLauncherOk: false, markerText: marker(true) }, undefined, async () => { throw new Error("x"); });
+    bad.svc.start(); bad.release(); await Bun.sleep(5);
+    expect(bad.plans).toHaveLength(1);
   });
   test("another system: nothing to show, nothing to start", () => {
     const s = service(0, { platform: "linux" });

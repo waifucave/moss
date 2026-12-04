@@ -72,7 +72,7 @@ import { runCommand, type FencedRun, type FencedRunResult, type FencedSpawner, t
 import {
   createWindowsLockStore, isStartupPath, execArgs, isFreshGeneration, poolStateDir, poolStateFiles, resetTaskName, runResetTaskArgs, installMarkerPath, launcherProblem, minimalChildEnv, parseInstallMarker,
   sandboxLeasesDir, sessionGrantArgs, sessionGrantInput,
-  sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
+  sessionForgetArgs, sessionRevokeArgs, setupBashRefusal, srtWinArch, srtWinPath, USER_STATUS_ARGS, winLaunchPlan, type InstallMarker, type LeaseStore,
   poolLockPath,
 } from "./win-sandbox";
 import { capRoots, credentialPlaces, droppedRootsNoteWin, homeTopRefusalNote, noLinkOnTheWay, realList, runLaterFolders, standingDenies, withoutCredentialHolders, type CredentialRootsOptions, type RootLstat } from "./win-credential-roots";
@@ -1047,6 +1047,24 @@ export async function forgetWindowsRoots(why: "stop" | "lowered", o: { log?: (li
   const still = windowsRootsHere();
   if (still.length > 0) o.log?.(`[win-fence] ${still.length} write grant(s) of this engine's commands left in place at its stop: ${still.slice(0, 5).join(", ")}${still.length > 5 ? ", …" : ""}`);
   return still;
+}
+/** Before the sandbox is set up AGAIN (Repair, an update): srt-win's install refuses to run while any write grant is kept between sessions, and the ones kept for
+ *  a bot's own folders (under the MOSS home, the temp folder) stay across engine runs. They are all let go (`acl forget --all`), and this process's record of them
+ *  with them: every command's own grant puts back the roots it needs (a root's first grant walks its tree again). Nothing is done while a command of this process
+ *  runs (its roots are in use): the answer is then false and the setup says it didn't finish, so the person presses the button again. */
+export async function forgetKeptWriteGrants(deps: Pick<WinFencedDeps, "launcher" | "exec">, log?: (line: string) => void): Promise<boolean> {
+  await forgetWindowsRoots("stop", { ...(log !== undefined ? { log } : {}), waitMs: 60_000 });
+  if (plansInFlight.size > 0) { log?.("[win-fence] a command is running: the kept write grants stay for now"); return false; }
+  return grantsInTurn(async () => {
+    let r: { code: number; stdout: string; stderr: string };
+    try { r = await deps.exec([...sessionForgetArgs(deps.launcher)], { timeoutMs: 600_000 }); }
+    catch (e) { r = { code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }; }
+    if (r.code !== 0) { log?.(`[win-fence] the kept write grants couldn't be let go (srt-win acl forget --all exited ${r.code})`); return false; }
+    grantedRoots.clear();
+    rootsHere.clear();
+    rootsSeeded.delete(deps.launcher);
+    return true;
+  });
 }
 /** A session ended: the roots its current plan named that no other caller's names are forgotten, behind. */
 export function windowsSessionEnded(sessionId: string, log?: (line: string) => void): void {

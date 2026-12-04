@@ -129,6 +129,9 @@ export interface FirstRunServiceDeps extends FirstRunFactsDeps {
   logFile?: string;
   /** Asks Windows for the prompt and runs the plan elevated; answers the exit code. */
   startElevated(plan: FirstRunPlan): Promise<number>;
+  /** Before an elevated run that sets up AGAIN (Repair, an update): the engine lets go of the write grants it keeps for the folders its bots' commands
+   *  used (srt-win's install refuses to run again while any are kept). The next command grants again what it needs. */
+  beforeElevated?(): Promise<unknown>;
   log(line: string): void;
 }
 
@@ -162,7 +165,8 @@ export class FirstRunService {
     this.#last = undefined;
     const plan = firstRunPlan({ execPath: this.d.execPath, ownerSid: this.d.ownerSid, ...(this.d.logFile !== undefined ? { logFile: this.d.logFile } : {}), force: f.kind !== "missing" });
     this.d.log(`[sandbox] first-run setup asked for (${f.kind})`);
-    void this.d.startElevated(plan).then((code) => code, () => 1).then((code) => {
+    const ready = f.kind !== "missing" && this.d.beforeElevated !== undefined ? Promise.resolve(this.d.beforeElevated()).catch(() => undefined) : Promise.resolve();
+    void ready.then(() => this.d.startElevated(plan)).then((code) => code, () => 1).then((code) => {
       this.#working = false;
       const now = firstRunKind(this.d);
       if (code === 0 && now.kind === "ready") this.#last = { result: "done", say: FIRST_RUN_SAY.ready };

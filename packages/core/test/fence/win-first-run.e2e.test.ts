@@ -15,6 +15,7 @@ import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { ELEVATION_DECLINED, FIRST_RUN_SAY, FirstRunService, realFirstRunFacts, startElevatedForReal } from "../../src/fence/win-first-run";
+import { forgetKeptWriteGrants, windowsDeps } from "../../src/fence/win-fenced";
 import { launcherProblem, srtWinArch } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
@@ -33,7 +34,7 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
   let tools: Record<string, CoreToolDef>;
   let sid: string;
   const facts = () => realFirstRunFacts({ ownerSid: sid, execPath: join(install, "moss-core.exe") });
-  const service = (startElevated: (plan: { file: string; args: string[] }) => Promise<number>) => new FirstRunService({ ...facts(), execPath: join(install, "moss-core.exe"), logFile, startElevated, log: (l) => console.log(`[first-run] ${l}`) });
+  const service = (startElevated: (plan: { file: string; args: string[] }) => Promise<number>) => new FirstRunService({ ...facts(), execPath: join(install, "moss-core.exe"), logFile, startElevated, beforeElevated: () => forgetKeptWriteGrants(windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (l) => console.log(`[first-run] ${l}`)), log: (l) => console.log(`[first-run] ${l}`) });
   const settled = async (s: FirstRunService, minutes: number) => {
     const until = Date.now() + minutes * 60_000;
     while (s.state().working && Date.now() < until) await Bun.sleep(2_000);
