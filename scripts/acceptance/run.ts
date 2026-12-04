@@ -1705,8 +1705,11 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     // The page found can be drawn again before it is read (its session is then gone: "Session with given id not found", canvas row 128,
     // run 45384059255): the card's page is looked for again, as for a press that brought no answer.
     if (isOwn && !fallbackChecked) {
-      const checked = await fallbackLooksRight(cdp, found.session, card).then(() => true, (err: unknown) => { if (/Session with given id not found/.test(String((err as Error)?.message))) return false; throw err; });
-      if (!checked) { tried.push("fallback: its page was drawn again while it was read"); continue; }
+      const checked = await fallbackLooksRight(cdp, found.session, card).then(() => true as const, (err: unknown) => { if (/Session with given id not found|Runtime\.evaluate: no answer/.test(String((err as Error)?.message))) return String((err as Error)?.message).includes("no answer") ? "slow" : false; throw err; });
+      // A fallback window just opened on a loaded runner can leave its one read unanswered (arrivals row 87, runs 47233523710 and 47252191175): the page is
+      // looked for and read again, inside the press's own deadline, as for a page drawn again.
+      if (checked === "slow") { tried.push("fallback: its page did not answer the look; looked for again"); continue; }
+      if (checked === false) { tried.push("fallback: its page was drawn again while it was read"); continue; }
       fallbackChecked = true;
     }
     const s = found.session;
