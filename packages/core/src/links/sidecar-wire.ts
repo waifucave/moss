@@ -25,6 +25,7 @@ import type { DeviceKey } from "../identity/device-key";
 import type { NatMapping } from "./dial-policy";
 import { FrameReader, MAX_FRAME } from "./frames";
 import { bundledLinkBinary } from "./sidecar-binary";
+import { AgentJob } from "../platform/win-job";
 import {
   ALPN_LINK, ALPN_PAIR, CLOSE_LOST, CLOSE_NORMAL, RESET_CONN_LOST, STREAM_WINDOW,
   type DialOptions, type DialTarget, type PathInfo, type WireClose, type WireConn, type WireEndpoint, type WireStream, WireOffline,
@@ -128,6 +129,14 @@ export function pipeWriter(stdin: { write(b: Uint8Array): number | Promise<numbe
 /** The plain spawn: the process with pipes and `sidecarEnv`. Lane C's fence wraps this. */
 export function spawnSidecar(argv: readonly string[], onLog?: (line: string) => void): SidecarProcess {
   const p = Bun.spawn([...argv], { stdin: "pipe", stdout: "pipe", stderr: onLog ? "pipe" : "ignore", env: sidecarEnv() });
+  // On Windows the link process runs in a job of its own that ends it when it closes: when this engine ends, however it
+  // ends, so does its link process, and the next engine of this home finds the link's port free. (It also ends when its
+  // stdin closes, which a handle another process inherited can keep open.) Elsewhere, or with no job, the stdin alone.
+  const job = process.platform === "win32" ? AgentJob.create() : null;
+  if (job !== null) {
+    if (!job.assign(p.pid)) job.close();
+    else void p.exited.then(() => job.close(), () => job.close());
+  }
   if (onLog && p.stderr) {
     // Its diagnostics, a line at a time (never a secret: it never prints the key).
     void (async () => {
