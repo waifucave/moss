@@ -18,7 +18,9 @@ function PoolIsQuiet {
   if ($null -eq $st -or "$st" -ne "Ready") { return "the reset task is $st" }
   foreach ($m in $pool) {
     $gen = Join-Path $quietState "$($m.principal).gen"; $used = Join-Path $quietState "$($m.principal).used"
-    if ((Test-Path -LiteralPath $gen) -and (Test-Path -LiteralPath $used) -and ((Get-Content -Raw -LiteralPath $gen).Trim() -eq (Get-Content -Raw -LiteralPath $used).Trim())) { return "$($m.principal) is used and its reset has not remade it" }
+    $genWord = if (Test-Path -LiteralPath $gen) { "$(Get-Content -Raw -LiteralPath $gen -ErrorAction SilentlyContinue)".Trim() } else { "" }
+    $usedWord = if (Test-Path -LiteralPath $used) { "$(Get-Content -Raw -LiteralPath $used -ErrorAction SilentlyContinue)".Trim() } else { "" }
+    if ($genWord -ne "" -and $genWord -eq $usedWord) { return "$($m.principal) is used and its reset has not remade it" }
   }
   return $null
 }
