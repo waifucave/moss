@@ -27,6 +27,7 @@ class FakeOps implements DiskOps {
   attachHangs = false;
   attachDelayMs = 0;
   detachFails = false;
+  detachHangs = false;
   /** A file a detach leaves in the folder (the folder then cannot be removed). */
   leaveFile = false;
   attachedHangs = false;
@@ -40,7 +41,7 @@ class FakeOps implements DiskOps {
     if (f !== undefined) throw f;
     this.mounts.set(mountPoint, image);
   }
-  async detach(mountPoint: string) { this.calls.push("detach"); if (this.detachFails) throw new DiskError("hdiutil: Resource busy", false); this.mounts.delete(mountPoint); if (this.leaveFile) writeFileSync(join(mountPoint, "left"), "x"); }
+  async detach(mountPoint: string) { this.calls.push("detach"); if (this.detachHangs) return new Promise<void>(() => undefined); if (this.detachFails) throw new DiskError("hdiutil: Resource busy", false); this.mounts.delete(mountPoint); if (this.leaveFile) writeFileSync(join(mountPoint, "left"), "x"); }
   async attached() { if (this.attachedHangs) return new Promise<{ image: string; mountPoint: string }[]>(() => undefined); return [...this.mounts].map(([mountPoint, image]) => ({ image, mountPoint })); }
 }
 const make = (home: string, ops: FakeOps, extra: Partial<ConstructorParameters<typeof SocketDisks>[0]> = {}) => new SocketDisks({ home, ops, isVolumeRoot: (p) => ops.mounts.has(p), sleep: async () => undefined, mountPointMax: 400, uid: process.getuid?.(), ...extra });
@@ -242,6 +243,54 @@ describe("taking the disk away", () => {
     expect(ops.mounts.has(join(home, "sockets", "luna"))).toBe(false);
     expect(ops.mounts.has(join(home, "sockets", "nova"))).toBe(true);
     expect([...ops.mounts.keys()].some((k) => k.endsWith("elsewhere"))).toBe(true);
+  });
+});
+
+describe("the engine's stop and its next start", () => {
+  test("the engine's stop detaches each socket disk it attached, forced, and leaves the images", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const logs: string[] = [];
+    const d = make(home, ops, { log: (l) => logs.push(l) });
+    for (const b of ["a1", "a2", "a3"]) await d.ensure(b);
+    await d.shutdown();
+    expect(ops.mounts.size).toBe(0);
+    expect(d.attachedBots).toEqual([]);
+    expect(ops.calls.filter((c) => c === "detach")).toHaveLength(3);
+    expect(readdirSync(join(home, "socket-disks")).filter((f) => f.endsWith(".sparseimage")).sort()).toEqual(["a1.sparseimage", "a2.sparseimage", "a3.sparseimage"]);
+  });
+  test("a detach that does not answer does not hold the stop: it ends at the bound with one line, and the next start lets go of the disk", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const logs: string[] = [];
+    const d = make(home, ops, { log: (l) => logs.push(l) });
+    await d.ensure("luna");
+    ops.detachHangs = true;
+    const t0 = Date.now();
+    await d.shutdown(60);
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(logs.filter((l) => l.includes("did not wait longer"))).toHaveLength(1);
+    expect(logs.join("\n")).toContain("luna");
+    ops.detachHangs = false;
+    expect(await make(home, ops).reapOrphans()).toEqual(["luna"]);
+    expect(ops.mounts.size).toBe(0);
+  });
+  test("a start finds its own leftover on a bot's mount point (no record of it) and lets go of it, and the bot gets its disk", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const logs: string[] = [];
+    const mp = join(home, "sockets", "luna");
+    mkdirSync(join(home, "sockets"), { recursive: true }); mkdirSync(join(home, "socket-disks"), { recursive: true }); mkdirSync(mp);
+    ops.mounts.set(mp, join(home, "socket-disks", "luna.sparseimage"));
+    const r = await make(home, ops, { log: (l) => logs.push(l) }).ensure("luna");
+    expect(r).toEqual({ ok: true, root: mp });
+    expect(logs.some((l) => l.includes("an earlier run's disk at its mount point was detached"))).toBe(true);
+    expect(ops.calls).toContain("detach");
+    expect(ops.mounts.get(mp)).toBeDefined();
+  });
+  test("a leftover that will not detach falls back with the reason and one log line", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const logs: string[] = [];
+    const mp = join(home, "sockets", "luna");
+    mkdirSync(join(home, "sockets"), { recursive: true }); mkdirSync(join(home, "socket-disks"), { recursive: true }); mkdirSync(mp);
+    ops.mounts.set(mp, join(home, "socket-disks", "luna.sparseimage"));
+    ops.detachFails = true;
+    const r = await make(home, ops, { log: (l) => logs.push(l) }).ensure("luna");
+    expect(r.ok).toBe(false);
+    expect(logs.filter((l) => l.includes("would not detach")).length).toBeGreaterThan(0);
   });
 });
 

@@ -14,6 +14,8 @@ export const DISK_SIZE_MB = 32;
 export const ATTACH_BUDGET_MS = 15_000;
 /** The most disks one engine keeps (60 attached at once worked in the spike); another bot's first command falls back to the card. */
 export const MAX_DISKS = 32;
+/** The most the engine's stop waits for its socket disks to detach (all at once, forced); then one line says which were left and the stop goes on. */
+export const SHUTDOWN_DETACH_MS = 3_000;
 /** How often a mount used by a running command is looked at. */
 export const WATCH_MS = 1_000;
 
@@ -159,6 +161,8 @@ export class SocketDisks {
     if (owner !== undefined && owner !== bot) return refuse("the name for its disk is already another bot's");
     const stale = this.#state.get(bot);
     if (stale !== undefined) this.#state.delete(bot); // its mount went away: made again below
+    // A disk of the engine's OWN image already on this bot's mount point (a run that ended without its stop, whose record is gone or whose reap did not finish) is let go of first.
+    await this.#letGoOfLeftover(bot, paths.mountPoint, left());
     try {
       this.#engineFolder(socketsFolder(this.#d.home));
       this.#engineFolder(disksFolder(this.#d.home));
@@ -215,6 +219,16 @@ export class SocketDisks {
     this.#d.measure?.(m);
     this.#log(`${bot}: attached (${m.created ? `made in ${createMs} ms, ` : ""}attach ${attachMs} ms, ${attempts} ${attempts === 1 ? "try" : "tries"}, ${m.totalMs} ms in all)`);
     return { ok: true, root: paths.mountPoint };
+  }
+
+  /** The mount point is already a volume: when the disk table says it is an image of the engine's own folder (`socket-disks/` of its home) at this very path, it is detached; anything else there is left alone (the checks after refuse it). */
+  async #letGoOfLeftover(bot: string, mountPoint: string, ms: number): Promise<void> {
+    if (!this.#isRoot(mountPoint)) return;
+    const table = await this.#within(this.#d.ops.attached(), Math.max(ms, this.#budget / 3), "the disk table").catch(() => undefined);
+    const own = table?.find((e) => same(e.mountPoint, mountPoint) && same(dirname(e.image), disksFolder(this.#d.home)));
+    if (own === undefined) return;
+    if (await this.#detach(mountPoint, true)) this.#log(`${bot}: an earlier run's disk at its mount point was detached`);
+    else this.#log(`${bot}: an earlier run's disk at its mount point would not detach`);
   }
 
   /** A promise raced against what is left of the budget: a call that does not answer in time is refused, never waited for. */
@@ -413,10 +427,22 @@ export class SocketDisks {
     return reaped;
   }
 
-  /** The engine stops: every disk detached (the images stay for the next start). */
-  async shutdown(): Promise<void> {
+  /** The engine stops: every disk it holds is detached (the images stay for the next start). All at once and forced (the sessions' commands are stopped first, and the engine is going away), and for at most
+   *  `budgetMs` in all: a detach that does not answer is left running, one line names the bots whose disk may still be attached (the next start's reap lets go of it), and the stop goes on. */
+  async shutdown(budgetMs: number = SHUTDOWN_DETACH_MS): Promise<void> {
     this.#stopWatchTimer();
-    for (const [bot, st] of [...this.#state]) { for (const u of [...st.uses]) { try { u.stop(); } catch { /* best effort */ } } if (!(await this.#detach(st.root, false))) await this.#detach(st.root, true); this.#state.delete(bot); }
+    const held = [...this.#state];
+    const open = new Set(held.map(([bot]) => bot));
+    const one = async ([bot, st]: [string, State]): Promise<void> => {
+      for (const u of [...st.uses]) { try { u.stop(); } catch { /* best effort */ } }
+      this.#state.delete(bot);
+      try { if (await this.#detach(st.root, true)) this.#log(`${bot}: detached at the engine's stop`); } catch { /* logged below if it is still open */ }
+      open.delete(bot);
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = await Promise.race([Promise.all(held.map(one)).then(() => false), new Promise<boolean>((r) => { timer = setTimeout(() => r(true), budgetMs); })]);
+    if (timer !== undefined) clearTimeout(timer);
+    if (timedOut && open.size > 0) this.#log(`the stop did not wait longer than ${budgetMs / 1000} s for the disk(s) of ${[...open].join(", ")} to detach: the next start lets go of them`);
   }
 
   /** The disks held now (tests, the log). */
