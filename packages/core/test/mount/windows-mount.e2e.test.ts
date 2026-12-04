@@ -13,7 +13,7 @@
 // profile (`.moss-wme`) and a holder folder beside it, and removes both after; every file holds a dummy value.
 // `MOSS_WIN_MOUNT_ABSENT=1` instead: WinFsp isn't installed here; the bot is told, once, what to install.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, openSync, writeSync, closeSync, ftruncateSync, utimesSync, readlinkSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, openSync, writeSync, closeSync, ftruncateSync, utimesSync, readlinkSync } from "node:fs";
 import { join, win32 } from "node:path";
 import type { Caller, FileStat, TreeWalkEntry } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
@@ -199,6 +199,19 @@ describe.skipIf(!run)("a bot's live folder on Windows (the standard user's own t
     expect(liveMounts.isPoint(point, "windows")).toBe(true);
     // Its lease is let go once the command has ended.
     expect(held.size).toBe(0);
+  }, 600_000);
+
+  test("the engine's own account: a path in the live folder answers \"not there\" at once, so the engine's own checks of it go by its text", async () => {
+    // The runtime's permission check resolves each path a call names as the engine's account; an answer of "refused" there
+    // denied the call (the computers unit's rows 165 and 167), "not there" lets it resolve the path by its text.
+    const p = join(scratchA, "home", "Studio", "a.txt");
+    const t0 = Date.now();
+    let code = "resolved";
+    try { realpathSync(p); } catch (e) { code = String((e as NodeJS.ErrnoException).code); }
+    const ms = Date.now() - t0;
+    say("the engine's own account resolving a path in the live folder: answer / ms", `${code} / ${ms}`);
+    expect(code).toBe("ENOENT");
+    expect(ms).toBeLessThan(5_000);
   }, 600_000);
 
   test("a command's settled write grant lets it write, rename and delete there; one without a grant changes nothing", async () => {

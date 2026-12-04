@@ -4571,6 +4571,14 @@ async function computersRun(): Promise<void> {
       return { r, cards: a.beta().length };
     };
     const onBeta = (name: string) => join(betaUser, "project", name);
+    /** Each engine's view of the other and its own lines about links, for a wait on Beta coming back that ran out. */
+    const linkState = async (): Promise<string> => {
+      const view = async (cl: MossClient, name: string) => {
+        try { return JSON.stringify((await cl.request<{ computer: unknown }>("computer.get", { name }, 10_000)).computer).slice(0, 400); } catch (e) { return `not answered (${why(e).slice(0, 120)})`; }
+      };
+      const linkLines = (log: string) => readLog(log).split(/\r?\n/).filter((l) => /\blinks?\b|\bpair|\bdial|sidecar|relay|\bonline\b|\boffline\b|\bpeer\b/i.test(l)).slice(-25).join(" | ") || "none";
+      return `Alpha's view of Beta: ${await view(c, "Beta")}; Beta's view of Alpha: ${await view(betaApp, "Alpha")}; Alpha's link lines: ${linkLines(alpha.log)}; Beta's link lines: ${beta === undefined ? "no log" : linkLines(beta.log)}`;
+    };
     /** The bot's own folder on Alpha: the scratch entry the row before pairing wrote its file in. */
     const ownFolder = (): string | undefined => scratchEntries().find((e) => existsSync(join(e, "own-file.txt")));
     /** The bot's shell back in its own folder on Alpha, where `home/<Computer>` is, as a bot's shell starts: the rows before
@@ -4664,7 +4672,8 @@ async function computersRun(): Promise<void> {
           const w = await callOn("Write", { file_path: `home/Beta/project/${name}`, content: "slow one\n" }, 400_000);
           const e = await callOn("Edit", { file_path: `home/Beta/project/${name}`, old_string: "slow one", new_string: "slow two" }, 400_000);
           const rd = await callOn("Read", { file_path: join(point!, "project", name) }, 400_000);
-          const sh = await callOn("Bash", { command: `cat home/Beta/project/${name} home/Beta/project/notes.md && ls home/Beta/project`, description: "read Beta's files" }, 400_000);
+          // Its own limit (10 min): a command's lookups at 5 s each can pass the Bash tool's default of 2 min (about 30 of them for a cat and an ls on Windows, run 47298588728's row 165).
+          const sh = await callOn("Bash", { command: `cat home/Beta/project/${name} home/Beta/project/notes.md && ls home/Beta/project`, description: "read Beta's files", timeout: 600_000 }, 700_000);
           const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
           const bad = [
             w === undefined || w.isError ? `Write: ${w?.text.slice(0, 200) ?? "no result"}` : undefined,
@@ -5060,7 +5069,7 @@ async function computersRun(): Promise<void> {
       await until("Beta online on Alpha again", 120_000, async () => {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-      });
+      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
       await until("Alpha still holding the bots' lease with Beta back", 60_000, async () => {
         const got = await c.request<{ lease: { holder: string | null } }>("main.get", {}).catch(() => undefined);
         return got?.lease.holder === alphaDevice ? true : undefined;
@@ -5193,7 +5202,7 @@ async function computersRun(): Promise<void> {
       await until("Beta online on Alpha again", 120_000, async () => {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-      });
+      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
     };
     await step(COMPUTERS_FOLDER_FORGET_STEP, async () => {
       if (!win) return "macOS and Linux keep no grant after a command: nothing to forget";
@@ -5236,7 +5245,7 @@ async function computersRun(): Promise<void> {
       await until("Beta online on Alpha again after the crash", 120_000, async () => {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-      });
+      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
       // The killed launcher's deny entries are accepted only until that pool account's next lease (lane WA's journal heal,
       // which survives a killed engine): commands run, each saying its account, until one runs on that account; then its
       // deny must be gone from the folder. One that stays is a finding (the controller rules whose fix it is).
@@ -5311,7 +5320,7 @@ async function computersRun(): Promise<void> {
       await until("Beta online on Alpha again", 120_000, async () => {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-      });
+      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
       const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
       if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
       return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again`;

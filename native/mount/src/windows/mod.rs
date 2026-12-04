@@ -454,6 +454,7 @@ fn run() -> Result<i32, String> {
 
     // The point's place, by handle.
     let me = me()?;
+    fs::set_me(&me);
     let (scratch, home, name) = open_home(&a, &me)?;
     let name = name.as_str();
 

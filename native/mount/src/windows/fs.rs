@@ -279,6 +279,23 @@ mod lease_tests {
     }
 }
 
+/// This helper's own account (the person's, the engine's): set once the mount starts.
+static ME: OnceLock<String> = OnceLock::new();
+pub fn set_me(sid: &str) {
+    let _ = ME.set(sid.to_string());
+}
+
+/// What an opener outside the leases is answered, at once and here (never a lookup, never the link). The helper's own
+/// account (the engine's) is told the path isn't there: the engine's own checks of a path that names the live folder
+/// (the runtime's permission check resolves each path a call names) then go by the path's text, as on a computer where
+/// the folder isn't mounted, and nothing of it is shown to that account. Every other account is refused.
+fn refusal(who: &str) -> NTSTATUS {
+    match ME.get() {
+        Some(me) if who.split('/').next() == Some(me.as_str()) => STATUS_OBJECT_NAME_NOT_FOUND,
+        _ => STATUS_ACCESS_DENIED,
+    }
+}
+
 /// Whether the lease is live now: the opener's own key, or its account's `<account SID>/*`.
 fn live(key: &str) -> bool {
     let leases = st().leases.read().unwrap();
@@ -508,7 +525,7 @@ unsafe extern "C" fn get_security_by_name(_fs: *mut FileSystem, name: PWSTR, pat
     let who = opener();
     if !live(&who) {
         eprintln!("moss-mount: refused opener {who}");
-        return STATUS_ACCESS_DENIED;
+        return refusal(&who);
     }
     let path = tri!(rel(name));
     let a = tri!(getattr(&path, &who));
@@ -556,7 +573,7 @@ unsafe extern "C" fn create(_fs: *mut FileSystem, name: PWSTR, options: u32, _gr
     let sid = opener();
     if !live(&sid) {
         eprintln!("moss-mount: refused opener {sid}");
-        return STATUS_ACCESS_DENIED;
+        return refusal(&sid);
     }
     if st().held_off.load(Ordering::SeqCst) > 0 {
         return STATUS_CANT_WAIT;
@@ -578,7 +595,7 @@ unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, _gra
     let sid = opener();
     if !live(&sid) {
         eprintln!("moss-mount: refused opener {sid}");
-        return STATUS_ACCESS_DENIED;
+        return refusal(&sid);
     }
     if st().held_off.load(Ordering::SeqCst) > 0 {
         return STATUS_CANT_WAIT;
