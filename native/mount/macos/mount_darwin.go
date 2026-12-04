@@ -51,7 +51,8 @@ static void putbitmap(struct xb *x, const uint32_t *w, int len) {
 }
 #define SETBIT(m, b) ((m)[(b) / 32] |= 1u << ((b) % 32))
 
-// The mount: vers=3, tcp, soft, intr, timeo=600 (60 s, the kernel's most: above the helper's deadline, the hello's
+// The mount: vers=3, tcp, rsize=wsize=1 MiB (the link's most a request: one round trip to the far computer per MiB, not per
+// 32 KiB), readahead=4 (4 MiB, MOUNT_READAHEAD), soft, intr, timeo=600 (60 s, the kernel's most: above the helper's deadline, the hello's
 // deadlineMs plus 500 ms, so a slow far computer is waited for and the kernel never sends a request again while the
 // helper still holds it), retrans=2, deadtimeout=90 (the kernel calls a request outstanding for some seconds "not
 // responding" and ends the mount after deadtimeout more: above the helper's deadline, so only a helper that is gone
@@ -64,6 +65,9 @@ static int moss_fmount(int fd, int port, const char *exportpath, const char *mnt
   int mntflags = MNT_NOSUID | MNT_NODEV | MNT_NOEXEC | MNT_DONTBROWSE;
   SETBIT(mattrs, NFS_MATTR_FLAGS);
   SETBIT(mattrs, NFS_MATTR_NFS_VERSION);
+  SETBIT(mattrs, NFS_MATTR_READ_SIZE);
+  SETBIT(mattrs, NFS_MATTR_WRITE_SIZE);
+  SETBIT(mattrs, NFS_MATTR_READAHEAD);
   SETBIT(mattrs, NFS_MATTR_LOCK_MODE);
   SETBIT(mattrs, NFS_MATTR_SOCKET_TYPE);
   SETBIT(mattrs, NFS_MATTR_NFS_PORT);
@@ -87,6 +91,9 @@ static int moss_fmount(int fd, int port, const char *exportpath, const char *mnt
   putbitmap(&x, mask, NFS_MFLAG_BITMAP_LEN);
   putbitmap(&x, val, NFS_MFLAG_BITMAP_LEN);
   put32(&x, 3);
+  put32(&x, 1 << 20);
+  put32(&x, 1 << 20);
+  put32(&x, 4);
   put32(&x, NFS_LOCK_MODE_LOCAL);
   putstr(&x, "tcp4");
   put32(&x, (uint32_t)port);
