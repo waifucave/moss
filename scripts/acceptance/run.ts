@@ -4614,59 +4614,65 @@ async function computersRun(): Promise<void> {
       await toOwnFolder();
       const point = livePoint();
       if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
-      // Slow, but inside the mount's own budget: the engine answers each of the helper's requests within 1.5 s or with
-      // ETIMEDOUT (MOUNT_DEADLINE.engineMs), and one request may take more than one tree call, so a holder slower than
-      // that per call is refused by design. 500 ms a call keeps every request in budget and every one of them slow.
-      const slowMs = 500;
-      writeFileSync(betaSlowFile, String(slowMs));
-      // Alpha's engine asked computer.setLevel every 500 ms the whole time (a request any client may make while a bot works).
-      const waits: number[] = [];
-      let polling = true;
-      const poller = (async () => {
-        while (polling) {
-          const t0 = Date.now();
-          await ta.t.request("computer.setLevel", { name: "Alpha", level: "automatic" }, 60_000).catch(() => undefined);
-          waits.push(Date.now() - t0);
-          await sleep(500);
+      // Above the old 1.5 s bound (lane MNM, the slow-link fix: a mount request is waited for while the link is up).
+      const passes: string[] = [];
+      // Windows' mount keeps the short budget (1.5 s a request): 500 ms a call there.
+      for (const slowMs of process.platform === "win32" ? [500] : [2000, 5000]) {
+        writeFileSync(betaSlowFile, String(slowMs));
+        // Alpha's engine asked computer.setLevel every 500 ms the whole time (a request any client may make while a bot works).
+        const waits: number[] = [];
+        let polling = true;
+        const poller = (async () => {
+          while (polling) {
+            const t0 = Date.now();
+            await ta.t.request("computer.setLevel", { name: "Alpha", level: "automatic" }, 60_000).catch(() => undefined);
+            waits.push(Date.now() - t0);
+            await sleep(500);
+          }
+        })();
+        const name = `slow-${slowMs}-${Date.now().toString(36)}.md`;
+        try {
+          const w = await callOn("Write", { file_path: `home/Beta/project/${name}`, content: "slow one\n" }, 400_000);
+          const e = await callOn("Edit", { file_path: `home/Beta/project/${name}`, old_string: "slow one", new_string: "slow two" }, 400_000);
+          const rd = await callOn("Read", { file_path: join(point!, "project", name) }, 400_000);
+          const sh = await callOn("Bash", { command: `cat home/Beta/project/${name} home/Beta/project/notes.md && ls home/Beta/project`, description: "read Beta's files" }, 400_000);
+          const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
+          const bad = [
+            w === undefined || w.isError ? `Write: ${w?.text.slice(0, 200) ?? "no result"}` : undefined,
+            e === undefined || e.isError ? `Edit: ${e?.text.slice(0, 200) ?? "no result"}` : undefined,
+            disk !== "slow two\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
+            rd === undefined || rd.isError || !rd.text.includes("slow two") ? `Read of the live folder's own path: ${rd?.text.slice(0, 200) ?? "no result"}` : undefined,
+            sh === undefined || sh.isError || !sh.text.includes("slow two") || !sh.text.includes(BETA_NOTE) || !sh.text.includes(name)
+              ? `the command through home/Beta (${sh === undefined ? "no result" : [sh.isError ? "an error" : "ok", sh.text.includes("slow two") ? "" : "no new file's text", sh.text.includes(BETA_NOTE) ? "" : "no note", sh.text.includes(name) ? "" : "no listing of the new file"].filter((x) => x !== "").join(", ")}): ${JSON.stringify(sh?.text.slice(0, 700) ?? "")}`
+              : undefined,
+          ].filter((x): x is string => x !== undefined);
+          if (bad.length > 0) {
+            console.error(`acceptance: the slow-holder row's command output at ${slowMs} ms a call, whole:\n${sh?.text ?? "(no result)"}`);
+            fail(`at ${slowMs} ms a call: ${bad.join("; ")}`);
+          }
+        } finally {
+          polling = false;
+          await poller;
+          rmSync(betaSlowFile, { force: true });
         }
-      })();
-      let result = "";
-      try {
-        const name = `slow-${Date.now().toString(36)}.md`;
-        const w = await callOn("Write", { file_path: `home/Beta/project/${name}`, content: "slow one\n" });
-        const e = await callOn("Edit", { file_path: `home/Beta/project/${name}`, old_string: "slow one", new_string: "slow two" });
-        const rd = await callOn("Read", { file_path: join(point!, "project", name) });
-        const sh = await callOn("Bash", { command: `cat home/Beta/project/${name} home/Beta/project/notes.md && ls home/Beta/project`, description: "read Beta's files" });
-        const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
-        const bad = [
-          w === undefined || w.isError ? `Write: ${w?.text.slice(0, 200) ?? "no result"}` : undefined,
-          e === undefined || e.isError ? `Edit: ${e?.text.slice(0, 200) ?? "no result"}` : undefined,
-          disk !== "slow two\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
-          rd === undefined || rd.isError || !rd.text.includes("slow two") ? `Read of the live folder's own path: ${rd?.text.slice(0, 200) ?? "no result"}` : undefined,
-          sh === undefined || sh.isError || !sh.text.includes("slow two") || !sh.text.includes(BETA_NOTE) || !sh.text.includes(name)
-            ? `the command through home/Beta (${sh === undefined ? "no result" : [sh.isError ? "an error" : "ok", sh.text.includes("slow two") ? "" : "no new file's text", sh.text.includes(BETA_NOTE) ? "" : "no note", sh.text.includes(name) ? "" : "no listing of the new file"].filter((x) => x !== "").join(", ")}): ${JSON.stringify(sh?.text.slice(0, 700) ?? "")}`
-            : undefined,
-        ].filter((x): x is string => x !== undefined);
-        if (bad.length > 0) {
-          console.error(`acceptance: the slow-holder row's command output, whole:\n${sh?.text ?? "(no result)"}`);
-          fail(bad.join("; "));
-        }
-        result = name;
-      } finally {
-        polling = false;
-        await poller;
-        rmSync(betaSlowFile, { force: true });
+        const worst = Math.max(0, ...waits);
+        if (waits.length < 3) fail(`at ${slowMs} ms a call, computer.setLevel was asked only ${waits.length} time(s) while the bot worked`);
+        if (worst > scaled(2_000)) fail(`at ${slowMs} ms a call, Alpha's engine took ${worst} ms to answer computer.setLevel (${waits.length} asks; slowest first: ${[...waits].sort((a, b) => b - a).slice(0, 5).join(", ")} ms)`);
+        passes.push(`${slowMs} ms a call: ${waits.length} asks, the slowest ${worst} ms`);
       }
-      const worst = Math.max(0, ...waits);
-      if (waits.length < 3) fail(`computer.setLevel was asked only ${waits.length} time(s) while the bot worked`);
-      if (worst > scaled(2_000)) fail(`Alpha's engine took ${worst} ms to answer computer.setLevel while Beta answered slowly (${waits.length} asks; slowest first: ${[...waits].sort((a, b) => b - a).slice(0, 5).join(", ")} ms)`);
-      return `with Beta waiting ${slowMs} ms before each answer, Write and Edit of home/Beta/project/${result} landed on Beta's disk, Read of the live folder's own path and a command through home/Beta gave Beta's files; Alpha's engine answered computer.setLevel ${waits.length} times, the slowest in ${worst} ms`;
+      return `with Beta waiting ${process.platform === "win32" ? "500 ms" : "2 s and then 5 s"} before each answer, Write and Edit landed on Beta's disk, Read of the live folder's own path and a command through home/Beta gave Beta's files; Alpha's engine answered computer.setLevel throughout (${passes.join("; ")})`;
     });
     await mstep(MOUNT_BIG_STEP, async () => {
-      if (process.platform === "darwin") return notOnMac("this row is Linux's (the launcher's FUSE mount); a Mac's NFS mount has the slow-holder row", "");
       await bothAt("automatic");
       await toOwnFolder();
       if (livePoint() === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      const mac = process.platform === "darwin";
+      // A Mac: how the kernel mounted it (rsize, wsize, readahead), printed once for the speed question.
+      if (mac) console.error(`acceptance: the large-file row: nfsstat -m, whole:\n${(spawnSync("/usr/bin/nfsstat", ["-m"], { encoding: "utf8" }).stdout ?? "").trim() || "(nothing)"}`);
+      // The commands per system: a Mac has shasum and BSD dd (no iflag), Linux sha256sum and GNU dd.
+      const hashCmd = (f: string) => (mac ? `shasum -a 256 < ${f}` : `cat ${f} | sha256sum`);
+      const writeCmd = (n: number, f: string) => (mac ? `head -c ${n} /dev/zero | tr '\\0' b > ${f}` : `head -c ${n} /dev/zero | tr '\\0' b | dd of=${f} bs=1M iflag=fullblock status=none`);
+      const cmdMs = mac ? 600_000 : 300_000;
       // Each case: Beta's delay before each tree call, and the file's size. The bot's command reads Beta's file whole (its
       // sha256 against the file's own) and writes one of the same size back in 1 MiB writes (its bytes on Beta's disk
       // compared); a failure prints the command's output (the helper's trace in it) and both engines' trace lines.
@@ -4687,17 +4693,18 @@ async function computersRun(): Promise<void> {
         let r: Seen | undefined;
         try {
           await bothAt("automatic");
-          const rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (cat home/Beta/project/${big} | sha256sum) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: 300_000 }, 400_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          const rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
           const a = carded("approve");
-          const wr = await callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (head -c ${mib * MIB} /dev/zero | tr '\\0' b | dd of=home/Beta/project/${back} bs=1M iflag=fullblock status=none; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: 300_000 }, 400_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          const wr = await callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           r = { isError: (rd?.isError ?? true) || (wr?.isError ?? true), text: `${rd?.text ?? "(no read result)"}\n${wr?.text ?? "(no write result)"}` } as Seen;
         } finally {
           rmSync(betaSlowFile, { force: true });
           await bothAt("automatic");
         }
         const took = Date.now() - t0;
+        console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, read and write in ${(took / 1000).toFixed(1)} s`);
         const onDisk = existsSync(onBeta(back)) ? readFileSync(onBeta(back)) : undefined;
         const bad = [
           r === undefined || r.isError ? `the command: ${r === undefined ? "no result" : "an error"}` : undefined,
@@ -4705,7 +4712,7 @@ async function computersRun(): Promise<void> {
           onDisk === undefined ? "nothing written on Beta's disk" : onDisk.length !== mib * MIB || createHash("sha256").update(onDisk).digest("hex") !== wantBack ? `Beta's disk holds ${onDisk.length} bytes, not the ${mib * MIB} written` : undefined,
         ].filter((x): x is string => x !== undefined);
         if (bad.length > 0) {
-          const traced = (log: string, from: number) => readLog(log).slice(from).split("\n").filter((l) => /mount trace:|ETIMEDOUT|stuck/i.test(l));
+          const traced = (log: string, from: number) => readLog(log).slice(from).split("\n").filter((l) => /mount trace:|ETIMEDOUT|stuck|served: |ended by itself|the helper said/i.test(l));
           const cut = (l: string[]) => (l.length > 300 ? [...l.slice(0, 150), `… ${l.length - 300} lines left out …`, ...l.slice(-150)] : l);
           console.error(`acceptance: the large-file row at ${ms} ms a call, ${mib} MiB, the command's output (the helper's trace in it):\n${cut((r?.text ?? "(none)").split("\n")).join("\n")}\n--- Alpha's engine:\n${cut(traced(alpha.log, alphaFrom)).join("\n")}\n--- Beta's engine:\n${beta === undefined ? "" : cut(traced(beta.log, betaFrom)).join("\n")}`);
           fail(`${mib} MiB at ${ms} ms a call, after ${took} ms: ${bad.join("; ")}`);
@@ -4714,7 +4721,15 @@ async function computersRun(): Promise<void> {
         rmSync(onBeta(back), { force: true });
         seen.push(`${mib} MiB at ${ms} ms a call in ${(took / 1000).toFixed(1)} s`);
       }
-      return `a bot's command read a file of Beta's whole through home/Beta and wrote one back, the bytes equal on both sides: ${seen.join("; ")}`;
+      // A Mac: the helper's own counts (every 30 s while they change), where the time went.
+      let served = "";
+      if (mac) {
+        await sleep(32_000);
+        const last = readLog(alpha.log).split("\n").filter((l) => l.includes(" served: ")).pop() ?? "";
+        console.error(`acceptance: the large-file row: the helper's NFS procedures served, the last count: ${last || "(none)"}`);
+        if (last !== "") served = `; the helper served ${last.slice(last.indexOf(" served: ") + 9, last.indexOf(" served: ") + 400)}`;
+      }
+      return `a bot's command read a file of Beta's whole through home/Beta and wrote one back, the bytes equal on both sides: ${seen.join("; ")}${served}`;
     });
     await mstep(MOUNT_PORTS_STEP, async () => {
       await bothAt("automatic");
