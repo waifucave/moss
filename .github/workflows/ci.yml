@@ -2232,12 +2232,13 @@ jobs:
 
   # Windows as one of the two computers (lane XC, owed item 7): the `computers` unit (two engines, Alpha and Beta, each its
   # own home, paired over their link sidecars on loopback, no relay) with both engines on one windows-latest runner, the
-  # holder's peer commands under the Windows fence. On every manual run of all jobs (`only=all`, about 50 minutes, inside
-  # the fence guard's time those runs wait for anyway), and alone with `--only computers-windows`.
+  # holder's peer commands under the Windows fence. On a manual run of all jobs (`only=all`) whose change runs the
+  # `computers` unit, as the Linux packaged job does (about 50 minutes, inside the fence guard's time those runs wait for
+  # anyway), and alone with `--only computers-windows`.
   computers-windows:
     name: computers unit · windows
     needs: changes
-    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'computers-windows' || github.event.inputs.only == 'all')
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'computers-windows' || (github.event.inputs.only == 'all' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:

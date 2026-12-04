@@ -42,9 +42,9 @@ describe("planFor: the checks and macOS runners a run starts", () => {
   test("a manual run of everything is a push's and the Linux acceptance: the parked Swift kits and Cowork stay out; --parked adds them", () => {
     const push = ids(undefined, "push");
     const dispatch = ids(undefined, "workflow_dispatch");
-    expect(dispatch.filter((id) => !push.includes(id)).sort()).toEqual(["acceptance-linux", "acceptance-linux-packaged"]); // (the Windows acceptance runs only with `--only acceptance-windows`, until it is green)
+    expect(dispatch.filter((id) => !push.includes(id)).sort()).toEqual(["acceptance-linux", "acceptance-linux-packaged", "computers-windows"]); // (the Windows acceptance runs only with `--only acceptance-windows`, until it is green)
     const parked = planForFiles(undefined, "workflow_dispatch", "all", undefined, "all").jobs.map((j) => j.id);
-    expect(parked.filter((id) => !push.includes(id)).sort()).toEqual(["acceptance-linux", "acceptance-linux-packaged", "libkrun-queue", "swift", "swift-cowork-launcher"]);
+    expect(parked.filter((id) => !push.includes(id)).sort()).toEqual(["acceptance-linux", "acceptance-linux-packaged", "computers-windows", "libkrun-queue", "swift", "swift-cowork-launcher"]);
     // ... and the lane's own diff does it (what `lane start --all` sends): the host's folder runs the host's job and not Cowork's.
     const own = planForFiles(undefined, "workflow_dispatch", "all", undefined, ["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).jobs.map((j) => j.id);
     expect(own).toContain("swift");
