@@ -103,6 +103,9 @@ export interface OtherComputer {
 }
 
 export interface MountManagerOptions {
+  /** How long to wait before each new try of a session mount the kernel refused (a computer just back: its first
+   *  answers can fail for a moment while its link settles). Default 1, 2 and 3 s, about 6 s in all. */
+  startRetryMs?: readonly number[];
   os: Os;
   support: () => MountSupport;
   /** The other paired computers (never this one), read at each use. */
@@ -564,13 +567,31 @@ export class MountManager implements SessionMounts {
     const listed = { point, computer, session: [...place.sessions][0] ?? "" };
     this.#o.live.add(listed);
     const unlist = () => { if ((place.computers.get(computer) ?? entry) === entry) this.#o.live.remove(point); };
-    let handle: MountHandle;
-    try {
-      handle = await this.#o.starter!.start({ computer, point, expect: made.expect, sessions: [...place.sessions] });
-    } catch (err) {
-      unlist();
-      entry.state = { kind: "unavailable", why: err instanceof Error && err.message !== "" ? err.message.slice(0, 300) : "the mount helper could not start" };
-      return;
+    let handle: MountHandle | undefined;
+    // A mount the kernel refused because the other computer's first answers failed (it has just come back and its link is
+    // still settling, a sleep and a wake) is tried again a few times, a little later each, before the bot is told; a
+    // refusal of another kind (no helper, a folder that moved) is told at once.
+    const waits = this.#o.startRetryMs ?? [1000, 2000, 3000];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        handle = await this.#o.starter!.start({ computer, point, expect: made.expect, sessions: [...place.sessions] });
+        break;
+      } catch (err) {
+        const msg = err instanceof Error && err.message !== "" ? err.message.slice(0, 300) : "the mount helper could not start";
+        const passing = /mount was refused|input\/output error|timed out/i.test(msg);
+        const stillWanted = () => place.computers.get(computer) === entry && entry.state.kind === "starting" && this.#places.has(pathKey(place.scratch, this.#o.os))
+          && this.#o.others().some((c) => this.#fold(c.name) === this.#fold(computer) && c.online !== false);
+        if (passing && attempt < waits.length && stillWanted()) {
+          this.#o.log?.(`mount: ${computer} refused (${msg}); trying again in ${waits[attempt]} ms`);
+          await new Promise((r) => setTimeout(r, waits[attempt]));
+          if (stillWanted()) continue;
+        }
+        unlist();
+        if (place.computers.get(computer) === entry && entry.state.kind === "starting") {
+          entry.state = { kind: "unavailable", why: passing ? `${msg}; ${computer} may be just coming back: try again in a moment` : msg };
+        }
+        return;
+      }
     }
     // Detached or ended while it started: the new mount goes at once.
     if (place.computers.get(computer) !== entry || !this.#places.has(pathKey(place.scratch, this.#o.os)) || entry.state.kind !== "starting") {
