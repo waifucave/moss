@@ -855,6 +855,43 @@ unsafe extern "C" fn can_delete(_fs: *mut FileSystem, fc: PVOID, _name: PWSTR) -
     STATUS_SUCCESS
 }
 
+/// The new name of a rename in the spelling its folders have: Windows hands the new name's folders over in its own case
+/// (`PROJECT\b.txt` for `project\b.txt`), and the other computer's paths keep theirs. Each folder of it takes the
+/// spelling of the same folder in the old name, else in a path opened here; one met nowhere stays as given.
+pub fn spelled_like(to: &str, from: &str, known: &[String]) -> String {
+    let mut t: Vec<String> = to.split('/').map(|x| x.to_string()).collect();
+    let f: Vec<&str> = from.split('/').collect();
+    let folders = t.len().saturating_sub(1);
+    for i in 0..folders {
+        if i < f.len().saturating_sub(1) && t[i].to_lowercase() == f[i].to_lowercase() {
+            t[i] = f[i].to_string();
+            continue;
+        }
+        let want = t[..=i].join("/").to_lowercase();
+        let found = known.iter().find_map(|k| {
+            let ks: Vec<&str> = k.split('/').collect();
+            (ks.len() > i && ks[..=i].join("/").to_lowercase() == want).then(|| ks[i].to_string())
+        });
+        if let Some(x) = found {
+            t[i] = x;
+        }
+    }
+    t.join("/")
+}
+
+#[cfg(test)]
+mod spelled_tests {
+    #[test]
+    fn folders_keep_their_spelling() {
+        let none: Vec<String> = vec![];
+        assert_eq!(super::spelled_like("PROJECT/mnt-b.txt", "project/mnt-a.txt", &none), "project/mnt-b.txt");
+        assert_eq!(super::spelled_like("PROJECT/SUB/x", "project/a", &["project/Sub/y".to_string()]), "project/Sub/x");
+        assert_eq!(super::spelled_like("OTHER/x", "project/a", &none), "OTHER/x");
+        assert_eq!(super::spelled_like("b.txt", "a.txt", &none), "b.txt");
+        assert_eq!(super::spelled_like("Project/B.TXT", "project/a", &none), "project/B.TXT");
+    }
+}
+
 unsafe extern "C" fn rename(_fs: *mut FileSystem, fc: PVOID, _name: PWSTR, new_name: PWSTR, replace: u8) -> NTSTATUS {
     let c = ctx(fc);
     tri!(check(c));
@@ -862,8 +899,12 @@ unsafe extern "C" fn rename(_fs: *mut FileSystem, fc: PVOID, _name: PWSTR, new_n
     if st().invalidating.load(Ordering::SeqCst) > 0 {
         return STATUS_CANT_WAIT;
     }
-    let to = tri!(rel(new_name));
     let from = c.path.lock().unwrap().clone();
+    let to = {
+        let given = tri!(rel(new_name));
+        let known: Vec<String> = st().known.lock().unwrap().by_seq.values().rev().take(4096).cloned().collect();
+        spelled_like(&given, &from, &known)
+    };
     // A folder into its own descendant: refused here (Windows' own file systems refuse it too).
     if to.to_lowercase().starts_with(&format!("{}/", from.to_lowercase())) {
         return STATUS_INVALID_PARAMETER;

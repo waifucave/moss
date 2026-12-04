@@ -215,13 +215,18 @@ describe.skipIf(!run)("a bot's live folder on Windows (the standard user's own t
   }, 600_000);
 
   test("a command's settled write grant lets it write, rename and delete there; one without a grant changes nothing", async () => {
-    const cmd = "echo PROBE_VALUE=wme3 > home/Studio/new.txt; mv home/Studio/new.txt home/Studio/moved.txt; rm home/Studio/sub/b.txt; mkdir home/Studio/made; echo rc=$?";
+    // A rename inside a folder too: Windows hands a rename's new name over with its folders in its own case (`SUB\\d.txt`),
+    // which a rename at the top of the folder never shows (computers unit, run 47335058795, row 165).
+    const cmd = "echo PROBE_VALUE=wme3 > home/Studio/new.txt; mv home/Studio/new.txt home/Studio/moved.txt; rm home/Studio/sub/b.txt; mkdir home/Studio/made; echo PROBE_VALUE=wme5 > home/Studio/sub/c.txt; mv home/Studio/sub/c.txt home/Studio/sub/d.txt; echo rc=$?";
     // What MountWrites.before settles in the driver's PreToolUse for exactly this command (the holder's grant).
     grants.settle(EngineGrants.key(BOT_A.sessionId, "toolu_w1", cmd), [{ id: "g1", session: BOT_A.sessionId, computer: "Studio", folder: "home/Studio", expiresAt: Date.now() + 600_000 }]);
     const out = await bash(BOT_A, scratchA, cmd);
     const moved = existsSync(join(studio, "moved.txt")) ? readFileSync(join(studio, "moved.txt"), "utf8") : "";
-    say("granted: written and renamed / deleted / folder made", `${moved.includes("wme3")} / ${!existsSync(join(studio, "sub", "b.txt"))} / ${existsSync(join(studio, "made"))}`, flat(out));
+    const inSub = existsSync(join(studio, "sub", "d.txt")) ? readFileSync(join(studio, "sub", "d.txt"), "utf8") : "";
+    say("granted: written and renamed / deleted / folder made / renamed inside a folder", `${moved.includes("wme3")} / ${!existsSync(join(studio, "sub", "b.txt"))} / ${existsSync(join(studio, "made"))} / ${inSub.includes("wme5") && !existsSync(join(studio, "sub", "c.txt"))}`, flat(out));
     expect(moved).toContain("wme3");
+    expect(inSub).toContain("wme5");
+    expect(existsSync(join(studio, "sub", "c.txt"))).toBe(false);
     expect(existsSync(join(studio, "new.txt"))).toBe(false);
     expect(existsSync(join(studio, "sub", "b.txt"))).toBe(false);
     expect(existsSync(join(studio, "made"))).toBe(true);
