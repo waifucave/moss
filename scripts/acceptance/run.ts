@@ -4593,8 +4593,10 @@ async function computersRun(): Promise<void> {
       await toOwnFolder();
       const point = livePoint();
       if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
-      // Below the helper's 2 s deadline for one kernel request, so a command's reads are slow, never refused.
-      const slowMs = 1200;
+      // Slow, but inside the mount's own budget: the engine answers each of the helper's requests within 1.5 s or with
+      // ETIMEDOUT (MOUNT_DEADLINE.engineMs), and one request may take more than one tree call, so a holder slower than
+      // that per call is refused by design. 500 ms a call keeps every request in budget and every one of them slow.
+      const slowMs = 500;
       writeFileSync(betaSlowFile, String(slowMs));
       // Alpha's engine asked computer.setLevel every 500 ms the whole time (a request any client may make while a bot works).
       const waits: number[] = [];
@@ -4620,9 +4622,14 @@ async function computersRun(): Promise<void> {
           e === undefined || e.isError ? `Edit: ${e?.text.slice(0, 200) ?? "no result"}` : undefined,
           disk !== "slow two\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
           rd === undefined || rd.isError || !rd.text.includes("slow two") ? `Read of the live folder's own path: ${rd?.text.slice(0, 200) ?? "no result"}` : undefined,
-          sh === undefined || sh.isError || !sh.text.includes("slow two") || !sh.text.includes(BETA_NOTE) || !sh.text.includes(name) ? `the command through home/Beta: ${sh?.text.slice(-300) ?? "no result"}` : undefined,
+          sh === undefined || sh.isError || !sh.text.includes("slow two") || !sh.text.includes(BETA_NOTE) || !sh.text.includes(name)
+            ? `the command through home/Beta (${sh === undefined ? "no result" : [sh.isError ? "an error" : "ok", sh.text.includes("slow two") ? "" : "no new file's text", sh.text.includes(BETA_NOTE) ? "" : "no note", sh.text.includes(name) ? "" : "no listing of the new file"].filter((x) => x !== "").join(", ")}): ${JSON.stringify(sh?.text.slice(0, 700) ?? "")}`
+            : undefined,
         ].filter((x): x is string => x !== undefined);
-        if (bad.length > 0) fail(bad.join("; "));
+        if (bad.length > 0) {
+          console.error(`acceptance: the slow-holder row's command output, whole:\n${sh?.text ?? "(no result)"}`);
+          fail(bad.join("; "));
+        }
         result = name;
       } finally {
         polling = false;
