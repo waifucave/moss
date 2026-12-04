@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { COMPUTERS_PAIR_STEP } from "./computers-step";
+import { ENGINE_NO_LIVE_OPEN_STEP } from "./sync-open-trace";
 
 export const MOUNT_NONE_STEP = "live folders: before any other computer is paired, a bot's command runs as before: its output, its write in its own folder, no home/<Computer> made, nothing mounted on this computer";
 export const MOUNT_FILES_STEP = "live folders: a bot's commands on Alpha list, read, write, rename and delete in a folder of Beta's through home/Beta (the live folder, the command run on Alpha), each change on Beta's disk";
@@ -23,7 +24,7 @@ export const MOUNT_SLOW_STEP = "live folders: the engine answers while the other
 
 export const MOUNT_BIG_STEP = "live folders: a large file is read and written through the live folder while the other computer answers slowly (a bot's command reads a file of Beta's whole and writes one back: 10 MiB at 100 ms and at 2 s a call, 10 and 100 MiB at no delay; the bytes compared on both sides)";
 
-export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP, MOUNT_BIG_STEP] as const;
+export const MOUNT_STEPS = [MOUNT_NONE_STEP, MOUNT_FILES_STEP, MOUNT_CD_STEP, MOUNT_TOOLS_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_SLOW_STEP, MOUNT_BIG_STEP, ENGINE_NO_LIVE_OPEN_STEP] as const;
 
 /** The packaged form of the unit (lane MNM): both engines are the built, test-marked engine as a person's install lays it
  *  out (`MOSS_ACCEPTANCE_PACKAGED_DAEMON`: the folder holding moss-core and moss-link; the mount helper (macOS) or

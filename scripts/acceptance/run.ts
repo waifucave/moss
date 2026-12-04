@@ -78,6 +78,7 @@ import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, cardAnswerSigningInput, programAn
 import { answerKeyWords } from "../../packages/core/src/identity/sas";
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { notOnLinux, notOnMac, onLinux, onUnfencedOs } from "./not-on-linux";
+import { ENGINE_NO_LIVE_OPEN_STEP, judge as judgeTrace, readTrace, report as traceReport, TRACE_ENV, traceArgs } from "./sync-open-trace";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
@@ -1015,7 +1016,7 @@ async function startDaemonProc(extraEnv: Record<string, string> = {}, supervised
   const env = { ...baseEnv(), ...USAGE_INERT_ENV, ...extraEnv, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: userHome };
   let started: { proc: ChildProcess; log: string };
   if (target === "source" && binary === undefined) {
-    started = startChild(`daemon-${daemonRun}`, process.execPath, [join(REPO, "scripts", "acceptance", supervised ? "supervise.ts" : "daemon.ts")], env);
+    started = startChild(`daemon-${daemonRun}`, process.execPath, [...traceArgs(env), join(REPO, "scripts", "acceptance", supervised ? "supervise.ts" : "daemon.ts")], env);
   } else {
     // The bundle's own test-marked core, with no override of its caller check: the same temp home and throwaway
     // keychain file as the source target, nothing else.
@@ -4240,7 +4241,11 @@ async function computersRun(): Promise<void> {
       s.once("error", reject);
       s.bind(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
     });
-    const alphaEnv = { ...linkEnv, MOSS_TEST_MOUNT_TRACE: "1", ...linkOf("Alpha", String(await freePort())) };
+    // The source engines' own file calls into a live folder, traced (sync-open-trace.ts, a test-only preload): each names the
+    // other's live folder, `home/<the other>`. Printed when the watch below looks and at the unit's end; judged by its row.
+    const traceOf = (other: string): Record<string, string> => (packaged === undefined ? { [TRACE_ENV]: other } : {});
+    const printTrace = (title: string) => { try { console.error(traceReport(judgeTrace(readTrace(logs)), title)); } catch (e) { console.error(`acceptance: the trace couldn't be read: ${why(e)}`); } };
+    const alphaEnv = { ...linkEnv, MOSS_TEST_MOUNT_TRACE: "1", ...linkOf("Alpha", String(await freePort())), ...traceOf("Beta") };
     const betaPort = String(await freePort());
     /** Alpha's engine on the run's home: the source wrapper, or the staged core. */
     const startAlpha = () => startDaemonProc(alphaEnv, false, core);
@@ -4260,6 +4265,7 @@ async function computersRun(): Promise<void> {
         console.error(`acceptance: ${who}'s engine log, its last lines:\n${readLog(e.log).trim().split("\n").slice(-30).join("\n")}`);
         if (process.platform === "darwin") console.error(engineStacks(who, e.proc.pid, join(logs, `sample-${looks}-${who}.txt`)));
       }
+      printTrace(`${method} unanswered after 10 s`);
     } });
     // Alpha's connections: made again when the reinstall row starts Alpha's engine again on the same home.
     let c = (await appDriver(appRelease)).client;
@@ -4272,7 +4278,7 @@ async function computersRun(): Promise<void> {
     const startBeta = async () => {
       betaStarts++;
       const name = betaStarts === 1 ? "daemon-beta" : `daemon-beta-${betaStarts}`;
-      const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_KEYCHAIN_SERVICE: `${service}.beta`, ...linkOf("Beta", betaPort), MOSS_TEST_TREE_SLOW_FILE: betaSlowFile, MOSS_TEST_MOUNT_TRACE: "1" };
+      const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_KEYCHAIN_SERVICE: `${service}.beta`, ...linkOf("Beta", betaPort), MOSS_TEST_TREE_SLOW_FILE: betaSlowFile, MOSS_TEST_MOUNT_TRACE: "1", ...traceOf("Alpha") };
       let b: { proc: ChildProcess; log: string };
       // The packaged engines keep their device key in the keychain file under the release's own service (a compiled core
       // takes no service from the environment): Beta gets a throwaway keychain file of its own, or it would be Alpha.
@@ -4282,7 +4288,7 @@ async function computersRun(): Promise<void> {
         spawnSync("security", ["set-keychain-settings", betaKeychain], { stdio: "ignore" });
       }
       if (core !== undefined && process.platform === "darwin") env.MOSS_TEST_KEYCHAIN = betaKeychain;
-      if (core === undefined) b = startChild(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, MOSS_ACCEPTANCE_USER_HOME: betaUser, MOSS_ACCEPTANCE_RUN_PID: String(process.pid) });
+      if (core === undefined) b = startChild(name, process.execPath, [...traceArgs(env), join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, MOSS_ACCEPTANCE_USER_HOME: betaUser, MOSS_ACCEPTANCE_RUN_PID: String(process.pid) });
       else {
         // The staged core as Alpha's (startDaemonProc): the release's profile, nothing of the source wrapper's.
         const { MOSS_PROFILE: _profile, ...staged } = env;
@@ -5177,10 +5183,23 @@ async function computersRun(): Promise<void> {
       if (w !== undefined) fail(w);
       return `"computer offline" in ${Date.now() - t0} ms`;
     });
+    // Over the whole unit: no synchronous file call of the engine's own went into a live folder (sync-open-trace.ts).
+    await mstep(ENGINE_NO_LIVE_OPEN_STEP, async () => {
+      const v = judgeTrace(readTrace(logs));
+      const alphaOn = v.engines.filter((e) => !e.file.startsWith("daemon-beta") && e.thread !== "worker");
+      if (alphaOn.length === 0) fail("the tracer wasn't on in Alpha's engine (no \"on\" line in its log): nothing was judged");
+      const calls = alphaOn.reduce((n, e) => n + e.calls, 0);
+      if (calls === 0) fail(`the tracer saw no file call at all in Alpha's engine (${alphaOn.map((e) => e.file).join(", ")}): nothing was judged`);
+      const counts = `${v.engines.length} engine log(s) traced (${v.engines.map((e) => `${e.file}: ${e.calls} call(s), ${e.modules} module(s) on the traced node:fs`).join("; ")})`;
+      if (process.platform !== "darwin") return notOnLinux("it judges a Mac's engine", `${counts}; ${v.into.length} distinct caller(s) on the main thread into a live folder`);
+      if (v.into.length > 0) fail(`${v.into.length} distinct caller(s) on the engine's main thread opened a path at or in a live folder: ${v.into.map((e) => `${e.fn} (${e.kind}) x${e.count}, e.g. ${e.path}, from ${e.stack.split(" | ").filter((f) => !f.includes("sync-open-trace")).slice(0, 6).join(" < ")}`).join(" || ")}`);
+      return `${counts}; no synchronous file call of the engines' main threads went to a live folder or its path`;
+    });
   } catch (err) {
     for (const s of unitSteps) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
   } finally {
     watchSlowRequests(undefined);
+    if (packaged === undefined) { try { console.error(traceReport(judgeTrace(readTrace(logs)), "the computers unit's end")); } catch { /* said by the row */ } }
     appless = wasAppless;
     clearInterval(mossInFrontTimer);
     for (const cl of opened) cl.close();
