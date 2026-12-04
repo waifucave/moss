@@ -76,13 +76,20 @@ export interface SpawnedHelper {
   readonly ready: Promise<void>;
   /** Its stderr so far (clamped), for the reason a start failed. */
   stderr(): string;
+  /** Its last stderr line so far (a running helper's own reason for ending comes last, after any notes). */
+  lastLine?(): string | undefined;
   kill(): void;
 }
 
 export function spawnHelper(argv: readonly string[]): SpawnedHelper {
   const child = nodeSpawn(argv[0]!, argv.slice(1), { stdio: ["pipe", "ignore", "pipe", "pipe"], env: {}, detached: false });
   let err = "";
-  (child.stderr as Readable | null)?.on("data", (b: Buffer) => { if (err.length < 4096) err += b.toString("utf8"); });
+  let tail = "";
+  (child.stderr as Readable | null)?.on("data", (b: Buffer) => {
+    const text = b.toString("utf8");
+    if (err.length < 4096) err += text;
+    tail = (tail + text).slice(-2048);
+  });
   const exit = new Promise<number | null>((r) => child.once("exit", (code) => r(code)));
   const ready = new Promise<void>((r) => { (child.stdio[3] as Readable | null)?.once("data", () => r()); });
   child.on("error", () => { /* a spawn that fails exits: `exit` settles */ });
@@ -92,6 +99,7 @@ export function spawnHelper(argv: readonly string[]): SpawnedHelper {
     exit, ready,
     giveToken: (line) => { const s = child.stdin as Writable | null; s?.end(line); },
     stderr: () => err,
+    lastLine: () => tail.split("\n").map((l) => l.trim()).filter((l) => l !== "").pop(),
     kill: () => { try { child.kill("SIGKILL"); } catch { /* gone */ } },
   };
 }
@@ -272,10 +280,17 @@ export class HelperStarter implements MountStarter {
     let ending = false;
     let linkOpen = true;
     void lost.then(() => { linkOpen = false; });
-    const gone = Promise.race([lost, c.exit.then((code) => `the mount helper exited (${code ?? "signal"})`)]).then(async (why) => {
+    const gone = Promise.race([lost, c.exit.then((code) => `the mount helper exited (${code ?? "signal"})`)]).then(async (bare) => {
       linkOpen = false;
-      link?.lost(why);
-      if (ending) return why;
+      link?.lost(bare);
+      if (ending) return bare;
+      // The helper's own reason (its last stderr line), so a live folder that ended is read, not guessed: a helper
+      // that closed its link is given a moment to exit and say it.
+      let t: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([c.exit, new Promise<void>((r) => { t = setTimeout(r, 1_000); })]);
+      if (t !== undefined) clearTimeout(t);
+      const said = c.lastLine?.();
+      const why = said === undefined ? bare : `${bare}; the helper said: ${said.slice(0, 300)}`;
       // Gone by itself: the helper goes too, and the mount is taken down AT ONCE (condition 13), before anyone is told.
       c.kill();
       await forceDown(why);
