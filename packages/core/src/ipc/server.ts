@@ -2233,6 +2233,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         const writer = socket.data.writer;
         const { conn, result } = await opts.mossConnections.hello(socket, socket.data.connId, params, (bytes) => { writer.enqueue(bytes); }, () => { (socket as unknown as { end(): void }).end(); });
         socket.data.moss = conn;
+        conn.outbound = () => ({ queuedBytes: writer.bufferedBytes, ...writer.stats() });
         socket.data.authedRole = `moss:${conn.role}`;
         socket.data.clientName = conn.clientName;
         if (socket.data.helloTimer) { clearTimeout(socket.data.helloTimer); socket.data.helloTimer = null; }

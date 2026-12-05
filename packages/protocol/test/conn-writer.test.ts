@@ -17,6 +17,24 @@ function mockSocket(acceptBytes: number) {
 }
 
 describe("ConnWriter", () => {
+  test("its stats say the queue's peak, its drains and its longest backlog", async () => {
+    const s = mockSocket(4);
+    const w = new ConnWriter(s, 1024);
+    expect(w.stats()).toEqual({ peakBytes: 0, drains: 0, longestBacklogMs: 0 });
+    w.enqueue(new Uint8Array(10)); // 6 queued
+    w.enqueue(new Uint8Array(10)); // 16 queued
+    expect(w.stats().peakBytes).toBe(16);
+    await Bun.sleep(30);
+    expect(w.stats().longestBacklogMs).toBeGreaterThanOrEqual(25); // the backlog still open counts
+    s.setAccept(Infinity);
+    w.onDrain();
+    const after = w.stats();
+    expect(after.drains).toBe(1);
+    expect(after.longestBacklogMs).toBeGreaterThanOrEqual(25);
+    await Bun.sleep(20);
+    expect(w.stats().longestBacklogMs).toBe(after.longestBacklogMs); // nothing queued: no backlog grows
+  });
+
   test("writes through when the socket accepts everything", () => {
     const s = mockSocket(Infinity);
     const w = new ConnWriter(s, 1024);
