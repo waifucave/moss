@@ -26,7 +26,7 @@ const until = async (what: () => boolean, ms = 3_000): Promise<void> => {
   }
 };
 
-async function start(o: Partial<FakeEngineOptions>): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine }> {
+async function start(o: Partial<FakeEngineOptions>): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames; lines: string[] }> {
   const h = mkdtempSync(join(tmpdir(), "rr-"));
   homes.push(h);
   const e = await startFakeEngine({ home: h, ...o });
@@ -35,10 +35,12 @@ async function start(o: Partial<FakeEngineOptions>): Promise<{ e: FakeEngine; cl
   closers.push(() => client.close());
   await client.request("protocol.prove", { nonce: "n" });
   await client.request("protocol.hello", mossHello(e.token, "0.124.0", 1));
-  const engine = new MossEngine(new SealedFrames("moss"), () => {}, [15, 30]);
+  const sealed = new SealedFrames("moss");
+  const lines: string[] = [];
+  const engine = new MossEngine(sealed, (l) => lines.push(l), [15, 30]);
   client.onNotification((m, p) => engine.notification(m, p));
   engine.setConnection("connected");
-  return { e, client, engine };
+  return { e, client, engine, sealed, lines };
 }
 
 describe("a list that failed at connect is read again", () => {
@@ -123,5 +125,96 @@ describe("a list that failed at connect is read again", () => {
     const n = e.calls().filter((c) => c.method === "bot.records").length;
     await new Promise((r) => setTimeout(r, 150));
     expect(e.calls().filter((c) => c.method === "bot.records").length).toBe(n);
+  });
+});
+
+/** The client with some methods made up (the fake engine doesn't serve them), the first `fails` of each failing. */
+function via(client: DaemonClient, made: Record<string, { fails: number; answer: unknown }>, hold?: { method: string; gate: Promise<void> }): { request: <T>(m: string, p?: unknown, ms?: number) => Promise<T> } {
+  const seen: Record<string, number> = {};
+  return {
+    request: async <T,>(method: string, params?: unknown, ms?: number): Promise<T> => {
+      const m = made[method];
+      if (m !== undefined) {
+        const n = seen[method] = (seen[method] ?? 0) + 1;
+        if (n <= m.fails) throw new Error("timed out");
+        return m.answer as T;
+      }
+      const r = await client.request<T>(method, params, ms);
+      if (hold?.method === method) await hold.gate;
+      return r;
+    },
+  };
+}
+
+describe("the other pieces read at connect are read again too", () => {
+  test("cards: a card.list and a card.placement that failed at connect are read again, and the waiting card is known and placed", async () => {
+    const { client, engine, sealed } = await start({ failFirst: { "card.list": 1, "card.placement": 1 } });
+    await engine.attach(client);
+    expect(sealed.isPending("card_juniper_book")).toBe(false);
+    expect(engine.placementOf("card_juniper_book")).toBeUndefined();
+    await until(() => sealed.isPending("card_juniper_book") && engine.placementOf("card_juniper_book") !== undefined);
+  });
+
+  test("cards: a card resolved by an event while the late list was on its way does not come back", async () => {
+    const { client, engine, sealed } = await start({});
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    const attaching = engine.attach(via(client, {}, { method: "card.list", gate }) as never);
+    await new Promise((r) => setTimeout(r, 30));
+    engine.notification("core.event", { type: "card_resolved", id: "card_juniper_book", outcome: "approved" });
+    release!();
+    await attaching;
+    expect(sealed.isPending("card_juniper_book")).toBe(false);
+  });
+
+  test("talk: a talk command whose plugin lists failed at connect arrives without a reconnect", async () => {
+    const { client, engine } = await start({ failFirst: { "command.list": 1 } });
+    await engine.attach(client);
+    expect("command" in engine.talkCommand()).toBe(false);
+    await until(() => "command" in engine.talkCommand());
+    expect(engine.view().talk).toEqual({ ready: true });
+  });
+
+  test("host: a host.status that failed at connect is read again; a host_changed heard first is not overwritten by it", async () => {
+    const a = await start({ host: { state: "absent", crashes: 3, since: 1, gaveUp: true }, failFirst: { "host.status": 1 } });
+    await a.engine.attach(a.client);
+    expect(a.engine.view().notice).toBeUndefined();
+    await until(() => a.engine.view().notice !== undefined);
+    const b = await start({ host: { state: "absent", crashes: 3, since: 1, gaveUp: true }, failFirst: { "host.status": 1 } });
+    await b.engine.attach(b.client);
+    b.engine.notification("core.event", { type: "host_changed", state: "running", crashes: 0, since: 2 });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(b.engine.view().notice).toBeUndefined();
+  });
+
+  test("setup: a setup.state that failed at connect is read again", async () => {
+    const { client, engine } = await start({});
+    const row = { ready: false, signedOut: undefined };
+    await engine.attach(via(client, { "setup.state": { fails: 1, answer: row } }) as never);
+    expect(engine.view().setup).toBeUndefined();
+    await until(() => engine.view().setup !== undefined);
+  });
+
+  test("notices: a notices.list that failed at connect is read again, and a notice an event removed or changed is not overwritten by it", async () => {
+    const { client, engine } = await start({});
+    const note = (id: string, text: string) => ({ id, text, at: 100, count: 1, seen: false });
+    await engine.attach(via(client, { "notices.list": { fails: 1, answer: { notices: [note("n-1", "old"), note("n-2", "two"), { ...note("n-3", "three"), at: 50 }] } } }) as never);
+    expect(engine.view().notices).toBeUndefined();
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-1", "new")] });
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: true, notices: [note("n-2", "two")] });
+    await until(() => engine.view().notices?.items.length === 2);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(engine.view().notices!.items.map((n) => `${n.id}:${n.text}`)).toEqual(["n-1:new", "n-3:three"]);
+  });
+
+  test("a failing piece says so once, not on every try", async () => {
+    const { engine, client, lines } = await start({ drop: ["bots"] });
+    await engine.attach(client);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(lines.filter((l) => l.includes("bot.records failed") || l.includes("bots wasn't read")).length).toBeLessThanOrEqual(1);
+    const flaky = await start({ failFirst: { "notices.list": 3 } });
+    await flaky.engine.attach(flaky.client);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(flaky.lines.filter((l) => l.includes("notices wasn't read")).length).toBe(1);
   });
 });

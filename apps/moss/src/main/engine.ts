@@ -120,6 +120,11 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   };
 }
 
+/** The pieces read at connect that are read again until they answer. */
+const LIST_KEYS = ["bots", "summaries", "activity", "cards", "talk", "host", "setup", "notices"] as const;
+type ListKey = (typeof LIST_KEYS)[number];
+const emptyListed = (): Record<ListKey, boolean> => ({ bots: false, summaries: false, activity: false, cards: false, talk: false, host: false, setup: false, notices: false });
+
 export class MossEngine {
   private client: EngineClient | undefined;
   private connection: { kind: ConnectionKind; reason?: string } = { kind: "connecting" };
@@ -174,7 +179,14 @@ export class MossEngine {
 
   /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
    *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
-  private listed = { bots: false, summaries: false, activity: false };
+  private listed: Record<ListKey, boolean> = emptyListed();
+  /** The pieces whose read failed and was said once (one log line per piece per failure streak, not one per try). */
+  private failingSaid = new Set<string>();
+  /** Notices an event set or removed on this connection, and whether `host_changed` was heard: a list answer taken before
+   *  them never overwrites them. A talk or setup read that is not the latest asked is dropped (`seq`). */
+  private noticeEvents = new Set<string>();
+  private hostEvent = false;
+  private seq = { talk: 0, setup: 0 };
   /** What the events set on this connection: a snapshot answer that comes later never overwrites these, and never brings
    *  back a bot `removedBots` names. */
   private heardBots = new Set<string>();
@@ -324,11 +336,12 @@ export class MossEngine {
       // An answer that comes after the connection was replaced or closed is the old connection's.
       if (client !== this.client) return undefined;
       this.piece(p, "ready");
+      this.failingSaid.delete(method);
       return r;
     } catch (err) {
       if (client !== this.client) return undefined;
       this.piece(p, notServed(err) ? "waiting" : "failed");
-      if (!notServed(err)) this.log(`engine: ${method} failed (${err instanceof Error ? err.message.slice(0, 160) : "error"})`);
+      if (!notServed(err) && !this.failingSaid.has(method)) { this.failingSaid.add(method); this.log(`engine: ${method} failed (${err instanceof Error ? err.message.slice(0, 160) : "error"})`); }
       return undefined;
     }
   }
@@ -346,14 +359,17 @@ export class MossEngine {
     this.placedByEvent.clear();
     this.removedBots.clear();
     this.resolvedCards.clear();
-    this.listed = { bots: false, summaries: false, activity: false };
+    this.listed = emptyListed();
+    this.failingSaid.clear();
+    this.noticeEvents.clear();
+    this.hostEvent = false;
     this.heardBots.clear();
     this.heardSummaries.clear();
     this.heardActivity.clear();
     this.reading.clear();
     this.rereadToken = undefined;
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
-    await Promise.all([this.loadBots(), this.loadSummaries(), this.loadActivity(), this.loadCards(), this.loadTalk(), this.loadHost(), this.loadSetup(), this.loadNotices()]);
+    await Promise.all(LIST_KEYS.map((k) => this.load(k)));
     this.rereadUnlisted(client);
     this.changed();
   }
@@ -362,7 +378,7 @@ export class MossEngine {
    *  just started makes its bot side a few seconds after it listens), until all three answer. One loop for the
    *  connection, one read of a list at a time; it ends when the connection is replaced or closed. */
   private rereadUnlisted(client: EngineClient): void {
-    const missing = (): boolean => !(this.listed.bots && this.listed.summaries && this.listed.activity);
+    const missing = (): boolean => LIST_KEYS.some((k) => !this.listed[k]);
     if (!missing()) return;
     const token = {};
     this.rereadToken = token;
@@ -371,16 +387,22 @@ export class MossEngine {
       for (let attempt = 0; missing(); attempt++) {
         const wait = this.rereadWaits[Math.min(attempt, this.rereadWaits.length - 1)] ?? 30_000;
         await new Promise<void>((res) => { const t = setTimeout(res, wait); (t as { unref?: () => void }).unref?.(); });
-        if (!live()) return;
-        if (!this.listed.bots) await this.loadBots();
-        if (!live()) return;
-        if (!this.listed.summaries) await this.loadSummaries();
-        if (!live()) return;
-        if (!this.listed.activity) await this.loadActivity();
+        for (const k of LIST_KEYS) {
+          if (!live()) return;
+          if (!this.listed[k]) await this.load(k);
+        }
         if (!live()) return;
         this.changed();
       }
     })();
+  }
+
+  /** One piece's read, with one log line when it fails and none for the tries after it, until it answers. */
+  private async load(k: ListKey): Promise<boolean> {
+    const ok = await (k === "bots" ? this.loadBots() : k === "summaries" ? this.loadSummaries() : k === "activity" ? this.loadActivity() : k === "cards" ? this.loadCards() : k === "talk" ? this.loadTalk() : k === "host" ? this.loadHost() : k === "setup" ? this.loadSetup() : this.loadNotices());
+    if (ok) this.failingSaid.delete(k);
+    else if (this.client !== undefined && !this.failingSaid.has(k)) { this.failingSaid.add(k); this.log(`engine: ${k} wasn't read at connect; MOSS asks again until it answers`); }
+    return ok;
   }
 
   /** One read of a list at a time: a call while one is under way gets that one's result. */
@@ -393,12 +415,27 @@ export class MossEngine {
   }
 
   /** The engine's notices at connect (a change before the subscription would be missed); none from an older engine. */
-  private async loadNotices(): Promise<void> {
-    const client = this.client;
-    const r = await client?.request<{ notices?: unknown }>("notices.list", {}, 10_000).catch(() => undefined);
-    if (r === undefined || client !== this.client) return;
+  private async loadNotices(): Promise<boolean> {
+    const r = await this.ask<{ notices?: unknown }>("notices.list");
+    if (r === undefined) return false;
+    const heard = this.notices;
     this.notices = new Map();
-    for (const n of Array.isArray(r.notices) ? r.notices : []) this.noticeHeard(n, false);
+    for (const n of Array.isArray(r.notices) ? r.notices : []) {
+      const id = (n as { id?: unknown } | null)?.id;
+      if (typeof id === "string" && this.noticeEvents.has(id)) continue;
+      this.noticeHeard(n, false);
+    }
+    for (const id of this.noticeEvents) { const h = heard.get(id); if (h !== undefined) this.notices.set(id, h); }
+    this.listed.notices = true;
+    return true;
+  }
+
+  /** One request on the current connection: its answer, or none when it failed or the connection changed meanwhile. */
+  private async ask<T>(method: string, params: unknown = {}): Promise<T | undefined> {
+    const client = this.client;
+    if (client === undefined) return undefined;
+    const r = await client.request<T>(method, params, 10_000).catch(() => undefined);
+    return client === this.client ? r : undefined;
   }
 
   /** One notice as the engine sent it, kept (or, `gone`, let go) as the window's row: the sentence and where as plain text. */
@@ -430,27 +467,33 @@ export class MossEngine {
   }
 
   /** Reads which plugin fills the voice point and its held command (again at each plugin change). */
-  private async loadTalk(): Promise<void> {
-    const client = this.client;
-    if (client === undefined) return;
+  private async loadTalk(): Promise<boolean> {
+    const mine = ++this.seq.talk;
     const [points, commands] = await Promise.all([
-      client.request<{ points: { point: string; declaredBy: string; active?: { pluginId: string } }[] }>("point.active.list", {}, 10_000).catch(() => undefined),
-      client.request<{ commands: { name: string; pluginId: string; hold?: true }[] }>("command.list", {}, 10_000).catch(() => undefined),
+      this.ask<{ points: { point: string; declaredBy: string; active?: { pluginId: string } }[] }>("point.active.list"),
+      this.ask<{ commands: { name: string; pluginId: string; hold?: true }[] }>("command.list"),
     ]);
-    if (client !== this.client) return;
+    // Dropped when the connection changed (both answers are then none) or a newer read was asked since.
+    if (mine !== this.seq.talk || this.client === undefined) return false;
     const next = talkCommandOf(points?.points, commands?.commands);
     if (JSON.stringify(next) !== JSON.stringify(this.talk)) {
       this.talk = next;
       this.log("command" in next ? `voice: the talk command is ${next.command} (${next.pluginId})` : `voice: no talk command (${next.why})`);
       this.changed();
     }
+    const ok = points !== undefined && commands !== undefined;
+    if (ok) this.listed.talk = true;
+    return ok;
   }
 
   /** The host's state at connect (a `host_changed` before the subscription would be missed); none from an older engine. */
-  private async loadHost(): Promise<void> {
-    const client = this.client;
-    const r = await client?.request<unknown>("host.status", {}, 10_000).catch(() => undefined);
-    if (r !== undefined && client === this.client) this.hostHeard(r);
+  private async loadHost(): Promise<boolean> {
+    const r = await this.ask<unknown>("host.status");
+    if (r === undefined) return false;
+    // A `host_changed` heard on this connection is newer than this answer.
+    if (!this.hostEvent) this.hostHeard(r);
+    this.listed.host = true;
+    return true;
   }
 
   private loadBots(): Promise<boolean> {
@@ -494,25 +537,28 @@ export class MossEngine {
     });
   }
 
-  private async loadCards(): Promise<void> {
-    const client = this.client;
-    if (client === undefined) return;
-    const listed = await client.request<{ cards?: unknown[] }>("card.list", {}, 10_000).catch(() => undefined);
-    for (const c of listed?.cards ?? []) this.cardArrived(c);
-    await this.loadPlacements();
+  private async loadCards(): Promise<boolean> {
+    const listed = await this.ask<{ cards?: unknown[] }>("card.list");
+    // A card an event resolved on this connection never comes back from a list taken before it.
+    for (const c of listed?.cards ?? []) { const id = (c as { id?: unknown } | null)?.id; if (typeof id === "string" && this.resolvedCards.has(id)) continue; this.cardArrived(c); }
+    const placed = await this.loadPlacements();
+    const ok = listed !== undefined && placed;
+    if (ok) this.listed.cards = true;
+    return ok;
   }
 
   /** The router's snapshot: it fills in only the cards no event has placed and none resolved, on the connection that
    *  asked (an answer that comes after a reconnect is the old connection's, and is dropped). */
-  private async loadPlacements(): Promise<void> {
+  private async loadPlacements(): Promise<boolean> {
     const client = this.client;
     const r = await this.read<{ placements: { card: string; place: unknown }[] }>("router", "card.placement", {});
-    if (r === undefined || client !== this.client) return;
+    if (r === undefined || client !== this.client) return false;
     for (const p of r.placements) {
       if (this.placedByEvent.has(p.card) || this.resolvedCards.has(p.card)) continue;
       const place = CardPlacement.safeParse(p.place);
       if (place.success) { this.placements.set(p.card, place.data); this.placedAt(p.card, place.data); }
     }
+    return true;
   }
 
   /** Remembers a card in a bounded set (the oldest goes first). */
@@ -580,10 +626,12 @@ export class MossEngine {
         break;
       case "notice_changed": {
         const list = Array.isArray(e.notices) ? e.notices : [];
-        for (const n of list) this.noticeHeard(n, e.gone === true);
+        for (const n of list) { this.noticeHeard(n, e.gone === true); const id = (n as { id?: unknown } | null)?.id; if (typeof id === "string") this.noticeEvents.add(id); }
         break;
       }
       case "host_changed":
+        this.hostEvent = true;
+        this.listed.host = true;
         this.hostHeard(e);
         return;
       case "plugin_changed":
@@ -1112,12 +1160,13 @@ export class MossEngine {
   // ---------------------------------------------------------------------------------------------
 
   /** Reads the home's setup (`setup.state`); an engine that doesn't serve it leaves the guide closed. */
-  private async loadSetup(): Promise<void> {
-    const client = this.client;
-    if (client === undefined) return;
-    const r = await client.request<SetupRow>("setup.state", {}, 10_000).catch(() => undefined);
-    if (client !== this.client || r === undefined) return;
+  private async loadSetup(): Promise<boolean> {
+    const mine = ++this.seq.setup;
+    const r = await this.ask<SetupRow>("setup.state");
+    if (r === undefined || mine !== this.seq.setup) return false;
     this.setupNow = r;
+    this.listed.setup = true;
+    return true;
   }
 
   async setup(): Promise<SetupRow | { waiting: true }> {

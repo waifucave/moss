@@ -41,7 +41,7 @@ export interface FakeEngineOptions {
   drop?: readonly FakePiece[];
   /** The first N reads of these methods fail with an internal error (an engine just started, its bot side not made yet:
    *  the app's read times out), then answer. */
-  failFirst?: Partial<Record<"bot.records" | "bot.summaries" | "activity.list", number>>;
+  failFirst?: Record<string, number>;
   /** The engine's release: a hello naming an older one is refused as behind, a newer one is served the release door only
    *  (`ahead`, as the real engine's hello is). Default: the hello's own. */
   release?: string;
@@ -257,16 +257,15 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       const p = params as { release: string; bundlePath: string; now?: boolean };
       return { state: o.bring?.(p) ?? (p.now === true ? "switching" : "waiting") };
     }
+    if (method !== "events.subscribe") failFirst(method);
     switch (method) {
       case "events.subscribe":
         for (const a of (params.areas as string[]) ?? []) c.areas.add(a);
         return { ok: true };
       case "bot.records":
-        failFirst(method);
         piece("bots", method);
         return { bots: bots.list() };
       case "bot.summaries":
-        failFirst(method);
         piece("bots", method);
         return { summaries: [...summaries.values()] };
       case "bot.conversation": {
@@ -298,7 +297,6 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       }
       case "activity.list":
-        failFirst(method);
         piece("activity", method);
         return { activity: feed.list("bots", { kind: "user" }) };
       case "routine.list":
