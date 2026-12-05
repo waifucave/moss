@@ -1,4 +1,5 @@
 import type { CoworkWorkspaceEvents } from "../cowork/workspace-events";
+import { widenSendBuffer } from "../platform/send-buffer";
 import { COWORK_RPC, COWORK_REMOTE_METHODS, type CoworkMethod } from "@waifucave/moss-protocol";
 import { CoworkWorkspaceService } from "../cowork/service";
 import { CoworkError } from "../cowork/types";
@@ -2065,6 +2066,8 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           return;
         }
         connections++;
+        // macOS: a 1 MiB send buffer, not the 8 KiB a local socket gets, so a burst for a client leaves in a few turns (send-buffer.ts).
+        widenSendBuffer(socket);
         socket.data = {
           connId: nextConnId++,
           decoder: new LineDecoder(preAuthMaxLine),
