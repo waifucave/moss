@@ -387,7 +387,10 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       ticked = t;
       // Half of the time it has (a tick sees the last answer 5 s old when the app is well, 10 s old once a ping went unanswered): one line, so what the app is doing (its main thread, the machine's load) can be looked at while it is
       // still there to look at. It changes nothing about when the app is ended.
-      if (t - beat.heard > beatTimeout / 2 && t - beat.heard <= beatTimeout && beat.warned !== true) {
+      // Only while a ping is unanswered: a tick of this engine's that comes 7.5 to 10 s late (its own timer held up, short of what
+      // counts as a sleep) finds the last answer that old though the app answered every ping it was sent, and that is no silence of
+      // the app's (the installed build wrote it most days, at 7.7 to 9.3 s, never reaching the end).
+      if (beat.pending.size > 0 && t - beat.heard > beatTimeout / 2 && t - beat.heard <= beatTimeout && beat.warned !== true) {
         beat.warned = true;
         deps.log?.(`[moss] the app (connection ${conn.connId}) has not answered app.ping for ${t - beat.heard} ms${silenceFacts(conn, t, gapMs)}`);
       }
