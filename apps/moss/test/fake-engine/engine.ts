@@ -39,6 +39,9 @@ export interface FakeEngineOptions {
   home: string;
   /** Pieces this engine doesn't serve (their methods answer "not served yet"). */
   drop?: readonly FakePiece[];
+  /** The first N reads of these methods fail with an internal error (an engine just started, its bot side not made yet:
+   *  the app's read times out), then answer. */
+  failFirst?: Partial<Record<"bot.records" | "bot.summaries" | "activity.list", number>>;
   /** The engine's release: a hello naming an older one is refused as behind, a newer one is served the release door only
    *  (`ahead`, as the real engine's hello is). Default: the hello's own. */
   release?: string;
@@ -112,6 +115,8 @@ export interface FakeEngine {
   devicesEvent(e: Record<string, unknown>): void;
   /** Ends every connection (the engine went away, as a release switch does). */
   dropAll(): void;
+  /** Starts serving a piece that was dropped (the engine's bot side came up). */
+  serve(p: FakePiece): void;
   close(): Promise<void>;
 }
 
@@ -212,6 +217,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
 
   const notServed = (method: string) => new RpcError(-32601, `${method} is not served yet`);
   const piece = (p: FakePiece, method: string) => { if (drop.has(p)) throw notServed(method); };
+  const failing = new Map(Object.entries(o.failFirst ?? {}));
+  const failFirst = (method: string) => { const n = failing.get(method) ?? 0; if (n > 0) { failing.set(method, n - 1); throw new RpcError(-32603, `${method}: the engine is not ready`); } };
 
   async function serve(c: Conn, method: string, params: Record<string, unknown>): Promise<unknown> {
     if (method === "protocol.prove") {
@@ -255,9 +262,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         for (const a of (params.areas as string[]) ?? []) c.areas.add(a);
         return { ok: true };
       case "bot.records":
+        failFirst(method);
         piece("bots", method);
         return { bots: bots.list() };
       case "bot.summaries":
+        failFirst(method);
         piece("bots", method);
         return { summaries: [...summaries.values()] };
       case "bot.conversation": {
@@ -289,6 +298,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       }
       case "activity.list":
+        failFirst(method);
         piece("activity", method);
         return { activity: feed.list("bots", { kind: "user" }) };
       case "routine.list":
@@ -622,6 +632,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),
+    serve: (p) => { drop.delete(p); },
     dropAll: () => { for (const c of conns.values()) c.socket.destroy(); },
     ask: async (method, params = {}) => Promise.all([...conns.values()].filter((c) => c.authed).map((c) => new Promise((resolve) => {
       const id = nextReq++;

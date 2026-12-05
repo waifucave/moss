@@ -245,6 +245,21 @@ export async function subscribeThenListCards(client: { request<T>(method: string
   return Array.isArray(cards) ? cards.map((c) => String((c as { id?: unknown } | null)?.id ?? "")).filter((id) => id !== "") : undefined;
 }
 
+/** `subscribeThenListCards`, asked again on a growing wait while the list couldn't be read (an engine just started answers
+ *  `card.list` late, or not at all, for its first seconds) and `live()` says the connection is still the app's: a card
+ *  already waiting is then drawn without a reconnect. Ends with the list's ids, or none once the connection is gone. */
+export async function listCardsUntilRead(
+  client: { request<T>(method: string, params?: unknown): Promise<T> }, waiting: (card: unknown) => void, live: () => boolean,
+  waits: readonly number[] = [2_000, 4_000, 8_000, 15_000, 30_000], sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<string[] | undefined> {
+  for (let attempt = 0; live(); attempt++) {
+    const listed = await subscribeThenListCards(client, waiting);
+    if (listed !== undefined || !live()) return listed;
+    await sleep(waits[Math.min(attempt, waits.length - 1)] ?? 30_000);
+  }
+  return undefined;
+}
+
 /** The engine's placements as this program heard them (lane RT, §3.5): the last word on each card wins. A `card_placed` event
  *  always applies (the core sends one for every move after the program subscribed, in the order it made them); a
  *  `card.placement` snapshot only fills in a card no event has placed on this connection, because its answer can come after

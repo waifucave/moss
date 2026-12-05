@@ -95,7 +95,7 @@ import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
-import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, placeLine, showingOf, subscribeThenListCards, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
+import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
 
@@ -1607,7 +1607,7 @@ function makePair(): Pair {
       // lane HS (the reviewer's S): a card resolved while the connection was down is dropped once the list says so, and the
       // third-party parts are decided again (they stood down for it).
       const knownBefore = sealed.pendingIds();
-      void subscribeThenListCards(client, cardWaitingAtConnect).then((listed) => {
+      void listCardsUntilRead(client, cardWaitingAtConnect, () => pair.client === client).then((listed) => {
         if (listed === undefined) return;
         const gone = sealed.dropUnlisted(knownBefore, listed);
         if (gone.length === 0) return;

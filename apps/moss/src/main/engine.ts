@@ -172,7 +172,20 @@ export class MossEngine {
   /** The voice plugin's talk command, from the plugins' declarations (voice.ts `talkCommandOf`). */
   private talk: TalkCommand = { why: "Talking waits for the engine's voice plugin list." };
 
-  constructor(private readonly sealed: SealedFrames, private readonly log: (line: string) => void = () => {}) {}
+  /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
+   *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
+  private listed = { bots: false, summaries: false, activity: false };
+  /** What the events set on this connection: a snapshot answer that comes later never overwrites these, and never brings
+   *  back a bot `removedBots` names. */
+  private heardBots = new Set<string>();
+  private heardSummaries = new Set<string>();
+  private heardActivity = new Set<string>();
+  /** The reads of the three lists under way: one at a time for each. */
+  private reading = new Map<string, Promise<boolean>>();
+  /** The one re-reading loop of the current connection; a new connection replaces it and the old one ends at its next wake. */
+  private rereadToken: object | undefined;
+
+  constructor(private readonly sealed: SealedFrames, private readonly log: (line: string) => void = () => {}, private readonly rereadWaits: readonly number[] = [500, 1_000, 2_000, 5_000, 10_000, 30_000]) {}
 
   // ---------------------------------------------------------------------------------------------
   // The view
@@ -203,7 +216,7 @@ export class MossEngine {
     const talk = "command" in this.talk ? { ready: true as const } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
-    return { connection: this.connection, pieces: { ...this.pieces }, bots, cards, talk, ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -308,9 +321,12 @@ export class MossEngine {
     if (client === undefined) return undefined;
     try {
       const r = await client.request<T>(method, params, 10_000);
+      // An answer that comes after the connection was replaced or closed is the old connection's.
+      if (client !== this.client) return undefined;
       this.piece(p, "ready");
       return r;
     } catch (err) {
+      if (client !== this.client) return undefined;
       this.piece(p, notServed(err) ? "waiting" : "failed");
       if (!notServed(err)) this.log(`engine: ${method} failed (${err instanceof Error ? err.message.slice(0, 160) : "error"})`);
       return undefined;
@@ -330,9 +346,50 @@ export class MossEngine {
     this.placedByEvent.clear();
     this.removedBots.clear();
     this.resolvedCards.clear();
+    this.listed = { bots: false, summaries: false, activity: false };
+    this.heardBots.clear();
+    this.heardSummaries.clear();
+    this.heardActivity.clear();
+    this.reading.clear();
+    this.rereadToken = undefined;
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
     await Promise.all([this.loadBots(), this.loadSummaries(), this.loadActivity(), this.loadCards(), this.loadTalk(), this.loadHost(), this.loadSetup(), this.loadNotices()]);
+    this.rereadUnlisted(client);
     this.changed();
+  }
+
+  /** Reads again, on a growing wait, each list whose read at connect failed, timed out or wasn't served yet (an engine
+   *  just started makes its bot side a few seconds after it listens), until all three answer. One loop for the
+   *  connection, one read of a list at a time; it ends when the connection is replaced or closed. */
+  private rereadUnlisted(client: EngineClient): void {
+    const missing = (): boolean => !(this.listed.bots && this.listed.summaries && this.listed.activity);
+    if (!missing()) return;
+    const token = {};
+    this.rereadToken = token;
+    const live = (): boolean => this.rereadToken === token && this.client === client;
+    void (async () => {
+      for (let attempt = 0; missing(); attempt++) {
+        const wait = this.rereadWaits[Math.min(attempt, this.rereadWaits.length - 1)] ?? 30_000;
+        await new Promise<void>((res) => { const t = setTimeout(res, wait); (t as { unref?: () => void }).unref?.(); });
+        if (!live()) return;
+        if (!this.listed.bots) await this.loadBots();
+        if (!live()) return;
+        if (!this.listed.summaries) await this.loadSummaries();
+        if (!live()) return;
+        if (!this.listed.activity) await this.loadActivity();
+        if (!live()) return;
+        this.changed();
+      }
+    })();
+  }
+
+  /** One read of a list at a time: a call while one is under way gets that one's result. */
+  private once(key: string, fn: () => Promise<boolean>): Promise<boolean> {
+    const cur = this.reading.get(key);
+    if (cur !== undefined) return cur;
+    const p: Promise<boolean> = fn().finally(() => { if (this.reading.get(key) === p) this.reading.delete(key); });
+    this.reading.set(key, p);
+    return p;
   }
 
   /** The engine's notices at connect (a change before the subscription would be missed); none from an older engine. */
@@ -396,22 +453,45 @@ export class MossEngine {
     if (r !== undefined && client === this.client) this.hostHeard(r);
   }
 
-  private async loadBots(): Promise<void> {
-    const r = await this.read<{ bots: BotRecordView[] }>("bots", "bot.records");
-    if (r === undefined) return;
-    this.records = new Map(r.bots.map((b) => [b.id, b]));
-    this.sessionBot = new Map(r.bots.map((b) => [b.mainSession, b.id]));
+  private loadBots(): Promise<boolean> {
+    return this.once("bots", async () => {
+      const r = await this.read<{ bots: BotRecordView[] }>("bots", "bot.records");
+      if (r === undefined) return false;
+      // The answer may have been taken before an event this connection heard: a bot removed since stays removed, and a
+      // record an event set is newer than the answer's.
+      const next = new Map<string, BotRecordView>();
+      for (const b of r.bots) if (!this.removedBots.has(b.id)) next.set(b.id, this.heardBots.has(b.id) ? this.records.get(b.id) ?? b : b);
+      for (const id of this.heardBots) { const h = this.records.get(id); if (h !== undefined && !next.has(id) && !this.removedBots.has(id)) next.set(id, h); }
+      this.records = next;
+      this.sessionBot = new Map([...next.values()].map((b) => [b.mainSession, b.id]));
+      this.listed.bots = true;
+      return true;
+    });
   }
 
-  private async loadSummaries(): Promise<void> {
-    const r = await this.read<{ summaries: BotSummary[] }>("summaries", "bot.summaries");
-    if (r !== undefined) this.summaries = new Map(r.summaries.map((s) => [s.id, s]));
+  private loadSummaries(): Promise<boolean> {
+    return this.once("summaries", async () => {
+      const r = await this.read<{ summaries: BotSummary[] }>("summaries", "bot.summaries");
+      if (r === undefined) return false;
+      const next = new Map(r.summaries.filter((s) => !this.removedBots.has(s.id)).map((s) => [s.id, this.heardSummaries.has(s.id) ? this.summaries.get(s.id) ?? s : s] as const));
+      for (const id of this.heardSummaries) { const h = this.summaries.get(id); if (h !== undefined && !next.has(id)) next.set(id, h); }
+      this.summaries = next;
+      this.listed.summaries = true;
+      return true;
+    });
   }
 
-  private async loadActivity(): Promise<void> {
-    const r = await this.read<{ activity: ActivityView[] }>("activity", "activity.list", { kind: "bots" });
-    if (r === undefined) return;
-    this.activity = new Map(r.activity.filter((a) => a.subject.kind === "bots").map((a) => [a.subject.id, a]));
+  private loadActivity(): Promise<boolean> {
+    return this.once("activity", async () => {
+      const r = await this.read<{ activity: ActivityView[] }>("activity", "activity.list", { kind: "bots" });
+      if (r === undefined) return false;
+      const mine = r.activity.filter((a) => a.subject.kind === "bots" && !this.removedBots.has(a.subject.id));
+      const next = new Map(mine.map((a) => [a.subject.id, this.heardActivity.has(a.subject.id) ? this.activity.get(a.subject.id) ?? a : a] as const));
+      for (const id of this.heardActivity) { const h = this.activity.get(id); if (h !== undefined && !next.has(id)) next.set(id, h); }
+      this.activity = next;
+      this.listed.activity = true;
+      return true;
+    });
   }
 
   private async loadCards(): Promise<void> {
@@ -462,19 +542,20 @@ export class MossEngine {
         this.records.set(b.id, b);
         this.sessionBot.set(b.mainSession, b.id);
         this.removedBots.delete(b.id);
+        this.heardBots.add(b.id);
         break;
       }
       case "bot_record_removed":
-        if (typeof e.id === "string") { this.records.delete(e.id); this.summaries.delete(e.id); this.activity.delete(e.id); MossEngine.remember(this.removedBots, e.id); }
+        if (typeof e.id === "string") { this.records.delete(e.id); this.summaries.delete(e.id); this.activity.delete(e.id); this.heardBots.delete(e.id); this.heardSummaries.delete(e.id); this.heardActivity.delete(e.id); MossEngine.remember(this.removedBots, e.id); }
         break;
       case "bot_summary_changed": {
         const s = e.summary as BotSummary;
-        if (typeof s?.id === "string") this.summaries.set(s.id, s);
+        if (typeof s?.id === "string") { this.summaries.set(s.id, s); this.heardSummaries.add(s.id); }
         break;
       }
       case "activity_changed": {
         const a = e.activity as ActivityView;
-        if (a?.subject?.kind === "bots") this.activity.set(a.subject.id, a);
+        if (a?.subject?.kind === "bots") { this.activity.set(a.subject.id, a); this.heardActivity.add(a.subject.id); }
         break;
       }
       case "card_requested":
@@ -1011,7 +1092,12 @@ export class MossEngine {
   /** Brings an archived bot back, with its conversation whole (`bot.restore`). */
   async restoreBot(id: string): Promise<boolean> {
     const ok = (await this.read("bots", "bot.restore", { id })) !== undefined;
-    if (ok) await this.loadBots().then(() => this.changed());
+    if (ok) {
+      // Restored on purpose: the removal this window heard before no longer holds.
+      this.removedBots.delete(id);
+      await this.reading.get("bots");
+      await this.loadBots().then(() => this.changed());
+    }
     return ok;
   }
 

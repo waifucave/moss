@@ -77,7 +77,8 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
       <ul className="rows">
         {bots.map((b) => <BotItem key={b.id} bot={b} selected={b.id === selected} onOpen={() => props.onPage({ bot: b.id })} />)}
       </ul>
-      {bots.length === 0 ? <p className="list__empty">{waiting ? "Waiting for the engine's bots." : q !== "" ? "No bot matches." : "No bots yet. Make one with +."}</p> : null}
+      {bots.length > 0 && props.view.botsLoading === true ? <p className="list__empty" data-bots-loading>Loading your other bots…</p> : null}
+      {bots.length === 0 ? <p className="list__empty">{waiting ? "Waiting for the engine's bots." : props.view.botsLoading === true ? "Loading your bots…" : q !== "" ? "No bot matches." : "No bots yet. Make one with +."}</p> : null}
       <div className="list__bottom">
         {props.view.notices !== undefined ? <Notices notices={props.view.notices} /> : null}
         <button type="button" className={`nav-item${"page" in props.page && props.page.page === "plugins" ? " is-on" : ""}`} onClick={() => props.onPage({ page: "plugins" })}>
