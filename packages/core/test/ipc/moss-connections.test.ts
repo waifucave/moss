@@ -903,6 +903,31 @@ describe("MOSS connections (C-M1)", () => {
     for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
   }, 20_000);
 
+  test("the heartbeat: a tick of the engine's that comes late, with every ping answered, writes no silence line for the app", async () => {
+    // The engine's own timer held up for less than a sleep (an engine that a busy machine or the OS's timer coalescing ran late): the
+    // tick finds the last answer older than half the limit, though the app answered every ping it was sent.
+    let late = 0;
+    const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 3_000, now: () => Date.now() + late } });
+    const app = await Client.connect(b.socketPath);
+    await app.hello("app", b.appToken);
+    await Bun.sleep(100);
+    expect(app.fromDaemon.filter((m) => m.method === "app.ping").length).toBeGreaterThan(1);
+    const said = () => b.logs.filter((l) => /has not answered app\.ping for \d+ ms/.test(l));
+    // 1.8 s late: past half the limit (1.5 s), short of what counts as a sleep (2.02 s here, 10 s at the real 5 s beat).
+    late += 1_800;
+    await Bun.sleep(200);
+    expect(said()).toEqual([]);
+    // An app that really stops answering is still said, and still ended.
+    app.answerPings = false;
+    for (let i = 0; i < 400 && said().length === 0; i++) await Bun.sleep(10);
+    expect(said()).toHaveLength(1);
+    expect(said()[0]).toContain("pings unanswered");
+    for (let i = 0; i < 400 && b.killed.length === 0; i++) await Bun.sleep(10);
+    expect(b.killed).toEqual([4242]);
+    app.close();
+    for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
+  }, 20_000);
+
   test("the heartbeat after a sleep: the time the computer slept is not the app's silence; a real hang after the wake still ends it", async () => {
     // The daemon's clock, which a sleep moves on while no timer runs.
     let slept = 0;
