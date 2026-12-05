@@ -401,7 +401,7 @@ export class MossEngine {
   private async load(k: ListKey): Promise<boolean> {
     const ok = await (k === "bots" ? this.loadBots() : k === "summaries" ? this.loadSummaries() : k === "activity" ? this.loadActivity() : k === "cards" ? this.loadCards() : k === "talk" ? this.loadTalk() : k === "host" ? this.loadHost() : k === "setup" ? this.loadSetup() : this.loadNotices());
     if (ok) this.failingSaid.delete(k);
-    else if (this.client !== undefined && !this.failingSaid.has(k)) { this.failingSaid.add(k); this.log(`engine: ${k} wasn't read at connect; MOSS asks again until it answers`); }
+    else if (this.client !== undefined && !this.failingSaid.has(k)) { this.failingSaid.add(k); this.log(`engine: ${k} failed (asked again until it answers)`); }
     return ok;
   }
 

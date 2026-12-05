@@ -69,8 +69,8 @@ describe("a list that failed at connect is read again", () => {
     expect(engine.view()).toMatchObject({ bots: [], pieces: { bots: "waiting" }, botsLoading: true });
     e.serve("bots");
     e.serve("activity");
-    await until(() => engine.view().bots.length === 8);
-    expect(engine.view().pieces).toMatchObject({ bots: "ready", activity: "ready" });
+    await until(() => engine.view().botsLoading === undefined && engine.view().pieces.activity === "ready" && engine.view().pieces.summaries === "ready");
+    expect(engine.view().bots.length).toBe(8);
   });
 
   test("a bot removed by an event before the late list arrives stays removed, and a record an event set is kept", async () => {
@@ -211,10 +211,10 @@ describe("the other pieces read at connect are read again too", () => {
     const { engine, client, lines } = await start({ drop: ["bots"] });
     await engine.attach(client);
     await new Promise((r) => setTimeout(r, 150));
-    expect(lines.filter((l) => l.includes("bot.records failed") || l.includes("bots wasn't read")).length).toBeLessThanOrEqual(1);
+    expect(lines.filter((l) => l.includes("bot.records failed") || l.includes("engine: bots failed")).length).toBeLessThanOrEqual(1);
     const flaky = await start({ failFirst: { "notices.list": 3 } });
     await flaky.engine.attach(flaky.client);
     await new Promise((r) => setTimeout(r, 200));
-    expect(flaky.lines.filter((l) => l.includes("notices wasn't read")).length).toBe(1);
+    expect(flaky.lines.filter((l) => l.includes("engine: notices failed")).length).toBe(1);
   });
 });
