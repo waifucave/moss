@@ -903,6 +903,19 @@ describe("MOSS connections (C-M1)", () => {
     for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
   }, 20_000);
 
+  test.if(process.platform === "darwin")("a 1 MB burst to the app goes out in a few turns of the engine's loop, not 8 KiB a turn (macOS)", async () => {
+    const b = await boot();
+    const app = await Client.connect(b.socketPath);
+    await app.hello("app", b.appToken);
+    const conn = b.moss.connections().find((c) => c.role === "app")!;
+    conn.notify("acceptance.burst", { big: "x".repeat(1_000_000) });
+    for (let i = 0; i < 500 && !app.fromDaemon.some((m) => m.method === "acceptance.burst"); i++) await Bun.sleep(5);
+    expect(app.fromDaemon.some((m) => m.method === "acceptance.burst")).toBe(true);
+    // With macOS's 8 KiB local send buffer this took about 120 drains; each is one turn of the engine's loop.
+    expect(conn.outbound!().drains).toBeLessThanOrEqual(8);
+    app.close();
+  });
+
   test("the heartbeat: a tick of the engine's that comes late, with every ping answered, writes no silence line for the app", async () => {
     // The engine's own timer held up for less than a sleep (an engine that a busy machine or the OS's timer coalescing ran late): the
     // tick finds the last answer older than half the limit, though the app answered every ping it was sent.
