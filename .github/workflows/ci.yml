@@ -485,6 +485,12 @@ jobs:
       - name: Daemon · verify:sealed-core
         run: bun scripts/verify-sealed-core.ts --binary dist/daemon/${{ matrix.target }}/moss-core${{ matrix.target == 'windows-x64' && '.exe' || '' }}
 
+      # The engine just built, on Windows: both workflow worker subcommands start from inside the compiled binary and reach their
+      # own guard (verify:workflow's Windows leg). A full manual run takes this job, so a release's carries it.
+      - name: Daemon · verify:workflow (the compiled Windows engine's workflow worker routes)
+        if: matrix.target == 'windows-x64'
+        run: bun scripts/verify-workflow-compiled.ts --binary dist/daemon/windows-x64/moss-core.exe
+
   sealed-core-windows:
     name: sealed core · ${{ matrix.target }}
     needs: changes
