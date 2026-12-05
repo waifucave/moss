@@ -87,6 +87,9 @@ export interface MossConn {
   /** K-M3b: bound to a coding session (`codeAgent.open`): it is sent `codeAgent.line` and nothing else, no session
    *  event and no core event (#274's sender skips it). */
   relayed?: boolean;
+  /** The bytes the engine holds for this connection that its socket hasn't taken yet (the listener's `ConnWriter`): what a
+   *  heartbeat silence line names, so a backlog on the way out is told from a client that doesn't answer. */
+  outbound?: () => { queuedBytes: number; peakBytes: number; drains: number; longestBacklogMs: number };
 }
 
 export type MossHandler = (conn: MossConn, params: unknown) => Promise<unknown> | unknown;
@@ -350,6 +353,9 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   const beatEvery = deps.heartbeat?.intervalMs ?? 5_000;
   const beatTimeout = deps.heartbeat?.timeoutMs ?? 15_000;
   const now = deps.heartbeat?.now ?? Date.now;
+  // The calls each connection has in the engine now (method and start), oldest first: a heartbeat silence line names the oldest.
+  const inflight = new Map<number, Map<number, { method: string; at: number }>>();
+  let callSeq = 0;
   const beats = new Map<number, { timer: ReturnType<typeof setInterval>; heard: number; pid: number | null; handle?: PeerHandle; pending: Set<string>; warned?: boolean }>();
   const killApp = deps.killApp ?? ((pid: number, handle?: PeerHandle) => {
     if (handle) { if (!handle.kill()) deps.log?.(`[moss] the app's process ${pid} had already gone`); return; }
@@ -359,6 +365,14 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   // A tick that comes this much later than the one before means this process did not run in between: the computer
   // slept, or the daemon itself was held up. That silence is not the app's.
   const beatGap = Math.max(beatEvery * 2, beatEvery + 2_000);
+  // What the engine knows of a silence, said with its line: the pings unanswered, the bytes still queued for the connection,
+  // its oldest call still in the engine, and how late this tick came (the engine's own loop held up).
+  const silenceFacts = (conn: MossConn, t: number, gapMs: number): string => {
+    const b = beats.get(conn.connId);
+    const oldest = [...(inflight.get(conn.connId)?.values() ?? [])][0];
+    const out = conn.outbound?.();
+    return ` (pings unanswered ${b?.pending.size ?? 0}; queued for it ${out === undefined ? "unknown" : `${out.queuedBytes} bytes, the longest backlog so far ${out.longestBacklogMs} ms`}; its oldest call in the engine ${oldest === undefined ? "none" : `${oldest.method} for ${t - oldest.at} ms`}; this tick ${gapMs} ms after the last)`;
+  };
   const startBeat = (conn: MossConn, pid: number | null, handle?: PeerHandle) => {
     let ticked = now();
     const beat = { heard: now(), pid, warned: false, ...(handle ? { handle } : {}), pending: new Set<string>(), timer: setInterval(() => {
@@ -368,13 +382,14 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       // The count starts again from the wake, and the app gets a ping and its full time to answer it.
       // (`warned` stays as it is: it is cleared by an answer, so a silence is one line whatever the ticks did; a count restarted
       // by a stall of this process is no new silence of the app's.)
+      const gapMs = t - ticked;
       if (t - ticked > beatGap) beat.heard = t;
       ticked = t;
       // Half of the time it has (a tick sees the last answer 5 s old when the app is well, 10 s old once a ping went unanswered): one line, so what the app is doing (its main thread, the machine's load) can be looked at while it is
       // still there to look at. It changes nothing about when the app is ended.
       if (t - beat.heard > beatTimeout / 2 && t - beat.heard <= beatTimeout && beat.warned !== true) {
         beat.warned = true;
-        deps.log?.(`[moss] the app (connection ${conn.connId}) has not answered app.ping for ${t - beat.heard} ms`);
+        deps.log?.(`[moss] the app (connection ${conn.connId}) has not answered app.ping for ${t - beat.heard} ms${silenceFacts(conn, t, gapMs)}`);
       }
       if (t - beat.heard > beatTimeout) {
         stopBeat(conn.connId);
@@ -827,7 +842,12 @@ export function createMossServer(deps: MossServerDeps): MossServer {
 
     async handle(conn, method, params) {
       if (method === "protocol.hello") throw new MossRpcError(ERR.INVALID_REQUEST, "already authenticated — open a new connection to change role");
-      return run(conn, method, params, false);
+      const id = ++callSeq;
+      let calls = inflight.get(conn.connId);
+      if (calls === undefined) { calls = new Map(); inflight.set(conn.connId, calls); }
+      calls.set(id, { method, at: now() });
+      try { return await run(conn, method, params, false); }
+      finally { calls.delete(id); if (calls.size === 0 && inflight.get(conn.connId) === calls) inflight.delete(conn.connId); }
     },
 
     async dispatch(method, params, as) {
@@ -855,7 +875,11 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       handles.get(socket)?.close();
       handles.set(socket, null);
       if (conn === null) return;
+      // An app's outbound queue over its connection's life, said once at its close (the acceptance run counts these lines).
+      const out = conn.role === "app" ? conn.outbound?.() : undefined;
+      if (out !== undefined) deps.log?.(`[moss] app connection ${conn.connId}: its outbound queue peaked at ${out.peakBytes} bytes; its longest backlog ${out.longestBacklogMs} ms over ${out.drains} drain(s)`);
       stopBeat(conn.connId);
+      inflight.delete(conn.connId);
       conns.delete(conn.connId);
       ends.delete(conn.connId);
       // Whatever the daemon still waited on from it gets no answer now.

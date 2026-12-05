@@ -93,6 +93,7 @@ import { holdCard } from "./hold-card";
 import { cardLogLines, loadNote, pressDiagnosisLine, recentIslandLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
 import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines } from "./stall-watch";
+import { silenceReport } from "./ping-silences";
 // lane HS
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import { fileLine } from "../../apps/desktop/src/main/file-log";
@@ -771,6 +772,15 @@ async function cleanup(): Promise<ReapResult | undefined> {
       if (!c.name.startsWith("daemon") && !c.name.startsWith("beta")) continue;
       const lines = readLog(join(logs, `${c.name}.log`)).split("\n").filter((l) => /socket-disk|\[stop\]/.test(l));
       if (lines.length > 0) console.error(`acceptance: ${c.name} stop/socket-disk lines:\n  ${lines.slice(-40).join("\n  ").slice(0, 6000)}`);
+    }
+  }
+  // Each engine's app.ping silences, with the app's timed-out calls beside the first (ping-silences.ts): on every OS, in the job's log.
+  {
+    let first = true;
+    for (const c of children) {
+      if (!c.name.startsWith("daemon") && !c.name.startsWith("beta")) continue;
+      for (const line of silenceReport(c.name, readLog(join(logs, `${c.name}.log`)), first ? readLog(join(home, "logs", "app.log")) : undefined)) console.error(line);
+      first = false;
     }
   }
   // Whatever of the run's is still there: by the run's own folder (the hosts' app copy and its helpers run from it) and its

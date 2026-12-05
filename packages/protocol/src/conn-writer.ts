@@ -19,10 +19,22 @@ export class ConnWriter {
   /** The backlog a bulk run left behind, on top of the cap. It only ever SHRINKS (as the client
    *  drains), so it is a one-time allowance for that backlog, never extra room for live traffic. */
   private allowance = 0;
+  /** What the queue went through (a heartbeat silence or a late event is read against them): the most bytes it held, the
+   *  drains it took, and the longest it stayed non-empty. */
+  private peak = 0;
+  private drainCount = 0;
+  private backlogSince: number | undefined;
+  private longestMs = 0;
 
   constructor(private readonly socket: WritableSocket, private readonly capBytes = 4 * 1024 * 1024) {}
 
   get bufferedBytes(): number { return this.buffered; }
+
+  /** The queue's history so far: its peak in bytes, its drains, and its longest backlog in ms (the one still open included). */
+  stats(now = Date.now()): { peakBytes: number; drains: number; longestBacklogMs: number } {
+    const open = this.backlogSince === undefined ? 0 : now - this.backlogSince;
+    return { peakBytes: this.peak, drains: this.drainCount, longestBacklogMs: Math.max(this.longestMs, open) };
+  }
 
   /**
    * A bounded burst the caller is producing synchronously — an attach REPLAY of a session's whole
@@ -50,7 +62,9 @@ export class ConnWriter {
       if (n >= buf.length) return true;
       buf = buf.subarray(Math.max(0, n));
     }
+    if (this.buffered === 0) this.backlogSince = Date.now();
     this.buffered += buf.length;
+    if (this.buffered > this.peak) this.peak = this.buffered;
     this.queue.push(buf);
     return this.bulk ? true : this.checkCap();
   }
@@ -79,6 +93,7 @@ export class ConnWriter {
   /** Wire to the socket's drain handler. */
   onDrain(): void {
     if (this.dead) return;
+    this.drainCount++;
     while (this.queue.length > 0) {
       const head = this.queue[0]!;
       let n: number;
@@ -92,6 +107,10 @@ export class ConnWriter {
         return; // still blocked; wait for next drain
       }
       this.queue.shift();
+    }
+    if (this.backlogSince !== undefined) {
+      this.longestMs = Math.max(this.longestMs, Date.now() - this.backlogSince);
+      this.backlogSince = undefined;
     }
   }
 }
