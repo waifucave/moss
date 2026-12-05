@@ -1433,10 +1433,13 @@ export function disallowedToolsFor(
   mode: SessionMode,
   exposure: ToolExposure = {},
   capabilityTools: Readonly<Record<string, { modes: readonly SessionMode[]; plainName?: string }>> = CAPABILITY_TOOL_MODES,
+  platform: NodeJS.Platform = process.platform,
 ): string[] {
   const out = Object.entries(capabilityTools)
     .filter(([, v]) => !v.modes.includes(mode))
     .map(([name, v]) => v.plainName ?? name);
+  // A workflow worker runs only under the macOS sandbox or the Linux confinement; on Windows every call would be refused, so the model is not offered it.
+  if (platform === "win32") out.push("Workflow");
   const allowed = toolsFor(mode, exposure);
   if (allowed !== undefined) out.push(...KNOWN_RUNTIME_BUILTINS.filter((name) => !allowed.includes(name)));
   return [...new Set(out)].sort();
