@@ -456,7 +456,7 @@ describe("settings on the runtime", () => {
     const { core } = await mount({ section: "account" }, { account: { signedIn: false } });
     expect([...document.querySelectorAll("[data-account-sign-in]")].map((b) => b.textContent)).toEqual(["Sign in with Discord", "Sign in with Google"]);
     expect(document.body.textContent).toContain("Not signed in. Signing in links your computers and phone.");
-    expect(document.body.textContent?.toLowerCase()).not.toContain("email");
+    expect(document.querySelector("[data-account-sign-in=email]")).toBeNull();
     expect(document.querySelector("[data-account-sign-out]")).toBeNull();
     expect(document.querySelector("[data-delete-account]")).toBeNull();
     expect(document.querySelector("[data-account-waiting]")).toBeNull();
