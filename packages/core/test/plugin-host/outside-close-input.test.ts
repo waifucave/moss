@@ -60,6 +60,11 @@ describe("outside.run closeInputAfter", () => {
     expect([r.code, r.stdout, r.timedOut]).toEqual([0, '{"id":2,"result":1}\n', undefined]);
   });
 
+  test("a one-character text works too", async () => {
+    const r = await run([], { input: "ask\n", timeoutMs: 5_000, closeInputAfter: "}" });
+    expect([r.code, r.stdout, r.timedOut]).toEqual([0, '{"id":2,"result":1}\n', undefined]);
+  });
+
   test("a program that does not end when its input closes is ended after the grace, and that is not timedOut", async () => {
     const started = Date.now();
     const r = await run(["stubborn"], { input: "ask\n", timeoutMs: 20_000, closeInputAfter: '{"id":2,' });

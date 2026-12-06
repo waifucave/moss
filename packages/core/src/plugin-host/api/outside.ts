@@ -182,7 +182,8 @@ export function outsideApi(o: { userHome?: string; mossHome: string; log?: (line
             closeInput();
             graceTimer = setTimeout(() => child.kill("SIGKILL"), OUTSIDE_CLOSE_GRACE_MS);
           } else {
-            seen = joined.slice(-(closeAfter.length - 1));
+            // The tail that could still begin the text (nothing, for a one-character text: `slice(-0)` would keep it all).
+            seen = closeAfter.length > 1 ? joined.slice(-(closeAfter.length - 1)) : "";
           }
         };
       }
