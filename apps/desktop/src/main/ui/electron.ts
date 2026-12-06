@@ -786,6 +786,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.pick ? { pick: (w: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse) => hooks.pick!(w, kind, filters, use) } : {}),
       ...(hooks.openKey ? { openKey: (target: KeyTarget) => hooks.openKey!(target) } : {}),
       ...(hooks.openGuide ? { openGuide: () => hooks.openGuide!() } : {}),
+      ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
       // The key press or click must have come to THIS frame: its own transient activation (read in the preload) AND a press the
       // main process saw land in this frame (F2); a refused call spends nobody's gesture.
       takeGesture: press,

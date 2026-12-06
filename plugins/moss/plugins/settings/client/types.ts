@@ -6,6 +6,7 @@
 // Its sections are MOSS's own (spec §5.8, §12); a page with nothing to set yet says so.
 
 import type { ReactNode } from "react";
+import type { AccountControls } from "./account";
 
 /** MOSS's own sections. Usage is the usage plugin's, which fills `settings.section` (the controller's R3). */
 export type SettingsSection = "account" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "levels";
@@ -122,6 +123,8 @@ export interface SettingsModalProps {
   onOpenSetup?: () => void;
   /** Opens an http or https address in the person's browser (the open-source software row's link). */
   onOpenLink?: (url: string) => void;
+  /** The waifucave account's sign-in and sign-out, in the Account section; none: no row. */
+  account?: AccountControls;
   /** The deletion lane: asks the engine to delete the account (shown when signed in) or to erase everything MOSS keeps
    *  here. Each ends on the engine's sealed card, which names what goes and what stays; none: no row. */
   onDeleteAccount?: () => void;
