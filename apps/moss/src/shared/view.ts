@@ -402,6 +402,11 @@ export interface MossBridge {
   signIn(pluginId: string, index: number, key?: string): Promise<{ state: string } | { ok: false; why: string }>;
   /** Signs out of one entry, after the person's yes on a sealed card the router places here. */
   signOut(pluginId: string, index: number): Promise<boolean>;
+  /** Starts the waifucave account's sign-in with Discord or Google after the person's press: main opens the engine's page in
+   *  their browser (https only; the window never sees it). A refusal comes back in the engine's own sentence. */
+  accountSignIn(provider: "discord" | "google"): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** Signs this computer out of the account, after the person's press. */
+  accountSignOut(): Promise<{ ok: true } | { ok: false; why: string }>;
   botRecord(id: string): Promise<BotRecordRow | { waiting: true }>;
   /** The bot's instructions as they are now (`bot.instructions.get`, the person's own client only), so an edit never
    *  writes over text the person couldn't see; waiting while the engine doesn't serve it. */

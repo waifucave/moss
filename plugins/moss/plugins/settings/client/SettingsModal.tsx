@@ -4,6 +4,7 @@
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { AccountControls } from "./account";
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
 import { OpenSourceRow } from "./OpenSource";
 import { qrEncode, qrPath } from "./qr";
@@ -49,6 +50,36 @@ function Row({ label, detail, mark, children }: { label: string; detail?: string
       </div>
       <div className="cl-settings__control">{children}</div>
     </div>
+  );
+}
+
+/** The waifucave account: signed out, the sentence, the two sign-in buttons and what the engine said; signed in, Sign out. */
+function AccountRow({ account }: { account: AccountControls }) {
+  if (account.signedIn) {
+    return (
+      <>
+        <Row label={S.section.account} detail={S.accountSignedIn}>
+          <button type="button" className="cl-settings__button" data-account-sign-out disabled={account.busy} onClick={account.onSignOut}>
+            {S.signOut}
+          </button>
+        </Row>
+        {account.note !== undefined ? <p className="cl-settings__note" role="status" data-account-note>{account.note}</p> : null}
+      </>
+    );
+  }
+  return (
+    <>
+      <Row label={S.section.account} detail={S.accountSignedOut}>
+        <button type="button" className="cl-settings__button" data-account-sign-in="discord" disabled={account.busy} onClick={() => account.onSignIn("discord")}>
+          {S.signInWithDiscord}
+        </button>
+        <button type="button" className="cl-settings__button" data-account-sign-in="google" disabled={account.busy} onClick={() => account.onSignIn("google")}>
+          {S.signInWithGoogle}
+        </button>
+      </Row>
+      {account.waiting ? <p className="cl-settings__note" role="status" data-account-waiting>{S.finishSigningIn}</p> : null}
+      {account.note !== undefined ? <p className="cl-settings__note" role="status" data-account-note>{account.note}</p> : null}
+    </>
   );
 }
 
@@ -401,6 +432,7 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "account":
       return (
         <>
+          {props.account ? <AccountRow account={props.account} /> : null}
           <Row label={S.name} detail={S.nameDetail}>
             <input className="cl-settings__input" aria-label={S.name} value={values.account.name} onChange={(e) => onChange("account.name", e.target.value)} />
           </Row>

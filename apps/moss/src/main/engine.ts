@@ -624,6 +624,10 @@ export class MossEngine {
       case "device_removed":
         this.devicesRev++;
         break;
+      case "account_changed":
+        // The account signed in or out (here, or by its sign-in page finishing): Settings reads it again, as for a device.
+        this.devicesRev++;
+        break;
       case "notice_changed": {
         const list = Array.isArray(e.notices) ? e.notices : [];
         for (const n of list) { this.noticeHeard(n, e.gone === true); const id = (n as { id?: unknown } | null)?.id; if (typeof id === "string") this.noticeEvents.add(id); }
@@ -1069,6 +1073,34 @@ export class MossEngine {
 
   async eraseEverything(): Promise<boolean> {
     return this.askToDelete("home.erase", {});
+  }
+
+  /** Starts the waifucave account's sign-in (`account.signIn`): the engine answers the page to open, which the caller (main)
+   *  opens itself in the person's browser. A refusal comes back in the engine's own sentence. */
+  async accountSignIn(provider: "discord" | "google"): Promise<{ url: string } | { ok: false; why: string }> {
+    const r = await this.accountCall<{ url?: unknown }>("account.signIn", { provider }, "Signing in", 15_000);
+    if (!r.ok) return r;
+    return typeof r.value?.url === "string" ? { url: r.value.url } : { ok: false, why: "The engine gave no sign-in page." };
+  }
+
+  /** Signs this computer out of the account (`account.signOut`). */
+  async accountSignOut(): Promise<{ ok: true } | { ok: false; why: string }> {
+    const r = await this.accountCall("account.signOut", {}, "Signing out", 30_000);
+    return r.ok ? { ok: true } : r;
+  }
+
+  /** One of the account's calls: the answer, or why not in a sentence: the engine's own for a refusal, ours when it didn't answer. */
+  private async accountCall<T = unknown>(method: string, params: unknown, what: string, ms: number): Promise<{ ok: true; value: T } | { ok: false; why: string }> {
+    const client = this.client;
+    if (client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
+    try {
+      return { ok: true, value: await client.request<T>(method, params, ms) };
+    } catch (err) {
+      if (notServed(err)) return { ok: false, why: `${what} isn't served by this engine yet.` };
+      if (!(err instanceof RpcCallError) || err.code === CLIENT_ERR.TIMEOUT || err.code === CLIENT_ERR.CLOSED) return { ok: false, why: "The engine didn't answer. Try again." };
+      const said = err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").trim().slice(0, 300);
+      return { ok: false, why: said === "" ? `${what} didn't work.` : said };
+    }
   }
 
   /** Sends one of the person's deletion asks; true once the engine took it (its card is then up). */

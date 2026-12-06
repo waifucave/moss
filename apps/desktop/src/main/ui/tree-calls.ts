@@ -200,6 +200,11 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // account and everything MOSS keeps here (`data.delete`); a bot (`bots.edit`, as its other changes).
   "session.delete": press(SESSIONS_DELETE),
   "account.delete": press(DATA_DELETE),
+  // The waifucave account's sign-in and sign-out, through the same door for the same parts (the settings part's `data.delete`),
+  // each the person's own press. A sign-in's page is opened by main in the person's browser (https only; the part is told only
+  // that it opened); signing out raises no card, as the engine takes it from the app's own connection.
+  "account.signIn": press(DATA_DELETE),
+  "account.signOut": press(DATA_DELETE),
   "home.erase": press(DATA_DELETE),
   "bot.delete": press(BOTS_EDIT),
   // Not served by the daemon.
@@ -473,6 +478,9 @@ export interface TreeRoute {
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide (the core page "welcome") over the window: `app.openSetup`, the person's press in Settings. */
   openGuide?(): Promise<void>;
+  /** Opens an address in the person's own browser (the app's link opener, the same the part's links go through): the page the
+   *  engine answers to `account.signIn`, on the press that made the call. */
+  openLink?(url: string): void;
   /** The active entries of a spot the calling part declares, as its own `useSpotEntries` resolves them (main's runtime):
    *  where a message action's handler is found. */
   entries?(spot: string): readonly { ref: string; pluginId: string; fields: Readonly<Record<string, unknown>> }[];
@@ -627,6 +635,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     await r.openGuide();
     return { opened: true };
   }
+  if (r.method === "account.signIn") return accountSignIn(r, part);
   if (r.method === "conversation.messageAction") return messageAction(r, part);
   if (r.method === "ui.secret") return secret(r, part, has(PLUGINS_MANAGE));
   if (PAGE_METHODS.has(r.method)) {
@@ -664,6 +673,26 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     return rest;
   }
   return got;
+}
+
+/** `account.signIn`: Discord or Google only (the email door is not offered here). The engine answers the page to open; main opens
+ *  it in the person's browser when it is an https address, and the part is told only that it opened. */
+async function accountSignIn(r: TreeRoute, part: string): Promise<{ opened: true }> {
+  const provider = obj(r.params).provider;
+  if (provider !== "discord" && provider !== "google") throw r.refuse("sign in with Discord or Google");
+  if (r.openLink === undefined) throw r.refuse("this app can't open a sign-in page in your browser");
+  const got = obj(await r.request("account.signIn", { provider }));
+  let page: string | undefined;
+  try {
+    const u = new URL(String(got.url));
+    page = u.protocol === "https:" ? u.toString() : undefined;
+  } catch { /* not an address */ }
+  if (page === undefined) {
+    r.log(`tree: ${part}: account.signIn: the engine's page isn't an https address, not opened`);
+    throw r.refuse("the engine gave a sign-in page MOSS won't open, because it isn't a secure web address");
+  }
+  r.openLink(page);
+  return { opened: true };
 }
 
 /** The most log lines a part asks for at once. */

@@ -22,6 +22,7 @@ import { bundlePathOf, carriesHost, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
 import { MossEngine, routineEditOf } from "./engine";
+import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit } from "../shared/view";
@@ -831,6 +832,15 @@ function wireBridge(): void {
     if (pluginId === undefined || index === undefined || !personPressed(w)) return false;
     return engine.signOut(pluginId, index);
   });
+  // The waifucave account's own sign-in and sign-out (not a plugin's): each only right after the person's press; the sign-in
+  // page opens in their browser from main, https only.
+  handle("moss:account-sign-in", (w, a) => {
+    const provider = a.provider === "discord" || a.provider === "google" ? a.provider : undefined;
+    if (provider === undefined) return { ok: false, why: "Not a sign-in." };
+    if (!personPressed(w, "the account's sign-in")) return { ok: false, why: "Signing in starts only right after your own key press or click." };
+    return startAccountSignIn(engine, provider, (url) => { if (!headless) void shell.openExternal(url); });
+  });
+  handle("moss:account-sign-out", (w) => (personPressed(w, "the account's sign-out") ? engine.accountSignOut() : { ok: false, why: "Signing out goes only right after your own key press or click." }));
   handle("moss:bot-record", (_w, a) => engine.botRecord(str(a.id, 64) ?? ""));
   handle("moss:bot-instructions", (_w, a) => engine.botInstructions(str(a.id, 64) ?? ""));
   handle("moss:edit-bot", (w, a) => {

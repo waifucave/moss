@@ -29,6 +29,15 @@ export const S = {
   sandboxDetail: "Bots run their commands inside a protected area of this computer.",
   setupGuideOpen: "Open the setup guide",
   setupGuideFailed: "The setup guide didn't open. Try again.",
+  // The waifucave account's sign-in and sign-out (the same words as MOSS's Account card).
+  accountSignedOut: "Not signed in. Signing in links your computers and phone.",
+  signInWithDiscord: "Sign in with Discord",
+  signInWithGoogle: "Sign in with Google",
+  signOut: "Sign out",
+  accountSignedIn: "Signed in",
+  finishSigningIn: "Finish signing in in your browser.",
+  accountSignInFailed: "The engine didn't take the sign-in.",
+  accountSignOutFailed: "The engine didn't take it.",
   // The deletion lane: each asks, and MOSS's own card names what goes and what stays before anything is deleted.
   deleteAccount: "Delete account",
   deleteAccountDetail: "Deletes your account at waifucave for good, and this computer's sign-in. Your conversations and files stay. MOSS asks you on its own card first.",

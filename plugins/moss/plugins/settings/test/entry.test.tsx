@@ -33,9 +33,14 @@ let relaySetFails = false;
 /** The Windows sandbox's state as the engine answers it; undefined: an engine that has no answer. */
 let sandboxNow: Record<string, unknown> | undefined;
 const sandboxCalls: string[] = [];
+/** The account as `account.status` answers it, and what `account.signIn` does next (a refusal's sentence, or the page main opens). */
+let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
+let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown> } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string } = {}) {
   uiAppearance = undefined;
+  accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
+  signInRefusal = extra.refuse;
   relayNow = { mode: "n0" };
   relaySetFails = false;
   const core = fakeCore({
@@ -44,7 +49,9 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "plugin.setEnabled": () => { if (setEnabledFails) throw new Error("the plugin couldn't be switched"); return { applied: true }; },
     "plugin.logs": () => ({ lines: ["14:05 started", "14:06 TypeError: scene"] }),
     "plugin.ui": () => ({ plugins: [uiPluginView("moss/base-theme", [{ id: "base", file: "base.css" }], []), uiPluginView("midnight", [{ id: "night", file: "night.css" }], [{ lang: "de", file: "de.json" }])] }),
-    "account.status": () => ({ signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } }),
+    "account.status": () => accountNow,
+    "account.signIn": () => { if (signInRefusal !== undefined) throw new Error(signInRefusal); return { opened: true }; },
+    "account.signOut": () => { accountNow = { signedIn: false }; return { ok: true }; },
     "ui.settings": () => ({ picks: [], lists: [], language: "en-US", globalTheme: "midnight#night", ...(uiAppearance === undefined ? {} : { appearance: uiAppearance }) }),
     "ui.set": (p) => { if (uiSetFails) throw new Error("refused"); const a = (p as { patch?: { appearance?: "light" | "dark" | "system" } }).patch?.appearance; if (a) uiAppearance = a; return { applied: true }; },
     "computer.setLevel": () => ({ applied: false, card: "card-1" }),
@@ -86,7 +93,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   });
   const tree = (at: typeof params) => (
     <TestLayer runtime={runtime}>
-      <SettingsEntry props={{ route: "settings", params: at, navigate: (r) => routes.push(r), close: () => closed++ }} />
+      <SettingsEntry props={{ route: "settings", params: at, navigate: (r) => routes.push(r), close: () => closed++, ...(extra.timers ? { accountTimers: extra.timers } : {}) }} />
     </TestLayer>
   );
   const { rerender } = render(tree(params));
@@ -443,6 +450,86 @@ describe("settings on the runtime", () => {
     fireEvent.click(screen.getByRole("button", { name: "Erase everything…" }));
     await act(() => settle());
     expect(again.core.calls.filter((c) => c.method === "home.erase")).toHaveLength(1);
+  });
+
+  test("Account, signed out: the sentence, Sign in with Discord and with Google (no email); a press asks the engine once and the line says to finish in the browser", async () => {
+    const { core } = await mount({ section: "account" }, { account: { signedIn: false } });
+    expect([...document.querySelectorAll("[data-account-sign-in]")].map((b) => b.textContent)).toEqual(["Sign in with Discord", "Sign in with Google"]);
+    expect(document.body.textContent).toContain("Not signed in. Signing in links your computers and phone.");
+    expect(document.body.textContent?.toLowerCase()).not.toContain("email");
+    expect(document.querySelector("[data-account-sign-out]")).toBeNull();
+    expect(document.querySelector("[data-delete-account]")).toBeNull();
+    expect(document.querySelector("[data-account-waiting]")).toBeNull();
+    fireEvent.click(document.querySelector("[data-account-sign-in=discord]") as HTMLElement);
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "account.signIn").map((c) => c.params)).toEqual([{ provider: "discord" }]);
+    expect(document.querySelector("[data-account-waiting]")?.textContent).toBe("Finish signing in in your browser.");
+  });
+
+  test("Account: the engine's refusal is shown in its own words and the buttons still work; a second press starts again", async () => {
+    const { core } = await mount({ section: "account" }, { account: { signedIn: false }, refuse: "accounts aren't set up on this computer" });
+    fireEvent.click(document.querySelector("[data-account-sign-in=google]") as HTMLElement);
+    await act(() => settle());
+    expect(document.querySelector("[data-account-note]")?.textContent).toBe("accounts aren't set up on this computer");
+    expect(document.querySelector("[data-account-waiting]")).toBeNull();
+    for (const b of document.querySelectorAll<HTMLButtonElement>("[data-account-sign-in]")) expect(b.disabled).toBe(false);
+    signInRefusal = undefined;
+    fireEvent.click(document.querySelector("[data-account-sign-in=google]") as HTMLElement);
+    await act(() => settle());
+    expect(document.querySelector("[data-account-note]")).toBeNull();
+    expect(document.querySelector("[data-account-waiting]")).not.toBeNull();
+    fireEvent.click(document.querySelector("[data-account-sign-in=discord]") as HTMLElement);
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "account.signIn").map((c) => c.params)).toEqual([{ provider: "google" }, { provider: "google" }, { provider: "discord" }]);
+    expect(document.querySelector("[data-account-waiting]")).not.toBeNull();
+  });
+
+  test("Account: while a sign-in is pending the account is read again, and when it reads signed in the card turns and the line goes", async () => {
+    const { core } = await mount({ section: "account" }, { account: { signedIn: false }, timers: { pollMs: 40 } });
+    fireEvent.click(document.querySelector("[data-account-sign-in=discord]") as HTMLElement);
+    await act(() => settle());
+    const reads = () => core.calls.filter((c) => c.method === "account.status").length;
+    const before = reads();
+    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    expect(reads()).toBeGreaterThan(before);
+    expect(document.querySelector("[data-account-waiting]")).not.toBeNull();
+    // The browser came back to the engine, which signed in.
+    accountNow = { signedIn: true, provider: "discord", user: { id: "u2", name: "Ren" } };
+    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    await act(() => settle());
+    expect(document.querySelector("[data-account-sign-in]")).toBeNull();
+    expect(document.querySelector("[data-account-waiting]")).toBeNull();
+    expect(document.querySelector("[data-account-sign-out]")).not.toBeNull();
+    // Signed in, it reads no more.
+    const after = reads();
+    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    expect(reads()).toBe(after);
+  });
+
+  test("Account: nobody finishes the sign-in, and after the time limit the line is gone, the buttons are there, and the account is not read any more", async () => {
+    const { core } = await mount({ section: "account" }, { account: { signedIn: false }, timers: { waitMs: 200, pollMs: 40 } });
+    fireEvent.click(document.querySelector("[data-account-sign-in=discord]") as HTMLElement);
+    await act(() => settle());
+    expect(document.querySelector("[data-account-waiting]")).not.toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(document.querySelector("[data-account-waiting]")).toBeNull();
+    expect(document.querySelectorAll("[data-account-sign-in]")).toHaveLength(2);
+    const after = core.calls.filter((c) => c.method === "account.status").length;
+    await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+    expect(core.calls.filter((c) => c.method === "account.status").length).toBe(after);
+  });
+
+  test("Account, signed in: Sign out asks the engine once and the card is the signed-out view; Delete account is beside it", async () => {
+    const { core } = await mount({ section: "account" });
+    expect(document.querySelector("[data-account-sign-in]")).toBeNull();
+    expect(document.querySelector("[data-delete-account]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "account.signOut")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-account-sign-in]")).toHaveLength(2);
+    expect(document.querySelector("[data-account-sign-out]")).toBeNull();
+    expect(document.querySelector("[data-delete-account]")).toBeNull();
+    expect(document.body.textContent).toContain("Not signed in. Signing in links your computers and phone.");
   });
 
   test("Account has a way back to the setup guide (the app menu's item is macOS only): one press asks the app to open it, Settings steps aside; a refusal says so and stays", async () => {
