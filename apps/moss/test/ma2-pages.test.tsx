@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonEndpoint, dial } from "../src/main/client";
 import { MossEngine } from "../src/main/engine";
+import { startAccountSignIn } from "../src/main/account-sign-in";
 import { SealedFrames } from "../src/main/sealed";
 import { mossHello } from "../src/main/connection";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
@@ -25,7 +26,7 @@ const { act, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
-const { SettingsPage, PluginSettings } = await import("../src/window/settings/SettingsPage");
+const { SettingsPage, PluginSettings, AccountCard } = await import("../src/window/settings/SettingsPage");
 const { SetupGuide } = await import("../src/window/setup/SetupGuide");
 
 /** A 1x1 PNG, the fixture picture's frame. */
@@ -49,7 +50,7 @@ async function until(what: () => boolean, ms = 3_000): Promise<void> {
 
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { longTalk?: { bot: string; messages: number } } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[] }> {
+async function setup(opts: { longTalk?: { bot: string; messages: number } } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
   const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}) });
@@ -63,6 +64,8 @@ async function setup(opts: { longTalk?: { bot: string; messages: number } } = {}
   engine.setConnection("connected");
   await engine.attach(client);
   const none = () => () => {};
+  // The person's browser is a spy here: the addresses main would have opened.
+  const opened: string[] = [];
   const real: MossBridge = {
     view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: () => () => {},
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
@@ -80,6 +83,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number } } = {}
     pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
     setPermission: (s, t, p) => engine.setPermission(s, t, p),
     signIn: (p, i, k) => engine.signIn(p, i, k), signOut: (p, i) => engine.signOut(p, i),
+    accountSignIn: (p) => startAccountSignIn(engine, p, (url) => { opened.push(url); }), accountSignOut: () => engine.accountSignOut(),
     botRecord: (id) => engine.botRecord(id), editBot: (id, patch) => engine.editBot(id, patch), models: () => engine.models(),
     setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(),
     archiveBot: (id) => engine.archiveBot(id), deleteBot: (id) => engine.deleteBot(id), deleteConversation: (b) => engine.deleteConversation(b), deleteAccount: () => engine.deleteAccount(), eraseEverything: () => engine.eraseEverything(), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id), retry: (b) => engine.retry(b), answer: (b, c, a, n) => engine.answerQuestion(b, c, a, n), skipQuestion: (b, c) => engine.answerQuestion(b, c, {}, undefined, true), stop: (b) => engine.stop(b), openLink: async () => false, pictureInput: () => {}, noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),
@@ -87,7 +91,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number } } = {}
   const used: string[] = [];
   const bridge = new Proxy(real, { get: (t, k: string) => { const f = t[k as keyof MossBridge] as unknown; return typeof f === "function" ? (...a: unknown[]) => { used.push(k); return (f as (...x: unknown[]) => unknown)(...a); } : f; } });
   (window as unknown as { moss: MossBridge }).moss = bridge;
-  return { e, engine, bridge, used };
+  return { e, engine, bridge, used, opened };
 }
 
 const callsOf = (e: FakeEngine, method: string) => e.calls().filter((c) => c.method === method).map((c) => c.params as Record<string, unknown>);
@@ -259,6 +263,107 @@ describe("Settings", () => {
     await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-computer=Laptop] button")].find((b) => b.textContent === "Change")!); });
     await until(() => callsOf(e, "computer.setLevel").length === 1);
     expect(callsOf(e, "computer.setLevel")[0]).toEqual({ name: "Laptop", level: "automatic" });
+    r.unmount();
+  });
+
+  test("signed out, the account card offers Sign in with Discord and with Google (no email), and a press starts the sign-in once", async () => {
+    const { e, opened } = await setup();
+    e.setAccount({ signedIn: false });
+    const r = render(h(SettingsPage, { bots: [] }));
+    await until(() => r.container.querySelector("[data-account-sign-in]") !== null);
+    const card = r.container.querySelector("[data-settings=account]")!;
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Sign in with Discord", "Sign in with Google"]);
+    expect(card.textContent?.toLowerCase()).not.toContain("email");
+    expect(card.querySelector("p")?.textContent).toBe("Not signed in. Signing in links your computers and phone.");
+    expect(card.querySelector("[data-account-waiting]")).toBeNull();
+    await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=discord]")!); });
+    await until(() => card.querySelector("[data-account-waiting]") !== null);
+    expect(callsOf(e, "account.signIn")).toEqual([{ provider: "discord" }]);
+    expect(opened).toEqual(["https://accounts.example.test/start"]);
+    expect(card.querySelector("[data-account-waiting]")?.textContent).toBe("Finish signing in in your browser.");
+    r.unmount();
+  });
+
+  test("the engine's refusal is shown in its own words and the buttons still work; an address that isn't https is not opened", async () => {
+    const { e, opened } = await setup();
+    e.setAccount({ signedIn: false });
+    e.setSignIn({ refuse: "accounts aren't set up on this computer" });
+    const r = render(h(SettingsPage, { bots: [] }));
+    await until(() => r.container.querySelector("[data-account-sign-in]") !== null);
+    const card = r.container.querySelector("[data-settings=account]")!;
+    await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=google]")!); });
+    await until(() => card.querySelector("[data-account-note]") !== null);
+    expect(card.querySelector("[data-account-note]")?.textContent).toBe("accounts aren't set up on this computer");
+    expect(card.querySelector("[data-account-waiting]")).toBeNull();
+    expect(opened).toEqual([]);
+    for (const b of card.querySelectorAll("button")) expect((b as HTMLButtonElement).disabled).toBe(false);
+    // A page that is not https is refused in a plain sentence and nothing is opened.
+    e.setSignIn({ url: "http://accounts.example.test/start" });
+    await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=google]")!); });
+    await until(() => (card.querySelector("[data-account-note]")?.textContent ?? "").includes("secure"));
+    expect(card.querySelector("[data-account-note]")?.textContent).toContain("isn't a secure web address");
+    expect(card.querySelector("[data-account-waiting]")).toBeNull();
+    expect(opened).toEqual([]);
+    // And an https one works at once, on the same buttons.
+    e.setSignIn({ url: "https://accounts.example.test/next" });
+    await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=discord]")!); });
+    await until(() => card.querySelector("[data-account-waiting]") !== null);
+    expect(card.querySelector("[data-account-note]")).toBeNull();
+    expect(opened).toEqual(["https://accounts.example.test/next"]);
+    r.unmount();
+  });
+
+  test("a second press starts again, and the line goes after the engine's time limit", async () => {
+    const { e, opened } = await setup();
+    const account = { signedIn: false } as const;
+    const r = render(h(AccountCard, { account, onChanged: () => {}, waitMs: 400 }));
+    const card = r.container.querySelector("[data-settings=account]")!;
+    await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=discord]")!); });
+    await until(() => card.querySelector("[data-account-waiting]") !== null);
+    await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=google]")!); });
+    await until(() => callsOf(e, "account.signIn").length === 2);
+    await until(() => card.querySelector("[data-account-waiting]") !== null);
+    expect(callsOf(e, "account.signIn")).toEqual([{ provider: "discord" }, { provider: "google" }]);
+    expect(opened.length).toBe(2);
+    // Nobody finishes it: the line goes by itself, and the buttons are still there.
+    await until(() => card.querySelector("[data-account-waiting]") === null, 3_000);
+    expect(card.querySelectorAll("[data-account-sign-in]").length).toBe(2);
+    r.unmount();
+  });
+
+  test("the engine's account_changed turns the card to signed in, and the line goes with it", async () => {
+    const { e, engine } = await setup();
+    e.setAccount({ signedIn: false });
+    const draw = () => h(SettingsPage, { bots: [], devicesRev: engine.view().devicesRev ?? 0 });
+    const r = render(draw());
+    await until(() => r.container.querySelector("[data-account-sign-in]") !== null);
+    const card = r.container.querySelector("[data-settings=account]")!;
+    await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=discord]")!); });
+    await until(() => card.querySelector("[data-account-waiting]") !== null);
+    // The browser came back to the engine: it signed in and said so.
+    e.setAccount({ signedIn: true, provider: "discord", user: { id: "u_2", name: "Ren" } }, true);
+    await until(() => (engine.view().devicesRev ?? 0) > 0);
+    await act(async () => { r.rerender(draw()); });
+    await until(() => card.textContent?.includes("Ren") === true);
+    expect(card.querySelector("[data-account-waiting]")).toBeNull();
+    expect(card.querySelector("[data-account-sign-in]")).toBeNull();
+    expect(card.textContent).toContain("Signed in");
+    r.unmount();
+  });
+
+  test("signed in, Sign out calls account.signOut and the card is the signed-out view", async () => {
+    const { e } = await setup();
+    const r = render(h(SettingsPage, { bots: [] }));
+    await until(() => r.container.querySelector("[data-account-sign-out]") !== null);
+    const card = r.container.querySelector("[data-settings=account]")!;
+    expect(card.textContent).toContain("Sam");
+    expect(card.querySelector("[data-delete-account]")).not.toBeNull();
+    await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-out]")!); });
+    await until(() => callsOf(e, "account.signOut").length === 1);
+    await until(() => card.querySelector("[data-account-sign-in=discord]") !== null);
+    expect(card.querySelector("[data-account-sign-out]")).toBeNull();
+    expect(card.querySelector("[data-delete-account]")).toBeNull();
+    expect(card.textContent).toContain("Not signed in. Signing in links your computers and phone.");
     r.unmount();
   });
 
