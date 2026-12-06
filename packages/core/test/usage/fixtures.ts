@@ -101,8 +101,9 @@ ${body}
   return { path, markerPath };
 }
 
-/** A fake `codex app-server`. Modes: ok, hang, malformed, error. */
-export function fakeCodex(dir: string, mode: "ok" | "hang" | "malformed" | "error" | "banner", rate?: { primary: number; secondary: number; resetsAtSec: number }): { path: string; markerPath: string } {
+/** A fake `codex app-server`. Modes: ok, hang, malformed, error, banner; `late` answers the rate-limit read only about
+ *  300 ms after it read it, and ends at once when its input ends (what Codex 0.171.0 does). */
+export function fakeCodex(dir: string, mode: "ok" | "hang" | "malformed" | "error" | "banner" | "late", rate?: { primary: number; secondary: number; resetsAtSec: number }): { path: string; markerPath: string } {
   const result = {
     ordinaryUsageAllowed: true, accountId: "acct-should-not-matter", rateLimitUpsell: null, rateLimitResetCredits: null, rateLimitsByLimitId: null,
     rateLimits: {
@@ -122,7 +123,8 @@ else {
     const m = JSON.parse(l);
     if (m.method === "initialize") log({ id: m.id, result: { userAgent: "fake", codexHome: "/nowhere", platformFamily: "unix", platformOs: "macos" } });
     else if (m.method === "account/rateLimits/read") {
-      if (mode === "malformed") log("this is not json");
+      if (mode === "malformed") { log("this is not json"); process.exit(0); }
+      else if (mode === "late") setTimeout(() => log({ id: m.id, result: ${JSON.stringify(result)} }), 300);
       else if (mode === "error") log({ id: m.id, error: { code: -32000, message: "not logged in" } });
       else { log({ method: "account/rateLimits/updated", params: {} }); log({ id: m.id, result: ${JSON.stringify(result)} }); }
     }

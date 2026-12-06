@@ -6,7 +6,9 @@
 //   the user's own access: their sign-ins, their Keychain, their files and their network. A bare name is found on the
 //   user's PATH (the login shell's, which the daemon merged into its own); an absolute path is taken as it is. No shell:
 //   `args` go to it as given. Its output comes back as text, each stream cut at `OUTSIDE_OUTPUT_MAX` bytes; its time is
-//   60 s unless asked, at most 10 minutes, and it is killed when that runs out. Every run is one line in the daemon's
+//   60 s unless asked, at most 10 minutes, and it is killed when that runs out. `closeInputAfter` (with `input`) keeps its
+//   input open after `input` is written, until its output holds that text; then the input closes and it has a short
+//   grace (`OUTSIDE_CLOSE_GRACE_MS`) to end by itself, after which it is ended (not `timedOut`). Every run is one line in the daemon's
 //   log (the plugin, the program and how it ended; never its arguments or its output).
 // * "Of yours" holds (the reviewer's read 44): a program inside the MOSS home, the plugin's own folder or a folder
 //   it can write (its picks with write access) is refused, whether named by its path or found on the PATH (a PATH
@@ -79,13 +81,16 @@ export function findProgram(name: string, path: string | undefined, skip: readon
   return undefined;
 }
 
-/** Reads a stream to text, keeping at most `max` bytes. */
-async function capped(stream: ReadableStream<Uint8Array> | null | undefined, max: number): Promise<{ text: string; cut: boolean }> {
+/** Reads a stream to text, keeping at most `max` bytes. `onText`, when given, sees every chunk as text (all of it, also
+ *  what the cap drops) as it arrives. */
+async function capped(stream: ReadableStream<Uint8Array> | null | undefined, max: number, onText?: (text: string) => void): Promise<{ text: string; cut: boolean }> {
   if (stream === null || stream === undefined) return { text: "", cut: false };
   const parts: Uint8Array[] = [];
   let kept = 0;
   let cut = false;
+  const decoder = onText === undefined ? undefined : new TextDecoder();
   for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) {
+    if (decoder !== undefined) onText?.(decoder.decode(chunk, { stream: true }));
     if (kept >= max) { cut = true; continue; }
     const take = chunk.subarray(0, max - kept);
     if (take.length < chunk.length) cut = true;
@@ -118,6 +123,11 @@ export function noUserHome(): string {
   return dir;
 }
 
+/** How long a program gets to end by itself after `closeInputAfter` saw its text and the input was closed. */
+export const OUTSIDE_CLOSE_GRACE_MS = 2_000;
+/** The longest `closeInputAfter` text. */
+const CLOSE_AFTER_MAX = 1_000;
+
 export function outsideApi(o: { userHome?: string; mossHome: string; log?: (line: string) => void; path?: () => string | undefined; writable?: (pluginId: string) => readonly string[] }): ApiHandlers {
   const userHome = o.userHome ?? noUserHome();
   const moss = real(o.mossHome);
@@ -131,7 +141,7 @@ export function outsideApi(o: { userHome?: string; mossHome: string; log?: (line
       }
       const argv = args[1] === undefined ? [] : args[1];
       if (!Array.isArray(argv) || argv.some((a) => typeof a !== "string")) throw new ContractError("invalid", "outside.run's arguments are a list of strings");
-      const opts = (args[2] ?? {}) as { cwd?: unknown; input?: unknown; timeoutMs?: unknown };
+      const opts = (args[2] ?? {}) as { cwd?: unknown; input?: unknown; timeoutMs?: unknown; closeInputAfter?: unknown };
       const cwd = typeof opts.cwd === "string" && opts.cwd !== "" ? expandUserPath(opts.cwd, userHome) : userHome;
       if (!existsSync(cwd)) throw new ContractError("invalid", `outside.run's folder ${opts.cwd as string} isn't there`);
       if (inside(real(cwd), moss)) throw new ContractError("refused", `outside.run doesn't run a program in MOSS's own folder (${opts.cwd as string})`);
@@ -144,13 +154,40 @@ export function outsideApi(o: { userHome?: string; mossHome: string; log?: (line
       if (roots.some((r) => inside(real(at), r))) {
         throw new ContractError("refused", `${program} is in MOSS's folder, ${ctx.pluginId}'s own or one it can write, so it isn't a program of yours; it doesn't run`);
       }
+      // `closeInputAfter`: the program's input stays open after `input` is written, until its output holds this text.
+      const closeAfter = opts.closeInputAfter;
+      if (closeAfter !== undefined) {
+        if (typeof closeAfter !== "string" || closeAfter === "" || closeAfter.length > CLOSE_AFTER_MAX) throw new ContractError("invalid", `outside.run's closeInputAfter is a text of 1 to ${CLOSE_AFTER_MAX} characters`);
+        if (typeof opts.input !== "string") throw new ContractError("invalid", "outside.run's closeInputAfter needs an input");
+      }
       let timedOut = false;
+      const held = typeof closeAfter === "string";
       const child = Bun.spawn([at, ...(argv as string[])], {
-        cwd, env, stdin: typeof opts.input === "string" ? new TextEncoder().encode(opts.input) : "ignore", stdout: "pipe", stderr: "pipe",
+        cwd, env, stdin: held ? "pipe" : typeof opts.input === "string" ? new TextEncoder().encode(opts.input) : "ignore", stdout: "pipe", stderr: "pipe",
       });
       const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
+      let graceTimer: ReturnType<typeof setTimeout> | undefined;
+      let onText: ((text: string) => void) | undefined;
+      if (held) {
+        const sink = child.stdin as unknown as { write(d: string): unknown; flush(): unknown; end(): unknown };
+        const closeInput = () => { try { sink.end(); } catch { /* the program already ended */ } };
+        try { sink.write(opts.input as string); sink.flush(); } catch { /* the program already ended */ }
+        let seen = "";
+        let closed = false;
+        onText = (text) => {
+          if (closed) return;
+          const joined = seen + text;
+          if (joined.includes(closeAfter)) {
+            closed = true;
+            closeInput();
+            graceTimer = setTimeout(() => child.kill("SIGKILL"), OUTSIDE_CLOSE_GRACE_MS);
+          } else {
+            seen = joined.slice(-(closeAfter.length - 1));
+          }
+        };
+      }
       try {
-        const [out, err, code] = await Promise.all([capped(child.stdout, OUTSIDE_OUTPUT_MAX), capped(child.stderr, OUTSIDE_OUTPUT_MAX), child.exited]);
+        const [out, err, code] = await Promise.all([capped(child.stdout, OUTSIDE_OUTPUT_MAX, onText), capped(child.stderr, OUTSIDE_OUTPUT_MAX), child.exited]);
         const ended = timedOut ? "its time ran out" : child.signalCode !== null && child.signalCode !== undefined ? `signal ${child.signalCode}` : `exit ${code}`;
         o.log?.(`[plugins] ${ctx.pluginId} ran ${program} outside its sandbox: ${ended}`);
         return {
@@ -161,6 +198,7 @@ export function outsideApi(o: { userHome?: string; mossHome: string; log?: (line
         };
       } finally {
         clearTimeout(timer);
+        if (graceTimer !== undefined) clearTimeout(graceTimer);
       }
     },
   };

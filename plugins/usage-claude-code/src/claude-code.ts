@@ -106,7 +106,8 @@ export function windowsFromUsageReport(report: unknown, at: number, now: number)
   return out;
 }
 
-export const CLAUDE_USAGE_TIMEOUT_MS = 15_000;
+// `claude /usage` took 5 to 20 s on a busy Mac with Claude Code 2.1.337, its whole answer arriving at the end.
+export const CLAUDE_USAGE_TIMEOUT_MS = 45_000;
 /**
  * The invocation verified on a real install (no hooks, no MCP servers, no session file, stdin closed) plus two HARD
  * bounds in case `/usage` ever reaches the model loop: `--max-turns 1` and `--tools ""` (every built-in tool off; with
