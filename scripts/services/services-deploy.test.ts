@@ -457,7 +457,7 @@ describe("generated secrets", () => {
 
 describe("post-deploy", () => {
   test("the report says nothing changes for the built-in addresses, and what to rebuild for any other", () => {
-    const builtIn = settingsReport(resolveSettings({ MOSS_SERVICES_DOMAIN: "waifucave.com", MOSS_SUPABASE_URL: "https://p.example.test" }), true).join("\n");
+    const builtIn = settingsReport(resolveSettings({ MOSS_SERVICES_DOMAIN: "waifucave.com", MOSS_SUPABASE_URL: "https://p.example.test" }), true, {}).join("\n");
     expect(builtIn).toContain("no other engine setting changes");
     expect(builtIn).toContain('"authUrl": "https://p.example.test"');
     expect(builtIn).toContain("push  (now: not-yet, push-origin)");
@@ -465,6 +465,28 @@ describe("post-deploy", () => {
     expect(other).toContain("NOT the addresses built into today's builds");
     expect(other).toContain("packages/core/src/identity/account-config.ts");
     expect(other).toContain(`https://${defaultWebPrefix()}.example.test`);
+  });
+
+  test("step 1 follows what production holds: the file's instructions without a sign-in project, the built-in project's name with one", () => {
+    const env = resolveSettings({ MOSS_SERVICES_DOMAIN: "waifucave.com", MOSS_SUPABASE_URL: "https://p.example.test" });
+    const none = settingsReport(env, true, {}).join("\n");
+    expect(none).toContain("put its URL and its public anon key in <MOSS home>/account.json");
+    expect(none).toContain('"authUrl": "https://p.example.test"');
+    expect(none).not.toContain("DIFFERENT");
+
+    const key = "sb_publishable_made_up_key";
+    const held = { authUrl: "https://p.example.test", anonKey: key };
+    const same = settingsReport(env, true, held).join("\n");
+    expect(same).toContain("the builds already carry it (https://p.example.test)");
+    expect(same).toContain("no longer takes it from <MOSS home>/account.json");
+    expect(same).not.toContain("put its URL");
+    expect(same).not.toContain("DIFFERENT");
+    expect(same).not.toContain(key);
+
+    const differs = settingsReport(env, true, { authUrl: "https://built-in.example.test", anonKey: key }).join("\n");
+    expect(differs).toContain("the builds already carry it (https://built-in.example.test)");
+    expect(differs).toContain("name DIFFERENT sign-in projects");
+    expect(differs).not.toContain(key);
   });
 
   test("the smoke check passes live-looking Workers and fails an absent route, an empty key set and a private key", async () => {

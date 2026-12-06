@@ -7,6 +7,7 @@
 //       only our Worker would give) and says pass or fail for each. Exit 1 when one fails.
 //
 // Names come from the same environment as deploy.ts (services/deploy.env.example); no secret is read or printed.
+import { PRODUCTION_ACCOUNT_SETTINGS, type AccountSetting } from "../../packages/core/src/identity/account-config";
 import { envFileProblem } from "./deploy";
 import { defaultWebPrefix, loadEnvFile, resolveSettings, type Env } from "./lib";
 import { BUILT_IN_ADDRESSES, PARKED_PLUGINS, SERVICES, type ServiceId, type Settings, type SmokeSpec } from "./manifest";
@@ -34,7 +35,7 @@ export function addresses(s: Settings): { accounts: string; hooks: string; push:
   };
 }
 
-export function settingsReport(s: Settings, domainGiven: boolean): string[] {
+export function settingsReport(s: Settings, domainGiven: boolean, production: Readonly<Partial<Record<AccountSetting, string>>> = PRODUCTION_ACCOUNT_SETTINGS): string[] {
   const a = addresses(s);
   const lines: string[] = [];
   const builtIn: Record<keyof typeof a, string> = { ...Object.fromEntries(Object.entries(BUILT_IN_ADDRESSES).map(([k, v]) => [k, v.url])), web: `https://${defaultWebPrefix()}.waifucave.com` } as Record<keyof typeof a, string>;
@@ -43,9 +44,18 @@ export function settingsReport(s: Settings, domainGiven: boolean): string[] {
   for (const k of Object.keys(a) as (keyof typeof a)[]) lines.push(`  ${k.padEnd(10)} ${a[k]}`);
   lines.push("");
   lines.push("the engine");
-  lines.push("  1. the sign-in project: put its URL and its public anon key in <MOSS home>/account.json, and nothing else in it:");
-  lines.push(`       { "authUrl": "${s.env.MOSS_SUPABASE_URL || "<the sign-in project's URL>"}", "anonKey": "<the project's public anon key>" }`);
-  lines.push("     (a release build takes only these two from the file; the file is refused whole if it holds any other key)");
+  const builtInProject = production.authUrl !== undefined && production.anonKey !== undefined;
+  if (builtInProject) {
+    lines.push(`  1. the sign-in project: the builds already carry it (${production.authUrl}); a release build no longer takes it from <MOSS home>/account.json, so nothing to put there.`);
+    const deployed = s.env.MOSS_SUPABASE_URL?.replace(/\/+$/, "");
+    if (deployed && deployed !== production.authUrl.replace(/\/+$/, "")) {
+      lines.push(`     the Workers and the builds name DIFFERENT sign-in projects (the deploy's MOSS_SUPABASE_URL is ${deployed}): that is a mistake to fix before a release.`);
+    }
+  } else {
+    lines.push("  1. the sign-in project: put its URL and its public anon key in <MOSS home>/account.json, and nothing else in it:");
+    lines.push(`       { "authUrl": "${s.env.MOSS_SUPABASE_URL || "<the sign-in project's URL>"}", "anonKey": "<the project's public anon key>" }`);
+    lines.push("     (a release build takes only these two from the file; the file is refused whole if it holds any other key)");
+  }
   if (!domainGiven) {
     lines.push("  2. no domain given: run again with --domain <your domain> to see the addresses");
   } else if (same) {

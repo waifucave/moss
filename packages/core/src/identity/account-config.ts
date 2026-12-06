@@ -52,6 +52,23 @@ export const PRODUCTION_ACCOUNT_SETTINGS: Readonly<Partial<Record<AccountSetting
   handshakeUrl: WAIFUCAVE_DEVICE_SERVICES.handshake.url,
 });
 
+/** Why a value is not the sign-in project's PUBLIC key, or undefined when it is: a publishable key (`sb_publishable_…`)
+ *  or the legacy anon key (a three-part JWT whose payload's `role` is exactly `anon`). Used by a test that guards what
+ *  is committed in `PRODUCTION_ACCOUNT_SETTINGS`; the engine never calls it. The answer never repeats the value. */
+export function publicSignInKeyProblem(key: string): string | undefined {
+  const refused = "not a public sign-in key: only a publishable key (sb_publishable_…) or the anon JWT may be committed, a secret key never";
+  if (key.startsWith("sb_publishable_") && key.length > "sb_publishable_".length) return undefined;
+  const parts = key.split(".");
+  if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return refused;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as unknown;
+    if (payload !== null && typeof payload === "object" && (payload as { role?: unknown }).role === "anon") return undefined;
+  } catch {
+    // Not JSON: refused below.
+  }
+  return refused;
+}
+
 /** A refused key is named in a log only when it looks like a setting's name; anything else could be a pasted secret. */
 const NAMEABLE_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
 
@@ -226,6 +243,8 @@ export interface WaifucaveAccountOptions {
   env?: Record<string, string | undefined>;
   /** Tests only, as `resolveAccountConfig`'s: the daemon leaves it to the compile-time `DIST_BUILD`. */
   distBuild?: boolean;
+  /** Tests only, as `resolveAccountConfig`'s. */
+  production?: Readonly<Partial<Record<AccountSetting, string>>>;
   fetch?: (req: Request) => Promise<Response>;
   log?(line: string): void;
 }
@@ -244,7 +263,7 @@ export interface WaifucaveAccount {
  *  settings above, with this device's key from the secret store (the same key the links load). */
 export async function waifucaveAccount(o: WaifucaveAccountOptions): Promise<WaifucaveAccount> {
   const log = o.log ?? ((l: string) => console.error(l));
-  const config = resolveAccountConfig({ home: o.home, ...(o.env ? { env: o.env } : {}), ...(o.distBuild !== undefined ? { distBuild: o.distBuild } : {}), log });
+  const config = resolveAccountConfig({ home: o.home, ...(o.env ? { env: o.env } : {}), ...(o.distBuild !== undefined ? { distBuild: o.distBuild } : {}), ...(o.production ? { production: o.production } : {}), log });
   for (const p of config.problems) log(`[account] ${p}`);
   if (config.off) log(`[account] ${config.off}: this device runs signed out`);
   const rendezvous = new HandshakeRendezvous({ baseUrl: config.handshakeUrl, ...(o.fetch ? { fetch: o.fetch } : {}) });
