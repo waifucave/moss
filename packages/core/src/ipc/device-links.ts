@@ -32,7 +32,7 @@ import type { SecretStore } from "../contracts/secret-store";
 import type { AnswerLedger, CallCardRenderer } from "../contracts/approval-broker";
 import { SntpTimeSource } from "../clock/shared-clock";
 import type { AccountClient } from "../identity/account";
-import { waifucaveAccount, type WaifucaveAccount } from "../identity/account-config";
+import { waifucaveAccount, type WaifucaveAccount, type WaifucaveAccountOptions } from "../identity/account-config";
 import { DIST_BUILD } from "../build-kind";
 import { ContractError } from "../contracts/common";
 import { brokerCardOpener, devicesEvents, devicesMethods, mountMainChoiceRequests, type CardOpener, type DevicesMethodsDeps } from "../devices/rpc";
@@ -156,6 +156,8 @@ export interface DaemonLinksInput {
    *  out, no short codes). Only with the default handshake: the rendezvous lives at the handshake, so a test that
    *  passes its own handshake (or none) passes its own account and rendezvous too, or has neither. */
   account?: Pick<WaifucaveAccount, "account" | "rendezvous"> | null;
+  /** Tests only: the built-in account settings `waifucaveAccount` starts from, in place of `PRODUCTION_ACCOUNT_SETTINGS`. */
+  accountProduction?: WaifucaveAccountOptions["production"];
   /** Public time for the shared clock's reference: SNTP by default; null for none (tests never reach the network). */
   publicTime?: DeviceLinksOptions["publicTime"] | null;
   /** The main computer's timings and clocks, for tests. */
@@ -196,7 +198,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
   // (the shared clock has no one to share with), no directories' driver (nothing to publish or look up) and no network
   // watch (no one to re-dial). A test's own seams still win.
   const settings = input.handshake === undefined && !localOnly
-    ? await waifucaveAccount({ home: input.home, store: input.store, clock: input.clock, log })
+    ? await waifucaveAccount({ home: input.home, store: input.store, clock: input.clock, ...(input.accountProduction ? { production: input.accountProduction } : {}), log })
     : undefined;
   // A dev or test build that names a handshake it can't use (http to a host that isn't this one, say) doesn't start
   // its links on production's instead: it says why and stops there. A release build ignores the override anyway.

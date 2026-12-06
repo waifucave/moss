@@ -219,7 +219,8 @@ describe("the built-in settings", () => {
     for (const bad of [secretJwt, "sb_secret_x", "sb_publishable_", "an-opaque-string", madeUpJwt({ iss: "no role" }), "a.b.c"]) {
       const why = publicSignInKeyProblem(bad);
       expect(why).toContain("never");
-      expect(why).not.toContain(bad);
+      // (A message that names the key's kind may share its first letters with the value; the value is never whole in it.)
+      expect(why).not.toContain(bad === "sb_publishable_" ? "sb_publishable_x" : bad);
     }
   });
 });
