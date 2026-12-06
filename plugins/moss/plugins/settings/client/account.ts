@@ -28,7 +28,7 @@ export interface AccountControls {
 /** A call's failure in words: the engine's or the app's own sentence, without the transport's prefix. */
 export function sayOf(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(Error|LayerError|ContractError):\s*/, "").replace(/^[a-z]+\.[a-zA-Z.]+: /, "").replace(/\s+/g, " ").trim();
+  const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").replace(/^[a-z]+\.[a-zA-Z.]+: /, "").replace(/\s+/g, " ").trim();
   if (text === "") return fallback;
   return text.length > 300 ? `${text.slice(0, 299)}…` : text;
 }
